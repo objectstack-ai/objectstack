@@ -62,18 +62,21 @@
 //
 // Every removal rebuilds the groups behind it, so one run removes at most one entry.
 // Skipped, and never holding up an entry behind them: the Version Packages pull
-// request, and a pull request that already carries this actor's removal comment. A pull
-// request on a governed surface is removed like any other: GitHub would remove it too,
-// half an hour later.
+// request, and a pull request that already carries this actor's removal comment (also
+// when the removal after that comment failed: the run is then red, and GitHub's own end
+// applies). A pull request on a governed surface is removed like any other: GitHub would
+// remove it too, half an hour later.
 // ⛔ Nothing here queues it again or re-runs the job.
 //
 // ## Exit codes
 //
 //   0  the look was taken, or the removal landed, or nothing was written: a fence
-//      refused it, or the judged group is gone or could not be read again
+//      refused it, or the judged group is gone or could not be read again (not a 2:
+//      the look had decided, and the next look decides anew)
 //   1  the self-test failed, or a write failed: the audit comment (the removal is
 //      then not sent), or the removal, sent and not confirmed
-//   2  NOT MEASURED: a reading the decision needs could not be taken; nothing was written
+//   2  NOT MEASURED: the look could not take a reading it needs, or the removal file is
+//      not one this script wrote; nothing was written
 
 import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
@@ -81,7 +84,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 
 import { REQUIRED_CONTEXTS } from '../check-required-contexts.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
-import { DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
+import { DEQUEUE_REQUEST_MS, DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
 import { dequeueAuditBody, MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, STOPPED_JOB_CAUSE, STOPPED_STEP_FLOOR_MS, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
 import { makeApi } from './cancel-stale-queue-runs.mjs';
 import { get, getAll, NotMeasured, plain, QUEUE_REF, QUEUE_REFS, readQueue, REQUESTS_KEPT, SHA, SHARD } from './eject-own-failure.mjs';
@@ -210,7 +213,7 @@ const explains = (age) => (age - STOPPED_STEP_FLOOR_MS) / USUAL_FACTOR;
 export function judge({ step, age, usual, limit, now }) {
   if (FETCH_STEP.test(step)) {
     if (!limit) return { stopped: false, why: 'the workflow gives neither this step nor its job a time limit' };
-    return { stopped: now - Date.parse(limit.since) > limit.minutes * 60_000 + REPORT_MS, why: `a living machine ends this ${limit.of} after ${limit.minutes} min` };
+    return { stopped: now - Date.parse(limit.since) > limit.minutes * 60_000 + REPORT_MS, why: `a living machine ends this ${limit.of} after ${limit.minutes} min${limit.of === 'job' ? `, and it started at ${limit.since}` : ''}` };
   }
   if (usual.longest >= explains(age)) return { stopped: false, why: `it took ${seconds(usual.longest)} in a recent green queue run` };
   if (usual.seen < MIN_SEEN) return { stopped: false, why: `only ${usual.seen} of the last ${HISTORY_RUNS} green queue runs had this step, too few to know its usual time` };
@@ -225,9 +228,14 @@ export function timeIn(jobs, family, step) {
   return took.length ? Math.max(...took) : null;
 }
 
-/** The audit comment's reason: the job, the step, since when, its usual time, and what a person does next. Pure. */
+/**
+ * The audit comment's reason: the job, the step, since when, its usual time or its limit,
+ * and what a person does next. A living machine would have ended a hung or a slow step at
+ * that limit, so past it neither is offered. Pure.
+ */
 export function reasonText({ group, job, step, startedAt, age, why }) {
-  const text = `[\`${plain(job.name, 90)}\`](${job.html_url}) stands still in its step \`${plain(step, 120)}\`: running since ${startedAt}, ${seconds(age)} when it was read, and ${why}. The machine was lost, or the command hung, or it is far slower than usual; from outside they look the same. The pull request may be queued again as it is, and this workflow does not take it out a second time. If the change touches what that step runs, read the step first. Group: \`${group.head}\`.`;
+  const cause = FETCH_STEP.test(step) ? 'So the machine was lost, or it no longer keeps its own time limits.' : 'The machine was lost, or the command hung, or it is far slower than usual; from outside they look the same.';
+  const text = `[\`${plain(job.name, 90)}\`](${job.html_url}) stands still in its step \`${plain(step, 120)}\`: running since ${startedAt}, ${seconds(age)} when it was read, and ${why}. ${cause} The pull request may be queued again as it is, and this workflow does not take it out a second time. If the change touches what that step runs, read the step first. Group: \`${group.head}\`.`;
   if (Buffer.byteLength(text) > MAX_DEQUEUE_REASON_BYTES) throw new Error(`the reason is ${Buffer.byteLength(text)} bytes, over the relay's ${MAX_DEQUEUE_REASON_BYTES}`);
   return text;
 }
@@ -363,14 +371,14 @@ export async function remove({ removal, repo, api, dequeue = dequeueAction, deps
 const SELF_TEST_BATTERIES = Object.freeze({
   'which jobs feed a required check': 9,
   'the rule: a step past its usual time': 9,
-  'the rule: a step that only fetches': 11,
+  'the rule: a step that only fetches': 12,
   'the usual time': 5,
   'recorded jobs': 15,
-  'the look': 20,
+  'the look': 21,
   'the look: what a reading costs': 6,
-  'the audit comment text': 6,
-  'the removal': 19,
-  'the workflow file': 12,
+  'the audit comment text': 7,
+  'the removal': 20,
+  'the workflow file': 13,
 });
 const SELF_TEST_BATTERY_FLOOR = 10;
 
@@ -381,6 +389,10 @@ const SCRIPTS_DIR = new URL('../', import.meta.url);
 const REPO = 'objectstack-ai/objectstack';
 /** What the workflow must leave the removal: `eject-own-failure.mjs` has the measured time of one. */
 const REMOVAL_MINUTES = 3;
+/** `makeApi`'s three attempts at the judged branch, 20 s each, and their two waits. */
+const BRANCH_READ_MS = 63_000;
+/** Then `dequeueAction`: the pull request, the queue, the job, the comment, the removal. */
+const REMOVAL_REQUESTS = 5;
 const sha = (n) => String(n).padStart(40, '0');
 const MIN = 60_000;
 const NOW = Date.parse('2026-12-29T17:00:00Z');
@@ -488,14 +500,15 @@ async function selfTest() {
     t(B, 'a `Fetch` step is judged the same way as a `Checkout` one', !stops(fetching, 22, 3, "Fetch this commit's history").stopped && stops(fetching, 22.1, 3, "Fetch this commit's history").stopped);
     t(B, 'and the comment states that limit', stops(own, 28).why === 'a living machine ends this step after 25 min');
     const jobs = [fit(30, ['Checkout repository', null])];
-    t(B, 'without one, its job\'s limit and two minutes, counted from the job\'s start', !stops(jobs, 29).stopped && stops(jobs, 29.1).stopped && stops(jobs, 30).why === 'a living machine ends this job after 30 min');
+    t(B, 'without one, its job\'s limit and two minutes, counted from the job\'s start', !stops(jobs, 29).stopped && stops(jobs, 29.1).stopped && stops(jobs, 30).why === `a living machine ends this job after 30 min, and it started at ${at(33 * MIN)}`);
     t(B, 'without either it is never judged, and the log says so', !stops([fit(null, ['Checkout repository', null])], 9999).stopped && stops([fit(null)], 9999).why.includes('neither'));
     t(B, 'two steps of one name: the job\'s limit', !stops([fit(60, ['Checkout repository', 5], ['Checkout repository', 25])], 58, 1).stopped);
     t(B, 'a name that fits two jobs: the later limit, and none when one of them has none', !stops([fit(10), fit(60)], 50).stopped && !stops([fit(10), fit(null)], 9999).stopped);
     const real = (file, name, step) => { const { of, minutes } = limitOf(feeders(texts).get(file).filter((f) => f.pattern.test(name)), { started_at: at(0) }, { step, startedAt: at(0) }); return `${of} ${minutes}`; };
     t(B, 'read from the workflow files: a step limit of lint.yml and of ci.yml', real('lint.yml', 'Type Check · consumer gates', 'Checkout repository') === 'step 25' && real('ci.yml', 'Test Core (3/14)', "Fetch this commit's history and the base branch") === 'step 20');
     t(B, 'a shard of a count that the file does not know fits no job, its summary neither', !feeders(texts).get('ci.yml').some((f) => f.pattern.test('Dogfood Regression Gate (2/8)')));
-    t(B, 'and the job\'s, where the checkout has none', real('ci.yml', 'Dogfood Regression Gate (2/6)', 'Checkout repository') === 'job 30' && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'job 60');
+    t(B, 'every `Checkout repository` of ci.yml that a required check waits for has its own, so its job\'s is not used', feeders(texts).get('ci.yml').flatMap((f) => f.steps).filter((s) => s.name === 'Checkout repository').every((s) => s.minutes === 8) && real('ci.yml', 'Test Core (3/14)', 'Checkout repository') === 'step 8');
+    t(B, 'and the job\'s, where the step has none', real('ci.yml', 'Queue verdict', 'Checkout the scripts') === 'job 5');
     const fetches = (over) => takeLook({ running: [runningJob({ step: 'Checkout repository', ...over })] });
     const late = await fetches({ age: 28 * MIN });
     t(B, 'the look uses that limit, and does not ask for a usual time', late.removal?.reason.includes('after 25 min') && late.calls.every((c) => !c.includes('/workflows/')) && (await fetches({ age: 27 * MIN })).removal === null);
@@ -561,7 +574,7 @@ async function selfTest() {
       t(B, `a listing without its rows (${part}): exit 2, nobody`, r.code === 2 && r.removal === null);
     }
     t(B, 'a job that GitHub lists without steps is not judged', await nobody({ running: [{ ...runningJob(), steps: undefined }] }));
-    for (const [label, part] of Object.entries({ 'the queue branches': 'matching-refs', 'the running runs': 'status=in_progress', 'a job list': 'runs/2/jobs', 'a green run': 'runs/1000/jobs', 'the pull request': 'pulls/2' })) {
+    for (const [label, part] of Object.entries({ 'the queue branches': 'matching-refs', 'the running runs': 'status=in_progress', 'a job list': 'runs/2/jobs', 'a green run': 'runs/1000/jobs', 'the pull request': 'pulls/2', 'the comments': 'issues/2/comments' })) {
       const r = await takeLook({ on: (path) => (path.includes(part) ? { status: 502, body: undefined } : undefined) });
       t(B, `${label} could not be read: exit 2, nobody, and it says so`, r.code === 2 && r.removal === null && r.lines.some((l) => l.includes('NOT MEASURED')));
     }
@@ -587,6 +600,8 @@ async function selfTest() {
     t(B, 'it names the job, the step, its start, its age, its usual time and the group', ['Type Check', '/job/2)', 'Check docs', '2026-12-29T16:49:00Z', '660 s', 'is 7 s', sha(2)].every((part) => text().includes(part)));
     t(B, 'it names all three explanations and does not choose', text().includes('The machine was lost, or the command hung, or it is far slower than usual; from outside they look the same.'));
     t(B, 'it says that it may be queued again, that this happens once, and when to read the step first', text().includes('may be queued again as it is, and this workflow does not take it out a second time') && text().includes('If the change touches what that step runs, read the step first'));
+    const fetching = text({ step: 'Checkout repository', why: judge({ step: 'Checkout repository', age: 30 * MIN, usual: null, limit: { of: 'job', minutes: 30, since: iso(NOW - 33 * MIN) }, now: NOW }).why });
+    t(B, 'past a time limit it gives the job\'s start and offers neither a hung nor a slow command', fetching.includes(`ends this job after 30 min, and it started at ${iso(NOW - 33 * MIN)}. So the machine was lost`) && !/hung|slower/.test(fetching));
     const hostile = text({ step: '@everyone `<!-- a --> #1\nFixes [x](https://e)' });
     t(B, 'a step name cannot mention, break out of its code span or add a line', !/@everyone|<!--|\n/.test(hostile) && hostile.split('`').length === text().split('`').length);
     t(B, 'the longest job and step stay inside the relay\'s limit', Buffer.byteLength(text({ job: { ...runningJob(), name: 'j'.repeat(500) }, step: '测'.repeat(5000) })) <= MAX_DEQUEUE_REASON_BYTES);
@@ -621,31 +636,35 @@ async function selfTest() {
     t(B, 'refused at a fence: exit 0 with a warning', await run({ dequeue: async () => ({ ok: false, status: 'not sent', why: 'moved on' }) }).then((r) => r.code === 0 && r.lines.some((l) => l.startsWith('::warning::'))));
     t(B, 'sent and not landed: exit 1', await run({ dequeue: async () => ({ ok: false, call: 'POST', status: 200, why: 'UNCONFIRMED' }) }).then((r) => r.code === 1));
 
-    const naming = readdirSync(SCRIPTS_DIR, { recursive: true }).filter((f) => /\.[cm]?js$/.test(f) && !f.includes('node_modules') && readFileSync(new URL(f, SCRIPTS_DIR), 'utf8').includes('STOPPED_JOB_CAUSE'));
-    t(B, 'no other script names this cause', same(naming.sort(), ['ci/end-lost-machine-group.mjs', 'pm/fleet-write/execute.mjs', 'pm/fleet-write/ops.mjs']));
+    const naming = readdirSync(SCRIPTS_DIR, { recursive: true }).filter((f) => /\.[cm]?js$/.test(f) && !f.includes('node_modules') && readFileSync(new URL(f, SCRIPTS_DIR), 'utf8').match(/STOPPED_JOB_CAUSE|stopped-job/));
+    t(B, 'no other script names this cause, by its constant or as text', same(naming.sort(), ['ci/end-lost-machine-group.mjs', 'pm/fleet-write/execute.mjs', 'pm/fleet-write/ops.mjs', 'pm/fleet-write/validate.mjs']));
 
     // The real `dequeueAction`, on a platform that answers as GitHub does.
     const wire = async (job) => {
       const writes = [];
+      const limits = [];
+      let upToDequeue = 0;
       let queued = true;
       const answer = (status, json) => ({ status, headers: new Headers(), json: async () => json });
       const fetchFake = async (url, init) => {
         const path = url.replace('https://api.test', '');
         const body = init.body ? JSON.parse(init.body) : null;
+        limits.push(init.signal instanceof AbortSignal);
         if (path === `/repos/${REPO}/pulls/2`) return answer(200, { number: 2, state: 'open', merged: false, node_id: 'PR_2', title: 'fix: a', body: '', base: { ref: 'main' }, head: { sha: sha(77), ref: 'claude/a' }, mergeable_state: 'clean' });
         if (path === `/repos/${REPO}/actions/jobs/2`) return job ? answer(200, job) : answer(502, {});
         if (path === `/repos/${REPO}/issues/2/comments`) { writes.push(['comment', body.body]); return answer(201, { id: 9 }); }
-        if (path === '/graphql' && body.query.includes('dequeuePullRequest')) { writes.push(['dequeue', body.variables]); queued = false; return answer(200, { data: { dequeuePullRequest: { mergeQueueEntry: { id: 'x' } } } }); }
+        if (path === '/graphql' && body.query.includes('dequeuePullRequest')) { writes.push(['dequeue', body.variables]); upToDequeue = limits.length; queued = false; return answer(200, { data: { dequeuePullRequest: { mergeQueueEntry: { id: 'x' } } } }); }
         if (path === '/graphql') return answer(200, { data: { repository: { mergeQueue: { entries: { totalCount: queued ? 1 : 0, pageInfo: { hasNextPage: false }, nodes: queued ? [{ position: 2, jump: false, state: 'AWAITING_CHECKS', pullRequest: { number: 2 }, headCommit: { oid: sha(2), statusCheckRollup: { state: 'PENDING' } } }] : [] } } } } });
         throw new Error(`unmodelled ${path}`);
       };
       const pacer = { paceWrite: async () => {}, noteResponse: () => {}, releaseWriteLease: () => {} };
       const lines = [];
       const code = await remove({ removal, repo: REPO, api: api(sha(2)), apiBase: 'https://api.test', runId: '55', deps: { token: 't', fetch: fetchFake, pace: { pacer } }, now: () => NOW, pause: async () => {}, log: (l) => lines.push(l) });
-      return { code, writes, lines };
+      return { code, writes, lines, limits, upToDequeue };
     };
     const real = await wire(runningJob());
     t(B, 'the comment lands first, then one dequeue, then the queue is read back', real.code === 0 && same(real.writes.map(([kind]) => kind), ['comment', 'dequeue']) && real.lines.some((l) => l.startsWith('Removed:')));
+    t(B, `every request has a limit, the read-back too, and ${REMOVAL_REQUESTS} of them go up to the dequeue`, real.limits.length > real.upToDequeue && real.limits.every(Boolean) && real.upToDequeue === REMOVAL_REQUESTS);
     t(B, 'the comment carries the cause, the proof and the opening the once-only check looks for', real.writes[0][1].startsWith(AUDIT_OPENING) && ['cause `stopped-job`', removal.reason, sha(2)].every((part) => real.writes[0][1].includes(part)));
     t(B, 'the dequeue names the pull request\'s node', same(real.writes[1][1], { id: 'PR_2' }));
     const moved = runningJob({ step: 'Check the next thing', age: 0 });
@@ -669,13 +688,15 @@ async function selfTest() {
     t(B, 'it starts on completed merge-group runs and on a schedule', /types: \[completed\]/.test(text) && text.includes("branches: ['gh-readonly-queue/**']") && text.includes("if: github.event_name == 'schedule' || github.event.workflow_run.event == 'merge_group'") && /^ {4}- cron: '/m.test(text));
     t(B, 'it checks out the default branch only, the scripts and the workflows it reads', !/^\s+ref:/m.test(text) && text.includes('persist-credentials: false') && /sparse-checkout: \|\n\s+scripts\n\s+\.github\/workflows\n/.test(text));
     t(B, 'one look at a time, never stopped half way', /group: merge-queue-lost-machine$/m.test(text) && text.includes('cancel-in-progress: false'));
-    // The job's limit must never fall between the comment and the removal: every step before them has its own limit.
+    // The job's limit should not fall between the comment and the removal. So every step before them has its own limit,
+    // and every request up to the removal too; 30 s stay for the runner, which sets the job up on the same clock.
     const minutes = (part) => Number(/^\s+timeout-minutes: (\d+)$/m.exec(part)?.[1] ?? NaN);
     const [head, ...steps] = text.split(/^ {6}- /m);
     const before = steps.filter((s) => !s.includes('end-lost-machine-group.mjs remove'));
     const spent = before.reduce((sum, s) => sum + minutes(s), 0);
     t(B, 'every step before the removal has its own limit, and the removal is the last step', before.length === steps.length - 1 && !before.includes(steps.at(-1)) && before.every((s) => minutes(s) >= 1) && Number.isNaN(minutes(steps.at(-1))));
     t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}, six times its read-back`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES && REMOVAL_MINUTES * MIN >= 6 * DEQUEUE_WINDOW_MS);
+    t(B, 'and each request up to the removal ends inside that, all of them hanging', REMOVAL_MINUTES * MIN - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS);
     t(B, 'no event text reaches a shell line', !/run:.*\$\{\{/.test(text));
     const names = new Map([...texts].map(([f, body]) => [f, /^name: (.+)$/m.exec(body)[1]]));
     t(B, 'it wakes on the workflows that hold the required checks\' long jobs, by their names', text.includes(`workflows: [${names.get('ci.yml')}, ${names.get('lint.yml')}]`));

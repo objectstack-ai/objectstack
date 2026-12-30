@@ -1325,7 +1325,7 @@ the URL of that same database; the rows already in the local file are not moved.
 The [data migrations](#data-migrations) that read and rewrite records, such as
 `os migrate blank-single-values`, and `os audit verify` name that server too, in their
 `Database:` line and in `database` under `--json`. They print the local file as well only
-where a rule keeps some object in it, or where a step works on that file.
+where a rule keeps some object in it.
 
 The commands over the platform's own tables connect to the declared default too, however
 it is declared: by `host` and `port`, by `url` or by a SQLite `filename`. These are the
@@ -1866,6 +1866,8 @@ The statement is the one the drift finding itself prints, per dialect, and the
 command refuses to run anything else: if the finding no longer contains a
 statement the command recognises, it says so and tells you to apply the
 finding's statement by hand rather than falling back to SQL of its own.
+It reads every database `os migrate plan` reads, and runs each statement on the one
+that has the column; `targets[].database` names it under `--json`.
 
 | Dialect | What runs |
 |---------|-----------|

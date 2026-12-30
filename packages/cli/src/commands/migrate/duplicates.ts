@@ -3,14 +3,11 @@
 import { Command, Flags } from '@oclif/core';
 import { emitJson, errorCodeFields, isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { installedPackagesOf, verifiedRunIncomplete } from '../../utils/installed-packages-reading.js';
 import type { InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
-// The `objectql` slot's contract (#4251) — read the registry through it rather
-// than erasing the lookup to `any`, so a rename breaks this at compile time
-// instead of silently reporting zero objects.
-import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { isUniqueDeclared } from '@objectstack/spec/data';
 // TYPE-ONLY on purpose. The value side (`resolveSeedTenancyExec` and the three
 // platform constants) is loaded with `await import()` inside `run()`: oclif
@@ -674,8 +671,22 @@ export function canonicalHolderCreatedAt(value: unknown): string | null {
 /** How many values one holder query asks about — bound-parameter limits are per dialect. */
 const HOLDER_BATCH = 200;
 
-export interface CollectDuplicateReportOptions {
+/** [#47191] One database of the deployment, as the report's probes reach it. */
+export interface DuplicateScanDatabase {
   exec: SeedTenancyExec;
+  /** Its knex client name, the dialect the probes are quoted for. */
+  client?: string;
+  /** Does the engine keep this object's rows here? */
+  holds: (object: string) => boolean;
+}
+
+export interface CollectDuplicateReportOptions {
+  /**
+   * The databases the deployment keeps its objects in. An object is probed in
+   * the one that holds it, and its counters are read there too: each database
+   * has a counter table of its own. An object that none holds is `skipped`.
+   */
+  databases: readonly DuplicateScanDatabase[];
   /** Flattens the three dialect result shapes — `normalizeRows` from metadata-protocol. */
   normalize: (result: unknown) => Array<Record<string, unknown>>;
   /** Every object the booted stack knows about. */
@@ -684,7 +695,6 @@ export interface CollectDuplicateReportOptions {
   globalTenant: string;
   organizationField: string;
   sequencesTable: string;
-  client?: string;
   objectFilter?: string;
   /** Injected so the contract test can pin a stable document. */
   now?: () => Date;
@@ -721,7 +731,7 @@ export interface CollectDuplicateReportOptions {
 export async function collectDuplicateIdentifierReport(
   opts: CollectDuplicateReportOptions,
 ): Promise<DuplicateIdentifierReport> {
-  const { exec, normalize, globalTenant, organizationField, sequencesTable, client } = opts;
+  const { databases, normalize, globalTenant, organizationField, sequencesTable } = opts;
   const { targets, skipped } = collectScanTargets(opts.objects, {
     organizationField,
     ...(opts.objectFilter ? { objectFilter: opts.objectFilter } : {}),
@@ -730,6 +740,16 @@ export async function collectDuplicateIdentifierReport(
   const duplicates: DuplicateIdentifier[] = [];
 
   for (const target of targets) {
+    const home = databases.find((d) => d.holds(target.object));
+    if (!home) {
+      skipped.push({
+        object: target.object,
+        field: target.field,
+        reason: 'the datasource it is kept in has no SQL database this run reads',
+      });
+      continue;
+    }
+    const { exec, client } = home;
     let values: Array<{ value: string; holderCount: number }>;
     try {
       const rows = normalize(
@@ -830,14 +850,14 @@ export async function collectDuplicateIdentifierReport(
   );
 
   // ── The live condition (point 4) ────────────────────────────────────
-  let counterStatus: 'read' | 'absent' = 'read';
+  let counterStatus: 'read' | 'absent' = 'absent';
   const liveConditions: DuplicateLiveCondition[] = [];
-  try {
-    await exec(buildSequencesPresenceProbeSql(sequencesTable, client));
-  } catch {
-    counterStatus = 'absent';
-  }
-  if (counterStatus === 'read') {
+  for (const { exec, client, holds } of databases) {
+    try {
+      await exec(buildSequencesPresenceProbeSql(sequencesTable, client));
+    } catch {
+      continue;
+    }
     try {
       const rows = normalize(
         await exec(buildLiveConditionProbeSql(sequencesTable, client), [globalTenant, globalTenant]),
@@ -848,6 +868,8 @@ export async function collectDuplicateIdentifierReport(
         const field = row.field == null ? '' : String(row.field);
         const organization = row.organization == null ? '' : String(row.organization);
         if (!object || !field || !organization) continue;
+        // A counter beside rows the engine does not keep here is not this object's.
+        if (!holds(object)) continue;
         const key = `${object}.${field}`;
         const entry = byKey.get(key) ?? {
           object,
@@ -862,12 +884,12 @@ export async function collectDuplicateIdentifierReport(
         byKey.set(key, entry);
       }
       liveConditions.push(...byKey.values());
-      liveConditions.sort((a, b) => a.object.localeCompare(b.object) || a.field.localeCompare(b.field));
+      counterStatus = 'read';
     } catch (error) {
-      counterStatus = 'absent';
       skipped.push({ object: sequencesTable, reason: `live-condition probe failed: ${messageOf(error)}` });
     }
   }
+  liveConditions.sort((a, b) => a.object.localeCompare(b.object) || a.field.localeCompare(b.field));
 
   const objectsScanned = new Set(targets.map((t) => t.object)).size;
   const blocked = opts.runtimeIndexPreflight.filter((p) => p.status === 'blocked');
@@ -978,14 +1000,12 @@ export default class MigrateDuplicates extends Command {
         resolveSeedTenancyExec,
         normalizeRows,
         collectRuntimeIndexPreflight,
+        runtimeIndexProbes,
         GLOBAL_TENANT,
         ORGANIZATION_FIELD,
         SEQUENCES_TABLE,
       } = await import('@objectstack/metadata-protocol');
 
-      const getService = (stack.kernel as { getService?: (name: string) => unknown })?.getService;
-      const ql = getService?.call(stack.kernel, 'objectql') as IObjectQLEngine | undefined;
-      const exec = resolveSeedTenancyExec(ql);
       // Loud absence, never a clean empty report: a driver that cannot be
       // grouped by value from here must say so, because "zero duplicates"
       // would be indistinguishable from "never looked".
@@ -997,7 +1017,37 @@ export default class MigrateDuplicates extends Command {
       // (`typeof d.execute === 'function'`) and a no-op `execute` has the right
       // shape. So the seam is asked one trivial question before the scan
       // starts, and a seam that returns no RESULT SET is absent, not empty.
-      if (!exec || (await seamAnswersNothing(exec))) {
+      //
+      // [#47191] Asked of every database this deployment keeps an object in, and
+      // the probes run there. The engine's default driver was asked before: the
+      // primary, which is the local fallback file where the config declares the
+      // default datasource by host and port, so the report was clean over a
+      // server that nobody had read.
+      const { drivers, driverOf, allObjects } = stack;
+      const homes = new Set(
+        (allObjects() as Array<{ name?: unknown } | null>)
+          .flatMap((o) => (typeof o?.name === 'string' ? [driverOf({ table: o.name })] : [])),
+      );
+      const holding = drivers.filter((d) => homes.has(d));
+      const databases: DuplicateScanDatabase[] = [];
+      for (const driver of holding.length > 0 ? holding : drivers.slice(0, 1)) {
+        const exec = resolveSeedTenancyExec({ driver });
+        if (!exec || (await seamAnswersNothing(exec))) {
+          databases.length = 0;
+          break;
+        }
+        const client = (driver.config as { client?: unknown } | undefined)?.client;
+        databases.push({
+          // Wrapped, not bare: the preflight cleared the seam as a whole, and this
+          // keeps every individual probe held to the same standard — one that
+          // returns no result set becomes a `skipped` entry (or an `unreadable`
+          // index) rather than zero findings.
+          exec: answeringSeam(exec),
+          ...(client ? { client: String(client) } : {}),
+          holds: (object) => driverOf({ table: object }) === driver,
+        });
+      }
+      if (databases.length === 0) {
         await emitJson(
           {
             error: 'no_sql_seam',
@@ -1012,32 +1062,37 @@ export default class MigrateDuplicates extends Command {
         return;
       }
 
-      const client = (stack.driver?.config as { client?: unknown } | undefined)?.client;
-      const clientName = client ? String(client) : undefined;
-      // Wrapped, not bare: the preflight cleared the seam as a whole, and this
-      // keeps every individual probe held to the same standard — one that
-      // returns no result set becomes a `skipped` entry (or an `unreadable`
-      // index) rather than zero findings.
-      const answering = answeringSeam(exec);
+      // The `kernel:ready` pre-flight (#8725), through the same wrapped seams: a
+      // probe that answers nothing lands as `unreadable` rather than as an index
+      // with nothing blocking it. Each index is asked about where its table is,
+      // or in the first database for a table that none of them holds.
+      const probes = runtimeIndexProbes();
+      const runtimeIndexPreflight: Awaited<ReturnType<typeof collectRuntimeIndexPreflight>> = [];
+      for (const database of databases) {
+        const migrations = [...new Set(probes
+          .filter((p) => (databases.find((d) => d.holds(p.table)) ?? databases[0]) === database)
+          .map((p) => p.migration))];
+        if (migrations.length === 0) continue;
+        runtimeIndexPreflight.push(...await collectRuntimeIndexPreflight(database.exec, {
+          ...(database.client ? { client: database.client } : {}),
+          migrations,
+        }));
+      }
+      const order = probes.map((p) => p.migration);
+      runtimeIndexPreflight.sort((a, b) => order.indexOf(a.migration) - order.indexOf(b.migration));
 
       const report = await collectDuplicateIdentifierReport({
-        exec: answering,
-        // The `kernel:ready` pre-flight (#8725), through the same wrapped seam
-        // and the same dialect: a probe that answers nothing lands as
-        // `unreadable` rather than as an index with nothing blocking it.
-        runtimeIndexPreflight: await collectRuntimeIndexPreflight(answering, {
-          ...(clientName ? { client: clientName } : {}),
-        }),
+        databases,
+        runtimeIndexPreflight,
         normalize: normalizeRows,
         objects: stack.allObjects(),
         installedPackages: installedPackagesOf(stack.composition),
         incomplete: verifiedRunIncomplete(stack.composition, 'No duplicate found',
           describeUnloadableHostConfig(stack.composition))?.error ?? null,
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         globalTenant: GLOBAL_TENANT,
         organizationField: ORGANIZATION_FIELD,
         sequencesTable: SEQUENCES_TABLE,
-        ...(clientName ? { client: clientName } : {}),
         ...(flags.object ? { objectFilter: flags.object } : {}),
       });
 

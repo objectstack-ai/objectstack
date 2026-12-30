@@ -32,8 +32,6 @@ const COMMANDS = join(SRC, 'commands');
 
 /** Commands whose rows are read and written on the primary's own handle, whatever the declared default is. */
 const PRIMARY_ONLY: Record<string, string> = {
-  'migrate/duplicates.ts': 'its probes run on the engine\'s default driver, the primary, not where the engine keeps the objects',
-  'migrate/multi-value-columns.ts': 'it reads and repairs the columns the primary driver reports',
   'migrate/organization-ownership.ts': 'the ceremony reads and writes on `stack.driver`, the primary',
 };
 

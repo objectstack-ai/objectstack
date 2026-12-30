@@ -217,7 +217,8 @@
  * exit 5, and so does a pull whose read carries no node id. Then the ONE
  * audit comment, a paced POST, whose 201 with an id is required before
  * anything else is sent; then the mutation on the node id that same pull
- * read answered (no second read between the comment and the mutation); then
+ * read answered (no second read between the comment and the mutation), each
+ * request of the action under a limit of its own (`DEQUEUE_REQUEST_MS`); then
  * the queue re-read every `DEQUEUE_POLL_MS` for up to `DEQUEUE_WINDOW_MS`
  * until it no longer lists the pull, and the pull's own GET read open with
  * `merged` false (`dequeuePullAfter`) twice, one `DEQUEUE_POLL_MS` apart. GraphQL errors are FAILED naming the
@@ -1207,6 +1208,12 @@ export async function confirmEnqueueFront(req, answer, pre, payload, api, t, { s
 /** The dequeue's read-back window and poll interval (header): the queue is re-read until the entry is gone. */
 export const DEQUEUE_WINDOW_MS = 30_000;
 export const DEQUEUE_POLL_MS = 3_000;
+/**
+ * The limit of each request of a dequeue. Its comment and its mutation must not be split, and the job that sends them
+ * has a wall: a request that hangs would leave the comment standing with nothing removed. GitHub itself ends a query
+ * after 10 s.
+ */
+export const DEQUEUE_REQUEST_MS = 15_000;
 /** The pull's comments the `seat-asks` cause walks, at the endpoint's page maximum, to a cap — past it is a SUBSET. */
 export const DEQUEUE_COMMENTS_PAGE_SIZE = 100;
 export const DEQUEUE_COMMENTS_PAGE_CAP = 5;
@@ -1274,7 +1281,8 @@ export async function dequeuePreflight(req, payload, api, t, now) {
  * unmerged TWICE, one `pollMs` apart — a second read that fails is no confirmation: the queue is read again and the
  * pair starts over. Returns `{ ok, call, status, result | why }` for the row. Never throws on a status.
  */
-export async function dequeueAction(req, { payload, api, t, sleep, now, windowMs = DEQUEUE_WINDOW_MS, pollMs = DEQUEUE_POLL_MS }) {
+export async function dequeueAction(req, { payload, api, t: transport, sleep, now, windowMs = DEQUEUE_WINDOW_MS, pollMs = DEQUEUE_POLL_MS, requestMs = DEQUEUE_REQUEST_MS }) {
+  const t = { ...transport, requestMs };
   const { pull, reason, cause } = req.dequeue;
   const mutation = 'POST /graphql dequeuePullRequest';
   const pre = await dequeuePreflight(req, payload, api, t, now);
@@ -1285,7 +1293,9 @@ export async function dequeueAction(req, { payload, api, t, sleep, now, windowMs
   const body = dequeueAuditBody({ session: payload.session, requestId: payload.request_id, number: pull, cause, reading, reason });
   const audit = await rest(api, `/repos/${payload.repo}/issues/${pull}/comments`, { method: 'POST', body: { body } }, t);
   if (audit.status !== 201 || !Number.isInteger(audit.json?.id)) {
-    return { ok: false, call: audit.call, status: audit.status, why: `the audit comment did not land (HTTP ${audit.status}${audit.detail ? ` — ${audit.detail}` : ''}), so the dequeue was NOT SENT — a use with no audit comment never leaves` };
+    // No answer, an unreadable one, or a gateway's 5xx: GitHub may have written it all the same.
+    const mayStand = [0, 201].includes(audit.status) || audit.status >= 500;
+    return { ok: false, call: audit.call, status: audit.status, why: `the audit comment ${mayStand ? 'is not confirmed and may stand' : 'did not land'} (HTTP ${audit.status}${audit.detail ? ` — ${audit.detail}` : ''}), so the dequeue was NOT SENT — a use with no audit comment never leaves` };
   }
   const auditId = audit.json.id;
   const r = await rest(api, '/graphql', { method: 'POST', body: { query: req.graphql.query, variables: { id: nodeId } } }, t);
@@ -2048,6 +2058,7 @@ async function rest(api, path, { method = 'GET', body = null, read = false } = {
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(deps.requestMs ? { signal: AbortSignal.timeout(deps.requestMs) } : {}),
     });
   } catch (e) {
     if (paced) pacer.releaseWriteLease(paceDeps.file);
@@ -2478,8 +2489,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 16 → 27 with seat-asks bound to the landing seat (another seat, the relay's own audit, no trailer, the pure match),
   // the pull read back open and unmerged (merged, closed, a late read, the pure reading) and the node id from the first read;
   // 27 → 28 with the second pull read one interval later, a merge that shows only there refused;
-  // 28 → 29 with a failed second pull read starting the pair over; 32 → 38 with `stopped-job`, which no payload names.
-  "the pr_dequeue: the pull's own GET, its base's queue with each entry's merge-group rollup and, for seat-asks alone, its comments read before ONE audit comment and ONE dequeuePullRequest mutation — open, its head, not Version Packages, a queue read whole that lists it, and the cause holding on those reads (conflict: dirty; own-failure: UNMERGEABLE or a failing rollup, never an unread one; seat-asks: a relay comment signed by the landing seat its body's trailer names, under the dispatching session — another seat's comment refused); each fence refused with nothing written; no audit comment, no mutation; GraphQL errors FAILED naming the grant; the 200 confirmed only by reading the queue back without the pull and the pull still open and unmerged on two reads one interval apart, a merge or close inside the window FAILED, UNCONFIRMED after the window": 38,
+  // 28 → 29 with a failed second pull read starting the pair over; 32 → 38 with `stopped-job`, which no payload names;
+  // 38 → 43 with the limit of each request and a comment that may stand.
+  "the pr_dequeue: the pull's own GET, its base's queue with each entry's merge-group rollup and, for seat-asks alone, its comments read before ONE audit comment and ONE dequeuePullRequest mutation — open, its head, not Version Packages, a queue read whole that lists it, and the cause holding on those reads (conflict: dirty; own-failure: UNMERGEABLE or a failing rollup, never an unread one; seat-asks: a relay comment signed by the landing seat its body's trailer names, under the dispatching session — another seat's comment refused); each fence refused with nothing written; no audit comment, no mutation; GraphQL errors FAILED naming the grant; the 200 confirmed only by reading the queue back without the pull and the pull still open and unmerged on two reads one interval apart, a merge or close inside the window FAILED, UNCONFIRMED after the window": 43,
   "the hierarchy link: sub_issue_add and sub_issue_remove read the parent's and the child's own answers, then the child's parent (add) or the parent's whole list (remove), immediately before ONE write whose body is the child's REST id from its own answer — never its number, never replace_parent; a pull, a transferred or unread card, a child under another parent, one the parent does not list, or a read that is neither answer is zero writes; a child already under this parent is a no-op landed on the list; the answer confirmed only when the parent's list reads the child back (or no longer does) inside the window; a refused write, a list that never settles or never reads whole is FAILED; no annotation, and the rows ride a stroke beside other ops": 20,
   "the advisory rows: advisory_report and advisory_create are ONE POST of their body each, landed on a 2xx carrying an id — a draft's reading state draft — that the row and a notice annotation name; advisory_collaborators_add, advisory_versions and advisory_state read the advisory first and send ONE PATCH — every existing login kept with the missing ones added, an all-present list a no-op, the versions entries alone, or the one state a legal transition reaches, the reopen and the publish among them — or nothing at all on a fence: an unread, other or wrong-state advisory, an illegal move, a list the versions may not replace or a publish whose versions are not set; each lands only when its answer shows the result, a publish only read back as published with the versions it was sent, and a landed publish alone is annotated with its id; ⛔ the marker in a report's or a draft's summary, description and packages and in every advisory answer's summary, description and vulnerabilities reaches no log line, row, step summary or annotation": 46,
   "the mailbox branch delete: the pull's own answer, the open pulls on its head and the ref read immediately before ONE DELETE of the ref under the App token — an open, unlabelled, other-headed or forked pull, an open pull on that head, a ref moved off the pull's head, or a read that does not answer is zero writes with every failing fence named; the DELETE lands only when the ref reads back absent, a ref already gone an idempotent landing and one still there FAILED; and mailbox-open's close stroke — comment, close, delete — leaves no branch, while a head outside claude/mailbox-* sends no DELETE": 7,
@@ -2551,7 +2563,7 @@ export async function selfTest() {
       return async (url, init) => {
         const u = new URL(url);
         const call = `${init?.method ?? 'GET'} ${u.pathname}`;
-        seen.push({ call, body: init?.body ? JSON.parse(init.body) : null, auth: init?.headers?.authorization ?? '' });
+        seen.push({ call, body: init?.body ? JSON.parse(init.body) : null, auth: init?.headers?.authorization ?? '', limited: init?.signal instanceof AbortSignal });
         const declared = answers[call];
         const nth = served.get(call) ?? 0;
         served.set(call, nth + 1);
@@ -3264,7 +3276,36 @@ export async function selfTest() {
       const unreadComments = await run(stroke({ cause: 'seat-asks' }), { ...happy, ...asks({ status: 502, json: { message: 'Bad Gateway' } }) });
       t('⛔ seat-asks with the comments unread: nothing written, the read named — an unread list is never unsigned', [unreadComments.exit, writes(unreadComments.seen).filter((x) => x.call !== GQL).length, mutations(unreadComments.seen).length, unreadComments.rows[0]?.result.includes('comments could not be read')], [EXIT_ACTION_FAILED, 0, 0, true]);
       const noAudit = await run(stroke(), { ...happy, [AUDIT]: { status: 403, json: { message: 'Resource not accessible by integration' } } });
-      t('⛔ an audit comment that does not land stops the action: the mutation NOT SENT, the row says so', [noAudit.exit, mutations(noAudit.seen).length, noAudit.rows[0]?.result.includes('NOT SENT')], [EXIT_ACTION_FAILED, 0, true]);
+      t('⛔ an audit comment that does not land stops the action: the mutation NOT SENT, the row says so', [noAudit.exit, mutations(noAudit.seen).length, noAudit.rows[0]?.result.includes('did not land (HTTP 403'), noAudit.rows[0]?.result.includes('NOT SENT')], [EXIT_ACTION_FAILED, 0, true, true]);
+      const gateway = await run(stroke(), { ...happy, [AUDIT]: { status: 502, json: { message: 'Bad Gateway' } } });
+      t('⛔ a 5xx to the audit comment stops the action too, and the row says that the comment may stand', [gateway.exit, mutations(gateway.seen).length, gateway.rows[0]?.result.includes('may stand (HTTP 502'), gateway.rows[0]?.result.includes('NOT SENT')], [EXIT_ACTION_FAILED, 0, true, true]);
+      t('every request of the action has a limit, the comments walk and the read-backs too; the sender gate before it is not the action\'s', [ok, seat].map((r) => [r.seen.length, r.seen.filter((x) => !x.limited).map((x) => x.call)]), [[8, [PERM]], [9, [PERM]]]);
+      // The limit of each request: a transport that never answers, or sends the head of an answer and never its body.
+      const hanging = async (call, { head = false } = {}) => {
+        const seen = [];
+        const until = (signal) => new Promise((_, reject) => { signal?.addEventListener('abort', () => reject(signal.reason)); });
+        const steps = [[PULL_GET, pullAt()], ['queue', before], [AUDIT, audited], ['mutation', dequeued]];
+        const fetch = async (url, init) => {
+          const path = `${init.method} ${url.replace('https://api.test', '')}`;
+          const name = path !== GQL ? path : JSON.parse(init.body).query.startsWith('mutation') ? 'mutation' : 'queue';
+          seen.push([name, init.signal instanceof AbortSignal]);
+          if (name === call && !head) return until(init.signal);
+          const { status, json } = steps.find(([of]) => of === name)[1];
+          return { status, headers: new Headers(), json: () => (name === call ? until(init.signal) : json) };
+        };
+        const [req] = OPS.pr_dequeue.requests({ pull: PULL, expected_head_sha: HEAD, cause: 'conflict', reason: 'x' });
+        // The limit's own timer does not hold the process, and a double holds no socket.
+        const hold = setTimeout(() => {}, 5_000);
+        const out = await dequeueAction(req, { payload: base([]), api: 'https://api.test', t: { token: 't', fetch, pace: paceFor(join(dir, `pace-${paceCase++}.jsonl`)) }, ...timing, requestMs: 20 });
+        clearTimeout(hold);
+        return { out, seen: seen.map(([name]) => name), limited: seen.every(([, limit]) => limit) };
+      };
+      const reads = await Promise.all([PULL_GET, 'queue'].flatMap((call) => [hanging(call), hanging(call, { head: true })]));
+      t('each read before the comment has a limit of its own, for the answer and for its body: one that hangs ends the action with nothing written', reads.map(({ out, seen, limited }) => [out.status, /nothing written/.test(out.why), seen.includes(AUDIT), limited]), reads.map(() => ['not sent', true, false, true]));
+      const comments = [await hanging(AUDIT), await hanging(AUDIT, { head: true })];
+      t('a comment that hangs is ended too: the row says that it may stand, and the mutation is NOT SENT', comments.map(({ out, seen, limited }) => [out.status, out.why.includes('may stand'), out.why.includes('NOT SENT'), seen.includes('mutation'), limited]), [[0, true, true, false, true], [201, true, true, false, true]]);
+      const cut = await hanging('mutation');
+      t('and so is the mutation: the row names the comment that stands, and is not left to the job\'s wall', [cut.out.ok, cut.out.status, cut.out.why.includes('audit comment 6899 stands'), cut.limited], [false, 0, true, true]);
       const denied = await run(stroke(), { ...happy, [GQL]: [before, { status: 200, json: { data: { dequeuePullRequest: null }, errors: [{ message: 'Resource not accessible by integration' }] } }] });
       t('⛔ GraphQL errors on the mutation (the grant missing) are FAILED naming `Merge queues: write`; the audit comment stands and nothing is read back', [denied.exit, denied.rows[0]?.result.includes('Merge queues: write'), denied.rows[0]?.result.includes('audit comment 6899 stands'), denied.seen.filter((x) => x.call === GQL).length], [EXIT_ACTION_FAILED, true, true, 2]);
       clock = 0;

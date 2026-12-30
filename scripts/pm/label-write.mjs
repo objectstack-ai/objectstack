@@ -97,11 +97,11 @@
  * way. `auto` (the default) picks `dispatch` in a cloud seat container and
  * `direct` elsewhere, and prints which. The whole-set `PATCH` fallback below
  * belongs to `direct` alone: the relay only has additive verbs. ⛔ Once a
- * dispatch is ACCEPTED, its run is the only answer: no run in the start
- * window, or none completed, is exit 6 under `auto` exactly as under
- * `dispatch` — never a direct write after it. The relay may merely be queued,
- * and the direct write would book the stroke against the seat's personal
- * account instead of the fleet's and may land it twice
+ * dispatch is ACCEPTED, or its answer is lost, its run is the only answer: no
+ * run in the start window, or none completed, is exit 6 under `auto` exactly
+ * as under `dispatch` — never a direct write after it. The relay may merely
+ * be queued, and the direct write would book the stroke against the seat's
+ * personal account instead of the fleet's and may land it twice
  * (`fleet-write/dispatch.mjs`'s no-run conformance pins every sender to this).
  *
  * ## `--release` — reclaiming a SILENT claim, in ONE relay stroke, RELAY-ONLY
@@ -148,10 +148,10 @@
  * ⛔ RELAY-ONLY. A release lands as `objectstack-fleet[bot]` through the relay
  * or it does not land: a route that resolves to `direct` — a developer's
  * machine, `OS_FLEET_TRANSPORT=direct`, a relay the board has switched off —
- * is a PREREQUISITE refusal (exit 3) with zero writes, and an accepted
- * dispatch with no run is UNCONFIRMED (exit 6) exactly as above, never a
- * direct write after it. The seat whose silence is being reclaimed may be the
- * fleet's own account; a release booked under a personal login is the
+ * is a PREREQUISITE refusal (exit 3) with zero writes, and a dispatch with no
+ * run, accepted or its answer lost, is UNCONFIRMED (exit 6) exactly as above,
+ * never a direct write after it. The seat whose silence is being reclaimed may
+ * be the fleet's own account; a release booked under a personal login is the
  * half-state this mode exists to end, not a fallback.
  *
  * Why this file and not `close-cards.mjs`: a release IS a label/assignee

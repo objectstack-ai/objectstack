@@ -157,16 +157,12 @@ export function reportedDatabase(
 /**
  * [#47190] The `Database:` line of a data command, from {@link reportedDatabase}.
  * The local file has a line of its own where the run reads it as well: an object
- * of this deployment is in it, or `localStep` says that a step of the command
- * works on the primary.
+ * of this deployment is in it.
  */
-export function printReportedDatabase(
-  stack: Parameters<typeof reportedDatabase>[0],
-  opts: { localStep?: boolean } = {},
-): void {
+export function printReportedDatabase(stack: Parameters<typeof reportedDatabase>[0]): void {
   const { database, localDatabaseNote } = reportedDatabase(stack);
   printInfo(`Database: ${chalk.white(database)}`);
-  if (localDatabaseNote !== null && (opts.localStep === true || stack.declaredDefault?.localObjects === true)) printInfo(localDatabaseNote);
+  if (localDatabaseNote !== null && stack.declaredDefault?.localObjects === true) printInfo(localDatabaseNote);
 }
 
 /** The way round a declared default that did not connect: true of the rule that yields, and of no other. */

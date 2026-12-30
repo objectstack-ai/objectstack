@@ -202,6 +202,26 @@ describe('with the callback wired, the host owns the one reset (objectstack#2895
     expect(within(content).queryByTestId('display-save-button')).toBeNull();
   });
 
+  it('says why the view takes no save where 保存 would be, and only while there is no save (objectstack#42846)', async () => {
+    const reason = 'A draft of this view is waiting in Studio.';
+    mount({ hiddenFields: ['amount'] } as Partial<ListViewSchema>, { onResetView: vi.fn(), saveViewRefusal: reason });
+    let content = await openDisplay();
+    expect(within(content).queryByTestId('display-save-button')).toBeNull();
+    expect(within(content).getByTestId('display-footer')).toContainElement(within(content).getByText(reason));
+    expect(within(content).getByTestId('display-reset-button')).toBeEnabled();
+    cleanup();
+
+    mount({ hiddenFields: ['amount'] } as Partial<ListViewSchema>, { onResetView: vi.fn(), onSaveView: vi.fn(), saveViewRefusal: reason });
+    content = await openDisplay();
+    expect(within(content).getByTestId('display-save-button')).toBeInTheDocument();
+    expect(within(content).queryByText(reason)).toBeNull();
+    cleanup();
+
+    mount({ hiddenFields: ['amount'] } as Partial<ListViewSchema>, { onResetView: vi.fn(), saveViewRefusal: null });
+    content = await openDisplay();
+    expect(within(content).queryByTestId('display-save-refusal')).toBeNull();
+  });
+
   it('the host\'s reset and save (objectstack#35551) are 恢复默认 and 保存 in Options', async () => {
     const onResetView = vi.fn();
     const onSaveView = vi.fn();
