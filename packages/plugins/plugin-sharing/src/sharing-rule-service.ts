@@ -71,6 +71,7 @@ import {
   resolveDeclaredName,
   listedHoldersView,
   reportRefusedDeclaration,
+  type DeclaredNameAnswer,
 } from './package-scoped-declarations.js';
 import { listShareableObjects, type ShareableObjects, type ShareableObjectsEngine } from './shareable-objects.js';
 import { canonicalHash } from './declared-rule-backfill.js';
@@ -92,13 +93,14 @@ import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconc
 import { deleteInParts } from './delete-in-parts.js';
 import { findOrphanedRuleGrants } from './orphaned-rule-grants.js';
 import {
+  declaredRuleOwesRecipients,
   readHoldersOfDeclaredRules,
   readRulesHoldingGrants,
   withdrawRetiredRecipientsOfDeclaredRule,
   type DeclaredRuleHolder,
   type RecipientReach,
 } from './declared-rule-recipient-check.js';
-import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
+import { ActivationLedgerUnreadError, declaredMemberSpecs, type DeclaredQueueItem, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { RULE_PASS_REMEDY, RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
@@ -905,9 +907,24 @@ export class SharingRuleService implements ISharingRuleService {
    * use from its package is refused, not gone: every pass of the rule fails then, and records nothing.
    */
   recipientQueueGone(rule: DeclaredSharingRule): boolean {
-    if (rule.recipientType !== 'queue') return false;
+    return this.declaredQueueOf(rule)?.status === 'not-found';
+  }
+
+  /** What the queue recipient of the declared `rule` resolves to among what is loaded; `null` for every other kind. */
+  private declaredQueueOf(rule: DeclaredSharingRule): DeclaredNameAnswer<unknown> | null {
+    if (rule.recipientType !== 'queue') return null;
     const { registry } = this.engine as { registry?: { listItems?(type: string): readonly unknown[] | undefined } };
-    return resolveDeclaredName(registry, 'queue', rule.recipientId, registry?.listItems?.('queue') ?? [], rule.packageId).status === 'not-found';
+    return resolveDeclaredName(registry, 'queue', rule.recipientId, registry?.listItems?.('queue') ?? [], rule.packageId);
+  }
+
+  /**
+   * The positions the queue the declared `rule` shares with is declared with, each once and in
+   * one order; `null` when it shares with no queue, or with one that is gone or refused.
+   */
+  recipientQueueMembers(rule: DeclaredSharingRule): readonly string[] | null {
+    const answer = this.declaredQueueOf(rule);
+    if (answer?.status !== 'resolved') return null;
+    return [...new Set(declaredMemberSpecs(answer.item as DeclaredQueueItem).map((member) => member.value))].sort();
   }
 
   /**
@@ -2193,9 +2210,21 @@ export class SharingRuleService implements ISharingRuleService {
 
   /** Begin a whole pass of `rule`; with `onResumed`, from the place a stopped one reached. */
   private async beginRulePass(rule: SharingRuleRow, onResumed?: () => void): Promise<RulePass | undefined> {
-    const pass = await this.rulePasses?.begin(rule.id, rulePassVersion(rule), { resume: onResumed !== undefined });
+    const pass = await this.rulePasses?.begin(rule.id, await this.passVersionWithQueue(rule), { resume: onResumed !== undefined });
     if (pass?.after !== undefined) onResumed?.();
     return pass;
+  }
+
+  /**
+   * {@link rulePassVersion}, and for a declared rule that shares with a queue the members a
+   * package declares it with, or that none does: no write resets the place when those change
+   * (`rule-pass-progress.ts`), and the records before it were settled for the members of then.
+   */
+  private async passVersionWithQueue(rule: SharingRuleRow): Promise<string> {
+    const version = rulePassVersion(rule);
+    if (!this.rulePasses || rule.recipient_type !== 'queue' || !isDeclaredSharingRule(rule)) return version;
+    const declared = (await this.declaredSource?.list())?.find((each) => each.name === rule.name);
+    return declared ? canonicalHash({ version, members: this.recipientQueueMembers(declared) }) : version;
   }
 
   /** One pass over `rules`: one rule, or a declared rule's projections. */
@@ -3130,6 +3159,18 @@ export class SharingRuleService implements ISharingRuleService {
     const { engine } = this;
     if (typeof engine.aggregate !== 'function') return null;
     return readRulesHoldingGrants((query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }), names);
+  }
+
+  /** {@link declaredRuleOwesRecipients} of the declared rule `name`; `null` when where it is served is not known. */
+  async declaredRuleOwesRecipients(name: string): Promise<boolean | null> {
+    const { engine } = this;
+    if (this.declaredScopes === null) return null;
+    if (typeof engine.aggregate !== 'function') return true;
+    return declaredRuleOwesRecipients({
+      aggregate: (query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }),
+      expandRecipient: (rule) => this.expandRecipient(rule),
+      deploymentWide: isDeploymentWideSharingRule,
+    }, await this.declaredRules(SYSTEM_CTX, { name }));
   }
 
   /**
