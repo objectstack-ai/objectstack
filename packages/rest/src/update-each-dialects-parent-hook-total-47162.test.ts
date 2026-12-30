@@ -4,7 +4,9 @@
  * [#47162] What a `beforeUpdate` hook of the parent sets on a roll-up is not
  * stored, whatever writes the parent. Each write runs on the real engine and the
  * SQL driver with a hook that sets nothing and with one that sets the total: the
- * same rows, by the same number of statements.
+ * same rows, by the same number of statements. A total that application code
+ * sends with a system context (an action, a job, a hook, a flow) is not stored
+ * either, and an update that carries one sends the statements of one without.
  *
  * The PostgreSQL and MySQL cells run where `OS_TEST_POSTGRES_URL` /
  * `OS_TEST_MYSQL_URL` are set and are a named skip otherwise. The live step of
@@ -12,6 +14,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { appAuthoredSystemContext } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
@@ -23,6 +26,11 @@ const OBJECTS = [
 ];
 const SYS = { context: { isSystem: true } };
 const USER = { context: { userId: 'u1' } };
+/** The contexts application code writes with. */
+const APP: Array<[title: string, context: Any]> = [
+  ...(['hook', 'action', 'job'] as const).map((source): [string, Any] => [source, appAuthoredSystemContext(source, { userId: 'u1' })]),
+  ['flow', { isSystem: true, flowRunId: 'run_1' }],
+];
 const QUIET = { debug() {}, info() {}, warn() {}, error() {} };
 const CELLS = [
   { id: 'sqlite', run: true, config: { client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } },
@@ -92,6 +100,25 @@ for (const cell of CELLS) {
       if (process.env.SHOW) process.stdout.write(`${cell.id} | ${title} | statements ${without.statements} -> ${withHook.statements} | totals ${withHook.rows.map((row: Any) => row.total)}\n`);
       expect(withHook).toEqual(without);
       expect(withHook.rows.map((row: Any) => row.total)).toEqual(totals);
+    });
+
+    it.each(APP)('a total that application code sends (%s) is not stored, by the statements of a write without one', async (writer, context) => {
+      const doors: Array<[string, (carried: Any) => (e: Any) => Promise<unknown>]> = [
+        ['by id', (carried) => (e) => e.update(SHELF, { id: 's1', note: 'x', ...carried }, { context })],
+        ['by condition', (carried) => (e) => e.update(SHELF, { note: 'x', ...carried }, { where: { note: 'old' }, multi: true, context })],
+        ['`updateEach`', (carried) => (e) => e.updateEach(SHELF, ['s1', 's2'].map((id) => ({ where: { id }, data: { note: id, ...carried } })), { context })],
+        ['a batch in one transaction', (carried) => (e) => e.transaction((tx: Any) => e.deferSummaryRecompute(async () => {
+          await e.update(SHELF, { id: 's1', note: 'x', ...carried }, { context: tx });
+          await e.update(SHELF, { id: 's2', note: 'y', ...carried }, { context: tx });
+        }), context)],
+      ];
+      for (const [door, write] of doors) {
+        const without = await run(write({}), false);
+        const carrying = await run(write({ total: 999 }), false);
+        if (process.env.SHOW) process.stdout.write(`${cell.id} | ${writer}, ${door} | statements ${without.statements} -> ${carrying.statements} | totals ${carrying.rows.map((row: Any) => row.total)}\n`);
+        expect(carrying).toEqual(without);
+        expect(carrying.rows.map((row: Any) => row.total)).toEqual([30, 10]);
+      }
     });
 
     it('a beforeInsert hook still sets the total a parent is created with', async () => {
