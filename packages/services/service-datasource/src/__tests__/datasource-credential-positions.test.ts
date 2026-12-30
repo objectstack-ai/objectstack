@@ -58,17 +58,22 @@ describe('mysql `?ssl=` with key material', () => {
   });
 
   it('a passphrase or a bundle, which has no slot, is accepted, withheld and kept', async () => {
-    for (const options of [{ passphrase: SECRET }, { pfx: SECRET }]) {
+    for (const options of [{ passphrase: SECRET, ca: 'ca' }, { pfx: SECRET, ca: 'ca' }]) {
       const url = `${MYSQL}?charset=utf8mb4&${ssl(options)}`;
       expect((await mountDoor().call('POST', '', create('mysql', { url }))).status).toBe(201);
-      await expectWithheldAndKept(stored('mysql', { url }), { url: `${MYSQL}?charset=utf8mb4` }, ['url']);
+      await expectWithheldAndKept(stored('mysql', { url }), { url: `${MYSQL}?charset=utf8mb4&${ssl({ ca: 'ca' })}` }, ['url']);
     }
   });
 
   it('a stored row with a private key is served without it, kept by an untouched save, and connects as before', async () => {
     const url = `${MYSQL}?${ssl({ ca: 'ca', cert: 'cert', key: SECRET })}`;
-    await expectWithheldAndKept(stored('mysql', { url }), { url: MYSQL }, ['url']);
+    await expectWithheldAndKept(stored('mysql', { url }), { url: `${MYSQL}?${ssl({ ca: 'ca', cert: 'cert' })}` }, ['url']);
     expect((await mysqlResolved({ config: { url } })).ssl).toMatchObject({ ca: 'ca', cert: 'cert', key: SECRET });
+  });
+
+  it('an address served with no TLS option left still opens TLS', async () => {
+    expect((await mysqlResolved({ config: { url: `${MYSQL}?${ssl({})}` } })).ssl).toMatchObject({ rejectUnauthorized: true });
+    expect((await mysqlResolved({ config: { url: MYSQL } })).ssl).toBe(false);
   });
 
   it('the `ssl` block the refusal names reaches the client as the same TLS options', async () => {
@@ -211,7 +216,7 @@ describe('mongodb `options`: an option name in another letter case is the same o
 });
 
 describe('a stored object in the config-level `ssl` key', () => {
-  it.each(['mysql', 'postgres', 'mssql'])('%s: read without its secret members; an edit of anything but `config` keeps it', async (driver) => {
+  it.each(['mysql', 'postgres', 'mssql'])('%s: read without its secret members; the admin service refuses a save that sends it back and keeps the record', async (driver) => {
     const beside = { host: 'db.internal', database: 'app' };
     const ssl = { ca: 'ca', cert: 'cert', rejectUnauthorized: false };
     const row = stored(driver, { ...beside, ssl: { ...ssl, key: SECRET, passphrase: SECRET, pfx: SECRET } });
@@ -220,14 +225,13 @@ describe('a stored object in the config-level `ssl` key', () => {
     expect(read.body.data.datasource.config).toEqual({ ...beside, ssl });
     expect(read.body.data.datasource.redactedConfigKeys).toEqual(['ssl.key', 'ssl.passphrase', 'ssl.pfx']);
     expect(JSON.stringify(read.body)).not.toContain(SECRET);
-    expect((await call('PATCH', '/orders', { label: 'Orders' })).status).toBe(200);
-    expect(records[0]).toMatchObject({ label: 'Orders', config: row.config });
     // The write door is as it was: the key is a switch, and an object there is
-    // refused when `config` is sent, with nothing stored.
+    // refused with nothing stored. (The metadata save refuses such a row on any
+    // edit; pinned over the real save in `@objectstack/runtime`.)
     const save = await call('PATCH', '/orders', { label: 'Again', config: read.body.data.datasource.config });
     expect(save.status).toBe(400);
     expect(JSON.stringify(save.body)).toContain('config.ssl');
-    expect(records[0]).toMatchObject({ label: 'Orders', config: row.config });
+    expect(records[0]).toEqual(row);
   });
 
   it('CONTROL: the switch is stored and served as written', async () => {

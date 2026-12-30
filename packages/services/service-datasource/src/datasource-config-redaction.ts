@@ -76,10 +76,11 @@ export {
  * positions the sent body retires (`getMetadataTypeCarryForwardRetirement`), and
  * so does this, so the pool built from the answer holds what the row will: a
  * mongodb option the patch writes in another letter case is the same option to
- * the client, so the patch's spelling stands alone; and with a credentials
- * reference bound (`external`), an address no client can read stays out. The
- * inline slot the reference replaces is still put back here: the drivers prefer
- * the bound secret over it, and the save drops it from the row and names it.
+ * the client, so the patch's spelling stands alone; and on the save that binds a
+ * credentials reference (`external`), an address no client can read stays out.
+ * The inline slot the reference replaces is still put back here: the drivers
+ * prefer the bound secret over it, and the save drops it from the row and names
+ * it.
  *
  * What this does NOT do is let a patch set a refused key: `assertValidConfig`
  * still runs on the merged record, so a caller that types `password` into the
@@ -89,14 +90,17 @@ export function restoreRedactedConfig(
   driver: unknown,
   patch: Record<string, unknown> | undefined,
   stored: Record<string, unknown> | undefined,
-  external?: unknown,
+  external?: { sent: unknown; stored: unknown },
 ): Record<string, unknown> | undefined {
   if (!patch || typeof patch !== 'object') return patch;
   if (!stored || typeof stored !== 'object') return patch;
 
   const served = redactDatasourceConfig(driver, stored);
   const retired = new Set(
-    getMetadataTypeCarryForwardRetirement('datasource')?.({ driver, config: patch, external }, { driver, config: stored }) ?? [],
+    getMetadataTypeCarryForwardRetirement('datasource')?.(
+      { driver, config: patch, external: external?.sent },
+      { driver, config: stored, external: external?.stored },
+    ) ?? [],
   );
   const inlineSlot = new Set(refusedCredentialKeys(driver));
   const out: Record<string, unknown> = { ...patch };

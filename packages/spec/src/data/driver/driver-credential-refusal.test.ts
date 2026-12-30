@@ -1421,8 +1421,17 @@ describe('mysql `?ssl=` — a private key in it is refused, the datasource `ssl`
     }
   });
 
+  it('the value is read as the client reads it: an invalid or a truncated escape in it, a tab in the member name', () => {
+    for (const value of [
+      '%7B%22key%22%3A%22%FF%5Cnfixture-key%22%7D', '%7B%22key%22%3A%22%E4%B8%5Cnfixture-key%22%7D', '{"k\tey":"fixture-key"}',
+      '[{"key":"fixture-key"}]',
+    ]) {
+      expect(issuesOf(value).map((i) => i.path.join('.')), value).toEqual(['url']);
+    }
+  });
+
   it('the parameter name is judged like every other one: any letter case, percent-encoded, at any position', () => {
-    for (const name of ['SSL', '%73sl']) {
+    for (const name of ['SSL', '%73sl', 's\tsl']) {
       const url = `mysql://svc@db.example.com/prod?a=1&${name}={"key":"fixture-key"}&b=2`;
       expect(MysqlConfigSchema.safeParse({ url }).success, name).toBe(false);
     }

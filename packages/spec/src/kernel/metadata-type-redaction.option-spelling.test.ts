@@ -6,7 +6,7 @@
  * one option, so what the author wrote stands alone: the stored positions under
  * the old spelling are retired. An edit that names the option in no spelling,
  * or in the stored one, retires nothing. And for a stored address no client can
- * read, once the edit binds a credentials reference.
+ * read, on the edit that binds the secret.
  */
 import { describe, expect, it } from 'vitest';
 import { getMetadataTypeCarryForwardRetirement } from './metadata-type-redaction';
@@ -47,16 +47,34 @@ describe('datasource retirement for a mongodb option in another letter case', ()
   });
 });
 
-describe('datasource retirement of a stored address no client can read, once a reference is bound', () => {
+describe('datasource retirement of a stored address no client can read, on the save that binds the secret', () => {
   const bound = { credentialsRef: 'sys_secret:x' };
   const row = (url: string, external?: unknown) => ({ name: 'orders', driver: 'mysql', config: { url }, external });
+  const shown = row('mysql://app@db/app', bound);
 
-  it('the stored address is retired beside the inline slot', () => {
-    expect(retire(row('mysql://app@db/app', bound), row('mysql://app:p/w@db/app'))).toEqual(['config.password', 'config.url']);
+  it.each([
+    'mysql://app:p/w@db/app', 'mysql://app:p#w@db:3306/app?charset=utf8mb4', 'mysql://app:p?w@[::1]:3306/app',
+    'mongodb://app:p/w@h1:27017,h2:27017/app',
+  ])('%s is retired beside the inline slot', (url) => {
+    expect(retire(shown, row(url))).toEqual(['config.password', 'config.url']);
+    expect(retire(shown, row(url, { credentialsRef: 'sys_secret:previous' }))).toEqual(['config.password', 'config.url']);
   });
 
-  it('CONTROL: with no reference bound, or an address a client reads, it is not', () => {
-    expect(retire(row('mysql://app@db/app'), row('mysql://app:p/w@db/app'))).toEqual([]);
-    expect(retire(row('mysql://app@db/app', bound), row('mysql://app:pw@db/app'))).toEqual(['config.password']);
+  it.each([
+    // The last `@` need not be the one before the host.
+    'mysql://app:p/w@db/app?x=a@b', 'mysql://app:p/w@x@db/app',
+    // Reads as well as an address with no login.
+    'postgres://h1:5432,h2:5432/app?x=a@b', 'mysql://[::1]:99999/db@x', 'mysql://db:99999/app@x', 'mysql://db:port/app?x=a@b',
+    // What follows the `@` is no host.
+    'mysql://app:p/w@b&y=1',
+  ])('%s is not: its host is not certain', (url) => {
+    expect(retire(shown, row(url))).toEqual(['config.password']);
+  });
+
+  it('CONTROL: with no reference bound, one that was bound before, or an address a client reads, it is not', () => {
+    const stored = 'mysql://app:p/w@db/app';
+    expect(retire(row('mysql://app@db/app'), row(stored))).toEqual([]);
+    expect(retire(shown, row(stored, bound))).toEqual(['config.password']);
+    expect(retire(shown, row('mysql://app:pw@db/app'))).toEqual(['config.password']);
   });
 });

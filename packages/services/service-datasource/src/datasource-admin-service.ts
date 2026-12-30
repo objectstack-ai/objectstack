@@ -1244,7 +1244,10 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // material back after every gate. This restore is what the POOL is built
     // from; the kernel's is what is stored.
     if (patch.config !== undefined && driverUnchanged) {
-      merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config, merged.external);
+      merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config, {
+        sent: merged.external,
+        stored: existing.external,
+      });
     }
     // [#28633] The same carry-forward for the one `ssl` member a read withholds:
     // a patched `ssl` block without a private key (what `getDatasource()`

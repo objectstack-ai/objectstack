@@ -383,3 +383,90 @@ describe('an edit that enters a value at a withheld position: the row, the regis
     expect(answer).not.toHaveProperty('droppedWithheldKeys');
   });
 });
+
+describe('an edit of a mysql address whose `ssl` parameter holds a withheld member', () => {
+  const at = (options: unknown, host = 'db.internal', rest = '') =>
+    `mysql://app@${host}/ledger?ssl=${encodeURIComponent(JSON.stringify(options))}${rest}`;
+  const PUBLIC = { ca: 'CA', rejectUnauthorized: true };
+
+  it.each(['passphrase', 'key'])('`%s`: the host and the query edited, the row and the pool keep the rest of the TLS options', async (member) => {
+    const url = at({ [member]: 'stored', ...PUBLIC });
+    const b = await boot({ ...LEGACY, driver: 'mysql', config: { url } });
+    const served = await b.door.getDatasource('ledger');
+    expect(served?.config).toEqual({ url: at(PUBLIC) });
+
+    // Untouched, the stored address is kept byte for byte.
+    await b.door.updateDatasource('ledger', { label: 'Ledger 2', config: served!.config });
+    expect(atRestConfigs(b)).toEqual({ row: { url }, slot: { url }, pool: { url } });
+
+    await b.door.updateDatasource('ledger', { config: { url: at(PUBLIC, 'db2.internal', '&charset=utf8mb4') } });
+    const { row, slot, pool } = atRestConfigs(b);
+    expect(row).toEqual({ url: at(PUBLIC, 'db2.internal', '&charset=utf8mb4') });
+    expect(slot).toEqual(row);
+    expect(pool).toEqual(row);
+  });
+});
+
+describe('what the read cannot name is not lost by an untouched save', () => {
+  it('a mongodb key provider whose name the client does not accept', async () => {
+    const autoEncryption = {
+      kmsProviders: { 'aws:a.b': { accessKeyId: 'a', secretAccessKey: 'stored' }, 'aws:one': { accessKeyId: 'b', secretAccessKey: 'stored' } },
+      tlsOptions: { 'x.y': { tlsCertificateKeyFilePassword: 'stored' } },
+    };
+    const config = { url: 'mongodb://app@db.internal/ledger', options: { autoEncryption } };
+    const b = await boot({ ...LEGACY, driver: 'mongodb', config });
+    const served = await b.door.getDatasource('ledger');
+
+    await b.door.updateDatasource('ledger', { label: 'Ledger 2', config: served!.config });
+
+    expect(atRestConfigs(b)).toEqual({ row: config, slot: config, pool: config });
+  });
+});
+
+describe('a stored address no client can read: only the save that binds its secret replaces it, and only with a host that is certain', () => {
+  const external = { credentialsRef: 'sys_secret:stored' };
+  const CUT = 'mysql://app:p/w@db.internal/ledger';
+
+  it.each([
+    ['a label edit', { label: 'Ledger 2' }, { url: CUT }],
+    ['an untouched save', undefined, { url: CUT }],
+    // A datasource that is off has no pool.
+    ['switching it off', { active: false }, undefined],
+  ])('%s leaves the stored address as it is, in the row, the registry slot and the pool', async (_case, patch, pooled) => {
+    const b = await boot({ ...LEGACY, driver: 'mysql', config: { url: CUT }, external });
+    const served = await b.door.getDatasource('ledger');
+
+    const answer = await b.door.updateDatasource('ledger', patch ?? { label: 'Ledger 2', config: served!.config });
+
+    expect(atRestConfigs(b)).toEqual({ row: { url: CUT }, slot: { url: CUT }, pool: pooled });
+    expect(answer).not.toHaveProperty('droppedWithheldKeys');
+  });
+
+  it.each([
+    ['mysql', 'mysql://app:p/w@db.internal/ledger?x=a@b'],
+    ['postgres', 'postgres://h1:5432,h2:5432/ledger?x=a@b'],
+    ['mysql', 'mysql://[::1]:99999/ledger@b'],
+  ])('%s %s: saved as shown with the secret, it stays; an address the author writes replaces it', async (driver, url) => {
+    const b = await boot({ ...LEGACY, driver, config: { url } });
+    const served = await b.door.getDatasource('ledger');
+
+    const answer = await b.door.updateDatasource('ledger', { config: served!.config }, { value: 'entered' });
+    expect(answer).not.toHaveProperty('droppedWithheldKeys');
+    expect(atRestConfigs(b)).toEqual({ row: { url }, slot: { url }, pool: { url } });
+
+    const written = { url: `${driver}://app@db.internal/ledger` };
+    await b.door.updateDatasource('ledger', { config: written }, { value: 'entered' });
+    expect(atRestConfigs(b)).toEqual({ row: written, slot: written, pool: written });
+  });
+});
+
+describe('a stored object in the config-level `ssl` key, over the metadata save', () => {
+  it('is read without its secret members; the save refuses the row on any edit and leaves it as it is', async () => {
+    const config = { host: 'db.internal', database: 'ledger', ssl: { ca: 'CA', key: 'stored', passphrase: 'stored', pfx: 'stored' } };
+    const b = await boot({ ...LEGACY, config });
+    expect((await b.door.getDatasource('ledger'))?.config).toEqual({ ...config, ssl: { ca: 'CA' } });
+
+    await expect(b.door.updateDatasource('ledger', { label: 'Ledger 2' })).rejects.toMatchObject({ status: 422 });
+    expect(b.atRest().config).toEqual(config);
+  });
+});

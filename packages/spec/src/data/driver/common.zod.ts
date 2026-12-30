@@ -209,7 +209,8 @@ const URL_UNREADABLE_LOGIN_REFUSED = (key: string): string =>
   + '`user@host`, is fine) and bind the secret instead: the Setup → Datasources connection form\'s '
   + 'secret field hands it to the datasource secret binder, which encrypts it into `sys_secret` and '
   + 'stores only an opaque handle at `external.credentialsRef` — or reference the secrets store directly '
-  + 'with `external.credentialsRef`. '
+  + 'with `external.credentialsRef`. A stored address of this kind is shown up to its first `:` and from '
+  + 'its last `@` on: check the host before you save it. '
   + CODE_DEFINED_CREDENTIAL_ROUTE;
 
 /**
@@ -373,9 +374,10 @@ export const CREDENTIAL_URL_QUERY_PARAM_NAMES: readonly string[] =
  *    is the TLS options themselves. The pair is judged by the object's members
  *    (`sslParamSecretMembers`, `./url-boundary.ts`), so a profile name
  *    (`Amazon RDS`), a boolean and an object without key material are served
- *    as stored. The private key (`key`) has a slot, `key` of the
- *    datasource-level `ssl` block, so the mysql contract refuses it
- *    (`mysql.zod.ts`); `passphrase` and `pfx` have none.
+ *    as stored, and an object with some is served without those members. The
+ *    private key (`key`) has a slot, `key` of the datasource-level `ssl` block,
+ *    so the mysql contract refuses it (`mysql.zod.ts`); `passphrase` and `pfx`
+ *    have none.
  *  - mongodb, `mongodb@7.10.0` — `proxyPassword`,
  *    `tlsCertificateKeyFilePassword`, `key`, `passphrase`, `pfx`:
  *    connection-string options too, in any letter case.

@@ -901,31 +901,50 @@ describe('the datasource read rewrites a special-scheme URL\'s password where th
   });
 });
 
-describe('mysql `?ssl=`: hidden when its TLS options hold key material, served as stored otherwise', () => {
+describe('mysql `?ssl=`: the secret members of its TLS options are hidden, the rest is served', () => {
   const address = (value: string) => `mysql://svc@db:3306/app?charset=utf8mb4&ssl=${value}&connectTimeout=10`;
-  const SERVED = 'mysql://svc@db:3306/app?charset=utf8mb4&connectTimeout=10';
+  const NO_PAIR = 'mysql://svc@db:3306/app?charset=utf8mb4&connectTimeout=10';
+  const encoded = (options: unknown) => encodeURIComponent(JSON.stringify(options));
   const forms = (options: unknown): string[] => {
     const text = JSON.stringify(options);
     return [text, encodeURIComponent(text), encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (run) => run.toLowerCase())];
   };
+  const expectServed = (stored: string, served: string) => {
+    expect(redactDatasourceConfig('mysql', { url: stored }), stored)
+      .toEqual({ config: { url: served }, redactedKeys: ['url'], redactedPaths: [['url']] });
+    expect(redactUrlCredentials(served), 'the served form is stable').toBe(served);
+  };
 
   it.each([
-    [{ key: 'fixture-key' }],
-    [{ KEY: 'fixture-key' }],
-    [{ passphrase: 'fixture-passphrase' }],
-    [{ pfx: 'fixture-bundle' }],
-    [{ rejectUnauthorized: false, ca: 'fixture-ca', cert: 'fixture-cert', key: 'fixture-key' }],
-  ])('%j is hidden, plain and percent-encoded, and the rest of the query is served', (options) => {
-    for (const value of forms(options)) {
-      expect(redactDatasourceConfig('mysql', { url: address(value) }), value)
-        .toEqual({ config: { url: SERVED }, redactedKeys: ['url'], redactedPaths: [['url']] });
-    }
+    [{ key: 'fixture-key' }, {}],
+    [{ KEY: 'fixture-key' }, {}],
+    [{ passphrase: 'fixture-passphrase', ca: 'fixture-ca' }, { ca: 'fixture-ca' }],
+    [{ pfx: 'fixture-bundle', rejectUnauthorized: true }, { rejectUnauthorized: true }],
+    [
+      { rejectUnauthorized: false, ca: 'fixture-ca', cert: 'fixture-cert', key: 'fixture-key', passphrase: '' },
+      { rejectUnauthorized: false, ca: 'fixture-ca', cert: 'fixture-cert' },
+    ],
+  ])('%j is served as %j, plain and percent-encoded, and the rest of the query as stored', (options, rest) => {
+    for (const value of forms(options)) expectServed(address(value), address(encoded(rest)));
   });
 
-  it('an object that names key material but does not parse is hidden too', () => {
-    for (const value of ['{"key":"fixture-key"', '%7B%22key%22%3A%22fixture%zz%22', '{"key":"fixture-key",}']) {
-      expect(redactUrlCredentials(address(value)), value).toBe(SERVED);
-    }
+  // What `URLSearchParams` makes of the pair, which is how the client reads it.
+  it.each([
+    ['an invalid byte beside the quote', 'ssl=%7B%22key%22%3A%22%FF%5Cnfixture-key%22%2C%22ca%22%3A%22c%22%7D', 'ssl='],
+    ['a truncated multi-byte escape', 'ssl=%7B%22key%22%3A%22%E4%B8%5Cnfixture-key%22%2C%22ca%22%3A%22c%22%7D', 'ssl='],
+    ['a tab in the member name', 'ssl={"k\tey":"fixture-key","ca":"c"}', 'ssl='],
+    ['a tab in the parameter name', 's\tsl={"key":"fixture-key","ca":"c"}', 's\tsl='],
+  ])('%s', (_case, pair, name) => {
+    const read = Object.fromEntries(new URL(`mysql://db/app?${pair}`).searchParams);
+    expect(JSON.parse(read.ssl!).key).toContain('fixture-key');
+    expectServed(`mysql://svc@db/app?${pair}`, `mysql://svc@db/app?${name}${encoded({ ca: 'c' })}`);
+  });
+
+  it.each([
+    '{"key":"fixture-key"', '{"key":"fixture-key",}', '[{"key":"fixture-key"}]',
+    encodeURIComponent(JSON.stringify('{"key":"fixture-key"}')),
+  ])('%s is no object of TLS options but names key material: the whole parameter is hidden', (value) => {
+    expectServed(address(value), NO_PAIR);
   });
 
   it.each([
@@ -966,13 +985,13 @@ describe('mongodb `options`: every secret the client reads there is hidden, and 
     expect(redactedPaths).toEqual([path]);
   });
 
-  it('two named providers of one family are both hidden, a name with a dot included', () => {
+  it('two named providers of one family are both hidden', () => {
     const { config, redactedPaths } = redactDatasourceConfig('mongodb', at(KMS, {
       'aws:one': { accessKeyId: 'a', secretAccessKey: 'fixture-secret' },
-      'aws:o.n': { accessKeyId: 'b', secretAccessKey: 'fixture-secret' },
+      'aws:o_n': { accessKeyId: 'b', secretAccessKey: 'fixture-secret' },
     }));
-    expect(config).toEqual(at(KMS, { 'aws:one': { accessKeyId: 'a' }, 'aws:o.n': { accessKeyId: 'b' } }));
-    expect(redactedPaths).toEqual([[...KMS, 'aws:o.n', 'secretAccessKey'], [...KMS, 'aws:one', 'secretAccessKey']]);
+    expect(config).toEqual(at(KMS, { 'aws:one': { accessKeyId: 'a' }, 'aws:o_n': { accessKeyId: 'b' } }));
+    expect(redactedPaths).toEqual([[...KMS, 'aws:o_n', 'secretAccessKey'], [...KMS, 'aws:one', 'secretAccessKey']]);
   });
 
   it('CONTROL: what is no secret there is served as stored', () => {
@@ -990,6 +1009,20 @@ describe('mongodb `options`: every secret the client reads there is hidden, and 
       },
     };
     expect(redactDatasourceConfig('mongodb', stored)).toEqual({ config: stored, redactedKeys: [], redactedPaths: [] });
+  });
+});
+
+describe('mongodb `autoEncryption`: a key that is no provider name, and an array, are served as stored', () => {
+  it.each([
+    // Refused by the client's own parser: a name is letters, digits and `_`.
+    [{ kmsProviders: { 'aws:a.b': { secretAccessKey: 'fixture' } } }],
+    [{ kmsProviders: { 'aws:': { secretAccessKey: 'fixture' }, 'local:a:b': { key: 'fixture' }, 'gcp:a-b': { privateKey: 'fixture' } } }],
+    [{ tlsOptions: { 'x.y': { tlsCertificateKeyFilePassword: 'fixture' }, 'aws:a.b': { tlsCertificateKeyFilePassword: 'fixture' } } }],
+    [{ kmsProviders: [{ secretAccessKey: 'fixture', key: 'fixture' }], tlsOptions: [{ tlsCertificateKeyFilePassword: 'fixture' }] }],
+    [{ kmsProviders: { 'local:x': [{ key: 'fixture' }] }, tlsOptions: { aws: [{ tlsCertificateKeyFilePassword: 'fixture' }] } }],
+  ])('%j', (autoEncryption) => {
+    const config = { options: { autoEncryption } };
+    expect(redactDatasourceConfig('mongodb', config)).toEqual({ config, redactedKeys: [], redactedPaths: [] });
   });
 });
 

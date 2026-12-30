@@ -201,16 +201,23 @@ Two things live **outside** `config`, because they are not driver-specific:
   A MySQL `url` can carry TLS options in its `ssl` parameter, as a JSON object.
   A private key (`key`) in it is refused: leave the parameter out and move its
   settings to the `ssl` block. A profile name (`?ssl=Amazon%20RDS`) and an
-  object without key material are accepted and served as written. The block has
-  no slot for a `passphrase` or a `pfx` bundle; see
+  object without key material are accepted and served as written. An object with
+  key material is served without its `key`, `passphrase` and `pfx`, and with the
+  rest (`ca`, `cert`, `rejectUnauthorized`). The block has no slot for a
+  `passphrase` or a `pfx` bundle; see
   [Secret-shaped keys with no binder slot](#secret-shaped-keys-with-no-binder-slot-accepted-at-rest-risk).
 - **The login** — a bound secret, never `config`. A connection `url` (and
-  `syncUrl`) takes at most a username (`user@host`). A reserved character in a
-  user name or password (`/`, `?`, `#`, `@`, `:`) must be percent-encoded;
-  written as it is, no database client can read the address, and it is refused
-  with every driver. A row stored with such an address is served without
-  everything from the first `:` of its user part to the last `@`; to repair it,
-  keep the address as it is shown and enter the password in the secret field.
+  `syncUrl`) takes at most a username (`user@host`). A password does not belong
+  in the address. Percent-encode a reserved character of the user name (`/` is
+  `%2F`). An address in which what follows the `:` before the first `/`, `?` or
+  `#` is not a port number, while an `@` stands further on
+  (`mysql://user:pa/ss@host/db`), is one no database client can read; it is
+  refused with every driver. A row stored with such an address is served without
+  everything from that `:` to the last `@`. To repair it, check the host of the
+  address shown and save it with the password in the secret field. Where the
+  host is not certain, as with a second `@` further on, that save keeps the
+  stored address: write another one, or fill in `host`, `port`, `database` and
+  `username` instead.
 - **`schemaMode`** — the ownership mode, declared next to `driver`.
 
 A plugin-contributed driver (`com.vendor.snowflake`) has no contract in this
@@ -284,16 +291,23 @@ read as written here. Where one option stands twice in two letter cases, the
 client takes the last one; both are withheld on read. An edit that writes a
 stored option in another letter case replaces the stored one.
 
+A named provider is the provider, a `:` and a name of letters, digits and `_`
+(`aws:one`). The client refuses to start on any other name, and a value stored
+under one is served as written.
+
 The same storage and read rule holds for the query string of `config.url`. `proxyPassword`,
 `tlsCertificateKeyFilePassword`, `key`, `passphrase` and `pfx`, and
 `password2` / `password3` in a `mysql` URL (the second and third authentication
 factors), are accepted there, stored as plain text and stripped on read
 (`HIDDEN_URL_QUERY_PARAM_NAMES`), whichever driver the URL belongs to. Two
-parameters are judged by their value and stripped whole:
-`authMechanismProperties` when it holds `AWS_SESSION_TOKEN`, and `ssl` when its
-JSON object holds a `passphrase` or a `pfx` (or a `key`, in a row stored before
-that was refused). A save that returns the URL as it was
-served keeps the stripped parameters; when you edit the URL, write them again.
+parameters are judged by their value: `authMechanismProperties` is stripped,
+whole, when it holds `AWS_SESSION_TOKEN`, and an `ssl` whose JSON object holds a
+`passphrase` or a `pfx` (or a `key`, in a row stored before that was refused) is
+served without those members. An `ssl` value that is no JSON object but names one
+of them is stripped whole. A save that returns the URL as it was served keeps
+what was stripped. When you edit the URL, write it again: an edit keeps what the
+URL shows, `ca` and `rejectUnauthorized` included, and drops the stripped
+parameter or member itself.
 A parameter the client reads the login password from is refused instead: bind
 that secret.
 

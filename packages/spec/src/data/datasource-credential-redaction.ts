@@ -115,7 +115,7 @@ import {
 } from './driver/common.zod';
 import { getDriverConfigSchema, resolveDriverId } from './driver/config-registry.zod';
 import { mongoOptionSpellings } from './driver/mongo-option-name';
-import { SSL_SECRET_MEMBERS, unreadableLoginSpan, urlUserinfoSpan } from './driver/url-boundary';
+import { SSL_SECRET_MEMBERS, sslPairWithoutSecrets, unreadableLoginSpan, urlUserinfoSpan } from './driver/url-boundary';
 
 // The canonical spellings and former aliases MOVED to `driver/common.zod.ts`
 // with the nested-position fix: the write door's passthrough walk
@@ -150,6 +150,9 @@ import { SSL_SECRET_MEMBERS, unreadableLoginSpan, urlUserinfoSpan } from './driv
 const RETIRED_CREDENTIAL_KEYS: Record<string, readonly string[]> = {
   turso: ['encryptionKey'],
 };
+
+/** A provider name the client accepts; measured, see {@link PASSTHROUGH_SECRET_PATHS}. */
+const KMS_PROVIDER_NAME_RE = /^(?:aws|azure|gcp|kmip|local)(?::[A-Za-z0-9_]+)?$/;
 
 /** The secret leaves of a CSFLE KMS provider, by family; measured, see {@link PASSTHROUGH_SECRET_PATHS}. */
 const KMS_PROVIDER_SECRETS: Readonly<Record<string, readonly string[]>> = {
@@ -227,8 +230,11 @@ const KMS_PROVIDER_SECRETS: Readonly<Record<string, readonly string[]>> = {
  *    - a provider can carry a name, `FAMILY:NAME` (`aws:one`), and is read by
  *      the same leaves as the plain family: the instrumented constructor reads
  *      them for `aws:`, `azure:`, `gcp:` and `local:`. The native parser
- *      accepts letters, digits and `_` in the name and the family in lower
- *      case only (`AWS:one` throws);
+ *      (libmongocrypt 1.20.5) takes a non-empty name of letters, digits and `_`
+ *      and the family in lower case, and refuses the client for any other:
+ *      "Must be of the form `<provider type>:<name>` where `<name>` only contain
+ *      characters [a-zA-Z0-9_]". Run for every character up to U+024F
+ *      ({@link KMS_PROVIDER_NAME_RE});
  *    - `azure` and `gcp` take an `accessToken` in place of the client secret
  *      and the private key; the same constructor reads it;
  *    - `proxyOptions.proxyPassword`: a key request sends it to the SOCKS5
@@ -237,8 +243,10 @@ const KMS_PROVIDER_SECRETS: Readonly<Record<string, readonly string[]>> = {
  *      that provider reads it as the key's passphrase.
  *    `kmip`, the remaining family, has no secret leaf of its own.
  *
- * A step that ends in `*` matches every key that starts with what precedes it
- * ({@link concretePaths}): `aws:*` is every named `aws` provider, `*` every key.
+ * A step that ends in `*` stands for the provider names that start with what
+ * precedes it ({@link concretePaths}): `aws:*` is every named `aws` provider,
+ * `*` every provider. A key the client takes for no provider name is served as
+ * stored: nothing reads it, and the client refuses to start on it.
  * The step after `options` is an option name of the client and matches in any
  * letter case, every step below it as written, which is how the client reads
  * them (measured, `driver/mongo-option-name.ts`). An option written twice in two
@@ -277,8 +285,8 @@ const SSL_OBJECT_DRIVERS: readonly string[] = ['postgres', 'mysql', 'mssql'];
 
 /**
  * The nested config paths this module hides for `driver` — the passthrough
- * sibling of {@link redactableConfigKeys}. A step that ends in `*` matches every
- * key that starts with what precedes it; the paths a given config actually had
+ * sibling of {@link redactableConfigKeys}. A step that ends in `*` stands for the
+ * provider names that start with what precedes it; the paths a given config actually had
  * hidden, each step a real key, are `redactedPaths` of
  * {@link redactDatasourceConfig}, and the write-path inverse
  * (`service-datasource`'s `restoreRedactedConfig`) walks those.
@@ -506,7 +514,9 @@ export function redactUrlPassword(value: string): string {
  * round-trip through the wizard as a literal new credential and then be
  * REFUSED at the write door — the same reasoning as the dropped inline keys.
  * A query left empty takes its `?` with it, so the served shape is exactly
- * what the write door accepts.
+ * what the write door accepts. The one pair that is not removed whole is `ssl`
+ * with a JSON object of TLS options: only its secret members go
+ * (`sslPairWithoutSecrets`), as from an object in the config-level `ssl` key.
  *
  * `params` defaults to the datasource set; the connector read redactor
  * (`integration/connector-credential-redaction.ts`) passes its own name list
@@ -525,7 +535,11 @@ export function redactUrlCredentialQueryParams(
   const kept = head
     .slice(queryIdx + 1)
     .split('&')
-    .filter((pair) => credentialQueryParamOf(pair, params) === undefined);
+    .flatMap((pair) => {
+      const name = credentialQueryParamOf(pair, params);
+      if (name === undefined) return [pair];
+      return (name === 'ssl' ? sslPairWithoutSecrets(pair) : undefined) ?? [];
+    });
   const base = head.slice(0, queryIdx);
   return `${kept.length > 0 ? `${base}?${kept.join('&')}` : base}${fragment}`;
 }
@@ -694,14 +708,15 @@ function passthroughPathsIn(config: Record<string, unknown>, path: readonly stri
 
 /**
  * `path` as the paths `container` really has: a step that ends in `*` becomes
- * every key there that starts with what precedes it, any other step stays.
+ * every provider name there that starts with what precedes it, any other step
+ * stays.
  */
 function concretePaths(container: unknown, path: readonly string[]): (readonly string[])[] {
   if (path.length === 0) return [[]];
   const [head, ...rest] = path as [string, ...string[]];
   if (!container || typeof container !== 'object' || Array.isArray(container)) return [];
   const node = container as Record<string, unknown>;
-  const keys = head.endsWith('*') ? Object.keys(node).filter((key) => key.startsWith(head.slice(0, -1))) : [head];
+  const keys = head.endsWith('*') ? Object.keys(node).filter((key) => KMS_PROVIDER_NAME_RE.test(key) && key.startsWith(head.slice(0, -1))) : [head];
   return keys.flatMap((key) => concretePaths(node[key], rest).map((tail) => [key, ...tail]));
 }
 

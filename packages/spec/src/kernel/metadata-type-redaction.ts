@@ -300,6 +300,10 @@ export type MetadataCarryForwardRetirement = (
  * of such an address asks for exactly this edit, the address without its login
  * and the secret bound, and the read serves the address in that form already.
  * Put back, it would keep the datasource unreachable beside a working secret.
+ * Only on the save that binds the secret, so no other edit moves the address;
+ * and only where the served form is certain to name the author's host
+ * (`hostIsCertain`): elsewhere the stored address stays until the author writes
+ * another.
  */
 function datasourceInlineCredentialsRetiredByBinding(
   incoming: Record<string, unknown>,
@@ -309,9 +313,10 @@ function datasourceInlineCredentialsRetiredByBinding(
   if (!external || typeof external !== 'object' || Array.isArray(external)) return [];
   const ref = (external as { credentialsRef?: unknown }).credentialsRef;
   if (typeof ref !== 'string' || ref === '') return [];
-  const config = stored?.config;
+  const storedRef = (stored?.external as { credentialsRef?: unknown } | null | undefined)?.credentialsRef;
+  const config = ref !== storedRef ? stored?.config : undefined;
   const unreadable = config && typeof config === 'object' && !Array.isArray(config)
-    ? Object.entries(config).filter(([, value]) => typeof value === 'string' && unreadableLoginSpan(value) !== undefined)
+    ? Object.entries(config).filter(([, value]) => typeof value === 'string' && unreadableLoginSpan(value)?.hostIsCertain === true)
     : [];
   return [...refusedCredentialKeys(incoming.driver), ...unreadable.map(([key]) => key)].map((key) => `config.${key}`).sort();
 }
