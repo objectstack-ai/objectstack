@@ -844,6 +844,11 @@ function lengthOf(v: unknown): number {
 }
 
 /**
+ * What the type check says of a mixed result, see {@link registerNumericCoercions}.
+ */
+export type MixedNumberReading = 'by-value' | 'at-compile' | 'by-left-operand';
+
+/**
  * Register mixed `double <op> int` / `int <op> double` arithmetic overloads.
  *
  * cel-js types a record field number as `double` and a bare integer literal as
@@ -858,8 +863,17 @@ function lengthOf(v: unknown): number {
  * numeric arithmetic. Pure `int op int` is untouched, so integer division
  * (`7 / 2 == 3`) keeps its semantics — these overloads only fire when the two
  * operands are genuinely a `double` and an `int`.
+ *
+ * `reading` is what the type check says of that result (#46986). `by-value`, the
+ * default, declares it `dyn`: the next step looks at the value, a `double`.
+ * `by-left-operand` declares nothing, and cel-js then takes the left operand's
+ * type: `100 - record.n` counts as an int, so `(100 - record.n) * 2` faults on
+ * every row and `100 - record.n == 93` is false. It stays only as the engine's
+ * second reading, `leftOperandReading` in `cel-engine.ts`. `at-compile` is
+ * `by-value` with one difference: a decimal written first keeps its type. Only
+ * the compile check asks for it, and `compileEnv` there says why.
  */
-export function registerNumericCoercions(env: Environment): Environment {
+export function registerNumericCoercions(env: Environment, reading: MixedNumberReading = 'by-value'): Environment {
   const ops: Record<string, (a: number, b: number) => number> = {
     '+': (a, b) => a + b,
     '-': (a, b) => a - b,
@@ -867,10 +881,13 @@ export function registerNumericCoercions(env: Environment): Environment {
     '/': (a, b) => a / b,
     '%': (a, b) => a % b,
   };
+  // Undeclared, cel-js takes the left operand's type.
+  const decimalFirst = reading === 'by-value' ? ': dyn' : '';
+  const wholeFirst = reading === 'by-left-operand' ? '' : ': dyn';
   for (const [op, fn] of Object.entries(ops)) {
     const impl = (a: unknown, b: unknown) => fn(Number(a), Number(b));
-    env.registerOperator(`double ${op} int`, impl);
-    env.registerOperator(`int ${op} double`, impl);
+    env.registerOperator(`double ${op} int${decimalFirst}`, impl);
+    env.registerOperator(`int ${op} double${wholeFirst}`, impl);
   }
   return env;
 }
