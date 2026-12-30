@@ -242,6 +242,8 @@ jobs:
             echo "\`ui/scripts/test-file-timings.mjs merge\`; nothing here was hand-edited, and no bound,"
             echo "timeout or matrix entry was touched."
             echo
+            echo "Clause-②: no"
+            echo
             cat "$RUNNER_TEMP/summary.md"
             echo
             echo "## Source"
