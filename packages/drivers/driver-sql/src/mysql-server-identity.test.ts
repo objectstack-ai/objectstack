@@ -78,10 +78,25 @@ describe('what a MySQL driver declares (#45965)', () => {
     expect(driver.supports.skipLockedRows).toBe(false);
   });
 
+  it('window functions are asked for by running one, whatever the version says (#47173)', async () => {
+    const refused = Object.assign(new Error('You have an error in your SQL syntax'), { code: 'ER_PARSE_ERROR', sqlState: '42000' });
+    for (const [version, has] of [['5.7.44-log', false], ['10.1.48-MariaDB', false], ['8.0.46', true], ['5.7.25-TiDB-v7.5.0', true]] as const) {
+      const on = answering(async (sql) => { if (!has && /over \(/i.test(sql)) throw refused; return [[{ sv: version }], []]; });
+      expect(on.serverWindowFunctions, 'before connect() it speaks for the driver').toBe(true);
+      await on.connect();
+      expect(on.serverWindowFunctions, version).toBe(has);
+      await on.disconnect();
+    }
+    const lost = Object.assign(new Error('Connection lost'), { code: 'PROTOCOL_CONNECTION_LOST' });
+    driver = answering(async (sql) => { if (/over \(/i.test(sql)) throw lost; return [[{ sv: '8.0.46' }], []]; });
+    await expect(driver.connect()).rejects.toBe(lost);
+  });
+
   it('another dialect names no product', async () => {
     driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     await driver.connect();
     expect(driver.serverProduct).toBeUndefined();
+    expect(driver.serverWindowFunctions).toBe(true);
   });
 });
 
@@ -92,6 +107,7 @@ declareDialectCell(MYSQL_CELL, 'the server names itself at connect (#45965)', (c
       await driver.connect();
       expect(driver.serverProduct).toBe('mysql');
       expect(driver.supports.skipLockedRows).toBe(true);
+      expect(driver.serverWindowFunctions).toBe(true);
     } finally {
       await driver.disconnect();
     }

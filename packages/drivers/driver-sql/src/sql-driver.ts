@@ -255,6 +255,7 @@ import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
 import { serverProductOf, skipsLockedRows } from './sql-driver-skip-locked.js';
+import { knownMysqlServer } from './mysql-server-identity.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
@@ -5474,6 +5475,7 @@ export class SqlDriver implements IDataDriver {
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
   /** [#45965] The product behind a MySQL client once connected, else `undefined`; read structurally by `plugin-sharing`. */ public get serverProduct() { return serverProductOf(this.knex); }
+  /** [#47173] `false` once a connected MySQL-family server refused a window function; read structurally by the engine (`aggregate-order-cut.ts`). */ public get serverWindowFunctions(): boolean { return knownMysqlServer(this.knex)?.windowFunctions !== false; }
   /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
   public textCollationForNewTables(): Promise<string | null> {
     return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));

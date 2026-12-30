@@ -567,6 +567,49 @@ for (const cell of CELLS) {
         }
       });
 
+      it('[#47173] a server without window functions: a `limit` alone is answered as before, an order or an `offset` is refused', async () => {
+        // What `connect()` records of a MySQL before 8.0 or a MariaDB before 10.2; no such server runs in CI.
+        Object.defineProperty(driver, 'serverWindowFunctions', { value: false, configurable: true });
+        try {
+          const whole = await post(byRegion);
+          expect((await post({ ...byRegion, limit: 2 })).body).toEqual({ object: DEALS, records: whole.body.records.slice(0, 2), total: 5, hasMore: true });
+          for (const asked of [{ orderBy: [{ field: 'n', order: 'desc' }] }, { limit: 2, offset: 2 }]) {
+            expect((await refused({ ...byRegion, ...asked }, 'INVALID_QUERY')).error).toContain('window functions');
+          }
+        } finally {
+          delete (driver as any).serverWindowFunctions;
+        }
+      });
+
+      it('[#47173] the names of the row: a `limit` answers the columns the whole does, and what the whole refuses it refuses', async () => {
+        const count = (alias: string) => ({ function: 'count', alias });
+        const sum = (alias: string) => ({ function: 'sum', field: 'amount', alias });
+        const long = 'n'.repeat(70);
+        // One name twice is refused before any read, with and without a `limit`.
+        for (const body of [{ groupBy: ['region', 'region'], aggregations: [count('n')] }, { groupBy: ['region'], aggregations: [count('region')] }]) {
+          await refused(body, 'INVALID_QUERY');
+          await refused({ ...body, limit: 2 }, 'INVALID_QUERY');
+        }
+        const rows = (res: { status: number; body: any }) => {
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+          return res.body.records.map((r: any) => JSON.stringify(r)).sort();
+        };
+        for (const body of [
+          { groupBy: ['region', { field: 'region', alias: 'again' }], aggregations: [count('n')] },
+          // Names a database may read as one: by case, and past its longest name.
+          // (MySQL itself refuses the whole of this one: it reads the alias in the GROUP BY.)
+          ...(cell.id === 'mysql' ? [] : [{ groupBy: ['region'], aggregations: [count('Region')] }]),
+          { groupBy: ['region', { field: 'stage', alias: 'Region' }], aggregations: [count('n'), sum('N')] },
+          { groupBy: [{ field: 'region', alias: `${long}a` }, { field: 'stage', alias: `${long}b` }], aggregations: [count('n')] },
+          { groupBy: ['region'], aggregations: [count(long)] },
+        ]) {
+          const whole = await post(body);
+          const cut = await post({ ...body, limit: 100 });
+          expect(rows(cut), JSON.stringify(body)).toEqual(rows(whole));
+          expect({ total: cut.body.total, hasMore: cut.body.hasMore }).toEqual({ total: whole.body.total, hasMore: false });
+        }
+      });
+
       // A `limit` alone was here too, until the first page had to agree with the
       // pages an `offset` reads: it is ordered by the grouped fields, above.
       it('CONTROL — no orderBy, limit or offset: the driver is handed no order, and the answer is the groups as the driver gives them', async () => {

@@ -7,7 +7,7 @@
  * statement that groups: `engine.aggregate('crm_order', query,
  * { [AGGREGATE_ORDER_CUT]: { orderBy: [{ field: 'revenue', order: 'desc' }],
  * limit: 5 } })` reaches a SQL driver as
- * `SELECT g.*, COUNT(*) OVER () AS __os_total_groups FROM (<the grouped
+ * `SELECT g.…, COUNT(*) OVER () AS __os_total_groups FROM (<the grouped
  * statement>) g ORDER BY … LIMIT 5`.
  *
  * ## An engine-internal option, never a wire key
@@ -236,6 +236,16 @@ export function driverCompilesAggregateOrderCut(
   return typeof mode === 'string' && TURSO_SQL_FACES.has(mode);
 }
 
+/**
+ * Did the server behind this driver refuse a window function? The cut counts
+ * the groups with one, so a named driver on such a server (MySQL before 8.0,
+ * MariaDB before 10.2) does not serve it. `driver-sql` asks at `connect()` and
+ * says `false`; a driver that says nothing is on a server that has them.
+ */
+function serverRefusesWindowFunctions(driver: unknown): boolean {
+  return (driver as { readonly serverWindowFunctions?: unknown } | undefined)?.serverWindowFunctions === false;
+}
+
 type CodedError = Error & {
   code?: string; status?: number; httpStatus?: number;
   object?: string; param?: string;
@@ -349,6 +359,12 @@ export function aggregateOrderCutRefusal(
       `this read's driver '${driverNameOf(facts.driver)}' does not order and cut groups in its own statement, and `
       + `the groups are never ordered or cut in the application instead. Ask without ${asked}, or query `
       + 'an object stored in a SQL database.',
+    );
+  }
+  if (serverRefusesWindowFunctions(facts.driver)) {
+    return refuse(
+      'this read\'s database server has no window functions, and the statement that orders and cuts groups counts '
+      + `them with one (MySQL has them from 8.0, MariaDB from 10.2). Ask without ${asked}, or upgrade the server.`,
     );
   }
   if (facts.hasHaving) {

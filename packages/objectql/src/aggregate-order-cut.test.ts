@@ -334,6 +334,20 @@ describe('[aggregate order and cut] a declinable request is DECLINED where it ca
     expect(rec.calls).toEqual([]);
   });
 
+  it('a named driver whose server has no window functions declines, and refuses a request that may not be declined', async () => {
+    const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
+    rec.driver.serverWindowFunctions = false;
+    const request: AggregateOrderCutRequest = { orderBy: [], limit: 2, declinable: true };
+    expect(await engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut(request))).toEqual([]);
+    expect(request.outcome).toBeUndefined();
+    expect(request.declined?.reason).toContain('window functions');
+    for (const asked of [TOP_TWO(), { orderBy: [], offset: 2 }] as AggregateOrderCutRequest[]) {
+      const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER }, withCut(asked)));
+      expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_QUERY', status: 400 });
+    }
+    expect(rec.calls).toEqual([]);
+  });
+
   it('an aggregated column named like the group count declines too: the caller built nothing wrong', async () => {
     const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
     const request: AggregateOrderCutRequest = { orderBy: [], limit: 2, declinable: true };

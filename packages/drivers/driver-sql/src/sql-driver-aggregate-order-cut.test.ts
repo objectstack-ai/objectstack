@@ -172,7 +172,9 @@ function declareCell(cell: DialectCell): void {
       }
       const statement = seen.find((s) => /count\(\*\) over \(\)/i.test(s));
       expect(statement, seen.join('\n')).toBeDefined();
-      expect(statement).toMatch(/order by .*revenue/i);
+      // The order is over the derived table's own name for `revenue`, its second column.
+      expect(statement).toMatch(/__os_c1\W+ as \W*revenue/i);
+      expect(statement).toMatch(/order by .*__os_c1/i);
       expect(statement).toMatch(/\blimit\b|\bfetch\b|\btop\b/i);
       expect(statement).toMatch(/group by/i);
     });
