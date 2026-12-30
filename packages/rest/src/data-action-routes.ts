@@ -1358,6 +1358,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // [#47112] A caller who may not read the job object lists the jobs
                 // they started, see `import-job-starter.ts`. A caller who may read
                 // it lists what that permission shows, their own jobs among them.
+                // The engine keeps to the active organization where the deployment
+                // has a wall; `isOwnImportJob` keeps to it everywhere.
                 const starter = importJobStarter(context);
                 const listJobs = async (): Promise<any[]> => {
                     try {

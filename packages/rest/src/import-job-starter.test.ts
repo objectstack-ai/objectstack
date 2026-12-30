@@ -125,9 +125,10 @@ describe('[#47112] the import-job routes, for a person who may not read the job 
         expect(await list({ userId: 'u1', tenantId: 'org_a' })).toBe(500);
     });
 
-    it('CONTROL: a person who may read the job object lists every job of the organization', async () => {
+    it('CONTROL: a person who may read the job object lists what that permission shows, as before', async () => {
         const { list, refuseWith } = await boot();
         refuseWith(undefined);
-        expect(await list({ userId: 'u1', tenantId: 'org_a' })).toEqual(['a_other', 'a_mine']);
+        // Every job: this store has no wall between organizations, and the route adds none.
+        expect(await list({ userId: 'u1', tenantId: 'org_a' })).toEqual(['a_other', 'b_mine', 'a_mine']);
     });
 });

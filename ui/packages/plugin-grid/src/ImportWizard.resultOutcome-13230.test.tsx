@@ -110,7 +110,8 @@ async function runBackground(ds: object, cancel = false, language?: string) {
   fireEvent.click(within(background).getByRole('checkbox'));
   fireEvent.click(screen.getByTestId('import-run-btn'));
   if (cancel) fireEvent.click(await screen.findByTestId('import-cancel-async', undefined, WAIT));
-  await screen.findByTestId('import-close-btn', undefined, WAIT);
+  // After a cancel the wizard spends up to ten reads, 800 ms apart, on the outcome.
+  await screen.findByTestId('import-close-btn', undefined, cancel ? { timeout: 12000 } : WAIT);
 }
 
 function expectHeadline(expected: string) {
