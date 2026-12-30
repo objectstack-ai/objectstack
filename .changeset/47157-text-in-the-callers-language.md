@@ -3,6 +3,7 @@
 "@objectstack/core": minor
 "@objectstack/runtime": minor
 "@objectstack/platform-objects": patch
+"@objectstack/metadata-core": patch
 ---
 
 feat(runtime): a text a hook or an action only shows can be in the language of the person who asked
