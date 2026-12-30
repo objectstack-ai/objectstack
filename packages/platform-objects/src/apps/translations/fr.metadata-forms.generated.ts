@@ -4631,21 +4631,92 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   sharing_rule: {
     label: "Règle de partage",
     description: "Une règle qu’un package déclare pour partager des enregistrements ; les organisations créent les leurs dans Configuration",
-    fields: {
-      name: {
-        label: "Nom"
+    sections: {
+      basics: {
+        label: "Informations de base",
+        description: "Le nom de la règle, et si elle donne accès."
       },
+      records: {
+        label: "Enregistrements à partager",
+        description: "La règle partage les enregistrements d’un objet qui répondent à une condition."
+      },
+      access: {
+        label: "Qui obtient l’accès",
+        description: "Avec qui les enregistrements correspondants sont partagés, et ce que ces personnes peuvent faire."
+      }
+    },
+    fields: {
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom que les utilisateurs voient, par exemple Grandes affaires pour la comptabilité."
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique en snake_case."
+      },
+      description: {
+        label: "Description",
+        helpText: "Pourquoi la règle existe, pour les administrateurs qui s’en occupent."
+      },
+      active: {
+        label: "Actif",
+        helpText: "Désactivez pour retirer l’accès accordé par cette règle tout en la conservant."
       },
       object: {
-        label: "Objet"
+        label: "Objet",
+        helpText: "L’objet dont cette règle partage les enregistrements."
+      },
+      type: {
+        label: "Type de règle",
+        helpText: "Comment la règle choisit ses enregistrements. Une règle les choisit toujours par une condition.",
+        options: {
+          criteria: "Par condition"
+        }
+      },
+      condition: {
+        label: "Condition",
+        helpText: "Seuls les enregistrements qui répondent à cette condition sont partagés."
       },
       sharedWith: {
-        label: "Partagé avec"
+        label: "Partagé avec",
+        helpText: "Indiquez un destinataire pour toute la règle, ou un champ qui désigne le destinataire sur chaque enregistrement."
+      },
+      "sharedWith.type": {
+        label: "Type de destinataire",
+        helpText: "Choisir une équipe, un poste, une unité commerciale ou une file d’attente partage avec toutes les personnes qui en font partie.",
+        options: {
+          user: "Utilisateur",
+          team: "Équipe",
+          position: "Poste",
+          business_unit: "Unité commerciale",
+          unit_and_subordinates: "Unité commerciale et subordonnées",
+          queue: "File d’attente",
+          field: "Champ de l’enregistrement"
+        }
+      },
+      "sharedWith.value": {
+        label: "Destinataire",
+        helpText: "ID ou code de l’utilisateur, de l’équipe, du poste ou de l’unité commerciale, ou nom de la file d’attente. Pour un champ de l’enregistrement, le nom de ce champ en snake_case."
+      },
+      "sharedWith.expandAs": {
+        label: "Portée de l’unité commerciale",
+        helpText: "À choisir lorsque le champ contient une unité commerciale : chaque enregistrement est partagé avec les membres de cette unité, ou aussi avec toutes les unités situées en dessous. Laissez vide lorsque le champ contient des utilisateurs.",
+        options: {
+          business_unit: "Cette unité seulement",
+          unit_and_subordinates: "Cette unité et celles situées en dessous"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "Uniquement au sein de l’entreprise de l’enregistrement",
+        helpText: "Partage chaque enregistrement seulement avec les titulaires du poste affectés dans l’entreprise de l’enregistrement ou au-dessus. Les enregistrements sans entreprise vont aux titulaires au sommet du groupe. Ne change rien tant qu’il y a moins de deux entreprises."
       },
       accessLevel: {
-        label: "Niveau d’accès"
+        label: "Niveau d’accès",
+        helpText: "Ce que les destinataires peuvent faire des enregistrements partagés.",
+        options: {
+          read: "Lecture",
+          edit: "Lecture et modification"
+        }
       }
     }
   },

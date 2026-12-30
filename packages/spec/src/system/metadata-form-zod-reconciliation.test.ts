@@ -2028,7 +2028,7 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['book', 'connector', 'doc', 'job', 'translation'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'connector', 'doc', 'job', 'sharing_rule', 'translation'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });
