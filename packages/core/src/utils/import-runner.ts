@@ -2063,8 +2063,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const flushPendingCreates = async (): Promise<void> => {
     if (pendingCreates.length === 0) return;
     flushSummaryStale = false;
-    coerceCtx.numbers.noteWrite();
     const flushed = pendingCreates.splice(0, pendingCreates.length);
+    coerceCtx.numbers.noteWrite(objectName, flushed.map(({ data }) => data));
     const isKeyless = ({ data }: PendingCreate) => data.id == null || data.id === '';
     const databaseKeyed = flushed.some(isKeyless) && await databaseMakesKey() ? flushed.filter(isKeyless) : [];
     for (const { data } of databaseKeyed) delete data.id;
@@ -2407,7 +2407,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
             } else if (willUpdate) {
               const target = existing as Record<string, any>;
               const patch = updatePatch(data, matchedKeySet, target);
-              coerceCtx.numbers.noteWrite();
+              coerceCtx.numbers.noteWrite(objectName, [patch]);
               let res2: unknown;
               let updateSummaryStale = false;
               let note: ReturnType<typeof storedNote>;
@@ -2443,7 +2443,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
               // (framework#3150).
               let res2: unknown;
               let note: ReturnType<typeof storedNote>;
-              coerceCtx.numbers.noteWrite();
+              coerceCtx.numbers.noteWrite(objectName, [data]);
               try {
                 res2 = await withTransientRetry(() => p.createData({ object: objectName, data, context: rowCtx, ...(environmentId ? { environmentId } : {}) }), { isTransientError });
               } catch (e) {
