@@ -1304,6 +1304,24 @@ Under `--json` the same answer is `database` plus `databaseSource`, whose `kind`
 `flag`, `process-env`, `env-file` (with its `variable` and `file`),
 `config-datasource` (with its `datasource`) or `default`.
 
+A default datasource declared by `host`, `port` and `database`, with no `url`, holds
+every object the `default: true` rule of `datasourceMapping` covers, and that is the
+database the lines name. One table is not in it: `sys_packages`, the package registry, is
+kept in the local SQLite file, which the next line names:
+
+```text
+ℹ Database: db.internal:5432/crm (the project config's default datasource "crm_primary")
+ℹ Local database file: /srv/app/.objectstack/data/objectstack.db, for sys_packages (the package registry), not kept in db.internal:5432/crm.
+```
+
+Under `--json`, `database` is `db.internal:5432/crm`, `databaseSource` is
+`{ "kind": "config-datasource", "datasource": "crm_primary" }`, and the second line is one
+of `composition.notes`. The question `os migrate apply` asks before it writes names the
+database, or databases, that the listed changes go to. `os dev` and `os start` print both
+in their first lines. To keep the registry with the other tables, set `OS_DATABASE_URL` to
+the URL of that same database; the rows already in the local file are not moved. That needs a `default: true` rule: one for
+`objectPattern: '*'` does not give way to the variable, and the run can then stop.
+
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
 lifecycle-classed system data (audit, telemetry and event objects) in the `telemetry`
 sibling database — any boot with `OS_TELEMETRY_DB=<path>` — `plan` and

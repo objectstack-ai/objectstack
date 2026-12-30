@@ -26,6 +26,7 @@ import {
   summarize,
   summarizePendingSchemaWork,
   SKIPPED_SCHEMA_SYNC_NOTE,
+  reportedDatabase,
 } from '../../utils/schema-migrate.js';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import {
@@ -289,6 +290,10 @@ export default class MigratePlan extends Command {
         return;
       }
 
+      // [#47139] The database this plan is about: the primary, or the declared
+      // default the objects are in when the primary is only the fallback file.
+      const reported = reportedDatabase(stack);
+
       // [#22579] Every datasource this plan covers — the primary, and the
       // `telemetry` sibling the serving boot keeps lifecycle-classed objects in.
       // [#44990] Less the columns of installed apps (`installed-app-columns.ts`),
@@ -328,7 +333,7 @@ export default class MigratePlan extends Command {
       // an 18.0.0-born database has no drift and every such column.
       const nullableTenantColumns: NullableTenantColumnsReport = await collectNullableTenantColumns({
         databases: distinctDatabaseDrivers(stack.drivers).map((driver) => (
-          driver === stack.drivers[0] ? { driver } : { driver, database: stack.databaseOf(driver) ?? 'a planned database' }
+          driver === reported.driver ? { driver } : { driver, database: stack.databaseOf(driver) ?? 'a planned database' }
         )),
         tenantDrivers: stack.drivers,
         mirrored: stack.composition.servedBoot.mirrored,
@@ -340,7 +345,7 @@ export default class MigratePlan extends Command {
       // reason: a leftover one is what a drift-free plan is otherwise blind to.
       const { readUndeclaredUniqueIndexes } = await import('@objectstack/driver-sql');
       const undeclaredUniqueIndexes: UndeclaredUniqueIndexesReport = await collectUndeclaredUniqueIndexes({
-        drivers: stack.drivers,
+        drivers: [...stack.drivers].sort((a, b) => Number(b === reported.driver) - Number(a === reported.driver)),
         databaseOf: (driver) => stack.databaseOf(driver),
         composition: stack.composition,
         read: (driver) => readUndeclaredUniqueIndexes(driver as unknown as Parameters<typeof readUndeclaredUniqueIndexes>[0]),
@@ -378,10 +383,10 @@ export default class MigratePlan extends Command {
 
       if (flags.json) {
         await emitJson({
-          database: stack.dbLabel,
+          database: reported.database,
           // [#22581] Who named it — `--database-url`, this process's
           // environment, a `.env*` file, the config's datasource, or nobody.
-          databaseSource: stack.dbSource,
+          databaseSource: reported.source,
           // [#22579] The sibling lifecycle-classed objects were planned
           // against — present only when the serving boot keeps one, so a
           // document without it planned every object against `database`.
@@ -494,14 +499,15 @@ export default class MigratePlan extends Command {
       const withJournalNote = (line: string): string =>
         (line.includes('no row or table') ? `${line}${journalNote}` : line);
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)} ${chalk.dim(`(${describeDatabaseSource(stack.dbSource)})`)}`);
+      printInfo(`Database: ${chalk.white(reported.database)} ${chalk.dim(`(${describeDatabaseSource(reported.source)})`)}`);
+      if (reported.localDatabaseNote !== null) printInfo(reported.localDatabaseNote);
       if (stack.telemetryDatabase !== null) printInfo(describeTelemetryDatabase(stack.telemetryDatabase));
       if (schemaSyncSkipped) printWarning(SKIPPED_SCHEMA_SYNC_NOTE);
       printInfo(`Examined ${chalk.white(String(stack.managedTableCount))} managed table(s).`);
       // What the object set was composed from (#12938) — never silent about a
       // host config it could not load, and empty (so this block prints nothing)
       // when there was no deployment to compose.
-      for (const note of stack.composition.notes) console.log(chalk.dim(`      ${withJournalNote(note)}`));
+      for (const note of stack.composition.notes.filter((n) => n !== reported.localDatabaseNote)) console.log(chalk.dim(`      ${withJournalNote(note)}`));
       printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
       console.log('');
       printKeptInstalledColumns(kept);
