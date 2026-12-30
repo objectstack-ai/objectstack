@@ -1348,10 +1348,10 @@ export async function scanWorkflows(root, registry = REQUIRED_CONTEXTS) {
 }
 
 /**
- * Exact, case-sensitive occurrence count. The names are identifiers, not
- * words: case is what separates the retired context 'ESLint' from prose about
- * the eslint tool, and the derivation sweep measured zero incidental
- * collisions in the scan set under exact matching.
+ * Exact, case-sensitive occurrence count. Case does not separate the retired
+ * context 'ESLint' from the lint tool, whose own name is spelled the same, so a
+ * mention of the tool counts too: the red says how to write the tool, and a
+ * mention that stays is budgeted in RETIRED_CONTEXT_NAMES.
  */
 function countOccurrences(text, literal) {
   return text.split(literal).length - 1;
@@ -2494,11 +2494,14 @@ async function selfTest() {
       `a retired name written into ${file} ⇒ red`,
     );
   }
-  // `ui/AGENTS.md` joined with one mention of the tool on record, so what turns it red is one MORE.
-  const staleInUi = judgeSurfaces({ files: surfaceMap({ 'ui/AGENTS.md': `${surfaceSources['ui/AGENTS.md']}\nConfirm the ESLint job is green.\n` }) });
+  // `ui/AGENTS.md` may hold a budget for the tool's name, so what turns it red is one mention MORE than that. The text is
+  // built from the budget and not from the page: an edit there that writes the tool `eslint` must not be red here.
+  const uiBudget = RETIRED_CONTEXT_NAMES.find((row) => row.name === 'ESLint').staleSites?.['ui/AGENTS.md'] ?? 0;
+  const staleInUi = judgeSurfaces({ files: surfaceMap({ 'ui/AGENTS.md': 'Confirm the ESLint job is green.\n'.repeat(uiBudget + 1) }) });
   assert(
-    staleInUi.problems.length === 1 && staleInUi.problems[0].includes("ui/AGENTS.md names the retired required context 'ESLint' 2× (budgeted: 1)"),
-    `a retired name written into ui/AGENTS.md beside its one recorded mention of the tool ⇒ red — got ${JSON.stringify(staleInUi.problems)}`,
+    staleInUi.problems.length === 1 &&
+      staleInUi.problems[0].includes(`ui/AGENTS.md names the retired required context 'ESLint' ${uiBudget + 1}× (budgeted: ${uiBudget})`),
+    `a retired name written into ui/AGENTS.md once more than its budget ⇒ red — got ${JSON.stringify(staleInUi.problems)}`,
   );
   // The retired name is also the lint tool's spelling: the red has to say how to write the tool, and only on the row
   // whose name collides.
@@ -2544,8 +2547,8 @@ async function selfTest() {
   // ledger against the real surfaces — the same pair the pin prints.
   const shipped = judgeSurfaces();
   assert(
-    !shipped.notices.some((n) => (n.includes("'ESLint'") && !n.startsWith('ui/AGENTS.md names ')) || n.includes('renameInFlight to false')),
-    'after the flip and the trim, the ESLint row is silent — neither the trim notice nor the flip notice fires (#9505); the one mention of the tool on record is no completion notice',
+    !shipped.notices.some((n) => (n.includes("'ESLint'") && !n.startsWith('ui/AGENTS.md ')) || n.includes('renameInFlight to false')),
+    'after the flip and the trim, the ESLint row is silent — neither the trim notice nor the flip notice fires (#9505); a notice on `ui/AGENTS.md` is about the tool\'s name, not this rename',
   );
   // The notice LOGIC outlives this rename, so it keeps its coverage through a
   // synthetic in-flight row: the real ledger no longer has one, and an

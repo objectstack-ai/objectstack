@@ -803,9 +803,12 @@ export function readSnapshot({ repo, board, get = ghApi }) {
       if (commits.ok) pull.headCommits = commits.value;
       else pull.gaps.push(`commits (${commits.error}) — the release-bot skip is not judged, so it stays listed`);
       if (releaseBotSkip(pull)?.skip === true) {
-        const pushes = get(`/repos/${repo}/activity?ref=${encodeURIComponent(`refs/heads/${raw.head.ref}`)}&direction=desc&per_page=10`);
-        if (pushes.ok) pull.headPushes = pushes.value;
-        else pull.gaps.push(`pushes (${pushes.error}) — who pushed the head is not known, so the release-bot skip is not judged and it stays listed`);
+        const path = `/repos/${repo}/activity?ref=${encodeURIComponent(`refs/heads/${raw.head.ref}`)}&direction=desc&per_page=10`;
+        const pushes = get(path);
+        // An answer that is no list is a failed read, as `readAllPages` has it for the commits above.
+        const error = !pushes.ok ? pushes.error : Array.isArray(pushes.value) ? null : `GET ${path} answered ${pushes.value === null ? 'null' : typeof pushes.value}, not a list page`;
+        if (error === null) pull.headPushes = pushes.value;
+        else pull.gaps.push(`pushes (${error}) — who pushed the head is not known, so the release-bot skip is not judged and it stays listed`);
       }
       if (releaseBotOwed(pull)?.skip === true) continue;
     }
@@ -934,8 +937,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the live read: every read through one reader; a failed read is INCOMPLETE, never clean': 6,
   'the report: one line per owing PR, TAKE first, exit 0': 5,
   // New with #39863: the release bot's Version Packages PR, both arms, the fail-closed readings and the live read.
-  // 9 → 14: who pushed the head, by the queue guard's own reader: another account's push, an unread or short push list.
-  [RELEASE_BOT_BATTERY]: 14,
+  // 9 → 16: who pushed the head, by the queue guard's own reader: another account's push, an unread or short push list, no list.
+  [RELEASE_BOT_BATTERY]: 16,
   'the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT': 14,
   // The decision box (`--decisions`): the analysis tier read by the record's own parser, its carrier, its currency.
   // 22 → 31: the `ruled` state — a card still under a ruling owes its exit (H73's reading, one shared reader).
@@ -1200,8 +1203,13 @@ export function selfTest() {
     te('live: commits are read for the candidate alone, and a skipped pull\'s threads are never read', [relPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/pulls/39794/commits')), relPaths.some((p) => /pulls\/(27136|27200)\/commits/.test(p)), relPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/issues/39794/comments'))], [true, false, false]);
     const failed = readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/pulls/39794/commits': { ok: false, error: 'HTTP 502' } }) });
     te('⛔ a failed commit read is a GAP and the pull stays listed — the skip is never assumed', [failed.gaps.some((g) => g.startsWith('#39794: commits (HTTP 502)')), owedReviewRows(failed, { now: NOW }).some((r) => r.pr === 39794), releaseBotSkips(failed).length], [true, true, 0]);
+    const forgedPaths = [];
+    readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: (path) => { forgedPaths.push(path); return fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&': { ok: true, value: [botPush({ actor: { login: 'os-tesla' } })] } })(path); } });
+    te('live: a release head another account pushed has its thread read, as any listed pull has; the push list is asked newest first', [forgedPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/issues/39794/comments')), forgedPaths.filter((p) => p.includes('/activity?'))], [true, ['/repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&direction=desc&per_page=10']]);
     const unpushed = readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&': { ok: false, error: 'HTTP 403' } }) });
     te('⛔ a failed push read is a GAP that names the read, and the pull is a row — the skip is never assumed', [unpushed.gaps.some((g) => g.startsWith('#39794: pushes (HTTP 403)')), owedReviewRows(unpushed, { now: NOW }).filter((r) => r.pr === 39794).map((r) => [String(r.release).includes('no push on `changeset-release/main` was read'), renderRow(r).includes('UNREAD: pushes (HTTP 403)')]), releaseBotSkips(unpushed).length], [true, [[true, true]], 0]);
+    const unlisted = readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&': { ok: true, value: { message: 'x' } } }) });
+    te('⛔ a push read answered with something that is no list is a GAP that names the read, never a list as read, and the pull is a row', [unlisted.gaps.filter((g) => g.includes('pushes (')), unlisted.pulls.find((p) => p.number === 39794).headPushes, owedReviewRows(unlisted, { now: NOW }).some((r) => r.pr === 39794)], [['#39794: pushes (GET /repos/objectstack-ai/objectstack/activity?ref=refs%2Fheads%2Fchangeset-release%2Fmain&direction=desc&per_page=10 answered object, not a list page) — who pushed the head is not known, so the release-bot skip is not judged and it stays listed'], null, true]);
   }
 
   battery('the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT');
