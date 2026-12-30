@@ -15,5 +15,5 @@ Servers that share a database share the list of background jobs. One that starts
 
 - Such a server now leaves `active` as it is and writes the new field `sys_job.held_off_since`. A server that schedules or runs the job empties it again.
 - As before, the time in which a deployment kept its scheduled work off is not recorded as missed runs at the next start.
-- On a deployment whose only server has the switch off, a scheduled flow's job now stays active in the list, and the new column **Held Off Since** says that nothing runs it. Deleting or disabling the flow there still switches its job off. **Run Again** answers there that the server has not loaded the job.
+- On a deployment whose only server has the switch off, a scheduled flow's job now stays active in the list, and the new column **Held Off Since** says that nothing runs it. Deleting or disabling the flow there, or giving it another trigger, still switches its job off. **Run Again** answers there that the server has not loaded the job.
 - New: `DbJobAdapter.standDown(name)`, and the optional `standDown` of `JobServiceSurface`. A job service without it is asked to cancel, as before.

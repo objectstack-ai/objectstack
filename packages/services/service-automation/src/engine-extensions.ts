@@ -1250,17 +1250,22 @@ export class ExtensionsModule {
     }
 
     /**
-     * Unbind a flow from its trigger, if bound. `switchedOff`: the flow itself is
-     * withdrawn or disabled, not about to be bound again. A flow the
-     * scheduled-work policy refused has no binding here, but its trigger only
-     * left it out on this server ({@link FlowTrigger.release}), so it is told too.
+     * Unbind a flow from its trigger, if bound. A flow the scheduled-work
+     * policy refused has no binding here, but its trigger only left it out on
+     * this server ({@link FlowTrigger.release}). So each time trigger the flow
+     * no longer asks for is told as well: every one when the flow is withdrawn
+     * or leaves this key (`switchedOff`) or is disabled, and all but its own
+     * when it is published with another trigger, or with none.
      */
     deactivateFlowTrigger(flowName: string, switchedOff = false): void {
         const boundType = this.boundFlowTriggers.get(flowName);
         if (boundType) this.stopTrigger(boundType, flowName);
-        else if (switchedOff && this.policyDisabledReason(flowName) !== undefined) {
+        else if (this.policyDisabledReason(flowName) !== undefined) {
+            const asksFor = switchedOff || !this.isFlowEnabled(flowName)
+                ? undefined
+                : this.resolveTriggerBinding(flowName)?.triggerType;
             for (const type of this.triggers.keys()) {
-                if (isTimeTriggeredKind(type)) this.stopTrigger(type, flowName);
+                if (isTimeTriggeredKind(type) && type !== asksFor) this.stopTrigger(type, flowName);
             }
         }
         this.boundFlowTriggers.delete(flowName);

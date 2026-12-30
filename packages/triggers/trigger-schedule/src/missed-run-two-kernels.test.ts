@@ -30,6 +30,12 @@ const FLOW = 'nightly_rollup';
 const JOB = `flow-schedule:${FLOW}`;
 const DAILY_8AM: JobSchedule = { type: 'cron', expression: '0 8 * * *' };
 
+/** `flow` as published anew with another start node. */
+const startingWith = (flow: object, config: Record<string, unknown>) => {
+    const { nodes, ...rest } = flow as { nodes: Array<{ id: string }> };
+    return { ...rest, type: 'autolaunched', nodes: nodes.map((n) => (n.id === 'start' ? { ...n, config } : n)) } as never;
+};
+
 /** The `sys_job` table: it outlives every kernel. */
 type JobTable = Map<string, { active: boolean; heldOff?: boolean; schedule: JobSchedule; lastAliveAt: string }>;
 
@@ -276,6 +282,9 @@ describe('[#25235] a scheduled run whose due time passed while no kernel was tic
     it.each([
         ['withdrawn', (engine: AutomationEngine, _flow: object) => engine.withdrawFlow(FLOW)],
         ['published as obsolete', (engine: AutomationEngine, flow: object) => engine.registerFlow(FLOW, { ...flow, status: 'obsolete' } as never)],
+        ['published without a schedule', (engine: AutomationEngine, flow: object) => engine.registerFlow(FLOW, startingWith(flow, {}))],
+        ['published with a record trigger', (engine: AutomationEngine, flow: object) => engine.registerFlow(FLOW, startingWith(flow, { objectName: 'task', triggerType: 'record-after-create' }))],
+        ['published with a date-based sweep', (engine: AutomationEngine, flow: object) => engine.registerFlow(FLOW, startingWith(flow, { timeRelative: { object: 'task', dateField: 'due', offsetDays: 1 } }))],
     ])('a flow %s where scheduled work is off switches its job off for good', async (_how, switchOff) => {
         const d = deployment();
         const a = await d.boot();
