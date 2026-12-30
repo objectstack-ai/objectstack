@@ -39,6 +39,7 @@ import {
   isReportedError,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { ownFieldRowNarrowingSites, printOwnFieldRowNarrowing, type OwnFieldRowNarrowingSite } from '../../utils/own-field-row-narrowing.js';
@@ -2236,9 +2237,9 @@ export default class MigrateMeta extends Command {
 
       if (flags.json) {
         reads.notice(true);
-        await emitJson({ database: stack.dbLabel, ...report, clean, duration: timer.elapsed() });
+        await emitJson({ database: reportedDatabase(stack).database, ...report, clean, duration: timer.elapsed() });
       } else {
-        printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+        printReportedDatabase(stack);
         reads.notice(false);
         console.log('');
         console.log(formatStoredMigrationReport(report).join('\n'));

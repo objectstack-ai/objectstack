@@ -17,6 +17,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeSecurityPluginComposition, describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
@@ -341,7 +342,7 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     if (json) {
       reads.notice(true);
       await emitJson({
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         apply,
         hostConfig: composition.hostConfigPath,
         serveFlags,
@@ -357,7 +358,7 @@ export default class MigrateSecurityCatalogOverlays extends Command {
       return exitCode;
     }
 
-    printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+    printReportedDatabase(stack);
     if (composition.hostConfigPath) printInfo(`Host config: ${chalk.white(composition.hostConfigPath)}`);
     printInfo(`Composed as: ${chalk.white(`os serve --preset ${serveFlags.preset}${serveFlags.dev ? ' --dev' : ''}`)}`);
     reads.notice(false);

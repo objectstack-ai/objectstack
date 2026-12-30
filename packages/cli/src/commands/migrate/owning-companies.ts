@@ -20,6 +20,7 @@ import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
 import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
 import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
 import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { pluginEnvironmentId } from '../../utils/plugin-install.js';
 import { OwnBoot, QUIET, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
 import { fillWithSealedRecords, sameReachAs } from '../../utils/sealed-owning-companies.js';
@@ -384,7 +385,7 @@ export default class MigrateOwningCompanies extends Command {
 
       if (flags.json) {
         await emitJson({
-          database: stack.dbLabel,
+          database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
           // Why the walk does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? (covered ? null : INSTALLED_PLUGINS_NOT_COMPOSED),
@@ -397,7 +398,7 @@ export default class MigrateOwningCompanies extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       printInstalledPackages(stack.composition, 'Its tables were not walked.');
       warnOfPlugins(pluginLines);
       console.log('');

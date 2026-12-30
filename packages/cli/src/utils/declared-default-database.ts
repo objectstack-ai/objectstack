@@ -30,9 +30,11 @@
 
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import chalk from 'chalk';
 import { resolveDriverId } from '@objectstack/spec/data';
 import { describeDriverConnection, describeDriverSqliteFile } from './connection-display.js';
-import { printKV } from './format.js';
+import { printInfo, printKV } from './format.js';
+import type { DatabaseSource, SchemaStack, SqlDriverLike } from './schema-migrate.js';
 
 /** `OPERATOR_NAMED_DATABASE_SERVICE` (`@objectstack/runtime`, not exported): present when an operator named the primary. */
 const OPERATOR_NAMED_DATABASE_SERVICE = 'operator-named-database';
@@ -125,6 +127,42 @@ export function readRoutedDefault<D extends { config?: any }>(kernel: unknown, p
     database: describeDatabase(driver.config) ?? (typeof client === 'string' ? client : 'unknown'),
     driver,
   };
+}
+
+/**
+ * [#47139] The database a command on a booted schema stack reports on, and who
+ * named it: {@link SchemaStack.declaredDefault} when the boot has one, else the
+ * primary. [#47190] The data commands (the `os migrate` family, `os audit
+ * verify`, `os storage orphans`, `os plugin trust`) take the `database` of their
+ * `--json` document from it, and never `dbLabel`, which is the primary alone:
+ * `data-command-database.contract.test.ts` holds each of them to that.
+ */
+export function reportedDatabase(
+  stack: Pick<SchemaStack, 'dbLabel' | 'dbSource' | 'declaredDefault' | 'drivers'>,
+): { database: string; source: DatabaseSource; driver: SqlDriverLike | undefined; localDatabaseNote: string | null } {
+  const declared = stack.declaredDefault;
+  if (!declared) return { database: stack.dbLabel, source: stack.dbSource, driver: stack.drivers?.[0], localDatabaseNote: null };
+  return {
+    database: declared.database,
+    source: { kind: 'config-datasource', datasource: declared.datasource },
+    driver: declared.driver,
+    localDatabaseNote: declared.localDatabaseNote,
+  };
+}
+
+/**
+ * [#47190] The `Database:` line of a data command, from {@link reportedDatabase}.
+ * The local file has a line of its own where the run reads it as well: an object
+ * of this deployment is in it, or `localStep` says that a step of the command
+ * works on the primary.
+ */
+export function printReportedDatabase(
+  stack: Parameters<typeof reportedDatabase>[0],
+  opts: { localStep?: boolean } = {},
+): void {
+  const { database, localDatabaseNote } = reportedDatabase(stack);
+  printInfo(`Database: ${chalk.white(database)}`);
+  if (localDatabaseNote !== null && (opts.localStep === true || stack.declaredDefault?.localObjects === true)) printInfo(localDatabaseNote);
 }
 
 /** What `os dev` / `os start` print of the declared default, read off the compiled artifact. */

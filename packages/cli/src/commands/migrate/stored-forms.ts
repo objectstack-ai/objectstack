@@ -23,6 +23,7 @@ import type {
   StoredFormRowRef,
 } from '@objectstack/metadata-protocol';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
@@ -327,7 +328,7 @@ export default class MigrateStoredForms extends Command {
     if (json) {
       reads.notice(true);
       await emitJson({
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         hostConfig: stack.composition.hostConfigPath,
         installedPackages: installedPackagesOf(stack.composition),
         canSwitch: precheck.canSwitch && bodyRefusals.length === 0 && unreadForms.length === 0,
@@ -345,7 +346,7 @@ export default class MigrateStoredForms extends Command {
       return 0;
     }
 
-    printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+    printReportedDatabase(stack);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
     printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form.');
