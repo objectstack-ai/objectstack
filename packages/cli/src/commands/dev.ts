@@ -9,6 +9,7 @@ import os from 'os';
 import path from 'path';
 import { printHeader, printKV, printStep, printError } from '../utils/format.js';
 import { redactConnectionUrl } from '../utils/connection-display.js';
+import { printDatabaseRows, readDeclaredDefaultOfArtifact } from '../utils/declared-default-database.js';
 import { databaseDriverFlag } from '../utils/database-driver-flag.js';
 import {
   DEV_WATCH_IGNORED,
@@ -913,7 +914,10 @@ export default class Dev extends Command {
       } else {
         printKV('Artifact', isRemoteArtifact(artifactPath) ? artifactPath : path.relative(process.cwd(), artifactPath), '📦');
       }
-      printKV('Database', redactConnectionUrl(effectiveDb), '🗄️');
+      // [#47139] The database the objects are in, not only the one opened first.
+      printDatabaseRows(redactConnectionUrl(effectiveDb), await readDeclaredDefaultOfArtifact(
+        resolvedDb, artifactUrl ? undefined : artifactPath,
+      ));
 
       const binPath = process.argv[1];
 

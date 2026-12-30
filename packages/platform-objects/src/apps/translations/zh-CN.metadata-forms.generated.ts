@@ -1316,15 +1316,22 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "文本",
-        helpText: "钩子写入记录的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
+        helpText: "钩子写入记录或仅用于显示的句子，以其代码通过 ctx.text 请求的 snake_case 键为键（例如 follow_up_subject）。钩子得到按组织语言翻译的句子，条目指定时则按请求者的语言翻译，无翻译时回退为声明的句子。适用于 JavaScript（L2）正文或处理程序；表达式正文声明会被拒绝"
       },
       "texts.message": {
         label: "句子",
-        helpText: "代码请求此键时钩子写入的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
+        helpText: "代码请求此键时钩子得到的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
       },
       "texts.params": {
         label: "参数",
         helpText: "句子可填入的名称（例如 lead）：代码请求 ctx.text(key, { lead })，{{ lead }} 占位符即显示该值。不填：句子为纯文本"
+      },
+      "texts.locale": {
+        label: "语言",
+        helpText: "句子使用谁的语言。留空：组织的语言，用于写入记录的句子。请求者：仅用于只显示、从不存储的句子",
+        options: {
+          caller: "请求者"
+        }
       },
       handler: {
         label: "处理程序",
@@ -3211,15 +3218,22 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "文本",
-        helpText: "操作写入记录的句子，以其正文通过 ctx.text 请求的 snake_case 键为键（例如 email_subject）。正文得到按组织语言翻译的声明句子，无翻译时回退为声明的句子。适用于 script 操作的 JavaScript（L2）正文；表达式正文声明会被拒绝"
+        helpText: "操作写入记录或仅用于显示的句子，以其正文通过 ctx.text 请求的 snake_case 键为键（例如 email_subject）。正文得到按组织语言翻译的句子，条目指定时则按请求者的语言翻译，无翻译时回退为声明的句子。适用于 script 操作的 JavaScript（L2）正文；表达式正文声明会被拒绝"
       },
       "texts.message": {
         label: "句子",
-        helpText: "正文请求此键时操作写入的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
+        helpText: "正文请求此键时操作得到的句子。纯文本；若该条目声明了参数，则 {{ name }} 占位符填入一个已声明的参数"
       },
       "texts.params": {
         label: "参数",
         helpText: "句子可填入的名称（例如 subject）：正文请求 ctx.text(key, { subject })，{{ subject }} 占位符即显示该值。不填：句子为纯文本"
+      },
+      "texts.locale": {
+        label: "语言",
+        helpText: "句子使用谁的语言。留空：组织的语言，用于写入记录的句子。请求者：仅用于只显示、从不存储的句子",
+        options: {
+          caller: "请求者"
+        }
       },
       params: {
         label: "参数",
@@ -4631,21 +4645,92 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   sharing_rule: {
     label: "共享规则",
     description: "软件包声明的记录共享规则；组织在设置中编写自己的规则",
-    fields: {
-      name: {
-        label: "名称"
+    sections: {
+      basics: {
+        label: "基本信息",
+        description: "规则叫什么，以及是否授予访问权限。"
       },
+      records: {
+        label: "要共享的记录",
+        description: "规则共享某一个对象中符合条件的记录。"
+      },
+      access: {
+        label: "谁能访问",
+        description: "符合条件的记录共享给谁，以及这些人可以做什么。"
+      }
+    },
+    fields: {
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "使用者看到的名称，例如「大额商机共享给财务」。"
+      },
+      name: {
+        label: "名称",
+        helpText: "snake_case 唯一标识符。"
+      },
+      description: {
+        label: "描述",
+        helpText: "为什么要有这条规则，写给维护它的管理员看。"
+      },
+      active: {
+        label: "启用",
+        helpText: "关闭即收回本规则已授予的访问权限，规则本身保留。"
       },
       object: {
-        label: "对象"
+        label: "对象",
+        helpText: "要共享哪个对象的记录。"
+      },
+      type: {
+        label: "规则类型",
+        helpText: "规则怎样选出记录。规则总是按条件来选。",
+        options: {
+          criteria: "按条件"
+        }
+      },
+      condition: {
+        label: "条件",
+        helpText: "只共享符合这个条件的记录。"
       },
       sharedWith: {
-        label: "共享给"
+        label: "共享给",
+        helpText: "可以为整条规则指定一个接收方，也可以指定一个字段，由每条记录自己决定接收方。"
+      },
+      "sharedWith.type": {
+        label: "接收方类型",
+        helpText: "选择团队、岗位、业务单元或队列时，会共享给其中的每个人。",
+        options: {
+          user: "用户",
+          team: "团队",
+          position: "岗位",
+          business_unit: "业务单元",
+          unit_and_subordinates: "业务单元及下级",
+          queue: "队列",
+          field: "记录上的字段"
+        }
+      },
+      "sharedWith.value": {
+        label: "接收方",
+        helpText: "用户、团队、岗位或业务单元的 ID 或代码，或者队列的名称。如果按记录上的字段共享，请填写该字段的名称（snake_case）。"
+      },
+      "sharedWith.expandAs": {
+        label: "业务单元范围",
+        helpText: "字段里填的是业务单元时才选：每条记录共享给该单元的成员，或者连同它的所有下级单元。字段里填的是用户时请留空。",
+        options: {
+          business_unit: "仅该单元",
+          unit_and_subordinates: "该单元及其下级单元"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "只给记录所属公司的人",
+        helpText: "每条记录只共享给在该记录所属公司或其上级任职的岗位人员。没有所属公司的记录只给集团顶层的岗位人员。公司不足两家时不起作用。"
       },
       accessLevel: {
-        label: "访问级别"
+        label: "访问级别",
+        helpText: "接收方可以对共享的记录做什么。",
+        options: {
+          read: "读取",
+          edit: "读取并编辑"
+        }
       }
     }
   },

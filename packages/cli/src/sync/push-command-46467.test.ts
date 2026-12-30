@@ -167,6 +167,25 @@ describe('says which scripts the server will not run', () => {
     put(new Map(scripted('return 0;')).set('apps/leave_app.app.ts', folderWith().get('apps/leave_app.app.ts')!.replace("label: 'Leave'", "label: 'Time off'")));
     expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
   });
+
+  it('names a flow on a server whose config turns flows off, and pushes it all the same', async () => {
+    const withFlow = (label: string): ReadonlyMap<string, string> => folderWith({
+      'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as flows from './flows/index.js';").replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  flows: exportsOf(flows),'),
+      'flows/index.ts': "export { TidyFlow } from './tidy.flow.js';\n",
+      'flows/tidy.flow.ts': `import * as Automation from '@objectstack/spec/automation';\n\nexport const TidyFlow: Automation.Flow = {\n  name: 'tidy',\n  label: '${label}',\n  type: 'autolaunched',\n  nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],\n  edges: [{ id: 'e1', source: 'start', target: 'end' }],\n};\n`,
+    });
+    doors.automation = false;
+    put(withFlow('Tidy'));
+    const { exit, said } = await push();
+    expect([exit, doors.items.has('flow/tidy')]).toEqual([0, true]);
+    expect(said).toContain("runs no flows. These are saved there, and will not run:\n    flow 'tidy'\n");
+    expect(said).toContain("`requires: ['automation', 'triggers']`");
+    for (const automation of [true, undefined]) {
+      doors.automation = automation;
+      put(withFlow(`Tidy ${automation}`));
+      expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
+    }
+  });
 });
 
 describe('exits 1', () => {

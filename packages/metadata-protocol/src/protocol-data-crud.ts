@@ -66,6 +66,7 @@ import {
     unusableFilterError,
 } from './protocol-list-query-params.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { groupedOrderSources, isGroupedRead, readOrderedGroups } from './protocol-grouped-order.js';
 import { assertExpandConditionFieldsExist, resolveQueryFields } from './protocol-query-validation.js';
 
 /**
@@ -276,7 +277,10 @@ export class ProtocolDataCrudFacet {
             // 'desc'}` and `[{field:'no_such'}]` are one mistake with one
             // answer. Assigned only after it passes, so a rejected sort cannot
             // leave a half-applied one behind.
-            host.assertSortFieldsExist(request.object, orderBy, sortKey);
+            //
+            // [#47142] A grouped read orders its GROUPS, by the aggregated
+            // row's columns: judged on the grouped branch below, against those.
+            if (!isGroupedRead(options)) host.assertSortFieldsExist(request.object, orderBy, sortKey);
             if (orderBy.length > 0) options.orderBy = orderBy;
             else delete options.orderBy;
         }
@@ -546,6 +550,17 @@ export class ProtocolDataCrudFacet {
         // rows returned ungrouped, looking exactly like a served query.
         host.assertGroupByFieldsExist(request.object, options.groupBy);
         host.assertAggregationFieldsExist(request.object, options.aggregations);
+        // [#47142] What the groups are ordered by: the field each sort key reads.
+        // A group key's field is a sort key to the door as well, so one whose
+        // author declared `sortable: false` is refused here as the list read
+        // refuses it. A name that is no column of the row is the engine's
+        // INVALID_SORT, which names the columns there are.
+        const groupedOrder = isGroupedRead(options) && Array.isArray(options.orderBy)
+            ? groupedOrderSources(options, options.orderBy)
+            : undefined;
+        if (groupedOrder !== undefined) {
+            host.assertSortFieldsExist(request.object, groupedOrder.groupKeys, sortKey);
+        }
         // [#25819] An aggregate axis sent as an EMPTY list, with no non-empty
         // axis beside it, asks for an aggregate of nothing. The routing below
         // reads it as no aggregate and handed the key to `engine.find`, which
@@ -598,9 +613,9 @@ export class ProtocolDataCrudFacet {
         // a direct one. `[]` outside the family.
         const filterFields = collectStoredMetadataFilterFields(request.object, options);
         const sortFields = [
-            ...(Array.isArray(options.orderBy)
-                ? (options.orderBy as ReadonlyArray<{ field?: unknown }>).map((e) => e?.field)
-                : []),
+            ...(groupedOrder?.read ?? (Array.isArray(options.orderBy)
+                ? (options.orderBy as ReadonlyArray<{ field?: unknown }>)
+                : [])).map((e) => e?.field),
             ...latestPerNodes.map((n) => n.field),
         ];
         const bodyPredicateRefusal = storedMetadataBodyPredicateRefusal(request.object, { filterFields, sortFields });
@@ -643,7 +658,7 @@ export class ProtocolDataCrudFacet {
             request.object,
             latestPerNodes.length > 0
                 ? { ...options, orderBy: [...(Array.isArray(options.orderBy) ? options.orderBy : []), ...latestPerNodes] }
-                : options,
+                : groupedOrder !== undefined ? { ...options, orderBy: groupedOrder.read } : options,
         );
 
         // Route to engine.aggregate() when the query has GROUP BY / aggregations.
@@ -697,6 +712,21 @@ export class ProtocolDataCrudFacet {
                 timezone: options.context?.timezone,
                 context: options.context,
             };
+            // [#47142] The groups are ordered, cut and counted by the database,
+            // in the one statement that groups. Where it cannot be, the engine
+            // refuses, `400` with the reason; the groups are never answered
+            // unsorted. A probe limit bounds the read and is judged on the
+            // count of every group, as the unordered read is below.
+            if (Array.isArray(options.orderBy)) {
+                const ordered = await readOrderedGroups(host.engine, request.object, aggregateQuery, options.orderBy, groupPlan.limit);
+                assertQueryReadRows(groupRead, groupPlan, ordered.totalGroups, console);
+                return {
+                    object: request.object,
+                    records: ordered.records,
+                    total: ordered.totalGroups,
+                    hasMore: ordered.records.length < ordered.totalGroups,
+                };
+            }
             const records = await host.engine.aggregate(request.object, aggregateQuery);
             assertQueryReadRows(groupRead, groupPlan, records.length, console);
             // Apply limit client-side (EngineAggregateOptions doesn't carry limit).

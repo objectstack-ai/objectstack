@@ -1316,15 +1316,22 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "Textos",
-        helpText: "Frases que o hook escreve nos registros, indexadas pela chave snake_case que o código dele pede com ctx.text (por exemplo follow_up_subject). O hook recebe a mensagem declarada no idioma da organização, traduzida, com a mensagem declarada como alternativa. Para um corpo JavaScript (L2) ou um handler; recusado em um corpo de expressão"
+        helpText: "Frases que o hook escreve nos registros ou mostra, indexadas pela chave snake_case que o código dele pede com ctx.text (por exemplo follow_up_subject). O hook recebe a frase traduzida para o idioma da organização, ou para o de quem fez a solicitação quando a entrada indica isso, com a mensagem declarada como alternativa. Para um corpo JavaScript (L2) ou um handler; recusado em um corpo de expressão"
       },
       "texts.message": {
         label: "Mensagem",
-        helpText: "A frase que o hook escreve quando o código dele pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
+        helpText: "A frase que o hook recebe quando o código dele pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
       },
       "texts.params": {
         label: "Parâmetros",
         helpText: "Nomes que a frase pode preencher (por exemplo lead): o código pede ctx.text(key, { lead }) e um marcador {{ lead }} mostra o valor. Ausente: a frase é texto simples"
+      },
+      "texts.locale": {
+        label: "Idioma",
+        helpText: "No idioma de quem está a frase. Vazio: no da organização, para uma frase escrita em um registro. Quem fez a solicitação: somente para uma frase que é mostrada e nunca armazenada",
+        options: {
+          caller: "Quem fez a solicitação"
+        }
       },
       handler: {
         label: "Handler",
@@ -3211,15 +3218,22 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "Textos",
-        helpText: "Frases que a ação escreve nos registros, indexadas pela chave snake_case que o corpo dela pede com ctx.text (por exemplo email_subject). O corpo recebe a mensagem declarada no idioma da organização, traduzida, com a mensagem declarada como alternativa. Para o corpo JavaScript (L2) de uma ação script; recusado em um corpo de expressão"
+        helpText: "Frases que a ação escreve nos registros ou mostra, indexadas pela chave snake_case que o corpo dela pede com ctx.text (por exemplo email_subject). O corpo recebe a frase traduzida para o idioma da organização, ou para o de quem fez a solicitação quando a entrada indica isso, com a mensagem declarada como alternativa. Para o corpo JavaScript (L2) de uma ação script; recusado em um corpo de expressão"
       },
       "texts.message": {
         label: "Mensagem",
-        helpText: "A frase que a ação escreve quando o corpo dela pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
+        helpText: "A frase que a ação recebe quando o corpo dela pede esta chave. Texto simples, a menos que a entrada declare params: então um marcador {{ name }} é preenchido com um parâmetro declarado"
       },
       "texts.params": {
         label: "Parâmetros",
         helpText: "Nomes que a frase pode preencher (por exemplo subject): o corpo pede ctx.text(key, { subject }) e um marcador {{ subject }} mostra o valor. Ausente: a frase é texto simples"
+      },
+      "texts.locale": {
+        label: "Idioma",
+        helpText: "No idioma de quem está a frase. Vazio: no da organização, para uma frase escrita em um registro. Quem fez a solicitação: somente para uma frase que é mostrada e nunca armazenada",
+        options: {
+          caller: "Quem fez a solicitação"
+        }
       },
       params: {
         label: "Parâmetros",
@@ -4631,21 +4645,92 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   sharing_rule: {
     label: "Regra de compartilhamento",
     description: "Uma regra que um pacote declara para compartilhar registros; as organizações criam as suas na Configuração",
-    fields: {
-      name: {
-        label: "Nome"
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como a regra se chama e se ela concede acesso."
       },
+      records: {
+        label: "Registros a compartilhar",
+        description: "A regra compartilha os registros de um objeto que atendem a uma condição."
+      },
+      access: {
+        label: "Quem recebe acesso",
+        description: "Com quem os registros correspondentes são compartilhados e o que essas pessoas podem fazer."
+      }
+    },
+    fields: {
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O nome que as pessoas veem, por exemplo Grandes negócios para o financeiro."
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case."
+      },
+      description: {
+        label: "Descrição",
+        helpText: "Por que a regra existe, para os administradores que cuidam dela."
+      },
+      active: {
+        label: "Ativo",
+        helpText: "Desative para retirar o acesso que esta regra concedeu e manter a regra."
       },
       object: {
-        label: "Objeto"
+        label: "Objeto",
+        helpText: "O objeto cujos registros esta regra compartilha."
+      },
+      type: {
+        label: "Tipo de regra",
+        helpText: "Como a regra escolhe seus registros. Uma regra sempre os escolhe por uma condição.",
+        options: {
+          criteria: "Por condição"
+        }
+      },
+      condition: {
+        label: "Condição",
+        helpText: "Somente os registros que atendem a esta condição são compartilhados."
       },
       sharedWith: {
-        label: "Compartilhado com"
+        label: "Compartilhado com",
+        helpText: "Informe um destinatário para a regra inteira ou um campo que indique o destinatário em cada registro."
+      },
+      "sharedWith.type": {
+        label: "Tipo de destinatário",
+        helpText: "Escolher uma equipe, um cargo, uma unidade de negócios ou uma fila compartilha com todas as pessoas que fazem parte.",
+        options: {
+          user: "Usuário",
+          team: "Equipe",
+          position: "Cargo",
+          business_unit: "Unidade de negócios",
+          unit_and_subordinates: "Unidade de negócios e subordinadas",
+          queue: "Fila",
+          field: "Campo do registro"
+        }
+      },
+      "sharedWith.value": {
+        label: "Destinatário",
+        helpText: "ID ou código do usuário, da equipe, do cargo ou da unidade de negócios, ou o nome da fila. Para um campo do registro, o nome desse campo em snake_case."
+      },
+      "sharedWith.expandAs": {
+        label: "Alcance da unidade de negócios",
+        helpText: "Escolha quando o campo contém uma unidade de negócios: cada registro é compartilhado com os membros dessa unidade, ou também com todas as unidades abaixo dela. Deixe em branco quando o campo contém usuários.",
+        options: {
+          business_unit: "Somente essa unidade",
+          unit_and_subordinates: "Essa unidade e as unidades abaixo dela"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "Somente dentro da empresa do registro",
+        helpText: "Compartilha cada registro apenas com os ocupantes do cargo lotados na empresa do registro ou acima dela. Registros sem empresa vão para os ocupantes no topo do grupo. Não muda nada enquanto houver menos de duas empresas."
       },
       accessLevel: {
-        label: "Nível de acesso"
+        label: "Nível de acesso",
+        helpText: "O que os destinatários podem fazer com os registros compartilhados.",
+        options: {
+          read: "Leitura",
+          edit: "Leitura e edição"
+        }
       }
     }
   },

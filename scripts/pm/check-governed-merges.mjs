@@ -372,12 +372,22 @@
  *
  * ## The FORK predicate (maintainer ruling, 2026-09-21)
  *
- * Batch 207 item 1, letter 是 (the director's record there carries the four-step intake): a PR whose head lives in
- * another repository — `head.repo.full_name` ≠ `base.repo.full_name`, or `head.repo` null because the fork was deleted
- * (fail closed) — is a PROPOSAL, never a delivery, whatever its paths: no AI seat flips it ready, enqueues it, arms
- * auto-merge on it or approves it; the owning seat adopts the diff onto an internal branch (`Co-authored-by:` the
- * contributor) and lands THAT. A third limb beside PATH and SIZE, read off the `GET /pulls/{n}` `--pr` already pays for
- * and exiting on the GOVERNED code through the Tier H terminal with its own reason; `--branch` / `--test` see no head
+ * Batch 207 item 1, letter 是 made a third limb beside PATH and SIZE of a PR whose head lives in another repository —
+ * `head.repo.full_name` ≠ `base.repo.full_name`, or `head.repo` null because the fork was deleted (fail closed). It is
+ * the maintainer's to land, whatever its paths. Until the rule change that introduced `forkAdoptOnlyPaths`, every fork
+ * PR was adopted onto an internal branch; since it, two routes:
+ *
+ *   direct      the contributor's own PR lands on an authorized APPROVED review given on its CURRENT head commit, or on
+ *               an authorized account's own enqueue of this entry. The commit is pinned here and on no other limb: the
+ *               head of a fork is pushed by someone outside the fleet, so an approval of an earlier commit says nothing
+ *               about what landed since. No AI seat approves it, nor enqueues it or arms auto-merge on it before that.
+ *   adopt-only  it touches a governed surface, a workflow, a script or a dependency file (`forkAdoptOnlyPaths`), or its
+ *               head repo is gone: no approval lands it. The owning seat adopts the diff onto an internal branch
+ *               (`Co-authored-by:` the contributor) and lands THAT, on an authorized approval.
+ *
+ * The merge queue refuses on the same reading (`check-governed-queue-guard.mjs`, the FORK leg). Here the limb is read off
+ * the `GET /pulls/{n}` `--pr` already pays for and exits on the GOVERNED code whatever the approval, because this mode
+ * reads no review for it: the words name the route and what it waits for. `--branch` / `--test` see no head
  * and say NOT MEASURED. A fork's CI runs only once a maintainer approves it, so ZERO check runs on the head (one
  * `GET /commits/{sha}/check-runs`, same channel) read NOT MEASURED, never green.
  *
@@ -1308,7 +1318,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ the SIZE predicate: over the human-merge line threshold, whatever the paths': 44,
   '⭐ #18989: the guard is the CALLER\'s name, and the mirror is pinned to its owner': 16,
   '⭐ #19036: the sweep lists an OVERSIZED landing beside the governed ones': 20,
-  '⭐ the FORK predicate: head repo ≠ base repo is a proposal, never a delivery': 6,
+  '⭐ the FORK predicate: head repo ≠ base repo is the maintainer\'s to land': 9,
   '⭐ the argv is CLOSED: a flag the mode does not read, or a second repository beside a bare --pr, is refused': 22,
   'the per-row repository scope (ruled B2, 2026-10-13)': 20,
   'the nested `ui/` workspace rows, on the register (#25712)': 16,
@@ -3803,6 +3813,21 @@ export function forkVerdict(pull = null) {
 }
 
 /**
+ * The files a fork PR never lands itself (header section "The FORK predicate"), beside the governed register: what CI
+ * or an install EXECUTES, and what an agent obeys. Matched on any path segment, so `ui/` and a package's own
+ * `scripts/` answer as the root's do.
+ */
+export const FORK_ADOPT_ONLY_DIRS = /(?:^|\/)(?:\.github|\.githooks|\.claude|scripts|patches)\//;
+export const FORK_ADOPT_ONLY_FILES = Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package-lock.json', 'yarn.lock', '.npmrc', '.pnpmfile.cjs', '.mcp.json', 'AGENTS.md', 'CLAUDE.md']);
+
+/** Which of `paths` keep a fork PR on the adopt-only route: a governed row of `repo`, or a name in the two lists above. Pure. */
+export function forkAdoptOnlyPaths(paths, repo) {
+  const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && p !== '');
+  const governed = new Set(governedPathsIn(list, repo).flatMap((s) => s.files));
+  return [...new Set(list)].filter((path) => governed.has(path) || FORK_ADOPT_ONLY_DIRS.test(path) || FORK_ADOPT_ONLY_FILES.includes(path.split('/').pop()));
+}
+
+/**
  * Any limb: the PATH register, the SIZE threshold (unless an authorized approval
  * lifted it — 2026-09-27, `sizeLimbFires`) or a FORK head. The exit code reads
  * this, never `governed` alone.
@@ -3851,7 +3876,7 @@ export function renderTestVerdict(verdict) {
     (liftedCount > 0 ? ` after ${liftedCount} generated-artifact lift(s)` : '') +
     ` (${verdict.surfacesChecked} surfaces govern ${verdict.repo}).`;
   const size = verdict.size ?? sizeVerdict(null);
-  const intake = renderForkLines(verdict.fork, verdict.checks);
+  const intake = renderForkLines(verdict.fork, verdict.checks, forkAdoptOnlyPaths([...verdict.hitPaths, ...verdict.clearPaths], verdict.repo));
   if (!verdict.governed) {
     const narrowing = verdict.narrowed?.refuses === true; // the queue guard's narrowed leg, `--pr` only
     if (sizeLimbFires(size) || verdict.fork?.isFork === true || narrowing) {
@@ -3976,15 +4001,19 @@ export function renderLiftApprovals(lifted) {
 }
 
 /** The FORK limb's words + the head's check-run count (header section "The FORK predicate"). Pure; `--self-test` pins every branch. */
-export function renderForkLines(fork, checks = null) {
+export function renderForkLines(fork, checks = null, adoptOnly = []) {
   const f = fork ?? forkVerdict(null);
   let out = '';
   if (!f.measured) out += `  ⚠️  head repo: NOT MEASURED — this verdict cannot tell a fork PR from an internal one; \`--pr <n>\` reads it.\n`;
-  else if (f.isFork) out += `  ⛔  FORK PR — head ${f.headRepo ?? '(deleted fork repo)'} ≠ base ${f.baseRepo}: a PROPOSAL, never a delivery, whatever its paths.\n` +
-      `      The Tier H terminal, with its own reason: no AI seat flips it ready, enqueues it, arms auto-merge on it or approves it —\n` +
-      `      ever; a seat's review is required INPUT, never the permission. The owning seat adopts the diff onto an internal branch\n` +
-      `      (\`Co-authored-by:\` the contributor) and lands THAT through the ordinary gates; requests to the contributor go only as\n` +
-      `      review comments here, and this PR closes with thanks and the landing link.\n`;
+  else if (f.isFork) out += `  ⛔  FORK PR — head ${f.headRepo ?? '(deleted fork repo)'} ≠ base ${f.baseRepo}: the maintainer's to land, whatever its paths.\n` +
+      `      No AI seat approves it — ever; a seat's review is required INPUT, never the permission.\n` +
+      (adoptOnly.length > 0 || f.headRepo === null
+        ? `      ADOPT-ONLY: ${adoptOnly.length > 0 ? `it touches ${adoptOnly.length} path(s) a fork never lands itself (${adoptOnly.slice(0, 5).join(', ')}${adoptOnly.length > 5 ? ', …' : ''})` : 'its head repository is gone'}. No approval lands this PR: the owning\n` +
+          `      seat adopts the diff onto an internal branch (\`Co-authored-by:\` the contributor), lands THAT on an authorized\n` +
+          `      approval, and closes this one with thanks and the landing link.\n`
+        : `      DIRECT: this PR lands itself on an APPROVED review by an account in GOVERNED_APPROVERS given on its CURRENT head commit, or on\n` +
+          `      that account's own enqueue. This tool did not read the reviews; no seat enqueues it or arms auto-merge on it before\n` +
+          `      that approval, and a push after it needs a new one. Requests to the contributor go only as review comments here.\n`);
   if (checks && checks.total === 0) out += `  ⚠️  check runs on head ${String(checks.sha ?? '').slice(0, 10)}: 0 — NOT MEASURED, never green: a fork's CI does not run until a\n` +
       `      maintainer approves it, and a head that never ran looks exactly like one that passed. No seat approves it to run.\n`;
   else if (checks && checks.total === null) out += `  ⚠️  check runs on the head: NOT READ (${checks.reason}) — read as NOT MEASURED, never green.\n`;
@@ -11105,16 +11134,16 @@ async function selfTest() {
   }
 
   // ── ⭐ the FORK predicate (maintainer ruling 2026-09-21) — header section "The FORK predicate" ──
-  battery('⭐ the FORK predicate: head repo ≠ base repo is a proposal, never a delivery');
+  battery('⭐ the FORK predicate: head repo ≠ base repo is the maintainer\'s to land');
   const pullFrom = (headRepo, sha = 'feedface0001') => ({ head: { sha, repo: headRepo === null ? null : { full_name: headRepo } }, base: { repo: { full_name: 'o/r' } } });
   const forkOf = (headRepo) => forkVerdict(pullFrom(headRepo));
   const wordsOf = (paths, intake) => renderTestVerdict(testVerdict(paths, { repo: REPO, ...intake }));
   const forkPlain = testVerdict(['packages/spec/src/index.ts'], { repo: REPO, fork: forkOf('someone/r') });
   const forkWords = renderTestVerdict(forkPlain);
-  assert('⭐ a-fork-head-on-ordinary-paths-is-NOT-governed-by-path-and-lands-by-HUMAN-MERGE-on-the-fork-limb-the-GOVERNED-exit-with-the-fork-sentence-a-PROPOSAL-never-a-delivery-adopted-onto-an-internal-branch',
+  assert('⭐ a-fork-head-on-ordinary-paths-is-NOT-governed-by-path-and-lands-by-HUMAN-MERGE-on-the-fork-limb-the-GOVERNED-exit-with-the-fork-sentence-and-the-DIRECT-route-on-an-approval-of-the-current-head',
     forkPlain.governed === false && forkPlain.fork.measured === true && forkPlain.fork.isFork === true && forkPlain.humanMerge === true && landsByHumanMerge(forkPlain) === true &&
-      forkWords.includes('FORK PR — head someone/r ≠ base o/r') && forkWords.includes('PROPOSAL, never a delivery') && forkWords.includes('arms auto-merge') && forkWords.includes('approves it') &&
-      forkWords.includes('Co-authored-by') && forkWords.includes('HEAD REPO decides') && !forkWords.includes('ordinary queue landing applies'), forkWords);
+      forkWords.includes('FORK PR — head someone/r ≠ base o/r') && forkWords.includes('No AI seat approves it') && forkWords.includes('arms auto-merge') && forkWords.includes('DIRECT: this PR lands itself') &&
+      forkWords.includes('CURRENT head commit') && !forkWords.includes('ADOPT-ONLY') && forkWords.includes('HEAD REPO decides') && !forkWords.includes('ordinary queue landing applies'), forkWords);
   assert('⭐ head.repo-null-a-deleted-fork-is-a-FORK-fail-closed',
     forkOf(null).isFork === true && landsByHumanMerge(testVerdict(['x.ts'], { repo: REPO, fork: forkOf(null) })) && wordsOf(['x.ts'], { fork: forkOf(null) }).includes('(deleted fork repo) ≠ base o/r'), wordsOf(['x.ts'], { fork: forkOf(null) }));
   const sameRepo = wordsOf(['packages/spec/src/index.ts'], { fork: forkOf('o/r'), size: { additions: 1, deletions: 0 } });
@@ -11130,6 +11159,15 @@ async function selfTest() {
   assert('⭐ ZERO-check-runs-on-the-head-read-NOT-MEASURED-never-green-a-head-whose-checks-ran-prints-no-such-line-an-unread-count-is-NOT-MEASURED-too-and-so-is-a-fork-limb-with-no-PR-object',
     forkVerdict(null).measured === false && forkVerdict(null).isFork === false && forkVerdict({}).measured === false && wordsOf(['src/x.ts']).includes('head repo: NOT MEASURED') &&
       zeroChecks.includes('check runs on head feedface00: 0 — NOT MEASURED, never green') && zeroChecks.includes('No seat approves it to run') && !wordsOf(['src/x.ts'], { checks: { sha: 'a', total: 43, reason: null } }).includes('check runs') && wordsOf(['src/x.ts'], { checks: { sha: 'a', total: null, reason: 'HTTP 403' } }).includes('NOT READ (HTTP 403)'), zeroChecks);
+  const adoptWords = wordsOf(['packages/spec/src/x.ts', 'packages/spec/package.json'], { fork: forkOf('someone/r') });
+  assert('⭐ a-fork-that-touches-a-dependency-file-reads-ADOPT-ONLY-names-the-path-and-never-the-direct-route-and-so-does-a-deleted-fork',
+    adoptWords.includes('ADOPT-ONLY') && adoptWords.includes('packages/spec/package.json') && adoptWords.includes('Co-authored-by') && !adoptWords.includes('DIRECT:') &&
+      wordsOf(['x.ts'], { fork: forkOf(null) }).includes('its head repository is gone') && !wordsOf(['x.ts'], { fork: forkOf(null) }).includes('DIRECT:'), adoptWords);
+  const adoptOnlySet = ['.github/workflows/ci.yml', '.github/CODEOWNERS', 'scripts/a.mjs', 'ui/scripts/a.mjs', 'packages/cli/scripts/a.mjs', 'patches/a.patch', 'ui/pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.githooks/pre-push', 'AGENTS.md', 'packages/spec/CLAUDE.md', '.claude/agents/os-dev.md', 'docs/adr/0001-x.md', 'skills/a/SKILL.md'];
+  assert('⭐ forkAdoptOnlyPaths-names-every-workflow-script-dependency-and-governed-path-at-any-depth',
+    forkAdoptOnlyPaths(adoptOnlySet, REPO).join() === adoptOnlySet.join(), forkAdoptOnlyPaths(adoptOnlySet, REPO).join());
+  assert('its-control-ordinary-source-tests-docs-and-a-changeset-are-not-adopt-only-and-no-list-names-nothing',
+    forkAdoptOnlyPaths(['packages/spec/src/scripts.ts', 'packages/spec/src/x.test.ts', 'content/docs/index.mdx', '.changeset/a.md', 'README.md'], REPO).length === 0 && forkAdoptOnlyPaths(null, REPO).length === 0);
   const respondWith = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body });
   const forkWalk = await fetchPullFiles({ apiUrl: 'https://api', slug: 'o/r', pull: 1, channels: [{ id: 'fixture', name: 'fixture channel', headers: {} }],
     fetchImpl: async (url) => (/\/files/.test(url) ? respondWith([{ filename: 'src/a.ts', status: 'modified' }]) : /\/commits\/feedface0001\/check-runs/.test(url) ? respondWith({ total_count: 0 })

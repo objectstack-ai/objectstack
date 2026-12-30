@@ -126,8 +126,9 @@
  * `unconfirmedText` says NEVER STARTED, a resend is safe. The exit stays 6 —
  * nothing was written, and a sender that reads exit codes reads one ladder. A
  * run that started is never covered, and an unreadable run list is no reading.
- * The default start window IS that reading point, so a default no-run is always
- * a never-started one; an override below it gives the guarantee up. The
+ * The default start window IS that reading point, so after a 204 a default
+ * no-run read off a page that is not full is a never-started one; an override
+ * below it gives the guarantee up, and so does a lost answer (below). The
  * ordering, the numbers and the measured margin live in `dead-letter.mjs`. ⛔ And never fallen back from,
  * under ANY transport request, `auto` included: a run that has not appeared
  * yet is evidence of the wait and of nothing else — the relay may be queued —
@@ -326,8 +327,9 @@
  *     write (a whole-set label PUT strips one); an `issue_create`'s labels
  *     ride the create body and no run judges them, so the line says the
  *     create may have dropped one;
- *   - the five advisory rows that write are NOT read back here, by
- *     construction, and that is no missed case. `advisory_report` and `advisory_create` carry
+ *   - the eight advisory rows that write are NOT read back here, by
+ *     construction, and that is no missed case (`advisory_note` and
+ *     `advisory_rewrite` have entries of their own below). `advisory_report` and `advisory_create` carry
  *     prose (`summary`, `description`, so each is content-creating for rule
  *     ⑤) but no `body`, and the relay's byte-for-byte read-back cannot apply
  *     to them: the seat cannot read an unpublished advisory, a report or a
@@ -340,11 +342,11 @@
  *     `result.annotations.advisories` (`--json`: `advisories`); the seat
  *     reads the advisory with `advisory_read`, and `advisory_collaborators_add`
  *     adds a collaborator only when a maintainer asks for it.
- *     `advisory_collaborators_add`, `advisory_versions`
+ *     `advisory_collaborators_add`, `advisory_versions`, `advisory_severity`
  *     and `advisory_state` carry no prose and are confirmed inside the run on
  *     their own PATCH answer (every login sent listed, the entries sent
- *     listed, the state asked for shown) after the executor's fences on the
- *     advisory. A landed publish also names its id in an advisory annotation,
+ *     listed, the severity sent stored, the state asked for shown) after the
+ *     executor's fences on the advisory. A landed publish also names its id in an advisory annotation,
  *     handed on the same way, and the seat records the run on its seat post.
  *     A run that failed (a fence refused it, or the answer did not show the
  *     result) is exit 5 like any failed run, ⛔ never re-sent;
@@ -2198,7 +2200,8 @@ export async function pageAdvisoryRead(first, { payload, session, send, arm = (a
     const next = await send(packed.payload, armed.keys);
     requests.push(requestId);
     const got = (next?.reads ?? [])[0];
-    if (!next?.ok || !got?.page) return shut({ ...first, ...next }, `page ${k} of ${n} did not land and open (${got?.why || next?.detail || next?.state || 'no answer'}) — nothing of the read is printed; re-send the whole read`);
+    // The page's own outcome over the first stroke's: `unacknowledged` is a word about ONE dispatch, so page 1's never rides on.
+    if (!next?.ok || !got?.page) return shut({ ...first, unacknowledged: undefined, ...next }, `page ${k} of ${n} did not land and open (${got?.why || next?.detail || next?.state || 'no answer'}) — nothing of the read is printed; re-send the whole read`);
     pages.push(got.page);
   }
   const whole = advisoryReadAssemble(pages);
@@ -2994,7 +2997,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'fail closed: an indeterminate liveness read — 401, 403, 5xx, a malformed answer, no answer, or a read this process must not make — refuses naming the status, under auto and explicit dispatch alike; only 404 and disabled_manually turn a seat direct': 10,
   'the packer: one payload per stroke, a fresh request id under the cap, judged by the shared validator': 6,
   'the dispatch: one paced POST to the board repo with event_type and client_payload; 204 is acceptance, a 4xx a refusal': 7,
-  [LOST_ANSWER_BATTERY]: 17,
+  [LOST_ANSWER_BATTERY]: 19,
   'the run-poller: the run named after the request id, its completion, its conclusion': 6,
   'the ceilings: no run in the start window, no completion in the ceiling — UNCONFIRMED, never retried': 7,
   'the read-back targets: every op the table lets carry a body — derived, each with a locator — and no other op is read back': 8,
@@ -3432,6 +3435,13 @@ export async function selfTest() {
       }
       const stuck = await ROUTES.relay(LOST['a 502'][0], () => ['in_progress', null]);
       t('a run found after a 502 that never completes is the ordinary timeout, and its sentence says the run is there — no HTTP status it never got', [stuck.state, exitForResult(stuck), unconfirmedText(stuck).includes('ACCEPTED (its run is there)')], ['timeout', EXIT_UNCONFIRMED, true]);
+      // A paged read is several dispatches: page 1's lost answer is a word about page 1's dispatch alone.
+      const pageOne = { state: 'success', ok: true, status: 0, verdict: 'prerequisite', unacknowledged: 'got no HTTP answer (ECONNRESET)', run: { id: 41 }, reads: [{ action: 1, op: 'advisory_read', state: 'opened', plaintext: null, parts: 1, page: { page: 1, pages: 2 } }] };
+      const pageTwo = (over) => pageAdvisoryRead(pageOne, { payload: { repo: 'objectstack-ai/objectstack', request_id: 'fw-test-1', actions: [{ op: 'advisory_read', ghsa_id: 'GHSA-abcd-2345-wxyz' }] }, session: SESSION, requestIdOf: () => 'fw-test-2', send: async (sent) => ({ state: 'no-run', ok: false, status: 204, verdict: 'ok', run: null, requestId: sent.request_id, startMs: 390_000, detail: 'no run appeared', neverStarted: true, ...over }) });
+      const taken = await pageTwo({});
+      t("⭐ a paged read whose page 1 lost its answer and whose page 2 GitHub took, with no run: page 2's own outcome — NEVER STARTED, exit 6 — and never page 1's lost answer", [taken.state, exitForResult(taken), unconfirmedText(taken).includes('NEVER STARTED'), unconfirmedText(taken).includes('ECONNRESET')], ['no-run', EXIT_UNCONFIRMED, true, false], unconfirmedText(taken));
+      const lostToo = await pageTwo({ status: 502, verdict: 'error', unacknowledged: 'was answered HTTP 502 (Bad Gateway)', neverStarted: false });
+      t("…the control: page 2's own lost answer is the one its sentence names", [unconfirmedText(lostToo).includes('was answered HTTP 502 (Bad Gateway)'), unconfirmedText(lostToo).includes('ECONNRESET')], [true, false], unconfirmedText(lostToo));
     }
 
     // ── the run-poller ──────────────────────────────────────────────────────

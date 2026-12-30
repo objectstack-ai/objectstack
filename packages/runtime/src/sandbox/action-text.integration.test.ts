@@ -380,12 +380,12 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
   const executionContext = { userId: 'u_probe', tenantId: TX_ORG, timezone: 'UTC', currency: 'CNY' };
   const asCaller: DataEngineInsertOptions & EngineQueryOptions = { context: executionContext };
 
-  function action(source: string, capabilities = ['api.read', 'api.write', 'api.transaction']) {
+  function action(source: string, capabilities = ['api.read', 'api.write', 'api.transaction'], texts: object = TEXTS, locale?: string) {
     const handler = actionBodyRunnerFactory(new QuickJSScriptRunner(), options())({
-      name: ACTION_NAME, type: 'script', objectName: CONTACT.name, object: CONTACT.name, texts: TEXTS,
+      name: ACTION_NAME, type: 'script', objectName: CONTACT.name, object: CONTACT.name, texts,
       body: { language: 'js', source, capabilities, timeoutMs: TX_TIMEOUT_MS },
     })!;
-    return (subject: string): Promise<unknown> => handler({ params: { subject }, executionContext });
+    return (subject: string): Promise<unknown> => handler({ params: { subject }, executionContext: { ...executionContext, ...(locale ? { locale } : {}) } });
   }
 
   const subjects = async (): Promise<string[]> =>
@@ -403,6 +403,19 @@ describe.each(TX_DATABASES)('#45011 — ctx.text inside the transaction a body o
     const callers = Array.from({ length: (database === 'pg' ? TX_POOL : 1) + 1 }, (_, i) => `c${i}`);
     await Promise.all(callers.map((caller) => run(caller)));
     expect(await subjects()).toEqual(callers.map((caller) => `邮件：${caller}`));
+    expect(connectionsHeld()).toBe(0);
+  }, 30_000);
+
+  // [#47157] A text marked for the caller, asked for inside that transaction.
+  it.each([
+    ['the caller\'s language', 'en-US', 'Email: '],
+    ['the organization\'s, on a run with no caller\'s language', undefined, '邮件：'],
+  ])('a text marked for the caller answers there too, one caller more than the pool holds: %s', async (_language, locale, prefix) => {
+    const marked = { email_subject: { ...TEXTS.email_subject, locale: 'caller' } };
+    const run = action(TX_BODY.replace('SUBJECT', 'input.subject'), undefined, marked, locale);
+    const callers = Array.from({ length: (database === 'pg' ? TX_POOL : 1) + 1 }, (_, i) => `c${i}`);
+    await Promise.all(callers.map((caller) => run(caller)));
+    expect(await subjects()).toEqual(callers.map((caller) => `${prefix}${caller}`));
     expect(connectionsHeld()).toBe(0);
   }, 30_000);
 

@@ -961,7 +961,10 @@ export function actionBodyRunnerFactory(
       // [#34374 PR2] The action's declared texts, in the organization's
       // language — the hook body's `ctx.text`, built by the same core — for
       // the door caller's organization, so every action door answers alike.
-      const text = buildActionTextSurface(action, doorCaller.organizationId, {
+      // [#47157] A text marked for the caller is in the language the action's
+      // refusals are worded in.
+      const languages = { organizationId: doorCaller.organizationId, callerLocale: actionCtx?.executionContext?.locale };
+      const text = buildActionTextSurface(action, languages, {
         i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: readsLanguageFirst(body),
       });
       const sandboxCtx = buildActionSandboxContext(

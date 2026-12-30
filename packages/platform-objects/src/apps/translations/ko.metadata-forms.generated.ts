@@ -1316,15 +1316,22 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "텍스트",
-        helpText: "훅이 레코드에 쓰는 문장으로, 코드가 ctx.text로 요청하는 snake_case 키(예: follow_up_subject)를 키로 합니다. 훅은 선언된 메시지를 조직의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. JavaScript(L2) 본문 또는 핸들러용이며, expression 본문에서는 거부됩니다"
+        helpText: "훅이 레코드에 쓰거나 표시하는 문장으로, 코드가 ctx.text로 요청하는 snake_case 키(예: follow_up_subject)를 키로 합니다. 훅은 문장을 조직의 언어로, 항목에 지정된 경우 요청한 사람의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. JavaScript(L2) 본문 또는 핸들러용이며, expression 본문에서는 거부됩니다"
       },
       "texts.message": {
         label: "메시지",
-        helpText: "코드가 이 키를 요청할 때 훅이 쓰는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
+        helpText: "코드가 이 키를 요청할 때 훅이 받는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
       },
       "texts.params": {
         label: "매개변수",
         helpText: "문장에 채울 수 있는 이름(예: lead)입니다. 코드가 ctx.text(key, { lead })를 요청하면 {{ lead }} 자리 표시자에 그 값이 표시됩니다. 없으면 문장은 일반 텍스트입니다"
+      },
+      "texts.locale": {
+        label: "언어",
+        helpText: "누구의 언어로 된 문장인지 정합니다. 비움: 조직의 언어로, 레코드에 쓰는 문장에 사용합니다. 요청한 사람: 표시만 하고 저장하지 않는 문장에만 사용합니다",
+        options: {
+          caller: "요청한 사람"
+        }
       },
       handler: {
         label: "핸들러",
@@ -3211,15 +3218,22 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "텍스트",
-        helpText: "작업이 레코드에 쓰는 문장으로, 본문이 ctx.text로 요청하는 snake_case 키(예: email_subject)를 키로 합니다. 본문은 선언된 메시지를 조직의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. script 작업의 JavaScript(L2) 본문용이며, expression 본문에서는 거부됩니다"
+        helpText: "작업이 레코드에 쓰거나 표시하는 문장으로, 본문이 ctx.text로 요청하는 snake_case 키(예: email_subject)를 키로 합니다. 본문은 문장을 조직의 언어로, 항목에 지정된 경우 요청한 사람의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. script 작업의 JavaScript(L2) 본문용이며, expression 본문에서는 거부됩니다"
       },
       "texts.message": {
         label: "메시지",
-        helpText: "본문이 이 키를 요청할 때 작업이 쓰는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
+        helpText: "본문이 이 키를 요청할 때 작업이 받는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
       },
       "texts.params": {
         label: "매개변수",
         helpText: "문장에 채울 수 있는 이름(예: subject)입니다. 본문이 ctx.text(key, { subject })를 요청하면 {{ subject }} 자리 표시자에 그 값이 표시됩니다. 없으면 문장은 일반 텍스트입니다"
+      },
+      "texts.locale": {
+        label: "언어",
+        helpText: "누구의 언어로 된 문장인지 정합니다. 비움: 조직의 언어로, 레코드에 쓰는 문장에 사용합니다. 요청한 사람: 표시만 하고 저장하지 않는 문장에만 사용합니다",
+        options: {
+          caller: "요청한 사람"
+        }
       },
       params: {
         label: "매개변수",
@@ -4631,21 +4645,92 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   sharing_rule: {
     label: "공유 규칙",
     description: "패키지가 레코드를 공유하기 위해 선언하는 규칙으로, 조직은 설정에서 자체 규칙을 작성합니다",
-    fields: {
-      name: {
-        label: "이름"
+    sections: {
+      basics: {
+        label: "기본 정보",
+        description: "규칙의 이름과 접근 권한을 부여할지 여부입니다."
       },
+      records: {
+        label: "공유할 레코드",
+        description: "한 객체의 레코드 중 조건에 맞는 레코드를 공유합니다."
+      },
+      access: {
+        label: "접근할 수 있는 사람",
+        description: "조건에 맞는 레코드를 누구와 공유하고, 그 사람들이 무엇을 할 수 있는지 정합니다."
+      }
+    },
+    fields: {
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "사람들에게 보이는 이름입니다. 예: 대형 거래를 재무팀과 공유."
+      },
+      name: {
+        label: "이름",
+        helpText: "snake_case로 쓰는 고유 식별자입니다."
+      },
+      description: {
+        label: "설명",
+        helpText: "이 규칙이 필요한 이유입니다. 규칙을 관리하는 관리자를 위해 적습니다."
+      },
+      active: {
+        label: "활성",
+        helpText: "끄면 이 규칙이 부여한 접근 권한을 회수하고 규칙은 그대로 둡니다."
       },
       object: {
-        label: "객체"
+        label: "객체",
+        helpText: "이 규칙이 레코드를 공유하는 객체입니다."
+      },
+      type: {
+        label: "규칙 유형",
+        helpText: "규칙이 레코드를 고르는 방법입니다. 규칙은 항상 조건으로 고릅니다.",
+        options: {
+          criteria: "조건으로"
+        }
+      },
+      condition: {
+        label: "조건",
+        helpText: "이 조건에 맞는 레코드만 공유합니다."
       },
       sharedWith: {
-        label: "공유 대상"
+        label: "공유 대상",
+        helpText: "규칙 전체에 수신자 하나를 지정하거나, 레코드마다 수신자를 정하는 필드를 지정합니다."
+      },
+      "sharedWith.type": {
+        label: "수신자 유형",
+        helpText: "팀, 직위, 사업부 또는 대기열을 고르면 그 안의 모든 사람과 공유합니다.",
+        options: {
+          user: "사용자",
+          team: "팀",
+          position: "직위",
+          business_unit: "사업부",
+          unit_and_subordinates: "사업부 및 하위 사업부",
+          queue: "대기열",
+          field: "레코드의 필드"
+        }
+      },
+      "sharedWith.value": {
+        label: "수신자",
+        helpText: "사용자, 팀, 직위 또는 사업부의 ID나 코드, 또는 대기열의 이름입니다. 레코드의 필드인 경우 그 필드의 이름을 snake_case로 입력합니다."
+      },
+      "sharedWith.expandAs": {
+        label: "사업부 범위",
+        helpText: "필드에 사업부가 담겨 있을 때 고릅니다. 각 레코드를 그 사업부의 구성원과 공유하거나, 그 아래 모든 사업부까지 포함해 공유합니다. 필드에 사용자가 담겨 있으면 비워 두세요.",
+        options: {
+          business_unit: "해당 사업부만",
+          unit_and_subordinates: "해당 사업부와 하위 사업부"
+        }
+      },
+      "sharedWith.withinRecordCompany": {
+        label: "레코드의 회사 안에서만",
+        helpText: "각 레코드를 그 레코드의 회사나 그 상위에 배치된 직위 보유자에게만 공유합니다. 회사가 없는 레코드는 그룹 최상위의 직위 보유자에게 공유됩니다. 회사가 두 곳 미만이면 아무것도 바뀌지 않습니다."
       },
       accessLevel: {
-        label: "액세스 수준"
+        label: "액세스 수준",
+        helpText: "수신자가 공유된 레코드로 할 수 있는 일입니다.",
+        options: {
+          read: "읽기",
+          edit: "읽기 및 편집"
+        }
       }
     }
   },

@@ -43,7 +43,7 @@ import { withScheduledWorkOn } from './scheduled-work.test-support.js';
 
 
 // [#17396] Package-authored jobs are scheduled only where the deployment runs
-// package scheduled work, OFF by default; these suites measure the binder.
+// package scheduled work; stated here, whatever the environment says. These suites measure the binder.
 withScheduledWorkOn();
 
 const APP_ID = 'com.example.jobsapp';
@@ -290,7 +290,7 @@ describe('#21489: scheduleAppArtifactJobs — handler jobs and the door-wide gat
     it('the deployment switch OFF withholds every job, said once', async () => {
         const h = harness();
         const prior = process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED;
-        delete process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED;
+        process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED = 'false';
         try {
             const out = await h.schedule(pkg([{ name: 'tick_job', schedule: INTERVAL, body: WRITE_BODY }]));
             expect(out.withheld).toBe('scheduled-work-disabled');
