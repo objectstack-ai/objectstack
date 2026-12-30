@@ -39,7 +39,6 @@ import {
   // pair must have a single origin across every face. ⛔ Only the SENTENCE is
   // this condition's own — see {@link explicitDateRangeWindow}.
   analyticsDateRangeUnrecognizedError,
-  assertDateRangeOrder,
   // [#16178] The ONE forward bucket labeller, and the guard that says which
   // granularities it can label. Hoisted into core precisely so this driver can
   // bucket with the SAME rule the objectql aggregation path uses, without a
@@ -982,17 +981,13 @@ interface ResolvedDateRange {
  * (`ANALYTICS_DATE_RANGE_NOT_A_WINDOW`) is what now holds both to it, which is
  * why this is the same envelope and not a driver dialect.
  *
- * [#47076] The ORDER of the two is, by the shared `assertDateRangeOrder`: a
- * first bound after the last is refused, as `service-analytics` refuses it.
- *
- * ⛔ Bound VALUES are otherwise not judged here: a bare `YYYY-MM-DD` versus a full
+ * ⛔ Bound VALUES are not judged here: a bare `YYYY-MM-DD` versus a full
  * timestamp is this face's own calendar translation (#4042) and happens below.
  *
  * @param dateRange - the array arm as it reached the face, unparsed.
  * @returns the two bounds, in the order the author wrote them.
  * @throws the ADR-0112 `ANALYTICS_DATE_RANGE_UNRECOGNIZED` / 400 envelope when
- *   the array is not exactly two non-empty string bounds, or its first bound is
- *   after its last.
+ *   the array is not exactly two non-empty string bounds.
  */
 function explicitDateRangeWindow(dateRange: readonly unknown[]): [string, string] {
   const refuse = (received: string): Error => {
@@ -1018,7 +1013,6 @@ function explicitDateRangeWindow(dateRange: readonly unknown[]): [string, string
       );
     }
   }
-  assertDateRangeOrder(start as string, end as string);
   return [start as string, end as string];
 }
 

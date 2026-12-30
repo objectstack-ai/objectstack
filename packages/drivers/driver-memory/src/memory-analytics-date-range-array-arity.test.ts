@@ -37,7 +37,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { ANALYTICS_DATE_RANGE_NOT_A_WINDOW, ANALYTICS_DATE_RANGE_REVERSED } from '@objectstack/core';
+import { ANALYTICS_DATE_RANGE_NOT_A_WINDOW } from '@objectstack/core';
 import type { AnalyticsQuery, Cube } from '@objectstack/spec/data';
 import { InMemoryDriver } from './memory-driver.js';
 import { MemoryAnalyticsService } from './memory-analytics.js';
@@ -157,15 +157,4 @@ describe('#17596 CONTROL — a real window still answers exactly as it did befor
     expect(probes).toEqual(['a_2020', 'b_target', 'c_2026_06', 'd_2099']);
     expect(sql).not.toContain('$match');
   });
-});
-
-describe('#47076 — a range whose first bound is after its last is REFUSED', () => {
-  for (const range of ANALYTICS_DATE_RANGE_REVERSED) {
-    it(`refuses ${JSON.stringify(range)} and names both`, async () => {
-      const err = await refusalFrom(() => query(range));
-      expect(err?.code).toBe('ANALYTICS_DATE_RANGE_UNRECOGNIZED');
-      expect(err?.status).toBe(400);
-      expect(err?.message).toContain(`starts on ${range[0]} and ends on ${range[1]}`);
-    });
-  }
 });

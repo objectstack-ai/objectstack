@@ -110,6 +110,16 @@ describe('extractDateWindows', () => {
     });
   });
 
+  it('says that a window written with date macros is empty today, and not that a typed one is (objectstack#47076)', () => {
+    const written = { close_date: { $gte: '{current_month_start}', $lte: '{yesterday}' } };
+    const read = { close_date: { $gte: '2026-06-01', $lte: '2026-05-31' } };
+    expect(extractDateWindows(read, written).apart).toBe(true);
+    expect(extractDateWindows({ $and: [{ stage: 'won' }, read] }, { $and: [{ stage: 'won' }, written] }).apart).toBe(true);
+    expect(extractDateWindows(read, read).apart).toBeUndefined();
+    // Another day of the month: the same words name a period.
+    expect(extractDateWindows({ close_date: { $gte: '2026-06-01', $lte: '2026-06-14' } }, written).apart).toBeUndefined();
+  });
+
   it('keeps every dated dimension — picking one is the executor’s job', () => {
     const { windows } = extractDateWindows({
       close_date: { $gte: '2026-04-01', $lte: '2026-06-30' },
@@ -231,6 +241,21 @@ describe('DatasetWidget — two windows that do not meet (objectstack#47076)', (
     );
     await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
     expect(selectionOf(src).runtimeFilter).toEqual(filter);
+    expect(selectionOf(src)).not.toHaveProperty('timeDimensions');
+    expect(selectionOf(src)).not.toHaveProperty('compareTo');
+  });
+
+  it('does the same for one window of date macros that is empty today', async () => {
+    const src = makeSource(oneRow);
+    const filter = { close_date: { $gte: '{tomorrow}', $lte: '{yesterday}' } };
+    render(
+      <DatasetWidget
+        dataSource={src}
+        widget={{ type: 'metric', dataset: 'sales', values: ['revenue'], filter, compareTo: { kind: 'previousPeriod' } }}
+      />,
+    );
+    await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
+    expect(selectionOf(src).runtimeFilter).toEqual({ close_date: { $gte: expect.stringMatching(/^\d{4}-/), $lte: expect.stringMatching(/^\d{4}-/) } });
     expect(selectionOf(src)).not.toHaveProperty('timeDimensions');
     expect(selectionOf(src)).not.toHaveProperty('compareTo');
   });

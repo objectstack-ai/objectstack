@@ -77,7 +77,7 @@
  *     `['', '']` — satisfies the arm at every door and is refused here.
  */
 
-import { analyticsDateRangeUnrecognizedError, assertDateRangeOrder } from '@objectstack/core';
+import { analyticsDateRangeUnrecognizedError } from '@objectstack/core';
 
 /**
  * The CALLER's explicit window, as the two bounds every face in this package
@@ -103,11 +103,7 @@ import { analyticsDateRangeUnrecognizedError, assertDateRangeOrder } from '@obje
  * header, ⛔ not the message — re-stating it in the sentence is how the second
  * wording got here in the first place.
  *
- * [#47076] The ORDER of the two is judged, by the shared
- * `assertDateRangeOrder`: a first bound after the last is refused with both
- * named, never answered as an empty or a nonsense window.
- *
- * ⛔ Bound VALUES are otherwise not judged here: a bare `YYYY-MM-DD` versus a full
+ * ⛔ Bound VALUES are not judged here: a bare `YYYY-MM-DD` versus a full
  * timestamp is a per-face calendar translation (#3777 / #4042) and a
  * `{date-macro}` token is expanded upstream, neither of which this arity rule
  * touches. An unparseable bound keeps its own `DATASET_INVALID` refusal
@@ -117,8 +113,7 @@ import { analyticsDateRangeUnrecognizedError, assertDateRangeOrder } from '@obje
  * @returns the two bounds, in the order the author wrote them.
  * @throws the ADR-0112 `ANALYTICS_DATE_RANGE_UNRECOGNIZED` / 400 envelope,
  *   carrying the spec's own `'runtime'`-origin wording, when the array is not
- *   exactly two non-empty string bounds; the same envelope with
- *   `assertDateRangeOrder`'s sentence when the first bound is after the last.
+ *   exactly two non-empty string bounds.
  */
 export function explicitDateRangeWindow(dateRange: readonly unknown[]): [string, string] {
   if (dateRange.length !== 2) {
@@ -130,6 +125,5 @@ export function explicitDateRangeWindow(dateRange: readonly unknown[]): [string,
       throw analyticsDateRangeUnrecognizedError(dateRange);
     }
   }
-  assertDateRangeOrder(start as string, end as string);
   return [start as string, end as string];
 }

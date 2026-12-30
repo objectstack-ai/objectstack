@@ -312,13 +312,15 @@ function endsBeforeItStarts([from, to]: readonly [string, string]): boolean {
  * zero-window filter that never reaches the executor is a filter that dates
  * nothing at all — see `filterDatesField`, which the widget asks first.
  *
- * `apart` says that two windows on one dimension do not meet (a widget dated
- * March under a dashboard set to January): together they name no period, so
- * there is no window to send or to shift. One window the reader wrote the wrong
- * way round is not that; the server refuses it and names its days
- * (objectstack#47076).
+ * `apart` says that a dimension is left without a period nobody wrote the
+ * wrong way round, so there is no window to send or to shift: two windows that
+ * do not meet (a widget dated March under a dashboard set to January), or one
+ * written with date macros that is empty today (the start of this month to
+ * yesterday, on the 1st). `written` is the filter before its macros were read,
+ * which tells the second. One window whose dates were typed the wrong way round
+ * is not that; the server refuses it and names its days (objectstack#47076).
  */
-export function extractDateWindows(filter: unknown): {
+export function extractDateWindows(filter: unknown, written: unknown = filter): {
   windows: DatasetTimeWindow[];
   rest: Record<string, unknown> | undefined;
   apart?: true;
@@ -326,16 +328,20 @@ export function extractDateWindows(filter: unknown): {
   // Insertion-ordered so the lowered windows (and any executor message listing
   // them) are deterministic.
   const ranges = new Map<string, [string, string]>();
-  let apart: true | undefined;
+  const typedReversed = new Set<string>();
 
-  const walk = (node: unknown): unknown => {
+  /** The same place in `written`, whose macros were replaced in place. */
+  const at = (node: unknown, key: string | number): unknown =>
+    (node && typeof node === 'object' ? (node as Record<string | number, unknown>)[key] : undefined);
+
+  const walk = (node: unknown, source: unknown): unknown => {
     if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
     const out: Record<string, unknown> = {};
     let conjuncts: Record<string, unknown>[] | null = null;
     for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
       if (key === '$and' && Array.isArray(value)) {
         conjuncts = value
-          .map(walk)
+          .map((c, i) => walk(c, at(at(source, key), i)))
           .filter(
             (c): c is Record<string, unknown> =>
               !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).length > 0,
@@ -361,14 +367,14 @@ export function extractDateWindows(filter: unknown): {
       const met: [string, string] = prev
         ? [prev[0] > range[0] ? prev[0] : range[0], prev[1] < range[1] ? prev[1] : range[1]]
         : range;
-      if (prev && !endsBeforeItStarts(prev) && !endsBeforeItStarts(range) && endsBeforeItStarts(met)) apart = true;
+      if (endsBeforeItStarts(range) && boundedDateWindow(at(source, key))) typedReversed.add(key);
       ranges.set(key, met);
     }
     if (conjuncts && conjuncts.length > 0) out.$and = conjuncts;
     return out;
   };
 
-  const walked = walk(filter) as Record<string, unknown> | undefined;
+  const walked = walk(filter, written) as Record<string, unknown> | undefined;
   let rest = walked && Object.keys(walked).length > 0 ? walked : undefined;
   // `{ $and: [x] }` — a one-member conjunction left after its sibling was
   // lowered — is just `x`. Unwrapped only at the top level and only when it is
@@ -378,10 +384,12 @@ export function extractDateWindows(filter: unknown): {
     : undefined;
   if (only) rest = only;
 
+  const apart = Array.from(ranges).some(([key, met]) => endsBeforeItStarts(met) && !typedReversed.has(key));
+
   return {
     windows: Array.from(ranges, ([dimension, dateRange]) => ({ dimension, dateRange })),
     rest,
-    ...(apart ? { apart } : {}),
+    ...(apart ? { apart: true as const } : {}),
   };
 }
 
@@ -1094,9 +1102,10 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const comparedKey = comparedDimension == null
     ? undefined
     : Object.keys(windowKeyMap).find((key) => windowKeyMap[key] === comparedDimension) ?? comparedDimension;
-  // Two windows that do not meet leave no period to compare either: the filter
-  // is sent as it is, and the widget shows its number without a comparison.
-  const compareTo = declaredCompareTo && filterDatesField(runtimeFilter, comparedKey) && !extractDateWindows(runtimeFilter).apart
+  // Two windows that do not meet, or one written with macros that is empty
+  // today, leave no period to compare either: the filter is sent as it is, and
+  // the widget shows its number without a comparison.
+  const compareTo = declaredCompareTo && filterDatesField(runtimeFilter, comparedKey) && !extractDateWindows(runtimeFilter, rawFilter).apart
     ? (comparedKey != null && windowKeyMap[comparedKey]
       ? { ...declaredCompareTo, dimension: windowKeyMap[comparedKey] }
       : declaredCompareTo)

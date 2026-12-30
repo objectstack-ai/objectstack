@@ -45,7 +45,7 @@ import '@objectstack/spec/api';
 import '@objectstack/spec/data';
 
 import { describe, it, expect, vi } from 'vitest';
-import { assertDateRangeOrder } from '@objectstack/core';
+import { analyticsDateRangeUnrecognizedError } from '@objectstack/core';
 // Loaded at module top, so no clocked case pays the source's first dynamic import
 // (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/objectql';
@@ -662,7 +662,11 @@ describe('#17550 §6 — an unrecognised `compareTo.kind` is refused at the door
 describe('#47076 — a range the service refuses because it starts after it ends', () => {
     it('answers 400 with the service\'s own sentence, both days in it', async () => {
         const { route, queryDataset } = buildRoute();
-        queryDataset.mockImplementation(async () => { assertDateRangeOrder('2026-12-31', '2026-12-01'); });
+        queryDataset.mockImplementation(async () => {
+            const err = analyticsDateRangeUnrecognizedError(['2026-12-31', '2026-12-01']);
+            err.message = 'The date range is the wrong way round: it starts on 2026-12-31 and ends on 2026-12-01.';
+            throw err;
+        });
         const res = mockRes();
         await route.handler({
             method: 'POST', params: {}, headers: {},

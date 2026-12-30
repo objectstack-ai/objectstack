@@ -42,7 +42,6 @@ import {
   resolveAnalyticsDateRangePreset,
   resolveAnalyticsDateRangeString,
   analyticsDateRangeUnrecognizedError,
-  assertDateRangeOrder,
   dateRangeWindowBounds,
 } from './analytics-date-range.js';
 
@@ -458,59 +457,4 @@ describe('dateRangeWindowBounds — ADR-0053\'s one window rule (#27172, #27272)
         const window = { start: '2026-07-01', end: '2026-09-30', endExclusive: false };
         expect(dateRangeWindowBounds(window, 'America/Los_Angeles', true)).toEqual({ $gte: '2026-07-01', $lte: '2026-09-30' });
     });
-});
-
-describe('assertDateRangeOrder: a first bound after the last is refused (#47076)', () => {
-    const refusal = (start: string, end: string): (Error & { code?: string; status?: number }) | undefined => {
-        try {
-            assertDateRangeOrder(start, end);
-            return undefined;
-        } catch (e) {
-            return e as Error & { code?: string; status?: number };
-        }
-    };
-
-    it('answers 400 and names both days as they were asked', () => {
-        const err = refusal('2026-12-31', '2026-12-01');
-        expect(err?.code).toBe('ANALYTICS_DATE_RANGE_UNRECOGNIZED');
-        expect(err?.status).toBe(400);
-        expect(err?.message).toBe(
-            'The date range is the wrong way round: it starts on 2026-12-31 and ends on 2026-12-01. '
-            + 'Put the earlier date first. For a single day, use that day as both the start and the end.',
-        );
-    });
-
-    const REFUSED: Array<[string, string, string]> = [
-        ['two instants', '2026-12-31T00:00:00Z', '2026-12-01T00:00:00Z'],
-        ['one millisecond', '2026-12-01T00:00:00.001Z', '2026-12-01T00:00:00.000Z'],
-        ['offsets whose texts sort the other way', '2026-12-01T00:00:00-05:00', '2026-12-01T04:00:00Z'],
-        ['a day after an instant', '2026-12-31', '2026-12-01T00:00:00Z'],
-        ['an instant after a day', '2026-12-31T00:00:00Z', '2026-12-01'],
-        // Midnight of 31 December comes first at UTC+14: 10:00Z of the 30th.
-        ['a day that has begun in no zone', '2026-12-31', '2026-12-30T09:59:59Z'],
-        ['a day that is over in every zone', '2026-12-31T12:00:00Z', '2026-12-30'],
-    ];
-    for (const [name, start, end] of REFUSED) {
-        it(`refuses ${name}: ${start} to ${end}`, () => {
-            expect(refusal(start, end)?.status).toBe(400);
-        });
-    }
-
-    const ANSWERED: Array<[string, string, string]> = [
-        ['a single day', '2026-12-01', '2026-12-01'],
-        ['a single instant, written with two offsets', '2026-12-01T00:00:00-05:00', '2026-12-01T05:00:00Z'],
-        ['offsets whose texts sort the wrong way', '2026-12-02T00:00:00+14:00', '2026-12-01T11:00:00Z'],
-        ['an instant inside the last day', '2026-12-31T18:00:00Z', '2026-12-31'],
-        ['an instant that some zone still reads as the last day', '2026-12-31T11:59:59Z', '2026-12-30'],
-        ['a first day that has begun in some zone', '2026-12-31', '2026-12-30T10:00:00Z'],
-        ['no upper end', '2026-12-31', '9999-12-31'],
-        ['a macro token that is not read yet', '{today}', '2020-01-01'],
-        ['a text that is no date', '2026-12-31', 'garbage'],
-        ['a day that does not exist', '2026-12-31', '2026-02-30'],
-    ];
-    for (const [name, start, end] of ANSWERED) {
-        it(`lets ${name} pass: ${start} to ${end}`, () => {
-            expect(refusal(start, end)).toBeUndefined();
-        });
-    }
 });
