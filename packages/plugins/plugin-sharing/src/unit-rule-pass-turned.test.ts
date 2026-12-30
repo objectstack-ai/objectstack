@@ -14,6 +14,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import { againOnLockConflict, LOCK_CONFLICT_TRIES } from './lock-conflict-retry.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import { RulePassProgress } from './rule-pass-progress.js';
+import { UnitRowUpkeep } from './unit-row-upgrade.js';
 import { startPlugin, type StartedPlugin } from './__tests__/plugin-start.testkit.js';
 import { DEAL, IN_ORG, ORG, POSITION, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import {
@@ -110,6 +112,97 @@ for (const database of DATABASES) {
       });
     });
 
+    /** Run `step` once, before the first server next reads grants. */
+    const atGrantRead = (step: () => Promise<void>) => {
+      const find = t.one.ql.find.bind(t.one.ql);
+      let taken = false;
+      vi.spyOn(t.one.ql, 'find').mockImplementation((async (object: string, ...rest: never[]) => {
+        if (object === 'sys_record_share' && !taken) {
+          taken = true;
+          await step();
+        }
+        return (find as any)(object, ...rest);
+      }) as never);
+    };
+
+    it.each([
+      ['a whole pass', 'nobody holds the position'], ['a pass for one record', 'nobody holds the position'], ['a whole pass', 'the rule was switched off'],
+    ] as const)('under %s, begun when %s: the unit’s rows stay', async (pass, before) => {
+      await boot();
+      await t.one.driver.delete('sys_user_position', `up_${HOLDER}` as never);
+      const one = await start(t.one);
+      const other = await start(await t.boot());
+      const { id } = await save(one, 'position');
+      if (before === 'the rule was switched off') await t.one.ql.update('sys_sharing_rule', { id, active: false }, { context: SYSTEM } as never);
+      await settled();
+      let changed = false;
+      atGrantRead(async () => {
+        await save(other, 'unit');
+        await settled();
+        expect(await recipients(id)).toEqual(eachRecord(`business_unit ${UNIT}`));
+        changed = true;
+      });
+      if (pass === 'a whole pass') await rulesOf(one).evaluateRule(id, SYSTEM);
+      else await rulesOf(one).evaluateAllForRecord(DEAL, records[0], SYSTEM);
+
+      expect(changed).toBe(true);
+      expect(await recipients(id)).toEqual(eachRecord(`business_unit ${UNIT}`));
+    });
+
+    it('a whole pass of a rule for a position takes a row that still names a unit', async () => {
+      await boot();
+      const one = await start(t.one);
+      const { id } = await save(one, 'unit');
+      await settled();
+      const left = (await t.rowsOf(id))[0]!;
+      await save(one, 'position');
+      await settled();
+      await t.create('sys_record_share', left);
+      await rulesOf(one).evaluateRule(id, SYSTEM);
+      expect(await recipients(id)).toEqual(eachRecord(`user ${HOLDER}`));
+    });
+
+    it.each([
+      ['one user', 'once', 1], ['one user', 'each time', Infinity], ['one record', 'once', 1], ['one record', 'each time', Infinity],
+    ] as const)('a pass for %s whose withdrawal is refused %s: the unit’s rows only, or the rule is owed a whole pass', async (pass, _times, times) => {
+      await boot();
+      const one = await start(t.one);
+      const other = await start(await t.boot());
+      const { id } = await save(one, 'position');
+      await settled();
+      if (pass === 'one record') for (const row of await t.rowsOf(id)) await t.one.driver.delete('sys_record_share', row.id as never);
+      let refused = 0;
+      const refuse = () => {
+        const { sharing } = rulesOf(one);
+        const revoke = sharing.revoke.bind(sharing);
+        return vi.spyOn(sharing, 'revoke').mockImplementation((async (...args: unknown[]) => {
+          if (refused >= times) return revoke(...args);
+          refused += 1;
+          throw Object.assign(new Error('refused in this test'), { code: 'LOCK_CONFLICT' });
+        }) as never);
+      };
+      let refusing: ReturnType<typeof refuse> | undefined;
+      t.one.atFirstGrant(async () => {
+        await save(other, 'unit');
+        await settled();
+        refusing = refuse();
+      });
+      if (pass === 'one record') await rulesOf(one).evaluateAllForRecord(DEAL, records[0], SYSTEM);
+      else {
+        const { object, row } = membership('position', LATE);
+        await t.one.ql.insert(object, row as never, { context: SYSTEM } as never);
+      }
+      await settled();
+
+      expect(refused).toBe(times === 1 ? 1 : LOCK_CONFLICT_TRIES);
+      expect(await owed(id)).toBe(times !== 1);
+      if (times !== 1) {
+        refusing!.mockRestore();
+        await new UnitRowUpkeep({ engine: t.one.ql as never, rules: rulesOf(one), passes: new RulePassProgress(t.one.ql as never) }).run();
+      }
+      expect(await recipients(id)).toEqual(eachRecord(`business_unit ${UNIT}`));
+    });
+
     it('from a unit to a position, under a whole pass: the people’s rows only', async () => {
       await boot();
       const one = await start(t.one);
@@ -147,6 +240,22 @@ for (const database of DATABASES) {
       expect(changed).toBe(true);
       expect(await recipients(DECLARED)).toEqual(eachRecord(`business_unit ${UNIT}`));
       expect(await owed(DECLARED)).toBe(false);
+    });
+
+    it('a declared rule changed from a unit to a position: the people’s rows only', async () => {
+      const declared: DeclaredSharingRule[] = [declaredRule()];
+      await boot({ declared });
+      const other = await t.boot();
+      let changed = false;
+      t.one.atRuleLock(async () => {
+        declared.splice(0, 1, declaredRule({ recipientType: 'position', recipientId: POSITION }));
+        await t.sent(() => t.evaluate(other, DECLARED));
+        changed = true;
+      });
+      await t.evaluate(t.one, DECLARED);
+
+      expect(changed).toBe(true);
+      expect(await recipients(DECLARED)).toEqual(eachRecord(`user ${HOLDER}`));
     });
 
     describe.each(['position', 'unit'] as const)('the pass after a change to a %s, refused by the database', (kind) => {

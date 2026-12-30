@@ -68,8 +68,9 @@
  * stand that no reading has confirmed. After a commit nobody else hears it, so a
  * pass over the whole rule, in one organization or across them, tells the
  * service as well, which leaves the rule owed a whole pass
- * (`rule-pass-progress.ts`). A pass over one record or one user has only the
- * log line.
+ * (`rule-pass-progress.ts`). So does a pass over one record or one user when the
+ * rule shares with a business unit by then, or could not be read; every other one
+ * has only the log line.
  */
 
 import { DeclaredRuleOvertaken } from './declared-rule-gate.js';
