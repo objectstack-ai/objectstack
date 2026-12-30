@@ -131,17 +131,18 @@ export function judgeLogicTypes({ id, projectRoot, made }: LocalPackage): void {
 /**
  * What `os validate` asks of a project: the files of every syncable package,
  * checked as a push checks them before it looks at a server. Resolves the ids
- * it read, and what stops a push, empty when nothing does.
+ * it read, and what stops a push, empty when nothing does. A stop on the files
+ * themselves carries what is wrong by file and line.
  */
-export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids: string[]; stops: Array<{ id: string; stop: SyncStop }> }> {
+export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids: string[]; stops: Array<{ id: string; stop: SyncStop; findings?: PackageStop['findings'] }> }> {
   const ids = syncablePackages(projectRoot).sort();
-  const stops: Array<{ id: string; stop: SyncStop }> = [];
+  const stops: Awaited<ReturnType<typeof judgeSyncablePackages>>['stops'] = [];
   for (const id of ids) {
     try {
       judgeLogicTypes(await readLocalPackage(projectRoot, id));
     } catch (error) {
       if (!(error instanceof SyncStop)) throw error;
-      stops.push({ id, stop: error });
+      stops.push({ id, stop: error, ...(error instanceof PackageStop ? { findings: error.findings } : {}) });
     }
   }
   return { ids, stops };

@@ -345,7 +345,7 @@ A project keeps the server of its first sync, and `--url` for one run does not c
 that. A project that was synced with an earlier version keeps none yet: it takes the
 server of its next run without `--url`. When the project's server comes before another
 one that `use-runtime` remembers, the command says so. The address is in
-`.objectstack/sync/server.json`: delete that file to let the next sync set another. Keep
+`.objectstack/sync/server.json`: delete that file to let the next run without `--url` set another. Keep
 `.objectstack/` out of git, or everybody who clones the project goes to your server.
 
 The key is the one you pass with `--token` or in `OS_RUNTIME_TOKEN`, else the one that

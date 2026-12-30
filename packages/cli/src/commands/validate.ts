@@ -14,7 +14,7 @@ import {
   type ConversionNotice,
 } from '@objectstack/spec';
 import { findConfigPath, loadConfig, namedExportRejectionHints } from '../utils/config.js';
-import { PackageStop, judgeSyncablePackages } from '../sync/session.js';
+import { judgeSyncablePackages } from '../sync/session.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import type { HandlerRemark } from '../utils/bundle-handlers.js';
@@ -358,9 +358,9 @@ export default class Validate extends Command {
         if (flags.json) {
           await emitJson({
             valid: false,
-            errors: stops.flatMap(({ id, stop }) => (stop instanceof PackageStop
-              ? stop.findings.map(({ file, line, message }) => ({ package: id, path: file, ...(line === undefined ? {} : { line }), message }))
-              : [{ package: id, message: [stop.message, ...stop.details].join('\n') }])),
+            errors: stops.flatMap(({ id, stop, findings }) => findings
+              ?.map(({ file, line, message }) => ({ package: id, path: file, ...(line === undefined ? {} : { line }), message }))
+              ?? [{ package: id, message: [stop.message, ...stop.details].join('\n') }]),
             warnings: warningsSoFar(),
             conversions: conversionNotices,
             duration: timer.elapsed(),

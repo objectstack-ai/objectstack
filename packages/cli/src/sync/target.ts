@@ -33,11 +33,11 @@ export function projectServer(projectRoot: string): string | undefined {
   }
 }
 
-/** Whether the project holds a record of a sync, with any server. */
+/** Whether the project holds a record of a sync, with any server. A folder with a dot is the scratch of a run (`session.ts`). */
 export function wasSynced(projectRoot: string): boolean {
   const dir = dirname(projectServerFile(projectRoot));
   return existsSync(dir) && readdirSync(dir, { withFileTypes: true })
-    .some((place) => place.isDirectory() && place.name !== 'body-maps' && readdirSync(join(dir, place.name)).some((name) => name.endsWith('.json')));
+    .some((place) => place.isDirectory() && place.name !== 'body-maps' && !place.name.startsWith('.') && readdirSync(join(dir, place.name)).some((name) => name.endsWith('.json')));
 }
 
 /** Keep `url` for the project when it keeps no server yet. Resolves what it keeps now, and whether that is new. */
