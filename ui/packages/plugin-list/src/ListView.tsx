@@ -7198,16 +7198,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * which is no verdict on the sort: dropping it here would lose it from the
    * user's stored sort for good. No request carries it (`serverSort`), and it
    * orders the rows again once the package is enabled.
+   *
+   * objectstack#46825 — nor is a missing entry a verdict for a field closed to
+   * this reader: the projection is the reader's own, and the level is one the
+   * view stores (no control offers it), so a save keeps it for everyone else.
    */
   const emitSortChange = React.useCallback((next: SortItem[]) => {
     if (!onSortChange) return;
     onSortChange(
       platformSortability
         ? next.filter((item) => refersToWithheldField(item?.field, withheldFields)
+            || isFieldClosedToReader(perms, schema.objectName, item?.field)
             || isPlatformSortableField(platformSortability, item?.field))
         : next,
     );
-  }, [onSortChange, platformSortability, withheldFields]);
+  }, [onSortChange, platformSortability, withheldFields, perms, schema.objectName]);
 
   /**
    * A column-header sort from the child grid (#3106).

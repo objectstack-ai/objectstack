@@ -49,6 +49,7 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
 import { SchemaRendererProvider } from '@object-ui/react';
+import { attachObjectSortability } from '@object-ui/core';
 import { MePermissionsProvider, ServerReadScope, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ListView } from '../ListView';
 
@@ -591,8 +592,13 @@ describe('a stored configuration on an unreadable field is kept as stored (objec
 
   describe('what is picked while a shared view is designed, on fields the answer closes (objectstack#46825)', () => {
     /** The list under the design of a shared view, and the same list once the design ends. */
-    async function design(schemaExtra: Record<string, unknown>, props: Record<string, unknown> = {}) {
+    async function design(schemaExtra: Record<string, unknown>, props: Record<string, unknown> = {}, servedSorts?: string[]) {
       const dataSource = makeDataSource();
+      if (servedSorts) {
+        const sortability = { fields: Object.fromEntries(servedSorts.map((field) => [field, { sortable: true }])) };
+        dataSource.getObjectSchema.mockImplementation(async (name: string) =>
+          attachObjectSortability({ name, fields: FIELDS }, sortability));
+      }
       const tree = (designed: boolean) => (
         <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
           <MePermissionsProvider initialPermissions={RESTRICTED}>
@@ -616,9 +622,15 @@ describe('a stored configuration on an unreadable field is kept as stored (objec
       expect(await inPopover(toolbarButton(/^sort/i), (c) => advancedFieldOptions(c, 'sort'))).toEqual(offered);
     });
 
-    it('a level the view itself sorts by stays, and a change of another level keeps it', async () => {
+    // The server's list of the fields it sorts by is this reader's own, so it
+    // does not name the closed one; that is no reason to drop the view's level.
+    it.each([
+      ['no list of sortable fields served', undefined],
+      ['a served list without it', ['title', 'status', 'priority']],
+    ])('a level the view itself sorts by stays, and a change of another level keeps it (%s)', async (_case, served) => {
       const onSortChange = vi.fn();
-      await design({ sort: [{ field: 'secret_status', order: 'asc' }, { field: 'title', order: 'asc' }] }, { onSortChange });
+      const { lastRead } = await design(
+        { sort: [{ field: 'secret_status', order: 'asc' }, { field: 'title', order: 'asc' }] }, { onSortChange }, served);
       await definitionLoaded();
       const content = await openPopover(toolbarButton(/^sort/i));
       const levels = await within(content).findByTestId('sort-chip-panel');
@@ -629,6 +641,7 @@ describe('a stored configuration on an unreadable field is kept as stored (objec
       fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Priority' }));
       await waitFor(() => expect(onSortChange).toHaveBeenCalled());
       expect(onSortChange.mock.lastCall?.[0].map((l: { field: string }) => l.field)).toEqual(['secret_status', 'priority']);
+      if (served) expect(JSON.parse(lastRead()).$orderby).toEqual([{ field: 'priority', order: 'asc' }]);
     });
 
     it.each(['dropdown', 'toggle'])('a quick filter chip picked on one ends with the design; another stays (%s)', async (element) => {
