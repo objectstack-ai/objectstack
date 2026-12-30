@@ -387,6 +387,12 @@ export interface ViewSettingsPopoverProps {
    * the list differs from it (objectstack#30073). Drawn beside 恢复默认.
    */
   onSave?: () => void;
+  /**
+   * objectstack#42846 — why the open view takes no change now, said where
+   * 保存 would be. Read only while `onSave` is absent; absent, `null` or empty
+   * says nothing.
+   */
+  saveRefusal?: string | null;
 
   /** Footer: one export entry per format. Drawn when there is a format. */
   exportFormats?: string[];
@@ -711,6 +717,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     onReset,
     resetDisabled,
     onSave,
+    saveRefusal,
     exportFormats,
     onExport,
     exportBusy,
@@ -730,7 +737,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
   const back = () => setPage('root');
 
   const hasExport = !!onExport && !!exportFormats && exportFormats.length > 0;
-  const hasFooter = !!onSave || !!onReset || hasExport || !!exportGrantLink;
+  const refusal = onSave ? null : saveRefusal || null;
+  const hasFooter = !!onSave || !!refusal || !!onReset || hasExport || !!exportGrantLink;
 
   const fieldLabel = (name: string) => allFields.find((f) => f.name === name)?.label || name;
   const groupLevelLabel = (name: string) =>
@@ -1305,6 +1313,11 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               <Save className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('common.save', { defaultValue: 'Save' })}
             </Button>
+          )}
+          {refusal && (
+            <p className="basis-full px-2 py-1 text-xs text-muted-foreground" data-testid="display-save-refusal">
+              {refusal}
+            </p>
           )}
           {onReset && (
             <Button
