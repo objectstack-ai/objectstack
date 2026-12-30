@@ -358,13 +358,13 @@ export async function remove({ removal, repo, api, dequeue = dequeueAction, deps
 const SELF_TEST_BATTERIES = Object.freeze({
   'which jobs feed a required check': 9,
   'the rule: a step past its usual time': 9,
-  'the rule: a step that only fetches': 4,
+  'the rule: a step that only fetches': 10,
   'the usual time': 5,
-  'recorded jobs': 13,
-  'the look': 16,
+  'recorded jobs': 15,
+  'the look': 20,
   'the look: what a reading costs': 6,
   'the audit comment text': 6,
-  'the removal': 18,
+  'the removal': 19,
   'the workflow file': 12,
 });
 const SELF_TEST_BATTERY_FLOOR = 10;
@@ -479,6 +479,8 @@ async function selfTest() {
     };
     const own = [fit(60, ['Checkout repository', 25])];
     t(B, 'its own limit and two minutes, counted from its own start', !stops(own, 27).stopped && stops(own, 27.1).stopped);
+    const fetching = [fit(60, ["Fetch this commit's history", 20])];
+    t(B, 'a `Fetch` step is judged the same way as a `Checkout` one', !stops(fetching, 22, 3, "Fetch this commit's history").stopped && stops(fetching, 22.1, 3, "Fetch this commit's history").stopped);
     t(B, 'and the comment states that limit', stops(own, 28).why === 'a living machine ends this step after 25 min');
     const jobs = [fit(30, ['Checkout repository', null])];
     t(B, 'without one, its job\'s limit and two minutes, counted from the job\'s start', !stops(jobs, 29).stopped && stops(jobs, 29.1).stopped && stops(jobs, 30).why === 'a living machine ends this job after 30 min');
