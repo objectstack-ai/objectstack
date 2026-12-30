@@ -141,3 +141,90 @@ Later decisions: folding `installModes` into the key, a refusal at boot, becomin
 - Whether the writer, built for `os migrate meta --write`, takes an environment's change. Reading: the walk's three edits and one reorder, put through the writer over a D2 layout.
 - A list view: one container per object in the file, one item per view in the database. Reading: one container against its items.
 - The order inside D5's draft batch. Reading: a dropped field with the view that named it; two new objects that look each other up.
+
+## Addendum (2026-12-30, card 47030): what the commands and the batch door do now
+
+A dated note. It adds to D2 to D7 and to stage 4, and rewrites none of them. It says what `main` holds at `137d96065`. Where a line above says something else, that line is the record as proposed, and this note is what the commands and the door do.
+
+zhuangjianguo, as cards #47009, #47038 and #47136 record the words:
+
+- 2026-12-29 12:55Z: 「草稿处理更细：现在有任何草稿，推送都会停下；改成只拦有冲突的那一项，也能避免极少数情况下 Studio 刚保存的修改被覆盖」
+- 2026-12-29 14:30Z: 「sync 软件包中不能包含 hook action 这种脚本吗？这是开发的基本需求。」
+- 2026-12-29 15:05Z, on the card 「是否让可同步的软件包支持钩子和动作脚本?」, the option 「支持,两个 PR 都做」, which reads 「先做脚本文本，再做 logic/ 里的函数，写法和普通应用一样；ADR-0171 的改动另请你批准。」
+- 2026-12-30 03:11Z, on a question before a push of permission sets (card #47136): 「在界面上改也是一样的风险啊」
+
+### D2: the types a package holds now
+
+- The list of record is `packages/cli/src/sync/synced-types.ts#SYNCED_TYPES`, with `packages/spec/src/kernel/syncable-package.ts#SYNCABLE_PACKAGE_METADATA_TYPES` beside it: objects, hooks, flows, actions, list views, datasets, reports, dashboards, pages, apps, permission sets, positions and translations. Each has a folder and a file ending as D2's four have, one definition per file, and each entered by D2's round-trip gate. An item of any other type still stops both commands.
+- Hooks and actions (PR #47045, `cd6575590`): `hooks/NAME.hook.ts` and `actions/NAME.action.ts`. The script is text in `body` (`language: 'js'`, `source`, `capabilities`), so the file stays data. D2's "Refused: ... code" stands for a definition file: a call, a constant, a spread or computed text is refused there as before. A hook's `object` and an action's `objectName` name objects of the package. A script written or changed in Studio comes back with a pull as any other change does.
+- Pages and flows (PR #47203, `dab0d32aa`): `pages/NAME.page.ts` and `flows/NAME.flow.ts`. The code of an `html` or `react` page is text in its `source`. A flow may hold no `script` step, also inside a step that holds other steps: such a step calls a function of the server's own code, which a synced package does not have. Both commands refuse it at file and line. The objects that a flow's steps name are not checked: they may be the platform's or another package's.
+- Permission sets and positions (PR #47213, `137d96065`): `permissions/NAME.permission.ts` and `positions/NAME.position.ts`. The files hold the definitions only. Who holds a set or a position is data of the server, and no command reads or writes it. A set gives rights on objects of its package and of the platform; `'*'` and another package's object are refused. Which sets a position names is not checked by the commands.
+- `os generate TYPE NAME --package ID` writes a file into a syncable package, with its export line and its entry in `index.ts`, and keeps it only when the package then passes the check of a push (PR #47182, `c8d0e4ca1`; `packages/cli/src/sync/generate-into.ts`). A project that is one syncable package with no `objectstack.config.ts` needs no `--package`.
+
+### D2, D3, D6 and D7: functions in the logic folder
+
+PR #47056 (`b7eda01f8`).
+
+- D2 gains a folder that is not data: `packages/ID/logic/`. A hook or an action file may import a named function from it and name it in `handler`, with `capabilities` beside it. That is the only name a definition file may use, and its only import besides `@objectstack/spec`. A definition holds a `body` or a `handler`, never both. An action inside an object's file cannot name a function.
+- `os push` checks the types of those functions and bundles each, with what it imports from `logic/`, into one script, as `os build` does for an app (`packages/cli/src/utils/bundle-handlers.ts`). A type error stops the push. The server stores the script as text in `body`, so it holds no other form than D2's.
+- D3's "nothing loads it as code" stands. The commands read `logic/` as text and for its types, and run none of it. They still refuse while the project's config imports a file under `packages/ID/`.
+- D3's one check is put to the stored form, the definition with the script made of it, in both commands.
+- D6 gains an exception. A pull writes every setting beside such a script and never the script, and it writes or deletes no file in `logic/`. A script that changed on the server is named, its text is saved under `.objectstack/sync/`, and the command exits 1. The next push puts the function's script back.
+- The stored script opens with one comment line that names its function and file (`packages/spec/src/data/bundled-script.ts`). A function name and a path in `logic/` hold letters, digits, `_`, `-`, `.` and `$` only, and the line is always one line. Studio shows such a script locked, with that file beside it, and a person can unlock it ("Edit here anyway"). The line is text that anyone who may write a script can write, so nothing treats it as proof of where a script came from.
+- D7's state gains the source maps of what this machine pushed, under `.objectstack/sync/body-maps/`. `os locate` reads them.
+
+### D3: os validate judges a syncable package's files
+
+PR #47145 (`f440ccfa5`).
+
+- D3 says that `os build`, `os validate` and the server hold no rule of D1 and D2. That is no longer so for `os validate`. It puts every package under `packages/` that declares `syncable: true` through the check that `os push` makes before it looks at a server, names what is wrong by file and line, and exits 1 (`packages/cli/src/sync/session.ts#judgeSyncablePackages`). It needs no server and no key.
+- `os build` and the server still hold none. The stack schema's refusal of a config that declares `syncable: true` stands as D3 has it.
+
+### D4: which server, and whose key
+
+PR #47145 (`f440ccfa5`); `packages/cli/src/sync/target.ts#syncTarget`.
+
+- D4 says that the server and the key are resolved as `os package install` does. Now both commands go to the first of these: the server that `--url` or `OS_RUNTIME_URL` names; the server the project keeps; the one that `os environments use-runtime` remembers; the one of `os login`; `http://localhost:3000`.
+- A project keeps the server of its first sync in `.objectstack/sync/server.json`, the address and no key. Naming another server for one run does not move it.
+- The key is `--token` or `OS_RUNTIME_TOKEN`, else the one that `use-runtime` remembers, else the sign-in of `os login`. Neither of the last two is sent to any server but its own.
+
+### D5: the batch names its drafts, each with its versions
+
+PR #47029 (`40cbb80ff`), card #47009.
+
+- `POST /api/v1/packages/:id/publish-drafts` reads an optional `items` list (`packages/spec/src/api/protocol.zod.ts#PublishPackageDraftsRequestSchema`). An entry is a `type` and a `name`, with an optional `draftVersion` and `parentVersion`, the two pins of the per-item publish. `parentVersion: null` says that nothing is published under that name.
+- With the list, the named drafts alone are published, still all or nothing and as one commit. The package's other drafts stay pending, and a named item that needs one of them is refused. A named item with no draft, or a pin that does not hold, refuses the whole batch with `outcome: 'refused'`. A list that is empty, malformed or names an item twice answers `400`. Without the list the door publishes every pending draft, as before.
+- Step 1 now: a draft is still taken as the push's own only when its body equals the file's. Another draft stops the push only when it is of an item the push changes or deletes. A draft of any other item stays a draft, and the command names it beside its plan.
+- Step 4 now: the reread still stops the push when a published item of the package moved. Of the drafts it looks only at those of the items the push changes or deletes. The batch then names every item the push saved, with the version of its draft and the published version it replaces, `null` for a new item.
+- The last line of D5, "The batch door takes no version pins", no longer describes a push. The server judges both pins with the write, so a change saved after step 4's read refuses the batch: it is not lost, and not published with the push. Step 5 follows as written.
+- A server older than this door does not read `items` and publishes every draft. The command then names the drafts that went live unasked.
+
+### D5 and D7: two bodies are compared by what they mean
+
+PR #47182 (`c8d0e4ca1`); `packages/cli/src/sync/stored-form.ts`.
+
+- D7 says that an item whose served body equals what the file would send is in sync. A server does not keep every body as it was sent: it fills in the defaults of an action, turns `requiresFeature` into `visible`, spells a filter's `operator` its own way, and adds `requires` to an HTML page. So both commands take two bodies for the same when the schema of their type reads the same out of both. A body that the schema refuses is compared as it stands.
+- A pull writes what changed in the words the file already has, and leaves out a default that the file leaves out.
+
+### D5: what the plan of a push says, and what the server may refuse
+
+- A script of a hook or an action that is new or changed, what it may use (`capabilities`), and whether it runs as the system, which an action's script always does. A formula that is new or changed. For a hook that runs as the system, the objects and events it moved from and to (PR #47045; PR #47097, `c12ec0541`; `packages/cli/src/sync/scripts.ts`).
+- The code of a `react` page that is new or changed, which runs in the browser of everyone who opens the page, and a flow that runs as the system. Such a flow is named without the object it starts on, which is not checked (PR #47203).
+- What a permission set or a position gives and takes: rights object by object, each capability by its name, and the fields, tabs and row-level policies that differ. A set with `isDefault: true` is named as proposed for every member, which an administrator accepts in Setup. A position's `renamedFrom` is named as the move of its holders (PR #47213; `packages/cli/src/sync/access.ts`).
+- Before it asks for a yes, a push of scripts reads `GET /meta/types`, whose `hook` and `action` entries say `runsAuthoredBodies`, and names the scripts that the server stores and will not run (PR #47107, `3bc66f37d`). A push of flows reads the discovery document and names the flows that a server without automation stores and will not run. Neither stops the push.
+- Step 6 for a permission set or a position: the server refuses the delete while somebody holds it. The push names it, the publish stands, and the next push tries again.
+
+### D6: an item that a pull leaves on the server
+
+A pull that leaves an item unpulled because the check would refuse it, a flow that got a `script` step in Studio among them, now says that a push stops as long as it is there, and that the item is to be changed in Studio or moved to another package (PR #47213; `packages/cli/src/commands/pull.ts`).
+
+### Stage 4: no confirmation of its own for permission sets
+
+- Stage 4 says "permission sets last, with their own confirmation". The second half is taken back on the maintainer's word of 2026-12-30 03:11Z, quoted above from card #47136. A push of permission sets and positions is confirmed as any other push is: D4's question, which `--yes` answers. Whoever pushes needs `manage_metadata`, as in Studio.
+- Of stage 4's list, pages, dashboards, reports, flows and permission sets have entered. Forms have not. Hooks, actions, datasets and positions entered without being on it.
+
+### Known limits, and what is not established
+
+- A server older than PR #47107 does not say whether it has authored scripts switched off (`OS_DISABLE_AUTHORED_HOOKS`, `OS_DISABLE_AUTHORED_ACTIONS`). The command then says nothing, and a script it sends may be stored and never run.
+- No server says whether it shows `react` pages, so a push cannot tell.
+- Not established: what a server does with a package's position that is saved under a built-in name, such as `everyone`. A push saves it through the door Studio uses, so it changes nothing there.
