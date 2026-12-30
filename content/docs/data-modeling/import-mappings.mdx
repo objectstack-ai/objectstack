@@ -814,7 +814,9 @@ identifying fields found nothing. The first line that applies says which company
   If the person can read exactly one record by it, that record is taken whatever its company, even
   where the row names another one. A record that an earlier row of the file wrote counts too: a row
   that names it by its title gets it, also where that title is the number of a stored record. A title
-  that an earlier row gave to another record, or took away, counts from that row on. The names in
+  that an earlier row gave to another record, or took away, counts from that row on, unless a row
+  before it already named a record by that title: what a title found is kept for the rest of the
+  import. The names in
   the match key are read before the import writes anything, and the record they found is kept; so are
   those of every lookup where the match key itself is
   [unique inside a company](#a-key-that-is-unique-inside-a-company).
