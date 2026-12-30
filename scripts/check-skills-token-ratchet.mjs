@@ -3851,7 +3851,18 @@ export const CEILINGS = new Map([
   // +99, pinned AT the measurement, by the standing ruling 「A:先削重复,余额按实测提高」
   // (record 6513306068).
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19209 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4803],
+  // 4803 -> 4984 (#47044, hooks, actions and `logic/` functions): § Syncable packages said
+  // that hooks stay in `src/`, which is false since `os pull` / `os push` carry hooks and
+  // actions. It now names the two types, their files and typed constants (`Data.Hook`,
+  // `UI.Action`), that a hook's `object` and an action's `objectName` name objects of the
+  // package, and the two forms of a script: text in `body`, or `handler` naming a function
+  // imported from the package's own `logic/`, which a push bundles and a pull never writes.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B). PAID DOWN FIRST: the replaced false clause ("hooks and code stay in `src/`");
+  // the file was read whole and no sentence restates another. 19210 -> 19935 bytes (+725
+  // net), the measured remainder, +181, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19935 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4984],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
