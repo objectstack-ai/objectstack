@@ -96,7 +96,9 @@ export function objectPermissionNote(objectName: string, config: unknown, syncab
     return {
       headline,
       lines: [
-        `Every signed-in member holds ${which} (\`isDefault: true\`). Add this entry to its \`objects\``,
+        syncable
+          ? `Every member holds ${which} once an administrator accepts it in Setup (\`isDefault: true\`). Add this entry to its \`objects\``
+          : `Every signed-in member holds ${which} (\`isDefault: true\`). Add this entry to its \`objects\``,
         `(\`${CLI_ALIAS} g\` never edits a permission set):`,
       ],
       entry,
@@ -116,7 +118,7 @@ export function objectPermissionNote(objectName: string, config: unknown, syncab
     headline,
     lines: [
       `This stack declares no permission set. \`${CLI_ALIAS} g permission NAME --object ${objectName}${syncable ? ` --package ${syncable}` : ''}\` writes one`,
-      'that grants it; an administrator then grants that set in Setup, or mark it `isDefault: true` for every member.',
+      'that grants it; an administrator then grants that set in Setup, or mark it `isDefault: true` ' + (syncable ? 'to propose it for every member.' : 'for every member.'),
     ],
   };
 }

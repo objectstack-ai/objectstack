@@ -442,10 +442,10 @@ it('says in the plan what a permission set and a position give and take', async 
     "  on 'leave_request': gives delete own; takes edit; `readScope` is \"org\", was \"own\"",
     "  on 'leave_type': takes read",
     "  on 'sys_user': gives view all records",
+    "  capabilities given: 'export_data'",
     '  proposed for every member (`isDefault`): an administrator accepts it in Setup',
-    '  `systemPermissions`: added, ["export_data"]',
   ]);
-  expect(await push(FOLDER)).toEqual(expect.arrayContaining(['  no longer proposed for every member (`isDefault`)', '  `systemPermissions`: removed']));
+  expect(await push(FOLDER)).toEqual(expect.arrayContaining(['  no longer proposed for every member (`isDefault`)', "  capabilities taken: 'export_data'"]));
 
   expect(await push(swap(position, "permissionSets: ['staff'],", "permissionSets: ['member_default'], delegatable: true, renamedFrom: ['worker'],"))).toEqual([
     "change position 'employee'",
@@ -457,6 +457,54 @@ it('says in the plan what a permission set and a position give and take', async 
   await push(FOLDER);
   expect(await push(swap(set, "'Staff'", "'Our staff'"))).toEqual(["change permission 'staff'"]);
   expect(await push(removed(FOLDER, position))).toEqual(["change permission 'staff'", "delete position 'employee' (refused by the server while anybody holds it)"]);
+});
+
+it('says in the plan the whole of what a set gives beyond its objects, however long it is', async () => {
+  const set = 'permissions/staff.permission.ts';
+  const withParts = (parts: string): FolderFiles => {
+    expect(FOLDER.get(set)).toContain("  label: 'Staff',\n");
+    return new Map(FOLDER).set(set, FOLDER.get(set)!.replace("  label: 'Staff',\n", `  label: 'Staff',\n${parts}`));
+  };
+  const many = ['export_data', 'import_data', 'view_reports', 'manage_reports', 'view_dashboards', 'send_email'];
+  const policy = (name: string, using: string): string => `    { name: '${name}', object: 'leave_request', operation: 'select', using: '${using}' },\n`;
+  const parts = (capabilities: string[], policies: string[], more = ''): FolderFiles =>
+    withParts(`  systemPermissions: ${JSON.stringify(capabilities)},\n  rowLevelSecurity: [\n${policies.join('')}  ],\n${more}`);
+  const [own, open] = [policy('own_rows', 'owner_id == current_user.id'), policy('open_rows', 'days > 1')];
+  const said = (using: string): string => `{"object":"leave_request","operation":"select","using":"${using}","enabled":true}`;
+
+  await push(FOLDER);
+  expect(await push(parts(many, [own, open]))).toEqual([
+    "change permission 'staff'",
+    `  capabilities given: ${many.map((name) => `'${name}'`).join(', ')}`,
+    `  \`rowLevelSecurity.own_rows\`: added, ${said('owner_id == current_user.id')}`,
+    `  \`rowLevelSecurity.open_rows\`: added, ${said('days > 1')}`,
+  ]);
+  // One more at the end of a long list, one policy fewer, and another that lets more rows through.
+  const scope = (sets: string): string => `  adminScope: { businessUnit: 'north_america_and_the_islands', manageAssignments: true, assignablePermissionSets: [${sets}] },\n`;
+  expect(await push(parts([...many, 'manage_users'], [policy('open_rows', 'days > 0')], `${scope("'staff'")}  fields: { 'leave_request.days': { readable: false } },\n`))).toEqual([
+    "change permission 'staff'",
+    "  capabilities given: 'manage_users'",
+    '  `rowLevelSecurity.open_rows.using`: "days > 1", now "days > 0"',
+    `  \`rowLevelSecurity.own_rows\`: removed, was ${said('owner_id == current_user.id')}`,
+    '  `fields.leave_request.days`: added, {"readable":false,"editable":false}',
+    '  `adminScope`: added, {"businessUnit":"north_america_and_the_islands","includeSubtree":true,"manageAssignments":true,"assignablePermissionSets":["staff"]}',
+  ]);
+});
+
+it('refuses a set that names every object at once or one of another package, and leaves such a one on the server', async () => {
+  const set = 'permissions/staff.permission.ts';
+  for (const object of ["'*'", 'crm_account']) {
+    const files = new Map(FOLDER).set(set, FOLDER.get(set)!.replace('leave_type: {', `${object}: {`));
+    expect((await checkPackageSource(readPackageSource(reader, ID, files))).map(({ file, message }) => `${file} ${message}`))
+      .toEqual([expect.stringMatching(new RegExp(`^${set} .*grants on object '${object.replaceAll("'", '').replace('*', '\\*')}' which is not defined`))]);
+  }
+  await push(FOLDER);
+  const body = structuredClone(doors.items.get('permission/staff')!.body);
+  doors.save('permission/staff', { ...body, objects: { ...body.objects, crm_account: { allowRead: true } } });
+  const held = await server.package(ID);
+  const { files, unpulled } = await computePull({ reader, id: ID, folder: FOLDER, state, served: await server.read(ID, held!.manifest), replace: false, scratch: join(scratch, 'work') });
+  expect(unpulled).toEqual([{ what: "permission set 'staff'", reason: expect.stringContaining("'crm_account'") }]);
+  expect(files.get(set)).toBe(FOLDER.get(set));
 });
 
 it('refuses a step that calls the server\'s own code, inside a loop too, at its line', async () => {

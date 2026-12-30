@@ -262,11 +262,14 @@ names the permission sets it gives. The files hold these definitions only. Who h
 a set or a position is data of the server: you say it there, in Setup, and neither
 command reads or changes it.
 
-The plan of `os push` says what each one gives and takes, object by object:
+The plan of `os push` says what each one gives and takes, object by object, then the
+capabilities, the fields, the rows and the right to delegate:
 
 ```
 change permission 'leave_staff'
   on 'leave_request': gives delete own; takes edit; `readScope` is "org", was "own"
+  capabilities given: 'export_data'
+  `rowLevelSecurity.own_team`: removed, was {"object":"leave_request","operation":"select","using":"team == current_user.team","enabled":true}
 ```
 
 A push of these is confirmed as any other push is. Read those lines first: what they
@@ -275,11 +278,11 @@ say holds for everybody who has the set, as soon as the push is done. A set with
 accepts it in Setup. A position with `renamedFrom` makes the server move the holders of
 the old position to it.
 
-A set or a position whose file is gone is deleted on the server only when nobody holds it.
-Otherwise the push names it, and the next push tries again.
+A set or a position whose file is gone is deleted on the server only when nobody holds it
+and, for a set, no position gives it. Otherwise the push names it, and the next push tries again.
 
 A set may give rights on objects of this package and on the platform's, not on those of
-another package.
+another package and not on all objects at once (`'*'`).
 
 ### Everything else goes in another package
 
