@@ -189,8 +189,9 @@ function declareWrites(label: string, config: () => Record<string, unknown>, col
       const good = { title: 'new', parent: '12', other: null };
       await driver.create(ORDERS, { id: 'n1', ...good }, BYPASS);
       await driver.update(ORDERS, 'n1', good, BYPASS);
-      // On MySQL the door already asked which columns are `BINARY(16)`, and on SQL Server what each column takes ([#46598]).
-      const asked = ['mysql', 'mssql'].includes((driver.getKnex().client as { dialect: string }).dialect);
+      // On MySQL the door already asked which columns are `BINARY(16)`, on SQL Server what each column
+      // takes ([#46598]), and on PostgreSQL whether the key of `n1` is a number ([#46821]).
+      const asked = ['mysql', 'mssql', 'postgresql'].includes((driver.getKnex().client as { dialect: string }).dialect);
       expect(catalogReads()).toBe(asked ? 1 : 0);
       const value = refused[refused.length - 1]!;
       for (let i = 0; i < 3; i += 1) {

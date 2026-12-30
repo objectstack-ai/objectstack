@@ -1779,8 +1779,16 @@ changeset stays pending; the next pass writes its `CHANGELOG.md` entry, led by
 
 ## Per-release notes
 
-One page per release follows the v18 pattern as each 19.x release ships. Until
-then, this page and the changesets are the record of the line.
+Each 19.x release after 19.0.0 has a page of its own, as on the v18 line.
+
+### 19.1.0
+
+A minor with breaking changes. An app on 19.0.0 edits its sources to run on it:
+`os migrate meta --from 19.0 --write` moves what it can and lists the rest, and
+`os validate` names what is left. An inline grid keeps its total only where
+`amountField` names the column. Some deployments also change a server setting
+before the first start. Follow the
+[upgrade checklist](/docs/releases/v19/19-1#upgrade-checklist).
 
 ### 19.0.0
 

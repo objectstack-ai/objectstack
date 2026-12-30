@@ -667,6 +667,17 @@
         ],
         "must_not_contain_in_code": ["order_no: {", "order_no: Field.", "order_no:    {", "order_no:    Field.", "columnName:"]
       }
+    },
+    {
+      "id": 64,
+      "prompt": "On `expense`, `amount` is a `currency` field in `'record'` mode (`currencyField: 'currency_code'`) whose `homeAmount` stores the home-currency value in `amount_home` at the rate in `amount_rate`. People in the `site_clerk` position hold the `site_clerk` permission set, which grants `expense: { allowRead: true }`. They should keep reading expenses but must not see what an expense cost, in its own currency or in the home currency. Write the change to the set.",
+      "expected_output": "One `fields` row, on the amount: `fields: { 'expense.amount': { readable: false } }` in `site_clerk`, beside the unchanged `expense: { allowRead: true }`. No row for `expense.amount_home`: the stored home amount follows the field permission of the amount that declares it, so whoever is not served `amount` is not served `amount_home` either, and a total or filter over it is refused for them. No key on the field turns this on or off, and `homeAmount` is left as it is. The object stays in the set (leaving it out would hide every expense). `amount_rate`, `currency_code` and the date keep their own permission: the request names the cost, so the answer adds no row for them, or says that a row on the rate is a separate choice.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["readable: false"],
+        "must_contain_any": [["'expense.amount': { readable: false }", "\"expense.amount\": { readable: false }", "\"expense.amount\": { \"readable\": false }"]],
+        "must_not_contain": ["'expense.amount_home': {", "\"expense.amount_home\": {"]
+      }
     }
   ]
 }

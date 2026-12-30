@@ -555,7 +555,7 @@ async function explainForCallerSettledOnce(
       companyDepth: this.companyDepth,
       getObjectSecurityMeta: (o: string) => this.getObjectSecurityMeta(o),
       requiredCaps: (meta: any, engineOp: string) => requiredCapsForOperation(meta, engineOp),
-      computeRlsFilter: (sets, o, engineOp, c) => this.computeRlsFilter(sets as any, o, engineOp, c),
+      computeRlsFilter: (sets, o, engineOp, c, opts) => this.computeRlsFilter(sets as any, o, engineOp, c, opts),
       // [#42596] The collection the read door compiles Layer 1 from, so the
       // rls layer names the sets whose row rules narrow the read.
       collectRowRules: (sets, o, engineOp, c) => this.collectRLSPolicies(sets as any, o, engineOp, (c?.positions ?? []) as string[], c),
@@ -616,9 +616,9 @@ async function explainForCallerSettledOnce(
       pendingApproverReadScope: (o, engineOp, c, delSets) =>
         this.pendingApproverUngrantedRead(o, engineOp, c, delSets as any),
       // ── record-grained deps (only consulted when recordId is present) ──
-      computeLayeredRlsFilter: async (sets, o, engineOp, c) =>
+      computeLayeredRlsFilter: async (sets, o, engineOp, c, opts) =>
         this.computeLayeredRlsFilter(
-          sets as any, o, engineOp, c, await recordWriteFloorOptions(rid, sets as any, o, engineOp, c),
+          sets as any, o, engineOp, c, { ...await recordWriteFloorOptions(rid, sets as any, o, engineOp, c), ...opts },
         ),
       fetchRecord: async (o: string, rid: string) => {
         try {
