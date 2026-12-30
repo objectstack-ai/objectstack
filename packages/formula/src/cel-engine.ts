@@ -2385,7 +2385,8 @@ function isCelNode(v: unknown): v is CelNode {
  *  - `every` — into every child of a node: what a formula is read as;
  *  - `listed` — only into what a node's `args` lists directly, as the rewrites
  *    did before: never the operand of `!` or of unary minus (`args` is that node),
- *    nor the arguments of a call or a method (a list inside `args`).
+ *    nor the arguments of a call or a method (a list inside `args`). A date behind a
+ *    relation or in a list row stays unread there too ({@link isFieldRead}, #47119).
  *
  * `listed` stays for one promise, that no formula loses what it had. The compile
  * check reads a formula at `every` only where it refuses it at `listed`
@@ -2454,22 +2455,16 @@ function isTimestampCall(node: unknown): boolean {
 }
 
 /**
- * If `node` is a field reference — `record.<f>` / `previous.<f>` (member access)
- * or a bare `<f>` (flattened flow scope) — return the field name `<f>`, else null.
- * Null too for a read of a name in `bound` ({@link walkCel}).
+ * True when `node` reads a field, the reading {@link rewriteTemporalCallEquality}
+ * wraps: any {@link scopePath}, so a date behind a relation (`record.acc.due`) or in
+ * a list row (`record.items[0].due`) counts as `record.due` does (#47119). A name in
+ * `bound` ({@link walkCel}) is none. At `listed` only what counted before does:
+ * `record.<f>`, `previous.<f>` and a bare `<f>` (flattened flow scope).
  */
-function fieldRefName(node: unknown, bound: ReadonlySet<string>): string | null {
-  if (!isCelNode(node)) return null;
-  if (node.op === 'id' && typeof node.args === 'string') return bound.has(node.args) ? null : node.args; // bare `<f>`
-  if (node.op === '.' && Array.isArray(node.args) && node.args.length === 2) {
-    const [base, member] = node.args;
-    if (isCelNode(base) && base.op === 'id'
-      && (base.args === 'record' || base.args === 'previous') && !bound.has(base.args)
-      && typeof member === 'string') {
-      return member;
-    }
-  }
-  return null;
+function isFieldRead(node: unknown, bound: ReadonlySet<string>, reach: Reach): node is CelNode {
+  const path = scopePath(node, bound);
+  if (!path || reach === 'every' || path.length === 1) return path !== null;
+  return path.length === 2 && (node as CelNode).op === '.' && (path[0] === 'record' || path[0] === 'previous');
 }
 
 /** Wrap an AST field-reference node in a `date(...)` call (the stdlib coercion). */
@@ -2626,10 +2621,10 @@ function rewriteTemporalCallEquality(source: string, authored: string, reach: Re
         if ((node.op !== '==' && node.op !== '!=') || !Array.isArray(node.args) || node.args.length !== 2) return;
         const args = node.args as unknown[];
         const [left, right] = args;
-        // Wrap the field operand paired with a Timestamp-returning call. Guard `fieldRefName`
+        // Wrap the field operand paired with a Timestamp-returning call. Guard `isFieldRead`
         // so we never wrap a literal, another call, or an arithmetic sub-tree.
-        if (isTimestampCall(left) && isCelNode(right) && fieldRefName(right, bound)) { args[1] = wrapInDate(right); changed = true; }
-        else if (isTimestampCall(right) && isCelNode(left) && fieldRefName(left, bound)) { args[0] = wrapInDate(left); changed = true; }
+        if (isTimestampCall(left) && isFieldRead(right, bound, reach)) { args[1] = wrapInDate(right); changed = true; }
+        else if (isTimestampCall(right) && isFieldRead(left, bound, reach)) { args[0] = wrapInDate(left); changed = true; }
       },
     });
     return changed;

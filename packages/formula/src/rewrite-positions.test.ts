@@ -6,10 +6,11 @@ import { celEngine, firstUndeclaredReference, rewriteTemporalEquality } from './
 import { validateExpression } from './validate';
 
 /**
- * #46987, #46988 — the rewrites that make a stored date or number comparable, and
+ * #46987, #46988, #47119 — the rewrites that make a stored date or number comparable, and
  * a `null` branch acceptable, reach every position of a formula: the operand of
  * `!` and of unary minus, the arguments of a call and of a method, a list, a map,
- * an index, a macro body and a branch. They used to stop before the first four.
+ * an index, a macro body and a branch. They used to stop before the first four. A
+ * date behind a relation or in a list row counts as a date of the record itself.
  */
 const now = new Date('2026-06-20T10:00:00Z');
 /** As a record stores them: dates and a decimal as text. */
@@ -23,6 +24,8 @@ const record = {
   empty: null,
   list: [1, 2],
   rows: [{ q: 1 }],
+  acc: { d: '2026-06-20', owner: { d: '2026-06-20' } },
+  items: [{ d: '2026-06-20' }, { d: '2026-06-21' }],
 };
 /** The same day, as a driver hands it out. */
 const previous = { d: new Date('2026-06-20T00:00:00Z') };
@@ -57,6 +60,8 @@ const POSITIONS: ReadonlyArray<readonly [name: string, around: (x: string) => st
 /** What each rewrite puts right: a condition, its answer, and the same condition with the other answer. */
 const REWRITES: ReadonlyArray<readonly [name: string, holds: string, fails: string]> = [
   ['a date against a call', 'record.d == today()', 'record.d != today()'],
+  ['a date behind a relation', 'record.acc.d == today()', 'record.acc.d != today()'],
+  ['a date in a list row', 'record.items[0].d == today()', 'record.items[1].d == today()'],
   ['a date against a `Date` value', 'record.d == previous.d', 'record.d != previous.d'],
   ['a date ordered with the clock', 'record.due > now()', 'record.day < today()'],
   ['a number stored as text', 'record.s > 4', 'record.s + 1 == 7'],
@@ -109,6 +114,48 @@ describe('the rewrites reach every position (#46987, #46988)', () => {
   });
 });
 
+describe('a date behind a relation or in a list row is read as `record.d` is (#47119)', () => {
+  const PATHS = ['acc.d', 'acc["d"]', 'acc.owner.d', 'items[0].d'];
+  /** The same value at every path of {@link PATHS}, and at `d`. */
+  const holding = (d: unknown) => ({ d, acc: { d, owner: { d } }, items: [{ d }] });
+
+  it('the table of #47119', () => {
+    expect(answer('record.acc.d == today()')).toBe(true);
+    expect(answer('record.acc.d != today()')).toBe(false);
+    expect(answer('record.items[0].d == today()')).toBe(true);
+    expect(answer('record.acc.d >= today()')).toBe(true);
+    expect(answer('date(record.acc.d) == today()')).toBe(true);
+    expect(answer('addDays(today(), 1) == record.items[1].d')).toBe(true);
+    // The two sides were read in two ways, so a day that is today was not itself.
+    expect(answer('(record.acc.d != today()) == (record.d != today())')).toBe(true);
+  });
+
+  it.each([
+    ['today', '2026-06-20'], ['another day', '2026-06-21'], ['a time today', '2026-06-20T08:00:00Z'],
+    ['a `Date`', previous.d], ['empty', null], ['blank', ''], ['no date', 'abc'], ['a number as text', '5.0'], ['a number', 5],
+  ])('%s', (_name, value) => {
+    for (const op of ['==', '!=']) for (const path of PATHS) {
+      expect(evaluate(`record.${path} ${op} today()`, holding(value)), `${path} ${op}`)
+        .toBe(evaluate(`record.d ${op} today()`, holding(value)));
+    }
+  });
+
+  it('a missing key, relation or row still faults', () => {
+    for (const path of ['acc.zz', 'zz.d', 'items[5].d', 'items[0].zz']) {
+      expect(() => evaluate(`record.${path} == today()`), path).toThrow('No such key');
+    }
+    expect(() => evaluate('record.acc.d == today()', { acc: null })).toThrow('No such key');
+  });
+
+  it('in the flattened scope of a flow, but not under a name a macro binds', () => {
+    const extra = { acc: record.acc, items: record.items };
+    expect(evaluate('acc.d == today() && items[0].d == today()', {}, extra)).toBe(true);
+    for (const source of ['items.exists(acc, acc.d == today())', 'cel.bind(record, items[0], record.acc.d == today())']) {
+      expect(rewriteTemporalEquality(source), source).toBe(source);
+    }
+  });
+});
+
 describe('an empty date or number answers as before', () => {
   it('a guard decides, wherever it stands', () => {
     expect(answer('record.empty == null ? "none" : string(record.empty == today())')).toBe('none');
@@ -152,6 +199,9 @@ describe('no formula loses what it had', () => {
     // `record.d` is today, so the right branch is the one that faults.
     expect(answer('!(record.d == today()) ? 2 : record.a.y')).toBe(2);
     expect(answer('!(record.d == today()) ? 2 : record.a.y', { d: '2026-06-21' })).toBe(2);
+    // Behind a relation too, where the comparison stood in reach but was not read (#47119).
+    expect(answer('record.acc.d == today() ? record.a.y : 2')).toBe(2);
+    expect(answer('record.items[0].d != today() ? 2 : record.a.y')).toBe(2);
     // `double(record.t) * 2.0` is a decimal, and the check refuses that beside a whole number.
     expect(answer('record.s > 4 || string(record.a > 9 ? record.t * 2.0 : 1) == "2"')).toBe(true);
   });
@@ -164,9 +214,12 @@ describe('no formula loses what it had', () => {
   });
 
   it('a formula with no room left for the wrapped operands is still accepted', () => {
-    const atTheBound = `!(record.d == today()) || ${Array.from({ length: 123 }, () => 'true').join(' && ')}`;
-    expect(answer(atTheBound)).toBe(true);
-    expect(celEngine.compile(`${atTheBound} && true && true && true`).ok).toBe(false);
+    // 256 nodes, the most the engine takes: a `date(…)` more is refused.
+    const rest = (count: number) => `!false && ${Array.from({ length: count }, () => 'true').join(' && ')}`;
+    for (const [before, count] of [['!(record.d == today())', 124], ['record.acc.d == today()', 124]] as const) {
+      expect(answer(`${before} || ${rest(count)}`), before).toBe(true);
+      expect(celEngine.compile(`${before.replace(/record\.[.\w]+/, 'date($&)')} || ${rest(count)}`).ok, before).toBe(false);
+    }
   });
 
   it('a formula with no answer as written does not get one from its brackets', () => {
