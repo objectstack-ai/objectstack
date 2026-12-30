@@ -48,6 +48,7 @@ import type { ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spe
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { PairInstallItem } from './marketplace-install-local-customization-pair.js';
 import { replacesLiveFields } from './marketplace-install-local-pair-check.js';
+import { heldTranslationsOf, replacedTranslationTexts, type ReplacedTranslationTexts } from './marketplace-install-local-translations.js';
 
 /**
  * The order the install writes the types in: object extensions first, because
@@ -63,89 +64,6 @@ const WRITE_RANK: Readonly<Record<(typeof ORGANIZATION_CUSTOMIZATION_METADATA_TY
 export function inOrganizationWriteOrder(items: readonly PairInstallItem[]): PairInstallItem[] {
     const rank = (item: PairInstallItem): number => WRITE_RANK[item.type as keyof typeof WRITE_RANK];
     return [...items].sort((a, b) => rank(a) - rank(b));
-}
-
-/**
- * `items` with each language's translation split into the items Studio stores
- * a rename under, one per object: `<object>_fields_<locale>`
- * (`fieldTranslationName`, `ui/packages/app-shell/src/views/metadata-admin/inspectors/fieldDisplayTranslation.tsx`).
- * The export's bundles carry no item names. Written under a name of the
- * package's own, the file's texts would lose to a rename held here, because
- * stored translations merge in the order of their names and `sys_…` is later;
- * under Studio's name they replace it, as the file's object extension
- * replaces the held one ({@link replacedTranslationTexts} names what that
- * takes away). The item's other keys stay beside each object, so a key the
- * save door refuses, `overrides`, is refused here too and never dropped. Asked
- * after the type gate, so the two objects are all a translation carries.
- */
-export function withTranslationsNamedAsStudioDoes(items: readonly PairInstallItem[]): PairInstallItem[] {
-    return items.flatMap((entry) => {
-        const { locale, objects } = entry.item;
-        if (entry.type !== 'translation' || typeof locale !== 'string' || !isRecord(objects)) return [entry];
-        if (Object.keys(objects).length === 0) return entry.item.overrides === undefined ? [] : [entry];
-        return Object.entries(objects).map(([object, node]) => {
-            const name = `${object}_fields_${locale.toLowerCase().replace(/-/g, '_')}`;
-            return { ...entry, name, path: `${entry.path}.objects.${object}`, item: { ...entry.item, name, objects: { [object]: node } } };
-        });
-    });
-}
-
-/** One text a held translation gives that the file's item of its name does not. */
-export interface ReplacedTranslationText {
-    /** Its path under `objects`: `sys_user.fields.email.label`. */
-    readonly key: string;
-    /** The text it has here now. */
-    readonly held: string;
-}
-
-/** The texts an install takes away with one translation item. */
-export interface ReplacedTranslationTexts {
-    readonly type: 'translation';
-    readonly name: string;
-    readonly locale: string;
-    readonly removed: readonly ReplacedTranslationText[];
-}
-
-/** The texts of `node`, each under its dotted path. */
-function textsOf(node: unknown, path: readonly string[] = []): ReplacedTranslationText[] {
-    if (typeof node === 'string') return [{ key: path.join('.'), held: node }];
-    return isRecord(node) ? Object.entries(node).flatMap(([key, value]) => textsOf(value, [...path, key])) : [];
-}
-
-/**
- * The texts an install of `items` takes away: those a translation of `held`,
- * the package's published ones, gives and the file's item of the same name
- * does not. The file's item is saved whole over the held one, so they are gone,
- * and the answer names them as it names a removed field. A text the file words
- * another way is the file's to change, and an item the file does not write is
- * kept: neither is named. Pure.
- */
-export function replacedTranslationTexts(items: readonly PairInstallItem[], held: readonly unknown[]): ReplacedTranslationTexts[] {
-    return items.flatMap(({ type, name, item }) => {
-        const row = type === 'translation' ? held.find((candidate) => isRecord(candidate) && candidate.name === name) : undefined;
-        if (!isRecord(row)) return [];
-        const kept = new Set(row.locale === item.locale ? textsOf(item.objects).map(({ key }) => key) : []);
-        const removed = textsOf(row.objects).filter(({ key }) => !kept.has(key));
-        return removed.length > 0 ? [{ type: 'translation' as const, name, locale: String(row.locale), removed }] : [];
-    });
-}
-
-/** The sentences naming every text taken away, for the door's log line and answer note. */
-export function replacedTranslationTextsSentence(packageId: string, replaced: readonly ReplacedTranslationTexts[]): string {
-    const listed = replaced.map(({ name, removed }) => `translation '${name}' (${removed.map(({ key, held }) => `${key} '${held}'`).join(', ')})`);
-    return `The install removes ${replaced.reduce((count, { removed }) => count + removed.length, 0)} translated text(s) '${packageId}' held here `
-        + `that its file does not carry: ${listed.join('; ')}. The package's item is saved whole over the one held here, so readers of `
-        + 'the language see what another translation gives, or the text itself. Save a text again to have it back.';
-}
-
-/** The two answer keys that name `replaced`; none when there is nothing to name. */
-export function replacedTranslationTextsAnswer(
-    packageId: string,
-    replaced: readonly ReplacedTranslationTexts[],
-): { replacedTexts?: readonly ReplacedTranslationTexts[]; replacedTextsNote?: string } {
-    return replaced.length > 0
-        ? { replacedTexts: replaced, replacedTextsNote: replacedTranslationTextsSentence(packageId, replaced) }
-        : {};
 }
 
 /** The bodies of the file's object extensions, as the check and each write state them to the save door. */
@@ -262,8 +180,7 @@ export async function checkOrganizationCustomizationItems(args: {
         }
         if (refused.length > 0) return { outcome: 'refused', refused };
         // Read before the first write, which replaces them.
-        const held = items.some(({ type }) => type === 'translation')
-            ? (await protocol.getMetaItems({ type: 'translation', packageId })).items : [];
+        const held = await heldTranslationsOf(protocol, packageId, items);
         return { outcome: 'clean', inheritedGrantObjects, replacedTexts: replacedTranslationTexts(items, held) };
     } catch (error) {
         return { outcome: 'failed', error };
