@@ -160,7 +160,7 @@ const ZOO_FIELDS: Record<string, Def> = {
   f_signature: { type: 'signature', label: 'Signature' },
   f_qrcode: { type: 'qrcode', label: 'QR / Barcode' },
   f_progress: { type: 'progress', label: 'Progress', min: 0, max: 100 },
-  f_vector: { type: 'vector', label: 'Embedding Vector', dimensions: 1536 },
+  f_vector: { type: 'vector', label: 'Embedding Vector', dimensions: 4 },
 };
 
 const COMPUTED = new Set(['f_formula', 'f_autonumber']);
@@ -223,6 +223,31 @@ describe('ObjectApiPanel example body: values the write path accepts (objectui#1
     expect(body.f_multiselect).toEqual(['red']);
     expect(body.f_tags).toEqual([expect.any(String)]);
     expect(body.f_files).toEqual([expect.any(String)]);
+  });
+
+  it('a colour is a hex colour, and a vector holds the declared number of entries (objectstack#42846)', () => {
+    expect(shownBody({ tint: { type: 'color', label: 'Tint' } }).tint).toMatch(/^#[0-9a-f]{6}$/);
+    cleanup();
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions: 4 } }).v).toEqual([0, 0, 0, 0]);
+    cleanup();
+    const long = { type: 'vector', label: 'Embedding', dimensions: 1536 };
+    expect(shownBody({ v: long })).toEqual({});
+    expect(screen.getByText(/Optional fields not shown: v/)).toBeInTheDocument();
+    cleanup();
+    expect(shownBody({ v: { ...long, required: true } }).v).toBe('<list of 1536 numbers>');
+  });
+
+  it.each([-1, 2.5, 0, '4'])('a draft whose dimensions is %j, no length, draws as a vector that declares none', (dimensions) => {
+    const undeclared = shownBody({ v: { type: 'vector', label: 'V' } }).v;
+    cleanup();
+    expect(undeclared).toEqual([0, 0, 0]);
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions } }).v).toEqual(undeclared);
+  });
+
+  it.each([10_001, 5e9])('a draft with dimensions %d, more than any vector may have, writes no list out', (dimensions) => {
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions } })).toEqual({});
+    cleanup();
+    expect(shownBody({ v: { type: 'vector', label: 'V', dimensions, required: true } }).v).toBe(`<list of ${dimensions} numbers>`);
   });
 
   it("the value stays inside the field's declared bounds and value domain", () => {
