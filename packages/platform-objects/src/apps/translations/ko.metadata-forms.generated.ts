@@ -1316,15 +1316,22 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "텍스트",
-        helpText: "훅이 레코드에 쓰는 문장으로, 코드가 ctx.text로 요청하는 snake_case 키(예: follow_up_subject)를 키로 합니다. 훅은 선언된 메시지를 조직의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. JavaScript(L2) 본문 또는 핸들러용이며, expression 본문에서는 거부됩니다"
+        helpText: "훅이 레코드에 쓰거나 표시하는 문장으로, 코드가 ctx.text로 요청하는 snake_case 키(예: follow_up_subject)를 키로 합니다. 훅은 문장을 조직의 언어로, 항목에 지정된 경우 요청한 사람의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. JavaScript(L2) 본문 또는 핸들러용이며, expression 본문에서는 거부됩니다"
       },
       "texts.message": {
         label: "메시지",
-        helpText: "코드가 이 키를 요청할 때 훅이 쓰는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
+        helpText: "코드가 이 키를 요청할 때 훅이 받는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
       },
       "texts.params": {
         label: "매개변수",
         helpText: "문장에 채울 수 있는 이름(예: lead)입니다. 코드가 ctx.text(key, { lead })를 요청하면 {{ lead }} 자리 표시자에 그 값이 표시됩니다. 없으면 문장은 일반 텍스트입니다"
+      },
+      "texts.locale": {
+        label: "언어",
+        helpText: "누구의 언어로 된 문장인지 정합니다. 비움: 조직의 언어로, 레코드에 쓰는 문장에 사용합니다. 요청한 사람: 표시만 하고 저장하지 않는 문장에만 사용합니다",
+        options: {
+          caller: "요청한 사람"
+        }
       },
       handler: {
         label: "핸들러",
@@ -3211,15 +3218,22 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "텍스트",
-        helpText: "작업이 레코드에 쓰는 문장으로, 본문이 ctx.text로 요청하는 snake_case 키(예: email_subject)를 키로 합니다. 본문은 선언된 메시지를 조직의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. script 작업의 JavaScript(L2) 본문용이며, expression 본문에서는 거부됩니다"
+        helpText: "작업이 레코드에 쓰거나 표시하는 문장으로, 본문이 ctx.text로 요청하는 snake_case 키(예: email_subject)를 키로 합니다. 본문은 문장을 조직의 언어로, 항목에 지정된 경우 요청한 사람의 언어로 번역해 받으며, 번역이 없으면 선언된 메시지를 받습니다. script 작업의 JavaScript(L2) 본문용이며, expression 본문에서는 거부됩니다"
       },
       "texts.message": {
         label: "메시지",
-        helpText: "본문이 이 키를 요청할 때 작업이 쓰는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
+        helpText: "본문이 이 키를 요청할 때 작업이 받는 문장입니다. 일반 텍스트이며, 항목이 params를 선언하면 {{ name }} 자리 표시자에 선언된 매개변수가 채워집니다"
       },
       "texts.params": {
         label: "매개변수",
         helpText: "문장에 채울 수 있는 이름(예: subject)입니다. 본문이 ctx.text(key, { subject })를 요청하면 {{ subject }} 자리 표시자에 그 값이 표시됩니다. 없으면 문장은 일반 텍스트입니다"
+      },
+      "texts.locale": {
+        label: "언어",
+        helpText: "누구의 언어로 된 문장인지 정합니다. 비움: 조직의 언어로, 레코드에 쓰는 문장에 사용합니다. 요청한 사람: 표시만 하고 저장하지 않는 문장에만 사용합니다",
+        options: {
+          caller: "요청한 사람"
+        }
       },
       params: {
         label: "매개변수",

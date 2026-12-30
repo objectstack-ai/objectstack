@@ -666,9 +666,11 @@ describe('#19403 round 5 — the blind spot, FIFTH shape: one schema, two forms,
     // since #35096: the form offers the `texts` record, whose entry fields
     // (`message`, `params`) are enumerated the same way. 14 since #34823: the
     // form offers the `refusals` record, the hook row's five entry fields.
-    expect(ACTION_ENUMERATED.skipped.length).toBe(14);
+    // 15 since #47157: a `texts` entry takes `locale`.
+    expect(ACTION_ENUMERATED.skipped.length).toBe(15);
     expect(ACTION_ENUMERATED.skipped).toContain('texts.message');
     expect(ACTION_ENUMERATED.skipped).toContain('texts.params');
+    expect(ACTION_ENUMERATED.skipped).toContain('texts.locale');
     for (const child of ['message', 'status', 'reasons', 'reasons.message', 'params']) {
       expect(ACTION_ENUMERATED.skipped).toContain(`refusals.${child}`);
     }
@@ -718,7 +720,8 @@ describe('#19403 round 5 — the blind spot, FIFTH shape: one schema, two forms,
     // offers the `texts` record, whose entry fields (`message`, `params`) are
     // enumerated the same way.
     expect(HOOK_ENUMERATED.covered.length, 'hookForm enumerates no repeater row properties').toBe(0);
-    expect(HOOK_ENUMERATED.skipped.length).toBe(14);
+    // 15 since #47157: a `texts` entry takes `locale`.
+    expect(HOOK_ENUMERATED.skipped.length).toBe(15);
     for (const child of SHARED_BODY_CHILDREN) expect(HOOK_ENUMERATED.skipped).toContain(`body.${child}`);
     expect(HOOK_ENUMERATED.skipped).toContain('retryPolicy.maxRetries');
     expect(HOOK_ENUMERATED.skipped).toContain('retryPolicy.backoffMs');
@@ -729,6 +732,7 @@ describe('#19403 round 5 — the blind spot, FIFTH shape: one schema, two forms,
     expect(HOOK_ENUMERATED.skipped).toContain('refusals.params');
     expect(HOOK_ENUMERATED.skipped).toContain('texts.message');
     expect(HOOK_ENUMERATED.skipped).toContain('texts.params');
+    expect(HOOK_ENUMERATED.skipped).toContain('texts.locale');
     //
     // ⇒ one composite, two forms, two different greens: a lit control that
     // passes on a sibling repeater, and a dark control that is right about

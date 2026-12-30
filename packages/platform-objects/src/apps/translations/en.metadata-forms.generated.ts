@@ -1316,15 +1316,22 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texts",
-        helpText: "Sentences the hook writes into records, keyed by the snake_case key its code asks for with ctx.text (e.g. follow_up_subject). The hook gets the declared message in the organization's language, translated, with the declared message as the fallback. For a JavaScript (L2) body or a handler; refused on an expression body"
+        helpText: "Sentences the hook writes into records or shows, keyed by the snake_case key its code asks for with ctx.text (e.g. follow_up_subject). The hook gets the sentence translated into the organization's language, or the caller's when the entry says so, with the declared message as the fallback. For a JavaScript (L2) body or a handler; refused on an expression body"
       },
       "texts.message": {
         label: "Message",
-        helpText: "The sentence the hook writes when its code asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
+        helpText: "The sentence the hook gets when its code asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
       },
       "texts.params": {
         label: "Params",
         helpText: "Names the sentence may fill (e.g. lead): the code asks for ctx.text(key, { lead }), and a {{ lead }} hole renders it. Absent: the sentence is plain text"
+      },
+      "texts.locale": {
+        label: "Locale",
+        helpText: "Whose language the sentence is in. Empty: the organization's, for a sentence written into a record. The person who asked: only for a sentence that is shown and never stored",
+        options: {
+          caller: "The person who asked"
+        }
       },
       handler: {
         label: "Handler",
@@ -3211,15 +3218,22 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       texts: {
         label: "Texts",
-        helpText: "Sentences the action writes into records, keyed by the snake_case key its body asks for with ctx.text (e.g. email_subject). The body gets the declared message in the organization's language, translated, with the declared message as the fallback. For a script action's JavaScript (L2) body; refused on an expression body"
+        helpText: "Sentences the action writes into records or shows, keyed by the snake_case key its body asks for with ctx.text (e.g. email_subject). The body gets the sentence translated into the organization's language, or the caller's when the entry says so, with the declared message as the fallback. For a script action's JavaScript (L2) body; refused on an expression body"
       },
       "texts.message": {
         label: "Message",
-        helpText: "The sentence the action writes when its body asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
+        helpText: "The sentence the action gets when its body asks for this key. Plain text, unless the entry declares params: then a {{ name }} hole fills a declared param"
       },
       "texts.params": {
         label: "Params",
         helpText: "Names the sentence may fill (e.g. subject): the body asks for ctx.text(key, { subject }), and a {{ subject }} hole renders it. Absent: the sentence is plain text"
+      },
+      "texts.locale": {
+        label: "Locale",
+        helpText: "Whose language the sentence is in. Empty: the organization's, for a sentence written into a record. The person who asked: only for a sentence that is shown and never stored",
+        options: {
+          caller: "The person who asked"
+        }
       },
       params: {
         label: "Params",

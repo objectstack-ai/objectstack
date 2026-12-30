@@ -1316,15 +1316,22 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "Textos",
-        helpText: "Frases que el gancho escribe en los registros, indexadas por la clave snake_case que su código pide con ctx.text (p. ej. follow_up_subject). El gancho recibe el mensaje declarado en el idioma de la organización, traducido, con el mensaje declarado como respaldo. Para un cuerpo JavaScript (L2) o un manejador; se rechaza en un cuerpo de expresión"
+        helpText: "Frases que el gancho escribe en los registros o muestra, indexadas por la clave snake_case que su código pide con ctx.text (p. ej. follow_up_subject). El gancho recibe la frase traducida al idioma de la organización, o al de quien hizo la petición si la entrada lo indica, con el mensaje declarado como respaldo. Para un cuerpo JavaScript (L2) o un manejador; se rechaza en un cuerpo de expresión"
       },
       "texts.message": {
         label: "Mensaje",
-        helpText: "La frase que escribe el gancho cuando su código pide esta clave. Texto plano, salvo que la entrada declare params: entonces un marcador {{ name }} se rellena con un parámetro declarado"
+        helpText: "La frase que recibe el gancho cuando su código pide esta clave. Texto plano, salvo que la entrada declare params: entonces un marcador {{ name }} se rellena con un parámetro declarado"
       },
       "texts.params": {
         label: "Parámetros",
         helpText: "Nombres que la frase puede rellenar (p. ej. lead): el código pide ctx.text(key, { lead }) y un marcador {{ lead }} muestra su valor. Si se omite: la frase es texto plano"
+      },
+      "texts.locale": {
+        label: "Idioma",
+        helpText: "En el idioma de quién está la frase. Vacío: en el de la organización, para una frase que se escribe en un registro. Quien hizo la petición: solo para una frase que se muestra y nunca se guarda",
+        options: {
+          caller: "Quien hizo la petición"
+        }
       },
       handler: {
         label: "Manejador",
@@ -3211,15 +3218,22 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       texts: {
         label: "Textos",
-        helpText: "Frases que la acción escribe en los registros, indexadas por la clave snake_case que su cuerpo pide con ctx.text (p. ej. email_subject). El cuerpo recibe el mensaje declarado en el idioma de la organización, traducido, con el mensaje declarado como respaldo. Para el cuerpo JavaScript (L2) de una acción script; se rechaza en un cuerpo de expresión"
+        helpText: "Frases que la acción escribe en los registros o muestra, indexadas por la clave snake_case que su cuerpo pide con ctx.text (p. ej. email_subject). El cuerpo recibe la frase traducida al idioma de la organización, o al de quien hizo la petición si la entrada lo indica, con el mensaje declarado como respaldo. Para el cuerpo JavaScript (L2) de una acción script; se rechaza en un cuerpo de expresión"
       },
       "texts.message": {
         label: "Mensaje",
-        helpText: "La frase que escribe la acción cuando su cuerpo pide esta clave. Texto plano, salvo que la entrada declare params: entonces un marcador {{ name }} se rellena con un parámetro declarado"
+        helpText: "La frase que recibe la acción cuando su cuerpo pide esta clave. Texto plano, salvo que la entrada declare params: entonces un marcador {{ name }} se rellena con un parámetro declarado"
       },
       "texts.params": {
         label: "Parámetros",
         helpText: "Nombres que la frase puede rellenar (p. ej. subject): el cuerpo pide ctx.text(key, { subject }) y un marcador {{ subject }} muestra su valor. Si se omite: la frase es texto plano"
+      },
+      "texts.locale": {
+        label: "Idioma",
+        helpText: "En el idioma de quién está la frase. Vacío: en el de la organización, para una frase que se escribe en un registro. Quien hizo la petición: solo para una frase que se muestra y nunca se guarda",
+        options: {
+          caller: "Quien hizo la petición"
+        }
       },
       params: {
         label: "Parámetros",
