@@ -7076,7 +7076,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     draftOnly: draftOnlyFields,
   }), [candidateFields, currentFilters.conditions, effectiveFields, objectDef, schema.objectName, perms, draftOnlyFields]);
   // objectstack#43834: and the fields of related records, last.
-  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel, closedCompared } = relatedConditions;
+  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel, closedCompared, unread: relatedUnread } = relatedConditions;
   // objectstack#46825: the one answer to which conditions this list says under a neutral name.
   const isConditionClosed = React.useCallback(
     (name: string) => closedCompared.has(name) || isConditionFieldClosed(perms, schema.objectName, objectDef, name, inlineRows),
@@ -7093,11 +7093,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         rows: currentFilters.conditions ?? [],
         viewFilter: authoredFilter,
         isClosed: isConditionClosed,
+        // Not before the definition is read, or could not be.
+        isUnread: (name) => !objectDefLoaded || relatedUnread.has(name),
         label: relatedGoneLabel,
         toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
       },
     ),
-    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed],
+    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel, currentFilters.conditions, authoredFilter, isConditionClosed, objectDefLoaded, relatedUnread],
   );
 
   // Sort candidates: ALL fields the view can name, minus the ones the sort

@@ -18,10 +18,12 @@
  * `ListView`: refused by the reader's permission answer, or missing from the
  * definition they are served); here a closed one is an entry of the
  * condition fields with `closed` set, so every reader of those fields finds it.
+ * While the definition that answers for a field is being read, a condition on
+ * it says neither (`unread`): its place is held, with no words.
  */
 
 import * as React from 'react';
-import { FilterBuilder, type FilterBuilderProps, type FilterBuilderRow, type FilterBuilderRowGroup } from '@object-ui/components';
+import { FilterBuilder, Skeleton, type FilterBuilderProps, type FilterBuilderRow, type FilterBuilderRowGroup } from '@object-ui/components';
 import { isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { TriangleAlert, X } from 'lucide-react';
 import { keepWithheldEntries } from '../withheldEntries';
@@ -31,6 +33,11 @@ import { useListConditionTranslation } from './conditionTranslations';
 /** Marks a condition on a field the reader cannot be shown. */
 export function GoneIcon() {
   return <TriangleAlert className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" data-testid="condition-gone-icon" />;
+}
+
+/** In place of the words of a condition whose field is not answered for yet. */
+export function UnreadCondition() {
+  return <Skeleton className="inline-block h-3 w-20 align-middle" aria-hidden="true" data-testid="condition-unread" />;
 }
 
 interface NamingCondition {
@@ -62,10 +69,12 @@ export function closedFieldOf(condition: NamingCondition, fields: ReadonlyArray<
  */
 export function withClosedConditionFields<T extends ConditionField>(
   fields: T[],
-  { rows, viewFilter, isClosed, label, toField }: {
+  { rows, viewFilter, isClosed, isUnread, label, toField }: {
     rows: ReadonlyArray<FilterBuilderRow>;
     viewFilter?: unknown;
     isClosed: (name: string) => boolean;
+    /** The definition that answers for the name is still being read. */
+    isUnread?: (name: string) => boolean;
     /** The neutral name (`RelatedConditions.goneLabel`). */
     label: string;
     toField: (name: string, label: string) => T;
@@ -73,11 +82,11 @@ export function withClosedConditionFields<T extends ConditionField>(
 ): T[] {
   const chips = readViewConditions(viewFilter).flatMap((chip): ViewConditionChip[] => chip.anyOf ?? [chip]);
   const names = new Set([...rows, ...chips].flatMap(namesOfCondition));
-  const closed = [...names].filter((name) => isClosed(name) && !fields.some((f) => f.value === name && f.related?.gone));
+  const closed = [...names].filter((name) => (isUnread?.(name) || isClosed(name)) && !fields.some((f) => f.value === name && f.related?.gone));
   if (closed.length === 0) return fields;
   return [
     ...fields.filter((f) => !closed.includes(f.value)),
-    ...closed.map((name) => ({ ...toField(name, label), disabled: true, closed: true })),
+    ...closed.map((name) => ({ ...toField(name, label), disabled: true, closed: true, unread: isUnread?.(name) || undefined })),
   ];
 }
 
@@ -108,7 +117,8 @@ export function AdvancedFilterBuilder({ fields, value, onChange, extraOperators 
   return (
     <>
       {closed.map((row) => {
-        const { label } = closedFieldOf(row, fields)!;
+        const { label, unread } = closedFieldOf(row, fields)!;
+        if (unread) return <div key={row.id}><UnreadCondition /></div>;
         return (
           <div key={row.id} className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-1 text-sm" data-testid="filter-closed-condition">
             <GoneIcon />

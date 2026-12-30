@@ -332,7 +332,6 @@ describe('a name the definition lacks that a filter rightly holds (objectstack#4
     ['an object whose definition lists no field', async () => ({ name: 'deal', fields: {} })],
     ['an object the server serves no definition of', async () => undefined],
     ['a definition that failed to load', async () => { throw new Error('offline'); }],
-    ['a definition that is still loading', () => new Promise(() => {})],
     ['a field of a package that is switched off', async () => ({ ...LISTED.deal, _withheldFields: { budget: 'com.example.off' } })],
   ])('%s', async (_name, served) => {
     const dataSource = source();
@@ -354,19 +353,29 @@ describe('a name the definition lacks that a filter rightly holds (objectstack#4
     expect(await chipText()).toMatch(/budget/);
   });
 
-  it('never says a declared field under the neutral name on the way to its label', async () => {
-    let answerNow: (def: unknown) => void = () => {};
+  it('a condition says nothing until the definition that answers for its field is read, then its label or the neutral name', async () => {
+    const answers: Record<string, (def: unknown) => void> = {};
     const dataSource = source();
-    dataSource.getObjectSchema = vi.fn(() => new Promise((done) => { answerNow = done; })) as never;
+    dataSource.getObjectSchema = vi.fn((name: string) => new Promise((done) => { answers[name] = done; })) as never;
     const said: string[] = [];
-    const watch = new MutationObserver(() => said.push(document.body.textContent ?? ''));
-    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
-    mount({ rows: [TITLE], view: { filter: [rule('spent')] }, perms: MEMBER, dataSource });
-    await screen.findByTestId('view-condition-chip');
-    await act(async () => { answerNow(SERVED.deal); });
-    await waitFor(() => expect(screen.getByTestId('view-condition-chip')).toHaveTextContent('Spent'));
+    const watch = new MutationObserver(() => said.push(document.body.innerHTML));
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    mount({ rows: [TITLE, BUDGET], view: { filter: [rule('spent'), rule('stage'), { or: [rule('budget'), rule('title')] }, rule('account.city'), rule('account.rank')] }, perms: MEMBER, dataSource });
+    const row = await screen.findByTestId('condition-chips');
+    expect(within(row).getAllByTestId('condition-unread')).toHaveLength(7);
+    expect(row.textContent).toBe('SortReset');
+    expect(saidBy(row)).not.toMatch(/budget|stage|spent|account|7777|zz/);
+
+    await act(async () => { answers.deal(SERVED.deal); });
+    await waitFor(() => expect(within(row).getAllByTestId('condition-unread')).toHaveLength(2));
+    expect(screen.getAllByTestId('view-condition-chip').map((chip) => chip.textContent)).toEqual([expect.stringMatching(/^Spent.*7777/), NEUTRAL, expect.stringContaining(NEUTRAL)]);
+    expect(saidBy(row)).not.toMatch(/›|rank/i);
+
+    await act(async () => { answers.account(SERVED.account); });
+    await waitFor(() => expect(within(row).queryByTestId('condition-unread')).toBeNull());
+    expect(row).toHaveTextContent(/Account › City.*7777/);
     watch.disconnect();
-    expect(said.join('')).not.toContain(NEUTRAL);
+    expect(said.join('')).not.toMatch(/budget|rank|hush/i);
   });
 
   it('a reader who is served the whole definition reads the unknown name, as an author who mistyped it must', async () => {

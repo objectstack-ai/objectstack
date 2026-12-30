@@ -56,6 +56,8 @@ export interface ConditionField {
    * a held condition names it, under a neutral `label`; see `closedConditions`.
    */
   closed?: boolean;
+  /** Set with `closed` while the definition that answers for the field is being read: nothing is said yet. */
+  unread?: boolean;
 }
 
 /** What a related field adds to a {@link ConditionField}. */

@@ -52,7 +52,7 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { ArrowUpDown, Check, ChevronLeft, GripVertical, Info, ListFilter, MoreHorizontal, Plus, X } from 'lucide-react';
 import { FieldList } from '../conditions/FieldList';
 import { isQuickRowApplied } from '../conditions/FilterValuePanel';
-import { GoneIcon, closedFieldOf } from '../conditions/closedConditions';
+import { GoneIcon, UnreadCondition, closedFieldOf } from '../conditions/closedConditions';
 import { FilterPanel, SortPanel, describeConditionValue, useLookupValueNames } from '../conditions/ListConditionControls';
 import { chipsAreIndependent, removeCondition, sortDirectionLabel, type ConditionField } from '../conditions/conditionModel';
 import { useListConditionTranslation } from '../conditions/conditionTranslations';
@@ -634,6 +634,9 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
               leaving(at);
               setStaged((current) => removeCondition(current, row.id));
             };
+            if (closed?.unread) {
+              return <div key={row.id} className="flex min-h-14 items-center px-3" data-testid="phone-filter-item"><UnreadCondition /></div>;
+            }
             if (closed) {
               return (
                 <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 ps-3 pe-1" data-testid="phone-filter-item">

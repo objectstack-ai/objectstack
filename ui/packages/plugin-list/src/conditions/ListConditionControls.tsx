@@ -57,7 +57,7 @@ import type { DataSource } from '@object-ui/types';
 import { isMultiValueField, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
-import { GoneIcon, closedFieldOf, namesOfCondition } from './closedConditions';
+import { GoneIcon, UnreadCondition, closedFieldOf, namesOfCondition } from './closedConditions';
 import { FieldList, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
@@ -354,6 +354,8 @@ export interface RelatedConditions {
    * definition as they are served it (objectstack#46825).
    */
   closedCompared: ReadonlySet<string>;
+  /** The held and compared paths whose definition is still being read, but one the filter panel already offers. */
+  unread: ReadonlySet<string>;
 }
 
 /**
@@ -455,7 +457,10 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
     ...offered.filter(([, list]) => list.some(([name]) => offeredColumn(name)?.status === 'pending')).map(([lookup]) => lookup),
   ]);
   const loading = React.useMemo(() => new Set(JSON.parse(loadingKey) as string[]), [loadingKey]);
-  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups, closedCompared };
+  const unreadKey = JSON.stringify(readColumns.filter((path) => (
+    heldColumn(path)?.status === 'pending' && !sources.some((s) => s.offered && s.path === path))));
+  const unread = React.useMemo(() => new Set(JSON.parse(unreadKey) as string[]), [unreadKey]);
+  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups, closedCompared, unread };
 }
 
 /**
@@ -1130,6 +1135,9 @@ export function ConditionChipRow({
       )}
 
       {viewChips.map((chip) => {
+        if ((chip.anyOf ?? [chip]).some((member) => closedFieldOf(member, filterFields)?.unread)) {
+          return <span key={chip.key} className={cn(CHIP_CLASS, 'border-dashed bg-muted/60')}><UnreadCondition /></span>;
+        }
         const text = viewChipText(chip, filterFields, t, nameOf, relatedFieldOf, locale);
         return (
           <span
@@ -1150,6 +1158,9 @@ export function ConditionChipRow({
 
       {independent
         ? chipRows.map((row, at) => {
+            if (closedFieldOf(row, rowFields)?.unread) {
+              return <span key={row.id} className={cn(CHIP_CLASS, 'bg-background')}><UnreadCondition /></span>;
+            }
             const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale, rowFields);
             if (closedFieldOf(row, rowFields)) {

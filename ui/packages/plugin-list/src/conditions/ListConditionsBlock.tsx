@@ -138,7 +138,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
   );
   // objectstack#43834: and the fields of related records, read once the reader opens a filter panel.
   const [filterAsked, setFilterAsked] = React.useState(false);
-  const { scope, sources, loading, goneLabel, closedCompared } = useRelatedConditions({
+  const { scope, sources, loading, goneLabel, closedCompared, unread } = useRelatedConditions({
     dataSource, objectName, fields: defs, filters, leftOut: draftOnly, asked: filterAsked,
   });
   const filterFields = React.useMemo(
@@ -147,11 +147,12 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
       {
         rows: filters.conditions ?? [],
         isClosed: (name) => closedCompared.has(name) || isConditionFieldClosed(perms, objectName, objectDef, name),
+        isUnread: (name) => unread.has(name),
         label: goneLabel,
         toField: (path, label) => relatedConditionFieldOf({ path, label, def: { type: 'text' } }),
       },
     ),
-    [ownFilterFields, candidates, sources, loading, goneLabel, closedCompared, filters.conditions, perms, objectName, objectDef],
+    [ownFilterFields, candidates, sources, loading, goneLabel, closedCompared, unread, filters.conditions, perms, objectName, objectDef],
   );
   const sortFields = React.useMemo(
     () => sortConditionFieldsOf(candidates, {
