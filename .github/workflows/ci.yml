@@ -3215,6 +3215,11 @@ jobs:
       # single argument selected plus `seed-tenancy-backfill.live-postgres`. ⛔ A
       # single shorter substring (`live-`) would select the same set today and
       # silently widen with the next unrelated file that happens to spell it.
+      #
+      # The one time limit of these live files, 20 s and not vitest's 5 (#46952):
+      # their PostgreSQL still flushes to the runner's disk, where a case that stays
+      # under 1 s took 7 s in the run that reddened `main`. It stands here because
+      # the package's unit tests, in Test Core, keep the default.
       - name: Build metadata-protocol and its dependencies
         env:
           TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
@@ -3236,7 +3241,7 @@ jobs:
           # live file above turns its own missing URL into a named failure.
           OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
         run: |
-          pnpm --filter @objectstack/metadata-protocol exec vitest run live-mysql live-postgres
+          pnpm --filter @objectstack/metadata-protocol exec vitest run --testTimeout=20000 live-mysql live-postgres
 
       # ── The runtime package's live cells, on both servers ─────────────────
       #
