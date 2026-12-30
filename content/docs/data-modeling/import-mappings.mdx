@@ -691,7 +691,7 @@ fails does **not** stop the import.
 | `skipped` | `true` | `BLANK_MATCH_KEY` | One key set in `matchFields`, and the row is blank in a field of it that the mapping's `blankKeyFields` does not name, or in every field of it. Upsert creates such a row by default; `update` skips it, and `skipBlankMatchKey: true` skips it in either mode. |
 | `failed` | `false` | `BLANK_MATCH_KEY` | Ordered key sets in `matchFields`, and every set has a blank field on the row. Nothing is written for that row. Also a document of a mapping with `children` that leaves its `upsertKey` blank, in every mode that has one. |
 | `failed` | `false` | `AMBIGUOUS_MATCH` | The match fields matched **more than one** record. Nothing is written for that row. |
-| `failed` | `false` | `DUPLICATE_MATCH_KEY` | `update` or `upsert`, and another row of the same import has the same match key, compared after cell coercion (`ISO 14001` and `ISO14001` coerce to one option value). Every row of that key fails, `error` names them all, and none of them is written, on a dry run too: keep one row per key and import again. One case leaves the first row written: a key [unique inside a company](#a-key-that-is-unique-inside-a-company), and a row whose company is known only in its turn. |
+| `failed` | `false` | `DUPLICATE_MATCH_KEY` | `update` or `upsert`, and another row of the same import has the same match key, compared after cell coercion (`ISO 14001` and `ISO14001` coerce to one option value). Every row of that key fails, `error` names them all, and none of them is written, on a dry run too: keep one row per key and import again. One case leaves the first row written: a key [unique inside a company](#a-key-that-is-unique-inside-a-company), and a row whose company is known only in its turn. Another can leave a later row written: a key with a lookup to the imported object itself, see [rows that name records of their own object](#rows-that-name-records-of-their-own-object). |
 | `failed` | `false` | `NON_SCALAR_MATCH_KEY` | `update` or `upsert`, and the row's value for a match key field is an object or an array (a JSON row can carry one), which has no one value to compare. `field` names the first such field. The row is never matched and never created, on a dry run too: send one plain value per key field. |
 | `failed` | `false` | `INEXACT_MATCH_KEY` | `update` or `upsert`, and the row is matched by a number field whose value the field cannot hold exactly: an integer past ±(2^53 − 1), such as a 17-digit order number, or a decimal with more digits than a number carries (about 15 to 17). Rounded, it would match another record. `field` names the first such field. The row is never matched and never created, on a dry run too: keep numbers this long in a text field and match on that field. A row matched by any other field whose value a JSON row sends as a number past that range fails the same way: send it as a string. Two inputs lose their digits before they are read and are matched as the number they read as: a decimal sent as a JSON number, and a number cell of an xlsx file matched by a text field. Send the first as a string, and format the column as text in the file for the second. |
 | `failed` | `false` | `VALIDATION_ERROR` | Only for a caller that hands rows to the import runner without this endpoint (a mapping's connector pull): the match key names a field that holds a list or a structured value, the case this endpoint refuses with `400 INVALID_REQUEST` above. Every row fails with that code, `field` names the first such field, and nothing is read or written. `error` is not the endpoint's English refusal: it is the `import_multi_value_match_key` sentence of the validation message catalog, naming the fields by label, in the caller's locale when the caller carries one and English otherwise (a pull carries none); a deployment override reaches it only where the caller passes a translator, which the pulls do not. |
@@ -823,10 +823,26 @@ identifying fields found nothing. The first line that applies says which company
 - **An organization with no company, or with one,** has nothing to tell apart: the number finds its
   record as one that is unique in the organization does.
 - **A dry run** gives the same answer, except for a record that an earlier row of the file creates.
-  A dry run creates nothing, so it does not find that record, as for any other name. If a stored
-  record has the value as its number, the dry run finds the stored one and reports no problem; the
-  import itself then links the record of the earlier row.
+  A dry run creates nothing, so it does not find that record, as for any other name. If the value
+  is also the number of a stored record in the company of the row, the dry run finds the stored one and
+  reports no problem. If only another company has that number, the dry run fails the row with
+  `reference_not_found`. In both cases the import itself links the record of the earlier row.
 - **A hook** that chooses the company of a new record runs later and is not known here.
+
+#### Rows that name records of their own object
+
+Where the lookup points at the imported object itself, and that object has a number that is unique
+inside a company, two kinds of row are refused although each cell seems clear. The refusal is reported,
+and no record is linked or stored differently because of it.
+
+- **`DUPLICATE_MATCH_KEY`**, where the match key holds the lookup: one row names a stored record by its
+  title or id, and a later row has the number of that record, which is also the title of an earlier row.
+  The two count as one key. The first is refused and the later one is written; or both are refused,
+  where the first is itself the row with that title. Import the first refused row alone, then the
+  others.
+- **`reference_ambiguous`**: two rows give their records the same title, and a later row names it. This
+  needs no record with that number. Importing the row alone fails the same way: put the record id in
+  the cell.
 
 ---
 
