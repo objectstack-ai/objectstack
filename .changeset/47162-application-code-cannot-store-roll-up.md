@@ -23,7 +23,7 @@ A person's update never stored a roll-up. Application code that ran with a syste
 - **An import started by a job** is a write of that job: a roll-up value in it is dropped on an update and reported on the row, also with `treatAsHistorical: true`.
 - **Not changed:** the engine's own recompute, `os migrate summary-nulls`, the recompute when a package is switched on again, a historical import that the platform runs, and other platform code. A create still stores the value that a `beforeInsert` hook or a system create gives the field.
 
-In-process code that passes a context object it wrote itself (`{ isSystem: true }`) counts as platform code, as before.
+In-process code that is handed the engine itself, or that passes a context object it wrote itself (`{ isSystem: true }`), counts as platform code, as before.
 
 The number of database statements for an update does not change.
 

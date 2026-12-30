@@ -291,7 +291,9 @@ system context the hook inherits) is dropped and reported in the same way, and
 `strictReadonlyWrites` refuses the write. For another number, declare a field of its own with an
 `expression` that reads the roll-up, such as `Field.number({ expression: 'record.total * 1.1' })`.
 Rule 1 still holds for the roll-up's own recompute, for platform code, such as a historical import
-that the platform runs (`treatAsHistorical: true`), and for a create.
+that the platform runs (`treatAsHistorical: true`), and for a create. In-process code that is handed
+the engine itself, or that passes a context object it wrote itself (`{ isSystem: true }`), counts as
+platform code.
 
 `os validate`, `os lint` and `os build` report such a write as a warning: `flow-update-summary-field`
 for a flow step (an `update_record` step whatever its `runAs`), `hook-api-update-summary-field` for a

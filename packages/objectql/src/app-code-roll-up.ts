@@ -22,11 +22,12 @@
  *
  * - The engine's recompute. It runs under a spread of the context of the write
  *   that caused it, so it can carry a run or a mark; it is told by the option it
- *   alone is written with ({@link SUMMARY_RECOMPUTE_WRITE}), which reaches one
- *   update and no write a hook of the parent makes from there: a repository
- *   takes application code's options by name (`engine-object-repository.ts`).
+ *   is written with ({@link SUMMARY_RECOMPUTE_WRITE}). A repository takes
+ *   application code's options by name (`engine-object-repository.ts`).
  * - The two backfills (`summary-backfill.ts`, `summary-enable-refresh.ts`) and
  *   platform code: they write with a system context of their own, with neither.
+ *   In-process code that is handed the engine itself, or that passes a context
+ *   object it wrote itself (`{ isSystem: true }`), counts as platform code.
  * - A historical import that platform code runs, for the same reason. What a hook
  *   writes under it carries the hook's mark, so `preserveAudit` is not read here:
  *   the hook inherits it.

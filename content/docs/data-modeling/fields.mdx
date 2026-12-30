@@ -515,6 +515,8 @@ Two writes still store a value: a create with a system context, or with a
 `beforeInsert` hook that sets the field; and platform code, such as a historical
 import that the platform runs (`treatAsHistorical: true`, which only the system
 principal may send), which keeps a pre-computed total on create and on update.
+In-process code that is handed the engine itself, or that passes a context object
+it wrote itself (`{ isSystem: true }`), counts as platform code.
 Undoing an ordinary
 import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays
