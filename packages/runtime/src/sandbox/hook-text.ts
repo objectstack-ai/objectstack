@@ -26,6 +26,13 @@
  *    write's rule (ruling 6929082704 letter A). The hook decides what a
  *    rejection means for its own write.
  *
+ * [#47157] An entry marked `language: 'caller'` is a sentence the hook only
+ * SHOWS, to the person who asked: it is answered in the caller's language, the
+ * one a declared refusal is worded in (`session.locale`, an action's
+ * `executionContext.locale`), and in the organization's where the run has no
+ * caller's language. The one reading is `readCallerTextLocale`
+ * (`@objectstack/core`); the pick, the holes and the fallback are the same.
+ *
  * A key the hook does not declare is refused loudly, as a fault naming the hook
  * and the key (`undeclaredHookTextAtRun`); a save already refused the keys the
  * hook's source asks for literally (`HookSchema`).
@@ -55,7 +62,7 @@
 import type { Hook } from '@objectstack/spec/data';
 import { undeclaredActionTextAtRun, undeclaredHookTextAtRun } from '@objectstack/spec/data';
 import { actionTextMessageKey, hookTextMessageKey, itemOwnerPackageId, readItemTranslation } from '@objectstack/spec/system';
-import { readOrganizationTextLocale } from '@objectstack/core';
+import { readCallerTextLocale, readOrganizationTextLocale } from '@objectstack/core';
 import {
   actionOwnObject,
   negotiatedLocale,
@@ -69,6 +76,7 @@ import { SandboxError } from './quickjs-runner.js';
 interface DeclaredText {
   message: string;
   params?: string[];
+  language?: string;
 }
 
 /** What `ctx.text(key, params?)` is answered with. */
@@ -98,6 +106,13 @@ export interface HookTextOptions {
    * as many bodies as it holds connections wait for each other for good.
    */
   readLanguageFirst?: boolean;
+}
+
+/** [#47157] Whose language an invocation's texts are answered in: the organization's, and the caller's for an entry marked so. */
+export interface TextLanguages {
+  organizationId: string | undefined;
+  /** The locale the request was resolved to, where a person asked. */
+  callerLocale?: unknown;
 }
 
 /** [#45011] Whether this body can open a transaction of its own: only one granted `api.transaction` can. */
@@ -155,14 +170,15 @@ function pickTranslatedText(
 
 /**
  * Build `ctx.text(key, params?)` for one invocation of a declaration that
- * holds `texts`, in `organizationId`'s language — each face resolves its own
- * organization; a call with none asks the settings service with no scope (its
- * own reach), as the flow record write does.
+ * holds `texts`, in `organizationId`'s language, or in `callerLocale` for an
+ * entry marked `language: 'caller'` — each face resolves its own two; a call
+ * with no organization asks the settings service with no scope (its own reach),
+ * as the flow record write does.
  */
 function buildDeclaredTextSurface(
   owner: TextOwner,
   declaration: { texts?: unknown },
-  organizationId: string | undefined,
+  { organizationId, callerLocale }: TextLanguages,
   opts: HookTextOptions,
 ): HookTextSurface {
   const readLanguage = () => readOrganizationTextLocale(opts.getService, organizationId);
@@ -174,7 +190,10 @@ function buildDeclaredTextSurface(
       throw new SandboxError(owner.undeclaredAtRun(String(key), Object.keys(texts ?? {})));
     }
     // A read made first that failed is told here, to the author who asked.
-    const locale = await (readFirst ?? readLanguage());
+    const organizationLanguage = () => readFirst ?? readLanguage();
+    const locale = await (entry.language === 'caller'
+      ? readCallerTextLocale(callerLocale, organizationLanguage)
+      : organizationLanguage());
     const translated = locale ? pickTranslatedText(owner, key, locale, opts.i18n, opts.logger) : undefined;
     const declared = Array.isArray(entry.params) ? entry.params : [];
     if (declared.length === 0) return translated ?? entry.message;
@@ -204,12 +223,13 @@ function buildDeclaredTextSurface(
 
 /**
  * Build `ctx.text(key, params?)` for one hook invocation. The organization is
- * the hook context's `session.organizationId`; a write with none asks the
+ * the hook context's `session.organizationId` and the caller's language its
+ * `session.locale`; a write with no organization asks the
  * settings service with no scope (its own reach), as the flow record write does.
  */
 export function buildHookTextSurface(
   hook: Pick<Hook, 'name' | 'texts'>,
-  engineCtx: { session?: { organizationId?: unknown } } | undefined,
+  engineCtx: { session?: { organizationId?: unknown; locale?: unknown } } | undefined,
   opts: HookTextOptions = {},
 ): HookTextSurface {
   const hookName = String(hook.name);
@@ -223,7 +243,10 @@ export function buildHookTextSurface(
   return buildDeclaredTextSurface(
     owner,
     hook,
-    typeof organizationId === 'string' && organizationId.length > 0 ? organizationId : undefined,
+    {
+      organizationId: typeof organizationId === 'string' && organizationId.length > 0 ? organizationId : undefined,
+      callerLocale: engineCtx?.session?.locale,
+    },
     opts,
   );
 }
@@ -240,7 +263,8 @@ export interface ActionTextDeclaration {
 
 /**
  * [#34374 PR2] Build `ctx.text(key, params?)` for one invocation of an
- * action's sandboxed body, in `organizationId`'s language. The caller passes
+ * action's sandboxed body, in the organization's language, or the caller's for
+ * an entry marked so (`executionContext.locale`). The caller passes
  * the body's own door caller's organization (`actionDoorCaller` in
  * `body-runner.ts`: `executionContext.tenantId`, else `session.organizationId`)
  * — the one reading every action door answers, `ObjectRepository.execute`
@@ -251,7 +275,7 @@ export interface ActionTextDeclaration {
  */
 export function buildActionTextSurface(
   action: ActionTextDeclaration,
-  organizationId: string | undefined,
+  languages: TextLanguages,
   opts: HookTextOptions = {},
 ): HookTextSurface {
   const actionName = String(action.name);
@@ -262,5 +286,5 @@ export function buildActionTextSurface(
     messageKey: (key) => actionTextMessageKey(object, actionName, key),
     undeclaredAtRun: (key, declared) => undeclaredActionTextAtRun(actionName, key, declared),
   };
-  return buildDeclaredTextSurface(owner, action, organizationId, opts);
+  return buildDeclaredTextSurface(owner, action, languages, opts);
 }

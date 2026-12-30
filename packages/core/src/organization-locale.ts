@@ -196,3 +196,23 @@ export async function readOrganizationTextLocale(
     organizationId,
   }))?.locale;
 }
+
+/**
+ * [#47157] The language of a sentence that is SHOWN to the person who asked
+ * for it and stored nowhere: a hook's or action's declared text marked
+ * `language: 'caller'` (`ctx.text`, `@objectstack/runtime`). The caller's own
+ * language when the request carries one, else the organization's, so a run
+ * nobody asked for answers as an unmarked text does.
+ *
+ * `callerLocale` is what the context already resolved
+ * (`ExecutionContext.locale`, a hook's `session.locale`), the value a declared
+ * refusal is worded in. `organizationLanguage` is the caller's way to
+ * {@link readOrganizationTextLocale}, asked only when there is no such value:
+ * with a caller's language no setting is read.
+ */
+export async function readCallerTextLocale(
+  callerLocale: unknown,
+  organizationLanguage: () => Promise<string | undefined>,
+): Promise<string | undefined> {
+  return localeText(callerLocale) ?? organizationLanguage();
+}
