@@ -1,0 +1,203 @@
+---
+title: 19.1.0
+description: "Upgrade notes for 19.1.0, for a deployment and an app on 19.0.0. A minor that carries breaking changes: check the server settings and who can see which records before the first start, and let the migrate command move the app's sources."
+---
+
+> **Release status: 19.1.0 is not released yet.** These notes are compiled from
+> the changesets on `main`, and are read again on the release commit.
+
+19.1.0 is a minor release with breaking changes. Some servers do not start until a setting is changed, and some people can see and change more records than before. A `^19` range takes this release on a routine install, so pin the exact version and follow the steps below first.
+
+## Highlights
+
+- **Check the server settings before the first start.** `server.trustProxy: true` is the most likely one to stop it. [Step 2](#2-check-the-server-settings) has the full list.
+- **Some people may see and change more records.** The record depths `unit`, `unit_and_below` and `own_and_reports` now apply on every deployment. `os migrate record-depth` lists who gains and who loses, before you start the new version.
+- **A child list’s layout belongs to the parent object.** Columns, titles and the inline grid move there from the relationship field. `os migrate meta --from 19.0 --write` moves them.
+- **An inline grid shows a total only where you name its column.** Add `amountField` to keep the total you have today.
+- **Some figures change because they were wrong.** See [Figures that can change](#figures-that-can-change).
+
+## Upgrade checklist
+
+For an app and a deployment on 19.0.0. From 18.x, walk [Coming from 18.x](/docs/releases/v19#coming-from-18x) first. Take a backup, and do the whole upgrade on a copy of the database before the real one.
+
+### 1. Move the pins
+
+Move every `@objectstack/*` and `@object-ui/*` dependency to `19.1.0` together. Leave `engines: { protocol: '^19' }` as it is. Do not start the server yet: steps 2 to 5 use the new `os` command.
+
+### 2. Check the server settings
+
+**With any of these, the server does not start:**
+
+| You have | Change it to |
+| --- | --- |
+| `server.trustProxy: true` | `trustProxy: { networks: ['10.20.0.0/28'] }` with the addresses of your own proxies, or delete the key if there is no proxy. A range wider than `/8` (IPv4) or `/7` (IPv6) is refused too. If you use an IP allow-list, clear `allowed_ip_ranges` before the upgrade and set it again once the server reads the right address. |
+| `OS_LOCALIZATION_CURRENCY` that differs from the currency recorded in the database | The recorded currency, or remove the variable. The first start of 19.1.0 records the currency in force at that moment, so make sure it is right before that start. If the variable is what sets your currency today, keep it for that start and remove it later if you want. A deployment that never set it has nothing to do. |
+| An approvals `publicBaseUrl` that differs from `OS_AUTH_URL` (or `BETTER_AUTH_URL`, `OS_BASE_URL`) | Delete the approvals option. A deployment needs one public address, and approval links use it too. |
+| `secondaryStorage` passed to `AuthPlugin` or `AuthManager` | Delete it. Sessions are kept in the database. |
+| A default `postgres` datasource declared by the project, whose password comes only from `PGPASSWORD` | Set `OS_DATASOURCE_<NAME>_PASSWORD`, or name the database in `OS_DATABASE_URL`. |
+| A file path in `ssl.ca`, `ssl.cert` or `ssl.key` of the primary datasource, or of one declared in code that objects use | The PEM text itself, with its line breaks. |
+| `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` on, under `isolated`, and a pull job without `organization` | Declare `organization` on the job. |
+| Your own host with `bootPhaseHooks: false` and `SecurityPlugin` | Remove the option. |
+
+**With any of these, the server starts but works differently:**
+
+- **Connectors that read a credential from an environment variable** stop working until you list the variable: `OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN`, with commas between names. `os doctor` names each connector and prints the line to add. A name that starts with `OS_` or `OBJECTSTACK_`, or that the platform uses itself such as `DATABASE_URL`, cannot be listed: rename the variable and the connector’s reference.
+- **A database URL wins over a declared default datasource.** If you set `OS_DATABASE_URL` and also declare `datasourceMapping` with `default: true`, 19.0.0 kept the records in the declared database. 19.1.0 opens the one the URL names, which can look empty. Nothing is moved or deleted. Make the two agree before you start.
+- **A declared `postgres` datasource no longer reads the `PG*` variables.** If TLS came from `PGSSLMODE`, the connection opens without TLS and without an error. Set `config.ssl: true`, or put `?sslmode=verify-full` in the URL. A database named by `OS_DATABASE_URL` still reads the variables.
+- **MySQL with `binlog_format=STATEMENT`** refuses every save in a transaction. Set `ROW` or `MIXED`.
+- **MySQL and MariaDB: new tables compare text exactly**, so `ACTIVE` no longer matches `active` there. Existing tables keep the old comparison until you convert them. `os migrate plan` lists each one with its statement. Back up before you run it.
+
+### 3. Move the app’s sources
+
+```bash
+os migrate meta --from 19.0           # a preview
+os migrate meta --from 19.0 --write   # rewrites what it can, lists the rest
+# edit by hand what it listed
+os validate
+os build
+```
+
+The command prints many notes, most of them about features your app may not use. Act on the mechanical changes, on the list of grids that lose their total, and on whatever `os validate` refuses. If `--write` exits `1`, it left an edit for you.
+
+### 4. List who will see more or fewer records
+
+```bash
+os migrate record-depth
+```
+
+Run it after step 3 and before the first start. It cannot load an app whose sources still hold the old keys. It only reads. Give it the environment the deployment runs with: the same `OS_HOME`, database and auth secret. If your distribution registered its own hierarchy resolver, add `--resolver-before`. If it exits `1` and names `os migrate organization-ownership`, run that first.
+
+- **Record depths begin to apply.** In 19.0.0 without a separate package, a permission set that declared `unit`, `unit_and_below` or `own_and_reports` left each person at their own records. It now gives the records it names, for reading (`readScope`) and for editing and deleting (`writeScope`). Whoever can edit a record this way can also manage who it is shared with. To keep people at their own records, set the depth on that object to `own` before the first start.
+- **A depth counts in the unit of the position that brings it.** A write depth counts only beside a write grant. A person with positions in two units can gain or lose records.
+- **A business unit membership counts only between its two dates.** Correct a wrong Effective From or Effective To first.
+
+Nothing changes here for a deployment that uses none of the three depths and has no membership outside its dates.
+
+### 5. Move the database, then start
+
+```bash
+os migrate plan                    # read it before you apply
+os migrate apply                   # repeat until the plan is clean
+os migrate meta --stored           # a preview of the items saved in Studio
+os migrate meta --stored --apply
+```
+
+Run these with the same `OS_HOME`, database and `OS_TENANCY_POSTURE` as the server.
+
+- `os migrate apply` can need a second run, for one index on `sys_user_position`. In a script, add `--yes`.
+- Do not add `--allow-destructive` just because the plan offers it. Without the right `OS_TENANCY_POSTURE`, the plan of an `isolated` deployment lists index drops it does not need.
+- `os migrate meta --stored` exits `1` while a stored row rule, view or flow still names `owning_business_unit_id`. It names each row. Correct them by hand.
+
+Then start the server. If stored permission sets need a review, an administrator gets one inbox notice that lists them.
+
+### 6. After the first start
+
+- Open a form with a child grid and check its total.
+- Open one record as a person in each main position, and one as a portal user.
+- Send one webhook, and run one flow that uses a connector.
+- Read the start log for lines that name permission sets, webhooks, external objects or sharing rules.
+- Run `os migrate stored-expressions --changed`. It lists stored computed values that differ from what their formula now gives, and writes nothing. Add `--apply` to correct them.
+
+## What to change in the app
+
+### Child lists and totals
+
+These keys on a `lookup` or `master_detail` field are refused. Their values move to the parent object, and `os migrate meta --from 19.0 --write` moves most of them.
+
+| On the relationship field (19.0.0) | On the parent (19.1.0) |
+| --- | --- |
+| `inlineEdit`, `inlineColumns`, `inlineAmountField` | `inlineEdit`, `formColumns`, `amountField` on the field group that places the child |
+| `relatedListColumns` | `columns` on the `relatedLists` entry, or `tableColumns` on the field group |
+| `relatedListTitle` | `label` on the `relatedLists` entry |
+| `inlineTitle` | `label` on the field group |
+| `relatedList: 'primary'` or `true` | Delete the key. For a table in the page body, add a field group with `relatedList`. `relatedList: false` stays. |
+
+**To keep the total under an inline grid, name its column in `amountField`.** 19.0.0 guessed the column to sum. 19.1.0 draws the total, and the Subtotal / Tax / Total block, only where `amountField` names one. Nothing refuses a grid without it: the total is just missing from the form. The migrate command lists each such grid and the column 19.0.0 summed, and leaves the choice to you.
+
+```ts
+fieldGroups: [
+  { key: 'lines', label: 'Lines', relatedList: 'invoice_line', inlineEdit: 'grid', amountField: 'amount' },
+],
+```
+
+- `totalField` needs `amountField` beside it, in a `record:line_items` block and in a master-detail form entry.
+- The New form can show child grids it did not show before.
+- A related-list title typed in Studio on the child object can be lost. `os migrate meta --stored` names each one. Set it again on the parent.
+
+### Owner, business unit and company fields
+
+- **`owning_business_unit_id` is no longer added.** Remove every use of it, or declare it as your own lookup to `sys_business_unit` on the objects that need it. An existing database keeps the column and its values. Search stored views, flows and permission sets too: a row rule that names it matches no record, so its people lose sight of their records.
+- **`owning_company_id` belongs to the platform.** On an object whose records have a user as owner, an app’s own field of that name is refused: rename it and copy its data. An organization with two or more companies gets a required Owning Company field in forms. Existing records are not filled.
+- **`ownership: 'business_unit'` is refused.** On a public object use `'org'`, which the migrate command writes for you. On a private object choose `'user'`, or `'org'` with a public `sharingModel`. That choice decides who reads the records, so you make it by hand.
+- **`sharingModel: 'private'` is refused on an object whose records have no owner.** Make it public, or set `ownership: 'user'`.
+
+### Rules and formulas
+
+- **A validation rule that reads through an optional reference is refused**, such as `record.account.name` where `account` may be empty. The two fixes do different things:
+  - Put the rule under a `conditional` rule whose `when` is `record.account != null`. A record without an account can then be saved.
+  - Make the reference `required: true`. A record without an account is refused.
+- **A rule that compares with a field of the related record needs a null test** when that field can be empty: `record.invoice.amount != null && record.amount > record.invoice.amount`. `has()` does not count.
+- **Compare a choice field with its stored value, not its label**: `record.stage == 'closed_lost'`. This now holds in the start condition of a time-relative flow too.
+- **Date arithmetic with no defined result is refused.** Turn a number into text before you join it to a text with a date: `'Due ' + record.due + ' ' + string(record.amount)`.
+
+Stored items with one of these faults keep loading. Their next save or publish is refused, and the message gives the fix. An administrator can meet that weeks later, on an unrelated edit.
+
+### Keys and calls that are refused
+
+| Refused | Instead |
+| --- | --- |
+| `events` on a page component | `drillDown` on a chart, an object action, or a link. For a widget you registered yourself, move `events` into `properties`. |
+| A page block whose column or filter names a field its object does not have | Correct the name. |
+| A screen field `type` outside the supported list, such as `rating` or `multiselect` | One of `text`, `textarea`, `email`, `url`, `phone`, `number`, `currency`, `percent`, `date`, `datetime`, `boolean`, `select`, `lookup`, `file`, `record_link`. |
+| `access` and `permissions` on an agent | Delete them. An agent acts as the person who runs it. |
+| `sharing.password` and `sharing.allowedDomains` on a public form | Delete them: a public form has no password or email-domain gate. Then decide whether it should stay public. `enabled: false` stops it and `expiresAt` ends it. |
+| `?` in a book’s `include` pattern | Write the names, or use `*`. |
+| `upsert`, `updateMany`, `deleteMany`, `deleteById` in an action or hook body | `update` or `delete` with `multi: true`, or `delete({ where: { id } })`. For `upsert`, read first, then update or insert. |
+| A `ctx.api` read that can never answer, such as `find({ name: 'A' })` or `findById` | `find({ where: { name: 'A' } })`. The refusal says what to write. |
+| Two dashboard widgets with one `id` | Give each its own. |
+| A field that points to an object of another package your manifest does not name | Add that package to `dependencies`. Refused at the next save or publish. |
+| A job that writes positions, permission grants, invitations or members | Leave those to a person, or to a flow that runs as one. |
+
+**A `map` step in a flow names the object of its rows in `itemObject`.** Without it, each item is plain data: an item flow that reads `record`, or opens an approval, fails. With it, whoever supplied values to the run must be able to read each row.
+
+**A script’s memory limit now covers everything it keeps**, 32 MB unless `body.memoryMb` says otherwise. A hook, action or job that reads very many records in one call can end with `out of memory`. Read a page at a time, select fewer `fields`, or raise `memoryMb` (256 at most).
+
+**Two imports moved:** `inferFormulaReturn` is in `@objectstack/formula/formula-return`, and `toEvalPermissions` is in `@objectstack/formula/eval-permissions`.
+
+## What administrators and API callers will notice
+
+### Access and people
+
+- **Giving a permission set directly to a person needs an end date and a reason.** Send `valid_until` and `reason` from scripts, flows and imports. For access with no end, use a position. Grants stored earlier stay.
+- **A position or permission set that is still assigned cannot be deleted.** Setup offers to remove the assignments and delete.
+- **Portal users see a record without an owner only through a row rule.** For each such object the portal shows, a product list for example, add a `rowLevelSecurity` entry to the portal’s permission set. The start log names each object that has none.
+- **Removing a member ends their API keys, calendar links and AI client connections in that organization for good.** Someone you add back makes new ones. For a person removed before the upgrade, end the old ones before you add them back.
+- **The community edition refuses a second company in one organization.** Companies that exist stay.
+- **A person has one primary business unit.** Where someone has several today, turn on Primary Assignment on the right one.
+- **While an approval waits on a person, they can read the record’s detail lines**, not change them.
+- **A sharing rule for a business unit stores one grant for the unit**, not one for each person, on PostgreSQL, SQLite and MySQL. A report that reads `sys_record_share` must read `recipient_type` with `recipient_id`. The first start moves the grants and can take longer on a large database.
+- **`admin123` can no longer be set as a password** on a server outside development mode.
+
+### API and integrations
+
+- **A query that names a field the object does not have answers `400`**, in a filter, a sort or a grouping. An export with `filter=null` answers `400` too: leave `filter` out to export everything the caller may read.
+- **Webhooks.** An active webhook needs a trigger. One without an object sends app records only, so add one for each platform object you still want. One webhook sends at most 1,000 notices of one kind about one record in 60 minutes. Saving one needs the right to read all of the object’s records. Stored webhooks keep sending.
+- **Resuming a paused flow.** Data for a `wait` step goes in `output`, not `inputs`, and the flow reads it under the step’s id.
+- **A record id sent to an action must be one the caller can read**, or the call answers `404`. Where an action must take an id its caller cannot read, its author declares `checkAsCaller: false` on that param and checks the id in the action.
+- **An AI agent asks the person before it invites someone or edits an organization.** An AI service account cannot do either.
+
+### Figures that can change
+
+- **A formula with brackets under a condition can show another number, and the new one is right.** With total 100, paid 50 and refund 20, `record.total > 0 ? record.total - (record.paid - record.refund) : null` gave 30 and now gives 70. A rule or a flow condition of that shape can decide differently too.
+- **`(100 - record.discount) * 2` and similar formulas now give a value.** They were empty. A comparison such as `100 - record.discount == 93` can now be true, so check rules and conditions that compare this way.
+- **A computed amount is rounded to its currency’s decimals when it is stored**, once a currency is known: 1.05 × 1.05 stores 1.10, not 1.1025. Stored amounts keep their value until the record is saved, so old and new lines can differ by a fraction of a cent.
+- **A comparison of dates can now decide otherwise, and the new answer is right.** Under `!`, inside a call or on a related record, such as `!(record.due == today())` or `record.account.due == today()`, a date was never equal to today. Read the rules, flow conditions and `publicSharing.eligibility` that compare dates this way.
+- **A list sorted by a choice field follows the order of its options**, not the stored codes.
+
+A `formula` field is right at once. A stored computed field keeps its old value until its record is saved, or until you run `os migrate stored-expressions --changed --apply`.
+
+## What the upgrade tests covered
+
+Two test runs upgraded three 19.0.0 deployments each: a small app on SQLite and PostgreSQL 16, the showcase app on SQLite, and a deployment with two organizations on SQLite. No record was lost.
+
+MySQL, MariaDB, SQL Server, MongoDB and Turso were not part of those tests. On one of these, do the trial run on a copy with extra care.

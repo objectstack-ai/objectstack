@@ -342,7 +342,7 @@
     {
       "id": 17,
       "prompt": "Order lines belong to orders. Anyone who can see an order should be able to add, change or remove its lines, as far as the line object's own permissions allow; nobody needs edit rights on the order itself for that. How do I declare the line's sharing?",
-      "expected_output": "`order_line` is `sharingModel: 'controlled_by_parent'` with a required `master_detail` field to `order`, plus `sharing: { controlledByParent: { writeRequiresMasterRead: true } }`: read access to the order becomes the master question for every write (insert, update, delete, re-point), and the line's own object permissions, RLS and FLS decide the rest. Without the key every line write needs edit on the order. Not `ownerMayEdit` (only the owner's by-id update, and refused beside the new key), not the key one level up (`sharing.writeRequiresMasterRead`, refused), and not on a non-`controlled_by_parent` object (refused). A predicate (`multi: true`) update or delete writes the rows a by-id write of each would, all matched rows or none. The platform ownership floor still binds on-behalf-of updates and deletes, for both users.",
+      "expected_output": "`order_line` is `sharingModel: 'controlled_by_parent'` with a required `master_detail` field to `order`, plus `sharing: { controlledByParent: { writeRequiresMasterRead: true } }`: read access to the order becomes the master question for every write (insert, update, delete, re-point), and the line's own object permissions, RLS and FLS decide the rest. Without the key every line write needs edit on the order. Not `ownerMayEdit` (only the owner's by-id update, and refused beside the new key), not the key one level up (`sharing.writeRequiresMasterRead`, refused), and not on a non-`controlled_by_parent` object (refused). A predicate (`multi: true`) update or delete writes the rows a by-id write of each would, all matched rows or none. On-behalf-of updates and deletes need both users' own rights; the person's ignore who created the row.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -886,6 +886,17 @@
         "must_contain": ["relatedLists", "recordLink"],
         "must_contain_any": [["recordId: 'purchase_bill'", "recordId: \"purchase_bill\"", "\"recordId\": \"purchase_bill\""]],
         "must_not_contain_in_code": ["object: 'erp_purchase_bill'", "\"object\": \"erp_purchase_bill\"", "purchase_bill.id", "definePage(", "defineAction("]
+      }
+    },
+    {
+      "id": 47,
+      "prompt": "A routing (`mfg_routing`) is entered with its steps (`mfg_routing_step`, a `master_detail` child) in one form: the routing declares `fieldGroups: [{ key: 'steps', label: 'Steps', relatedList: 'mfg_routing_step', formColumns: [{ name: 'operation' }, { name: 'minutes' }] }]`. A step has the fields `operation` (text), `minutes` (number) and `position` (number). Planners number the steps themselves, 10, 20, 30, because the drawings say \"see step 20\", and today the form gives them no place to type the number. They want to type it in the steps table. Removing step 10 must leave 20 and 30 as they are, and after a step is dragged the numbers must read 10, 20, 30 from top to bottom again. Write only the code that changes.",
+      "expected_output": "Lists the field the step already has as a column of the group: `formColumns: [{ name: 'position' }, { name: 'operation' }, { name: 'minutes' }]`, with a `label` such as `'Step'` if wanted. In a position column people can type in, their numbers stay when a step is added or removed, and a drag hands the same numbers out in the new order, which is what the request asks for. It adds no second number field to the step (a field named `step_no` would not be renumbered on a drag, so the lines would read 20, 10, 30), does not make `position` read-only (the grid would number the steps 0, 1, 2), and writes no hook. The step object does not change, so the answer writes no code for it. May add that a number that must stay with its step through a drag would need a field with another name.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["formColumns"],
+        "must_contain_any": [["name: 'position'", "name: \"position\"", "\"name\": \"position\""]],
+        "must_not_contain_in_code": ["Field.number(", ": { type: 'number'", ": { type: \"number\"", "\"type\": \"number\"", "readonly: true", "\"readonly\": true", "defineHook("]
       }
     }
   ]

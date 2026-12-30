@@ -10,11 +10,10 @@
 
 import { Command, Flags } from '@oclif/core';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { isExitSignal, printError, printHeader, printInfo, printSuccess, printStep, printWarning } from '../utils/format.js';
 import { NoCommonSync, computePull, type PullResult } from '../sync/pull.js';
-import { SyncStop, confirmed, findingLines, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
-import { writeSyncState } from '../sync/state.js';
+import { SyncStop, confirmed, findingLines, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 
 export default class Pull extends Command {
   static override description =
@@ -41,7 +40,11 @@ export default class Pull extends Command {
     const { args, flags } = await this.parse(Pull);
     printHeader('Pull');
     try {
-      const complete = await this.pull(await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token }), flags);
+      const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      if (session.passedOver) printInfo(session.passedOver);
+      const complete = await this.pull(session, flags);
+      const line = settleProjectServer(session);
+      if (line) printInfo(line);
       if (!complete) this.exit(1);
     } catch (error) {
       if (isExitSignal(error)) throw error;
@@ -62,7 +65,7 @@ export default class Pull extends Command {
     }
     const served = await readServed(session, held);
 
-    const result = await computePull({ ...session, served, replace: flags.replace }).catch((error: unknown) => {
+    const result = await computePull({ ...session, made: session.made?.scripts, served, replace: flags.replace }).catch((error: unknown) => {
       if (!(error instanceof NoCommonSync)) throw error;
       throw new SyncStop(error.message, [...error.differences, 'To take the server\'s side, pass --replace: the files are made equal to it.']);
     });
@@ -78,7 +81,7 @@ export default class Pull extends Command {
       await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
     }
     writeFolder(session, result);
-    writeSyncState(session.stateFile, result.state);
+    recordSync(session, result.state);
     if (!flags.replace || !folder) this.report(result);
     return this.close(session, result);
   }
@@ -93,7 +96,7 @@ export default class Pull extends Command {
     for (const change of changes) console.log(`    ${change[0]!.toUpperCase()}${change.slice(1)}`);
   }
 
-  private close({ id, packageDir, projectRoot, server }: SyncSession, { changes, unpulled, notes, conflicts, unpushed }: PullResult): boolean {
+  private close({ id, packageDir, projectRoot, server, stateFile }: SyncSession, { changes, unpulled, notes, conflicts, edited, unpushed }: PullResult): boolean {
     for (const note of notes) printWarning(`${note[0]!.toUpperCase()}${note.slice(1)}`);
     if (unpulled.length > 0) {
       printWarning('Not pulled, and still only on the server:');
@@ -110,12 +113,23 @@ export default class Pull extends Command {
         lines('changed on the server:', there);
       }
     }
+    if (edited.length > 0) {
+      printWarning('These scripts changed on the server, and the files take them from `logic/`, so the change is not in the files. If somebody pushed a newer `logic/`, get it with git and pull again. If somebody edited the script, carry over what you want to keep, then push: a push puts the text from `logic/` back.');
+      for (const { what, type, name, from, source } of edited) {
+        const file = join(dirname(stateFile), `${id}.scripts`, `${name}.${type}.js`);
+        if (source !== null) {
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, source);
+        }
+        console.log(`    ${what}, from ${from}: ${source === null ? 'it has no script there any more' : `the server's text is in ${relative(projectRoot, file)}`}`);
+      }
+    }
     if (unpushed.length > 0) {
       printInfo(`Not on ${server.url}: here these files say something else, and a push sends it:`);
       for (const { what, differences } of unpushed) lines(what, differences, '    ');
       console.log('    If you did not change these here, the files are an older version, for example of another git branch: a push would undo what the server has. `os pull --replace` takes the server\'s side.');
     }
-    if (conflicts.length > 0 || unpulled.length > 0) return false;
+    if (conflicts.length > 0 || unpulled.length > 0 || edited.length > 0) return false;
     if (changes.length > 0) printSuccess(`packages/${id} now holds the changes made on ${server.url}`);
     else if (unpushed.length > 0) printSuccess(`Nothing new on ${server.url} since the last sync`);
     else printSuccess(`packages/${id} already holds everything on ${server.url}`);

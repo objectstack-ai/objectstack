@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyResumeSignal, engineBuilt, tellsEndOf, type SuspendedRun } from './engine-resume.js';
 import { calledRunResultSignal, handedOverBy, itemResultSignal, keptResultSignal } from './handed-over-result.js';
+import { handUpSuppliers, handedUpSuppliers } from './run-value-suppliers.js';
 
 const pausedOn = (correlation: string, handedOver?: SuspendedRun['handedOver']) =>
     ({ runId: 'outer', nodeId: 'step', correlation, handedOver }) as SuspendedRun;
@@ -27,6 +28,16 @@ describe('a result kept with a pause', () => {
         const again = keptResultSignal(pausedOn(correlation, JSON.parse(JSON.stringify(handedOver))), {})!;
         expect(takes(again)).toEqual(takes(signal));
         expect(tellsEndOf(again, 'inner')).toBe(true);
+    });
+
+    it.each(['subflow', 'map'])('keeps who supplied the values of the ended run: %s', (link) => {
+        const suppliers = [{ kind: 'person', userId: 'a' }] as const;
+        const ended = () => engineBuilt(link === 'map' ? itemResultSignal(output, 'step') : calledRunResultSignal(output, 'result'), 'inner');
+        const kept = (said: boolean) => handedOverBy(pausedOn(`${link}:inner`), said ? handUpSuppliers(ended(), suppliers) : ended());
+        const again = (said: boolean) => handedUpSuppliers(keptResultSignal(pausedOn(`${link}:inner`, JSON.parse(JSON.stringify(kept(said)))), {})!);
+        expect(again(true)).toEqual(suppliers);
+        // One kept before that was recorded does not tell.
+        expect(again(false)).toEqual([{ kind: 'unknown' }]);
     });
 
     it('is a copy: a later step that changes the output does not change it', () => {

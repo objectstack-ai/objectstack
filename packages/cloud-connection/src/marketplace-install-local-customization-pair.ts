@@ -52,16 +52,16 @@
  *    is adjusted only through Setup (ADR-0168 D3.3), and the save door this
  *    install writes through refuses any change of the row;
  *  - `translations`, the export's bundles (#43949): each language one
- *    `translation` item of the pair, named and merged by
- *    `packageTranslationItems` (`@objectstack/metadata-protocol`), the
- *    conversion the unmanaged install runs. A bundle carries no item name, so
- *    the item is named by the pair's `namespace` and the language
- *    (`<namespace>_<locale>`, `showcase_custom_zh_cn`): a second install saves
- *    over the same items, so the texts are there once, and the bundles of one
- *    language — one per item the source pair held, in the order the server
- *    merged them there — are merged into one item, so no text either served is
- *    lost. An item the target pair holds under another name is left as it is,
- *    as every other item the body does not carry;
+ *    `translation` item of the pair, merged by `packageTranslationItems`
+ *    (`@objectstack/metadata-protocol`), the conversion the unmanaged install
+ *    runs, so no text two bundles of one language give is lost. A bundle
+ *    carries no item name, so this plan names the item by the pair's
+ *    `namespace` and the language (`<namespace>_<locale>`). ⛔ Not the name it
+ *    is written under: the door splits it into the items Studio stores a
+ *    rename in, so that a rename and the file's text are one item
+ *    (`marketplace-install-local-translations.ts`, #46793). An item the target
+ *    pair holds under another name is left as it is, as every other item the
+ *    body does not carry;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`

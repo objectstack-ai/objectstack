@@ -212,6 +212,8 @@ const es = {
       importFailed: "La importación ha fallado",
       importInterrupted: "La importación se interrumpió antes de terminar. Se procesaron al menos {{processed}} de {{total}} filas. Las filas ya escritas se conservan; es posible que las siguientes no se hayan importado.",
       importInterruptedUndo: "Puede deshacer esta importación: vuelva a abrir este cuadro de diálogo, elija «Historial» y luego «Deshacer la importación».",
+      importUnknown: 'Resultado de la importación desconocido',
+      importUnknownHint: 'La importación se inició en segundo plano, pero no se pudo leer su resultado. Es posible que se hayan importado algunas filas o todas. Revise los registros antes de volver a importar este archivo.',
       imported: "{{count}} importado(s)",
       skippedCount: "{{count}} omitido(s)",
       moreErrors: "…y {{count}} error(es) más",

@@ -203,8 +203,8 @@ export interface RecipientsByRow {
 
 /** The pass was asked to stop (the kernel is shutting down) before it finished. */
 export class DeclaredRuleReconcileStopped extends Error {
-  constructor() {
-    super('[sharing-rule] declared rule reconcile stopped before it finished: the kernel is shutting down');
+  constructor(message = '[sharing-rule] declared rule reconcile stopped before it finished: the kernel is shutting down') {
+    super(message);
     this.name = 'DeclaredRuleReconcileStopped';
   }
 }
@@ -897,6 +897,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
           else result.skipped += 1;
         }
       } catch (err) {
+        if (err instanceof DeclaredRuleReconcileStopped) throw err;
         failed.set(organization, err);
       }
     }

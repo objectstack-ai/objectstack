@@ -68,12 +68,10 @@ import type {
     ConnectorActionHandler,
     ConnectorHold,
     FlowFunctionRegistration,
-    FlowFunctionResolver,
-    FlowObjectSchemaResolver,
+    FlowFunctionResolver, FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
     FlowTenantCurrencyResolver, FlowTimezoneResolver,
-    FlowOrganizationLocaleResolver,
-    FlowRecordExpander,
+    FlowOrganizationLocaleResolver, FlowRecordExpander, FlowItemRecordReader,
 } from './engine-extension-contracts.js';
 export {
     type FlowTriggerBinding,
@@ -85,13 +83,11 @@ export {
     type FlowFunctionContext,
     type FlowFunctionHandler,
     type FlowFunctionRegistration,
-    type FlowFunctionResolver,
-    type FlowObjectSchemaResolver,
+    type FlowFunctionResolver, type FlowObjectSchemaResolver,
     type FlowUserGrants,
     type FlowUserGrantsResolver,
     type FlowTenantCurrencyResolver, type FlowTimezoneResolver,
-    type FlowOrganizationLocaleResolver,
-    type FlowRecordExpander,
+    type FlowOrganizationLocaleResolver, type FlowRecordExpander, type FlowItemRecordReader,
 } from './engine-extension-contracts.js';
 import {
     type UnknownNodeTypeAuditEntry,
@@ -970,6 +966,8 @@ export class AutomationEngine implements IAutomationService {
      * traversal in templates then stays unresolved).
      */
     setRecordExpander(expander: FlowRecordExpander | null): void { return this.evaluation.setRecordExpander(expander); }
+    /** Wire the read of the rows a `map` step's items name; the contract is on `FlowEvaluation#setItemRecordReader` (`./engine-evaluation.ts`). */
+    setItemRecordReader(reader: FlowItemRecordReader | null): void { return this.evaluation.setItemRecordReader(reader); }
     /** Wire the reading of whether a run stands in an open transaction; the contract is on `FlowEvaluation#setOpenTransactionProbe` (`./engine-evaluation.ts`). */
     setOpenTransactionProbe(probe: (() => boolean) | null): void { return this.evaluation.setOpenTransactionProbe(probe); }
 
@@ -1239,6 +1237,8 @@ export class AutomationEngine implements IAutomationService {
 
     /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
+    /** The rows of a `map` step's items; contract: `./map-item-records.ts`. */
+    mapItemRecords(...args: Parameters<RunModule['mapItemRecords']>): ReturnType<RunModule['mapItemRecords']> { return this.run.mapItemRecords(...args); }
 
     /**
      * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`

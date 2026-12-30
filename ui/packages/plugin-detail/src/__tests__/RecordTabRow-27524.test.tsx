@@ -195,3 +195,40 @@ describe('RecordTabRow (objectstack#27524, Target 8)', () => {
     expect(document.activeElement).toBe(tab('overview'));
   });
 });
+
+describe('a name longer than the row has room for (objectstack#46632)', () => {
+  // jsdom lays nothing out: that the cut label and 「更多」 do not overlap was
+  // measured in Chromium. Here: the whole name stays in reach.
+  const LONG = 'Quarterly filings awaiting counter-signature';
+  const ROW: RecordTab[] = [
+    { id: RECORD_TAB_OVERVIEW, label: 'Overview' },
+    { id: 'filing.case_id', label: LONG, count: 1, arrange: { before: false, after: true } },
+    { id: 'task.case_id', label: 'Tasks', arrange: { before: true, after: false } },
+  ];
+  const label = (id: string) => document.querySelector(`[role="tab"][data-record-tab="${id}"] [data-record-tab-label]`);
+  const openMenu = async (id: string) => {
+    await userEvent.setup().click(document.querySelector(`[role="tab"][data-record-tab="${id}"]`)!);
+    await screen.findByRole('menuitem', { name: 'Hide' });
+  };
+
+  it('the tab keeps the whole name as its accessible name and its tooltip', () => {
+    rowWidth = 120;
+    render(<RecordTabRow tabs={ROW} activeId={RECORD_TAB_OVERVIEW} onSelect={vi.fn()} onArrange={vi.fn()} />);
+    expect(shownIds()).toEqual(['overview', 'filing.case_id']);
+    expect(screen.getByRole('tab', { name: new RegExp(LONG) })).toBeTruthy();
+    expect(label('filing.case_id')?.getAttribute('title')).toBe(LONG);
+  });
+
+  it('where the row had to cut a name, the open tab\'s menu says it whole', async () => {
+    rowWidth = 120;
+    render(<RecordTabRow tabs={ROW} activeId="filing.case_id" onSelect={vi.fn()} onArrange={vi.fn()} />);
+    await openMenu('filing.case_id');
+    expect(document.querySelector('[data-record-tab-arrange-name]')?.textContent).toBe(LONG);
+  });
+
+  it('CONTROL: where every shown tab fits, the menu has no such line', async () => {
+    render(<RecordTabRow tabs={ROW} activeId="filing.case_id" onSelect={vi.fn()} onArrange={vi.fn()} />);
+    await openMenu('filing.case_id');
+    expect(document.querySelector('[data-record-tab-arrange-name]')).toBeNull();
+  });
+});

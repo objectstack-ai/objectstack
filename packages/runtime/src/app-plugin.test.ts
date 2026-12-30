@@ -673,6 +673,20 @@ describe('AppPlugin', () => {
             expect(mockQL.setDefaultBodyRunner).not.toHaveBeenCalled();
         });
 
+        it('honours the OS_DISABLE_AUTHORED_ACTIONS=1 opt-out, and leaves the hook runner alone', async () => {
+            mockQL.setDefaultActionRunner = vi.fn();
+            await new AppPlugin({ id: 'com.test.app' }).init(mockContext);
+            expect(mockQL.setDefaultActionRunner).toHaveBeenCalledTimes(1);
+            process.env.OS_DISABLE_AUTHORED_ACTIONS = '1';
+            try {
+                await new AppPlugin({ id: 'com.test.app' }).init(mockContext);
+            } finally {
+                delete process.env.OS_DISABLE_AUTHORED_ACTIONS;
+            }
+            expect(mockQL.setDefaultActionRunner).toHaveBeenCalledTimes(1);
+            expect(mockQL.setDefaultBodyRunner).toHaveBeenCalledTimes(2);
+        });
+
         it('init survives a kernel without an objectql service', async () => {
             vi.mocked(mockContext.getService).mockImplementation(((name: string) => {
                 if (name === 'manifest') return mockManifest;

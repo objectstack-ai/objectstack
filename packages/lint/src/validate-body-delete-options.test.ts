@@ -117,6 +117,7 @@ describe('which calls are reported', () => {
     ['an expression over a list', '[a, b].find(pick)'],
     ['a fallback to options', 'id || { where: { id: 1 } }'],
     ['a name that only ends like an id', 'paid'],
+    ...[')', ']', '}'].map((c): [string, string] => [`a regular expression that holds a ${c}`, `{ where: { code: raw.replace(/\\${c}/g, ''), id: 'rec_1' } }`]),
   ])('is silent on %s', (_label, args) => {
     expect(calls(args)).toEqual([]);
   });

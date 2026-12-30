@@ -305,6 +305,43 @@ it('says in the plan which scripts are new or changed, and what each may do', as
   ]);
 });
 
+it('says in the plan where a hook that runs as the system runs from now on', async () => {
+  const file = 'hooks/check_days.hook.ts';
+  const hook = (change: (text: string) => string): FolderFiles => new Map(FOLDER).set(file, change(FOLDER.get(file)!));
+  const asSystem = (text: string): string => text.replace("  object: 'leave_request',", "  object: 'leave_request',\n  runAs: 'system',");
+  const events = /events: \[.*\]/;
+  expect(FOLDER.get(file)).toMatch(events);
+
+  await push(hook(asSystem));
+  expect(await push(hook((text) => asSystem(text).replace("object: 'leave_request'", "object: ['leave_type', 'leave_request']").replace(events, "events: ['afterDelete']")))).toEqual([
+    "change hook 'check_days' (its script runs as the system, now on leave_request, leave_type (afterDelete) instead of leave_request (beforeInsert, beforeUpdate))",
+  ]);
+  expect(await push(hook((text) => asSystem(text).replace('days < 0.5', 'days < 1')))).toEqual([
+    "change hook 'check_days' (its script changes, may use no capability, runs as the system, now on leave_request (beforeInsert, beforeUpdate) instead of leave_request, leave_type (afterDelete))",
+  ]);
+  expect(await push(hook((text) => asSystem(text).replace('days < 0.5', 'days < 1').replace("  runAs: 'system',", "  runAs: 'system',\n  label: 'Check',")))).toEqual(["change hook 'check_days'"]);
+  // Control: without `runAs: 'system'` the plan names the hook alone.
+  await push(FOLDER);
+  expect(await push(hook((text) => text.replace(events, "events: ['beforeInsert']")))).toEqual(["change hook 'check_days'"]);
+});
+
+it('says in the plan that a formula is new or changed', async () => {
+  const file = 'hooks/is_long.hook.ts';
+  const withFormula = (source: string, more = ''): FolderFiles => new Map(FOLDER).set(file, `import * as Data from '@objectstack/spec/data';
+
+export const IsLongHook: Data.Hook = {
+  name: 'is_long',
+  object: 'leave_request',
+  events: ['afterInsert'],
+  body: { language: 'expression', source: '${source}' },${more}
+};
+`).set('hooks/index.ts', `${FOLDER.get('hooks/index.ts')!}export { IsLongHook } from './is_long.hook.js';\n`);
+  await push(FOLDER);
+  expect(await push(withFormula('record.days > 5'))).toEqual(["add hook 'is_long' (its formula is new)"]);
+  expect(await push(withFormula('record.days > 9'))).toEqual(["change hook 'is_long' (its formula changes)"]);
+  expect(await push(withFormula('record.days > 9', "\n  label: 'Long',"))).toEqual(["change hook 'is_long'"]);
+});
+
 it('merges a script line by line, and writes one that was made on the server as lines', async () => {
   await push(FOLDER);
   const file = 'hooks/check_days.hook.ts';

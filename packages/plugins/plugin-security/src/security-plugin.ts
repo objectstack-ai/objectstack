@@ -321,6 +321,7 @@ import {
   owdDeclaresOpenRowWrites,
   owdOpenWritesCoversOperation,
 } from './platform-ownership-policies.js';
+import { platformRulesRowsOf } from './platform-row-rules.js';
 import { OwnershipFloorAlternates } from './ownership-floor-alternates.js';
 import { PlatformBaselineSets, readPlatformBaselineOverridesOption, type PlatformBaselineOverrides } from './platform-baseline-sets.js';
 import {
@@ -360,7 +361,7 @@ import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import {
   type MatchesFilterOptions,
 } from '@objectstack/formula';
-import { FieldMasker, computedFieldsNotServedWhole, computedHopTargetsOf, readComputedFieldExpression, type ComputedFieldInput, type ComputedFieldInputs } from './field-masker.js';
+import { FieldMasker, computedFieldsNotServedWhole, computedHopTargetsOf, readComputedFieldInputs, type ComputedFieldInputs } from './field-masker.js';
 import {
   PermissionDeniedError,
 } from './errors.js';
@@ -577,6 +578,8 @@ interface ObjectSecurityMeta {
    * not resolve, which every access decision refuses on its own.
    */
   unownedBusinessObject: boolean;
+  /** [#46586] The platform's own rules decide this object's rows (`platformRulesRowsOf`): no approval step sets them aside. */
+  platformRulesRows: boolean;
   requiredPermissions: NormalizedRequiredPermissions;
   fieldRequiredPermissions: Record<string, string[]>;
   /**
@@ -588,8 +591,9 @@ interface ObjectSecurityMeta {
    */
   fieldMaskingRules: Record<string, FieldMaskingRule>;
   /**
-   * What each computed field of this object (a `formula`, or a stored field
-   * declaring an `expression`) is computed from ({@link readComputedFieldExpression}).
+   * What each computed field of this object (a `formula`, a stored field
+   * declaring an `expression`, or a stored home amount or base quantity) is
+   * computed from ({@link readComputedFieldInputs}).
    * Field-level security covers what a value is computed from: every reader
    * of the field map — the result masker, the query guard, the read
    * projection and the explain `fls` layer — withholds a computed field from
@@ -680,6 +684,13 @@ export function isPrincipalLessContext(context: any): boolean {
  * whose answer wins.
  */
 interface RlsFilterOptions {
+  /**
+   * [#46586 · ruling 8183297368] Join to Layer 1 the records a pending approval
+   * step waits on the caller for: no row rule takes such a record from them.
+   * Set by the composers of a person's OWN read. ⛔ A caller that leaves it out
+   * reads less, never more.
+   */
+  pendingApproverReads?: boolean;
   /**
    * Drop the PLATFORM's own row-level write ownership floor
    * (`owner_only_writes` / `owner_only_deletes` — see
@@ -5156,6 +5167,8 @@ export class SecurityPlugin implements Plugin {
     crossedByPlatformAdmin: boolean;
     /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
     callerIsPlatformAdmin: boolean;
+    /** [#46586] The row rules without the records of a pending step that joined `layer1`; absent where none did. */
+    rowRulesBesidePendingStep?: Record<string, unknown>;
   }> {
     // [#25223 cut 7] The body moved to `security-plugin-rls-filter.ts` (see `RlsFilterHost`).
     const readLogger = () => this.logger;
@@ -5164,7 +5177,7 @@ export class SecurityPlugin implements Plugin {
     const readQl = () => this.ql;
     const readRlsCompiler = () => this.rlsCompiler;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'> = {
+    const host: Pick<RlsFilterHost, 'collectRLSPolicies' | 'datetimeFieldNamesCache' | 'extractTargetField' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'hasPlatformAdminPosture' | 'isVerifiedPlatformOwnerSession' | 'logger' | 'metadata' | 'numberComparandFieldsCache' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'platformFloorYieldsToObjectWriteModel' | 'ql' | 'rlsCompiler' | 'stageRlsMembership' | 'tenancyDisabledCache' | 'tenancyPosture'> = {
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       datetimeFieldNamesCache: this.datetimeFieldNamesCache,
       extractTargetField: (...a) => this.extractTargetField(...a),
@@ -5175,6 +5188,7 @@ export class SecurityPlugin implements Plugin {
       get logger() { return readLogger(); },
       get metadata() { return readMetadata(); },
       numberComparandFieldsCache: this.numberComparandFieldsCache,
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
       platformFloorYieldsToObjectWriteModel: (...a) => this.platformFloorYieldsToObjectWriteModel(...a),
       get ql() { return readQl(); },
@@ -6583,12 +6597,6 @@ export class SecurityPlugin implements Plugin {
     const fieldRequiredPermissions: Record<string, string[]> = {};
     // [#8993] Per-field partial-masking rules: { fieldName -> FieldMaskingRule }.
     const fieldMaskingRules: Record<string, FieldMaskingRule> = {};
-    // What each computed field is computed from: { fieldName -> its reads }.
-    const computedFieldInputs: Record<string, ComputedFieldInput> = {};
-    const collectComputedReads = (fname: string, fdef: unknown) => {
-      const input = readComputedFieldExpression(fdef);
-      if (input !== undefined) computedFieldInputs[fname] = input;
-    };
     const collectMaskingRule = (fname: string, fdef: any) => {
       const raw = fdef?.maskingRule;
       if (raw === undefined || raw === null) return;
@@ -6615,16 +6623,18 @@ export class SecurityPlugin implements Plugin {
           fieldRequiredPermissions[String(f.name)] = f.requiredPermissions.map(String);
         }
         if (f?.name) collectMaskingRule(String(f.name), f);
-        if (f?.name) collectComputedReads(String(f.name), f);
       }
     } else if (fields && typeof fields === 'object') {
       for (const [fname, fdef] of Object.entries(fields)) {
         const rp = (fdef as any)?.requiredPermissions;
         if (Array.isArray(rp) && rp.length > 0) fieldRequiredPermissions[fname] = rp.map(String);
         collectMaskingRule(fname, fdef);
-        collectComputedReads(fname, fdef);
       }
     }
+    // What each computed field is computed from: { fieldName -> its reads }.
+    // Read off the whole map: a stored home amount and a stored base quantity
+    // are declared on the amount and the quantity they convert.
+    const computedFieldInputs = readComputedFieldInputs(fields);
     const meta = {
       isPrivate: (obj as any)?.access?.default === 'private',
       // The object's own two clauses, and nothing else. This meta is the single
@@ -6667,6 +6677,7 @@ export class SecurityPlugin implements Plugin {
       // [#8023] The author's DECLARED OWD, not the effective sharing bucket.
       owdOpensRowWrites: owdDeclaresOpenRowWrites(obj),
       unownedBusinessObject: isUnownedBusinessObject(obj),
+      platformRulesRows: platformRulesRowsOf(object, obj),
       requiredPermissions: normalizeRequiredPermissions((obj as any)?.requiredPermissions),
       fieldRequiredPermissions,
       fieldMaskingRules,

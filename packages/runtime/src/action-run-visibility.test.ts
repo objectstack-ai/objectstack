@@ -138,6 +138,12 @@ const SHAPES = {
     'a handler that names such a field of another object': {
         type: 'script', body: { language: 'js', source: `return ctx.api.object('${VENDOR.name}').find({ where: { rate: { $gt: 0 } } });` },
     },
+    // [#47063] A param of a declared sentence is a hole the handler fills.
+    'a refusal and a text whose params are named like such a field': {
+        type: 'script', body: { language: 'js', source: 'return {};' },
+        refusals: { OVER: { message: '{{ budget }} is over.', status: 409, params: ['budget'], reasons: { budget: { message: '{{ budget }}!' } } } },
+        texts: { note: { message: '{{ budget }}', params: ['budget'] } },
+    },
     'a handler that reads such a field beside a visibility predicate that reads it too': {
         type: 'script', visible: 'record.budget > 0', body: { language: 'js', source: 'return ctx.record.budget;' },
     },
@@ -195,6 +201,7 @@ describe('[ADR-0106 D1] the run doors withhold exactly the actions the /meta pro
             'a handler whose code reads a field the member cannot read': 'serve',
             'a handler that names such a field in a comment and a string': 'serve',
             'a handler that names such a field of another object': 'serve',
+            'a refusal and a text whose params are named like such a field': 'serve',
             'a handler that reads such a field beside a visibility predicate that reads it too': 'withhold',
         });
         // A posture that cannot be evaluated is a fault, never a run.

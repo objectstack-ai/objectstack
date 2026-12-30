@@ -29,9 +29,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { STARTED_BY_KEY } from '@objectstack/core';
 
 import { AutomationEngine } from './engine.js';
 import { installBuiltinNodes } from './builtin/index.js';
+import { storesItemRows } from './item-records.testkit.js';
 
 function silentLogger(): any {
     return { info() {}, warn() {}, error() {}, debug() {}, child() { return silentLogger(); } };
@@ -230,7 +232,7 @@ describe('each entrance hands its record: `record` is that record, never the var
                 {
                     id: 'each', type: 'map', label: 'Each',
                     config: {
-                        flowName: 'child', collection: { dialect: 'cel', source: 'items' }, iteratorVariable: 'item',
+                        flowName: 'child', collection: { dialect: 'cel', source: 'items' }, iteratorVariable: 'item', itemObject: 'task',
                         input: { title: 'From a variable' }, outputVariable: 'mapped',
                     },
                 },
@@ -245,21 +247,22 @@ describe('each entrance hands its record: `record` is that record, never the var
 
     it('a `map` item that carries an id is the child\'s record', async () => {
         const engine = makeEngine();
+        storesItemRows(engine, (id) => ({ title: id === 'i1' ? 'One' : 'Two' }));
         withMap(engine);
         const result = await engine.execute('parent', {
-            params: { items: [{ id: 'i1', title: 'One' }, { id: 'i2', title: 'Two' }] },
+            [STARTED_BY_KEY]: { kind: 'system' }, params: { items: [{ id: 'i1' }, { id: 'i2' }] },
         } as any);
         expect(result.success, result.error).toBe(true);
         expect((result.output as { mapped?: unknown }).mapped).toEqual([{ v: 'One' }, { v: 'Two' }]);
     });
 
-    it('a `map` item with no id is not a record: the child reads the parent\'s record', async () => {
+    it('a `map` item with no id is not a record, and the child does not read the parent\'s: `record` is not bound', async () => {
         const engine = makeEngine();
         withMap(engine);
         const result = await engine.execute('parent', {
             record: ROW, object: 'task', event: 'record-after-update', params: { items: ['a'] },
         } as any);
-        expect(result.success, result.error).toBe(true);
-        expect((result.output as { mapped?: unknown }).mapped).toEqual([{ v: 'From the record' }]);
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('Unknown variable: record');
     });
 });

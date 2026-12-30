@@ -130,15 +130,20 @@ async function makeEngine(hooks: Hook[]) {
 const refusal = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
 const names = (rows: Row[]) => rows.map((r) => r.name).sort();
 
-/** The converted refusal: an internal error naming the OUTER write, the hook write's refusal kept as `cause`. */
-function expectHookStopped(err: any, lead: string) {
+/**
+ * The converted refusal: an internal error naming the OUTER write, the hook write's refusal kept as `cause`.
+ * [#46908] The total above an app hook's writes is stored when the hook ends, so its refusal names no one
+ * write as `written`. A hook registered in code (`atOnce`) has it stored after each write.
+ */
+function expectHookStopped(err: any, lead: string, atOnce = false) {
   expect(err).toBeInstanceOf(Error);
   expect(err.code).toBe('INTERNAL_ERROR');
   expect(err.status).toBe(500);
   expect(err.written).toBeUndefined();
   expect(err.failures).toBeUndefined();
   expect(err.cause?.code).toBe('ERR_SUMMARY_RECOMPUTE');
-  expect(err.cause?.written?.name).toMatch(/^from-/);
+  if (atOnce) expect(err.cause?.written?.name).toMatch(/^from-/);
+  else expect(err.cause?.written).toBeUndefined();
   expect(err.message.startsWith(lead), err.message).toBe(true);
   expect(err.message).toContain('bucket.line_count');
 }
@@ -175,7 +180,7 @@ describe('a hook\'s own ctx.api write that raises ERR_SUMMARY_RECOMPUTE never an
     const { engine, driver } = await makeEngine([]);
     engine.registerHook('afterInsert', writeLine, { object: 'case', hookName: 'code_line_writer' });
     const err = await refusal(engine.insert('case', { name: 'c-1' }));
-    expectHookStopped(err, 'The insert of "case" did not complete: its afterInsert hook "code_line_writer" stopped.');
+    expectHookStopped(err, 'The insert of "case" did not complete: its afterInsert hook "code_line_writer" stopped.', true);
     expect(err.message).toContain(
       'Under a transaction that rolls back nothing was written; otherwise what was written before that point stays written.',
     );

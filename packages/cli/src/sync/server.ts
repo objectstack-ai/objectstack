@@ -73,9 +73,21 @@ export class SyncServer {
       const error = isRecord(answer.error) ? answer.error : answer;
       const code = typeof error.code === 'string' ? error.code : undefined;
       const said = typeof error.message === 'string' ? error.message : typeof answer.error === 'string' ? answer.error : 'no reason given';
+      if (res.status === 401) {
+        throw new SyncRequestError(res.status, code, `${this.url} does not accept this key or sign-in: ${said.replace(/\.$/, '')}. Sign in again with \`os login --url ${this.url} --force\`, or pass an API key of that server with --token.`);
+      }
       throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues));
     }
     return isRecord(answer.data) ? answer.data : answer;
+  }
+
+  /**
+   * `hook` and `action`, where the server says that it runs no script of the
+   * type that was written in the environment. An older server does not say.
+   */
+  async unrunScripts(): Promise<ReadonlySet<string>> {
+    const { entries } = await this.request('GET', '/meta/types');
+    return new Set((Array.isArray(entries) ? entries : []).filter(isRecord).filter((entry) => entry.runsAuthoredBodies === false).map((entry) => String(entry.type)));
   }
 
   /** The package as the server records it, or null when it holds none of that id. */

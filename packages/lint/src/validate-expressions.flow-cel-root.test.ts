@@ -357,13 +357,13 @@ describe('the entrances the stack declares (A′)', () => {
     expect(rootFindings({ ...bare, actions: [{ name: 'go', label: 'Go', type: 'flow', target: 'f' }] })).toEqual([]);
   });
 
-  it('a map node: an undeclared or absent itemObject stands down the flow it feeds; a declared one is judged', () => {
+  it('a map node: an undeclared itemObject stands down the flow it feeds; a declared or an absent one is judged', () => {
     const fedBy = (itemObject?: string): AnyRec => withFlows(
       flowStack({ edgeCondition: USER }),
       parentFlow({ node: { id: 'each', type: 'map', config: { collection: { dialect: 'cel', source: 'rows' }, flowName: 'f', ...(itemObject ? { itemObject } : {}) } } }),
     );
     expect(userRefusals(fedBy('sys_task'))).toEqual([]);
-    expect(userRefusals(fedBy(undefined))).toEqual([]);
+    expect(userRefusals(fedBy(undefined))).toHaveLength(1);
     expect(userRefusals(fedBy('acct'))).toHaveLength(1);
   });
 
@@ -380,23 +380,9 @@ describe('the entrances the stack declares (A′)', () => {
     expect(userRefusals(withFlows(flowStack({ edgeCondition: USER }), judgedParent))).toHaveLength(1);
   });
 
-  it('a parent that is itself open: its `map` child stands down, to a fixpoint; a judged parent leaves the child judged', () => {
-    // `map-node.ts` sets the child's `record` only for an id-bearing item; any
-    // other item leaves the child holding the parent's record. The declared
-    // `itemObject` keeps the node from opening `f` itself, so only the parent's
-    // openness can.
-    const each = (child: string): AnyRec => ({ id: 'each', type: 'map', config: { collection: { dialect: 'cel', source: 'rows' }, flowName: child, itemObject: 'acct' } });
-    const openParent = parentFlow({ type: 'api', node: each('f') });
-    expect(userRefusals(withFlows(flowStack({ edgeCondition: USER }), openParent))).toEqual([]);
-    expect(flowCelEntrances(
-      { flows: [{ name: 'f', type: 'autolaunched', nodes: [{ id: 'start', type: 'start' }] }, openParent] },
-      new Map([['acct', ['status']]]),
-    ).get('f')?.openedBy).toMatch(/^map node 'each' in flow 'g' .*'g' is itself open$/);
-    // Two levels: g (the inbound hook) → map → h → map → f.
-    const middle = { ...parentFlow({ node: each('f') }), name: 'h', label: 'H' };
-    expect(userRefusals(withFlows(flowStack({ edgeCondition: USER }), parentFlow({ type: 'api', node: each('h') }), middle))).toEqual([]);
-    // RED CONTROL — the same `map` node in a parent no entrance opens leaves the child judged.
-    expect(userRefusals(withFlows(flowStack({ edgeCondition: USER }), parentFlow({ node: each('f') })))).toHaveLength(1);
+  it('a parent that is itself open leaves its `map` child judged: the child never gets the parent\'s record', () => {
+    const each = (child: string): AnyRec => ({ id: 'each', type: 'map', config: { collection: { dialect: 'cel', source: 'rows' }, flowName: child } });
+    expect(userRefusals(withFlows(flowStack({ edgeCondition: USER }), parentFlow({ type: 'api', node: each('f') })))).toHaveLength(1);
   });
 
   it('the reader names the entrance', () => {
@@ -518,6 +504,11 @@ describe('`record` — bound only where an entrance hands the flow a record (#22
   it('a parent\'s own `record` VARIABLE is not handed on — the child gets its context, not its variables', () => {
     const declares = parent({ variables: [{ name: 'record', type: 'object' }], node: calls('f') });
     expect(recordRefusals(withFlows(flowStack({ edgeCondition: READ }), declares))).toHaveLength(1);
+  });
+
+  it('a `map` child is refused `record` where the step names no object, whatever its parent is handed', () => {
+    const each = { id: 'each', type: 'map', config: { collection: { dialect: 'cel', source: 'rows' }, flowName: 'f' } };
+    expect(recordRefusals(withFlows(flowStack({ edgeCondition: READ }), parent({ start: RECORD_TRIGGER, node: each })))).toHaveLength(1);
   });
 
   it.each<[string, (stack: AnyRec) => AnyRec]>([

@@ -17,6 +17,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentKeyOfItem, documentsOf, sameDocument, sameValue, type StoredItems } from './documents.js';
 import { differencesOf } from './differences.js';
+import { handlerOf, scriptOf, storedForm } from './logic.js';
 import { checkDocuments, describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
@@ -33,6 +34,8 @@ export interface PullInput {
   served: { manifest: Record<string, unknown>; items: StoredItems };
   /** Make the folder equal to the environment, whatever it holds. */
   replace: boolean;
+  /** The scripts that the folder's `logic/` makes now, by document key. */
+  made?: ReadonlyMap<string, { source: string }>;
   /** A folder this may fill, and removes. */
   scratch: string;
 }
@@ -56,6 +59,8 @@ export interface PullResult {
   notes: string[];
   /** The files with conflict marks. */
   conflicts: Conflict[];
+  /** The scripts edited in the environment that a file takes from `logic/`, which nothing can be written back to. */
+  edited: EditedScript[];
   /** What the folder says and the environment does not, or the other way round: a push would send it. */
   unpushed: Unpushed[];
 }
@@ -65,6 +70,17 @@ export interface Conflict {
   file: string;
   here: string[];
   there: string[];
+}
+
+/** A script somebody edited on the server, though a function in `logic/` makes it. */
+export interface EditedScript {
+  what: string;
+  type: string;
+  name: string;
+  /** The function, `checkDays in logic/rules.ts`. */
+  from: string;
+  /** The server's text, or null when the item has no script there any more. */
+  source: string | null;
 }
 
 export interface Unpushed {
@@ -106,8 +122,10 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   const changed = new Map([...now.docs].filter(([key, doc]) => !held.has(key) && !sameDocument(was.get(key)?.value, doc.value)));
   const gone = new Set([...was.keys()].filter((key) => !now.docs.has(key) && !held.has(key)));
   const manifestChanged = !sameValue(manifestWas, manifestNow);
-  if (input.folder && !input.state && !input.replace && (changed.size > 0 || gone.size > 0 || held.size > 0 || manifestChanged)) {
+  const edited = editedScripts(input, [mine, source]);
+  if (input.folder && !input.state && !input.replace && (changed.size > 0 || gone.size > 0 || held.size > 0 || edited.length > 0 || manifestChanged)) {
     throw new NoCommonSync([
+      ...edited.filter(({ type, name }) => !changed.has(`${type}/${name}`)).map(({ what }) => `the script of ${what}: not the same on both sides`),
       ...[...changed.keys(), ...held].map((key) => `${nameOf(key)}: ${was.has(key) ? 'not the same on both sides' : 'on the server only'}`),
       ...[...gone].map((key) => `${nameOf(key)}: in the files only`),
       ...(manifestChanged ? ['the manifest: not the same on both sides'] : []),
@@ -122,7 +140,7 @@ export async function computePull(input: PullInput): Promise<PullResult> {
     unpulled.push({ what: key === MANIFEST ? 'the manifest' : nameOf(key), reason, ...at });
   };
 
-  for (const [key, reason] of await refusedByTheCheck({ ...source.manifest.value, ...manifestNow }, source, changed, gone)) {
+  for (const [key, reason] of await refusedByTheCheck({ ...source.manifest.value, ...manifestNow }, source, changed, gone, (key) => input.made?.get(key)?.source ?? scriptOf(served.items.get(key)?.body) ?? 'return;')) {
     leave(key, reason);
     changed.delete(key);
     gone.delete(key);
@@ -157,7 +175,8 @@ export async function computePull(input: PullInput): Promise<PullResult> {
         : [source.docs, mine.docs, now.docs].map((docs) => docs.get(key)?.value);
       return { file, here: differencesOf(before, here), there: differencesOf(before, there) };
     }),
-    unpushed: unpushedOf(readPackageSource(reader, id, files), served, new Set([...left, ...marked.keys()])),
+    edited,
+    unpushed: unpushedOf(readPackageSource(reader, id, files), input, new Set([...left, ...marked.keys()]), new Set(edited.map(({ type, name }) => `${type}/${name}`))),
     state: { items, manifest: left.has(MANIFEST) ? manifestWas : manifestNow, files: theirs.files },
     changes: [
       ...[...changed.keys()].filter((key) => !left.has(key) && !already(key)).map((key) => `${was.has(key) ? 'changed' : 'new'}: ${nameOf(key)}`),
@@ -195,14 +214,32 @@ async function asWrittenNow({ reader, id, scratch }: PullInput, last: FolderFile
   return files;
 }
 
-/** Where a folder and the environment differ, but for the documents in `except`. */
-function unpushedOf(source: PackageSource, served: PullInput['served'], except: ReadonlySet<string>): Unpushed[] {
+/**
+ * The scripts of the environment that are neither the ones of the last sync nor
+ * the ones `logic/` makes now, where a file names a function. A pull records
+ * them as seen, so the next push replaces them: it is for a person to carry
+ * into `logic/` what is wanted of them.
+ */
+function editedScripts({ state, served, made }: PullInput, sources: readonly PackageSource[]): EditedScript[] {
+  const handlers = new Map(sources.flatMap(({ docs }) => [...docs].flatMap(([key, doc]) => (handlerOf(doc) ? [[key, handlerOf(doc)!]] : []))));
+  return [...handlers].flatMap(([key, { file, name }]) => {
+    const item = served.items.get(key);
+    const source = scriptOf(item?.body);
+    if (!item || (source !== undefined && (source === scriptOf(state?.items.get(key)?.body) || source === made?.get(key)?.source))) return [];
+    return [{ what: nameOf(key), type: item.type, name: item.name, from: `\`${name}\` in \`${file}\``, source: source ?? null }];
+  });
+}
+
+/** Where a folder and the environment differ, but for the documents in `except` and the scripts of those in `edited`, which are named on their own. */
+function unpushedOf(source: PackageSource, { served, made }: PullInput, except: ReadonlySet<string>, edited: ReadonlySet<string>): Unpushed[] {
   const there = documentsOf(served.items, source.docs, true).docs;
   const out: Unpushed[] = [];
   for (const key of new Set([...source.docs.keys(), ...there.keys()])) {
     const [here, held] = [source.docs.get(key), there.get(key)];
-    if (except.has(key) || sameDocument(held?.value, here?.value)) continue;
-    out.push({ what: `${nameOf(key)}${here ? held ? '' : ': only in the files' : ': only on the server'}`, differences: here && held ? differencesOf(held.value, here.value) : [] });
+    const from = handlerOf(here);
+    const script = from && held && made?.has(key) && !edited.has(key) && made.get(key)!.source !== scriptOf(served.items.get(key)?.body) ? [`its script, which \`${from.name}\` in \`${from.file}\` makes: changed`] : [];
+    if (except.has(key) || (sameDocument(held?.value, here?.value) && script.length === 0)) continue;
+    out.push({ what: `${nameOf(key)}${here ? held ? '' : ': only in the files' : ': only on the server'}`, differences: here && held ? [...differencesOf(held.value, here.value), ...script] : [] });
   }
   const [manifestHere, manifestThere] = [syncedManifest(source.manifest.value), syncedManifest(served.manifest)];
   if (!except.has(MANIFEST) && !sameValue(manifestHere, manifestThere)) {
@@ -216,13 +253,13 @@ function unpushedOf(source: PackageSource, served: PullInput['served'], except: 
  * reason. When the set is refused as a whole and no one document is to blame,
  * every changed document is refused.
  */
-async function refusedByTheCheck(manifest: Record<string, unknown>, source: PackageSource, changed: ReadonlyMap<string, Document>, gone: ReadonlySet<string>): Promise<Map<string, string>> {
+async function refusedByTheCheck(manifest: Record<string, unknown>, source: PackageSource, changed: ReadonlyMap<string, Document>, gone: ReadonlySet<string>, scriptFor: (key: string) => string): Promise<Map<string, string>> {
   const refused = new Map<string, string>();
   const check = async (without?: string): Promise<Array<[string | undefined, string]>> => {
     const docs = new Map<string, Document>(source.docs);
     for (const [key, doc] of changed) if (key !== without && !refused.has(key)) docs.set(key, doc);
     for (const key of gone) if (key !== without && !refused.has(key)) docs.delete(key);
-    return (await checkDocuments(manifest, [...docs.values()])).map(({ doc, message }) => [doc && documentKey(doc), message]);
+    return (await checkDocuments(manifest, [...docs].map(([key, doc]) => (handlerOf(doc) ? storedForm(doc, scriptFor(key)) : doc)))).map(({ doc, message }) => [doc && documentKey(doc), message]);
   };
   const touched = [...changed.keys(), ...gone];
   for (let findings = await check(); findings.length > 0 && refused.size < touched.length; findings = await check()) {

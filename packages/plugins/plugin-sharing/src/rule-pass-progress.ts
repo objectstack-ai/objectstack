@@ -24,7 +24,8 @@
  * same version of the rule, and nothing has reset it since. What could make
  * the records before it wrong resets it or does not need to:
  *
- * - the rule's own change is another version;
+ * - the rule's own change is another version, and so are other members a package
+ *   declares the queue with that a declared rule shares with;
  * - grants removed as a set, or recipients gained by a unit or a queue, go
  *   through {@link RulePassProgress.owe};
  * - a record's own write, a person's position, membership or team, and a date

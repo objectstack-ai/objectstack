@@ -86,6 +86,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:body-memory-limit-covers-what-it-keeps': ['hooks', 'actions', 'objects', 'jobs'],
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:body-table-currency-total-needs-sum-roll-up': ['objects', 'objectExtensions'],
+  '19:body-unrunnable-reads-refused': ['hooks', 'actions', 'objects'],
   '19:body-unrunnable-writes-refused': ['hooks', 'actions', 'objects'],
   '19:body-update-each-write-refused': ['hooks', 'actions', 'objects', 'jobs'],
   '19:body-update-fields-as-options-refused': ['hooks', 'actions', 'objects'],
@@ -211,6 +212,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:datetime-arithmetic-without-overload-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:tool-record-binding-required': ['tools'],
   '19:tool-record-binding-judged-at-publish': ['tools'],
   '19:tool-record-binding-param-consumed-not-a-source': ['tools'],
@@ -221,6 +224,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:sharing-rule-condition-injected-column-type-judged': ['sharingRules'],
   '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
   '19:home-amount-extension-result-not-added-refused': ['objectExtensions'],
+  '19:converted-value-follows-source-field-permission': ['objects', 'objectExtensions'],
   '19:object-ownership-business-unit-retired': ['objects'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-patched-label-clash-judged': ['objectExtensions'],
