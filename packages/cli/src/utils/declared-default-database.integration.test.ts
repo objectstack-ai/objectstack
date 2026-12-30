@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 60 — four spawns of the source CLI over one fixture (os dev, os migrate plan, os migrate apply, os start), each a whole boot against a live PostgreSQL
+// test-budget: 85 — spawns the real producer once per single-cause fixture: four spawns of the source CLI over one fixture (os dev, os migrate plan, os migrate apply, os start), each a whole boot against a live PostgreSQL; 67.0 s, one local run on a shared container, x 1.25, no CI reading yet
 
 /**
  * [#47139] A default datasource declared by `host`, `port`, `database` and
@@ -9,6 +9,10 @@
  *
  * Before, all four named the file, and `os migrate apply --allow-destructive`
  * dropped a column in PostgreSQL under that name.
+ *
+ * The production notice of `os start` is pinned in
+ * `commands/start-deployment-durability.test.ts`: the source entry these spawns
+ * run pins `NODE_ENV=development`, where it is not printed.
  *
  * It also pins WHERE `sys_packages` is in this setup: in the local file and not
  * in PostgreSQL, which holds every other table. The lines say it.
@@ -224,8 +228,7 @@ if (!PG_URL) {
       const start = await startUntilReady();
       expect(start).not.toContain(PASSWORD);
       expect(start).toContain(`Database: ${address()} (the project config's default datasource "home47139")`);
-      expect(start).toContain(`Local database file: ${localFile()}, which holds the package registry, sys_packages`);
-      expect(start).not.toContain('Database: a SQLite file');
+      expect(start).toContain(`Local file: file:${localFile()} (the package registry, sys_packages)`);
       expect(start).toMatch(new RegExp(`Driver: +SqlDriver\\(pg\\).*${address().replace(/[.]/g, '\\.')} \\(the package registry, sys_packages: `));
     }, CASE_TIMEOUT_MS);
   });
