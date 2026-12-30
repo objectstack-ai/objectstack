@@ -35,6 +35,8 @@ const KEYS: Record<DialectId, Record<string, [ddl: string, maker: NewKeyMaker]>>
   mysql: {
     plain: ['bigint PRIMARY KEY', 'none'],
     auto_increment: ['bigint AUTO_INCREMENT PRIMARY KEY', 'database'],
+    // [#47223] MySQL does not say what key a default made, so a create needs one.
+    number_default: ['bigint DEFAULT 7 PRIMARY KEY', 'none'],
     text: ['varchar(100) PRIMARY KEY', 'none'],
     uuid: ['binary(16) PRIMARY KEY', 'uuid'],
   },
@@ -76,9 +78,10 @@ for (const dialect of DIALECT_CELLS) {
         expect(await makers()).toEqual({ ...said, two: undefined, nothing: undefined });
       });
 
-      it.runIf(TRIGGER[cell.id])('a trigger that may set the key counts as the database', async () => {
+      // [#47223] Nor what a trigger made, though the trigger sets it.
+      it.runIf(TRIGGER[cell.id])('a trigger that may set the key counts as the database, but not on MySQL', async () => {
         for (const statement of TRIGGER[cell.id]!) await driver.getKnex().raw(statement);
-        expect((await makers()).plain).toBe('database');
+        expect((await makers()).plain).toBe(cell.id === 'mysql' ? 'none' : 'database');
       });
     });
   });
