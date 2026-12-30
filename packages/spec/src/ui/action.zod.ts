@@ -2587,7 +2587,7 @@ const actionObject = () => strictObject({
       'this preflight field',
       'Dot path into the selected answer (e.g. "findings", "verdict.summary").',
       'json',
-    )).optional().describe('Which values of the selected answer the panel shows, in `resultDialog.fields`\' row and format set — `table` and its `columns` included, drawn by the same renderer contract. Omit to show the selected answer as JSON.'),
+    )).optional().describe('Which values of the selected answer the panel shows, in `resultDialog.fields`\' row and format set — `table` and its `columns` included, drawn by the same renderer contract. A field that omits `format` draws as `json`, so a string shows in JSON quotes: write `format: \'text\'` for plain text. Omit `fields` to show the selected answer as JSON.'),
     seed: z.array(strictObject({
       surface: 'this preflight seed',
       history: ACTION_HISTORY,

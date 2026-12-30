@@ -7907,7 +7907,7 @@
       "title": "An action's param dialog runs its declared preflight read: the panel moves from loading to ready with the declared fields, a seeded param is drawn read-only from the answer and submitted as it, and a failed read draws the error panel, leaves the seed empty and holds Confirm",
       "since": "v18.4",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7917,7 +7917,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin`",
-          "two scratch actions on showcase_task, saved before the browser leg. Both go into the showcase's writable pair (POST /api/v1/packages/com.example.showcase/ensure-customization once). qa_pf_probe: PUT /api/v1/meta/action/qa_pf_probe?package=com.example.showcase.custom with { name: 'qa_pf_probe', label: 'QA preflight probe', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. qa_pf_fail: the same body named qa_pf_fail, labelled 'QA preflight fail', with read.url '/api/v1/data/showcase_task/qa-missing-${ctx.recordId}' (a record that does not exist, so the read answers 404)",
+          "two scratch actions on showcase_task, saved before the browser leg. Both go into the showcase's writable pair (POST /api/v1/packages/com.example.showcase/ensure-customization once). qa_pf_probe: PUT /api/v1/meta/action/qa_pf_probe?package=com.example.showcase.custom with { name: 'qa_pf_probe', label: 'QA preflight probe', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title', format: 'text' }, { path: 'status', label: 'Status', format: 'text' }], seed: [{ param: 'notes', path: 'title' }] } }. qa_pf_fail: the same body named qa_pf_fail, labelled 'QA preflight fail', with read.url '/api/v1/data/showcase_task/qa-missing-${ctx.recordId}' (a record that does not exist, so the read answers 404)",
           "`path` selects the record in the read's answer: run `GET /api/v1/data/showcase_task/ID` once with curl. GetDataResponseSchema answers `{ object, id, record }`; if the door wraps it in `{ success, data }`, save both actions with path 'data.record' instead of 'record' (packages/spec/src/api/protocol.zod.ts#GetDataResponseSchema)",
           "one seeded showcase_task with a title; record its id, title and estimate_hours"
         ],
@@ -8022,6 +8022,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[1]: the two scratch actions are saved into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42800 met the refusal and used a package. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-30",
+          "change": "fixtures.requires[1]: the two scratch actions now set format 'text' on both preflight fields. A preflight field that omits format draws as json, as the contract says, so the title and the status stood in JSON quotes on the panel. No clause changed. Not re-run",
+          "ref": "#42846"
         }
       ]
     },

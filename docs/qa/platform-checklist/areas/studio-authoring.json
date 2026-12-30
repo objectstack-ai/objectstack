@@ -5777,7 +5777,7 @@
       "title": "The action save door refuses a contradictory `preflight` at its located path: no params, beside execution 'aggregate', a hole outside the closed set (its own sentence for `${result.*}`), an undeclared param, an unclosed hole, a URL off this origin, a non-GET method, and each seed contradiction",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5787,7 +5787,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "the base body every variant edits: { name: 'qa_pf_base', label: 'QA preflight base', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. Scratch names only (qa_pf_*), so nothing shipped is touched. Save them into the showcase's writable pair: POST /api/v1/packages/com.example.showcase/ensure-customization once, then every PUT of this item carries ?package=com.example.showcase.custom (an otherwise valid create naming no package answers 422 WRITABLE_PACKAGE_REQUIRED, so a control save could not be stored)"
+          "the base body every variant edits: { name: 'qa_pf_base', label: 'QA preflight base', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title', format: 'text' }, { path: 'status', label: 'Status', format: 'text' }], seed: [{ param: 'notes', path: 'title' }] } }. Scratch names only (qa_pf_*), so nothing shipped is touched. Save them into the showcase's writable pair: POST /api/v1/packages/com.example.showcase/ensure-customization once, then every PUT of this item carries ?package=com.example.showcase.custom (an otherwise valid create naming no package answers 422 WRITABLE_PACKAGE_REQUIRED, so a control save could not be stored)"
         ]
       },
       "steps": [
@@ -5861,6 +5861,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the preflight rules pass meets that refusal instead of being stored. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-30",
+          "change": "fixtures.requires[1]: the base body qa_pf_base sets format 'text' on both preflight fields. A preflight field that omits format draws as json, as the contract says, so a string would stand in JSON quotes on the panel. No clause changed. Not re-run",
+          "ref": "#42846"
         }
       ]
     },
