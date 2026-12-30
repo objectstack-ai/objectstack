@@ -97,9 +97,9 @@ import { makeApi } from './cancel-stale-queue-runs.mjs';
 
 /** Named in the audit comment where a seat's session stands; the same-group check reads it back. */
 export const ACTOR = 'merge-queue-eject.yml';
-const QUEUE_REFS = 'gh-readonly-queue';
-const QUEUE_REF = /^refs\/heads\/gh-readonly-queue\/(.+)\/pr-(\d+)-([0-9a-f]{40})$/;
-const SHA = /^[0-9a-f]{40}$/;
+export const QUEUE_REFS = 'gh-readonly-queue';
+export const QUEUE_REF = /^refs\/heads\/gh-readonly-queue\/(.+)\/pr-(\d+)-([0-9a-f]{40})$/;
+export const SHA = /^[0-9a-f]{40}$/;
 const PER_PAGE = 100;
 /** Mates whose log is read before condition 3 counts as not met. */
 const MAX_MATES = 3;
@@ -109,7 +109,7 @@ const MAX_PAGES = 30;
  * which spend the same allowance: 15,000 for this repository, as the daily run of
  * `stale.yml` prints it.
  */
-const REQUESTS_KEPT = 0.25;
+export const REQUESTS_KEPT = 0.25;
 /** The longest log, and the longest line of one, that is read. The largest of 181 recorded logs had 19.8 MB, the longest line 9,970 characters. */
 const MAX_LOG_BYTES = 32 * 1024 * 1024;
 const MAX_LINE = 64 * 1024;
@@ -213,7 +213,7 @@ export function readQueue(refs) {
 }
 
 /** `Test Core (3/14)` is shard 3 of `Test Core`. */
-const SHARD = /^(.+?) ?\(\d+\/\d+\)$/;
+export const SHARD = /^(.+?) ?\(\d+\/\d+\)$/;
 
 /** The groups that hold `group`'s change, nearest first. Pure. */
 function stackedOn(groups, group) {
@@ -306,7 +306,7 @@ export function decide({ groups, checks, errors = new Map(), scope = new Map() }
 }
 
 /** Pull request authors choose test names, so the text goes in as one plain line. Pure. */
-const plain = (text, max) => String(text).replace(/[^\x20-\x7e]/g, ' ').replace(/[`<>@#]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export const plain = (text, max) => String(text).replace(/[^\x20-\x7e]/g, ' ').replace(/[`<>@#]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** The audit comment's reason: J, the runs, the first error, and the group it was read on. Pure. */
 export function reasonText({ group, job, error, own, ahead, mate }) {
@@ -318,9 +318,9 @@ export function reasonText({ group, job, error, own, ahead, mate }) {
 // ── The reader ─────────────────────────────────────────────────────────────
 
 /** A reading the decision needs was not taken. */
-class NotMeasured extends Error {}
+export class NotMeasured extends Error {}
 
-async function get(api, path) {
+export async function get(api, path) {
   let res;
   try { res = await api('GET', path); } catch (error) { throw new NotMeasured(`GET ${path}: ${String(error?.message ?? error).split('\n')[0]}`); }
   if (res?.status !== 200) throw new NotMeasured(`GET ${path}: HTTP ${res?.status}`);
@@ -328,7 +328,7 @@ async function get(api, path) {
 }
 
 /** Every row of a listing; `rowsOf` takes the rows out of a page. */
-async function getAll(api, path, rowsOf) {
+export async function getAll(api, path, rowsOf) {
   const rows = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const batch = rowsOf(await get(api, `${path}${path.includes('?') ? '&' : '?'}per_page=${PER_PAGE}&page=${page}`));
