@@ -3660,6 +3660,7 @@ os g form contact_us --object customer --notify  # Also write the flow that tell
 os g action escalate --object customer --flow customer_changed_flow  # Name the flow when there are several
 os g object task -d lib/                      # Override target directory
 os g object task --dry-run                    # Preview without writing
+os g object task --package com.acme.leave     # Write into a syncable package
 ```
 
 **Available types:**
@@ -3731,6 +3732,7 @@ the rules a JSON Schema can express and names the rest under
 
 **Options:**
 - `-d, --dir <directory>` — Override target directory
+- `--package <id>` — Write into the [syncable package](/docs/deployment/syncable-packages#let-os-generate-write-a-file) in `packages/<id>/`: with its namespace, bound to its objects and wired in its own `index.ts`, never in the config. Default: the only one of a project with no config. A type such a package does not hold is refused, and so is `--dir` beside it
 - `--dry-run` — Preview without writing files
 - `--object <object>` — The object a `flow`, `action`, `app`, `permission`, `dataset` or `form` binds; default: the stack's only object
 - `--flow <flow>` — The flow an `action` runs; default: the stack's only flow

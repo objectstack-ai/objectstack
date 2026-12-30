@@ -1,6 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { ActionSchema } from '@objectstack/spec/ui';
 import { ID } from './sync-46467.fixture.js';
+
+/** What the save door keeps of a body: an action as its schema's parse, any other as it was sent. */
+function kept(key: string, body: any): any {
+  const parsed = (action: unknown) => ActionSchema.parse(action);
+  return structuredClone(key.startsWith('action/') ? parsed(body) : Array.isArray(body?.actions) ? { ...body, actions: body.actions.map(parsed) } : body);
+}
 
 /** A server's package doors, in memory. */
 export class Doors {
@@ -22,7 +29,7 @@ export class Doors {
   private n = 0;
 
   save(key: string, body: unknown): void {
-    this.items.set(key, { body: structuredClone(body), version: `p${++this.n}` });
+    this.items.set(key, { body: kept(key, body), version: `p${++this.n}` });
   }
 
   fetch = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
@@ -80,7 +87,7 @@ export class Doors {
     if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');
     const lost = type === 'object' && live && Object.keys(live.body.fields).find((f) => !body.fields[f]);
     if (lost && query.get('force') !== 'true') return no(409, 'DESTRUCTIVE_CHANGE', [{ message: `Field '${lost}' removed.` }]);
-    this.drafts.set(key, { body, version: `d${++this.n}` });
+    this.drafts.set(key, { body: kept(key, body), version: `d${++this.n}` });
     return ok({ version: `d${this.n}` });
   }
 }
