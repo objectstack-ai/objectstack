@@ -6,6 +6,7 @@ import { STACK_TIER_PRESETS } from '@objectstack/core';
 import { printHeader, printSuccess, printWarning, printError, printInfo, emitJson, errorCodeFields, isExitSignal } from '../../../utils/format.js';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { bootSchemaStack, type PendingSchemaWork } from '../../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
@@ -189,10 +190,10 @@ export default class MigrateStoredReferences extends Command {
     if (json) {
       reads.notice(true);
       columns.notice(true);
-      await emitJson({ database: stack.dbLabel, installedPackages: installedPackagesOf(stack.composition), ...report });
+      await emitJson({ database: reportedDatabase(stack).database, installedPackages: installedPackagesOf(stack.composition), ...report });
       return 0;
     }
-    printReport(report, stack.dbLabel, stack.composition);
+    printReport(report, stack);
     reads.notice(false);
     columns.notice(false);
     return 0;
@@ -202,10 +203,10 @@ export default class MigrateStoredReferences extends Command {
 /** The human face of the report. */
 function printReport(
   report: StoredPackageReferenceReport,
-  database: string,
-  composition: Awaited<ReturnType<typeof bootSchemaStack>>['composition'],
+  stack: Awaited<ReturnType<typeof bootSchemaStack>>,
 ): void {
-  printInfo(`Database: ${chalk.white(database)}`);
+  const { composition } = stack;
+  printReportedDatabase(stack);
   printInstalledPackages(composition, 'A reference to something it ships is not judged here, and it is named as no candidate.');
   if (report.tablesNotCarried.length > 0) {
     printWarning(`Not read — this composition does not carry them (compose their plugins as the server does): ${report.tablesNotCarried.join(', ')}.`);

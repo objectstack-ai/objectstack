@@ -27,6 +27,7 @@ import { Args, Command, Flags } from '@oclif/core';
 import { addTrustedKey, readPublisherPublicKey, TRUSTED_KEY_ID_PATTERN } from '@objectstack/runtime';
 import { isExitSignal, printError, printHeader, printInfo, printKV, printStep, printSuccess } from '../../../utils/format.js';
 import { bootSchemaStack } from '../../../utils/schema-migrate.js';
+import { reportedDatabase } from '../../../utils/declared-default-database.js';
 import { NO_TRUST_STORE_ENGINE, operatorName, trustStoreEngine, trustStorePlugins } from '../../../utils/plugin-trust-store.js';
 
 export default class PluginTrustAdd extends Command {
@@ -117,7 +118,7 @@ export default class PluginTrustAdd extends Command {
       printKV('  Key ID', result.row.key_id);
       printKV('  Fingerprint', result.row.fingerprint);
       printKV('  Source', result.row.source);
-      printKV('  Database', stack.dbLabel);
+      printKV('  Database', reportedDatabase(stack).database);
       printStep(`\`os plugin install\` now accepts artifacts signed with --key-id ${keyId} by this key.`);
     } catch (error) {
       if (isExitSignal(error)) throw error;

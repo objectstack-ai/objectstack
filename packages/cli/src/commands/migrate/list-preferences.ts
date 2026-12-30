@@ -19,6 +19,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { composeProviderForDeclarations } from '../../utils/schema-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -224,8 +225,8 @@ export default class MigrateListPreferences extends Command {
       reads.notice(json);
 
       if (!apply) {
-        if (json) { await emitJson({ mode: 'report', database: stack.dbLabel, plan }, 0, { compact: true }); return; }
-        printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+        if (json) { await emitJson({ mode: 'report', database: reportedDatabase(stack).database, plan }, 0, { compact: true }); return; }
+        printReportedDatabase(stack);
         renderPlan(plan);
         printInfo(`Dry run only — no row or table was written or deleted.${journalNote} (${timer.display()})`);
         if (plan.counts.rows > 0) printInfo('Re-run with --apply --export <path> to delete the listed rows.');
@@ -233,7 +234,7 @@ export default class MigrateListPreferences extends Command {
       }
 
       if (rows.length === 0) {
-        if (json) { await emitJson({ mode: 'apply', database: stack.dbLabel, plan, deleted: 0, failed: [], remaining: 0 }, 0, { compact: true }); return; }
+        if (json) { await emitJson({ mode: 'apply', database: reportedDatabase(stack).database, plan, deleted: 0, failed: [], remaining: 0 }, 0, { compact: true }); return; }
         renderPlan(plan);
         printSuccess('Nothing to delete — no export was written.');
         return;
@@ -306,7 +307,7 @@ export default class MigrateListPreferences extends Command {
 
       if (json) {
         await emitJson(
-          { mode: 'apply', database: stack.dbLabel, export: exportPath, plan, deleted, failed, remaining: left.length },
+          { mode: 'apply', database: reportedDatabase(stack).database, export: exportPath, plan, deleted, failed, remaining: left.length },
           left.length > 0 ? 1 : 0,
           { compact: true },
         );
