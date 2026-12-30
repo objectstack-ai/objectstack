@@ -30,6 +30,13 @@ const CELLS = [
   { id: 'live mysql', run: !!process.env.OS_TEST_MYSQL_URL, config: { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } },
 ];
 
+/**
+ * Not part of a write: on MySQL the SQL driver asks each connection once, in the first
+ * transaction it opens there at `read committed`, how the server logs writes
+ * (`refuseStatementBinlog`). `updateEach` opens one, so only its first run would send it.
+ */
+const ONCE_PER_CONNECTION = /^show session variables where variable_name in \('binlog_format'/;
+
 /** Each write, and the totals of the two parents after it. The lines sum to 30 and 10. */
 const WRITES: Array<[title: string, totals: [number, number], write: (engine: Any) => Promise<unknown>]> = [
   ['an edit by a person', [30, 10], (e) => e.update(SHELF, { id: 's1', note: 'x' }, USER)],
@@ -81,7 +88,7 @@ for (const cell of CELLS) {
       await driver.knex(LINE).insert([{ id: 'l1', shelf: 's1', amount: 10 }, { id: 'l2', shelf: 's1', amount: 20 }, { id: 'l3', shelf: 's2', amount: 10 }]);
       sent = []; ran = 0; sets = hookSets;
       try { await write(engine); } finally { sets = false; }
-      const statements = sent.length;
+      const statements = sent.filter((sql) => !ONCE_PER_CONNECTION.test(sql)).length;
       expect(ran).toBeGreaterThan(0);
       return { statements, rows: await stored() };
     };
