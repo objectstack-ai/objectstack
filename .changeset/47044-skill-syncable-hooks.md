@@ -14,3 +14,4 @@ Text only. Nothing an author can write changes, and no check is added.
 - The script is text in `body`, which comes back from Studio with `os pull`, or `handler` names a function imported from the package's own `logic/`: `os push` checks its types and bundles it, and `os pull` never writes `logic/`.
 - Flows, pages, jobs and other code still stay in `src/`.
 - The server order of `os pull` / `os push` follows the commands: `--url` or `OS_RUNTIME_URL`, else the server the project keeps from its first sync, then the one of `os environments use-runtime`, then the one of `os login`.
+- The order of commands names `os validate`: it finds what a push would refuse in the files, with no server or key, and `os build` leaves the package out.

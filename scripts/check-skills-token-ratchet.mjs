@@ -3879,7 +3879,14 @@ export const CEILINGS = new Map([
   // IT: the file was read whole and no sentence restates another. 20014 -> 20119 bytes (+105,
   // all added), the measured +26, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20119 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5030],
+  // 5030 -> 5033 (#47044, the same clause, narrowed): "in the files". `os validate` runs the
+  // check of the files alone; what only the server knows (an unpulled change, a loss of data,
+  // a key without the rights) is still said by the push, and the clause read as every refusal.
+  // Same raise path, the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). NO DELETION PAYS FOR IT. 20119 -> 20132 bytes (+13, all added),
+  // the measured +3, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20132 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5033],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
