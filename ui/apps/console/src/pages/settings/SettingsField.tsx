@@ -40,6 +40,7 @@ import {
 } from '@object-ui/components';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { AlertTriangle, ChevronRight, Info, RotateCcw } from 'lucide-react';
+import { pickedColorOver, pickerColorOf } from './colorSettingValue';
 import { EnvLockBadge, InUseLockBadge } from './EnvLockBadge';
 import { SettingsMapField, type MapRefusalAt } from './SettingsMapField';
 import {
@@ -1182,9 +1183,9 @@ export function SettingsField(props: SettingsFieldProps) {
           <Input
             id={id}
             type="color"
-            value={colour ?? '#000000'}
+            value={pickerColorOf(colour)}
             disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => onChange(pickedColorOver(colour, e.target.value))}
             data-unset={colour ? undefined : ''}
             className={cn(
               'w-16 h-9 p-1',
