@@ -1339,9 +1339,10 @@ prints a warning and goes on.
 <Callout type="warn">
 Some steps change stored metadata in one transaction: `--apply` of `os migrate meta --stored`,
 `os migrate protocol`, `os migrate packageless-overlays`, `os migrate
-security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource these steps
-are refused, and the stored rows stay as they are. The report, without `--apply`, is correct. For a
-default declared by `host` and `port`, set `OS_DATABASE_URL` to the URL of that same database for the run.
+security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource the
+transaction is on that datasource, so a change that fails is undone there.
+One setup is still refused, with nothing changed: a rule, or `datasource` on an object, keeps
+some object in the primary database while the stored metadata is in the declared one.
 </Callout>
 
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
