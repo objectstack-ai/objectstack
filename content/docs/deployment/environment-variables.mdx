@@ -23,6 +23,7 @@ read at startup unless noted otherwise. Boolean variables accept `true` / `false
 | Variable | Type | Default | Description |
 |:---|:---|:---|:---|
 | `OS_PORT` | number | `3000` | HTTP listener port for `os serve` / `os dev` / `os start`. Resolution: `--port` › `OS_PORT` › `PORT` › `3000`. |
+| `OS_BASE_URL` | url | `http://localhost:<OS_PORT>`, or `https://localhost:<OS_PORT>` when `os dev` terminates TLS (`--cert` / `--key`) | The public address of this deployment, and the only address setting it needs. Sign-in callbacks and every link that leaves the Console (invitation, password reset, approval, e-mail templates, connector sign-in) are built under it. Set it in production or behind a proxy. It names where the deployment is reached, not what the process bound, so it is used as written whatever the listener speaks. |
 | `OS_HOME` | path | `$HOME/.objectstack` | ObjectStack config / state directory. |
 | `OS_MODE` | enum | `standalone` | Runtime mode. `standalone` \| `cloud`. |
 | `OS_BOOT_EMPTY` | flag | `0` | When `1`, boot the kernel with no metadata artifact (CLI internal). |
@@ -37,9 +38,9 @@ read at startup unless noted otherwise. Boolean variables accept `true` / `false
 > `NODE_ENV=development`) a busy port auto-hops to the next free one (up to
 > +100) and the banner prints the actual bound port. In **production**
 > (`os start`) a busy port is a hard error (exit 1) — it never silently
-> drifts, because a shifted port breaks reverse-proxy upstreams, `OS_AUTH_URL`
+> drifts, because a shifted port breaks reverse-proxy upstreams, `OS_BASE_URL`
 > callbacks, and `OS_TRUSTED_ORIGINS` (auth CSRF). Pin the port explicitly in
-> production (`OS_PORT=8080 os start`) and keep `OS_AUTH_URL` / `OS_TRUSTED_ORIGINS`
+> production (`OS_PORT=8080 os start`) and keep `OS_BASE_URL` / `OS_TRUSTED_ORIGINS`
 > in sync with it.
 
 ---
@@ -109,7 +110,7 @@ Read by the storage service for Office file preview (Word, Excel, PowerPoint, Op
 
 | Variable | Type | Default | Description |
 |:---|:---|:---|:---|
-| `OS_AUTH_URL` | url | `http://localhost:<OS_PORT>`, or `https://localhost:<OS_PORT>` when `os dev` terminates TLS (`--cert` / `--key`) | Public base URL of the auth server. Required behind a proxy or in production. When set it always wins, whatever the listener speaks — it names where the deployment is reached, not what the process bound. |
+| `OS_AUTH_URL` | url | — | Older name for [`OS_BASE_URL`](#runtime--server). It keeps working, and a deployment that sets it has nothing to change. When both are set, `OS_AUTH_URL` is the one used, and `os serve` warns at start if they differ. In a new deployment, set only `OS_BASE_URL`. |
 | `OS_AUTH_SECRET` | string | auto-generated (dev) | Secret used to sign sessions and cookies. **Required** in production. |
 | `OS_AUTH_TWO_FACTOR` | boolean | `false` | Enable the low-level better-auth two-factor plugin. Keep disabled unless your UI handles enrollment, login challenge, and backup-code recovery. |
 | `OS_DISABLE_SIGNUP` | boolean | `false` | When `true`, block new email/password sign-ups. Under the `single` posture the very first user can still sign up to bootstrap admin; under the walled postures no sign-up is ever promoted, so this leaves the deployment dependent on `OS_PLATFORM_OWNER_EMAIL` alone. |
@@ -423,7 +424,6 @@ the hosted ObjectOS Cloud control plane.
 
 | Variable | Type | Default | Description |
 |:---|:---|:---|:---|
-| `OS_BASE_URL` | url | — | Public base URL of this runtime, used in generated webhooks and links. |
 | `OS_ROOT_DOMAIN` | string | — | Root domain for multi-tenant subdomain routing (e.g. `example.com`). |
 | `OS_ORGANIZATION_ID` | string | — | Pin the runtime to a single organization id (per-process scope). |
 | `OS_ENVIRONMENT_ID` | string | — | Pin the runtime to a single environment id (per-process scope). |
@@ -484,13 +484,13 @@ With several replicas declared over the Redis cluster driver (`OS_CLUSTER_REPLIC
 
 Some env vars accept a legacy alias for compatibility. **Ecosystem-standard names** (e.g. `DATABASE_URL`, `AUTH_SECRET`, `BETTER_AUTH_*`, `PORT`, `CORS_*`, `MCP_SERVER_*`) are permanently accepted and no longer warn. ObjectStack's own former names are deprecated — prefer the canonical `OS_*`.
 
-> **Removed in 11** (rename required): `OS_MULTI_TENANT` → `OS_MULTI_ORG_ENABLED`, `OBJECTSTACK_METADATA_WRITABLE` → `OS_METADATA_WRITABLE`, `AUTH_BASE_URL`/`OS_AUTH_BASE_URL` → `OS_AUTH_URL`.
+> **Removed in 11** (rename required): `OS_MULTI_TENANT` → `OS_MULTI_ORG_ENABLED`, `OBJECTSTACK_METADATA_WRITABLE` → `OS_METADATA_WRITABLE`, `AUTH_BASE_URL`/`OS_AUTH_BASE_URL` → `OS_BASE_URL`.
 
 | Canonical | Legacy |
 |:---|:---|
 | `OS_PORT` | `PORT` |
 | `OS_DATABASE_URL` | `DATABASE_URL` |
-| `OS_AUTH_URL` | `BETTER_AUTH_URL` |
+| `OS_BASE_URL` | `OS_AUTH_URL`, `BETTER_AUTH_URL` (each is read before `OS_BASE_URL` when set) |
 | `OS_AUTH_SECRET` | `BETTER_AUTH_SECRET`, `AUTH_SECRET` |
 | `OS_ROOT_DOMAIN` | `ROOT_DOMAIN` |
 | `OS_CORS_ENABLED` | `CORS_ENABLED` |

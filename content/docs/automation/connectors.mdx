@@ -766,7 +766,7 @@ a rotating refresh token is never spent twice.
   the status read answers that exact URI as `redirectUri` before any client
   exists. That is the one place a client, the Console included, reads it
   from, never the browser's own origin (wrong behind a proxy, or when
-  `OS_AUTH_URL` / `OS_BASE_URL` name another origin). The authorization request, the code exchange and every
+  `OS_BASE_URL` names another origin). The authorization request, the code exchange and every
   refresh of that organization's connection then go out as that client. A
   reconnect keeps the stored client unless it brings a new one: a connect
   that names no client reuses the one the organization's connection keeps
@@ -825,7 +825,7 @@ a rotating refresh token is never spent twice.
   client secret the registration issued, are kept encrypted in the
   connection's `registered_client`; refreshes use them, and a reconnect reuses
   them instead of registering again. The redirect URI is the deployment's
-  (`OS_BASE_URL` or `OS_AUTH_URL` plus `/api/v1/automation/connectors/oauth/callback`,
+  (`OS_BASE_URL` plus `/api/v1/automation/connectors/oauth/callback`,
   or the automation plugin's `connectorOAuthRedirectUri`), never the
   request's; register that URI with the vendor. The refresh token is kept
   encrypted in `sys_connector_connection`, one row per organization and

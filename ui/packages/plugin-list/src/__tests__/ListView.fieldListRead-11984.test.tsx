@@ -33,7 +33,7 @@
  *    is not offered and the list is otherwise today's; full read lists what no
  *    permission answer lists; before the answer loads, nothing is withheld.
  * 3. **Stored configuration** naming an unreadable field is kept as stored:
- *    a grouping level stays visible and removable, a hidden-field entry and a
+ *    a grouping level (objectstack#46825), a hidden-field entry and a
  *    row-color rule are withheld from the editors but never cleared by them,
  *    and a user-filter chip whose field a held selection names stays.
  *
@@ -49,7 +49,8 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
 import { SchemaRendererProvider } from '@object-ui/react';
-import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { attachObjectSortability } from '@object-ui/core';
+import { MePermissionsProvider, ServerReadScope, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ListView } from '../ListView';
 
 const OBJECT = 'fls_ticket';
@@ -516,33 +517,202 @@ describe('each field list, one pin per position (objectui#11984)', () => {
 describe('a stored configuration on an unreadable field is kept as stored (objectui#11984)', () => {
   afterEach(() => cleanup());
 
-  it('a grouping level on it stays visible under its name and removable, and nothing else offers it', async () => {
+  it('a grouping level on it is not shown, counted, cleared or offered (objectstack#46825)', async () => {
     const onGroupingChange = vi.fn();
-    mount(RESTRICTED, { grouping: { fields: [{ field: 'secret_note', order: 'asc', collapsed: false }] } }, { onGroupingChange });
+    const onPersonalizationChange = vi.fn();
+    mount(RESTRICTED, { grouping: { fields: [{ field: 'secret_note', order: 'asc', collapsed: false }] } }, { onGroupingChange, onPersonalizationChange });
     await definitionLoaded();
-    const content = await openPopover(toolbarButton(/^group/i));
-    const level = within(content).getByTestId('grouping-field-0');
-    expect(level).toHaveTextContent('secret_note');
-    // The Group editor offers the readable select alone (objectstack#36204).
-    expect(await comboboxOptions(level)).toEqual(['secret_note', 'Status']);
-    expect(onGroupingChange).not.toHaveBeenCalled();
-    // "Add group field" opens the field dropdown (objectstack#36204), which
-    // does not offer the unreadable field; the pick is the new level.
+    const trigger = toolbarButton(/^group/i);
+    // No level of this caller's: no badge, no Clear, no row.
+    expect(trigger).toHaveTextContent(/^Group$/);
+    const content = await openPopover(trigger);
+    expect(within(content).queryByTestId('grouping-field-0')).toBeNull();
+    expect(within(content).queryByTestId('clear-grouping')).toBeNull();
+    expect(content.textContent).not.toMatch(UNREADABLE);
     fireEvent.click(within(content).getByTestId('grouping-add'));
-    expect(onGroupingChange).not.toHaveBeenCalled();
     const offered = await screen.findByRole('listbox');
     expect(within(offered).getAllByRole('option').map(text)).toEqual(['Status']);
+    expect(onGroupingChange).not.toHaveBeenCalled();
+    // The pick is this caller's one level: the host's save puts the other back.
     fireEvent.click(within(offered).getByRole('option', { name: 'Status' }));
-    expect(onGroupingChange).toHaveBeenLastCalledWith({
-      fields: [
-        { field: 'secret_note', order: 'asc', collapsed: false },
-        { field: 'status', order: 'asc', collapsed: false },
-      ],
-    });
-    expect(await comboboxOptions(within(content).getByTestId('grouping-field-1'))).toEqual(['Status']);
-    // Its own level can be removed.
-    fireEvent.click(within(content).getByTestId('grouping-remove-0'));
     expect(onGroupingChange).toHaveBeenLastCalledWith({ fields: [{ field: 'status', order: 'asc', collapsed: false }] });
+    // The level left out was no change of theirs before the pick.
+    expect(onPersonalizationChange.mock.calls[0]?.[0] ?? []).not.toContain('grouping');
+  });
+
+  it('beside a level on it, the other levels are read, counted and edited as their own', async () => {
+    const onGroupingChange = vi.fn();
+    mount(RESTRICTED, { grouping: { fields: [
+      { field: 'secret_note', order: 'asc', collapsed: false },
+      { field: 'status', order: 'asc', collapsed: false },
+    ] } }, { onGroupingChange });
+    await definitionLoaded();
+    const trigger = toolbarButton(/^group/i);
+    expect(trigger).toHaveTextContent(/^Group1$/);
+    const content = await openPopover(trigger);
+    expect(within(content).getByTestId('grouping-field-0')).toHaveTextContent('Status');
+    expect(within(content).queryByTestId('grouping-field-1')).toBeNull();
+    fireEvent.click(within(content).getByTestId('grouping-remove-0'));
+    expect(onGroupingChange).toHaveBeenCalled();
+    expect(onGroupingChange.mock.lastCall?.[0]?.fields ?? []).toEqual([]);
+  });
+
+  it('control: with full read the same level is shown, counted and offered', async () => {
+    mount(FULL_READ, { grouping: { fields: [{ field: 'secret_status', order: 'asc', collapsed: false }] } });
+    await definitionLoaded();
+    const trigger = toolbarButton(/^group/i);
+    expect(trigger).toHaveTextContent(/^Group1$/);
+    const content = await openPopover(trigger);
+    expect(within(content).getByTestId('grouping-field-0')).toHaveTextContent('Secret Status');
+  });
+
+  it('a condition picked on it while the shared view was designed ends with the design; another stays (objectstack#46825)', async () => {
+    const onFilterChange = vi.fn();
+    const dataSource = makeDataSource();
+    const conditions = [
+      { id: 'c1', field: 'secret_note', operator: 'contains', value: 'a' },
+      { id: 'c2', field: 'title', operator: 'contains', value: 'b' },
+    ];
+    const tree = (designed: boolean) => (
+      <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
+        <MePermissionsProvider initialPermissions={RESTRICTED}>
+          <ServerReadScope objects={designed ? [OBJECT] : []}>
+            {listFor({}, { onFilterChange, initialFilters: { logic: 'and', conditions } }, dataSource)}
+          </ServerReadScope>
+        </MePermissionsProvider>
+      </SchemaRendererProvider>
+    );
+    const { rerender } = render(tree(true));
+    await definitionLoaded();
+    expect(onFilterChange).not.toHaveBeenCalled();
+    rerender(tree(false));
+    await waitFor(() => expect(onFilterChange).toHaveBeenCalledTimes(1));
+    expect(onFilterChange.mock.lastCall?.[0].conditions.map((c: { field: string }) => c.field)).toEqual(['title']);
+  });
+
+  describe('what is picked while a shared view is designed, on fields the answer closes (objectstack#46825)', () => {
+    /** The list under the design of a shared view, and the same list once the design ends. */
+    async function design(schemaExtra: Record<string, unknown>, props: Record<string, unknown> = {}, servedSorts?: string[]) {
+      const dataSource = makeDataSource();
+      if (servedSorts) {
+        const sortability = { fields: Object.fromEntries(servedSorts.map((field) => [field, { sortable: true }])) };
+        dataSource.getObjectSchema.mockImplementation(async (name: string) =>
+          attachObjectSortability({ name, fields: FIELDS }, sortability));
+      }
+      const tree = (designed: boolean) => (
+        <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
+          <MePermissionsProvider initialPermissions={RESTRICTED}>
+            <ServerReadScope objects={designed ? [OBJECT] : []}>{listFor(schemaExtra, props, dataSource)}</ServerReadScope>
+          </MePermissionsProvider>
+        </SchemaRendererProvider>
+      );
+      const { rerender } = render(tree(true));
+      await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
+      return { dataSource, end: () => rerender(tree(false)), lastRead: () => JSON.stringify(dataSource.find.mock.lastCall?.[1]) };
+    }
+
+    it('the Sort picker offers what the answer opens, in both of its steps', async () => {
+      await design({});
+      await definitionLoaded();
+      const offered = await inPopover(toolbarButton(/^sort/i), fieldListLabels);
+      expect(offered).toEqual(['Title', 'Status', 'Priority']);
+      cleanup();
+      await design({ sort: [{ field: 'title', order: 'asc' }] });
+      await definitionLoaded();
+      expect(await inPopover(toolbarButton(/^sort/i), (c) => advancedFieldOptions(c, 'sort'))).toEqual(offered);
+    });
+
+    // The server's list of the fields it sorts by is this reader's own, so it
+    // does not name the closed one; that is no reason to drop the view's level.
+    it.each([
+      ['no list of sortable fields served', undefined],
+      ['a served list without it', ['title', 'status', 'priority']],
+    ])('a level the view itself sorts by stays, and a change of another level keeps it (%s)', async (_case, served) => {
+      const onSortChange = vi.fn();
+      const { lastRead } = await design(
+        { sort: [{ field: 'secret_status', order: 'asc' }, { field: 'title', order: 'asc' }] }, { onSortChange }, served);
+      await definitionLoaded();
+      const content = await openPopover(toolbarButton(/^sort/i));
+      const levels = await within(content).findByTestId('sort-chip-panel');
+      const [first, , second] = within(levels).getAllByRole('combobox');
+      expect(first).toHaveTextContent('Secret Status');
+      expect(second).toHaveTextContent('Title');
+      fireEvent.click(second);
+      fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Priority' }));
+      await waitFor(() => expect(onSortChange).toHaveBeenCalled());
+      expect(onSortChange.mock.lastCall?.[0].map((l: { field: string }) => l.field)).toEqual(['secret_status', 'priority']);
+      if (served) expect(JSON.parse(lastRead()).$orderby).toEqual([{ field: 'priority', order: 'asc' }]);
+    });
+
+    it.each(['dropdown', 'toggle'])('a quick filter chip picked on one ends with the design; another stays (%s)', async (element) => {
+      const onUserFilterSelectionsChange = vi.fn();
+      const fields = ['status', 'secret_status'].map((field) => ({ field }));
+      const { end, lastRead } = await design({ userFilters: { element, fields } }, { onUserFilterSelectionsChange });
+      const chip = (field: string) => (element === 'toggle' ? `filter-toggle-${field}` : `filter-badge-${field}`);
+      for (const field of ['status', 'secret_status']) {
+        fireEvent.click(await screen.findByTestId(chip(field)));
+        if (element === 'dropdown') {
+          fireEvent.click(within(await screen.findByTestId(`filter-options-${field}`)).getByRole('checkbox'));
+          fireEvent.click(screen.getByTestId(chip(field)));
+        }
+        await waitFor(() => expect(lastRead()).toContain(`"${field}"`));
+      }
+      end();
+      await waitFor(() => expect(lastRead()).not.toContain('secret_status'));
+      expect(lastRead()).toContain('"status"');
+      await waitFor(() => expect(screen.queryByTestId(chip('secret_status'))).toBeNull());
+      expect(screen.getByTestId(chip('status'))).toBeInTheDocument();
+      // A host that keeps the selections drops the ended one and keeps the other.
+      if (element === 'dropdown') {
+        expect(onUserFilterSelectionsChange).toHaveBeenLastCalledWith({ status: ['open'], secret_status: [] });
+      }
+    });
+
+    it('no count is asked over one of its chips', async () => {
+      const queryGroupHeaders = vi.fn(async (_object: string, _query: { groupBy?: string[] }) => []);
+      const dataSource = Object.assign(makeDataSource(), { queryGroupHeaders });
+      render(
+        <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
+          <MePermissionsProvider initialPermissions={RESTRICTED}>
+            <ServerReadScope objects={[OBJECT]}>
+              {listFor({ userFilters: { element: 'dropdown', fields: [{ field: 'status', showCount: true }, { field: 'secret_status', showCount: true }] } }, {}, dataSource)}
+            </ServerReadScope>
+          </MePermissionsProvider>
+        </SchemaRendererProvider>,
+      );
+      await waitFor(() => expect(queryGroupHeaders).toHaveBeenCalled());
+      expect(queryGroupHeaders.mock.calls.map(([, query]) => query.groupBy)).toEqual([['status']]);
+    });
+
+    it('a condition on a related record\'s field that the answer closes ends with the design too', async () => {
+      const onFilterChange = vi.fn();
+      const conditions = ['account.secret_rank', 'account.city'].map((field, i) => ({ id: `r${i}`, field, operator: 'contains', value: 'a' }));
+      const account = { type: 'lookup', label: 'Account', reference: 'fls_account' };
+      const target = { city: { type: 'text', label: 'City' }, secret_rank: { type: 'text', label: 'Secret Rank' } };
+      const dataSource = makeDataSource();
+      dataSource.getObjectSchema.mockImplementation(async (name: string) => (name === OBJECT
+        ? { name, fields: { ...FIELDS, account } }
+        : { name, fields: target }));
+      const answer: MePermissionsAuthenticatedResponse = {
+        ...RESTRICTED,
+        objects: { ...RESTRICTED.objects, fls_account: RESTRICTED.objects[OBJECT] },
+        fields: { ...RESTRICTED.fields, 'fls_account.secret_rank': { readable: false, editable: false } },
+      };
+      const tree = (objects: string[]) => (
+        <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
+          <MePermissionsProvider initialPermissions={answer}>
+            <ServerReadScope objects={objects}>
+              {listFor({}, { onFilterChange, initialFilters: { logic: 'and', conditions } }, dataSource)}
+            </ServerReadScope>
+          </MePermissionsProvider>
+        </SchemaRendererProvider>
+      );
+      const { rerender } = render(tree([OBJECT, 'fls_account']));
+      await waitFor(() => expect(JSON.stringify(dataSource.find.mock.lastCall?.[1])).toContain('secret_rank'));
+      rerender(tree([]));
+      await waitFor(() => expect(onFilterChange).toHaveBeenCalledTimes(1));
+      expect(onFilterChange.mock.lastCall?.[0].conditions.map((c: { field: string }) => c.field)).toEqual(['account.city']);
+    });
   });
 
   it('a hidden-field entry on it is not listed, counted or cleared, and every write keeps it', async () => {

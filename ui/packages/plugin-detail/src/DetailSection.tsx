@@ -36,7 +36,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
+import { isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -62,7 +62,8 @@ import { applyDetailAutoLayout, inferDetailColumns, isWideDetailField, isWideFie
 import { RecordFormOpenerContext } from './recordFormOpener';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useSafeFieldLabel } from '@object-ui/react';
-import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
+import { detailFieldEditability } from './fieldEditability';
+import { TitleRowInEditContext } from './titleRowInEdit';
 import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
@@ -76,9 +77,7 @@ import { useReportBodyFields } from './recordBodyFields';
 import { useRecordFieldList, useReportEmptyFields } from './recordFieldList';
 import {
   enrichDetailField,
-  isComputedDetailField,
   isEditInFormDetailFieldType,
-  isInlineExcludedDetailFieldType,
   isMaskedDetailFieldType,
 } from './fieldEnrichment';
 
@@ -506,12 +505,12 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   const AUTO_HIDE_MIN_FIELDS = isMobile ? 3 : 4;
   const AUTO_HIDE_RATIO = isMobile ? 0.2 : 0.25;
   const filledCount = section.fields.length - emptyCount;
-  const autoHidesEmpty = (empty: number) =>
+  const autoHidesEmpty = (empty: number, total = section.fields.length) =>
     !foldsIntoList &&
     !isPrintPage &&
-    section.fields.length >= AUTO_HIDE_MIN_FIELDS &&
-    empty / section.fields.length >= AUTO_HIDE_RATIO &&
-    empty < section.fields.length;
+    total >= AUTO_HIDE_MIN_FIELDS &&
+    empty / total >= AUTO_HIDE_RATIO &&
+    empty < total;
   const shouldAutoHideEmpty = !isEditing && autoHidesEmpty(emptyCount);
 
   // The authored `record:details` section key, restored under objectui#8603
@@ -603,20 +602,30 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // it ends: a value typed or cleared moves nothing. It is read from the SAVED
   // row, so a section mounted again mid-edit, with a draft in `data`, answers
   // the same. `null` when the read state drew every field: authored order.
+  //
+  // objectstack#47140 — the title's row is drawn only while the record is
+  // edited (`./titleRowInEdit`). It takes its authored place among the held
+  // fields and is not counted as one, so it changes neither the read state's
+  // column count nor which empty fields follow.
+  const titleRow = React.useContext(TitleRowInEditContext);
+  const drawsTitleRow = titleRow !== null && section.fields.some((field) => field.name === titleRow);
   const [heldFields, setHeldFields] = React.useState<{ drawn: ReadonlySet<string> | null } | null>(null);
   if (isEditing && heldFields === null) {
     const savedRow = recordCtx?.data && recordCtx.objectName === objectName ? recordCtx.data : data;
-    const filled = section.fields.filter(
+    const readRows = section.fields.filter((field) => field.name !== titleRow);
+    const filled = readRows.filter(
       (field) => provisionalPending(provisionalRow, field.name) || fieldRowHasContent(savedRow, field, objectSchema?.fields),
     );
-    const empty = section.fields.length - filled.length;
+    const empty = readRows.length - filled.length;
     const readHidesEmpty =
-      empty > 0 && !isPrintPage && !readerShowsEmpty && (foldsIntoList || filled.length === 0 || autoHidesEmpty(empty));
+      empty > 0 && !isPrintPage && !readerShowsEmpty && (foldsIntoList || filled.length === 0 || autoHidesEmpty(empty, readRows.length));
     setHeldFields({ drawn: readHidesEmpty ? new Set(filled.map((field) => field.name)) : null });
   } else if (!isEditing && heldFields !== null) {
     setHeldFields(null);
   }
   const drawnInRead = isEditing ? heldFields?.drawn ?? null : null;
+  const holdsPlace = (field: DetailViewField) =>
+    field.name === titleRow || drawnInRead === null || drawnInRead.has(field.name);
 
   // Filter out empty fields when the auto-hide heuristic kicked in, when an
   // all-empty section is folded, or when one is hiding itself (its early
@@ -625,9 +634,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     ? section.fields.filter((field) => !isEmptyValue(field))
     : drawnInRead
       ? [
-          ...section.fields.filter((field) => drawnInRead.has(field.name)),
+          ...section.fields.filter(holdsPlace),
           ...section.fields
-            .filter((field) => !drawnInRead.has(field.name))
+            .filter((field) => !holdsPlace(field))
             // Laid out by the held rows' column count, so their width is set
             // here: a long text the whole row (4 is the widest grid), an empty
             // multi-file field, which has no names to list, one cell.
@@ -641,8 +650,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // The count the columns are chosen by: the read state's, so its rows keep
   // their cells. A lone read row is the first cell at any count, and does not
   // hold the empty fields after it to one column.
-  const heldFieldCount = drawnInRead
-    ? section.fields.filter((field) => drawnInRead.has(field.name)).length
+  const heldFieldCount = drawnInRead || drawsTitleRow
+    ? section.fields.filter((field) => field.name !== titleRow && holdsPlace(field)).length
     : 0;
   const layoutFieldCount = heldFieldCount > 1 ? heldFieldCount : visibleFields.length;
 
@@ -716,54 +725,22 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // by its unit's name and edits in the unit picker, as in the form.
     const unitCodeField = withObjectUnitCode(enrichedField, field.name, objectSchema?.fields);
 
-    // Inline-edit eligibility for THIS field. Mirrors the input-branch gate so
-    // the pencil / double-click affordance appears iff the field can actually
-    // become an input: computed types (formula/summary/rollup/auto_number) and
-    // fields explicitly flagged `readonly` are never editable. `onEnterInlineEdit`
-    // is only threaded when the record itself is inline-editable, so its presence
-    // carries the object-lifecycle + permission gate.
-    // Read the authored view type and the object type SEPARATELY — the gate is
-    // the UNION of the two, so an authored display `type` (which still drives
-    // renderer/editor selection through `enrichedField.type`) can narrow
-    // editability but never widen it (objectui#3355). Shared with
-    // HeaderHighlight via `isComputedDetailField` so the two can't drift.
-    // A stored field carrying an `expression` is computed too (objectstack#31759).
-    const isComputedField = isComputedDetailField(field.type, objectDefField);
-    // Honor the OBJECT metadata's read-only flag too — the enrichment above
-    // intentionally doesn't copy `readonly` into enrichedField, so read it
-    // straight off objectDefField (covers formula / non-updateable fields the
-    // framework flags `readonly:true` even when the view schema doesn't). And
-    // never offer inline edit on immutable audit/identity fields by name
-    // (created_at / id / …), in case a schema surfaces one as a section row.
-    // The object field's lock goes through the one hand-lock verdict — `readonly`,
-    // `readonlyWhen`, `uiReadonly`, `uiReadonlyWhen` over this record
-    // (`fieldReadOnlyByHand`, `@object-ui/core`) — never `readonly` alone.
-    const isReadonly = field.readonly === true || fieldReadOnlyByHand(objectDefField, data, { object: objectSchema, scope: predicateScope });
-    const isSystemField = NON_EDITABLE_SYSTEM_FIELDS.has(field.name);
-    // Types the fields package excludes from in-place editing — the SAME
-    // alias-aware contract the grid consults, not a second list (objectui#4221).
-    // `password` / `secret` are masked on read, so the row has no real value to
-    // seed an editor with and the fallback below is a PLAIN TEXT input: it
-    // rendered the mask as the value and wrote it back over the credential.
-    // The container family rode the same fallback with an object-shaped value.
-    // Read as the same narrow-only UNION as `isComputedFieldType` (#3355).
-    const isInlineExcluded = isInlineExcludedDetailFieldType(field.type, objectDefField?.type);
+    // Inline-edit eligibility for THIS field (`./fieldEditability`, where each
+    // question is). Mirrors the input-branch gate so the pencil / double-click
+    // affordance appears iff the field can actually become an input.
+    // `onEnterInlineEdit` is only threaded when the record itself is
+    // inline-editable, so its presence carries the object-lifecycle +
+    // permission gate.
+    const { writable: fieldWritable, editable: fieldEditable } = detailFieldEditability(
+      field,
+      { objectSchema, objectName, data, scope: predicateScope, perms },
+    );
     // Types whose CELL is drawn as a mask (`password` / `secret`). Read the two
     // types SEPARATELY for the same narrow-only union as the gates above
     // (objectui#3355). Consumed by the copy affordance below — the mask and the
-    // clipboard are the READ direction of the same refusal, and `isInlineExcluded`
+    // clipboard are the READ direction of the same refusal, and `detailFieldEditability`
     // (objectui#4221) already holds the WRITE direction of it.
     const isMaskedField = isMaskedDetailFieldType(field.type, objectDefField?.type);
-    // The CALLER's write grant on this field (objectui#12103): the field
-    // question of the `recordEdit` row of the affordance-to-grant map, the same
-    // `write` question an edit form asks (`fieldWriteGate`). A field the
-    // permission set marks `editable: false` — or the owner field without the
-    // transfer grant — stays a read display, so in-place edit never offers a
-    // write the server refuses with 403. The flags above are the object's; this
-    // one is the principal's, and it only narrows.
-    const isWriteGranted = !objectName || resolveFieldAffordance('recordEdit', perms, objectName, field.name);
-    const fieldEditable =
-      !isReadonly && !isComputedField && !isSystemField && !isInlineExcluded && isWriteGranted;
     const canInlineEditField = fieldEditable && !!onEnterInlineEdit;
     // A credential or a container the reader may change but the page cannot
     // edit in place (objectstack#40011): every gate of `fieldEditable` but the
@@ -772,7 +749,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // draft is live: the form is not stacked on it, as the header's Edit is not.
     const editInForm =
       !isEditing && !inlineSession?.editing && !!openFormAt &&
-      !isReadonly && !isComputedField && !isSystemField && isWriteGranted &&
+      fieldWritable &&
       isEditInFormDetailFieldType(field.type, objectDefField?.type);
     // On the field face a value is edited alone and saved on its own
     // (objectstack#36475); elsewhere, and where the page's record cannot be

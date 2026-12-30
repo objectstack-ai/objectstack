@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
+import { formatBaseUrlFix, formatDifferingBaseUrlNotice } from '../utils/public-address-notice.js';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
 import { bundledBodyProblems, bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
@@ -4785,6 +4786,8 @@ export default class Serve extends Command {
             } else if (unusableBaseUrlDiagnostic) {
               console.warn(chalk.yellow(unusableBaseUrlDiagnostic));
             }
+            const differingBaseUrlNotice = formatDifferingBaseUrlNotice();
+            if (differingBaseUrlNotice) console.warn(chalk.yellow(differingBaseUrlNotice));
             // Preview-mode subdomain wildcards (`<commit>--<pid>.<base>`).
             // Honour `OS_PREVIEW_BASE_DOMAINS` (used by the cloud preview routing)
             // and add `http://*.<base>:*` patterns.
@@ -8071,9 +8074,7 @@ export function formatUnusableAuthBaseUrlDiagnostic(
     + emptyNote
     + '    Sign-in and sign-up will answer 403 INVALID_ORIGIN for this deployment\'s own\n'
     + '    origin, while /api/v1/health and /api/v1/ready keep answering 200.\n'
-    + '    Fix: set OS_AUTH_URL to this deployment\'s public origin (e.g.\n'
-    + '    https://app.example.com), or remove the variable entirely to fall back to\n'
-    + '    OS_BASE_URL / http://localhost:<port>.';
+    + formatBaseUrlFix(source);
 }
 
 /** The variable `serve` reads the deployment's registered app schemes from (#29972). */

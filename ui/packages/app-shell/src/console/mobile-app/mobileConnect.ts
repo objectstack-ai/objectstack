@@ -6,7 +6,7 @@ import { isPublicHostAddress } from '../connect/deploymentReach.js';
 export const MOBILE_CONNECT_LINK_BASE = 'objectos://connect';
 
 /** The server setting that names this deployment's public address. */
-export const PUBLIC_ADDRESS_SETTING = 'OS_AUTH_URL';
+export const PUBLIC_ADDRESS_SETTING = 'OS_BASE_URL';
 
 /**
  * What the Mobile App page shows, judged from the server's published public
