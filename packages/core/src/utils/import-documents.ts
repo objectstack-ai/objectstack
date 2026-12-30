@@ -57,7 +57,7 @@ import { FieldErrorCode, type DeleteDataRequest, type ValidateDataIssue, type Va
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { renderValidationMessage } from '@objectstack/spec/system';
 import { defaultIsTransientError, withTransientRetry } from './bulk-write.js';
-import { coerceRow, isBlank, reportedCellError } from './import-coerce.js';
+import { coerceRow, isBlank } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import {
   createImportCoercion, extractRecordId, findRows, importReadRequest, importRowOwesId, importWriteContext, isAnswerMissing,
@@ -68,6 +68,7 @@ import {
 import { companiesAsFarAsKnown, companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
 import { CompanyReferences, type OpenRow, type RowCompany } from './company-reference.js';
 import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
+import { reportedCellError } from './reported-cell-error.js';
 
 /**
  * The most lines one import writes for one document. One transaction holds them

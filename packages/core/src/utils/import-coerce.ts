@@ -322,11 +322,6 @@ export interface FieldCoerceError {
   perCompany?: true;
 }
 
-/** One cell error as a row's report carries it, with the members a client words it by. */
-export function reportedCellError({ field, code, message, scope, perCompany }: FieldCoerceError): FieldCoerceError {
-  return { field, code, message, ...(scope ? { scope } : {}), ...(perCompany ? { perCompany } : {}) };
-}
-
 /**
  * Build a coercion failure whose message names the column by its (localized)
  * label and quotes the offending cell — never the API field name (#3957).

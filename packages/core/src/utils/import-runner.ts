@@ -25,6 +25,7 @@ import {
   blankWithCompany, companiesAsFarAsKnown, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
 } from './company-match-key.js';
 import { CompanyReferences, NumberLookup, type OpenRow } from './company-reference.js';
+import { reportedCellError } from './reported-cell-error.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
