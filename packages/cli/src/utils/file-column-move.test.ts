@@ -61,7 +61,7 @@ describe('#15989 — phase 1 runs EVERY pre-check before any statement', () => {
     const s = seam({ 'b.cover': 2 });
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover'), plan('b', 'cover'), plan('c', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: true,
     });
@@ -80,7 +80,7 @@ describe('#15989 — phase 1 runs EVERY pre-check before any statement', () => {
     const s = seam();
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover'), plan('b', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: true,
     });
@@ -96,7 +96,7 @@ describe('#15989 — phase 1 runs EVERY pre-check before any statement', () => {
     const badRows = () => [] as Array<Record<string, unknown>>;
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: badRows,
       apply: true,
     });
@@ -109,7 +109,7 @@ describe('#15989 — phase 1 runs EVERY pre-check before any statement', () => {
     const s = seam({}, { throwOn: 'PRECHECK a.cover' });
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover'), plan('b', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: true,
     });
@@ -124,7 +124,7 @@ describe('#15989 — a dry run reads, and only reads', () => {
     const s = seam();
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover'), plan('b', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: false,
     });
@@ -140,7 +140,7 @@ describe('#15989 — a dry run reads, and only reads', () => {
     const s = seam({ 'a.cover': 7 });
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: false,
     });
@@ -160,7 +160,7 @@ describe('#15989 — refusals stop the step, and an empty plan earns nothing', (
         [plan('a', 'cover')],
         [{ table: 'b', column: 'cover', reason: 'column_absent', detail: 'no such column' }],
       ),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: true,
     });
@@ -171,7 +171,7 @@ describe('#15989 — refusals stop the step, and an empty plan earns nothing', (
 
   it('⛔ an EMPTY plan is not a completed move — `[].every(…)` is true and must not be believed', async () => {
     const s = seam();
-    const result = await runFileColumnMove({ scan: scanOf([]), exec: s.exec, rows: s.rows, apply: true });
+    const result = await runFileColumnMove({ scan: scanOf([]), execOf: () => s.exec, rows: s.rows, apply: true });
     expect(result.outcomes).toEqual([]);
     expect(result.recordable, 'a certificate over nothing').toBe(false);
     expect(describeFileColumnMoveRefusal(result)).toBeNull();
@@ -183,7 +183,7 @@ describe('#15989 — a statement that fails mid-run', () => {
     const s = seam({}, { throwOn: 'MOVE b.cover' });
     const result = await runFileColumnMove({
       scan: scanOf([plan('a', 'cover'), plan('b', 'cover'), plan('c', 'cover')]),
-      exec: s.exec,
+      execOf: () => s.exec,
       rows: s.rows,
       apply: true,
     });

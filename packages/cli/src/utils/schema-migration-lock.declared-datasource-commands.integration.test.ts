@@ -14,6 +14,10 @@
  * Without the URL that cell is a NAMED skip, and a FAILURE under
  * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`.
  *
+ * [#47191] And the commands that take their own SQL to a database, `os migrate
+ * multi-value-columns`, `duplicates` and the column step of
+ * `files-to-references`, take it to the database that holds the rows.
+ *
  * That no caller leaves the datasource out is held for the whole family by
  * `data-command-database.contract.test.ts`.
  *
@@ -33,7 +37,11 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { generateEd25519KeyPair } from '@objectstack/core';
 import { isExitSignal } from './format.js';
 import MigrateApply from '../commands/migrate/apply.js';
+import MigrateDuplicates from '../commands/migrate/duplicates.js';
+import MigrateFilesToReferences from '../commands/migrate/files-to-references.js';
 import MigrateMeta from '../commands/migrate/meta.js';
+import MigrateMultiValueColumns from '../commands/migrate/multi-value-columns.js';
+import MigratePlan from '../commands/migrate/plan.js';
 import PluginTrustAdd from '../commands/plugin/trust/add.js';
 import PluginTrustList from '../commands/plugin/trust/list.js';
 
@@ -301,6 +309,36 @@ describe('the commands over the platform\'s own tables, on a default datasource 
   }, CASE_TIMEOUT_MS);
 });
 
+/** An object whose `code` is unique inside an organization, with a `tags` and a `cover` column. */
+const THING47191 = (tags: Record<string, unknown> = { type: 'text' }) => ({
+  name: 'fx47191_thing', sharingModel: 'private',
+  fields: { code: { type: 'text', unique: 'organization' }, tags, cover: { type: 'file' } },
+});
+/** Two rows that hold one `code`, each in an organization of its own. */
+const TWICE = ['org_a', 'org_b'].map((organization_id, i) => ({ id: `fx${i}`, code: 'C-1', organization_id }));
+
+describe('[#47191] the commands with SQL of their own, on a deployment with two databases', () => {
+  it('duplicates are found in the declared default and in the second datasource, each with its counters', async () => {
+    const archived = { ...THING47191(), name: 'fx47191_old', datasource: 'archive47191' };
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } }, {
+      datasources: [{ name: 'archive47191', driver: 'sqlite', config: { filename: './data/archive.db' } }],
+      objects: [THING47191(), archived],
+    });
+    await runJson(MigrateApply, ['--yes']);
+    for (const [file, table] of [['home.db', 'fx47191_thing'], ['archive.db', 'fx47191_old']] as const) {
+      await onDatabase(sqlite(join(dir, 'data', file)), async (k) => { await k(table).insert(TWICE); });
+    }
+    const { stdout, exitCode, all } = await run(MigrateDuplicates, []);
+    expect(exitCode, all.slice(-3000)).toBe(0);
+    const found = report(stdout);
+    expect(found.duplicates.map((d: any) => [d.object, d.field, d.value, d.partitions])).toEqual([
+      ['fx47191_old', 'code', 'C-1', ['org_a', 'org_b']],
+      ['fx47191_thing', 'code', 'C-1', ['org_a', 'org_b']],
+    ]);
+    expect(found.skipped.filter((s: any) => s.object.startsWith('fx47191'))).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+});
+
 if (!PG_URL) {
   describe('the same commands on a default datasource declared by host and port (live postgres)', () => {
     it.skipIf(!EXPECT_LIVE_DIALECTS)('is provisioned — set OS_TEST_POSTGRES_URL to run this cell', () => {
@@ -333,6 +371,58 @@ if (!PG_URL) {
       await runFamily({ client: 'pg', connection: live.toString() }, `${server.hostname}:${port}/${LIVE_DATABASE}`, live.toString());
       // The primary, the local file, was never the place of any of it.
       expect(await localTables()).toEqual(['sys_packages']);
+    }, CASE_TIMEOUT_MS);
+
+    it.each([
+      ['host and port', (live: URL) => ({ host: live.hostname, port: Number(live.port || 5432), database: LIVE_DATABASE, username: LOGIN })],
+      ['url', (live: URL) => ({ url: live.toString() })],
+    ])('[#47191] the remedies of the upgrade plan work on the server: default declared by %s', async (_by, config) => {
+      const live = new URL(PG_URL);
+      live.pathname = `/${LIVE_DATABASE}`;
+      const home = { client: 'pg', connection: live.toString() } as const;
+      const database = `${live.hostname}:${live.port || 5432}/${LIVE_DATABASE}`;
+      // The move below is recorded for good, so each case starts on an empty database.
+      await onDatabase(home, (k) => k.raw(`DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION "${LOGIN}"`));
+      const declare = (tags?: Record<string, unknown>): void =>
+        writeArtifact({ driver: 'postgres', config: config(live) }, { objects: [THING47191(tags)] });
+      declare();
+      await runJson(MigrateApply, ['--yes']);
+      await onDatabase(home, async (k) => { await k('fx47191_thing').insert(TWICE.map((row) => ({ ...row, tags: 'a' }))); });
+
+      const duplicates = await run(MigrateDuplicates, []);
+      expect(duplicates.exitCode, duplicates.all.slice(-3000)).toBe(0);
+      const found = report(duplicates.stdout);
+      expect(found.database).toContain(database);
+      expect(found).toMatchObject({ summary: { duplicateValues: 1, duplicateRows: 2 } });
+      expect(found.skipped.filter((s: any) => s.object === 'fx47191_thing')).toEqual([]);
+      // The platform's own tables are asked about where they are.
+      expect(found.runtimeIndexPreflight.find((p: any) => p.table === 'sys_metadata').status).toBe('clear');
+
+      // The field became multi-value over a text column: what the plan sends to the command is what the command finds.
+      declare({ type: 'multiselect', options: [{ label: 'A', value: 'a' }] });
+      const planned = async (): Promise<string[]> => (await runJson(MigratePlan, [])).changes
+        .filter((e: any) => e.op.type === 'manual_column_type_change').map((e: any) => `${e.op.table}.${e.op.column}`);
+      expect(await planned()).toEqual(['fx47191_thing.tags']);
+      const dry = await runJson(MigrateMultiValueColumns, []);
+      expect(dry.targets.map((t: any) => [`${t.table}.${t.column}`, t.status])).toEqual([['fx47191_thing.tags', 'planned']]);
+      expect(dry.database).toContain(database);
+      expect(dry.targets[0].database).toContain(database);
+      expect(await runJson(MigrateMultiValueColumns, ['--apply', '--yes'])).toMatchObject({ verified: true, targets: [{ status: 'migrated' }] });
+      expect(await planned()).toEqual([]);
+      const columnType = async (column: string): Promise<string> => onDatabase(home, async (k) =>
+        (await k('information_schema.columns').where({ table_name: 'fx47191_thing', column_name: column }).first('data_type')).data_type);
+      expect(await columnType('tags')).toBe('json');
+      expect(await onDatabase(home, async (k) => (await k('fx47191_thing').select('tags')).map((r: any) => r.tags))).toEqual([['a'], ['a']]);
+
+      // The media columns move where the rows are, and only then does the run record that they did.
+      const before = await columnType('cover');
+      const dryMove = await runJson(MigrateFilesToReferences, []);
+      expect(dryMove.columnMove.outcomes.map((o: any) => `${o.table}.${o.column}`)).toContain('fx47191_thing.cover');
+      expect(await columnType('cover')).toBe(before);
+      const moved = await runJson(MigrateFilesToReferences, ['--apply', '--yes']);
+      expect(moved.columnMove).toMatchObject({ recordable: true });
+      expect(moved.columnsMovedAt).toEqual(expect.any(String));
+      expect([before, await columnType('cover')]).toEqual(['json', 'character varying']);
     }, CASE_TIMEOUT_MS);
   });
 }

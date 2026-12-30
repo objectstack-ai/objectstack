@@ -122,12 +122,14 @@ const engine = {
 };
 
 function bootWith(planMediaColumnMove: () => Promise<unknown>) {
+  const driver = {
+    detectManagedDrift: async () => [],
+    applyMigrationEntries: async () => ({ applied: [], skipped: [] }),
+    planMediaColumnMove: vi.fn(planMediaColumnMove),
+  };
   mocks.bootSchemaStack.mockResolvedValue({
-    driver: {
-      detectManagedDrift: async () => [],
-      applyMigrationEntries: async () => ({ applied: [], skipped: [] }),
-      planMediaColumnMove: vi.fn(planMediaColumnMove),
-    },
+    driver,
+    drivers: [driver],
     kernel: { getService: (name: string) => (name === 'objectql' ? engine : {}) },
     dbLabel: 'libsql://media.turso.io',
     composition: COMPOSITION,

@@ -130,14 +130,13 @@ const CASE_AND_TICKET = [
 
 const collect = (exec: SeedTenancyExec, objects: unknown[]) =>
   collectDuplicateIdentifierReport({
-    exec,
+    databases: [{ exec, client: 'better-sqlite3', holds: () => true }],
     normalize: normalizeRows,
     objects,
     database: 'fixture',
     globalTenant: GLOBAL_TENANT,
     organizationField: ORGANIZATION_FIELD,
     sequencesTable: SEQUENCES_TABLE,
-    client: 'better-sqlite3',
     now: () => new Date(GLOBAL_INSTANT),
     // This file measures the holder mapper and nothing else; the pre-flight
     // section has its own pins over its own fixtures in the contract test.

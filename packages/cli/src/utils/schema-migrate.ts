@@ -183,6 +183,15 @@ export interface SchemaStack {
    */
   databasesOfChanges: (changes: ReadonlyArray<ManagedDriftEntry | PendingSchemaWork | { table: string }>) => string[];
   /**
+   * [#47191] The driver a change goes to, by the reading {@link databasesOfChanges}
+   * names databases from: a drift entry's is the one that reported it, a table's
+   * the one the engine keeps its object in. `null` where that datasource has no
+   * live driver; and it can be a driver outside {@link drivers}. What a command
+   * that runs SQL of its own takes its connection from: the engine's default
+   * driver is the primary, which is another database than a declared default.
+   */
+  driverOf: (change: ManagedDriftEntry | PendingSchemaWork | { table: string }) => SqlDriverLike | null;
+  /**
    * [#22579] Managed drift over every datasource this boot plans against: the
    * primary, then the `telemetry` sibling when there is one. Each entry stays
    * tied to the driver that reported it, which is where
@@ -1860,6 +1869,7 @@ export async function bootSchemaStack(
       const owner = ownerOfChange(change);
       return owner ? [nameOfDatabase(owner)] : [];
     }))],
+    driverOf: ownerOfChange,
     dbSource,
     schemaSync: defer ? 'deferred' : skipSchemaSync ? 'skipped' : 'performed',
     telemetryDatabase: telemetryDriver ? telemetryDatabase : null,

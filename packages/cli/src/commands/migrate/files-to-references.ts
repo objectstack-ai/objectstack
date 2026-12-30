@@ -19,7 +19,7 @@ import {
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
 import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
-import { bootSchemaStack, compositionBeforeWriting, type SchemaStack } from '../../utils/schema-migrate.js';
+import { bootSchemaStack, compositionBeforeWriting, type SchemaStack, type SqlDriverLike } from '../../utils/schema-migrate.js';
 import { engineOf, OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT, type SealedRunPass } from '../../utils/sealed-object-run.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
@@ -43,11 +43,11 @@ import {
   describeFileColumnMoveRefusal,
   runFileColumnMove,
   type FileColumnMoveResult,
+  type RawExec,
 } from '../../utils/file-column-move.js';
 import type { IObjectQLEngine, IStorageService } from '@objectstack/spec/contracts';
-import type { SqlDriverLike } from '../../utils/schema-migrate.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
-import type { MediaColumnMoveScan, SqlDialectName } from '@objectstack/driver-sql';
+import type { MediaColumnMovePlan, MediaColumnMoveScan, SqlDialectName } from '@objectstack/driver-sql';
 
 /**
  * What {@link MigrateFilesToReferences.runColumnStep} did, or declined to do.
@@ -78,7 +78,8 @@ interface ColumnStepOutcome {
    */
   planRefusal?: { error: string } & ErrorCodeFields;
   report: {
-    dialect: SqlDialectName;
+    /** The dialect of the columns' database; of each, joined, where they are in databases of more than one. */
+    dialect: string;
     apply: boolean;
     blocking: number;
     outcomes: FileColumnMoveResult['outcomes'];
@@ -507,8 +508,7 @@ export default class MigrateFilesToReferences extends Command {
         return;
       }
 
-      // The records are where the engine keeps them; the column step reads `stack.driver`, the primary.
-      printReportedDatabase(stack, { localStep: true });
+      printReportedDatabase(stack);
       printInstalledPackages(stack.composition, 'Its records were not converted or checked.');
       console.log('');
       console.log(formatBackfillReport(result.backfill));
@@ -596,7 +596,7 @@ export default class MigrateFilesToReferences extends Command {
    * not finish — because that leaves storage the operator must be told about.
    */
   private async runColumnStep(args: {
-    stack: { driver: SqlDriverLike | null; kernel: unknown };
+    stack: Pick<SchemaStack, 'drivers'>;
     engine: unknown;
     apply: boolean;
     gatePassed: boolean;
@@ -617,13 +617,25 @@ export default class MigrateFilesToReferences extends Command {
       // so running it here would move columns it then could not record.
       return { skipped: 'narrowed_run', failed: false, stampedAt: null, report: null };
     }
-    if (!stack.driver || typeof stack.driver.planMediaColumnMove !== 'function') {
+    // [#47191] Every database the objects are in, not the primary alone: the
+    // stamp below speaks for the whole deployment, and every SQL driver of the
+    // next boot takes its encoding from it.
+    const planners = stack.drivers.filter((d) => typeof d.planMediaColumnMove === 'function');
+    if (planners.length === 0) {
       return { skipped: 'no_sql_driver', failed: false, stampedAt: null, report: null };
     }
 
-    let scan: MediaColumnMoveScan;
+    const scan: Pick<MediaColumnMoveScan, 'plans' | 'refusals'> = { plans: [], refusals: [] };
+    const homes = new Map<MediaColumnMovePlan, SqlDriverLike>();
+    const dialects = new Set<SqlDialectName>();
     try {
-      scan = await stack.driver.planMediaColumnMove();
+      for (const driver of planners) {
+        const own = await driver.planMediaColumnMove!();
+        if (own.plans.length > 0 || own.refusals.length > 0) dialects.add(own.dialect);
+        for (const plan of own.plans) homes.set(plan, driver);
+        scan.plans.push(...own.plans);
+        scan.refusals.push(...own.refusals);
+      }
     } catch (error: any) {
       // [#19894] A driver that answers NOT_IMPLEMENTED cannot plan the move on
       // this datastore (the Turso remote face is the measured case). That is a
@@ -650,24 +662,29 @@ export default class MigrateFilesToReferences extends Command {
     // package in a command module (#5726).
     const { MEDIA_COLUMN_MOVE_ROLLBACK_NOTES } = await import('@objectstack/driver-sql');
     const { resolveSeedTenancyExec, normalizeRows } = await import('@objectstack/metadata-protocol');
-    const exec = resolveSeedTenancyExec(args.engine as IObjectQLEngine | undefined);
     // Loud absence, never a silent success. A driver can expose an `execute`
     // that accepts every statement and performs none (#10677) — and "moved 3
     // columns" from a seam that ran nothing, followed by a `columns_moved_at`
     // stamp, is the worst report this command could produce: the driver would
     // then write bare ids into columns that never moved.
-    const answers = exec
-      ? await exec('select 1 as os_seam_probe')
-          .then((r) => normalizeRows(r).length > 0)
-          .catch(() => false)
-      : false;
-    if (!exec || !answers) {
-      return { skipped: 'no_sql_seam', failed: false, stampedAt: null, report: null };
+    // Asked of every database with a column to move, before the first statement.
+    const seams = new Map<SqlDriverLike, RawExec>();
+    for (const driver of new Set(homes.values())) {
+      const exec = resolveSeedTenancyExec({ driver });
+      const answers = exec
+        ? await exec('select 1 as os_seam_probe')
+            .then((r) => normalizeRows(r).length > 0)
+            .catch(() => false)
+        : false;
+      if (!exec || !answers) {
+        return { skipped: 'no_sql_seam', failed: false, stampedAt: null, report: null };
+      }
+      seams.set(driver, exec);
     }
 
     const run = await runFileColumnMove({
       scan,
-      exec,
+      execOf: (plan) => seams.get(homes.get(plan)!)!,
       rows: normalizeRows,
       apply,
       onStatement: json ? undefined : (statement: string) => printStep(chalk.dim(statement)),
@@ -698,7 +715,7 @@ export default class MigrateFilesToReferences extends Command {
       stampedAt,
       stampError,
       report: {
-        dialect: scan.dialect,
+        dialect: [...dialects].join(', '),
         rollbackNotes: MEDIA_COLUMN_MOVE_ROLLBACK_NOTES,
         apply: run.apply,
         blocking: run.blocking,

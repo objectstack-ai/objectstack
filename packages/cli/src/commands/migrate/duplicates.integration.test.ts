@@ -254,14 +254,13 @@ describe('#8928 os migrate duplicates — against a really booted stack', () => 
 
       const client = String((stack.driver?.config as { client?: unknown })?.client ?? '');
       produced = await collectDuplicateIdentifierReport({
-        exec: exec!,
+        databases: [{ exec: exec!, client, holds: () => true }],
         normalize: normalizeRows,
         objects: stack.allObjects(),
         database: stack.dbLabel,
         globalTenant: GLOBAL_TENANT,
         organizationField: ORGANIZATION_FIELD,
         sequencesTable: SEQUENCES_TABLE,
-        client,
         // The real pre-flight over the real booted seam — the same call
         // `MigrateDuplicates.run()` makes.
         installedPackages: null,

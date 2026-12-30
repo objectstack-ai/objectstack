@@ -60,14 +60,13 @@ async function snapshot(): Promise<unknown> {
 
 const report = async () =>
   collectDuplicateIdentifierReport({
-    exec,
+    databases: [{ exec, client: 'better-sqlite3', holds: () => true }],
     normalize: normalizeRows,
     objects: OBJECTS,
     database: 'fixture',
     globalTenant: GLOBAL_TENANT,
     organizationField: ORGANIZATION_FIELD,
     sequencesTable: SEQUENCES_TABLE,
-    client: 'better-sqlite3',
     // The real pre-flight (#8725), so the byte-identity assertions below cover
     // its four SELECTs too — a section that writes would destroy the same
     // evidence the ruling's timing note is about.

@@ -125,13 +125,14 @@ function countOf(rows: Array<Record<string, unknown>>): number {
  * nothing.
  */
 export async function runFileColumnMove(args: {
-  scan: MediaColumnMoveScan;
-  exec: RawExec;
+  scan: Pick<MediaColumnMoveScan, 'plans' | 'refusals'>;
+  /** [#47191] The seam of the database `plan`'s column is in: a deployment can keep its objects in more than one. */
+  execOf: (plan: MediaColumnMovePlan) => RawExec;
   rows: RowNormalizer;
   apply: boolean;
   onStatement?: (statement: string) => void;
 }): Promise<FileColumnMoveResult> {
-  const { scan, exec, rows, apply } = args;
+  const { scan, execOf, rows, apply } = args;
   const outcomes: FileColumnMoveOutcome[] = scan.plans.map((plan) => ({
     table: plan.table,
     column: plan.column,
@@ -149,7 +150,7 @@ export async function runFileColumnMove(args: {
     const plan = scan.plans[i]!;
     const outcome = outcomes[i]!;
     try {
-      const n = countOf(rows(await exec(plan.precheck)));
+      const n = countOf(rows(await execOf(plan)(plan.precheck)));
       if (!Number.isFinite(n)) {
         // A pre-check that answered nothing readable is NOT a zero. Treated as
         // a failure, because the alternative is moving a column on the
@@ -201,7 +202,7 @@ export async function runFileColumnMove(args: {
     }
     try {
       args.onStatement?.(plan.statement);
-      await exec(plan.statement);
+      await execOf(plan)(plan.statement);
       executedStatements.push(plan.statement);
       outcome.status = 'moved';
     } catch (error: unknown) {
