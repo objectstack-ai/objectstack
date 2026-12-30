@@ -181,6 +181,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.importComplete': 'Import Complete',
   'grid.import.importPartial': 'Import finished with errors',
   'grid.import.importFailed': 'Import failed',
+  // A background job was started, and the wizard could not read how it ended.
+  'grid.import.importUnknown': 'Import result unknown',
+  'grid.import.importUnknownHint': 'The import was started in the background, but its result could not be read. Some or all rows may have been imported. Check the records before you import this file again.',
   // A background job whose worker went away in mid-run (`IMPORT_JOB_INTERRUPTED`),
   // and the way to its Undo, shown only while the History list offers one.
   'grid.import.importInterrupted': 'The import was interrupted before it finished. At least {{processed}} of {{total}} rows were processed. The rows written so far stay; the rows after them may not have been imported.',
@@ -574,6 +577,9 @@ export interface ImportResult {
   resultsTruncated?: boolean;
   /** True when the user cancelled an in-flight async import job. */
   cancelled?: boolean;
+  /** True when a background job was started and the wizard could not read how it
+   *  ended: rows may have been imported, so no count here says anything. */
+  unknown?: boolean;
   /** True when the import ran via the legacy per-row `create` fallback because
    *  the server `/import` route was unavailable — values are written as-is,
    *  with no server-side type coercion or reference resolution. Surfaced on the
@@ -611,13 +617,16 @@ const RESULT_HEADLINE_CLASS = 'text-lg font-semibold text-foreground';
  * - `partial`: at least one row imported and at least one errored.
  * - `success`: otherwise — including every row deliberately skipped.
  * - `cancelled`: the user cancelled the job.
+ * - `unknown`: a job was started and could not be read back (objectstack#47112).
+ *   Never `failed`: its rows may all be stored, and importing again doubles them.
  */
-type ImportOutcome = 'success' | 'partial' | 'failed' | 'cancelled';
+type ImportOutcome = 'success' | 'partial' | 'failed' | 'cancelled' | 'unknown';
 
 function importResultOutcome(
-  result: Pick<ImportResult, 'importedRows' | 'errors' | 'cancelled'>,
+  result: Pick<ImportResult, 'importedRows' | 'errors' | 'cancelled' | 'unknown'>,
   jobStatus?: ImportJobStatus | null,
 ): ImportOutcome {
+  if (result.unknown) return 'unknown';
   if (result.cancelled) return 'cancelled';
   if (jobStatus === 'failed') return 'failed';
   if (result.errors.length === 0) return 'success';
@@ -629,6 +638,7 @@ const RESULT_HEADLINE_KEY: Record<ImportOutcome, string> = {
   partial: 'grid.import.importPartial',
   failed: 'grid.import.importFailed',
   cancelled: 'grid.import.importCancelled',
+  unknown: 'grid.import.importUnknown',
 };
 
 /** Maximum number of rows to show in the preview step */
@@ -1366,6 +1376,11 @@ const IMPORT_JOB_CANCEL_SETTLE_READS = 10;
  *  ends cancelled — the wizard's own Cancel and the poll loop seeing a job
  *  cancelled elsewhere (e.g. from the History list in another tab). */
 function cancelledJobToImportResult(prog: ImportJobProgressInfo): ImportResult {
+  return { ...jobCountsToImportResult(prog), cancelled: true };
+}
+
+/** The wizard's result from a job's counts alone, without its per-row report. */
+function jobCountsToImportResult(prog: ImportJobProgressInfo): ImportResult {
   return {
     totalRows: prog.total,
     importedRows: prog.created + prog.updated,
@@ -1374,8 +1389,12 @@ function cancelledJobToImportResult(prog: ImportJobProgressInfo): ImportResult {
     updatedRows: prog.updated,
     ...documentCounts(prog),
     errors: [],
-    cancelled: true,
   };
+}
+
+/** The wizard's result for a job that was started and could not be read back. */
+function unknownJobImportResult(totalRows: number): ImportResult {
+  return { totalRows, importedRows: 0, skippedRows: 0, errors: [], unknown: true };
 }
 
 /** Whether a progress read is the job's final outcome, given the read before it.
@@ -3596,12 +3615,20 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       importResult = cancelledJobToImportResult(prog);
     } else {
       if (typeof ds?.getImportJobResults !== 'function') return false;
-      const report = await ds.getImportJobResults(id);
-      importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
+      let report: ImportJobResultsInfo | null = null;
+      let unread = 'Import failed';
+      try { report = await ds.getImportJobResults(id); } catch (err) { if (err instanceof Error) unread = err.message; }
+      if (report) {
+        importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
+      } else {
+        // The job itself was read, so its counts are known: only the reasons of its refused rows are not.
+        importResult = jobCountsToImportResult(prog);
+        if (prog.errors > 0 && prog.status !== 'failed') importResult.errors.push({ row: 0, field: '', message: unread });
+      }
       if (prog.status === 'failed' && prog.code === IMPORT_JOB_INTERRUPTED) {
         // First, and beside any failed row: the rows do not say that the import stopped.
         importResult.errors.unshift({ row: 0, field: '', message: prog.error ?? 'Import failed', code: prog.code });
-      } else if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
+      } else if (prog.status === 'failed' && !(report?.results ?? []).some((r) => !r.ok)) {
         importResult.errors.push({ row: 0, field: '', message: prog.error ?? 'Import failed' });
       }
     }
@@ -3613,9 +3640,19 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     return true;
   }, [dataSource, onComplete]);
 
+  // The outcome of a job that was started and could not be read back. The same
+  // once-per-run rule as publishJobOutcome; onComplete still runs, since the
+  // job may have written rows the reader does not show yet.
+  const publishUnknownOutcome = useCallback((run: number, totalRows: number): void => {
+    if (jobRunRef.current !== run) return;
+    jobRunRef.current += 1;
+    const importResult = unknownJobImportResult(totalRows);
+    setResult(importResult); setImporting(false); onComplete?.(importResult);
+  }, [onComplete]);
+
   // Large-file path: hand the rows to a server-side background job and poll it
   // to completion. Returns `true` when the async path handled the import
-  // (success / failure / cancel) and `false` when the data source can't run
+  // (success / failure / cancel / unknown) and `false` when the data source can't run
   // jobs, signalling the caller to fall back to the synchronous route.
   const runAsyncImport = useCallback(async (request: ImportRequestOptions): Promise<boolean> => {
     const ds = dataSource as Partial<DataSource> | undefined;
@@ -3656,12 +3693,15 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       try {
         prog = await ds.getImportJobProgress(created.jobId);
         consecutivePollErrors = 0;
-      } catch (err) {
+      } catch {
         if (cancelPollRef.current) return true;
         // Tolerate transient poll blips; give up only after several in a row so
         // a network hiccup doesn't abort an import that's still running server-side.
-        if (++consecutivePollErrors >= 5) throw err;
-        continue;
+        // The job exists by now, so giving up is never a failed import, and never
+        // the fall-back to the synchronous route: either would write the rows twice.
+        if (++consecutivePollErrors < 5) continue;
+        publishUnknownOutcome(run, created.total);
+        return true;
       }
       // A Cancel clicked while this read was in flight owns the outcome now.
       if (cancelPollRef.current) return true;
@@ -3676,7 +3716,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       await publishJobOutcome(run, created.jobId, prog);
       return true;
     }
-  }, [dataSource, objectName, publishJobOutcome]);
+  }, [dataSource, objectName, publishJobOutcome, publishUnknownOutcome]);
 
   // Assemble the server import request from the current mapping + options.
   // `dryRun` reuses the exact same payload the real import will send, so the
@@ -3863,14 +3903,17 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // server committed, with Undo when the job can be undone. When no read
   // settles within the bound, or the data source cannot read jobs, the result
   // says only that the import was cancelled: it shows no count it never read.
+  // When the cancel was refused as well, the job may still be running, and the
+  // result is unknown.
   const handleCancelImport = useCallback(async () => {
     cancelPollRef.current = true;
     const run = jobRunRef.current;
     const isStale = () => jobRunRef.current !== run;
     const id = jobId;
     const ds = dataSource as Partial<DataSource> | undefined;
+    let cancelAccepted = false;
     if (id && typeof ds?.cancelImportJob === 'function') {
-      try { await ds.cancelImportJob(id); } catch { /* best-effort — the read below reports what happened */ }
+      try { await ds.cancelImportJob(id); cancelAccepted = true; } catch { /* the read below reports what happened */ }
     }
     const read = typeof ds?.getImportJobProgress === 'function' ? ds.getImportJobProgress.bind(ds) : undefined;
     if (id && read) {
@@ -3882,6 +3925,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       } catch { /* the per-row report failed — fall through to the bare cancelled result */ }
     }
     if (isStale()) return;
+    if (id && !cancelAccepted) { publishUnknownOutcome(run, asyncCounts?.total ?? rows.length); return; }
     jobRunRef.current += 1;
     const importResult: ImportResult = {
       totalRows: asyncCounts?.total ?? rows.length,
@@ -3891,7 +3935,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       cancelled: true,
     };
     setResult(importResult); setImporting(false);
-  }, [jobId, dataSource, asyncCounts, rows.length, publishJobOutcome]);
+  }, [jobId, dataSource, asyncCounts, rows.length, publishJobOutcome, publishUnknownOutcome]);
 
   // Re-read the finished job after an Undo so its button gives way to "Undone"
   // (or, after a partial undo, keeps offering Undo for the rows that remain).
@@ -4231,20 +4275,25 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
               <XCircle className="h-10 w-10 text-destructive" data-testid="import-result-failed-icon" />
             ) : resultOutcome === 'partial' ? (
               <AlertCircle className="h-10 w-10 text-muted-foreground" data-testid="import-result-partial-icon" />
+            ) : resultOutcome === 'unknown' ? (
+              <AlertCircle className="h-10 w-10 text-muted-foreground" data-testid="import-result-unknown-icon" />
             ) : (
               <CheckCircle2 className="h-10 w-10 text-green-500" />
             )}
             <DialogDescription className={RESULT_HEADLINE_CLASS} data-testid="import-result-headline" data-outcome={resultOutcome}>
               {t(RESULT_HEADLINE_KEY[resultOutcome])}
             </DialogDescription>
+            {result.unknown && (
+              <p className="text-center text-sm text-muted-foreground" data-testid="import-unknown-hint">{t('grid.import.importUnknownHint')}</p>
+            )}
             {documentImport && result.documents && result.lines ? (
               <DocumentImportCounts documents={result.documents} lines={result.lines} names={documentImport.names} t={t} />
             ) : (
             <div className="flex flex-wrap justify-center gap-2">
               {/* Prefer the finer created/updated breakdown when the server
                   reports it; otherwise fall back to a single "imported" count.
-                  A cancelled result without the breakdown is one whose job the
-                  wizard could not read back, so it shows no count at all. */}
+                  A cancelled or unknown result without the breakdown is one whose
+                  job the wizard could not read back, so it shows no count at all. */}
               {result.createdRows !== undefined || result.updatedRows !== undefined ? (
                 <>
                   {(result.createdRows ?? 0) > 0 && <Badge variant="default">{t('grid.import.createdCount', { count: result.createdRows })}</Badge>}
@@ -4253,7 +4302,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                     <Badge variant={importedBadgeVariant}>{t('grid.import.imported', { count: result.importedRows })}</Badge>
                   )}
                 </>
-              ) : !result.cancelled && (
+              ) : !result.cancelled && !result.unknown && (
                 <Badge variant={importedBadgeVariant}>{t('grid.import.imported', { count: result.importedRows })}</Badge>
               )}
               {result.skippedRows > 0 && <Badge variant="destructive">{t('grid.import.skippedCount', { count: result.skippedRows })}</Badge>}

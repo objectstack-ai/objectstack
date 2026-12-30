@@ -212,6 +212,8 @@ const pt = {
       importFailed: "Falha na importação",
       importInterrupted: "A importação foi interrompida antes de terminar. Pelo menos {{processed}} de {{total}} linhas foram processadas. As linhas já gravadas permanecem; as seguintes podem não ter sido importadas.",
       importInterruptedUndo: "Você pode desfazer esta importação: abra esta caixa de diálogo novamente, escolha “Histórico” e depois “Desfazer a importação”.",
+      importUnknown: 'Resultado da importação desconhecido',
+      importUnknownHint: 'A importação foi iniciada em segundo plano, mas não foi possível ler o resultado. Algumas linhas, ou todas, podem ter sido importadas. Verifique os registros antes de importar este arquivo novamente.',
       imported: "{{count}} importado(s)",
       skippedCount: "{{count}} pulado(s)",
       moreErrors: "…e {{count}} erro(s) a mais",
