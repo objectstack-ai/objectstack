@@ -132,7 +132,7 @@ export function judgeCallerIncrement(
  *   whose rows those writers may be waiting for.
  */
 export function incrementGuard(
-  host: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'isClosedUnitHandle' | 'txStore'>,
+  host: Pick<HooksAndFunctionsHost, 'isClosedUnitHandle' | 'txStore' | 'unitDatasource'>,
   driver: IDataDriver,
   context: ExecutionContext | undefined,
   reached: boolean,
@@ -141,8 +141,7 @@ export function incrementGuard(
   const open = reached || (threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined;
   const locks = driver.supports?.lockRows === true;
   if (open) return { by: locks && reached ? 'lock' : 'compare', inLine: false };
-  const defaultDriver = host.defaultDriver ? host.drivers.get(host.defaultDriver) : undefined;
-  return locks && driver === defaultDriver && driverSupportsTransactions(driver)
+  return locks && driver === host.unitDatasource().driver && driverSupportsTransactions(driver)
     ? { by: 'unit', inLine: false }
     : { by: 'compare', inLine: true };
 }

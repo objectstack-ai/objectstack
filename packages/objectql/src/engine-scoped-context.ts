@@ -57,6 +57,7 @@ import { scopedContextHost } from './engine-scoped-hosts.js';
 import { withoutApprovalRestoreMark } from './engine-execution-plumbing.js';
 import { ObjectRepository, ScopedContext } from './engine.js';
 import type { ObjectQL } from './engine.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 import { isDispatchedActionApi, markDispatchedActionApi } from './engine-object-repository.js';
 
 /**
@@ -255,17 +256,15 @@ export class ScopedContextFacet {
       return callback(joinedCtx, { owned: false });
     }
 
-    // Find the default driver for transaction support
-    const driver = engine.defaultDriver
-      ? engine.drivers?.get(engine.defaultDriver)
-      : undefined;
+    // [#47276] The engine surface's own answer to where a unit opens.
+    const { driver, datasource: opensOn } = unitDatasourceOf(engine, true) as { driver: any; datasource?: string };
 
     // [#18063] Declaration, not bare method presence — see the engine surface's
     // gate; one predicate serves both so they cannot answer differently.
     // [#44542] A driver that has only short ones opens one here (ADR-0119 D4).
     const shortUnit = opensShortUnit(driver);
     if (!shortUnit && !driverSupportsTransactions(driver)) {
-      const datasource = engine.defaultDriver ?? driver?.name;
+      const datasource = opensOn ?? driver?.name;
       if (opts?.require === true) {
         // Same fail-closed refusal as the engine surface (#5696 point 1).
         throw new TransactionUnsupportedError(datasource ?? '<no default datasource>');
@@ -350,14 +349,12 @@ export class ScopedContextFacet {
   }
 
   /**
-   * Resolve the default driver, if it exposes transaction primitives.
+   * Resolve the driver a unit opens on ({@link unitDatasourceOf}), if it exposes
+   * transaction primitives.
    * Shared by {@link transaction} and the discrete begin/commit/rollback trio.
    */
   static txDriver(this: Pick<ScopedContextHost, 'engine'>): any | undefined {
-    const engine = this.engine as any;
-    const driver = engine.defaultDriver
-      ? engine.drivers?.get(engine.defaultDriver)
-      : undefined;
+    const { driver } = unitDatasourceOf(this.engine as any, true);
     // [#18063] Declaration, not bare method presence — the trio's `begin`
     // returns `null` and `commit`/`rollback` abstain for a transport that
     // declared it cannot honour a handle, which is the same graceful degrade a
@@ -390,7 +387,7 @@ export class ScopedContextFacet {
     } else {
       // [#44542] `ctx.api.transaction` of a sandboxed body, on a driver that has
       // only short transactions (ADR-0119 D4).
-      driver = engine?.defaultDriver ? engine.drivers?.get(engine.defaultDriver) : undefined;
+      driver = unitDatasourceOf(engine, true).driver;
       if (!opensShortUnit(driver)) return null;
       await warmContextTimezone(engine, this.executionContext);
       trx = await beginShortUnit(driver);
@@ -470,12 +467,12 @@ export class ScopedContextFacet {
 
 /**
  * [#44542] The driver that ends the unit on `handle`: the one that opened it, as
- * the trio recorded it, else the default driver. A driver with only short
+ * the trio recorded it, else the one a unit opens on. A driver with only short
  * transactions is never the second. ⛔ With neither, the call throws: returning
  * would report a commit, or a rollback, that did not happen.
  */
-function trioDriverOf(handle: unknown, defaultDriver: any): any {
-  const driver = (trioTransactionScopeOf(handle)?.driver as any) ?? defaultDriver;
+function trioDriverOf(handle: unknown, unitDriver: any): any {
+  const driver = (trioTransactionScopeOf(handle)?.driver as any) ?? unitDriver;
   if (!driver && handle !== null && handle !== undefined) {
     throw new Error('No driver can end this transaction handle, so nothing was committed or rolled back.');
   }

@@ -79,10 +79,8 @@ export interface CascadePlanningHost {
   collectCascadeDeleteSet: ObjectQLClass['collectCascadeDeleteSet'];
   count: ObjectQLClass['count'];
   countReferencingRowsOutside: ObjectQLClass['countReferencingRowsOutside'];
-  readonly defaultDriver: ObjectQLClass['defaultDriver'];
   delete: ObjectQLClass['delete'];
   deleteRestrictedError: ObjectQLClass['deleteRestrictedError'];
-  readonly drivers: ObjectQLClass['drivers'];
   fileReferenceCheckElevation: ObjectQLClass['fileReferenceCheckElevation'];
   find: ObjectQLClass['find'];
   /** [ADR-0162 D6] The driver options the closed-state lock reads the cascade set with. */
@@ -104,6 +102,7 @@ export interface CascadePlanningHost {
   refuseOrganizationDeleteWhileOwned: ObjectQLClass['refuseOrganizationDeleteWhileOwned'];
   refuseRestrictsInsideOwnCascade: ObjectQLClass['refuseRestrictsInsideOwnCascade'];
   resolveObjectName: ObjectQLClass['resolveObjectName'];
+  unitDatasource: ObjectQLClass['unitDatasource'];
   update: ObjectQLClass['update'];
   walkReferencingRelations: ObjectQLClass['walkReferencingRelations'];
 }
@@ -136,8 +135,8 @@ export class CascadePlanningFacet {
    *   change and must stay byte-identical.
    * - **`'split'`** — dependents exist, but at least one participant (the
    *   parent or a transitively-referencing child) resolves to a driver other
-   *   than the engine's DEFAULT one. `transaction()` opens on the default
-   *   driver and covers that connection alone (ADR-0119 D1 — no two-phase
+   *   than the one a unit opens on (`unitDatasourceOf`). `transaction()`
+   *   covers that connection alone (ADR-0119 D1 — no two-phase
    *   commit on `IDataDriver`), so opening one here would not buy atomicity; it
    *   would REFUSE the cascade outright, because `enforceTransactionOrigin`
    *   throws {@link CrossDatasourceTransactionWriteError} for a business write
@@ -147,7 +146,7 @@ export class CascadePlanningFacet {
    *   non-atomic one it has always had. So it keeps that answer and says so
    *   once — see {@link warnCascadeNotAtomic}.
    * - **`'atomic'`** — dependents exist and every participant sits on the
-   *   default driver. This is the shape the card measured and the shape
+   *   driver a unit opens on. This is the shape the card measured and the shape
    *   virtually every deployment has; the caller gets one unit of work.
    *
    * A pure registry walk — no I/O, no driver call. It answers from the SCHEMA
@@ -175,7 +174,7 @@ export class CascadePlanningFacet {
    * cascade, so an unreadable registry now fails the delete before any row is
    * touched.
    */
-  static planCascadeAtomicity(this: Pick<CascadePlanningHost, '_registry' | 'defaultDriver' | 'drivers' | 'getDriver' | 'resolveObjectName'>, object: string): 'none' | 'split' | 'atomic' {
+  static planCascadeAtomicity(this: Pick<CascadePlanningHost, '_registry' | 'getDriver' | 'resolveObjectName' | 'unitDatasource'>, object: string): 'none' | 'split' | 'atomic' {
     const objects: ServiceObject[] = this._registry.getAllObjects();
 
     // Which objects reference `name` via a relation the cascade would follow.
@@ -237,13 +236,13 @@ export class CascadePlanningFacet {
     const firstLevel = referencing(object);
     if (firstLevel.length === 0) return 'none';
 
-    const defaultDriver = this.defaultDriver ? this.drivers.get(this.defaultDriver) : undefined;
-    if (!defaultDriver) return 'split';
-    const onDefaultDriver = (name: string): boolean => {
-      try { return this.getDriver(name) === defaultDriver; } catch { return false; }
+    const { driver: unitDriver } = this.unitDatasource();
+    if (!unitDriver) return 'split';
+    const onUnitDriver = (name: string): boolean => {
+      try { return this.getDriver(name) === unitDriver; } catch { return false; }
     };
 
-    if (!onDefaultDriver(object)) return 'split';
+    if (!onUnitDriver(object)) return 'split';
     const seen = new Set<string>([object]);
     let frontier = firstLevel;
     for (let depth = 0; depth < ObjectQL.MAX_CASCADE_DEPTH && frontier.length > 0; depth++) {
@@ -251,7 +250,7 @@ export class CascadePlanningFacet {
       for (const name of frontier) {
         if (seen.has(name)) continue;
         seen.add(name);
-        if (!onDefaultDriver(name)) return 'split';
+        if (!onUnitDriver(name)) return 'split';
         next.push(...referencing(name));
       }
       frontier = next;
@@ -271,18 +270,19 @@ export class CascadePlanningFacet {
    * train readers to skim `error`, which AGENTS.md names as the mirror-image
    * mistake.
    */
-  static warnCascadeNotAtomic(this: Pick<CascadePlanningHost, 'cascadeNotAtomicReported' | 'defaultDriver' | 'logger'>, object: string): void {
+  static warnCascadeNotAtomic(this: Pick<CascadePlanningHost, 'cascadeNotAtomicReported' | 'logger' | 'unitDatasource'>, object: string): void {
     if (this.cascadeNotAtomicReported.has(object)) return;
     this.cascadeNotAtomicReported.add(object);
+    const { datasource } = this.unitDatasource();
     this.logger.warn(
       `Cascade delete of '${object}' cannot run as one unit of work: the cascade reaches an object routed ` +
-        `to a datasource other than the default one ('${this.defaultDriver ?? '<none>'}'), and a transaction ` +
+        `to a datasource other than the default one ('${datasource ?? '<none>'}'), and a transaction ` +
         "covers one driver's connection only (ADR-0119 D1 — no two-phase commit). The cascade therefore runs " +
         'UNWRAPPED, as every cascade did before a single-datasource cascade was made one transaction: if a ' +
         'later dependent refuses the delete, the rows already ' +
         'removed stay removed while the call rejects. Route the cascading objects to one datasource to get the ' +
         'atomic path. Reported once per object per engine instance.',
-      { object, defaultDatasource: this.defaultDriver ?? undefined },
+      { object, defaultDatasource: datasource },
     );
   }
 
