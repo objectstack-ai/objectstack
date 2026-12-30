@@ -561,10 +561,11 @@ describe('objectstack#35932 — the same, on an app with a bundle', () => {
   it('CONTROL: a whole-type invalidation of `object` on the bundle route still shows the skeleton', async () => {
     boot(true, { bundle: true });
     await waitFor(() => expect(typeof list.props?.onColumnSummaryPick).toBe('function'), { timeout: 5000 });
-    // The route's object is read again; held, as a request on the wire. An
-    // answer in hand before the route is drawn again leaves nothing to wait
-    // for, so no skeleton comes: a React transition the first draw left pending
-    // is drawn first, and the list in it asks the object (objectstack#47202).
+    // The route's object is read again; held, as a request on the wire. While
+    // the router's move to the app's canonical address is still a pending
+    // transition, React draws that first and the list in it asks the object: an
+    // answer that lands at once is then in hand before the route is drawn, and
+    // no skeleton comes (objectstack#47202).
     server.holdObjects = true;
     act(() => {
       metadata.current!.invalidate('object');
