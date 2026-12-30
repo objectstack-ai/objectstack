@@ -147,6 +147,7 @@ import {
   hasMetadataPlugin,
 } from '../utils/stack-collections.js';
 import { redactConnectionUrl, describeDriverConnection, describeDriverSqliteFile } from '../utils/connection-display.js';
+import { describeDriverLabel, readRoutedDefault } from '../utils/declared-default-database.js';
 import { platformDataDirectory } from '../utils/platform-data-directory.js';
 import { captureServedDatabaseFile, watchServedDatabaseFile } from '../utils/served-database-file.js';
 // The posture prose `os serve` and `os doctor` BOTH print, declared once
@@ -208,7 +209,7 @@ import {
 } from '../utils/console.js';
 // [#22579] The project's `.env*` files, loaded by the one function `os migrate`'s
 // boot (`bootSchemaStack`) loads them through too.
-import { loadProjectEnvFiles } from '../utils/schema-migrate.js';
+import { findSqlDriverForKernel, loadProjectEnvFiles } from '../utils/schema-migrate.js';
 // Metric NAMES and the metrics-service name, from the package that owns both.
 // `buildServeObservability()` below reaches the same package through a dynamic
 // `import()` with a "not installed — silently skip" catch; this STATIC import
@@ -6407,6 +6408,10 @@ export default class Serve extends Command {
           // best-effort only
         }
       }
+      // [#47139] …and when the objects are in the declared default beside that
+      // primary, the banner names their database, and the primary as what it is.
+      const routedDefault = readRoutedDefault(kernel, findSqlDriverForKernel(kernel));
+      if (routedDefault) resolvedDriverLabel = describeDriverLabel(routedDefault.driver);
 
       // Surface the dev admin seeded this boot (if any) in the banner. The
       // seed runs in-process during runtime.start() under serve's boot-quiet
@@ -6555,7 +6560,9 @@ export default class Serve extends Command {
         uiEnabled: enableUI,
         consolePath: loadedPlugins.includes('ConsoleUI') ? CONSOLE_PATH : undefined,
         driverLabel: resolvedDriverLabel,
-        databaseUrl: resolvedDatabaseUrl ? redactConnectionUrl(resolvedDatabaseUrl) : undefined,
+        databaseUrl: routedDefault
+          ? `${routedDefault.database} (the package registry, sys_packages: ${redactConnectionUrl(resolvedDatabaseUrl ?? '(unknown)')})`
+          : resolvedDatabaseUrl ? redactConnectionUrl(resolvedDatabaseUrl) : undefined,
         // [ADR-0105 D1] #4801 — the banner reads the SAME resolver the runtime
         // wiring above keys off (`resolveTenancyPosture()`), not the legacy
         // boolean `resolveMultiOrgEnabled()`. With `OS_TENANCY_POSTURE=isolated`
@@ -8414,12 +8421,7 @@ export function describeRegisteredDriver(
     if (!driver) continue;
 
     const cfg = driver.config;
-    // `client` is a plain string for the stock knex dialects, but a Client
-    // *class* for SqliteWasmDriver — interpolating that would paste the whole
-    // class source into the banner.
-    const label = typeof cfg?.client === 'string'
-      ? `SqlDriver(${cfg.client})`
-      : (driver.constructor?.name ?? driver.name ?? 'Driver');
+    const label = describeDriverLabel(driver);
 
     // Read the address by shape, not by which branch matches first. Every
     // driver here has a `config` property — SqlDriver's is knex-shaped,

@@ -15,6 +15,7 @@ import {
   errorCodeFields,
   isExitSignal,
 } from '../../utils/format.js';
+import { describeChangeTargets } from '../../utils/declared-default-database.js';
 import {
   bootSchemaStack,
   collectDriftApplyLimits,
@@ -29,6 +30,7 @@ import {
   describeRefusedSchemaWork,
   splitRefusedSchemaWork,
   addRefusedTableLimits,
+  reportedDatabase,
 } from '../../utils/schema-migrate.js';
 import type { ManagedDriftEntry } from '@objectstack/driver-sql';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
@@ -285,9 +287,12 @@ export default class MigrateApply extends Command {
       // [#23848] …and, when the boot skipped schema sync, that `pending` /
       // `created` were not examined: the additive work is not this run's.
       const schemaSyncSkipped = stack.schemaSync === 'skipped';
+      // [#47139] The primary, or the declared default the objects are in when
+      // the primary is only the fallback file: as `os migrate plan` reports it.
+      const reported = reportedDatabase(stack);
       const target = {
-        database: stack.dbLabel,
-        databaseSource: stack.dbSource,
+        database: reported.database,
+        databaseSource: reported.source,
         ...(stack.telemetryDatabase !== null ? { telemetryDatabase: stack.telemetryDatabase } : {}),
         ...(schemaSyncSkipped ? { schemaSync: 'skipped' as const } : {}),
         // [#44990] …and the installed packages it was read with (`null`: no
@@ -304,10 +309,11 @@ export default class MigrateApply extends Command {
       // reach the operator on that path too. [#22581] The database line rides
       // above it for the same reason.
       if (!flags.json) {
-        printInfo(`Database: ${chalk.white(stack.dbLabel)} ${chalk.dim(`(${describeDatabaseSource(stack.dbSource)})`)}`);
+        printInfo(`Database: ${chalk.white(reported.database)} ${chalk.dim(`(${describeDatabaseSource(reported.source)})`)}`);
+        if (reported.localDatabaseNote !== null) printInfo(reported.localDatabaseNote);
         if (stack.telemetryDatabase !== null) printInfo(describeTelemetryDatabase(stack.telemetryDatabase));
         if (schemaSyncSkipped) printWarning(SKIPPED_SCHEMA_SYNC_NOTE);
-        for (const note of stack.composition.notes) console.log(chalk.dim(`      ${note}`));
+        for (const note of stack.composition.notes.filter((n) => n !== reported.localDatabaseNote)) console.log(chalk.dim(`      ${note}`));
         printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
         console.log('');
         printKeptInstalledColumns(kept);
@@ -768,9 +774,12 @@ export default class MigrateApply extends Command {
           this.exit(1);
           return;
         }
-        const targets = stack.telemetryDatabase !== null
-          ? `${stack.dbLabel} and its telemetry database ${stack.telemetryDatabase}`
-          : stack.dbLabel;
+        // [#47139] The databases the changes counted here go to, not the one
+        // the run opened first.
+        const targets = describeChangeTargets(
+          stack.databasesOfChanges([...intended, ...pending, ...indexesToBuild]),
+          { database: reported.database, telemetryDatabase: stack.telemetryDatabase },
+        );
         const ok = await confirm(chalk.bold(`\nApply ${totalIntended} change(s) to ${targets}? [y/N] `));
         if (!ok) { printInfo('Aborted — no changes made.'); return; }
       }
