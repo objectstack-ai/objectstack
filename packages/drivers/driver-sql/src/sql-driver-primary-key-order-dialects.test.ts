@@ -52,7 +52,7 @@
  * REPORTED as a named skip without `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL`,
  * and a hard failure under `OS_EXPECT_LIVE_DIALECT_MATRIX=1` — which is what the
  * `Temporal Conformance (live PG + MySQL)` job sets, so these legs really do
- * execute against `postgres:16` and `mysql:8.0` on a required check.
+ * execute against a live PostgreSQL and a live MySQL on a required check.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';

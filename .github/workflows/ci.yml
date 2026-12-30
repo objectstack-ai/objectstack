@@ -1813,12 +1813,12 @@ jobs:
       # 3d9188502e, turbo 2.11.5, all six shards of the local partition: this
       # plan equals the test plan's build tasks, 32 to 63 per shard, with
       # identical hashes, 0 differing and 0 extra, and every one of them has
-      # Build Core's hash -- unless the step above set OS_SKIP_DTS (#25375). A `test` task that `dependsOn: ["build"]` (cli and
-      # metadata in turbo.json) also needs its OWN package's build. This filter
-      # leaves that out on purpose, so a shard never builds a package its tests
-      # do not need; the test step builds it as before. Today that is
-      # `cli#build`, on each shard carrying a CLI slice: the slice step below
-      # builds it there.
+      # Build Core's hash -- unless the step above set OS_SKIP_DTS (#25375). A `test` task that `dependsOn: ["build"]` (cli,
+      # metadata, platform-objects and scenarios in turbo.json) also needs its
+      # OWN package's build. This filter leaves that out on purpose, so a shard
+      # never builds a package its tests do not need; the test step builds it as
+      # before. The one exception is `cli#build`, on each shard carrying a CLI
+      # slice: the slice step below builds it there.
       #
       # Its own guarded step, for the reason the slice step below gives: a
       # guarded SITE is (file, job, step). `.turbo/runs/` stays the test step's
@@ -3073,7 +3073,7 @@ jobs:
       - name: Run the non-SQL temporal backends under the skewed process zone
         env:
           TZ: America/New_York
-          # [#21564] The same URL the SQL legs of this job receive, for the
+          # [#21564] The same URL the driver-sql step above receives, for the
           # postgres service this job already runs. `service-analytics` keys
           # its live-PostgreSQL cells on it (`describe.skipIf(!config)`), so
           # without this line they were named skips here and the job read as
