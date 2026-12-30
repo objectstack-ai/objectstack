@@ -299,14 +299,17 @@ concurrency:
 # The step budgets stay the outer wall. Same block, with the reasons, in
 # lint.yml; the script sets the same defaults for a local run.
 #
-# CHECKOUT BUDGET: 8 minutes on every checkout in this file, all of depth 1, so a
-# checkout that stops moving ends at its own limit and not at its job's. Three cut
-# attempts with their waits take about 430 s, two cuts and a healthy third about
-# 330. Of 14,563 good ones after the floor went to 500000 (2026-12-26 to 12-30)
-# the longest took 311 s. The 16 of the two days before that took longer than 8
-# minutes, up to 1,577 s, would be cut and tried again now.
+# CHECKOUT BUDGET: 8 minutes on every `Checkout repository` step in this file, all
+# of depth 1. The speed floor above does the cutting; this limit is the wall behind
+# it, so a checkout that stops moving ends at its own and not at its job's. Three
+# cut attempts with their waits take about 430 s, two cuts and a healthy third
+# about 330. Of 14,563 good ones after the floor went to 500000 (2026-12-26 to
+# 12-30) the longest took 311 s. The 16 of the two days before that took longer
+# than 8 minutes, up to 1,577 s, would be cut and tried again now. THE PRICE: two
+# cuts and a third just above the floor need about 10 minutes, and end red here.
 # A lost machine keeps no limit: scripts/ci/end-lost-machine-group.mjs then reads
-# this one. `queue-verdict` has none: its job's 5 minutes are the shorter wall.
+# this one, for the jobs that a required check waits for and for no other.
+# `queue-verdict` has none: its job's 5 minutes are the shorter wall.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'

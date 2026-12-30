@@ -377,7 +377,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the look': 21,
   'the look: what a reading costs': 6,
   'the audit comment text': 7,
-  'the removal': 19,
+  'the removal': 20,
   'the workflow file': 13,
 });
 const SELF_TEST_BATTERY_FLOOR = 10;
@@ -642,25 +642,29 @@ async function selfTest() {
     // The real `dequeueAction`, on a platform that answers as GitHub does.
     const wire = async (job) => {
       const writes = [];
+      const limits = [];
+      let upToDequeue = 0;
       let queued = true;
       const answer = (status, json) => ({ status, headers: new Headers(), json: async () => json });
       const fetchFake = async (url, init) => {
         const path = url.replace('https://api.test', '');
         const body = init.body ? JSON.parse(init.body) : null;
+        limits.push(init.signal instanceof AbortSignal);
         if (path === `/repos/${REPO}/pulls/2`) return answer(200, { number: 2, state: 'open', merged: false, node_id: 'PR_2', title: 'fix: a', body: '', base: { ref: 'main' }, head: { sha: sha(77), ref: 'claude/a' }, mergeable_state: 'clean' });
         if (path === `/repos/${REPO}/actions/jobs/2`) return job ? answer(200, job) : answer(502, {});
         if (path === `/repos/${REPO}/issues/2/comments`) { writes.push(['comment', body.body]); return answer(201, { id: 9 }); }
-        if (path === '/graphql' && body.query.includes('dequeuePullRequest')) { writes.push(['dequeue', body.variables]); queued = false; return answer(200, { data: { dequeuePullRequest: { mergeQueueEntry: { id: 'x' } } } }); }
+        if (path === '/graphql' && body.query.includes('dequeuePullRequest')) { writes.push(['dequeue', body.variables]); upToDequeue = limits.length; queued = false; return answer(200, { data: { dequeuePullRequest: { mergeQueueEntry: { id: 'x' } } } }); }
         if (path === '/graphql') return answer(200, { data: { repository: { mergeQueue: { entries: { totalCount: queued ? 1 : 0, pageInfo: { hasNextPage: false }, nodes: queued ? [{ position: 2, jump: false, state: 'AWAITING_CHECKS', pullRequest: { number: 2 }, headCommit: { oid: sha(2), statusCheckRollup: { state: 'PENDING' } } }] : [] } } } } });
         throw new Error(`unmodelled ${path}`);
       };
       const pacer = { paceWrite: async () => {}, noteResponse: () => {}, releaseWriteLease: () => {} };
       const lines = [];
       const code = await remove({ removal, repo: REPO, api: api(sha(2)), apiBase: 'https://api.test', runId: '55', deps: { token: 't', fetch: fetchFake, pace: { pacer } }, now: () => NOW, pause: async () => {}, log: (l) => lines.push(l) });
-      return { code, writes, lines };
+      return { code, writes, lines, limits, upToDequeue };
     };
     const real = await wire(runningJob());
     t(B, 'the comment lands first, then one dequeue, then the queue is read back', real.code === 0 && same(real.writes.map(([kind]) => kind), ['comment', 'dequeue']) && real.lines.some((l) => l.startsWith('Removed:')));
+    t(B, `every request has a limit, the read-back too, and ${REMOVAL_REQUESTS} of them go up to the dequeue`, real.limits.length > real.upToDequeue && real.limits.every(Boolean) && real.upToDequeue === REMOVAL_REQUESTS);
     t(B, 'the comment carries the cause, the proof and the opening the once-only check looks for', real.writes[0][1].startsWith(AUDIT_OPENING) && ['cause `stopped-job`', removal.reason, sha(2)].every((part) => real.writes[0][1].includes(part)));
     t(B, 'the dequeue names the pull request\'s node', same(real.writes[1][1], { id: 'PR_2' }));
     const moved = runningJob({ step: 'Check the next thing', age: 0 });
