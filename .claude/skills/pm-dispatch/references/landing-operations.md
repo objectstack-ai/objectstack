@@ -49,7 +49,7 @@
 - 恒读两处:在不在队列与 `origin/main`,读法住 `readings-queue.md`。
 - 队列只强制必需集:名单住 `readings-ci.md`,全部 `check:*` 门禁在内;其余检查对队列只是 advisory,红也拦不住合并(入队资格仍照 SKILL.md)。
 - 必需检查按 check-run 名匹配,改名即静默脱闸 ⇒ 名字当契约。
-- 两速:PR 跑快集,draft 的绿不含 `Test Core`/`Test UI`,转 ready 才起跑,已挂的 PR 等它们;队列另加 dogfood 分片,两套里只跑 runtime 的;`main` 定时跑全量,push 跑两套加 main 独有 job。
+- 两速:PR 跑快集,draft 的绿不含 `Test Core`/`Test UI`,转 ready 才起跑,已挂的 PR 等它们;队列另加 dogfood 分片,两套里只跑 `Test Core`;`main` 定时跑全量,push 跑两套加 main 独有 job。
 - 队列构建红 ⇒ 踢出并掉 auto-merge:先照分诊评论按上节四分支诊断,准重挂者只挂一次,⛔ 不反射式重挂。
 - 连带踢出无声:不在 `main` 也不在队列 = 已掉队。
 - 先 ready 后挂:未入队的 PR 退回 draft 即掉 auto-merge。
