@@ -73,7 +73,7 @@ export default class Push extends Command {
     const held = await server.package(id);
     const served = held && await readServed(session, held);
 
-    const plan = planPush({ id, source, state, served, replace: flags.replace });
+    const plan = planPush({ id, source, state, served, replace: flags.replace, allowDataLoss: flags.allow });
     if (plan.lines.length === 0) {
       recordSync(session, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
       printSuccess(`${server.url} already holds everything in packages/${id}`);

@@ -146,7 +146,7 @@ describe('stops before it writes', () => {
     state = null;
     doors.save('object/leave_extra', { name: 'leave_extra', label: 'Extra', fields: {} });
     expect(await stopped(push(edited))).toEqual(["app 'leave_app'", "object 'leave_extra'"]);
-    expect((await push(edited, { replace: true })).lines).toEqual(["change app 'leave_app'", "delete object 'leave_extra' (its table and records stay in the database)"]);
+    expect((await push(edited, { replace: true })).lines).toEqual(["change app 'leave_app'", '  `label`: "Leave", now "Time off"', "delete object 'leave_extra' (its table and records stay in the database)"]);
     expect(doors.items.has('object/leave_extra')).toBe(false);
   });
 

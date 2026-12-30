@@ -15,10 +15,12 @@
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning, sameValue, type StoredItem, type StoredItems } from './documents.js';
 import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { accessLines } from './access.js';
+import { differencesOf } from './differences.js';
 import { scriptNote } from './scripts.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
+import { readAs } from './stored-form.js';
 import { SYNCED_TYPES, type SyncedFolder } from './synced-types.js';
 import { newPackageFolder, withBarrelLine } from './write-source.js';
 
@@ -55,9 +57,11 @@ export interface PushInput {
   /** What the server holds, or null when it holds no such package. */
   served: ServedPackage | null;
   replace: boolean;
+  /** The items that may lose data, by item key. */
+  allowDataLoss?: ReadonlySet<string>;
 }
 
-export function planPush({ id, source, state, served, replace }: PushInput): PushPlan {
+export function planPush({ id, source, state, served, replace, allowDataLoss }: PushInput): PushPlan {
   const manifest = source.manifest.value;
   const namespace = String(manifest.namespace ?? '');
   const items: StoredItems = served?.items ?? new Map();
@@ -115,6 +119,14 @@ export function planPush({ id, source, state, served, replace }: PushInput): Pus
   const rank = (item: StoredItem): number => -SYNCED_TYPES.findIndex((f) => f.type === item.type);
   remove.sort((a, b) => rank(a) - rank(b));
 
+  /** The rights an item gives and takes, or what changes of one whose loss a flag allows: the yes is to these lines. */
+  const detailsOf = (item: PushedItem): string[] => {
+    const stored = items.get(itemKey(item));
+    const access = accessLines(item, stored);
+    if (access.length > 0 || !stored || !(replace || allowDataLoss?.has(itemKey(item)))) return access;
+    return differencesOf(readAs(item.type, stored.body), readAs(item.type, item.body));
+  };
+
   // A key the files do not declare any more is emptied: that door takes no removal.
   const taken = Object.fromEntries(Object.keys(held).filter((key) => !(key in declared)).map((key) => [key, key === 'dependencies' ? {} : '']));
   const patch = served && (manifestDiffers || served.manifest.syncable !== true) ? { ...declared, ...taken, syncable: true } : null;
@@ -129,7 +141,7 @@ export function planPush({ id, source, state, served, replace }: PushInput): Pus
       ...(manifestDiffers ? [`change the manifest (${SYNCED_MANIFEST_KEYS.filter((k) => !sameValue(held[k], declared[k])).join(', ')})`] : patch ? ['mark the package as synced (`syncable: true`)'] : []),
       ...save.flatMap((item) => [
         `${items.has(itemKey(item)) ? 'change' : 'add'} ${item.type} '${item.name}'${scriptNote(item, items.get(itemKey(item)))}`,
-        ...accessLines(item, items.get(itemKey(item))).map((line) => `  ${line}`),
+        ...detailsOf(item).map((line) => `  ${line}`),
       ]),
       ...remove.map((item) => `delete ${item.type} '${item.name}'${item.type === 'object' ? ' (its table and records stay in the database)' : item.type === 'permission' || item.type === 'position' ? ' (refused by the server while anybody holds it)' : ''}`),
     ],
