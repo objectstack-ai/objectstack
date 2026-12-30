@@ -6,6 +6,9 @@
  *
  * Such a number names one record per company, so it is looked for in the company
  * of the ROW, after every wider name missed (`resolveRef` in `import-runner.ts`).
+ * One that is itself such a name (the title or the display field) keeps its place
+ * among them, and what it finds is looked for in that company too ([#47083]):
+ * one record the caller reads by it is not yet the one the row means.
  * They miss in the row's own turn, where they are asked as in an import without
  * such numbers. Rows are read before their turn as well, to ask for the companies
  * of many at once, but no row is given what that found once the import has
@@ -125,6 +128,9 @@ function heldIn(lists: ReadonlyArray<readonly Holder[]>, company: string | null 
 /** One lookup by everything that is wider than a company. */
 type WiderLookup<Answer> = (object: string, display: string, meta: ExportFieldMeta, scope: Scope) => Answer;
 
+/** A value a row that is held back may have in one of these fields. */
+export interface HeldValue { readonly fields: readonly string[]; readonly value: string }
+
 /** How the lookups of one import reach the store. */
 export interface NumberLookupHost {
   /** Read `object` under `context`. */
@@ -143,8 +149,8 @@ export interface NumberLookupHost {
   mayBeWider: WiderLookup<Promise<boolean>>;
   /** The fields of a lookup target that are unique inside a company; none for one that is not served. */
   companyFieldsOf: (object: string) => Promise<readonly string[]>;
-  /** Writes what is held back of that object ({@link NumberLookup.noteWrite}). `true`: it wrote. */
-  onMiss?: (object: string) => Promise<boolean>;
+  /** Writes what is held back of that object ({@link NumberLookup.noteWrite}), with `holding` only where a row of it has that value. `true`: it wrote. */
+  onMiss?: (object: string, holding?: HeldValue) => Promise<boolean>;
 }
 
 interface Asked {
@@ -156,6 +162,8 @@ interface Asked {
   missed: number;
   /** Did a row ask in its own turn? Then a number that was found is kept, as a name is. */
   inTurn: boolean;
+  /** Was a row refused with it? Then the next one asks again after a write, before its company is settled. */
+  refused: boolean;
 }
 
 /**
@@ -195,7 +203,7 @@ export class NumberLookup {
       const probe = !scope && row.scoped.has(meta.name);
       if (scope) row.scoped.add(meta.name);
       const askNow = async ({ plain, missed }: Pick<Asked, 'plain' | 'missed'>): Promise<Asked> => {
-        const found = { plain, missed, at: this.writes, inTurn: false, lists: await this.holders(object, display, fieldsToAsk(fields, plain), scope) };
+        const found = { plain, missed, at: this.writes, inTurn: false, refused: false, lists: await this.holders(object, display, fieldsToAsk(fields, plain), scope) };
         this.asked.set(key, found);
         return found;
       };
@@ -207,12 +215,15 @@ export class NumberLookup {
         row.met.set(key, found);
         if (found.lists.length > 0) {
           row.cells.set(meta.name, [...row.cells.get(meta.name) ?? [], ...found.lists]);
-          if (row.settled && !answer && !probe) row.refused.set(meta.name, display);
+          if (row.settled && !answer && !probe) { row.refused.set(meta.name, display); found.refused = true; }
         }
-        return answer ?? found.plain;
+        // A name of the target that is such a number found holders, and none for certain: that is a miss.
+        return answer ?? (isNumber(fields, found.plain) ? {} : found.plain);
       };
       const met = row.met.get(key);
       if (met) return note(met);
+      // A row that is held back may be the holder in the row's company, or raise the doubt: it is written first.
+      const wrote = !row.ahead && !row.settled && !!await this.host.onMiss?.(object, { fields, value: display });
       let found = this.asked.get(key);
       const miss = async (): Promise<boolean> => {
         if (found!.missed !== this.writes && found!.lists.length > 0 && !await this.host.mayBeWider(object, display, meta, scope)) found!.missed = this.writes;
@@ -227,7 +238,7 @@ export class NumberLookup {
         const plain = await wider();
         if (plain.id !== undefined) return plain;
         found = await askNow({ plain, missed: this.writes });
-      } else if (!found!.inTurn && found!.at !== this.writes) {
+      } else if ((wrote || !found!.inTurn || found!.refused) && found!.at !== this.writes) {
         found = await askNow(found!);
       }
       return note(found!);
@@ -285,9 +296,14 @@ export class NumberLookup {
   }
 }
 
-/** A wider name that found two records may itself be such a number. */
+/** Is the name that found records unique inside a company only? */
+const isNumber = (fields: readonly string[], { ambiguous, matchedField }: RefMatch): boolean =>
+  ambiguous === true && matchedField !== undefined && fields.includes(matchedField);
+
+/** A wider name that found records may itself be such a number: it goes first. Two records of any other name stay two. */
 function fieldsToAsk(fields: readonly string[], plain: RefMatch): readonly string[] {
-  return plain.ambiguous ? fields.filter((f) => f === plain.matchedField) : fields;
+  if (!plain.ambiguous) return fields;
+  return isNumber(fields, plain) ? [plain.matchedField!, ...fields.filter((f) => f !== plain.matchedField)] : [];
 }
 
 const asMatch = (answer: Awaited<ReturnType<RefResolver>>): RefMatch =>

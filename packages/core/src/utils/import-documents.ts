@@ -367,6 +367,26 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     return found;
   };
 
+  /** Settle the company the numbers of a document's row are looked up in. The answer: its stored document, where that had to come first. */
+  const settleHead = async (open: OpenRow): Promise<Awaited<ReturnType<typeof find>> | undefined> => {
+    const early = open.waiting.size === 0 || writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(open, {
+      sets: keySets, blankKeyFields, isCompanyKey: async () => (await matchTarget()).isCompanyKey,
+    }, (data) => find({ ...open.read, data }, undefined));
+    if (open.waiting.size > 0 && !open.company) await references.settle([open]);
+    return early;
+  };
+  /** The cells of a row that repeats the document, where they are not the same text as in its first row. */
+  const readRepeated = async (doc: ImportedDocument, theirs: Record<string, any>, row: number): Promise<ReadRow> => {
+    if (doc.numbersIn) return references.readIn(doc.numbersIn, theirs, rows[row]);
+    const own = await references.open(theirs, rows[row]);
+    if (own.waiting.size === 0) return own.read;
+    // [#47083] Only this row names the record by such a number: the document's company is asked for with it.
+    const whole = await references.open({ ...rows[doc.rows[0]!]!, ...theirs });
+    await settleHead(whole);
+    own.company = whole.company;
+    return references.close(own);
+  };
+
   /** A row that repeats the document must say the same: one value for a field, or blank after the first. */
   const disagreements = async (doc: ImportedDocument, data: Readonly<Record<string, unknown>>): Promise<ImportRowResult[]> => {
     const first = doc.rows[0]!;
@@ -377,7 +397,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       if (differs.length === 0) continue;
       // Two spellings of one value (a label and its code, two ways to write a day) agree.
       const theirs = Object.fromEntries(differs.map((f) => [f, rows[row]![f]]));
-      const read = doc.numbersIn ? await references.readIn(doc.numbersIn, theirs, rows[row]) : await coerceRow(theirs, metaMap, cells, rows[row]);
+      const read = await readRepeated(doc, theirs, row);
       const wrong = differs.filter((f) => read.errors.some((e) => e.field === f) || cellText(read.data[f]) !== cellText(data[f]));
       if (wrong.length === 0) continue;
       const error = say('import_document_rows_disagree', wrong.map(labelOf).join(', '), { object: documentLabel, rows: rowList([first, row]) });
@@ -431,10 +451,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       const open = await references.open(rows[first]!);
       // A cell names another record now than when the file was grouped: the company it was grouped by is out of date.
       if (doc.before && !references.areAlike(doc.before, open)) doc.company = undefined;
-      const early = open.waiting.size === 0 || writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(open, {
-        sets: keySets, blankKeyFields, isCompanyKey: async () => (await matchTarget()).isCompanyKey,
-      }, (data) => find({ ...open.read, data }, undefined));
-      if (open.waiting.size > 0 && !open.company) await references.settle([open]);
+      const early = await settleHead(open);
       doc.numbersIn = open.company;
       head = await references.close(open);
       if (head.errors.length > 0) faults.push(cellFaults(first, head.errors));
