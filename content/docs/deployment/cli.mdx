@@ -2309,6 +2309,13 @@ A dry run over 100,000 empty records takes a few seconds, and `--apply` one to t
 minutes. The server can stay up: a record that gets a company meanwhile keeps it. On
 SQLite, stop it first or pass `--force`.
 
+**On a remote libSQL (Turso) database**, neither the dry run nor `--apply` creates a
+table or column. The command says so before it starts, and `--json` carries
+`schemaSync: 'skipped'`. Start the deployment on the new release first, then run the dry
+run, then `--apply`. Where a table or column is still missing, both stop with an error
+and write nothing. One dry run does not work there yet: where a record to fill is one of
+a sealed object, it stops with an error and shows no counts.
+
 #### `os migrate blank-single-values`
 
 Clearing an optional `select`, `radio`, `lookup`, `master_detail`, `user`,
