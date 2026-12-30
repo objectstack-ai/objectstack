@@ -481,8 +481,9 @@ export function bindRuleHooks(
         const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
         const id = String((data as any)?.id ?? ctx?.input?.id ?? '');
         if (!id) return;
-        // No follow-up after the commit here: an insert ends nobody's access, and
-        // the pass confirms the grants it writes itself.
+        // No follow-up after the commit here: an insert ends nobody's access, the pass
+        // confirms the grants it writes itself, and the rules are read once more after
+        // the commit by the evaluation (`unit-rule-record-write.ts`).
         await recomputeRow(ctx, id);
       } catch (err: any) {
         logger?.warn?.('[sharing-rule] hook evaluation failed', { object: objectName, error: err?.message });
