@@ -3,7 +3,7 @@
 fork PR(head 仓 ≠ base 仓)的规则在 AGENTS.md Prime Directive #14;本文是进场到落地的四步。
 席位永不批准它,维护者批准前永不入队或挂 auto-merge;席位 L1/L2 是必需输入,⛔ 永不是放行许可。
 
-- ① 立卡:分诊 fire 扫 open fork PR;无卡的按正文立卡,有卡的挂接,卡正文恒带行首 `Adopts: #M`(M = PR 号)。
+- ① 立卡:分诊每日扫一次 open fork PR;无卡的按正文立卡,有卡的挂接,卡正文恒带行首 `Adopts: #M`(M = PR 号)。
 - 同笔在 PR 上致谢,原文:`Thank you for this pull request. We track it as #N and will review it here.`
 - ② 人裁的是问题:可复现缺陷路由到席位;安全/权限边界、契约、功能作业务问题进决策箱。
 - ③ 默认直接落地原 PR:达档 L2 PASS、CI 全绿后,席位请维护者评审;对贡献者的要求只作 review 评论。
