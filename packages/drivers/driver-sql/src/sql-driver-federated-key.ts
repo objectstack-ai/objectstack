@@ -39,6 +39,25 @@
  * trigger that may set the key, and on Oracle a table the login holds no
  * `INSERT` grant on, whose triggers it may not be shown.
  *
+ * # A key MySQL does not answer, or cannot hold
+ *
+ * [#47223] MySQL answers one key it makes, that of an `AUTO_INCREMENT` column.
+ * What a trigger, or a default that is an expression, put in another number key
+ * is not to be learnt after the insert without a guess at the row. A literal
+ * default can be read, but it is the same for every row: the first create would
+ * take it (0, in many old tables), the next is a duplicate, and an upsert would
+ * change the record that has it. A login without the `TRIGGER` privilege is not
+ * shown the trigger that replaces it, either. So a row without a key is refused
+ * for all of them (`'unreported'`).
+ *
+ * [#47224] A column that cannot hold the driver's own id is refused as well
+ * (`'unfit'`): without strict mode MySQL cuts the id to the column, or stores 0,
+ * and the row is there under a key that nobody was told.
+ *
+ * Both readings are held, since a numeric id asks for one too, and a row that is
+ * to be refused by a held one reads the catalog again: a refused row costs one
+ * read, and no other row does.
+ *
  * An id sent as `null` or as an empty text is no key either, so a row of an
  * external table carrying one is a row without a key ({@link dropEmptyKey}).
  *
@@ -86,8 +105,24 @@ export interface InsertKeyHost {
 const isExternal = (host: InsertKeyHost, object: string): boolean =>
   host.physicalTableByObject[object] !== undefined && !host.ownsTableOf?.(object);
 
-/** A catalog's answer: a source, or a number that may be NULL and that nothing fills in. */
-export type KeyReading = InsertKeySource | 'unfilled';
+/** Why a row that arrived without a key is refused, as the end of a sentence that begins with its key column. See the module docblock. */
+const REFUSED = {
+  unfilled:
+    'is a number that may be empty, and ' +
+    'the database fills it with nothing (no identity, no default, no trigger), so the record would be stored without ' +
+    'a key. Send an id, or have the database generate one for that column.',
+  unreported:
+    'may be filled by a default or a trigger of the database, and MySQL does not say which key a new row got, ' +
+    'so the stored record could not be answered. Send an id, or make the column AUTO_INCREMENT.',
+  unfit:
+    `cannot hold the id the platform makes, a text of ${DEFAULT_ID_LENGTH} characters, ` +
+    'so the record would be stored under another key. Send an id that the column can hold.',
+} as const;
+
+/** A catalog's answer: a source, or why there is none. */
+export type KeyReading = InsertKeySource | keyof typeof REFUSED;
+
+const isRefused = (read: KeyReading): read is keyof typeof REFUSED => read in REFUSED;
 type KeyReader = (runner: Pick<Knex, 'raw'>, path: string[], column: string) => Promise<KeyReading | undefined>;
 
 /** By the dialect knex compiles for; one that is not listed keeps the nanoid. */
@@ -105,17 +140,21 @@ const MSSQL_NUMERIC = new Set(['tinyint', 'smallint', 'int', 'bigint', 'decimal'
 const ORACLE_NUMERIC = new Set(['NUMBER', 'FLOAT', 'BINARY_FLOAT', 'BINARY_DOUBLE']);
 
 /** The readings, per root knex client: a reconnect starts with none. */
-const readings = new WeakMap<object, Map<string, InsertKeySource>>();
+const readings = new WeakMap<object, Map<string, KeyReading>>();
 
 /** What makes the key of a row `object` is given without one: refused where nothing does. See the module docblock. */
 export async function insertKeySource(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<InsertKeySource> {
-  const read = await insertKeyReading(host, object, options);
-  if (read === 'unfilled') throw missingKeyError(object, host.remoteColumn(object, 'id', 'id'));
+  const read = await insertKeyReading(host, object, options, true);
+  if (isRefused(read)) throw missingKeyError(object, host.remoteColumn(object, 'id', 'id'), read);
   return read;
 }
 
-/** {@link insertKeySource} for a caller that has a key to write, which a number nothing fills in takes like any other. */
-export async function insertKeyReading(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<KeyReading> {
+/**
+ * {@link insertKeySource} for a caller that has a key to write, which a column in
+ * {@link REFUSED} takes like any other. `refusing`: a held reading that refuses
+ * is read again.
+ */
+export async function insertKeyReading(host: InsertKeyHost, object: string, options?: DriverOptions, refusing = false): Promise<KeyReading> {
   if (!isExternal(host, object)) return 'nanoid';
   // No options: the root client is the cache's key. The builder is where the
   // object's physical table and schema are resolved, as its INSERT gets them.
@@ -133,7 +172,7 @@ export async function insertKeyReading(host: InsertKeyHost, object: string, opti
   if (known === undefined) readings.set(builder.client, (known = new Map()));
   const key = JSON.stringify([schema ?? null, table, column]);
   const held = known.get(key);
-  if (held !== undefined) return held;
+  if (held !== undefined && !(refusing && isRefused(held))) return held;
 
   // `remoteName` may spell its schema (`dbo.customers`), which knex splits in
   // the statement; the catalog is asked for the same relation.
@@ -155,12 +194,9 @@ export async function insertKeyReading(host: InsertKeyHost, object: string, opti
   return read;
 }
 
-/** The refusal of a row whose numeric key neither the caller nor the database supplies. */
-function missingKeyError(object: string, column: string): Error {
-  const message =
-    `id is required to create a '${object}' record: its key column "${column}" is a number that may be empty, and ` +
-    'the database fills it with nothing (no identity, no default, no trigger), so the record would be stored without ' +
-    'a key. Send an id, or have the database generate one for that column.';
+/** The refusal of a row whose key the caller has to supply. */
+function missingKeyError(object: string, column: string, why: keyof typeof REFUSED): Error {
+  const message = `id is required to create a '${object}' record: its key column "${column}" ${REFUSED[why]}`;
   const err = validationFailure(message, [{ field: 'id', code: 'required', message }]) as Error & { status?: number; object?: string };
   err.status = VALIDATION_FAILED_STATUS;
   err.object = object;
@@ -188,23 +224,43 @@ async function postgresKeySource(runner: Pick<Knex, 'raw'>, path: string[], colu
   return POSTGRES_NUMERIC.has(found.type) && found.filled ? 'database' : 'nanoid';
 }
 
+/** MySQL's number types, whose keys `sql-driver-federated-key-text.ts` judges before the statement. */
+const MYSQL_NUMERIC = /^(?:(?:tiny|small|medium|big)?int|decimal|float|double)$/;
+/** The types that keep a text as it is, up to their length. `BINARY` fills it up with zero bytes. */
+const MYSQL_KEEPS_TEXT = /^(?:(?:var)?char|varbinary|(?:tiny|medium|long)?(?:text|blob))$/;
+
 /**
  * `AUTO_INCREMENT` alone is the database's: MySQL answers no other key it
- * makes, so the row could not be read back. MySQL has no uuid type (a
- * `char(36)` column holds a nanoid); MariaDB has one. A `BINARY(16)` column is
+ * makes, so the row could not be read back (see the module docblock). It is
+ * answered when a trigger set it, too. MySQL has no uuid type (a `char(36)`
+ * column holds a nanoid); MariaDB has one. A `BINARY(16)` column is
  * a uuid kept as bytes (#43139): the 16 characters a nanoid has fit it, but no
- * id a read answers would be the one written.
+ * id a read answers would be the one written. A text column whose default is
+ * `uuid()` gets what that default makes.
+ *
+ * A number nothing is seen to fill in answers `'nanoid'`: the driver's id is then
+ * refused as no number.
  */
-async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
   const [rows] = (await runner.raw(
-    'SELECT DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length, EXTRA AS extra FROM information_schema.COLUMNS ' +
-      'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    `SELECT c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.EXTRA AS extra, c.COLUMN_DEFAULT AS preset,
+            EXISTS (SELECT 1 FROM information_schema.TRIGGERS g
+                     WHERE g.EVENT_OBJECT_SCHEMA = c.TABLE_SCHEMA AND g.EVENT_OBJECT_TABLE = c.TABLE_NAME
+                       AND g.EVENT_MANIPULATION = 'INSERT' AND g.ACTION_TIMING = 'BEFORE') AS triggered
+       FROM information_schema.COLUMNS c
+      WHERE c.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND c.TABLE_NAME = ? AND c.COLUMN_NAME = ?`,
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!, column],
-  )) as unknown as [Array<{ type: string; length: number | string | null; extra: string }>];
+  )) as unknown as [Array<{ type: string; length: number | string | null; extra: string; preset?: string | null; triggered?: number }>];
   const found = rows[0];
   if (found === undefined) return undefined;
-  if (found.type === 'uuid' || (found.type === 'binary' && Number(found.length) === 16)) return 'uuid';
-  return found.extra.includes('auto_increment') ? 'database' : 'nanoid';
+  const { type, preset } = found;
+  const length = Number(found.length);
+  if (found.extra.includes('auto_increment')) return 'database';
+  if (type === 'uuid' || (type === 'binary' && length === 16)) return 'uuid';
+  if (MYSQL_KEEPS_TEXT.test(type) && length >= DEFAULT_ID_LENGTH) return length >= 36 && /^uuid\(\)$/i.test(preset ?? '') ? 'uuid' : 'nanoid';
+  // MariaDB spells "no default" as the text NULL.
+  if (Number(found.triggered) === 1 || (preset != null && preset !== 'NULL')) return 'unreported';
+  return MYSQL_NUMERIC.test(type) ? 'nanoid' : 'unfit';
 }
 
 /**
@@ -309,7 +365,8 @@ async function oracleKeyFacts(
 /**
  * Who makes the key of a new row of a table, as an introspection says it.
  *
- * - `'database'`: an identity, a default, or a trigger that may set it.
+ * - `'database'`: an identity, a default, or a trigger that may set it. On MySQL
+ *   `AUTO_INCREMENT` alone, since a create leaves no other key to the database there.
  * - `'uuid'`: the driver, a random uuid, on a column that holds one.
  * - `'none'`: nobody makes a right one. On a number column the row is refused
  *   without a key; on a text column the driver writes the platform's own id,
@@ -321,6 +378,7 @@ export type NewKeyMaker = 'database' | 'uuid' | 'none';
  * [#46593] {@link NewKeyMaker} of `column`, the only key column of the table at
  * `path`. Not {@link insertKeyReading}: that one says what `create()` does,
  * and leaves a NOT NULL number to the database's own refusal, filled or not.
+ * On MySQL the two are one reading.
  *
  * `undefined` where the catalog cannot be read or the dialect is not known: an
  * introspection stays whole, and a reader claims nothing of the key.
@@ -345,20 +403,9 @@ export async function newKeyMaker(knex: Pick<Knex, 'raw' | 'client'>, path: stri
         return found && (found.type === 'uuid' ? 'uuid' : found.filled ? 'database' : 'none');
       }
       case 'mysql': {
-        const [rows] = (await knex.raw(
-          `SELECT c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length,
-                  (c.EXTRA LIKE '%auto_increment%' OR (c.COLUMN_DEFAULT IS NOT NULL AND c.COLUMN_DEFAULT <> 'NULL')
-                    OR EXISTS (SELECT 1 FROM information_schema.TRIGGERS g
-                                WHERE g.EVENT_OBJECT_SCHEMA = c.TABLE_SCHEMA AND g.EVENT_OBJECT_TABLE = c.TABLE_NAME
-                                  AND g.EVENT_MANIPULATION = 'INSERT' AND g.ACTION_TIMING = 'BEFORE')) AS filled
-             FROM information_schema.COLUMNS c
-            WHERE c.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND c.TABLE_NAME = ? AND c.COLUMN_NAME = ?`,
-          [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!, column],
-        )) as unknown as [Array<{ type: string; length: number | string | null; filled: number }>];
-        const found = rows[0];
-        if (found === undefined) return undefined;
-        if (found.type === 'uuid' || (found.type === 'binary' && Number(found.length) === 16)) return 'uuid';
-        return Number(found.filled) === 1 ? 'database' : 'none';
+        // [#47223] What `create()` acts on, so an import asks for the key wherever a create needs it.
+        const source = await mysqlKeySource(knex, path, column);
+        return source === undefined || source === 'database' || source === 'uuid' ? source : 'none';
       }
       case 'sqlite3': {
         const source = await sqliteKeySource(knex, path, column);
