@@ -87,7 +87,7 @@ export interface ReferentialIntegrityHost {
  * (the doors answer it 503) and is what a plugin driver's server fault arrives
  * as.
  */
-function isDeclaredReadFault(err: unknown): boolean {
+export function isDeclaredReadFault(err: unknown): boolean {
   return declaresServerFault(err) || err instanceof DatasourceUnavailableError;
 }
 
