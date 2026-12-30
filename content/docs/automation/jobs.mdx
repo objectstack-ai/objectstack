@@ -132,7 +132,9 @@ the default in-memory driver each server only sees itself, so **every server run
 every job**. Give the servers a shared driver
 ([Clustering](/docs/kernel/cluster)): then every server can take a run, and a
 stopped one is not missed. Only where that is not possible, set
-`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` on all but one.
+`OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` on all but one. A server with the
+switch off leaves the jobs of the others active in Setup's list of background jobs,
+and notes there since when a scheduled flow's job was held off.
 
 ## Schedule forms
 

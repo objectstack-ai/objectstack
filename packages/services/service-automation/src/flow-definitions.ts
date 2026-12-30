@@ -504,7 +504,7 @@ export function unregisterConnectorProvider(this: Pick<FlowDefinitionsHost, 'con
 
 /** The body of {@link AutomationEngine.withdrawFlow}; that method's docblock is its contract. */
 export function withdrawFlow(this: Pick<FlowCatalogWriteHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
-    this.deactivateFlowTrigger(name);
+    this.deactivateFlowTrigger(name, true);
     this.flows.delete(name);
     // [ADR-0126 §7.2] `flowLedgerDisabled` is deliberately NOT cleared. It
     // mirrors a durable row, and unregistering a flow does not delete that
@@ -551,7 +551,7 @@ export async function hydrateFlowActivations(this: Pick<FlowDefinitionsHost, 'fl
         // package switches off that package's flow of the name only.
         for (const key of this.flowSlotKeysOf(row.name)) {
             if (this.flows.has(key) && this.flowLedgerDisabled.has(key) && !disabled.includes(key)) {
-                this.deactivateFlowTrigger(key);
+                this.deactivateFlowTrigger(key, true);
                 disabled.push(key);
             }
         }
@@ -727,7 +727,7 @@ export async function toggleFlow(this: Pick<FlowDefinitionsHost, 'flows' | 'refu
     if (enabled) {
         this.activateFlowTrigger(name);
     } else {
-        this.deactivateFlowTrigger(name);
+        this.deactivateFlowTrigger(name, true);
     }
     // [#20725, ADR-0126 §7.3] Enabling a subflow arms the packaged callers
     // the gate declined onto it — through the gate, which still declines

@@ -84,6 +84,33 @@ describe('bootSeedSettled', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('starts those seconds again when another source starts in them', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        const tally = { inFlight: 1 };
+        const wait = bootSeedSettled(kernel(tally).ctx)!;
+        tally.inFlight = 0;
+        vi.advanceTimersByTime(9_000);
+        tally.inFlight = 1;
+        vi.advanceTimersByTime(1_000);
+        tally.inFlight = 0;
+        vi.advanceTimersByTime(9_000);
+        expect(await resolved(wait)).toBe(false);
+        vi.advanceTimersByTime(1_000);
+        expect(await resolved(wait)).toBe(true);
+    });
+
+    it('never resolves on a stopped kernel that no `app:seeded` reaches', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        const tally = { inFlight: 1 };
+        const { ctx, state } = kernel(tally);
+        const wait = bootSeedSettled(ctx)!;
+        state.running = false;
+        tally.inFlight = 0;
+        vi.advanceTimersByTime(60_000);
+        expect(await resolved(wait)).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('never resolves on a kernel that stopped without a shutdown, as a failed boot does', async () => {
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
         const tally = { inFlight: 1 };

@@ -74,6 +74,7 @@ const ko = {
       documentWithRows: "{{document}}({{from}}~{{to}}행)",
       errorRowPrefix: "{{row}}행: ",
       referenceNotFound: "\"{{value}}\"과(와) 일치하는 레코드가 없습니다",
+      referencePerCompany: "회사마다 자체 \"{{value}}\"이(가) 있을 수 있으며, 이 행의 회사로는 어느 것을 뜻하는지 확정할 수 없습니다 — 행에 올바른 회사를 지정하거나 레코드 ID를 사용하세요",
       referenceAmbiguous: "\"{{value}}\"이(가) 여러 레코드와 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",
       referenceOutOfScope: "\"{{value}}\"을(를) 찾았지만 {{scope}}에 속하지 않습니다",
       scopeEntry: "{{label}} \"{{value}}\"",

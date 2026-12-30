@@ -172,3 +172,162 @@ export function urlUserinfoSpan(value: string): UrlUserinfoSpan | undefined {
     colon: colon === -1 ? -1 : rawOffsets[userinfoStart + colon]!,
   };
 }
+
+/** Is what follows a host's `:` a port number, or absent? A bracketed IPv6 address keeps its own colons. */
+function hasPortOrNone(host: string): boolean {
+  const rest = host.startsWith('[') ? host.slice(host.indexOf(']') + 1) : host;
+  const colon = rest.indexOf(':');
+  if (colon === -1) return true;
+  const port = rest.slice(colon + 1);
+  return port === '' || (/^[0-9]+$/.test(port) && Number(port) <= 65535);
+}
+
+/**
+ * The one scheme whose client takes a comma-separated host list
+ * (`mongodb://h1:27017,h2:27017`). `pg`, `mysql2` and the libsql client refuse
+ * one, so under their schemes the text after the `:` is judged whole.
+ */
+const HOST_LIST_SCHEME_RE = /^mongodb(?:\+srv)?:/i;
+
+/** Where the login of an address no client can read sits ({@link unreadableLoginSpan}). */
+export interface UnreadableLoginSpan {
+  /** Offset in the authored string of the FIRST `:` of the authority. */
+  colon: number;
+  /** Offset in the authored string of the LAST `@` of the whole address. */
+  end: number;
+  /**
+   * Is it certain that a login was written and that `end` is where the host
+   * starts? Then the address without the span is the address its author meant.
+   * It is not certain with a second `@`, or where the text reads as well as an
+   * address with no login: a host list, an IPv6 host or a number after the `:`,
+   * a `?name=value` before the `@`, or something else than a host after it. (A
+   * word for a port and an `@` in the path read like a login too; no address with
+   * such a port ever connected.)
+   */
+  hostIsCertain: boolean;
+}
+
+/** `host`, `host:port` or a comma list of them, up to the path, query, fragment or the end. */
+const HOSTS_THEN_END_RE = /^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::[0-9]+)?(?:,[a-z0-9._-]+(?::[0-9]+)?)*(?=[/?#]|$)/i;
+
+/**
+ * The login of an address no database client can read, or `undefined` for every
+ * other string: the authority holds no `@`, what follows a `:` in it is not a
+ * port number, and an `@` stands further on. An address reads that way when a
+ * reserved character of its password (`/`, `?` or `#`) is written as it is
+ * instead of percent-encoded (`mysql://user:pa/ss@host/db`): the character ends
+ * the authority inside the password.
+ *
+ * The datasource write door refuses such an address and the datasource read
+ * leaves out everything from the `:` to the last `@`, judged here once for both.
+ * It is a function beside {@link urlUserinfoSpan}: that one reads what a client
+ * reads, this one an address no client reads.
+ *
+ * A readable address stays what it is, whatever its path or query holds: a host
+ * with no port (`https://host/a:b@c`), a mongodb host list
+ * (`mongodb://h1:27017,h2:27017/db?x=a@b`), a bracketed IPv6 host.
+ * A `file:` url names a path and has no login.
+ */
+export function unreadableLoginSpan(value: string): UnreadableLoginSpan | undefined {
+  const { text, rawOffsets } = urlAsParsed(value);
+  const start = authorityStart(text);
+  if (start === undefined || /^file:/i.test(text)) return undefined;
+  const length = text.slice(start).search(/[/?#]/);
+  if (length === -1) return undefined;
+  const authority = text.slice(start, start + length);
+  const at = text.lastIndexOf('@');
+  const hosts = HOST_LIST_SCHEME_RE.test(text) ? authority.split(',') : [authority];
+  if (authority.includes('@') || at < start || hosts.every(hasPortOrNone)) return undefined;
+  const login = text.slice(start, at);
+  const hostIsCertain = !login.includes('@')
+    && !/^\[|^[^/?#]*,|^[^:]*:[0-9]+[/?#]|\?[^=]*=/.test(login)
+    && HOSTS_THEN_END_RE.test(text.slice(at + 1));
+  return { colon: rawOffsets[start + authority.indexOf(':')]!, end: rawOffsets[at]!, hostIsCertain };
+}
+
+/**
+ * A query key or value (one side of a pair already split at `&` and its first
+ * `=`) as `URLSearchParams` reads it, which is what `mysql2`, `pg` and `mongodb`
+ * read a query through: `+` is a space, `%XX` is a byte, and the bytes are read
+ * as UTF-8 with U+FFFD where they are none. A `%` with no two hex digits after
+ * it stays as it is. The libsql client throws on what is no UTF-8. Nothing
+ * throws here.
+ */
+export function decodeQueryPart(raw: string): string {
+  return new URLSearchParams(`x=${raw}`).get('x') ?? '';
+}
+
+/** The raw `key=value` pairs of a URL-ish string's query: from the first `?` to the `#`, split on `&`. */
+export function urlQueryPairs(value: string): string[] {
+  const hashIdx = value.indexOf('#');
+  const head = hashIdx === -1 ? value : value.slice(0, hashIdx);
+  const queryIdx = head.indexOf('?');
+  return queryIdx === -1 ? [] : head.slice(queryIdx + 1).split('&');
+}
+
+/**
+ * The secret members of the TLS options object a client takes. `mysql2@3.26.1`
+ * hands `ca`, `cert`, `ciphers`, `crl`, `ecdhCurve`, `key`, `maxVersion`,
+ * `minVersion`, `passphrase`, `pfx`, `secureOptions` and `sigalgs` to
+ * `tls.createSecureContext` (`lib/tls_secure_context.js`); these three are the
+ * secret ones, the rest is public.
+ */
+export const SSL_SECRET_MEMBERS: readonly string[] = ['key', 'passphrase', 'pfx'];
+
+/**
+ * The text of an `ssl` query parameter as the client reads it, and the TLS
+ * options object it holds, if it holds one. An array is an object to the client
+ * and opens TLS, but none of its members is an option: `options` is `{}`.
+ */
+function sslParam(rawValue: string): { text: string; options?: Record<string, unknown>; isArray?: true } {
+  const text = decodeQueryPart(withoutAsciiTabOrNewline(rawValue));
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (Array.isArray(parsed)) return { text, options: {}, isArray: true };
+    if (parsed && typeof parsed === 'object') return { text, options: parsed as Record<string, unknown> };
+  } catch {
+    // No JSON: a profile name, or nothing the client reads.
+  }
+  return { text };
+}
+
+/**
+ * The {@link SSL_SECRET_MEMBERS} the raw value of an `ssl` query parameter
+ * holds: the members of the JSON object it decodes to, in any letter case, with
+ * a non-empty value. A value that is no JSON object gives the client no TLS
+ * options; it is judged by the member names it spells (`"key":`).
+ */
+export function sslParamSecretMembers(rawValue: string): string[] {
+  const { text, options, isArray } = sslParam(rawValue);
+  const named = options && !isArray
+    ? Object.entries(options).filter(([, member]) => Boolean(member)).map(([name]) => name.toLowerCase())
+    : [...text.matchAll(/"([^"\\]*)\\*"\s*:/g)].map((match) => match[1]!.toLowerCase());
+  return SSL_SECRET_MEMBERS.filter((member) => named.includes(member));
+}
+
+/**
+ * An `ssl` pair that holds a secret member, as the read serves it: the same
+ * parameter with the rest of its TLS options, percent-encoded, so an edit of
+ * another part of the address keeps `ca`, `cert` and `rejectUnauthorized`. An
+ * object with nothing left, and an array, is served as `{}`, for which the
+ * client still opens TLS. `undefined`, the pair left out whole, when the value
+ * is neither: the client refuses such a value.
+ */
+export function sslPairWithoutSecrets(rawPair: string): string | undefined {
+  const splitIdx = rawPair.indexOf('=');
+  const { options } = sslParam(rawPair.slice(splitIdx + 1));
+  if (!options) return undefined;
+  const rest = Object.entries(options).filter(([name]) => !SSL_SECRET_MEMBERS.includes(name.toLowerCase()));
+  return `${rawPair.slice(0, splitIdx + 1)}${encodeURIComponent(JSON.stringify(Object.fromEntries(rest)))}`;
+}
+
+/** {@link sslParamSecretMembers} over every `ssl` parameter of a URL's query, named in any letter case. */
+export function urlSslSecretMembers(value: string): string[] {
+  const found = urlQueryPairs(value).flatMap((rawPair) => {
+    const pair = withoutAsciiTabOrNewline(rawPair);
+    const splitIdx = pair.indexOf('=');
+    if (splitIdx === -1 || decodeQueryPart(pair.slice(0, splitIdx)).toLowerCase() !== 'ssl') return [];
+    return sslParamSecretMembers(pair.slice(splitIdx + 1));
+  });
+  return SSL_SECRET_MEMBERS.filter((member) => found.includes(member));
+}

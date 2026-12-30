@@ -8,13 +8,17 @@
  * wrong until the next change of a child, and carried into every total above.
  * The engine's value stands now, as it does for a stored computed field.
  *
+ * [#47162] So it does on every other write of a stored parent.
+ *
  * Each case compares the stored rows with those of the same change with no hook.
  * The same on SQLite, PostgreSQL and MySQL, for `updateEach`:
  * `packages/rest/src/update-each-dialects-one-sum-46908.test.ts`.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from './engine.js';
+import { backfillSummaryNulls } from './summary-backfill.js';
+import { readonlyStripWarning } from './validation/rule-validator.js';
 
 type Row = Record<string, any>;
 type Hook = (ctx: any) => Promise<void> | void;
@@ -216,5 +220,101 @@ describe('[#47095] a hook of the parent that writes over a roll-up on its recomp
     await engine.update('shelf', { id: 's1', note: 'x', total: 5 }, { ...USER, onFieldsDropped: (event: unknown) => { dropped.push(event); } });
     expect(db.rowsOf('shelf').get('s1')).toMatchObject({ total: 30, note: 'x' });
     expect(dropped).toEqual([{ object: 'shelf', fields: ['total'], reason: 'readonly' }]);
+  });
+
+  /**
+   * [#47162] The same on every other write of a stored parent. The one value of
+   * a roll-up that is not the engine's is one that system code sent itself.
+   */
+  describe('[#47162] on a write of the parent that is no recompute', () => {
+    const WRITES: Array<[title: string, write: (engine: any) => Promise<unknown>]> = [
+      ['an edit by a person', (e) => e.update('shelf', { id: 's1', note: 'x' }, USER)],
+      ['an edit that sends the total along', (e) => e.update('shelf', { id: 's1', note: 'x', total: 5 }, USER)],
+      ['an edit by the system', (e) => e.update('shelf', { id: 's1', note: 'x' }, SYS)],
+      ['a system write that sends a total', (e) => e.update('shelf', { id: 's1', note: 'x', total: 5 }, SYS)],
+      ['an update by condition', (e) => e.update('shelf', { note: 'x' }, { ...USER, where: { region: 'r1' }, multi: true })],
+      ['a system update by condition that sends a total', (e) => e.update('shelf', { note: 'x', total: 5 }, { ...SYS, where: { region: 'r1' }, multi: true })],
+      ['`updateEach`', (e) => e.updateEach('shelf', [{ where: { id: 's1' }, data: { note: 'x' } }, { where: { id: 's2' }, data: { note: 'y' } }], USER)],
+      ['a batch with a change of a child', (e) => e.deferSummaryRecompute(async () => {
+        await e.update('shelf', { id: 's1', note: 'x' }, USER);
+        await e.update('line', { id: 'l1', amount: 2 }, USER);
+        await e.update('shelf', { id: 's1', note: 'z' }, USER);
+      })],
+    ];
+
+    // Less the hooks that freeze the payload: the engine cannot hand a caller's own value back to one.
+    describe.each(HOOKS.filter(([, , , same]) => !same))('a hook that %s', (_title, hook, priority) => {
+      it.each(WRITES)('changes no total that is stored: %s', async (_write, write) => {
+        const runs = await withAndWithout(write, hook, priority);
+        expect(runs.with.rows).toEqual(runs.without.rows);
+        // No read of the children, and no other statement, is added for it.
+        expect(runs.with.calls).toEqual(runs.without.calls);
+      });
+    });
+
+    it('a hook that hands back a frozen payload with another total', async () => {
+      beforeUpdate((ctx) => { ctx.input.data = Object.freeze({ ...ctx.input.data, note: 'kept', total: 999 }); });
+      await engine.update('shelf', { id: 's1', note: 'x' }, USER);
+      expect(db.rowsOf('shelf').get('s1')).toMatchObject({ total: 30, note: 'kept' });
+    });
+
+    it('stores the total that system code sends, on one record and on many', async () => {
+      await engine.update('shelf', { id: 's1', total: 5 }, SYS);
+      expect(db.rowsOf('shelf').get('s1')!.total).toBe(5);
+      await engine.update('shelf', { total: 6 }, { ...SYS, where: { region: 'r1' }, multi: true });
+      expect([...db.rowsOf('shelf').values()].map((row) => row.total)).toEqual([6, 6]);
+    });
+
+    it('leaves the value that a beforeInsert hook sets on the creation of a parent, and keeps it on an edit', async () => {
+      engine.registerHook('beforeInsert', async (ctx: any) => { ctx.input.data.total = 99; }, { object: 'shelf' });
+      beforeUpdate(total999);
+      await engine.insert('shelf', { id: 's3' }, USER);
+      expect(db.rowsOf('shelf').get('s3')!.total).toBe(99);
+      await engine.update('shelf', { id: 's3', note: 'x' }, USER);
+      expect(db.rowsOf('shelf').get('s3')).toMatchObject({ total: 99, note: 'x' });
+    });
+
+    it('a caller\'s total is dropped, reported and refused as with no hook', async () => {
+      beforeUpdate(total999);
+      const dropped: unknown[] = [];
+      await engine.update('shelf', { id: 's1', note: 'x', total: 5 }, { ...USER, onFieldsDropped: (event: unknown) => { dropped.push(event); } });
+      expect(db.rowsOf('shelf').get('s1')).toMatchObject({ total: 30, note: 'x' });
+      expect(dropped).toEqual([{ object: 'shelf', fields: ['total'], reason: 'readonly' }]);
+      await expect(engine.update('shelf', { id: 's1', note: 'y', total: 5 }, { ...USER, strictReadonlyWrites: true }))
+        .rejects.toMatchObject({ code: 'ERR_READONLY_FIELD_REJECTED' });
+      expect(db.rowsOf('shelf').get('s1')!.note).toBe('x');
+      // The hook's own value is no field the caller sent.
+      dropped.length = 0;
+      await engine.update('shelf', { id: 's1', note: 'z' }, { ...USER, strictReadonlyWrites: true, onFieldsDropped: (event: unknown) => { dropped.push(event); } });
+      expect(dropped).toEqual([]);
+    });
+
+    it('the log line for the caller\'s total does not name a hook as the way to write it', async () => {
+      beforeUpdate(total999);
+      const warn = vi.spyOn(engine.logger, 'warn').mockImplementation(() => {});
+      await engine.update('shelf', { id: 's1', note: 'x', total: 5 }, USER);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([readonlyStripWarning('total', 'shelf', { preserveAuditApplies: true, rollUp: true })]);
+    });
+
+    it('a stored computed field, a validation rule and the total above read the stored total', async () => {
+      const objects = OBJECTS.map((object) => (object.name !== 'shelf' ? object : {
+        ...object,
+        fields: { ...object.fields, twice: { type: 'number', expression: 'record.total * 2' } },
+        validations: [{ type: 'script', name: 'limit', message: 'over the limit', severity: 'error', condition: 'record.total > 100' }],
+      }));
+      await boot(objects);
+      beforeUpdate(total999);
+      await engine.update('shelf', { id: 's1', note: 'x' }, USER);
+      expect(db.rowsOf('shelf').get('s1')).toMatchObject({ total: 30, twice: 60, note: 'x' });
+      expect(db.rowsOf('region').get('r1')!.grand).toBe(40);
+    });
+
+    it('the backfill of empty totals stores the sum', async () => {
+      db.rowsOf('shelf').get('s1')!.total = null;
+      beforeUpdate(total999);
+      const report = await backfillSummaryNulls(engine, { info() {}, warn() {} }, { apply: true, objects: ['shelf'] });
+      expect(report).toMatchObject({ filled: 1, failures: [] });
+      expect(db.rowsOf('shelf').get('s1')!.total).toBe(30);
+    });
   });
 });

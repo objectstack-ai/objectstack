@@ -25,6 +25,7 @@ import {
   blankWithCompany, companiesAsFarAsKnown, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
 } from './company-match-key.js';
 import { CompanyReferences, NumberLookup, type HeldValue, type OpenRow } from './company-reference.js';
+import { reportedCellError } from './reported-cell-error.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
@@ -143,7 +144,8 @@ export interface ImportRowResult {
    * [#25582] Every cell error of a failed row, one element per failed cell in
    * column order, each `{ field, code, message }` (`ImportRowResultSchema.errors`),
    * plus `scope` on a `reference_out_of_scope` cell (the row's own columns the
-   * lookup was resolved within, #36794),
+   * lookup was resolved within, #36794) and `perCompany` on a
+   * `reference_not_found` cell whose number has records but no certain company (#47075),
    * so one import names every bad cell instead of one per re-import. Filled
    * only from `coerceRow`'s cell errors, where `field` / `code` / `error` above
    * are element 0. ⛔ Never on a validate-verdict row or a refused write: their
@@ -2306,7 +2308,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           errCount++;
           results[i] = {
             row: rowNo, ok: false, action: 'failed', field: first.field, code: first.code, error: first.message,
-            errors: errors.map(({ field, code, message, scope }) => ({ field, code, message, ...(scope ? { scope } : {}) })),
+            errors: errors.map(reportedCellError),
           };
         } else if (shared && shared.rowNos.length > 1) {
           // [#26133] Another row of this import carries the same key.

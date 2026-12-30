@@ -737,6 +737,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **rule** | `string` | optional | The `name` of the ADVISORY validation rule this finding reports. Present only on an advisory rule hit. |
 | **severity** | `Enum<'warning' \| 'info'>` | optional | The advisory rule's declared severity, `warning` or `info`. Present only on an advisory rule hit. |
 | **scope** | `{ field: string; value: string }[]` | optional | The row columns a scoped lookup cell was resolved within, each with the cell the row gave it, in the order the refusal names them. Present only on an import cell error whose `code` is `reference_out_of_scope`: the value matches a record, but none within these columns, so a client can name the scoping column and its cell in its own text instead of parsing `message`. |
+| **perCompany** | `true` | optional | Tells a number whose company is not settled apart from one that no record has. Present, and always `true`, only on an import cell error whose `code` is `reference_not_found`: each company can have its own such number, the caller can read a record that has it, and the company of the row does not settle which one is meant. Naming the right company in the row, or writing the record id, settles it. Absent where the caller can read no record with the number, whether or not one exists. |
 
 
 ---
@@ -880,6 +881,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **rule** | `string` | optional | The `name` of the ADVISORY validation rule this finding reports. Present only on an advisory rule hit. |
 | **severity** | `Enum<'warning' \| 'info'>` | optional | The advisory rule's declared severity, `warning` or `info`. Present only on an advisory rule hit. |
 | **scope** | `{ field: string; value: string }[]` | optional | The row columns a scoped lookup cell was resolved within, each with the cell the row gave it, in the order the refusal names them. Present only on an import cell error whose `code` is `reference_out_of_scope`: the value matches a record, but none within these columns, so a client can name the scoping column and its cell in its own text instead of parsing `message`. |
+| **perCompany** | `true` | optional | Tells a number whose company is not settled apart from one that no record has. Present, and always `true`, only on an import cell error whose `code` is `reference_not_found`: each company can have its own such number, the caller can read a record that has it, and the company of the row does not settle which one is meant. Naming the right company in the row, or writing the record id, settles it. Absent where the caller can read no record with the number, whether or not one exists. |
 
 ### Nested Shape: `ValidateDataIssue.scope[number]`
 

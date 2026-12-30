@@ -105,7 +105,11 @@ const upsert = (matchFields: string[]): Partial<RunImportOptions> => ({ writeMod
 const PER_COMPANY = (value: string, label = 'Order') => `${label}: each company can have its own "${value}", and the company of this row does not settle which one is meant. `
   + 'Name the right company in the row, or use the record id';
 const PLAIN = (value: string, label = 'Order') => `${label}: no record matches "${value}"`;
-const refused = (error: string) => [expect.objectContaining({ ok: false, code: 'reference_not_found', error })]; // adr0112-ok: D6 field-level code, not the error catalog
+/** One refused row. Its first cell error carries `perCompany` with the sentence of a number each company can have, and with no other (#47075). */
+const refused = (error: string, field = 'order') => [expect.objectContaining({
+  ok: false, code: 'reference_not_found', error, // adr0112-ok: D6 field-level code, not the error catalog
+  errors: expect.arrayContaining([{ field, code: 'reference_not_found', message: error, ...(error.includes('each company') ? { perCompany: true } : {}) }]), // adr0112-ok: D6 field-level code, not the error catalog
+})];
 const linked = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.order);
 
 describe('[#47053] the company a number is looked up in', () => {
@@ -639,6 +643,22 @@ describe('[#47053] how often an import asks', () => {
   });
 });
 
+describe('[#47075] the report tells a number of an unsettled company apart by data', () => {
+  const marks = (done: Awaited<ReturnType<typeof run>>) => done.results.map((r) => r.errors?.map((e) => [e.field, e.perCompany]));
+
+  it('per cell, on a dry run and on the import, where one row has both kinds', async () => {
+    for (const dryRun of [true, false]) {
+      const done = await run(world({ person: null }), [{ order: 'X-1', second: 'X-9' }, { order: 'X-9', second: 'X-1' }], { dryRun });
+      expect(marks(done), String(dryRun)).toEqual([[['order', true], ['second', undefined]], [['order', undefined], ['second', true]]]);
+      expect(done.results[0].errors![1], 'the key is left out, not sent as undefined').not.toHaveProperty('perCompany');
+    }
+  });
+
+  it('⛔ not where only records the caller cannot read have the number', async () => {
+    expect(marks(await run(world({ hidden: ['o1', 'o2'] }), [{ order: 'X-1' }]))).toEqual([[['order', undefined]]]);
+  });
+});
+
 describe('[#47053] a document and its lines', () => {
   const lineMeta = new Map<string, ExportFieldMeta>([
     ['invoice', { name: 'invoice', type: 'master_detail', label: 'Invoice', reference: 'cr_payment' }],
@@ -662,6 +682,7 @@ describe('[#47053] a document and its lines', () => {
     const fresh = world({ rows: only2 });
     expect(says(await documents(fresh, [{ no: 'N-1', [CO]: 'Unit c2' }], [{ item: 'X-1' }]))).toEqual([undefined]);
     expect(says(await documents(world({ rows: only2 }), [{ no: 'N-1' }], [{ item: 'X-1' }]))).toEqual([PER_COMPANY('X-1', 'Item')]);
+    expect((await documents(world({ rows: only2 }), [{ no: 'N-1' }], [{ item: 'X-1' }])).results[0].errors).toEqual([expect.objectContaining({ field: 'item', perCompany: true })]);
     expect(says(await documents(world({ rows: only2 }), [{ no: 'N-1', [CO]: 'Unit c2' }], [{ item: 'X-3', [CO]: 'Unit c1' }]))).toEqual([undefined]);
     const stored = world({ sources: [['invoice', 'cr_payment']], rows: { ...only2, cr_payment: [{ id: 'p2', no: 'N-1', [CO]: 'c2' }] } });
     expect(says(await documents(stored, [{ no: 'N-1' }], [{ item: 'X-1' }]))).toEqual([undefined]);
@@ -750,7 +771,7 @@ describe('[#47053] a document and its lines', () => {
 describe('[#47083] a title that is itself unique inside a company', () => {
   const acme = (id: string, company: string | null, more: Row = {}): Row => ({ id, name: 'Acme', [CO]: company, organization_id: 'org', ...more });
   const accounts = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.account);
-  const REFUSED = refused(PER_COMPANY('Acme', 'Account'));
+  const REFUSED = refused(PER_COMPANY('Acme', 'Account'), 'account');
   /** The same in a dry run and for real. */
   const both = async (make: () => ReturnType<typeof world>, rows: Row[], more: Partial<RunImportOptions> = {}) => {
     const w = make();
@@ -809,7 +830,7 @@ describe('[#47083] a title that is itself unique inside a company', () => {
 
   it('⛔ nothing is said of one the caller cannot read, and two in the one company are ambiguous', async () => {
     const hidden = await both(() => world({ hidden: ['a2'], rows: { cr_account: [acme('a2', 'c2')] } }), [{ account: 'Acme' }]);
-    expect(hidden.done.results).toEqual(refused(PLAIN('Acme', 'Account')));
+    expect(hidden.done.results).toEqual(refused(PLAIN('Acme', 'Account'), 'account'));
     const twice = await both(() => world({ rows: { cr_account: [acme('a1', 'c1'), acme('a3', 'c1')] } }), [{ account: 'Acme' }]);
     expect(twice.done.results[0]).toMatchObject({ ok: false, code: 'reference_ambiguous' }); // adr0112-ok: D6 field-level code, not the error catalog
   });
@@ -827,7 +848,7 @@ describe('[#47083] a title that is itself unique inside a company', () => {
         ? { name, nameField: 'name', fields: { name: TEXT, email: { type: 'text', unique: 'company' }, [CO]: TEXT } } : { name, ...DECLARATIONS[name] } })) as any,
     };
     const make = () => world({ more: byMail, rows: { cr_account: [acme('a2', 'c2', { email: 'a@acme.test' })] } });
-    expect((await both(make, [{ account: 'a@acme.test' }])).done.results).toEqual(refused(PER_COMPANY('a@acme.test', 'Account')));
+    expect((await both(make, [{ account: 'a@acme.test' }])).done.results).toEqual(refused(PER_COMPANY('a@acme.test', 'Account'), 'account'));
     expect(accounts((await both(make, [{ account: 'a@acme.test', [CO]: 'Unit c2' }, { account: 'Acme' }])).w)).toEqual(['a2', 'a2']);
   });
 

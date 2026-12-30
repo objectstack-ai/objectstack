@@ -71,6 +71,8 @@
 
 import { redactDatasourceConfig, refusedCredentialKeys } from '../data/datasource-credential-redaction';
 import { resolveDriverId } from '../data/driver/config-registry.zod';
+import { mongoOptionSpellings } from '../data/driver/mongo-option-name';
+import { unreadableLoginSpan } from '../data/driver/url-boundary';
 import { redactConnectorItem } from '../integration/connector-credential-redaction';
 import { derivedCredentialRedactorFor } from './metadata-credential-fields';
 import { redactPackageItem, restorePackageValues } from './package-manifest-redaction';
@@ -292,13 +294,31 @@ export type MetadataCarryForwardRetirement = (
  * `config`"), so nothing reads the stored copy, and no door accepts it. The
  * former alias spellings and a URL-embedded password are not that slot: they
  * stay carried forward.
+ *
+ * One stored address goes with the slot: the one no client can read because its
+ * login holds a reserved character as it is (`unreadableLoginSpan`). The refusal
+ * of such an address asks for exactly this edit, the address without its login
+ * and the secret bound, and the read serves the address in that form already.
+ * Put back, it would keep the datasource unreachable beside a working secret.
+ * Only on the save that binds the secret, so no other edit moves the address;
+ * and only where the served form is certain to name the author's host
+ * (`hostIsCertain`): elsewhere the stored address stays until the author writes
+ * another.
  */
-function datasourceInlineCredentialsRetiredByBinding(incoming: Record<string, unknown>): string[] {
+function datasourceInlineCredentialsRetiredByBinding(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown> | undefined,
+): string[] {
   const external = incoming.external;
   if (!external || typeof external !== 'object' || Array.isArray(external)) return [];
   const ref = (external as { credentialsRef?: unknown }).credentialsRef;
   if (typeof ref !== 'string' || ref === '') return [];
-  return refusedCredentialKeys(incoming.driver).map((key) => `config.${key}`).sort();
+  const storedRef = (stored?.external as { credentialsRef?: unknown } | null | undefined)?.credentialsRef;
+  const config = ref !== storedRef ? stored?.config : undefined;
+  const unreadable = config && typeof config === 'object' && !Array.isArray(config)
+    ? Object.entries(config).filter(([, value]) => typeof value === 'string' && unreadableLoginSpan(value)?.hostIsCertain === true)
+    : [];
+  return [...refusedCredentialKeys(incoming.driver), ...unreadable.map(([key]) => key)].map((key) => `config.${key}`).sort();
 }
 
 /**
@@ -332,11 +352,41 @@ function datasourceConfigCredentialsRetiredByDriverChange(
   return redactDatasourceConfig(stored.driver, config as Record<string, unknown>).redactedKeys.map((key) => `config.${key}`);
 }
 
-/** `datasource`: the union of the two rules above, sorted, each position once. */
+/**
+ * `datasource`, driver mongodb: a body that writes an option of `config.options`
+ * in another letter case than the stored one, and no longer in the stored one,
+ * retires the withheld positions of the stored spelling. The client reads both
+ * spellings as ONE option (`data/driver/mongo-option-name.ts`), so what the
+ * author wrote is that option: the stored value put back beside it would stand
+ * twice, and the client would take whichever comes last. A body that keeps the
+ * stored spelling, or names the option in none, retires nothing.
+ */
+function datasourceOptionsRetiredByRespelling(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown> | undefined,
+): string[] {
+  if (resolveDriverId(incoming.driver) !== 'mongodb' || resolveDriverId(stored?.driver) !== 'mongodb') return [];
+  const optionsOf = (item: Record<string, unknown> | undefined): Record<string, unknown> | undefined => {
+    const config = item?.config as { options?: unknown } | null | undefined;
+    const options = config && typeof config === 'object' ? config.options : undefined;
+    return options && typeof options === 'object' && !Array.isArray(options)
+      ? (options as Record<string, unknown>)
+      : undefined;
+  };
+  const sent = optionsOf(incoming);
+  if (!sent || !optionsOf(stored)) return [];
+  return redactDatasourceConfig(stored!.driver, stored!.config as Record<string, unknown>).redactedPaths
+    .filter(([slot, option]) => slot === 'options' && option !== undefined && sent[option] === undefined
+      && mongoOptionSpellings(sent, option).some((spelling) => sent[spelling] != null))
+    .map((path) => `config.${path.join('.')}`);
+}
+
+/** `datasource`: the union of the three rules above, sorted, each position once. */
 function datasourceCarryForwardRetirement(incoming: Record<string, unknown>, stored?: Record<string, unknown>): string[] {
   return Array.from(new Set([
-    ...datasourceInlineCredentialsRetiredByBinding(incoming),
+    ...datasourceInlineCredentialsRetiredByBinding(incoming, stored),
     ...datasourceConfigCredentialsRetiredByDriverChange(incoming, stored),
+    ...datasourceOptionsRetiredByRespelling(incoming, stored),
   ])).sort();
 }
 

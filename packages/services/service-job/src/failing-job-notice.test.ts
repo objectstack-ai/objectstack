@@ -174,6 +174,14 @@ describe('the notice is asked for', () => {
     expect(deliver.mock.calls[1][0].payload.count).toBe(5);
   });
 
+  it('leaves out a job that no server runs while scheduled work is switched off', async () => {
+    engine.tables.sys_job.push(failing('a'), { ...failing('b'), held_off_since: '2026-12-25T09:50:00.000Z' });
+    const { notice, deliver } = noticeWith({ outcome: 'notified' });
+    await notice.afterFailedRun(job('a'));
+    expect(deliver.mock.calls[0][0].payload.count).toBe(1);
+    expect(job('b').failure_notice_at).toBeUndefined();
+  });
+
   it('a notice another server sent marks nothing here', async () => {
     engine.tables.sys_job.push(failing('a'));
     const { notice, deliver } = noticeWith({ outcome: 'notified', deduped: true });

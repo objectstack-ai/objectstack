@@ -320,6 +320,19 @@ describe('[#47053] a reference cell by a number that is unique inside a company'
       expect(await one('zhang', PAYMENT, { doc: 'U-3', hidden_order: 'H-1' }, 'hidden_order')).toMatchObject({ error: expect.stringContaining(PER_COMPANY('Hidden order', 'H-1')) });
     });
 
+    it('[#47075] the report marks such a cell by data, and not one whose number only others can read', async () => {
+      for (const dryRun of [true, false]) {
+        const { results } = await post('both', PAYMENT, { dryRun, rows: [
+          { doc: 'M-1', [CO]: 'South', own_order: 'Q-1B' }, { doc: 'M-2', [CO]: 'South', own_order: 'Q-4' }, { doc: 'M-3', [CO]: 'South', own_order: 'Q-404' },
+        ] });
+        expect(results.map((r: Row) => r.errors.map((e: Row) => [e.field, e.code, e.perCompany])), String(dryRun)).toEqual([
+          [['own_order', 'reference_not_found', true]], // adr0112-ok: D6 field-level code, not the error catalog
+          [['own_order', 'reference_not_found', undefined]], // adr0112-ok: D6 field-level code, not the error catalog
+          [['own_order', 'reference_not_found', undefined]], // adr0112-ok: D6 field-level code, not the error catalog
+        ]);
+      }
+    });
+
     it('a company the person may not act for is refused as its create is, and nothing is written', async () => {
       const before = await held(PAYMENT, 'doc', 'order');
       const done = await load('zhang', PAYMENT, [{ doc: 'F-1', [CO]: 'South', order: 'X-1' }]);

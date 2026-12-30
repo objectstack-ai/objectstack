@@ -19,6 +19,7 @@ import {
 import type { PackagelessOverlayCensus, PackagelessOverlayMigration } from '@objectstack/metadata-protocol';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   incompleteAnswer,
@@ -402,7 +403,7 @@ export default class MigratePackagelessOverlays extends Command {
     if (json) {
       reads.notice(true);
       await emitJson({
-        database: stack.dbLabel,
+        database: reportedDatabase(stack).database,
         apply,
         hostConfig: stack.composition.hostConfigPath,
         installedPackages: installedPackagesOf(stack.composition),
@@ -424,7 +425,7 @@ export default class MigratePackagelessOverlays extends Command {
       return exitCode;
     }
 
-    printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+    printReportedDatabase(stack);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
     printInstalledPackages(stack.composition, 'A row stored over a name it ships counts as environment metadata here.');

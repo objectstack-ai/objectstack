@@ -837,7 +837,8 @@ The first line that applies says which company that is:
 - **What is not certain fails**, with `reference_not_found`, and nothing of the row is written: a
   company that cannot be told, or one that does not have the number. The sentence says that each
   company can have its own number. Name the right company in `owning_company_id`, or put the record
-  id in the cell.
+  id in the cell. The cell error also carries `perCompany: true`, so a client can tell such a cell from
+  a number that no record has, without reading the sentence. The import wizard does so.
 - **A record the person cannot read is never found and never mentioned.** Where they can read no
   record with the number, the cell answers what it answers for a number nobody has.
 - **An organization with no company, or with one,** has nothing to tell apart: the number finds its

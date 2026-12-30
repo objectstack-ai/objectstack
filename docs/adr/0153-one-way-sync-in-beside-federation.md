@@ -1,6 +1,6 @@
 # ADR-0153: One-way sync-in beside federation — a connector or a federated object, a warehouse table included, fills an ordinary object marked `synced`, read-only to members, written back only through declared actions
 
-**Status**: Proposed (2026-11-10). `docs/adr/` is Tier H (Prime Directive #14): this record becomes **Accepted** by the maintainer's merge or an authorised approval. **This record declares; it implements nothing**: no schema, no code, no changeset. The child cards under [Children the epic files on acceptance](#children-the-epic-files-on-acceptance) are filed by the epic [#31763](https://github.com/objectstack-ai/objectstack/issues/31763) after acceptance and ⛔ never before it. · **Amends** [ADR-0015](./0015-external-datasource-federation.md) §2.2 by one dated note: its non-goals point mirrors at the retired `DataSync`, and now point here. · **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D4: a `synced` object without a readable owner does not declare `sharingModel: 'private'`. See the note under D4.
+**Status**: Proposed (2026-11-10). `docs/adr/` is Tier H (Prime Directive #14): this record becomes **Accepted** by the maintainer's merge or an authorised approval. **This record declares; it implements nothing**: no schema, no code, no changeset. The child cards under [Children the epic files on acceptance](#children-the-epic-files-on-acceptance) are filed by the epic [#31763](https://github.com/objectstack-ai/objectstack/issues/31763) after acceptance and ⛔ never before it. · **Amends** [ADR-0015](./0015-external-datasource-federation.md) §2.2 by one dated note: its non-goals point mirrors at the retired `DataSync`, and now point here. · **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D4: a `synced` object without a readable owner does not declare `sharingModel: 'private'`. See the note under D4. · **Amended** (2026-12-30, #46522) — D8: scheduled work is on by default, and a pull job without an organization refuses the boot only where scheduled work was switched on by name. See the note under D8.
 
 - **Date**: 2026-11-10
 - **Card**: [#31780](https://github.com/objectstack-ai/objectstack/issues/31780) (p1, `domain:spec`), the P1 child of the epic [#31763](https://github.com/objectstack-ai/objectstack/issues/31763). Its "Decisions the ADR must take" list, D1–D10 with a default each, is this record's skeleton; where a decision below departs from the card's default, the decision says so and why.
@@ -34,7 +34,7 @@
 6. **Write-back is a declared action** that calls the source; the next pull brings the change home. No bidirectional sync, no merge, no overlay ([D5](#d5--write-back-only-through-declared-actions)).
 7. **Drift refuses the pull**, judged against the federation catalog, the OpenAPI operation's declared response, or the records themselves ([D6](#d6--drift-a-mapped-source-column-that-is-gone-refuses-the-pull)).
 8. **One run record per pull**, `sys_sync_run`, organization-owned, beside the job ledger ([D7](#d7--the-run-record-sys_sync_run-beside-sys_job_run)).
-9. **A pull runs as the system, in a declared organization**; under a walled posture a pull job that names none is refused by name, at boot and at the runtime door. This narrows ruling `5974483403` Q2-O1 for the pull form under `group` ([D8](#d8--execution-identity-and-organization)).
+9. **A pull runs as the system, in a declared organization**; under a walled posture a pull job that names none is refused by name, at boot (see the note of 2026-12-30 under D8) and at the runtime door. This narrows ruling `5974483403` Q2-O1 for the pull form under `group` ([D8](#d8--execution-identity-and-organization)).
 10. **Open source, Apache-2.0** (ruled, [D9](#d9--open-source-placement-ruled)). **Transforms are the partners' job**, and the guide says so ([D10](#d10--the-three-way-rule-and-the-partner-stance)).
 11. **Studio may create a pull job**, the one job shape a runtime writer can name, once a runtime-stored job is scheduled, which nothing does today ([D11](#d11--the-studio-door-a-runtime-pull-job)).
 
@@ -910,6 +910,30 @@ mapping's read position; how the sweep keeps it is open for the engine child.
     nothing, so the boot judges no pull job and is not refused; the next boot with the switch on judges every one.
     The install route and the runtime door judge regardless of the switch, because the author is there to fix the
     job when it is written.
+    > **Amendment note (2026-12-30, card [#46819](https://github.com/objectstack-ai/objectstack/issues/46819); decided on
+    > [#46522](https://github.com/objectstack-ai/objectstack/issues/46522), built by PR
+    > [#46790](https://github.com/objectstack-ai/objectstack/pull/46790), merge `663dbca13`) — scheduled work is on by
+    > default, and the default alone never refuses a boot.** The maintainer's words, in #46522, are 「我理解平台应该默认开」;
+    > the approval of the change, with the second point below, is comment
+    > [`8177076209`](https://github.com/objectstack-ai/objectstack/pull/46790#issuecomment-8177076209) on the PR. Three
+    > sentences of this decision are left as written and no longer hold as they stand:
+    >
+    > - **"`OS_AUTOMATION_SCHEDULED_WORK_ENABLED` is off by default in every posture."** Unset now means on, in every
+    >   posture. `true`, `1`, `on` or `yes` says so by name, and `false`, `0`, `off` or `no` switches it off, in any letter
+    >   case. Any other value that is set, an empty one included, reads as off and is reported
+    >   (`packages/types/src/env.ts#readScheduledWorkSwitch`). A host's `scheduledWorkPolicy` for one kernel outranks
+    >   the variable and the default (`packages/types/src/env.ts#readScheduledWorkPolicy`).
+    > - **"at boot, from `AppPlugin`: the boot is refused by name, as the standing rule says".** It is refused only
+    >   where scheduled work was switched on by name: the variable is set to an on value, or the host handed a policy
+    >   that is on. Under the default nobody asked for it, and a server that started before the default changed must
+    >   still start. The pull job that declares no organization is then not armed and is named once at `error`, as at
+    >   the install-local rehydrate, and the other jobs are armed (`packages/runtime/src/app-plugin.ts#AppPlugin`).
+    > - **"the next boot with the switch on judges every one".** It still judges every pull job. Whether an undeclared
+    >   one refuses that boot or is only left out follows the point above.
+    >
+    > What stays: a pull job under a walled posture must declare its organization, and one that does not is never
+    > armed. With the switch off nothing is armed or judged at boot, and the binder says so once. The install route and
+    > the runtime door refuse such a job whatever the switch says.
   - **The describe changes with the binder.** `JOB_ORGANIZATION_DESCRIPTION` (`packages/spec/src/system/job.zod.ts`)
     states today's split, and it becomes false the day the binder changes. It is rewritten in the PR that changes the
     binder, by that PR's child ([P2 — engine](#children-the-epic-files-on-acceptance)).

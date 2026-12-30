@@ -113,3 +113,38 @@ describe('ImportWizard: a record-level row error shows no `_record:` prefix (obj
     expect(lines[2]?.endsWith(`,${RULE_MESSAGE}`)).toBe(true);
   });
 });
+
+/**
+ * The server refuses two cells with one code (objectstack#47075): a number no
+ * record has, and a number each company can have where the row does not say
+ * whose is meant. The flag on the cell error tells them apart, and the second
+ * says what repairs the row.
+ */
+describe('ImportWizard: a number whose company is not settled is not "no matching record" (objectstack#47075)', () => {
+  const cell = (row: number, perCompany?: true): ImportRecordsResult['results'][number] => {
+    const error = 'a sentence of the server';
+    return {
+      row, ok: false, action: 'failed', field: 'title', code: 'reference_not_found', error,
+      errors: [{ field: 'title', code: 'reference_not_found', message: error, ...(perCompany ? { perCompany } : {}) }],
+    };
+  };
+  const answer = (dryRun: boolean): ImportRecordsResult => ({ ...result(dryRun), results: [cell(1, true), cell(2)] });
+  const LINES = [
+    'Row 2: Title: Each company can have its own "alpha", and the company of this row does not settle which one is meant'
+      + ' — name the right company in the row, or use the record id',
+    'Row 3: Title: No matching record for "Beta"',
+  ];
+
+  it('in the dry-run findings', async () => {
+    await openPreview({ importRecords: vi.fn().mockResolvedValue(answer(true)) });
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    await screen.findByTestId('import-validate-result');
+    expect(within(screen.getByTestId('import-findings')).getAllByRole('listitem').map((r) => r.textContent)).toEqual(LINES);
+  });
+
+  it('on the result screen', async () => {
+    fireEvent.click(await openPreview({ importRecords: vi.fn().mockResolvedValue(answer(false)) }));
+    await screen.findByTestId('import-close-btn', undefined, WAIT);
+    for (const line of LINES) expect(screen.getByText(line)).toBeInTheDocument();
+  });
+});

@@ -91,6 +91,7 @@ import { platformDataDirectory } from './platform-data-directory.js';
 import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
 export type { PendingSchemaWork };
+export { reportedDatabase } from './declared-default-database.js';
 
 export interface SqlDriverLike {
   detectManagedDrift(): Promise<ManagedDriftEntry[]>;
@@ -144,7 +145,8 @@ export interface SchemaStack {
    * when the primary is another database: the SQLite file the boot falls back to
    * because the declaration gives a host and port and no URL. Absent on every
    * other boot, where {@link dbLabel} names the objects' database already. `os
-   * migrate plan` / `apply` report on this one ({@link reportedDatabase}).
+   * migrate plan` / `apply` and the data commands name this one
+   * (`reportedDatabase`, `./declared-default-database.ts`).
    */
   declaredDefault?: DeclaredDefaultStack;
   /**
@@ -292,23 +294,8 @@ export interface DeclaredDefaultStack {
   driver: SqlDriverLike;
   /** What the primary, the local file, holds beside it. One of `composition.notes`, so `--json` carries it. */
   localDatabaseNote: string;
-}
-
-/**
- * [#47139] The database `os migrate plan` / `apply` report on, and who named it:
- * {@link SchemaStack.declaredDefault} when the boot has one, else the primary.
- */
-export function reportedDatabase(
-  stack: Pick<SchemaStack, 'dbLabel' | 'dbSource' | 'declaredDefault' | 'drivers'>,
-): { database: string; source: DatabaseSource; driver: SqlDriverLike | undefined; localDatabaseNote: string | null } {
-  const declared = stack.declaredDefault;
-  if (!declared) return { database: stack.dbLabel, source: stack.dbSource, driver: stack.drivers?.[0], localDatabaseNote: null };
-  return {
-    database: declared.database,
-    source: { kind: 'config-datasource', datasource: declared.datasource },
-    driver: declared.driver,
-    localDatabaseNote: declared.localDatabaseNote,
-  };
+  /** [#47190] Is an object of this deployment in the local file too, sent there by a rule or a binding of its own? */
+  localObjects: boolean;
 }
 
 /**
@@ -1821,13 +1808,13 @@ export async function bootSchemaStack(
   const routed = readRoutedDefault(kernel, driver);
   let declaredDefault: DeclaredDefaultStack | undefined;
   if (driver && routed && declaredDrivers.some((d) => d.driver === routed.driver)) {
-    const file = describeDb(driver);
-    const localDatabaseNote = describeLocalDatabase(file, [
+    const localObjects = objectsOnDriver(kernel, driver);
+    const localDatabaseNote = describeLocalDatabase(describeDb(driver), [
       ...(packageStorage ? [packageStorage.table] : []),
-      ...objectsOnDriver(kernel, driver),
+      ...localObjects,
     ], routed);
     composition.notes.push(localDatabaseNote);
-    declaredDefault = { ...routed, localDatabaseNote };
+    declaredDefault = { ...routed, localDatabaseNote, localObjects: localObjects.length > 0 };
   }
   /** Which driver a change goes to; an index's table is where the engine keeps its object. */
   const ownerOfChange = (change: { table: string }): SqlDriverLike | null =>

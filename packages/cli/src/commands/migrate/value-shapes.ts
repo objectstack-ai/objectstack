@@ -16,6 +16,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
+import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   engineWithinReach,
@@ -352,7 +353,7 @@ export default class MigrateValueShapes extends Command {
         if (notStoredLine) logger.info(notStoredLine);
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
-          database: stack.dbLabel,
+          database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
           // What the scan did not cover, or `null`: a full-scope `--apply` is refused over it, except where
           // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
@@ -372,7 +373,7 @@ export default class MigrateValueShapes extends Command {
         return;
       }
 
-      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printReportedDatabase(stack);
       printInstalledPackages(stack.composition, 'Its tables were not scanned.');
       console.log('');
       console.log([...formatValueShapeScanReport(report), ...formatWithheldColumns(withheld)].join('\n'));
