@@ -104,6 +104,7 @@ import { ActivationLedgerUnreadError, declaredMemberSpecs, type DeclaredQueueIte
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { RULE_PASS_REMEDY, RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
+import type { RulesByKind } from './unit-rule-record-write.js';
 import { bindUnitRuleWriteOrder, UnitRuleRows, type RecordUnitWaits } from './unit-rule-rows.js';
 import { UNIT_WORDS, type UnitRuleEngine } from './unit-rule-pass.js';
 import { byRule } from './record-unit-rows.js';
@@ -865,6 +866,8 @@ export class SharingRuleService implements ISharingRuleService {
       shouldStop: () => this.stopRequested?.() === true,
       now: async (rules) => (isDeclaredSharingRule(rules[0]!) ? this.projectionsNow(rules) : [await this.ruleNow(rules[0]!)]),
       rulesOn: (object) => this.unitRulesOn(object),
+      rulesByKindOn: async (object) => this.byKind(await this.everyRuleOfObject(object, SYSTEM_CTX, 'refuse')),
+      settleForPeople: async (object, recordId, rules) => { await this.evaluatePeopleRules(object, recordId, rules); },
       recordRulesOn: (object, all) => this.recordUnitRulesOn(object, all),
       queuePasses: (object, rules) => this.queueRecordUnitPasses(object, rules),
       isDeclared: isDeclaredSharingRule,
@@ -1643,9 +1646,11 @@ export class SharingRuleService implements ISharingRuleService {
    * both a rule of the object and the holder of a declared name, so each side takes its own
    * rows from the answer.
    */
-  private async everyRuleOfObject(object: string, context: ExecutionContext): Promise<SharingRuleRow[]> {
+  private async everyRuleOfObject(
+    object: string, context: ExecutionContext, onFailedLedgerRead?: FailedLedgerReadAnswer,
+  ): Promise<SharingRuleRow[]> {
     let rows: Record<string, unknown>[] | undefined;
-    const declared = await this.declaredRules(context, { object }, undefined, async (names) => {
+    const declared = await this.declaredRules(context, { object }, onFailedLedgerRead, async (names) => {
       rows = await this.readEveryRow('sys_sharing_rule', { $or: [{ object_name: object }, { name: { $in: names } }] }, RULE_ROW_FIELDS);
       return rows;
     });
@@ -2747,11 +2752,25 @@ export class SharingRuleService implements ISharingRuleService {
   ): Promise<SharingRuleReconcilePassResult[]> {
     const every = await this.listEveryRule({ object }, context);
     if (every.length === 0 && !this.unitRules) return [];
-    // [ADR-0172 D2] A rule that takes its unit from the record is not among them: `record-unit-hooks.ts`.
-    const rules = every.filter((rule) => !this.storesUnitRows(rule));
-    const results: SharingRuleReconcilePassResult[] = this.unitRules
-      ? await this.unitRules.records.follow(object, recordId, every.filter((rule) => this.storesUnitRows(rule) && !this.takesUnitFromRecord(rule)), options.write)
-      : [];
+    const byKind = this.byKind(every);
+    const results = this.unitRules ? await this.unitRules.records.follow(object, recordId, byKind, options.write) : [];
+    results.push(...await this.evaluatePeopleRules(object, recordId, byKind.people, options.owed));
+    return results;
+  }
+
+  /** `every` rule of one object by what its grants name. [ADR-0172 D2] One that takes its unit from the record is in neither: `record-unit-hooks.ts`. */
+  private byKind(every: readonly SharingRuleRow[]): RulesByKind {
+    return {
+      units: every.filter((rule) => this.storesUnitRows(rule) && !this.takesUnitFromRecord(rule)),
+      people: every.filter((rule) => !this.storesUnitRows(rule)),
+    };
+  }
+
+  /** The half of {@link evaluateAllForRecord} for the rules whose grants name people. */
+  private async evaluatePeopleRules(
+    object: string, recordId: string, rules: readonly SharingRuleRow[], owed?: Set<string>,
+  ): Promise<SharingRuleReconcilePassResult[]> {
+    const results: SharingRuleReconcilePassResult[] = [];
     // [commit 04d03c3a0] ONE pass, so N rules naming the same position pay ONE catalogue
     // read — and the memo dies with this call, so the next pass re-reads and a
     // deactivation is honoured immediately.
@@ -2777,12 +2796,16 @@ export class SharingRuleService implements ISharingRuleService {
         // [#15072] The match read answers with the ROW, not a boolean: for a
         // `field` rule the recipients are on it, read by the per-record switch.
         const result = await runRulePass({ engine: this.engine, logger: this.logger, nothing: () => noCounts(rule) }, rule, async (run) => {
-          if (run.first) return this.evaluateRuleForRecord(rule, recordId, pass, run, options.owed, await standingOf(rule));
+          if (run.first) return this.evaluateRuleForRecord(rule, recordId, pass, run, owed, await standingOf(rule));
           const now = await this.ruleNow(rule);
+          const again: RuleEvaluationPass = { onFailedLedgerRead: 'refuse' };
+          // One that shares with a business unit now gives no row that names a person, and the
+          // row that names the unit is not this pass's (`unit-rule-record-write.ts`).
+          if (this.storesUnitRows(now)) {
+            return this.evaluateRuleForRecord({ ...now, active: false }, recordId, again, run, undefined, await this.readPersonGrants(now, recordId));
+          }
           // A rule moved onto another object gives nothing on this one.
-          return this.evaluateRuleForRecord(
-            now.object_name === object ? now : { ...now, active: false }, recordId, { onFailedLedgerRead: 'refuse' }, run,
-          );
+          return this.evaluateRuleForRecord(now.object_name === object ? now : { ...now, active: false }, recordId, again, run);
         });
         results.push(result!);
         wrote = result!.grantsCreated + result!.grantsUpdated + result!.grantsRevoked > 0;
@@ -2800,6 +2823,15 @@ export class SharingRuleService implements ISharingRuleService {
       }
     }
     return results;
+  }
+
+  /** The grants `rule` holds on ONE record in rows that name a person. */
+  private readPersonGrants(rule: SharingRuleRow, recordId: string): Promise<Record<string, unknown>[]> {
+    return this.readEveryRow(
+      'sys_record_share',
+      { ...ruleGrantScope(rule), record_id: recordId, recipient_type: { $nin: [...UNIT_WORDS] } },
+      ['id', 'record_id', 'recipient_id', 'access_level'],
+    );
   }
 
   /** The grants the rules hold on ONE record, whichever rule made each. */
