@@ -17,10 +17,11 @@
  *  - anything else (text that is no date, blank text, `null`, a number, a list,
  *    text against text): the answer cel-js gives on its own.
  *
- * Nothing is wrapped, so no value faults, the text of the formula does not grow
- * past a limit, and the type check is not asked. The declaration keeps the check
- * out too: `dyn<string>` matches only where an operand has no known type, so
- * `"2026-06-20" == today()` is refused as before.
+ * Nothing is wrapped, so no value faults and the text of the formula does not
+ * grow past a limit. The second reading of the compile check carries this
+ * comparison too, and its verdict cannot move: `dyn<string>` matches only where an
+ * operand has no known type, and such an operand was accepted beside a Timestamp
+ * and beside text already. So `"2026-06-20" == today()` is refused as before.
  *
  * `in` and the equality of two lists or maps compare their members inside cel-js
  * and do not come through here.
