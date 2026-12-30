@@ -1747,12 +1747,18 @@ export async function bootSchemaStack(
 
   // [#31598] One migrator per database at a time. A boot that can apply — a
   // deferred boot that is not a read-only probe, as `os migrate apply` is —
-  // takes the schema-migration lock on the primary HERE: after a boot that held
+  // takes the schema-migration lock HERE, on every database it plans against
+  // ([#47189] the primary alone is a local file where the project declares its
+  // default datasource): after a boot that held
   // its DDL back, before the first read of what is pending, so a migrator that
   // waited reads only the work the other one left. Released by `shutdown()`,
   // and by {@link underLock} when this boot throws after taking it.
   const migrationLock = deferral && opts.readOnlyProbe !== true
-    ? await acquireSchemaMigrationLock(driver, { database: describeDb(driver), warn: (line) => console.warn(line) })
+    ? await acquireSchemaMigrationLock(driver, {
+      database: describeDb(driver),
+      warn: (line) => console.warn(line),
+      also: plannedDrivers.filter((d) => d !== driver).map((d) => ({ driver: d, database: describeDb(d) })),
+    })
     : null;
   const underLock = <T>(work: Promise<T>): Promise<T> =>
     work.catch(async (error: unknown) => {

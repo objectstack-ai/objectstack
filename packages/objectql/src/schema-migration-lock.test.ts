@@ -286,3 +286,102 @@ describe('MySQL', () => {
     expect(f.destroyed).toEqual([f.connection]);
   });
 });
+
+describe('[#47189] a run that changes several databases takes the lock on each', () => {
+  interface Place { database: string; host: string; port?: number }
+
+  /**
+   * Postgres servers as one lock table: a lock belongs to a database, and a
+   * session that asks who holds it is told by its marker. `log` is every take
+   * and release, in order.
+   */
+  function cluster() {
+    const holders = new Map<string, Map<string, object>>();
+    const log: string[] = [];
+    const connect = (place: Place, form: 'fields' | 'connectionString' = 'fields') => {
+      const at = `${place.host}/${place.database}`;
+      const locks = holders.get(at) ?? new Map<string, object>();
+      holders.set(at, locks);
+      const url = `postgres://u:p@${place.host}:${place.port ?? 5432}/${place.database}`;
+      const session = {};
+      const f = fakeDriver('postgres', (sql, bindings) => {
+        const key = String(bindings[0]);
+        if (sql.startsWith('select pg_try')) {
+          const free = !locks.has(key) || locks.get(key) === session;
+          if (free) locks.set(key, session);
+          if (free && key === SCHEMA_MIGRATION_PG_LOCK_KEY) log.push(`take ${at}`);
+          return { locked: free, marked: free };
+        }
+        if (sql.startsWith('select pg_advisory_unlock')) { locks.delete(key); log.push(`free ${at}`); return {}; }
+        if (sql.startsWith('select exists')) {
+          const marker = BigInt.asIntN(64, (BigInt(key) << 32n) | BigInt(String(bindings[1]))).toString();
+          return { seen: locks.get(marker) !== undefined && locks.get(marker) === locks.get(SCHEMA_MIGRATION_PG_LOCK_KEY) };
+        }
+        if (sql.startsWith('select pg_advisory_lock')) return Object.assign(new Error('lock timeout'), { code: '55P03' });
+        return {};
+      });
+      const knex = f.driver.getKnex() as unknown as { client: Record<string, unknown> };
+      knex.client.connectionSettings = form === 'fields' ? { ...place, user: 'u' } : { connectionString: url };
+      return f;
+    };
+    return { connect, log };
+  }
+  const A = { database: 'app', host: 'db.internal' };
+  const B = { database: 'billing', host: 'db.internal' };
+
+  it('a local file opened first, the tables in a server: the lock is on the server', async () => {
+    const { connect, log } = cluster();
+    const sqlite = fakeDriver('sqlite', () => ({}));
+    const warn = vi.fn();
+    const lock = await acquireSchemaMigrationLock(sqlite.driver, { database: 'local', warn, also: [{ driver: connect(A).driver, database: DB }] });
+    expect(log).toEqual(['take db.internal/app']);
+    expect(sqlite.getKnex).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    await lock!.release();
+    await lock!.release();
+    expect(log).toEqual(['take db.internal/app', 'free db.internal/app']);
+  });
+
+  it('one order, whichever way the caller lists them and however each connection is written', async () => {
+    for (const [first, second] of [[A, B], [B, A]]) {
+      for (const form of ['fields', 'connectionString'] as const) {
+        const { connect, log } = cluster();
+        const lock = await acquireSchemaMigrationLock(connect(first, form).driver, {
+          database: DB, warn: vi.fn(), also: [{ driver: connect(second).driver, database: DB }],
+        });
+        expect(log).toEqual(['take db.internal/app', 'take db.internal/billing']);
+        await lock!.release();
+        expect(log.slice(2)).toEqual(['free db.internal/billing', 'free db.internal/app']);
+      }
+    }
+  });
+
+  it('two datasources on one database: locked once, with no wait on itself, and no line', async () => {
+    const { connect, log } = cluster();
+    const [one, two] = [connect(A), connect(A)];
+    const warn = vi.fn();
+    const lock = await acquireSchemaMigrationLock(one.driver, { database: DB, warn, also: [{ driver: two.driver, database: DB }] });
+    expect(log).toEqual(['take db.internal/app']);
+    expect(warn).not.toHaveBeenCalled();
+    expect(two.destroyed).toEqual([two.connection]);
+    await lock!.release();
+    expect(log).toEqual(['take db.internal/app', 'free db.internal/app']);
+  });
+
+  it('one driver named twice is one database, with the statements of a run of one', async () => {
+    const f = fakeDriver('postgres', () => ({ locked: true }));
+    await acquireSchemaMigrationLock(f.driver, { database: DB, warn: vi.fn(), also: [{ driver: f.driver, database: DB }] });
+    expect(f.statements.map((s) => s.sql)).toEqual(['select pg_try_advisory_lock(?::bigint) as locked']);
+  });
+
+  it('⛔ the second is held by another run: it refuses by that database\'s name, and lets the first go', async () => {
+    const { connect, log } = cluster();
+    await acquireSchemaMigrationLock(connect(B).driver, { database: 'theirs', warn: vi.fn() });
+    const warn = vi.fn();
+    await expect(acquireSchemaMigrationLock(connect(A).driver, {
+      database: 'the app database', warn, waitMs: 50, also: [{ driver: connect(B).driver, database: 'the billing database' }],
+    })).rejects.toThrow(/^Refusing to migrate the billing database: .* changed nothing/);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(log).toEqual(['take db.internal/billing', 'take db.internal/app', 'free db.internal/app']);
+  });
+});
