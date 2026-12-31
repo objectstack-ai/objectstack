@@ -117,17 +117,19 @@ export type ScriptUser = ActorUser | HookContext['user'];
  */
 export interface ScriptOrigin {
   /**
-   * What the body is attached to: a Hook, an Action, or a scheduled Job
-   * (`JobSchema.body`, #21489).
+   * What the body is attached to: a Hook, an Action, a scheduled Job
+   * (`JobSchema.body`, #21489) or a `script` step of a flow (`config.body`,
+   * #47329, named `FLOW/NODE`).
    *
    * The kind decides three things in the engine and nothing else: the
    * per-invocation CPU budget a body gets when the caller states none (each
    * kind has its own default), the wrapper the source runs in (an action body
-   * is `(input, ctx)`; a hook or a job body is `(ctx)` — a job has no input),
+   * is `(input, ctx)`; every other body is `(ctx)` — a job has no input, and a
+   * flow step's is `ctx.input`),
    * and the hook-only `ctx.input` write recorder. A job body's `ctx` is
    * `api` / `log` / `crypto`: no record, no caller, no trigger payload.
    */
-  kind: 'hook' | 'action' | 'job';
+  kind: 'hook' | 'action' | 'job' | 'flow';
   /** Object the hook/action targets, when applicable. A job targets none. */
   object?: string;
   /** Hook/Action/Job name, used in error messages and traces. */
