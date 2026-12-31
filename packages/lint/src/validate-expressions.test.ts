@@ -4316,7 +4316,8 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // defs whose `confirmText` is judged.
     // `fieldGroups` joined with #26646: each group's section predicate.
     // `uiReadonlyWhen` joined with #37402: the whole-record hand lock's predicate.
-    expected: ['actions', 'attachedOnRead', 'fieldGroups', 'fields', 'listViews', 'name', 'uiReadonlyWhen', 'validations'],
+    // `label` names the object in a finding's user-facing sentence, never a verdict.
+    expected: ['actions', 'attachedOnRead', 'fieldGroups', 'fields', 'label', 'listViews', 'name', 'uiReadonlyWhen', 'validations'],
     declaredBy: 'ObjectSchema',
     keys: () => Object.keys(ObjectSchema.shape),
   },
@@ -4731,6 +4732,12 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       'enclosingProofs',
       // [#44585] The same keys, tested on the optional read: message wording only.
       'optionalTests',
+      // The user-facing sentence's names: `refusal` is the shared validator's
+      // finding (`code`, `params`), `labels` / `objectLabels` are a Map read
+      // with `get` / `set`, `declared` is the Set of an object's field names,
+      // and `text` is the tail of the `finding-user-text.js` module specifier.
+      // None is authored metadata; the label itself is read off the tabled `obj`.
+      'refusal', 'labels', 'objectLabels', 'declared', 'text',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });

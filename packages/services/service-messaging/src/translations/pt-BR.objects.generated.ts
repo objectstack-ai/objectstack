@@ -231,19 +231,19 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "Tópico",
-        help: "O tópico em que as notificações são enviadas: o tópico que a etapa de notificação de um fluxo indica, ou um que a plataforma envia, como approval.requested ou collab.mention. Digite * para todos os tópicos. Um tópico que nada envia não corresponde a nada."
+        help: "Sobre o que são as notificações. Escolha um tópico da lista ou “Todos os tópicos” para abranger tudo. Você também pode digitar o tópico usado pela etapa de notificação de um fluxo. Um tópico que nada envia não tem efeito."
       },
       channel: {
         label: "Canal",
-        help: "O canal: inbox (notificações exibidas no app, sempre disponível), email (depois que um serviço de e-mail é configurado), sms (depois que um serviço de SMS é configurado), push (depois que um serviço de push é configurado, para os dispositivos registrados do usuário) ou o ID de um canal adicionado por um plugin instalado. Digite * para todos os canais. Um ID que nenhum canal usa não corresponde a nada."
+        help: "Como as notificações são entregues: dentro do app, por e-mail, por SMS ou como notificação push nos dispositivos do usuário. A lista também mostra os canais adicionados por plugins e indica os que ainda não estão configurados. Escolha “Todos os canais” para abranger todos."
       },
       enabled: {
         label: "Ativado",
-        help: "Quando false, este (usuário, tópico, canal) fica silenciado."
+        help: "Desative para silenciar o tópico escolhido no canal escolhido."
       },
       digest: {
         label: "Resumo",
-        help: "Reúne estas notificações em um único resumo em vez de enviar cada uma ao chegar: daily envia à meia-noite, weekly na segunda-feira à meia-noite e none envia cada uma na hora. Notificações críticas são sempre enviadas na hora. Vale para uma preferência cujo canal é * (todos os canais). Se ficar vazio, a próxima preferência decide: o padrão para todos os usuários e, depois, none.",
+        help: "Reúne estas notificações em um único resumo em vez de enviar cada uma ao chegar. O resumo diário é enviado à meia-noite e o semanal, na segunda-feira à meia-noite. Escolha “nenhum” para enviar cada uma na hora. Notificações críticas são sempre enviadas na hora. Só vale quando o canal é “Todos os canais”. Se ficar vazio, vale o padrão para todos os usuários.",
         options: {
           none: "nenhum",
           daily: "diário",
@@ -252,7 +252,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "Horário silencioso",
-        help: "Uma janela diária em que as notificações ficam retidas e são entregues quando ela termina, por exemplo { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. Os horários são HH:MM nesse fuso (UTC quando tz é omitido), e a janela pode passar da meia-noite. Notificações críticas não ficam retidas. Vale para uma preferência cujo canal é * (todos os canais). { \"off\": true } significa sem horário de silêncio; se ficar vazio, a próxima preferência decide: o padrão para todos os usuários e, depois, nenhum."
+        help: "Um período do dia em que as notificações são retidas e entregues quando ele termina, por exemplo das 22h às 7h. Pode passar da meia-noite. Notificações críticas não são retidas. Só vale quando o canal é “Todos os canais”. Se ficar vazio, vale o padrão para todos os usuários."
       },
       created_at: {
         label: "Criado em"
@@ -284,22 +284,22 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "Canal",
-        help: "Qual canal usa este modelo: email ou sms; qualquer outro valor é recusado. A caixa de entrada do app nunca usa; para conteúdo no app, escreva um modelo de e-mail e indique-o no template de uma etapa de notificação."
+        help: "Como este texto é enviado: por e-mail ou por SMS. As notificações dentro do app nunca o usam; para definir o texto delas, use um modelo de e-mail."
       },
       locale: {
         label: "Idioma",
-        help: "Código de idioma BCP-47, ex.: 'en' / 'en-US' / 'zh-CN'."
+        help: "O idioma em que este texto está escrito. Cada pessoa recebe o modelo no próprio idioma quando ele existe. Um novo modelo começa no idioma da sua organização."
       },
       version: {
         label: "Versão"
       },
       subject: {
         label: "Assunto / Título",
-        help: "O assunto do e-mail; um SMS só o envia quando o corpo está vazio. Variáveis: {{ topic }}, cada valor que o tópico escolhido envia, como {{ name }} ou {{ payload.name }} (o seletor de tópicos os lista), e, nos tópicos enviados como notificações, {{ title }} e {{ body }} (o título e o texto da própria notificação)."
+        help: "O assunto do e-mail, por exemplo “Sua aprovação é necessária”. Um SMS só o usa quando o corpo está vazio. Os valores que você pode inserir aparecem abaixo do tópico."
       },
       body: {
         label: "Corpo",
-        help: "Corpo do modelo, interpretado conforme `format`. Variáveis: {{ topic }}, cada valor que o tópico escolhido envia, como {{ name }} ou {{ payload.name }} (o seletor de tópicos os lista), e, nos tópicos enviados como notificações, {{ title }} e {{ body }} (o título e o texto da própria notificação)."
+        help: "O texto da mensagem, escrito no formato escolhido em “Formato do corpo”. Os valores que você pode inserir aparecem abaixo do tópico."
       },
       format: {
         label: "Formato do corpo",
@@ -312,7 +312,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "Ativo",
-        help: "Somente modelos ativos são escolhidos na renderização."
+        help: "Desative para deixar de usar o modelo sem excluí-lo."
       },
       created_at: {
         label: "Criado em"

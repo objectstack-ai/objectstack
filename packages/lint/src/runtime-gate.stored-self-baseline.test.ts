@@ -112,7 +112,7 @@ const MEASURED = [
     label: 'a `readonlyWhen` read through `parent`',
     detail: parentDetail("parent.acct.name == 'x'"),
     rule: 'expression-invalid',
-    rawPath: "object 'fx_detail' · field 'qty' readonlyWhen",
+    rawPath: 'objects[1].fields.qty.readonlyWhen',
   },
 ] as const;
 
@@ -160,7 +160,7 @@ describe('#22118 — the controls: what the write changes is still the write\'s'
     expect(result.errors[0]!.message).toContain('"code" is not a field on object "fx_master"');
   });
 
-  it('⭐ CONTROL — a write that newly breaks a sibling is still REFUSED (an object named in prose)', () => {
+  it('⭐ CONTROL — a write that newly breaks a sibling is still REFUSED (a field slot)', () => {
     // The stored master's `status` is text, so `parent.status.name` traverses
     // nothing; the write turns it into a lookup, and the detail's predicate
     // now reads through a reference field.
@@ -170,7 +170,7 @@ describe('#22118 — the controls: what the write changes is still the write\'s'
 
     const where = "object 'fx_detail' · field 'qty' readonlyWhen";
     expect(result.errors, dump(result)).toEqual([
-      expect.objectContaining({ severity: 'error', rule: 'expression-invalid', where, path: where }),
+      expect.objectContaining({ severity: 'error', rule: 'expression-invalid', where, path: 'objects.fx_detail.fields.qty.readonlyWhen' }),
     ]);
     expect(result.errors[0]!.message).toContain('through `parent.status`');
   });
@@ -194,11 +194,18 @@ describe('#22118 — the controls: what the write changes is still the write\'s'
       path: 'objects.fx_master.validations.code_shape.regex',
     },
     {
-      spelling: 'an object named in prose',
+      spelling: 'a field slot',
       fields: { code: { type: 'text', label: 'Code', readonlyWhen: "record.acct.name == 'x'" } },
       over: {},
       rule: 'expression-invalid',
-      path: "object 'fx_master' · field 'code' readonlyWhen",
+      path: 'objects.fx_master.fields.code.readonlyWhen',
+    },
+    {
+      spelling: 'an object named in prose',
+      fields: {},
+      over: { fieldGroups: [{ key: 'g1', label: 'G1', visibleWhen: "record.nope == 'x'" }] },
+      rule: 'expression-invalid',
+      path: "object 'fx_master' · field group 'g1' visibleWhen",
     },
   ] as const;
 

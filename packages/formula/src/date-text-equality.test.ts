@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { buildEnv, celEngine, printCelAst } from './cel-engine';
 import { compileCelToFilter, isPushdownableCel } from './cel-to-filter';
-import { registerDateTextEquality } from './date-text-equality';
+import { registerDateTextEquality, registerDateTextOrdering } from './date-text-equality';
 import { matchesFilterCondition } from './matches-filter';
 import { validateExpression } from './validate';
 
@@ -318,5 +318,169 @@ describe('a list beside a condition that becomes a filter', () => {
     '[record.d] != [today()]', 'record.ds == [today()]', '{"d": record.d} == {"d": today()}',
   ])('%s runs in memory only', (source) => {
     expect(isPushdownableCel(source)).toMatchObject({ ok: false, reason: 'unsupported' });
+  });
+});
+
+/** #47410 — `<`, `<=`, `>` and `>=` read a date's text beside a date as `==` does. */
+const ORDERINGS = ['<', '<=', '>', '>='] as const;
+const MIRROR = { '<': '>', '<=': '>=', '>': '<', '>=': '<=' } as const;
+/** What each operator answers for a value before, at or after the other. */
+const answersFor = { before: [true, true, false, false], at: [false, true, false, true], after: [false, false, true, true] } as const;
+
+const ALL_SHAPES: typeof SHAPES = [
+  ...SHAPES,
+  ['a field of the record', (cmp) => cmp('record.d')],
+  ['a field of a related record', (cmp) => cmp('record.rel.d')],
+  ['`coalesce` over a related record', (cmp) => cmp('coalesce(record.rel.d, record.nil)')],
+  ['`dyn`', (cmp) => cmp('dyn(record.d)')],
+];
+const related = (value: unknown) => ({ ...holding(value), rel: { d: value } });
+
+describe.each(ALL_SHAPES)('a date ordered through %s', (_name, around) => {
+  it.each([
+    ['the day itself', TODAY, 'at'],
+    ['midnight of the day, as a date-time', '2026-06-20T00:00:00.000Z', 'at'],
+    ['the day before', '2026-06-19', 'before'],
+    ['the day after', '2026-06-21', 'after'],
+    ['a time on the day', '2026-06-20T08:00:00Z', 'after'],
+    ['a time on the day, in a zone ahead', '2026-06-20T01:00:00+02:00', 'before'],
+    ['a `Date`', day, 'at'],
+  ] as const)('%s', (_value, value, place) => {
+    ORDERINGS.forEach((op, i) => {
+      const expected = answersFor[place][i];
+      const record = related(value);
+      for (const other of ['today()', 'previous.d', 'date("2026-06-20")', 'coalesce(record.nil, today())']) {
+        const source = around((x) => `${x} ${op} ${other}`);
+        const mirrored = around((x) => `${other} ${MIRROR[op]} ${x}`);
+        expect(evaluate(source, record), source).toBe(expected);
+        expect(evaluate(mirrored, record), mirrored).toBe(expected);
+        expect(evaluate(`!(${source})`, record), `!(${source})`).toBe(!expected);
+      }
+    });
+  });
+
+  it.each([
+    ['null', null], ['blank text', ''], ['text that is no date', 'abc'], ['a day that does not exist', '2026-13-45'],
+    ['a number as text', '5'], ['a number', 5], ['a list', [TODAY]],
+  ])('%s still faults, and `!` makes no answer of it', (_value, value) => {
+    for (const op of ORDERINGS) {
+      for (const source of [around((x) => `${x} ${op} today()`), around((x) => `today() ${op} ${x}`)]) {
+        expect(() => evaluate(source, related(value)), source).toThrow('no such overload');
+        expect(() => evaluate(`!(${source})`, related(value)), `!(${source})`).toThrow('no such overload');
+      }
+    }
+  });
+
+  it('text beside text is ordered as text, and a number beside a number as a number', () => {
+    // As dates the two would be equal; as text the longer one is greater.
+    const long = '2026-06-20T00:00:00Z';
+    expect(evaluate(around((x) => `${x} < "${long}"`), related(TODAY))).toBe(true);
+    expect(evaluate(around((x) => `${x} >= "${long}"`), related(TODAY))).toBe(false);
+    expect(evaluate(around((x) => `${x} < record.t`), { ...related(TODAY), t: 'abc' })).toBe(true);
+    expect(evaluate(around((x) => `${x} < 10`), related(9))).toBe(true);
+    expect(evaluate(around((x) => `10.5 <= ${x}`), related(9))).toBe(false);
+  });
+
+  it('`today()` is the day of the reference time zone', () => {
+    const late = { now: new Date('2026-06-20T02:00:00Z') };
+    const overdue = around((x) => `${x} < today()`);
+    expect(evaluate(overdue, related('2026-06-19'), { ...late, timezone: 'America/New_York' })).toBe(false);
+    expect(evaluate(overdue, related('2026-06-19'), { ...late, timezone: 'Asia/Tokyo' })).toBe(true);
+  });
+});
+
+describe('an ordering, and what is around it', () => {
+  it('counts, filters and picks the rows of a list', () => {
+    const record = { ...base, rows: [{ d: '2026-06-19' }, { d: TODAY }, { d: '2026-06-22' }] };
+    for (const [source, answer] of [
+      ['record.rows.exists(r, r.d < today())', true], ['record.rows.all(r, r.d <= today())', false],
+      ['record.rows.exists_one(r, r.d > today())', true], ['record.rows.filter(r, r.d <= today()).size()', 2],
+      ['record.rows.filter(r, coalesce(record.nil, r.d) >= today()).map(r, r.d)[0]', TODAY],
+      ['record.rows.exists(r, record.rows.exists(q, date(q.d) < addDays(r.d, -2)))', true],
+    ] as const) expect(evaluate(source, record), source).toBe(answer);
+  });
+
+  it('a row without a date faults, unless another row already decides', () => {
+    const rows = [{ d: null }, { d: '2026-06-19' }];
+    expect(evaluate('record.rows.exists(r, r.d < today())', { ...base, rows })).toBe(true);
+    expect(() => evaluate('record.rows.exists(r, r.d > today())', { ...base, rows })).toThrow('no such overload');
+    expect(evaluate('record.rows.filter(r, r.d != null && r.d < today()).size()', { ...base, rows })).toBe(1);
+  });
+
+  it('an invalid date answers as it did: false beside a field, a fault beside a computed date', () => {
+    expect(evaluate('record.d <= date(record.nil)')).toBe(false);
+    expect(() => evaluate('coalesce(record.nil, record.d) <= date(record.nil)')).toThrow('no such overload');
+  });
+
+  it('a number stored as text beside it is still read as a number', () => {
+    expect(evaluate('coalesce(record.nil, record.d) <= today() && record.score >= 4', { ...holding(TODAY), score: '5.0' })).toBe(true);
+  });
+
+  it('a row keeps its answer where the right comparison leads to a fault', () => {
+    // Only the wrong `!=` came to the answer: the ordering before it did not fault then either.
+    expect(evaluate('record.d <= today() && record.rows.exists(r, r.d == today()) ? record.nil + 1 : 2')).toBe(2);
+  });
+
+  it('and gets no answer from a wrong comparison that led to an ordering', () => {
+    const source = 'record.rows.exists(r, r.d == today()) ? record.nil + 1 : (coalesce(record.nil, record.d) <= today() ? 2 : 3)';
+    expect(() => evaluate(source)).toThrow('no such overload');
+  });
+
+  it('a row that fails behind a right ordering is told that fault, and not the ordering', () => {
+    for (const date of ['record.d', 'coalesce(record.nil, record.d)']) {
+      expect(() => evaluate(`${date} <= today() ? record.nil + 1 : 2`)).toThrow('no such overload: dyn<null> + int');
+      expect(() => evaluate(`${date} <= today() ? record.gone : 2`)).toThrow('No such key: gone');
+    }
+  });
+
+  it('text that is no date is named as cel-js names it, at its place', () => {
+    const fault = (source: string) => {
+      const result = celEngine.evaluate({ dialect: 'cel', source }, { now, record: holding('abc') });
+      return result.ok ? undefined : result.error;
+    };
+    expect(fault('dyn(record.d) < today()')).toMatchObject({ kind: 'runtime', pos: { start: 0, end: 23 } });
+    expect(fault('dyn(record.d) < today()')?.message).toContain('no such overload: dyn<string> < google.protobuf.Timestamp');
+    expect(fault('dyn(now()) < string(record.d)')?.message).toContain('no such overload: dyn<google.protobuf.Timestamp> < string');
+  });
+
+  it('text the author wrote beside a call is refused as before', () => {
+    for (const op of ORDERINGS) {
+      for (const source of [`"2026-06-20" ${op} today()`, `today() ${op} string(record.d)`, `["2026-06-20"].exists(x, x ${op} today())`]) {
+        expect(celEngine.compile(source).ok, source).toBe(false);
+        expect(celEngine.evaluate({ dialect: 'cel', source }, { now, record: holding(TODAY) }).ok, source).toBe(false);
+      }
+    }
+  });
+
+  it('a cel-js that keeps its overloads otherwise is named, and the formulas still run', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const env = { parse: () => ({ check: () => ({ valid: true }), ast: { op: '<' } }) } as unknown as Parameters<typeof registerDateTextOrdering>[0];
+      expect(registerDateTextOrdering(env, () => undefined, () => false)).toBe(env);
+      expect(warn).toHaveBeenCalledTimes(4);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('an ordering beside a condition that becomes a filter', () => {
+  const current_user = { id: 'u', since: day, sinceText: TODAY };
+
+  it.each(['"2026-06-20"', 'current_user.since', 'current_user.sinceText'])('beside %s the filter and the formula agree', (bound) => {
+    for (const op of ORDERINGS) {
+      for (const source of [`record.d ${op} ${bound}`, `${bound} ${op} record.d`]) {
+        const compiled = compileCelToFilter(source, { variables: { current_user } });
+        if (!compiled.ok) throw new Error(`${source}: ${compiled.detail}`);
+        for (const value of ['2026-06-19', TODAY, '2026-06-21', new Date('2026-06-19T00:00:00Z'), day, new Date('2026-06-21T00:00:00Z')]) {
+          expect(evaluate(source, holding(value), { extra: { current_user } }), `${source} over ${String(value)}`)
+            .toBe(matchesFilterCondition({ d: value }, compiled.filter));
+        }
+      }
+    }
+  });
+
+  it.each(ALL_SHAPES)('beside `today()`, through %s, it runs in memory only', (_name, around) => {
+    expect(isPushdownableCel(around((x) => `${x} <= today()`))).toMatchObject({ ok: false, reason: 'unsupported' });
   });
 });

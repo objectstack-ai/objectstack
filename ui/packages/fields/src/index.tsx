@@ -5580,6 +5580,10 @@ export {
 // face and the flow designer's approver picker all build it here.
 export { mergeQueueCandidates, queueCandidateLabel, type QueueCandidate } from './widgets/queueCandidates.js';
 export * from './widgets/RecordPickerDialog.js';
+// The searchable list of every IANA time zone, named by city in the reader's
+// language (objectstack#47383): the settings page's default time zone.
+export { TimeZonePicker, type TimeZonePickerProps } from './widgets/TimeZonePicker.js';
+export type { TimeZoneOption } from './widgets/timeZones.js';
 // Shared picker-column derivation (ADR-0085 highlightFields → displayFields →
 // schema walk) — consumed by LookupField AND by RelatedList's Add-picker so a
 // lookup picker and a related-list Add dialog of the same object agree on

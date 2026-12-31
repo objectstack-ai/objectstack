@@ -60,6 +60,7 @@ import { useListScrollRestore } from '../../views/metadata-admin/useListScrollRe
 import { filterActiveApps, resolveHostAppSegment } from '../../utils/index.js';
 import { resolveApprovalsHostSegment } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
+import { useShellSidebarExpandSlot } from '../../layout/shellPageActionsSlot.js';
 import { RouteMetadataSkeleton } from '../ConsoleBootShell.js';
 import { DeploymentNotice } from '../deployment-notice/DeploymentNotice.js';
 import { RecoveryPasswordReminder } from '../home/RecoveryPasswordReminder.js';
@@ -141,6 +142,9 @@ export function WorkbenchHomePage() {
     if (pageRead.settled) heldPage.set(pageRead.item ?? undefined);
   });
   const desktop = useDesktopHome();
+  // The page places the collapsed sidebar's button itself: the shell's corner
+  // button would lie over the greeting (objectstack#47411).
+  const sidebarExpand = useShellSidebarExpandSlot()?.();
   const approvalsServed = useApprovalsServed(apps);
   // The reader comes back to where they were on the page, not to its top.
   const scrollAnchor = useListScrollRestore<HTMLDivElement>(`workbench-home:${appName ?? ''}`, drawable && Boolean(page));
@@ -180,7 +184,7 @@ export function WorkbenchHomePage() {
       pageName={WORKBENCH_HOME_PAGE_NAME}
     />
   ) : undefined;
-  const customizeInGreeting = workbenchHomeOpensWithGreeting(page);
+  const opensWithGreeting = workbenchHomeOpensWithGreeting(page);
 
   const data: WorkbenchHomeData = {
     t,
@@ -194,7 +198,8 @@ export function WorkbenchHomePage() {
       tasksOnHome ? summaryTasks(tasks) : undefined,
     ),
     tasks,
-    customize: customizeInGreeting ? customize : undefined,
+    customize: opensWithGreeting ? customize : undefined,
+    sidebarExpand: opensWithGreeting ? sidebarExpand : undefined,
     launcherApps: launcher.apps,
     routeApps: apps ?? [],
     inbox,
@@ -234,7 +239,12 @@ export function WorkbenchHomePage() {
       <RecoveryPasswordReminder t={t} />
       <div className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
-          {!customizeInGreeting && customize && <div className="flex justify-end empty:hidden">{customize}</div>}
+          {!opensWithGreeting && (customize || sidebarExpand) && (
+            <div className="flex items-center empty:hidden [&>a]:ms-auto">
+              {sidebarExpand}
+              {customize}
+            </div>
+          )}
           {workbenchHomeLayout(page, phone).map((region, index) =>
             region.name === MAIN_REGION ? (
               <div

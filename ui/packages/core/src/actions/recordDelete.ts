@@ -68,8 +68,10 @@
  * carry. When the delete wrote an entry AND the host passed `restore` (it does
  * only for a caller holding `allowRestoreOwnDeleted` on the object, the spec's
  * `objectPermissionGrants`), the toast also carries an Undo action that
- * restores that entry: a restore, never a re-create. A batch keeps its summary
- * toast with no Undo.
+ * restores that entry: a restore, never a re-create. When the host passed
+ * `openRecycleBin` the same toast carries a second button that opens the bin,
+ * so the way back outlives the toast's own Undo (objectstack#47369). A batch
+ * keeps its summary toast with neither.
  *
  * ## The confirmation names what the delete cascades into (objectstack#28472)
  *
@@ -130,7 +132,7 @@ interface RecordDeleteDeps {
   };
   /** The host's toast sink (sonner's `toast` in both hosts today). */
   toast: {
-    success(message: string, data?: { action?: RecordDeleteToastAction }): unknown;
+    success(message: string, data?: RecordDeleteToastData): unknown;
     error(message: string, data?: { description?: string; duration?: number }): unknown;
     /**
      * Takes a toast off the screen by the id `error` answered. With it a refused
@@ -150,6 +152,13 @@ interface RecordDeleteDeps {
    * record went to the recycle bin whenever one arrives.
    */
   restore?: (entryId: string) => Promise<unknown>;
+  /**
+   * Open the object's recycle bin (objectstack#47369). Pass it ONLY when the
+   * caller can open that page and manages the object's bin: a page that lists
+   * nothing for them is no way back. Offered on the toast of a delete that
+   * wrote a recycle-bin entry, and on no other.
+   */
+  openRecycleBin?: () => void;
   /** Labels for a refused restore's sentence; each falls back to the machine name. */
   refusalLabels?: RecycleBinRefusalLabels;
   /**
@@ -165,10 +174,17 @@ interface RecordDeleteDeps {
   deleteOwn?: (id: string) => Promise<unknown>;
 }
 
-/** The Undo action a delete toast carries (sonner's `action` shape). */
+/** A button a delete toast carries (sonner's `action` / `cancel` shape). */
 export interface RecordDeleteToastAction {
   label: string;
   onClick: () => void;
+}
+
+/** The buttons of a delete toast: Undo, and the one that opens the recycle bin. */
+export interface RecordDeleteToastData {
+  action?: RecordDeleteToastAction;
+  /** Sonner's second button; pressing it closes the toast, as Undo does. */
+  cancel?: RecordDeleteToastAction;
 }
 
 /**
@@ -426,11 +442,12 @@ export const recordDelete = Object.freeze({
    * The success toast for ONE deleted record. With no recycle-bin entry it is
    * exactly {@link recordDelete}.successText — one argument, no action. With
    * one it is {@link recycledText}, plus an Undo action when the
-   * host passed `restore`. `onRestored` runs after a successful undo (the
+   * host passed `restore` and a button that opens the recycle bin when it
+   * passed `openRecycleBin`. `onRestored` runs after a successful undo (the
    * record page navigates back to the record).
    */
   successToast(
-    deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef' | 'toast' | 'onRefresh' | 'restore' | 'refusalLabels'>,
+    deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef' | 'toast' | 'onRefresh' | 'restore' | 'openRecycleBin' | 'refusalLabels'>,
     record: Row | null | undefined,
     entryId: string | undefined,
     onRestored?: () => void,
@@ -440,21 +457,29 @@ export const recordDelete = Object.freeze({
       return;
     }
     const message = recycledText(deps, record);
-    const restore = deps.restore;
-    if (!restore) {
+    const { restore, openRecycleBin } = deps;
+    if (!restore && !openRecycleBin) {
       deps.toast.success(message);
       return;
     }
-    deps.toast.success(message, {
-      action: {
+    const data: RecordDeleteToastData = {};
+    if (openRecycleBin) {
+      data.cancel = {
+        label: deps.t('objectActions.recycleBin', { defaultValue: 'Recycle bin' }),
+        onClick: openRecycleBin,
+      };
+    }
+    if (restore) {
+      data.action = {
         label: deps.t('actions.undo'),
         onClick: () => {
           void recordDelete.undo({ ...deps, restore }, record, entryId).then((restored) => {
             if (restored) onRestored?.();
           });
         },
-      },
-    });
+      };
+    }
+    deps.toast.success(message, data);
   },
 
   /**

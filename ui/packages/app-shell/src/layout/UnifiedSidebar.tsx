@@ -47,7 +47,6 @@ import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { useFavorites } from '../hooks/useFavorites.js';
-import { useFavoriteElsewhere } from './favoriteOwner.js';
 import { useNavPins } from '../hooks/useNavPins.js';
 import { useNavActionDispatch } from '../hooks/useNavActionDispatch.js';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
@@ -98,13 +97,13 @@ import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './Si
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
 import {
   AllFavoritesEntry,
-  CompactFavoriteButton,
   INERT_FAVORITE_ROW_BUTTON_CLASS,
   allFavoritesEntryShown,
   preventInertRowAuxClick,
   sidebarContentFavorites,
   useCompactFavoriteFace,
 } from './sidebarContentFavorites.js';
+import { WorkbenchFavorites, locateNavPins, navPinObjectNames } from './workbenchMenuFavorites.js';
 import { useChatDockControl } from './chatDockControl.js';
 import {
   conversationFavoritePage,
@@ -351,7 +350,7 @@ export function UnifiedSidebar({
   // A recent entry's text is the item's own, resolved on this render
   // (objectui#11678); the entry stores identity only.
   const recentLabel = useRecentItemLabel();
-  const { favorites, removeFavorite, reorderFavorites, refreshLabel: refreshFavoriteLabel } = useFavorites();
+  const { favorites, removeFavorite, reorderFavorites, reorderNavPins, refreshLabel: refreshFavoriteLabel } = useFavorites();
   const chatDock = useChatDockControl();
 
   const metadata = useMetadata();
@@ -404,7 +403,10 @@ export function UnifiedSidebar({
   // own menu is drawn in the order the app authors: arranging it is Studio's
   // job, so this sidebar offers no menu reorder and keeps no personal menu
   // order. A stored `objectui-nav-order-<app>` key from before is not read.
-  const { togglePin, applyPins, pinnedIds, reorderPins } = useNavPins();
+  // The pins are this app's alone (objectstack#47342).
+  const { togglePin, applyPins, pinnedIds, reorderPins } = useNavPins(
+    context === 'app' && activeApp ? { app: activeApp, apps } : undefined,
+  );
 
   // The member's gates: `visible`, `requiredPermissions`, runtime
   // capabilities, and the object-read verdict the tree is pruned by. Built in
@@ -706,10 +708,12 @@ export function UnifiedSidebar({
   const homeLabel = t('home.nav', { defaultValue: 'Home' });
   const notificationsLabel = t('sidebar.notifications', { defaultValue: 'Notifications' });
   const approvalsLabel = t('sidebar.approvals', { defaultValue: 'Approvals' });
+  // Read at every width: a pin of one of them is a favorite the workbench lists
+  // (objectstack#47342), though only the desktop home draws this menu.
   // Memoised for cost only: the rows are memoised on their entries.
   const homeMenuEntries = React.useMemo(
     () =>
-      homeMenu
+      workbench
         ? [
             ...fixedHomeEntries({
               segment: appAddressSegment(apps, activeApp) ?? activeApp.name,
@@ -717,10 +721,11 @@ export function UnifiedSidebar({
               unread,
               approvals,
             }),
-            ...(workbenchHidden ? [] : configurableHomeEntries(readableAppNavigation ?? [], visibleAreas)),
+            ...(homeMenu && workbenchHidden ? [] : configurableHomeEntries(readableAppNavigation ?? [], visibleAreas)),
           ]
         : [],
     [
+      workbench,
       homeMenu,
       workbenchHidden,
       apps,
@@ -819,10 +824,17 @@ export function UnifiedSidebar({
   // The objects the Recent, Favorites and Starred rows name, asked in ONE
   // presence read; a name not answered `read` is asked nothing by name
   // (objectstack#34692, as Home's recent rows).
+  //
+  // objectstack#47342 — the workbench lists the starred menu items of every app.
+  const navPins = React.useMemo(
+    () => (workbench ? locateNavPins(favorites, apps, { app: activeApp, menu: homeMenuEntries }) : []),
+    [workbench, favorites, apps, activeApp, homeMenuEntries],
+  );
   const contentObjectNames = [
     ...new Set(
       [
         ...favorites.map((f) => favoriteItemObject(f)),
+        ...navPinObjectNames(navPins),
         ...recentItems.slice(0, 5).map((r) => recentItemObject(r)),
       ].filter((name): name is string => !!name),
     ),
@@ -840,9 +852,9 @@ export function UnifiedSidebar({
       className="-mx-0.5"
     />
   );
-  // objectstack#39946 — a business app lists its own favorites (and those no
-  // app owns); the workbench lists every app's, compact (`sidebarContentFavorites`).
-  const contentFavorites = sidebarContentFavorites(favorites, enabledApps, activeApp, workbench);
+  // objectstack#39946 — a business app lists its own content favorites (and
+  // those no app owns); the workbench lists none (objectstack#47342).
+  const contentFavorites = workbench ? [] : sidebarContentFavorites(favorites, enabledApps, activeApp);
   const compactFavoriteFace = useCompactFavoriteFace(enabledApps, contentObjectReading);
   // objectstack#37863 — a favourite conversation's row opens the drawer in
   // place on it (the target its history row opens), and its address only where
@@ -851,8 +863,11 @@ export function UnifiedSidebar({
   // this user's is drawn unavailable and opens nothing; its ⋯ still removes it.
   // objectstack#38454 — a conversation starred on an app's `ai:chat` page
   // reopens on that page: its row follows the page's address, never the drawer.
+  // The workbench's conversations are in its full list alone, and are read once
+  // it opens.
+  const [fullListOpened, setFullListOpened] = React.useState(false);
   const unavailableConversations = useUnavailableConversationFavorites(
-    contentFavorites,
+    workbench && fullListOpened ? favorites : contentFavorites,
     resolveAiApiBase(),
     refreshFavoriteLabel,
   );
@@ -870,27 +885,11 @@ export function UnifiedSidebar({
     chatDock.open(target);
     if (isMobile) setOpenMobile(false);
   };
-  // objectstack#39945 — a favorite starred in another app: its ⋯ offers that
-  // app's choices (「已收藏于 X」) in place of the toggle.
-  const favoriteElsewhere = useFavoriteElsewhere(
-    context === 'app' && activeApp ? appAddressSegment(apps, activeApp) : undefined,
-  );
+  const unavailableText = t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' });
   const contentFavoriteRow = (item: FavoriteItem, drag?: FavoriteRowDragProps) => {
     const unavailable = unavailableConversations.has(item.id);
-    const unavailableText = t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' });
-    const face = workbench ? compactFavoriteFace(item) : undefined;
     return (
       <>
-        {face ? (
-          <CompactFavoriteButton
-            favorite={item}
-            face={face}
-            drag={drag}
-            onClick={item.type === 'conversation' ? (event) => openConversationFavorite(item, event) : undefined}
-            goneNote={unavailable ? unavailableText : undefined}
-            isMobile={isMobile}
-          />
-        ) : (
         <SidebarMenuButton
           asChild
           tooltip={unavailable ? `${item.label} · ${unavailableText}` : item.label}
@@ -912,13 +911,11 @@ export function UnifiedSidebar({
             {unavailable ? <span className="sr-only">{`(${unavailableText})`}</span> : null}
           </NavTargetLink>
         </SidebarMenuButton>
-        )}
         <SidebarItemMenu
           label={item.label}
           href={item.href}
           isFavorite
           onToggleFavorite={() => removeFavorite(item.id)}
-          favoriteElsewhere={face?.unavailable ? null : favoriteElsewhere(item.id)}
           designPath={favoriteDesignPath(item, apps)}
         />
       </>
@@ -938,25 +935,37 @@ export function UnifiedSidebar({
         ];
   // objectstack#39947 — the section's last row, 「全部收藏」, opens every
   // favorite grouped by app, with the count against the cap.
-  if (allFavoritesEntryShown(favorites, enabledApps, activeApp, workbench)) {
-    contentFavoriteRows.push(
-      <AllFavoritesEntry
-        key="all-favorites"
-        favorites={favorites}
-        apps={enabledApps}
-        face={compactFavoriteFace}
-        onRemove={removeFavorite}
-        onOpen={(item, event) => {
-          if (item.type === 'conversation') openConversationFavorite(item, event);
-        }}
-        goneNote={(item) =>
-          unavailableConversations.has(item.id)
-            ? t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' })
-            : undefined
-        }
-        isMobile={isMobile}
-      />,
-    );
+  const fullList = {
+    favorites,
+    face: compactFavoriteFace,
+    onRemove: removeFavorite,
+    onOpen: (item: FavoriteItem, event: React.MouseEvent) => {
+      if (item.type === 'conversation') openConversationFavorite(item, event);
+    },
+    goneNote: (item: FavoriteItem) => (unavailableConversations.has(item.id) ? unavailableText : undefined),
+    isMobile,
+  };
+  if (workbench) {
+    // The rows of the workbench's section: every app's starred menu items, then
+    // that list, which holds the content favorites too (objectstack#47342).
+    if (favorites.length > 0) {
+      contentFavoriteRows.push(
+        <WorkbenchFavorites
+          key="workbench-favorites"
+          {...fullList}
+          apps={apps}
+          workbench={activeApp}
+          pins={navPins}
+          menuPending={homeMenu && servedAppsPending}
+          objectReading={contentObjectReading}
+          onAction={dispatchNavAction}
+          onReorder={reorderNavPins}
+          onOpenChange={(open) => open && setFullListOpened(true)}
+        />,
+      );
+    }
+  } else if (allFavoritesEntryShown(favorites, enabledApps, activeApp)) {
+    contentFavoriteRows.push(<AllFavoritesEntry key="all-favorites" {...fullList} apps={enabledApps} />);
   }
 
   // The app's menu: its context selectors, its area switcher and its
@@ -1035,7 +1044,8 @@ export function UnifiedSidebar({
              checkPermission={checkPerm}
              checkCapability={checkCap}
              checkDocTarget={checkDocTarget}
-             enablePinning={!isMobile && !designMode}
+             // The workbench's own pins are among its rows of every app's (objectstack#47342).
+             enablePinning={!isMobile && !designMode && !workbench}
              // On a phone no row draws a per-entry control (objectui#1055),
              // the drawer's or the app home's; the pins that once offered an
              // entry to the bottom bar are gone with it (objectstack#35882).

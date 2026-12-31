@@ -1400,7 +1400,7 @@
       "title": "Shell nav personalization: sidebar collapse, pins and the user's pinned order, favorites and recents each persist and stay navigable across reload; the header's crumbs follow the route and rebuild on reload; the authored menu keeps the app's order",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1413,8 +1413,8 @@
       },
       "steps": [
         "sidebar collapse, at 768 px or wider: collapse the sidebar (its head's 'Collapse sidebar' button, or Ctrl+B): it hides and takes no width, and there is no icon mode. Open its floating menu from the window's left edge or the page header's expand button and confirm an item still NAVIGATES from it; reload — the collapsed state persists (cookie sidebar_state, packages/components/src/ui/sidebar.tsx SIDEBAR_COOKIE_NAME)",
-        "nav pin/unpin: pin a nav item through that entry's own More actions menu → 'Add to favorites' (there is no hover pin button on the row) (UnifiedSidebar → useNavPins.togglePin → favorite id nav:<navId>, backed by FavoritesProvider/UserDataAdapter); it appears in the Pinned section; reload — the pin persists (syncs via UserDataAdapter; migrates the legacy objectui-nav-pins key); unpin through the same menu's 'Remove from favorites' removes it",
-        "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites group UnifiedSidebar draws below Recent. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
+        "nav pin/unpin: pin a nav item through that entry's own More actions menu → 'Add to favorites' (there is no hover pin button on the row) (UnifiedSidebar → useNavPins.togglePin → favorite id nav:<app>:<navId>, backed by FavoritesProvider/UserDataAdapter); it appears in the Pinned section, and as a row of the workbench sidebar's Favorites on a tile in its app's colour; reload — the pin persists (syncs via UserDataAdapter; migrates the legacy objectui-nav-pins key); unpin through the same menu's 'Remove from favorites' removes it",
+        "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites group UnifiedSidebar draws below Recent. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<app>:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
         "favorites star/unstar: favorite a record with the star button in its record header (useFavorites / FavoritesProvider); it appears in favorites; reload — persists; the same star removes it",
         "recents rail: visit several records/objects/dashboards; the sidebar Recent section (collapsed by default, top 5 — useTrackRouteAsRecent → RecentItemsProvider, localStorage objectui-recent-items scoped by userId, hydrates UserDataAdapter) lists them; reload — recents survive",
         "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport 640 to 767 px wide (the crumbs are drawn from `sm` up, and from 768 px up an app page draws no top bar to carry them): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
@@ -1429,13 +1429,13 @@
           "evidence": "collapsed screenshot + post-reload state + the routed click"
         },
         {
-          "clause": "pin/unpin: a pinned nav item appears in the Pinned section and survives reload; unpin removes it (useNavPins → nav:<navId> favorite)",
+          "clause": "pin/unpin: a pinned nav item appears in the Pinned section and survives reload; unpin removes it (useNavPins → nav:<app>:<navId> favorite)",
           "oracle": "dom",
           "verify": "after a screenshot confirms render, assert the pinned item present pre- and post-reload; absent after unpin",
           "evidence": "pre/post-reload DOM"
         },
         {
-          "clause": "pinned order (desktop): a pinned entry is reordered by dragging its row and by keyboard (Space, arrows, Space), and the Pinned section's order is restored after reload (the order of the nav:<navId> favorites — useNavPins.reorderPins → FavoritesProvider reorderNavPins, UserDataAdapter-backed)",
+          "clause": "pinned order (desktop): a pinned entry is reordered by dragging its row and by keyboard (Space, arrows, Space), and the Pinned section's order is restored after reload (the order of the nav:<app>:<navId> favorites — useNavPins.reorderPins → FavoritesProvider reorderNavPins, UserDataAdapter-backed)",
           "oracle": "dom",
           "verify": "after a screenshot confirms render, at a viewport at least 768px wide: read the Pinned section's link order; move one row by a pointer drag on the row itself (with intermediate pointer moves — a press must travel 5px before it is a drag) and another by keyboard (focus its link, Space, ArrowUp/ArrowDown, Space) — each drop leaves the section in the dropped order; pick a row up and press Escape — the order is unchanged; reload — the order read after reload equals the order read before it. Control that the probe sees a sortable row: each pinned link carries aria-describedby=\"nav-pinned\" and cursor-grab, and no grip element is drawn",
           "evidence": "the Pinned section's order before the drags, after each drop, after the Escape, and after reload"
@@ -1478,7 +1478,7 @@
         "objectui packages/app-shell/src/layout/UnifiedSidebar.tsx (no menu reorder: useNavOrder is gone and a stored objectui-nav-order-<app> key is not read; the app arm passes NavigationRenderer enablePinning={!isMobile}, pinnedOrder={pinnedIds}, onPinnedReorder={reorderPins}; Recent section; applyPins)",
         "objectui packages/layout/src/NavigationRenderer.tsx (enableReorder / onReorder RETIRED; the Pinned section, headed console.nav.favorites, is PinnedNavigationList: its own DndContext id nav-pinned, PointerSensor after 5px, KeyboardSensor start and end Space and cancel Escape, the row's link as the drag activator with cursor-grab and aria-describedby, DropIndicator data-drop-indicator; orderPinnedItems by pinnedOrder; menu levels sorted by byNavOrder only)",
         "objectui packages/layout/src/navOrder.ts (byNavOrder — the authored order: order ascending, ties in array order)",
-        "objectui packages/app-shell/src/hooks/useNavPins.ts (togglePin → nav:<navId> favorite, MAX_PINS 20, UserDataAdapter-backed, legacy objectui-nav-pins migration; pinnedIds in the user's order; reorderPins)",
+        "objectui packages/app-shell/src/hooks/useNavPins.ts (togglePin → nav:<app>:<navId> favorite, MAX_PINS 20, UserDataAdapter-backed, legacy objectui-nav-pins migration; pinnedIds in the user's order; reorderPins)",
         "objectui packages/app-shell/src/hooks/useFavorites.ts + context/FavoritesProvider.tsx (favorites state; reorderNavPins and withNavPinOrder — the pinned order is the order of the type 'nav' favorites; withAddedFavorite appends a new nav pin)",
         "objectui packages/components/src/hooks/use-mobile.tsx (useIsMobile, MOBILE_BREAKPOINT 768 — the phone/desktop line for the Pinned section)",
         "objectui packages/app-shell/src/console/ConsoleShell.tsx (createObjectStackUserStateAdapter key ui.favorites — the favorites list, nav pins and their order included, is one per-user row)",
@@ -1507,6 +1507,12 @@
           "date": "2026-12-22",
           "change": "steps[0], steps[1], steps[3], steps[5], acceptance[0], acceptance[3], acceptance[5]: from 768 px up a collapsed sidebar is hidden and floats its whole menu over the content, there being no icon rail (ui/packages/app-shell/src/layout/UnifiedSidebar.tsx, railOverlay); a record is starred with its header's star button; an app page draws no top bar from 768 px up (#36112), so header crumbs exist only from 640 to 767 px. QA record #42801 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-31",
+          "change": "steps[1], steps[2], acceptance[1], acceptance[2], source: a pin's id names its app, nav:<app>:<navId> (one stored as nav:<navId> before keeps that id), and the workbench sidebar's Favorites list every app's pins (ui/packages/app-shell/src/layout/workbenchMenuFavorites.tsx). Not re-run",
+          "ref": "#47342"
         }
       ]
     },
@@ -5813,6 +5819,103 @@
           "date": "2026-12-24",
           "change": "initial: the question a revert asks had no item. The HTTP door is read from its pin, which boots the showcase and drives the door; the dialog from its component pin, and once in a browser on a seeded server for its screenshots (1280 and 390 wide)",
           "ref": "#44256"
+        }
+      ]
+    },
+    {
+      "id": "platform-core.marketplace-multi-package-app-install-upgrade",
+      "title": "A marketplace app of several packages installs whole, survives a restart and survives an upgrade from the previous release: every package, object, sample record, share, file and right is still there; an app with one package this release cannot run is refused as a whole and the package is named",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P0",
+      "surface": "mixed",
+      "personas": [
+        "operator (local shell): the pins, the `os` commands, the restarts",
+        "the first administrator of each deployment, who installs the app",
+        "an app member (for HotCRM a sales representative) with one of the app's permission sets, created by the administrator; its password is changed before any leg, because a created user answers 403 PASSWORD_RESET_REQUIRED until then. On 19.1.0 and later the grant needs a valid_until"
+      ],
+      "fixtures": {
+        "app": "any",
+        "requires": [
+          "`@objectstack/*` from npm, never a workspace build: the release under test and the release before it, each in a `create-objectstack@VERSION` scaffold outside the repository",
+          "a boot whose process reaches the marketplace (packages/cloud-connection/src/cloud-url.ts#DEFAULT_CLOUD_URL, or an OS_CLOUD_URL that answers), and an app there with 2 or more packages[] entries: HotCRM (app.objectstack.hotcrm), or the largest such app at the time of the run. Use one app version on both releases, and record it",
+          "every leg twice: on SQLite, and on one server database the run owns (PostgreSQL 16 or MySQL). Each deployment has its own OS_HOME, database, auth secret and port",
+          "OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false on every boot, so no scheduled flow adds or changes a record between two readings"
+        ],
+        "knownGaps": [
+          "no egress to the marketplace: the install and upgrade legs score blocked(environment), never a pass. An inline copy of an app does not replace them: the served wrapper is what #47398 broke on. The negative leg needs no marketplace and still runs",
+          "NOT a loss, from the two recorded runs (#47415, #47435), 19.0.0 to 19.1.0 with HotCRM 7.1.0: related lists that lose the columns the app chose, or change order (#47416); 19.1.0 refusing a new grant without valid_until (400), while older grants stay; the log line and answer that say the app declares no engines.protocol range; `openAddresses` added to the ledger file; owning_business_unit_id no longer sent, where it was empty before the upgrade as in #47435 (a value that was there and is gone still counts as a loss), and an empty owning_company_id sent; charts that show an empty period as 0. For another pair of releases, a difference counts as expected only when the release notes announce it",
+          "a package whose engines.protocol alone excludes this release is NOT refused inside a wrapper that declares no range: the handshake reads the wrapper (#47400, 'Noted, not changed here'; #47407, closed as not planned; #47415 item 5, the `^17.7.0` row). So the negative leg uses content the release refuses, not a range",
+          "scheduled flows, several organizations and the Console pages are not covered here"
+        ]
+      },
+      "steps": [
+        "EXPECTED SET: as the administrator, GET /api/v1/marketplace/packages/PACKAGE_ID/versions/VERSION/manifest and save the body. From it list the package ids (packages[].manifest.id), the object names (packages[].manifest.objects), the apps and flows, and for each packages[].manifest.data dataset its object and its records' externalId values. Every count below is compared with this list, never with a number from an older run. Example, read 2026-12-31 for HotCRM 7.1.0 only: 7 packages, 38 objects, 6 apps, 52 flows",
+        "NEW APP: scaffold the release under test, `os build`, `os migrate apply --yes`, `os start`, sign up the administrator, then POST /api/v1/marketplace/install-local with { packageId, versionId } (or `os package install PACKAGE_ID --version VERSION`). Keep the answer, then read GET /api/v1/packages, GET /api/v1/meta/object, GET /api/v1/meta/app, GET /api/v1/meta/flow and every record of every app object over GET /api/v1/data/OBJECT. Create, read, update and search one record of a main object. Restart and read all of it again",
+        "OLD APP: the same scaffold and install on the previous release. Then, over HTTP: add records as the administrator and as the member, attach a file to one record and keep its hash, share one record with the member for read. Record a STATE: every record with its values, the member's visible records and permission body (GET /api/v1/auth/me/permissions), a list of calls the member may and may not make with their answers, the share and the downloaded file's hash. Stop the server and copy the project, OS_HOME and database; keep the original",
+        "UPGRADE the copy by the steps of the target release's own page in content/docs/releases (its Upgrade checklist) and content/docs/upgrading.mdx; those pages win over this line. For 19.0.0 to 19.1.0: move every pin and install; `os migrate meta --from 19.0 --write`; `os validate`; `os build`; `os migrate record-depth`; `os migrate plan`; `os migrate apply --yes`, repeated until the plan is in sync; `os migrate meta --stored`, then `--stored --apply --yes`; `os start`. Record each exit code. Do NOT reinstall the app",
+        "read the STATE again after the first start, create one record, then restart and read once more",
+        "NEGATIVE, with a small app of your own: POST { manifest } to /api/v1/marketplace/install-local, where manifest is a wrapper { id, name, version, type: 'app', packages: [A, B] } with no engines, and A and B are { manifest: … } with one object or more each and engines.protocol starting at the running release (on 19.1.0, '^19.1.0'). B's lookup carries a key retired in that release or earlier: `relatedListColumns` for 19.1.0 (packages/objectql/src/engine-package-registration-packages.test.ts#pkg has the shape). Second case: B without that key but with dependencies { 'com.example.qa-absent': '^1.0.0' }. After each, read GET /api/v1/packages, GET /api/v1/marketplace/install-local and A's object. CONTROL: B with neither fault"
+      ],
+      "acceptance": [
+        {
+          "clause": "a new app installs whole: every package, object, app and flow of the served manifest is there, and every sample record",
+          "oracle": "api",
+          "verify": "the install answers 200 with hotLoaded true; the four lists hold every name of the expected set, 0 missing; every externalId value of every dataset is found in its object, counted once when two datasets repeat it. A dataset scoped to another language or environment is left out, and named in the record. The main object's create, read, update and search answer 2xx. hotLoaded alone proves nothing about the records",
+          "evidence": "the app version, the install answer, expected against found for each kind and each dataset, per database"
+        },
+        {
+          "clause": "a restart of the new app changes nothing",
+          "oracle": "api",
+          "verify": "the same reads after the restart: 0 names and 0 records missing, 0 stored values different apart from the run's own edit",
+          "evidence": "the diff summary, per database"
+        },
+        {
+          "clause": "the documented upgrade completes, and the installed app loads on the first start without a reinstall",
+          "oracle": "log",
+          "verify": "every documented command exits 0 and the last plan is in sync; the start log has no `rehydrate failed` line and the plan output no 'installed package(s) could not be read' (both appeared in the control of #47415); GET /api/v1/packages lists every package recorded before the upgrade",
+          "evidence": "the commands with exit codes, the log search, both package lists, per database"
+        },
+        {
+          "clause": "the upgrade loses no record, share, file or right",
+          "oracle": "api",
+          "verify": "compare the STATE with the one from the previous release: every record is there with its stored values, the share still opens the record for the member, the file's hash is equal, every allowed call is still allowed and every refused one still refused. A difference is a FAIL unless knownGaps or the release notes name it; cite which",
+          "evidence": "counts and value diff, the member's call table before and after, both hashes, per database"
+        },
+        {
+          "clause": "a second start after the upgrade changes nothing",
+          "oracle": "api",
+          "verify": "the STATE after the restart equals the one after the first start, with the record created in between",
+          "evidence": "the diff summary, per database"
+        },
+        {
+          "clause": "an app with one package this release cannot run is refused as a whole and names that package: 422 INVALID_ARTIFACT_PACKAGE_ENTRY for the retired key, 422 DEPENDENCY_MISSING for the missing dependency",
+          "oracle": "api",
+          "verify": "case 1: the message names packages[1], B's place in the list (the resolver gives the place, not the id), and the retired key. Case 2: details.unmet[0].packageId is B's id. After each, neither A nor B is in GET /api/v1/packages, the installed list has no entry for the wrapper and A's object answers 404. The control installs both packages, which shows the refusals were about B",
+          "evidence": "both refusals, the reads after each, the control's answer"
+        }
+      ],
+      "negative": [
+        "a 200 install or a clean start that leaves out one package or one dataset is a FAIL, whatever the answer says",
+        "a refusal that leaves A registered, or that names only the app, is a FAIL",
+        "an app that comes back only after a reinstall is a FAIL of the upgrade: the installed copy must load as stored"
+      ],
+      "traps": ["destructive-in-place", "first-boot-cold-start", "seed-data-thin", "auth-state-leak"],
+      "source": [
+        "packages/objectql/src/engine-package-registration.ts#convertPackageBodyForward and #convertEachPackageForward (each package converts under its own range)",
+        "packages/core/src/artifact-packages.ts#resolveArtifactPackageEntries (INVALID_ARTIFACT_PACKAGE_ENTRY, by place in packages[])",
+        "packages/metadata-core/src/protocol-handshake.ts#dependencyMissingAnswer (DEPENDENCY_MISSING and details.unmet)",
+        "packages/cloud-connection/src/marketplace-install-local-plugin.ts#declaredRefusalAnswer (the install door's sentence) and its `rehydrate failed` log line",
+        "content/docs/releases/v19/19-1.mdx (Upgrade checklist) and content/docs/upgrading.mdx (Moving the dependency pins)",
+        "#47398 (the defect no item caught), #47400 (its repair), #47415 and #47435 cell H (the two hand-made runs)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-31",
+          "change": "initial: no item installed a marketplace app of several packages or took one through an upgrade. Written from two recorded runs (#47415 on SQLite and PostgreSQL 16, #47435 cell H on npm 19.1.0) and from source at aeebc97e; not run as an item. Neither run drove the missing-dependency case, which is read from source",
+          "ref": "#47442"
         }
       ]
     }

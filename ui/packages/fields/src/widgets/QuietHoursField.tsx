@@ -24,6 +24,7 @@ import {
   PopoverTrigger,
   cn,
 } from '@object-ui/components';
+import { useLocalization } from '@object-ui/i18n';
 import type { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -75,13 +76,20 @@ function draftDenotes(draft: QuietHoursDraft, value: unknown): boolean {
  * times are cleared. A draft with one time and not the other writes nothing and
  * marks the missing time invalid through the browser's constraint validation,
  * so the form refuses to submit while it stands. Choosing a zone alone writes
- * nothing. An absent `tz` reads as UTC and stays absent until a zone is chosen.
+ * nothing. A stored window with no `tz` reads as UTC and stays that way until a
+ * zone is chosen.
+ *
+ * A NEW window (nothing stored, or a stored value being replaced) opens on the
+ * organization's zone and writes it as `tz` with the two times, so the hours
+ * typed are the organization's hours and not UTC's (#47387). With no
+ * organization zone known it opens on UTC and writes no `tz`.
  *
  * A stored value that is not that shape is shown as stored with a note, and is
  * replaced only when the person chooses to set a new range.
  */
 export function QuietHoursField({ value, onChange, field: _field, readonly, error, ...props }: FieldWidgetComponentProps<unknown>) {
   const { t } = useFieldTranslation();
+  const { organizationTimezone } = useLocalization();
   const groupId = useId();
   const subId = (part: 'tz' | 'start' | 'end') => `${groupId}-${part}`;
   const {
@@ -116,7 +124,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     setReplacing(false);
   }, [value, draft, incomplete]);
 
-  // The missing time carries the refusal, so the browser focuses it on submit.
+  // The missing time carries the refusal, so the form focuses it on submit.
   useEffect(() => {
     startRef.current?.setCustomValidity(incomplete && draft.start === '' ? incompleteText : '');
     endRef.current?.setCustomValidity(incomplete && draft.end === '' ? incompleteText : '');
@@ -171,10 +179,18 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     );
   }
 
-  const commit = (next: QuietHoursDraft) => {
+  // Only a window that is not stored yet takes the organization's zone: a stored
+  // one with no `tz` runs in UTC, and must go on saying so.
+  const openingZone = reading.kind === 'window' ? undefined : organizationTimezone;
+
+  const commit = (edited: QuietHoursDraft) => {
+    const hasStart = edited.start !== '';
+    const hasEnd = edited.end !== '';
+    const next =
+      hasStart && hasEnd && edited.tz === undefined && openingZone !== undefined
+        ? { ...edited, tz: openingZone }
+        : edited;
     setDraft(next);
-    const hasStart = next.start !== '';
-    const hasEnd = next.end !== '';
     if (hasStart && hasEnd) {
       onChange(windowOf(next));
     } else if (!hasStart && !hasEnd && reading.kind === 'window') {
@@ -183,13 +199,13 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
   };
 
   const zones = quietHoursZones();
-  const currentZone = quietHoursZone(draft);
-  const zoneNotInList = draft.tz !== undefined && !zones.includes(draft.tz);
-  const zoneOptions = zoneNotInList ? [draft.tz as string, ...zones] : zones;
+  const currentZone = quietHoursZone({ tz: draft.tz ?? openingZone });
+  const zoneNotInList = !zones.includes(currentZone);
+  const zoneOptions = zoneNotInList ? [currentZone, ...zones] : zones;
   const needle = zoneSearch.trim().toLowerCase();
   const filteredZones = needle ? zoneOptions.filter((zone) => zone.toLowerCase().includes(needle)) : zoneOptions;
   const zoneLabel = (zone: string) =>
-    zoneNotInList && zone === draft.tz ? t('fields.quietHours.zoneNotInList', { zone }) : zone;
+    zoneNotInList && zone === currentZone ? t('fields.quietHours.zoneNotInList', { zone }) : zone;
 
   const complete = draft.start !== '' && draft.end !== '';
   let note: string | null = null;

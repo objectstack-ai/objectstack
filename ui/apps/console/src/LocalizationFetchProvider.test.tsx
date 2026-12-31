@@ -287,6 +287,23 @@ describe('LocalizationFetchProvider', () => {
       expect(screen.getByTestId('zone')).toHaveTextContent('∅|Sep 2, 2026, 03:00 AM');
     });
 
+    // objectstack#47387: beside the viewer's own `locale`, never in its place.
+    it.each([
+      ['the organization language the server answers', { organizationLocale: 'zh-CN' }, 'en-US|zh-CN'],
+      ['none when the server names none', { organizationLocale: null }, 'en-US|∅'],
+      ['none from a server older than the key', {}, 'en-US|∅'],
+    ])('hands on %s', async (_label, answer, expected) => {
+      (globalThis.fetch as never as ReturnType<typeof vi.fn>).mockResolvedValue(
+        ok({ authenticated: true, currency: null, locale: 'en-US', timezone: 'UTC', ...answer }),
+      );
+      function LocaleProbe() {
+        const { locale, organizationLocale } = useLocalization();
+        return <span data-testid="org-locale">{`${locale ?? '∅'}|${organizationLocale ?? '∅'}`}</span>;
+      }
+      render(<LocalizationFetchProvider endpoint={ENDPOINT}><LocaleProbe /></LocalizationFetchProvider>);
+      await waitFor(() => expect(screen.getByTestId('org-locale')).toHaveTextContent(expected));
+    });
+
     describe('is the active organization’s (objectstack#43356)', () => {
       afterEach(() => {
         authOrganization = null;

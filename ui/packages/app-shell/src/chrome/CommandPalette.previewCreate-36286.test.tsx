@@ -441,7 +441,7 @@ describe('objectstack#36286 — the empty palette leads with the current page\'s
     press(input()!, 'Enter');
     // The page's own entry turned on: the app lists the object, so its navigation entry is pinned.
     await waitFor(() => expect(listFavorite?.isFavorite).toBe(true));
-    expect(favorites.map((f) => f.id)).toEqual(['nav:n_customer']);
+    expect(favorites.map((f) => f.id)).toEqual(['nav:crm:n_customer']);
     expect(location()).toBe(`/apps/crm/${CUSTOMER}`);
     expect(input()).toBeNull();
   });

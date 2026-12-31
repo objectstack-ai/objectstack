@@ -69,12 +69,13 @@ const WHERE: Readonly<Record<Slot, string>> = {
 };
 
 /**
- * The door finding's `path`: the `where` prose on the two field slots, and on
- * the validation rule (#27643) the judged slot's key path, its top-level index
+ * The door finding's `path`: the key path of the judged field or slot, and on
+ * the validation rule (#27643) of the judged slot, its top-level index
  * re-spelled by name at the door.
  */
 const DOOR_PATH: Readonly<Record<Slot, string>> = {
-  ...WHERE,
+  'option visibleWhen': 'objects.fx_probe.fields.tier',
+  requiredWhen: 'objects.fx_probe.fields.name.requiredWhen',
   'validation condition': 'objects.fx_probe.validations[0].condition',
 };
 

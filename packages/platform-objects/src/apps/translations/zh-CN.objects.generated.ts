@@ -1391,6 +1391,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "全部"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "成员"
+      },
+      sys_business_unit: {
+        label: "下级业务单元"
+      },
+      sys_user: {
+        label: "主属本单元的用户"
+      }
     }
   },
   sys_business_unit_member: {

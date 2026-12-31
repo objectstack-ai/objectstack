@@ -2,7 +2,7 @@
 
 /**
  * The first-run checklist's reads, made ONCE for every place it is drawn
- * (objectstack#36739): the sidebar's 「Get started n/m」 pill in every app, and
+ * (objectstack#36739): the sidebar's 「Initial setup n/m」 pill in every app, and
  * Home's card (the no-apps empty state, and a phone's Home). Mounted by the
  * console's `ConsolePermissionsScope`, above `/home` and every app route, so
  * moving between apps keeps one answer and asks nothing again.

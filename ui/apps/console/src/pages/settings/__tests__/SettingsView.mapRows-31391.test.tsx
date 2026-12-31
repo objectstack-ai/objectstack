@@ -44,6 +44,7 @@ vi.mock('sonner', () => ({
   },
 }));
 
+import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
 import { SettingsView } from '../SettingsView';
 import {
   createI18n,
@@ -57,6 +58,19 @@ const OBJECT_OPTIONS = [
   { value: 'sys_audit_log', label: 'Audit log' },
   { value: 'sys_job_run', label: 'Job run' },
 ];
+
+/**
+ * The objects' own retention, no longer than any value these cases store: a
+ * save that shortens one asks first, which `SettingsView.retentionShorten-47390`
+ * pins and is not what these cases are about.
+ */
+const metadata = {
+  apps: [], objects: [], dashboards: [], reports: [], pages: [], loading: false, error: null,
+  getItem: async (_type: string, name: string) => ({
+    name,
+    lifecycle: { class: 'transient', retention: { maxAge: '1h' }, ttl: { field: 'created_at', expireAfter: '30d' } },
+  }),
+} as unknown as MetadataContextValue;
 
 type Resolved = { value: unknown; source: string; locked: boolean; envVar?: string };
 
@@ -101,11 +115,13 @@ function lifecyclePayload(values: Record<string, unknown> = {}, overrides: Recor
 
 function renderView() {
   return render(
-    <MemoryRouter initialEntries={['/settings/lifecycle']}>
-      <Routes>
-        <Route path="/settings/:namespace" element={<SettingsView />} />
-      </Routes>
-    </MemoryRouter>,
+    <MetadataCtx.Provider value={metadata}>
+      <MemoryRouter initialEntries={['/settings/lifecycle']}>
+        <Routes>
+          <Route path="/settings/:namespace" element={<SettingsView />} />
+        </Routes>
+      </MemoryRouter>
+    </MetadataCtx.Provider>,
   );
 }
 

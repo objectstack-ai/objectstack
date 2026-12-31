@@ -31,7 +31,14 @@ vi.mock('../../context/RecentItemsProvider', async (importOriginal) => {
   };
 });
 
+const metadata = vi.hoisted(() => ({ status: 'ready' }));
+vi.mock('../../providers/MetadataProvider', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadata: () => ({ getTypeStatus: () => metadata.status }),
+}));
+
 import { useTrackRouteAsRecent } from '../useTrackRouteAsRecent';
+import { ForgetRecentItem } from '../../views/ForgetRecentItem';
 import {
   RecentItemsProvider,
   useRecentItems,
@@ -442,5 +449,50 @@ describe('useTrackRouteAsRecent — an object route that lands before the app’
       name: 'all_users',
       href: '/apps/setup/sys_user/view/all_users',
     });
+  });
+});
+
+/**
+ * objectstack#47411 — the tracker records an address before the page's read
+ * answers; `ForgetRecentItem`, which a page draws beside its "not found" text,
+ * takes the entry out, whichever of the two effects runs first.
+ */
+describe('an address that names nothing leaves Recent (objectstack#47411)', () => {
+  function Shell({ path, missing }: { path: string; missing?: 'page' | 'report' }) {
+    useTrackRouteAsRecent({ pathname: path, appName: 'crm' });
+    const ids = useRecentItems().recentItems.map((item) => item.id);
+    return (
+      <>
+        <output>{ids.join(' ')}</output>
+        {missing && <ForgetRecentItem type={missing} name={path.split('/').pop()} />}
+      </>
+    );
+  }
+  const listed = (container: HTMLElement) => container.querySelector('output')?.textContent;
+
+  beforeEach(() => {
+    localStorage.clear();
+    recentOverride.current = null;
+    metadata.status = 'ready';
+  });
+
+  it.each(['page', 'report'] as const)('a %s that does not exist is taken out, and the others stay', (type) => {
+    const { container, rerender } = render(<Shell path="/apps/crm/page/welcome" />, { wrapper });
+    expect(listed(container)).toBe('page:welcome');
+    rerender(<Shell path={`/apps/crm/${type}/nope_zzz`} />);
+    expect(listed(container)).toBe(`${type}:nope_zzz page:welcome`);
+    rerender(<Shell path={`/apps/crm/${type}/nope_zzz`} missing={type} />);
+    expect(listed(container)).toBe('page:welcome');
+  });
+
+  it('an address that is known to be missing on arrival is taken out too', () => {
+    const { container } = render(<Shell path="/apps/crm/page/nope_zzz" missing="page" />, { wrapper });
+    expect(listed(container)).toBe('');
+  });
+
+  it('a list that failed to load takes nothing out', () => {
+    metadata.status = 'error';
+    const { container } = render(<Shell path="/apps/crm/page/welcome" missing="page" />, { wrapper });
+    expect(listed(container)).toBe('page:welcome');
   });
 });

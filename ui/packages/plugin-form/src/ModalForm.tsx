@@ -28,6 +28,8 @@ import {
   RecordTopBarButton,
   toast,
   ComputedDefaultsContext,
+  FormErrorCount,
+  FormErrorCountContext,
   FormSectionNavContext,
   Switch,
   resolveIcon,
@@ -451,11 +453,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // do not all fit the body (objectstack#35472).
   const sectionNav = useFormSectionNav();
   const [drawsSectionNav, setDrawsSectionNav] = useState(false);
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = useState(0);
   const previewMode = usePreviewMode();
   const perms = usePermissions();
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
   // field opens on in create mode.
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
@@ -760,7 +765,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
         // supplied initial values still win. See `schemaDefaults` for why
         // runtime defaults (`NOW()`, `current_user`, CEL envelopes) are left
         // to the server and why option-level `default` is not read here.
-        setFormData(seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId: perms.userId, homeCurrency, homeTimeZone }));
+        setFormData(seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId: perms.userId, homeCurrency, homeTimeZone, homeLocale }));
         // Not a read, so no earlier record read's failure describes the form.
         run.commit();
         setLoading(false);
@@ -1621,6 +1626,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           </DialogHeader>
         )}
 
+        <FormErrorCountContext.Provider value={hasFooter ? setErrorCount : null}>
         <FormSectionNavContext.Provider value={sectionNav.sink}>
         <FormSectionNav items={sectionNav.items} onDrawnChange={setDrawsSectionNav} className="shrink-0 px-2 sm:px-4" />
         {/* `relative`: the absolutely positioned hidden inputs in the form (a
@@ -1655,6 +1661,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           </UploadGateProvider>
         </div>
         </FormSectionNavContext.Provider>
+        </FormErrorCountContext.Provider>
 
         {/* Sticky footer — always visible action buttons */}
         {hasFooter && (
@@ -1677,6 +1684,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                   {t('form.createMore')}
                 </label>
               )}
+              <FormErrorCount count={errorCount} className="sm:me-2" />
               {showCancel && (
                 <Button
                   type="button"
