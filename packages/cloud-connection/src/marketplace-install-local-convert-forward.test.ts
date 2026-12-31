@@ -275,7 +275,7 @@ describe('an app of several packages whose wrapper declares no range converts pa
         expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
         expect(conversionWarnings).toEqual([]);
         expect(ql.registry.getPackage(HOTCRM_ID)).toBeUndefined();
-        expect(new LocalManifestSource(dir).read(HOTCRM_ID).entry).toBeUndefined();
+        expect(new LocalManifestSource(dir).read(HOTCRM_ID).entry).toBeNull();
     });
 });
 
