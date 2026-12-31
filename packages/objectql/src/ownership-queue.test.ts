@@ -437,6 +437,117 @@ describe('[ADR-0142 D5] the assignment seam', () => {
     expect(warn.mock.calls.filter((c: unknown[]) => /criteria of rule 'ticket_intake' entry 'vip' could not be evaluated/.test(String(c[0])))).toHaveLength(1);
   });
 
+  describe('[#47528] a field the record leaves out reads as `null`', () => {
+    const INTAKE = {
+      name: 'intake_case',
+      label: 'Case',
+      fields: {
+        subject: { type: 'text', label: 'Subject' },
+        priority: { type: 'text', label: 'Priority' },
+        amount: { type: 'number', label: 'Amount' },
+        tags: { type: 'multiselect', label: 'Tags', options: [{ value: 'a', label: 'A' }] },
+        urgent: { type: 'boolean', label: 'Urgent' },
+        channel: { type: 'text', label: 'Channel', defaultValue: 'web' },
+        locked: { type: 'text', label: 'Locked', readonly: true },
+        number: { type: 'autonumber', label: 'Number' },
+        currency_code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+        invoiced_on: { type: 'date', label: 'Invoiced on' },
+        price: { type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'price_home', rateDate: 'invoiced_on', rateField: 'price_rate' } } },
+        price_home: { type: 'currency', label: 'Price (home)', readonly: true },
+        price_rate: { type: 'number', label: 'Rate', readonly: true },
+        unit_code: { type: 'text', label: 'Unit' },
+        units_per_pack: { type: 'number', label: 'Units per pack' },
+        base_unit_code: { type: 'text', label: 'Base unit' },
+        quantity: { type: 'number', label: 'Quantity', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_quantity', factorField: 'units_per_pack', factorUsedField: 'base_factor' } } },
+        base_quantity: { type: 'number', label: 'Base quantity', scale: 3, readonly: true, unitConfig: { unitMode: 'record', unitField: 'base_unit_code' } },
+        base_factor: { type: 'number', label: 'Factor used', readonly: true },
+        shout: { type: 'formula', label: 'Shout', returnType: 'text', expression: 'record.subject' },
+      },
+    };
+    const CALLER = { userId: 'u_a', tenantId: 'org_a', positions: [], permissions: [] } as any;
+
+    /** Did the rule with this condition take the row? And how many warnings about it. */
+    async function taken(criteria: string, data: Row, context: any = SYS) {
+      await boot([{ name: 'r', label: 'R', object: 'intake_case', active: true, entries: [{ name: 'e', criteria, assignTo: { type: 'queue', value: 'support' } }] }]);
+      engine.registry.registerObject(INTAKE as any, 'pkg');
+      const row = await engine.insert('intake_case', { organization_id: 'org_a', subject: 'A', ...data }, { context });
+      const warned = warn.mock.calls.filter((c: unknown[]) => /criteria of rule 'r' entry 'e' could not be evaluated/.test(String(c[0]))).length;
+      return { taken: row.queue === 'support', warned, row };
+    }
+
+    it.each([
+      ['is empty (text)', "record.priority == null || record.priority == ''", 'priority', true, 0],
+      ['is not empty (text)', "record.priority != null && record.priority != ''", 'priority', false, 0],
+      ['is not', "record.priority != 'high'", 'priority', true, 0],
+      ['is', "record.priority == 'high'", 'priority', false, 0],
+      ['is empty (number)', 'record.amount == null', 'amount', true, 0],
+      ['is more than, guarded', 'record.amount != null && record.amount > 5', 'amount', false, 0],
+      ['is empty (list)', 'record.tags == null || size(record.tags) == 0', 'tags', true, 0],
+      ['does not contain', "record.tags == null || !('a' in record.tags)", 'tags', true, 0],
+      ['is not true (yes/no)', 'record.urgent != true', 'urgent', true, 0],
+      ['equals false (yes/no): nobody answered no', 'record.urgent == false', 'urgent', false, 0],
+      // `has()` asks whether the object declares the field, not whether it holds a value.
+      ['has()', 'has(record.priority)', 'priority', true, 0],
+      ['not has()', '!has(record.priority)', 'priority', false, 0],
+      // CEL has no `!null`: an unanswered yes/no field cannot be negated, sent as null or left out.
+      ['is false (yes/no)', '!record.urgent', 'urgent', false, 1],
+    ])('%s answers the same for a field left out and a field sent as null', async (_label, criteria, field, expected, warned) => {
+      expect(await taken(criteria, {})).toMatchObject({ taken: expected, warned });
+      expect(await taken(criteria, { [field]: null })).toMatchObject({ taken: expected, warned });
+    });
+
+    it('a declared default is in the record already', async () => {
+      expect(await taken("record.channel == 'web'", {})).toMatchObject({ taken: true, warned: 0 });
+      expect(await taken('record.channel == null', {})).toMatchObject({ taken: false, warned: 0 });
+    });
+
+    it('a name that is no field is still reported, and does not match', async () => {
+      expect(await taken('record.priorty == null', {})).toMatchObject({ taken: false, warned: 1 });
+    });
+
+    it.each([
+      'number', 'shout', 'created_at', 'id', 'price_home', 'price_rate', 'base_quantity', 'base_factor', 'owning_company_id',
+    ])('`%s`, whose value comes later, is not read as empty', async (field) => {
+      expect(await taken(`record.${field} == null`, {})).toMatchObject({ taken: false, warned: 1 });
+    });
+
+    it('the company the insert takes from the master is not read as empty; one the write names is read', async () => {
+      const column = 'owning_company_id';
+      const intake = async (criteria: string, data: Row) => {
+        await boot([{ name: 'r', label: 'R', object: 'intake_line', active: true, entries: [{ name: 'e', criteria, assignTo: { type: 'queue', value: 'support' } }] }]);
+        engine.registry.registerObject({ name: 'sys_business_unit', label: 'Unit', fields: {
+          name: { type: 'text', label: 'Name' }, kind: { type: 'text', label: 'Kind' }, parent_business_unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Parent' },
+        } } as any, 'platform');
+        engine.registry.registerObject({ name: 'intake_account', label: 'Account', fields: { name: { type: 'text', label: 'Name' } } } as any, 'pkg');
+        engine.registry.registerObject({ name: 'intake_line', label: 'Line', fields: {
+          subject: { type: 'text', label: 'Subject' }, account: { type: 'master_detail', reference: 'intake_account', label: 'Account' },
+        } } as any, 'pkg');
+        for (const id of ['east', 'south']) d.storeFor('sys_business_unit').set(id, { id, name: id, kind: 'company', parent_business_unit_id: null, organization_id: 'org_a' });
+        d.storeFor('intake_account').set('a1', { id: 'a1', name: 'A', organization_id: 'org_a', [column]: 'east' });
+        const row = await engine.insert('intake_line', { organization_id: 'org_a', subject: 'A', account: 'a1', ...data }, { context: SYS });
+        const warned = warn.mock.calls.filter((c: unknown[]) => /criteria of rule 'r' entry 'e' could not be evaluated/.test(String(c[0]))).length;
+        return { company: row[column], taken: row.queue === 'support', warned };
+      };
+      for (const criteria of [`record.${column} == null`, `record.${column} != 'east'`, `record.${column} == 'east'`]) {
+        expect(await intake(criteria, {}), criteria).toEqual({ company: 'east', taken: false, warned: 1 });
+      }
+      expect(await intake(`record.${column} == 'east'`, { [column]: 'east' })).toEqual({ company: 'east', taken: true, warned: 0 });
+    });
+
+    it('a value the caller may not set reads as empty, whatever they sent', async () => {
+      expect(await taken('record.locked == null', { locked: 'guess' }, CALLER)).toMatchObject({ taken: true, warned: 0 });
+      expect(await taken("record.locked == 'guess'", { locked: 'guess' }, CALLER)).toMatchObject({ taken: false, warned: 0 });
+    });
+
+    it('writes nothing of it: the stored row carries only what the write gave it', async () => {
+      const { taken: took } = await taken('record.priority == null', {});
+      expect(took).toBe(true);
+      const [stored] = [...d.storeFor('intake_case').values()];
+      expect('priority' in stored).toBe(false);
+      expect('amount' in stored).toBe(false);
+    });
+  });
+
   it('a `load` the compiler cannot lower parks the row in the queue and warns; it never counts every row', async () => {
     await boot([rule([{ name: 'all', assignTo: { type: 'queue', value: 'support' }, strategy: 'least_loaded', load: 'size(record.subject) > 3' }])]);
     const row = await insert({ subject: 'A' });
