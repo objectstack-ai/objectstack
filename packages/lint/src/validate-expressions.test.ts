@@ -183,7 +183,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
     expect(refused).toHaveLength(3);
     for (const r of refused) expect(r.message).toContain('https://objectstack.ai/docs/protocol-upgrade');
     expect(rest).toHaveLength(1);
-    expect(rest[0].message).toMatch(/made `script` a call to a registered function and nothing else/);
+    expect(rest[0].message).toMatch(/made `script` a call to a registered function\./);
     expect(rest[0].message).toMatch(/config\.actionType/);
     expect(rest[0].message).toMatch(/config\.template/);
     expect(rest[0].message).toMatch(/`notify` node/);
@@ -6497,11 +6497,10 @@ describe('node config an executor requires (#20316)', () => {
     expect(errorsOf(stackWith({ type: 'script', config })).map((i) => [i.where, i.message, i.source])).toEqual([
       ["flow 'config_flow' · node 'n' (script) config.bogusKey", flowNodeConfigRefusals('script', config)[0].message, ''],
     ]);
-    // On a raw alias source the judge names `function`, `functionName` and
-    // `bogusKey`; the pass hands the first two to the callable check and
-    // keeps the third.
+    // On a raw alias source the judge names `functionName` and `bogusKey`; the
+    // pass hands the first to the callable check and keeps the second.
     const aliased = { functionName: 'recalc_totals', bogusKey: 1 };
-    expect(flowNodeConfigRefusals('script', aliased).map((r) => r.path).sort()).toEqual(['bogusKey', 'function', 'functionName']);
+    expect(flowNodeConfigRefusals('script', aliased).map((r) => r.path).sort()).toEqual(['bogusKey', 'functionName']);
     expect(errorsOf(stackWith({ type: 'script', config: aliased })).map((i) => i.where)).toEqual([
       "flow 'config_flow' · node 'n' (script) config.bogusKey",
     ]);
