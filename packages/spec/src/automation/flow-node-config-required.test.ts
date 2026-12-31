@@ -92,7 +92,6 @@ const CENSUS: Array<{ type: string; config: Config; key: string }> = [
   { type: 'screen', config: SCREEN, key: 'fields[0].name' },
   { type: 'screen', config: SCREEN, key: 'fields[0].options[0].value' },
   { type: 'screen', config: SCREEN, key: 'fields[0].options[0].label' },
-  { type: 'script', config: { function: 'recalc_totals' }, key: 'function' },
   { type: 'subflow', config: { flowName: 'child_flow' }, key: 'flowName' },
   { type: 'map', config: { collection: { dialect: 'cel', source: 'rows' }, flowName: 'child_flow' }, key: 'collection' },
   { type: 'map', config: { collection: { dialect: 'cel', source: 'rows' }, flowName: 'child_flow' }, key: 'flowName' },
@@ -115,6 +114,21 @@ describe('FlowSchema.parse refuses a key the node\'s executor contract requires,
       ['custom', ['nodes', 1, 'config', ...segmentsOf(key)], judged[0].message],
     ]);
     expect(issues[0].message).toContain(`This \`${type}\` node's config leaves out \`${key}\``);
+  });
+
+  it('script: a step with neither `function` nor `body`, or with both, is refused in the rule\'s own words (#47329)', () => {
+    const body = { language: 'js', source: 'return 1;' };
+    for (const [config, code, words] of [
+      [{}, 'node-config-key-required-by-rule', 'needs something to run'],
+      [{ function: 'recalc_totals', body }, 'node-config-refused-by-contract', 'not both'],
+    ] as const) {
+      const judged = flowNodeConfigRefusals('script', config);
+      expect(judged.map((r) => [r.code, r.path])).toEqual([[code, 'function']]);
+      expect(judged[0].message).toContain(words);
+      expect(issuesOf(flowWith(node('script', config))).map((i) => i.path)).toEqual([['nodes', 1, 'config', 'function']]);
+    }
+    expect(issuesOf(flowWith(node('script', { body })))).toEqual([]);
+    expect(issuesOf(flowWith(node('script', { function: 'recalc_totals' })))).toEqual([]);
   });
 
   it('a node with no `config` at all is judged as the executor reads it — `{}`', () => {

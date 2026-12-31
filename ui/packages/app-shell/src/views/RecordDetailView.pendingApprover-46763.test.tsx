@@ -41,6 +41,7 @@ import '@object-ui/plugin-detail';
 import './record-attachments-renderer';
 import { FavoritesProvider } from '../context/FavoritesProvider';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
+import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { RecordDetailView } from './RecordDetailView';
 import { RecordDuplicateContext } from './recordDuplicateHost';
 
@@ -78,6 +79,8 @@ const PENDING = {
 /** What the page payload says of the reader; `undefined` leaves the part out, as an older server does. */
 let readBasis: unknown;
 let adapter: Record<string, any>;
+/** The server's answer to "may this reader edit the record?" (objectstack#47355). */
+let mayEdit = true;
 const onEdit = vi.fn();
 
 const answer = (body: any) => ({
@@ -87,7 +90,7 @@ const answer = (body: any) => ({
   ...(body.dataLock ? { dataLock: { locked: false } } : {}),
   ...(body.readBasis && readBasis !== undefined ? { readBasis } : {}),
   ...(body.approvals ? { approvals: { requests: [PENDING], lock: { locked: false } } } : {}),
-  ...(body.explain ? { explain: Object.fromEntries(body.explain.map((op: string) => [op, { allowed: true, object: 'pa_expense', operation: op, record: { recordId: 'E-1', visible: true } }])) } : {}),
+  ...(body.explain ? { explain: Object.fromEntries(body.explain.map((op: string) => [op, { allowed: op === 'update' ? mayEdit : true, object: 'pa_expense', operation: op, record: { recordId: 'E-1', visible: true } }])) } : {}),
   ...(body.discussion ? { discussion: { comments: [], reactions: { records: [] } } } : {}),
   ...(body.activity ? { activity: { total: 0, records: [] } } : {}),
   ...(body.attachments ? { attachments: { total: 1, records: [{ id: 'f1', parent_object: 'pa_expense', parent_id: 'E-1', file_id: 'file-1', file_name: 'ticket.pdf', uploaded_by: 'u1', created_at: '2026-12-02T10:00:00.000Z' }] } } : {}),
@@ -96,7 +99,9 @@ const answer = (body: any) => ({
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   __resetRecordApprovalsStore();
+  __clearRecordEditableCache();
   onEdit.mockClear();
+  mayEdit = true;
   adapter = {
     find: vi.fn(async (object: string) => (object === 'pa_line' || object === 'pa_task' ? { data: [{ id: `${object}-1`, name: `${object} one` }], total: 1 } : { data: [], total: 0 })),
     findOne: vi.fn(async (_object: string, id: string) => ({ id, name: 'Trip to Oslo', city: 'Oslo' })),
@@ -201,6 +206,16 @@ describe('the record page of a pending approver (objectstack#46763)', () => {
     expect(all).toEqual(expect.arrayContaining(['Approve', 'Reject', 'Share']));
     expect(note()).toBeNull();
     for (const name of ['Edit', 'Pay out', 'Change Owner', 'Duplicate', 'Delete', 'Line: New', 'Task: New', 'Attachments: Upload', 'ticket.pdf: Rename', 'ticket.pdf: Upload new version', 'ticket.pdf: Delete attachment', 'Comment', 'Edit in place']) expect(all, JSON.stringify(all) + name).toContain(name);
+  });
+
+  it('offers a reader who may not edit the record no New on the lines written by the right to it (objectstack#47355)', async () => {
+    mayEdit = false;
+    await open('own');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull(), WAIT);
+    const all = await offered();
+    expect(all.filter((name) => name.startsWith('Line: '))).toEqual([]);
+    // A task is written by rights of its own.
+    expect(all).toContain('Task: New');
   });
 
   it('asks again with a later read, and offers everything once the record is shared with them', async () => {
