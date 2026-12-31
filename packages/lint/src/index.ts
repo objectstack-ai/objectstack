@@ -241,6 +241,7 @@ export {
   validateReadonlyHookWrites,
   HOOK_API_UPDATE_READONLY_FIELD,
   HOOK_API_UPDATE_READONLY_WHEN_FIELD,
+  HOOK_API_UPDATE_SUMMARY_FIELD,
   READONLY_HOOK_WRITE_PATTERN_IDS,
   READONLY_HOOK_WRITE_EXCLUSIONS,
 } from './validate-readonly-hook-writes.js';
@@ -252,6 +253,7 @@ export type {
 export {
   validateReadonlyActionWrites,
   ACTION_API_UPDATE_READONLY_WHEN_FIELD,
+  ACTION_API_UPDATE_SUMMARY_FIELD,
   READONLY_ACTION_WRITE_PATTERN_IDS,
   READONLY_ACTION_WRITE_EXCLUSIONS,
 } from './validate-readonly-action-writes.js';

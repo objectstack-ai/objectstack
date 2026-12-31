@@ -28,10 +28,10 @@
  * as the answer's `hasMore` (`ListViewGroupHeaderAnswer`). A cut answer is
  * not every stored code, and the "available" group would read it as if it
  * were: a code in use would sit in "all" as one nobody used. The header query
- * cannot ask for the rest — it carries no `limit`, and the platform's grouped
- * read reads no `offset` — so the field gets what a failed read gives it,
- * home + rated + the record's own code, as the kanban lane statistic draws no
- * figure from a cut answer. Every code stays offered in "all".
+ * does not ask for the rest — it carries neither a `limit` nor an `offset`,
+ * which the platform's grouped read takes — so the field gets what a failed
+ * read gives it, home + rated + the record's own code, as the kanban lane
+ * statistic draws no figure from a cut answer. Every code stays offered in "all".
  */
 
 import * as React from "react"

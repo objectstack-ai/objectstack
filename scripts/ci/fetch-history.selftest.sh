@@ -276,12 +276,27 @@ for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-autom
   check "$name's env: sets GIT_HTTP_LOW_SPEED_TIME to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_TIME: '"'"'$script_time'"'"'" <<< "$block"'
 done
 
-echo "-- #45643: release.yml pushes, and a cut push has no retry, so no job of it gets the bound from the workflow or its own env:"
+echo "-- #45643: release.yml pushes, and a cut push has no retry, so its checkout steps alone carry the bound"
 release_wf="$wf_dir/release.yml"
 check "release.yml is there" '[ -s "$release_wf" ]'
 # Quoted keys, any indent short of a step's, and a one-line `env: { }` too; a step's own env: starts at 10.
 release_bound="^ {1,9}[\"']?GIT_HTTP_LOW_SPEED_(LIMIT|TIME)[\"']? *:|^( {4})?env: *\\{.*GIT_HTTP_LOW_SPEED_"
 check "release.yml sets neither value at the workflow or at a job" '! grep -qE "$release_bound" "$release_wf"'
+# One word per step: `bound` a checkout whose own env: holds both values, `bare` a checkout without them, `other` any
+# other step that names either. A step starts at indent 6.
+release_steps=$(awk -v l="          GIT_HTTP_LOW_SPEED_LIMIT: '$script_limit'" -v t="          GIT_HTTP_LOW_SPEED_TIME: '$script_time'" '
+  function flush() { if (co) print (own_l && own_t ? "bound" : "bare"); else if (named) print "other"; co = own_l = own_t = named = env = 0 }
+  /^      - / { flush() }
+  /^ ? ? ? ? ?[^ #]/ { flush() }
+  /^        [^ #]/ { env = ($0 == "        env:") }
+  /^(      - |        )uses: actions\/checkout@/ { co = 1 }
+  !/^ *#/ && /GIT_HTTP_LOW_SPEED_/ { named = 1 }
+  env && $0 == l { own_l = 1 }
+  env && $0 == t { own_t = 1 }
+  END { flush() }' "$release_wf")
+check "release.yml's every checkout step was read" '[ -n "$release_steps" ] && [ "$(grep -cE "^(bound|bare)$" <<< "$release_steps")" = "$(grep -vE "^ *#" "$release_wf" | grep -ciE "actions/checkout@")" ]'
+check "each checkout step of release.yml carries the two values" '! grep -qx bare <<< "$release_steps"'
+check "no other step of release.yml names either" '! grep -qx other <<< "$release_steps"'
 
 echo "-- #34994: lint-eslint reads no history, so it checks out at depth 1"
 eslint_job=$(awk '/^  lint-eslint:$/ { on = 1; next } on && /^  [a-z0-9_-]+:$/ { on = 0 } on' "$lint_wf")

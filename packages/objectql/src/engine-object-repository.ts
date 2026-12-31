@@ -80,13 +80,22 @@ export interface ObjectRepositoryHost {
   readonly objectName: ObjectRepository['objectName'];
 }
 
+/**
+ * [#47162] Application code's options, or its query, are taken by name: the
+ * bag's own string-named keys. Every option a repository's caller may ask for
+ * has a name in the contract.
+ */
+function takenByName(options: unknown): Record<string, unknown> {
+  return options == null ? {} : Object.fromEntries(Object.entries(options));
+}
+
 /** The bodies of `ObjectRepository`'s methods: a stateless facet, called by the class's stubs. */
 export class ObjectRepositoryFacet {
   /** The body of `ObjectRepository#find`; the method's docblock there is its contract. */
   static async find(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, query: any = {}): Promise<any[]> {
     if (asksToHold(query)) return this.engine.find(this.objectName, ...heldReadArguments(query, this.context));
     return this.engine.find(this.objectName, {
-      ...query,
+      ...takenByName(query),
       context: this.context,
     });
   }
@@ -95,7 +104,7 @@ export class ObjectRepositoryFacet {
   static async findOne(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, query: any = {}): Promise<Record<string, any> | null> {
     if (asksToHold(query)) return this.engine.findOne(this.objectName, ...heldReadArguments(query, this.context));
     return this.engine.findOne(this.objectName, {
-      ...query,
+      ...takenByName(query),
       context: this.context,
     });
   }
@@ -115,7 +124,7 @@ export class ObjectRepositoryFacet {
   /** The body of `ObjectRepository#update`; the method's docblock there is its contract. */
   static async update(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, data: any, options: any = {}): Promise<Record<string, any> | number | null> {
     return this.engine.update(this.objectName, data, {
-      ...options,
+      ...takenByName(options),
       context: this.context,
     });
   }
@@ -136,7 +145,7 @@ export class ObjectRepositoryFacet {
   /** The body of `ObjectRepository#delete`; the method's docblock there is its contract. */
   static async delete(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, options: any = {}): Promise<any> {
     return this.engine.delete(this.objectName, {
-      ...options,
+      ...takenByName(options),
       context: this.context,
     });
   }
@@ -152,7 +161,7 @@ export class ObjectRepositoryFacet {
   /** The body of `ObjectRepository#count`; the method's docblock there is its contract. */
   static async count(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, query: any = {}): Promise<number> {
     return this.engine.count(this.objectName, {
-      ...query,
+      ...takenByName(query),
       context: this.context,
     });
   }
@@ -160,7 +169,7 @@ export class ObjectRepositoryFacet {
   /** The body of `ObjectRepository#aggregate`; the method's docblock there is its contract. */
   static async aggregate(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, query: any = {}): Promise<any[]> {
     return this.engine.aggregate(this.objectName, {
-      ...query,
+      ...takenByName(query),
       context: this.context,
     });
   }

@@ -34,6 +34,7 @@ import { HOOK_BODY_WRITE_PATTERNS } from './validate-hook-body-writes.js';
 import {
   validateReadonlyActionWrites as validateReadonlyActionWritesUnrecorded,
   ACTION_API_UPDATE_READONLY_WHEN_FIELD,
+  ACTION_API_UPDATE_SUMMARY_FIELD,
   READONLY_ACTION_WRITE_PATTERN_IDS,
   READONLY_ACTION_WRITE_EXCLUSIONS,
   READONLY_ACTION_INSERT_SILENCE,
@@ -612,5 +613,36 @@ describe('[#22161] one-line fixes — action-api-update-readonly-when-field', ()
     ]) {
       expect(text, `explanation names ${fact}`).toContain(fact);
     }
+  });
+});
+
+// [#47162] The one static lock an action body's elevation does not lift.
+describe('[#47162] an action body that updates a roll-up summary field', () => {
+  const objects = [{
+    name: 'shelf',
+    fields: {
+      note: { type: 'text' },
+      code: { type: 'text', readonly: true },
+      total: { type: 'summary', summaryOperations: { object: 'line', field: 'amount', function: 'sum' } },
+      lines: { type: 'summary', readonly: true, summaryOperations: { object: 'line', function: 'count' } },
+    },
+  }];
+  const judge = (source: string) => validateReadonlyActionWritesUnrecorded({ objects, actions: [{ name: 'settle', body: { language: 'js', source } }] });
+
+  it('one warning at its own id, declared readonly or not', () => {
+    const findings = judge("await ctx.api.object('shelf').update({ id: 's1', note: 'x', code: 'x', total: 5, lines: 2 });");
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [ACTION_API_UPDATE_SUMMARY_FIELD, 'warning', 'actions[0].body.source'],
+      [ACTION_API_UPDATE_SUMMARY_FIELD, 'warning', 'actions[0].body.source'],
+    ]);
+    for (const f of findings) {
+      expect(f.message.length).toBeLessThanOrEqual(200);
+      expect(f.hint.length).toBeLessThanOrEqual(200);
+    }
+    expect(explainRule(ACTION_API_UPDATE_SUMMARY_FIELD)!.paragraphs.join('\n')).toContain('`expression`');
+  });
+
+  it('control: an insert of one draws nothing, since the value is stored', () => {
+    expect(judge("await ctx.api.object('shelf').insert({ total: 5 });")).toEqual([]);
   });
 });

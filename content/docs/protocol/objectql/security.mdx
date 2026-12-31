@@ -283,12 +283,24 @@ roll-up as `readonly: true` on create and on update. A value a non-system write 
 is dropped and reported under the same `readonly` reason, and `strictReadonlyWrites` refuses
 the write, exactly as for a declared read-only column; a create that had the value dropped
 starts the column as for an empty child list. That covers a flow's `create_record` and
-`update_record` steps that do not run as `runAs: 'system'`; `os validate`, `os lint` and
-`os build` report such a step as the `flow-update-summary-field` warning, which never blocks a
-build, though like every warning it makes `os validate --strict` and `os lint --strict` exit 1
-(a roll-up declared `readonly: true` is the `flow-update-readonly-field` error). Rule 1 below
-holds for it: the roll-up's own recompute and a historical import (`treatAsHistorical: true`)
-write it from a system context. Seed data, including the seed data a package install loads,
+`update_record` steps that do not run as `runAs: 'system'`.
+
+**On an update, rule 1 below does not free application code from it.** A roll-up that a hook, a
+flow, an action or a job sends with a system context (`runAs: 'system'`, `ctx.api.sudo()`, or a
+system context the hook inherits) is dropped and reported in the same way, and
+`strictReadonlyWrites` refuses the write. For another number, declare a field of its own with an
+`expression` that reads the roll-up, such as `Field.number({ expression: 'record.total * 1.1' })`.
+Rule 1 still holds for the roll-up's own recompute, for platform code, such as a historical import
+that the platform runs (`treatAsHistorical: true`), and for a create. In-process code that is handed
+the engine itself, or that passes a context object it wrote itself (`{ isSystem: true }`), counts as
+platform code.
+
+`os validate`, `os lint` and `os build` report such a write as a warning: `flow-update-summary-field`
+for a flow step (an `update_record` step whatever its `runAs`), `hook-api-update-summary-field` for a
+hook body and `action-api-update-summary-field` for an action body. A warning never blocks a build,
+though it makes `os validate --strict` and `os lint --strict` exit 1. A flow step that does not run
+as `runAs: 'system'` and writes a roll-up declared `readonly: true` is the `flow-update-readonly-field`
+error instead. Seed data, including the seed data a package install loads,
 does not: the seed loader takes a seed record's value for a roll-up out before the write, and the
 child records compute it. See [Calculation types](/docs/data-modeling/fields#calculation-types).
 
@@ -296,7 +308,7 @@ Five rules decide whether a given value survives:
 
 | # | Rule | Effect |
 |:--|:---|:---|
-| 1 | **Trusted context is exempt** | A write carrying `context.isSystem === true` skips the strip entirely and may set read-only columns. |
+| 1 | **Trusted context is exempt** | A write carrying `context.isSystem === true` skips the strip entirely and may set read-only columns. A roll-up on an update by application code is the exception: see above. |
 | 2 | **Only *caller-supplied* keys are candidates** | The engine snapshots the payload's keys at entry (`suppliedKeys`), *before* middleware and `beforeUpdate` hooks run. Only keys in that snapshot can be stripped. |
 | 3 | **Hook / middleware backfill survives** | A key a `beforeUpdate` hook *adds* to `data` is absent from the entry snapshot, so it is not a candidate — this is why the built-in `updated_by` / `updated_at` stamps land even though those columns are `readonly`. |
 | 4 | **`context.preserveAudit` admits a whitelist — on UPDATE only** | An opt-in historical import reinstates the audit/timestamp family and author-declared business `readonly` fields; platform-managed `system` columns (tenancy, generated) stay stripped. This exemption exists on the **UPDATE** path and nowhere else — see below. |

@@ -15,6 +15,7 @@ import {
   validateReadonlyHookWrites as validateReadonlyHookWritesUnrecorded,
   HOOK_API_UPDATE_READONLY_FIELD,
   HOOK_API_UPDATE_READONLY_WHEN_FIELD,
+  HOOK_API_UPDATE_SUMMARY_FIELD,
   READONLY_HOOK_WRITE_PATTERN_IDS,
   READONLY_HOOK_WRITE_EXCLUSIONS,
   READONLY_HOOK_STRIP_SUBJECT_METHODS,
@@ -895,5 +896,53 @@ describe('[#22161] one-line fixes — hook-api-update-readonly-when-field', () =
     expect(text).toContain('otherwise drop the field from the payload');
     expect(text).toContain('The warning never blocks a build');
     expect(text).toContain('a TypeError at run time');
+  });
+});
+
+// [#47162] The engine takes a roll-up from a hook's update whatever the hook runs as.
+describe('[#47162] a hook body that updates a roll-up summary field', () => {
+  const objects = [{
+    name: 'shelf',
+    fields: {
+      note: { type: 'text' },
+      code: { type: 'text', readonly: true },
+      total: { type: 'summary', summaryOperations: { object: 'line', field: 'amount', function: 'sum' } },
+      lines: { type: 'summary', readonly: true, summaryOperations: { object: 'line', function: 'count' } },
+    },
+  }];
+  const judge = (source: string, runAs?: string) => validateReadonlyHookWritesUnrecorded({
+    objects,
+    hooks: [{ name: 'own_total', object: 'line', events: ['afterUpdate'], ...(runAs ? { runAs } : {}), body: { language: 'js', source, capabilities: ['api.write'] } }],
+  });
+
+  it.each([undefined, 'user', 'inherit', 'system'])('runAs %s: one warning at its own id, on `update` and on `updateById`', (runAs) => {
+    for (const call of ["update({ id: 's1', note: 'x', total: 5 })", "updateById('s1', { total: 5 })"]) {
+      const findings = judge(`await ctx.api.object('shelf').${call};`, runAs);
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([[HOOK_API_UPDATE_SUMMARY_FIELD, 'warning', 'hooks[0].body.source']]);
+      expect(findings[0].message).toContain("roll-up summary field 'total'");
+      expect(findings[0].message.length).toBeLessThanOrEqual(200);
+      expect(findings[0].hint).not.toContain('runAs');
+      expect(findings[0].hint.length).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it('a roll-up declared readonly: the static error, whose fix is not elevation, and under runAs system the warning', () => {
+    const source = "await ctx.api.object('shelf').update({ id: 's1', lines: 5 });";
+    const [error, ...rest] = judge(source);
+    expect(rest).toEqual([]);
+    expect(error).toMatchObject({ rule: HOOK_API_UPDATE_READONLY_FIELD, severity: 'error' });
+    expect(error.hint).not.toContain('runAs');
+    expect(judge(source, 'system').map((f) => f.rule)).toEqual([HOOK_API_UPDATE_SUMMARY_FIELD]);
+  });
+
+  it('control: an insert of one, and an elevated write of any other readonly field, draw nothing', () => {
+    expect(judge("await ctx.api.object('shelf').insert({ total: 5 });", 'system')).toEqual([]);
+    expect(judge("await ctx.api.object('shelf').update({ id: 's1', code: 'x' });", 'system')).toEqual([]);
+  });
+
+  it('`os explain` names the replacement and that it never blocks a build', () => {
+    const text = explainRule(HOOK_API_UPDATE_SUMMARY_FIELD)!.paragraphs.join('\n');
+    expect(text).toContain('`expression`');
+    expect(text).toContain('never blocks a build');
   });
 });

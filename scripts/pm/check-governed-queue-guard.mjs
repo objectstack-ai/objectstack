@@ -700,7 +700,7 @@
  * arm, and re-exported to that reader by `check-owed-reviews.release-bot.mjs`): the pull's author is the release bot,
  * its head is a `changeset-release/*` ref, and every commit the head's commit list names is authored and committed by
  * the bot's account. That third condition is attribution, which GitHub derives from the commit email on unsigned
- * commits: whoever pushes can set it. So this gate asks a fourth that the advisory list does not,
+ * commits: whoever pushes can set it. So this gate asks a fourth, and the advisory list asks the same one,
  * `releaseBotPushReading` (#42544): the account GitHub authenticated the push as, off `GET /repos/O/R/activity`. The
  * newest push on the head ref has to be the release bot's, has to have replaced the whole branch (`force_push` or
  * `branch_creation`), and has to have put there the one commit this leg judges. A hand push after the bot's last
@@ -3787,7 +3787,7 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
 // ⚠️ The third is attribution: GitHub's reading of the commit email on unsigned commits, which anyone able to push to
 // the release branch can set. It never waives this gate by itself. The narrowed leg asks a fourth, authenticated
 // condition on top, `releaseBotPushReading` below: who pushed the head. The advisory list of
-// `check-owed-reviews.mjs` reads the three alone, so a head it leaves out can still owe its record here.
+// `check-owed-reviews.mjs` asks the same four (`releaseBotOwed`).
 
 /** The release bot's login, as REST names the author of the PR and of each commit it made (measured on PR #40633). */
 export const RELEASE_BOT_LOGIN = 'github-actions[bot]';

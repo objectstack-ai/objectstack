@@ -26,6 +26,8 @@ export interface MysqlServerIdentity {
   /** The answer of `VERSION()`, as given. */
   readonly version: string;
   readonly product: MysqlServerProduct;
+  /** Does it compute a window function? MySQL before 8.0 and MariaDB before 10.2 do not. */
+  readonly windowFunctions: boolean;
 }
 
 /** Products that answer a MySQL version and are not MySQL. */
@@ -56,6 +58,9 @@ export function knownMysqlServer(knex: Knex): MysqlServerIdentity | undefined {
 /**
  * Ask the server, on `on` where a transaction's own connection has to be used: a
  * second one could be a wait for the pool. Reads no table, so it takes no snapshot.
+ *
+ * [#47173] Window functions are asked for by running one, not read off the version:
+ * TiDB answers a MySQL 5.7 version and has them.
  */
 export async function readMysqlServer(knex: Knex, on: Pick<Knex, 'raw'> = knex): Promise<MysqlServerIdentity> {
   let row: { sv?: unknown; vc?: unknown } | undefined;
@@ -64,8 +69,15 @@ export async function readMysqlServer(knex: Knex, on: Pick<Knex, 'raw'> = knex):
   } catch (error) {
     if (!refusedByServer(error)) throw error;
   }
+  let windowFunctions = true;
+  try {
+    await on.raw('select count(*) over () as n from (select 1 as x) as t');
+  } catch (error) {
+    if (!refusedByServer(error)) throw error;
+    windowFunctions = false;
+  }
   const version = String(row?.sv ?? '');
-  const identity: MysqlServerIdentity = { version, product: mysqlServerProduct(version, row?.vc) };
+  const identity: MysqlServerIdentity = { version, product: mysqlServerProduct(version, row?.vc), windowFunctions };
   identities.set(knex, identity);
   return identity;
 }

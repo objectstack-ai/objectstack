@@ -79,6 +79,11 @@ export function serverProductOf(knex: Knex): MysqlServerProduct | undefined {
   return knownMysqlServer(knex)?.product;
 }
 
+/** `SqlDriver#serverWindowFunctions`: `false` once a MySQL client's server refused a window function at `connect()`. */
+export function serverHasWindowFunctions(knex: Knex): boolean {
+  return knownMysqlServer(knex)?.windowFunctions !== false;
+}
+
 /** Whether this server skips held rows: its version does, and it is no product that only claims the version. */
 function serverSkips({ product, version }: MysqlServerIdentity): boolean {
   return product !== 'other' && mysqlServerSkipsLockedRows(version);

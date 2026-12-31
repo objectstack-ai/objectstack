@@ -712,7 +712,6 @@ export const INSTRUCTION_SURFACES = [
   // four of the set and never calls them the set ⇒ scan-only.
   { file: 'CONTRIBUTING.md', mustName: [] },
   // Names `Test UI`: an agent copies that job's vitest command and reads its matrix for the shard count ⇒ scan-only.
-  // Its one `ESLint` is about the tool, budgeted in RETIRED_CONTEXT_NAMES.
   { file: 'ui/AGENTS.md', mustName: [] },
 ];
 
@@ -752,11 +751,7 @@ export const RETIRED_CONTEXT_NAMES = [
     // The retired name is also the lint tool's own spelling, and the scan cannot
     // tell the two apart: the red says how to write the tool instead.
     notTheCheck: 'If the sentence is about the lint tool and not about the check, write the tool `eslint`',
-    // One budget, and it is not a site of the rename: `ui/AGENTS.md` names an
-    // "ESLint rule", the tool, in a sentence that was there before the file
-    // joined the scan (2026-12-30).
-    //
-    // NO budget for the check's name: the rename is complete on every surface. The checklist's
+    // NO budgets: the rename is complete on every surface. The checklist's
     // gate-clearance line was the one budgeted site (1 occurrence, in flight
     // as its own PR when this row was written) and its fix was expected to
     // keep that mention as deliberate history; it dropped the name entirely
@@ -769,7 +764,7 @@ export const RETIRED_CONTEXT_NAMES = [
     // names 'Lint & Repo Gates' itself, so the retired literal no longer
     // satisfies mustName (self-test: "the shipped ledger's grace is closed").
     renameInFlight: false,
-    staleSites: { 'ui/AGENTS.md': 1 },
+    staleSites: {},
   },
   {
     // Not a rename — the CHECK itself retired (2026-08-18 ruling: a human
@@ -2477,7 +2472,7 @@ async function selfTest() {
     staleInLanding.problems.some((p) => p.includes(LANDING_SURFACE) && p.includes("'ESLint'") && p.includes('budgeted: 0')),
     'a retired name written into landing-operations.md ⇒ red (the merge-queue text is scanned where it lives now)',
   );
-  // The followed files that joined together, and CONTRIBUTING.md after them: each named here by path, so a dropped row is red on its own case.
+  // The followed files that joined together, and the two pages after them: each named here by path, so a dropped row is red on its own case.
   for (const file of [
     '.claude/skills/pm-dispatch/SKILL.md',
     '.claude/skills/pm-dispatch/references/contract-review.md',
@@ -2487,6 +2482,7 @@ async function selfTest() {
     'docs/qa/platform-checklist/RUNNER.md',
     'docs/agents/multi-agent-discipline.md',
     'CONTRIBUTING.md',
+    'ui/AGENTS.md',
   ]) {
     const stale = judgeSurfaces({ files: surfaceMap({ [file]: `${surfaceSources[file]}\nConfirm the ESLint job is green.\n` }) });
     assert(
@@ -2494,15 +2490,6 @@ async function selfTest() {
       `a retired name written into ${file} ⇒ red`,
     );
   }
-  // `ui/AGENTS.md` may hold a budget for the tool's name, so what turns it red is one mention MORE than that. The text is
-  // built from the budget and not from the page: an edit there that writes the tool `eslint` must not be red here.
-  const uiBudget = RETIRED_CONTEXT_NAMES.find((row) => row.name === 'ESLint').staleSites?.['ui/AGENTS.md'] ?? 0;
-  const staleInUi = judgeSurfaces({ files: surfaceMap({ 'ui/AGENTS.md': 'Confirm the ESLint job is green.\n'.repeat(uiBudget + 1) }) });
-  assert(
-    staleInUi.problems.length === 1 &&
-      staleInUi.problems[0].includes(`ui/AGENTS.md names the retired required context 'ESLint' ${uiBudget + 1}× (budgeted: ${uiBudget})`),
-    `a retired name written into ui/AGENTS.md once more than its budget ⇒ red — got ${JSON.stringify(staleInUi.problems)}`,
-  );
   // The retired name is also the lint tool's spelling: the red has to say how to write the tool, and only on the row
   // whose name collides.
   const TOOL_CLAUSE = 'about the lint tool and not about the check, write the tool `eslint`';
@@ -2547,8 +2534,8 @@ async function selfTest() {
   // ledger against the real surfaces — the same pair the pin prints.
   const shipped = judgeSurfaces();
   assert(
-    !shipped.notices.some((n) => (n.includes("'ESLint'") && !n.startsWith('ui/AGENTS.md ')) || n.includes('renameInFlight to false')),
-    'after the flip and the trim, the ESLint row is silent — neither the trim notice nor the flip notice fires (#9505); a notice on `ui/AGENTS.md` is about the tool\'s name, not this rename',
+    !shipped.notices.some((n) => n.includes("'ESLint'") || n.includes('renameInFlight to false')),
+    'after the flip and the trim, the ESLint row is silent — neither the trim notice nor the flip notice fires (#9505)',
   );
   // The notice LOGIC outlives this rename, so it keeps its coverage through a
   // synthetic in-flight row: the real ledger no longer has one, and an

@@ -374,16 +374,22 @@ reads (`CI`, `Lint & Type Check`), each naming the run it chose and
 how many first-parent commits before the version commit that run's head sits. The
 gate reads only *completed* runs and never waits (by design: `selectFullBatteryRun`
 in `scripts/ci/scheduled-full-run.mjs`), so a run still in progress is invisible to
-it. Now open **Actions → CI** on `main`: if a run on the version commit, or on any
+it, but for one on its second or later try, which it refuses on (below). Now open
+**Actions → CI** on `main`: if a run on the version commit, or on any
 commit between it and the one the `CI` line names, is still in progress — a `push`
 run (push runs on `main` run one at a time and the newest push waits, so the version
 commit's push run may still be waiting behind the one in progress) or the `schedule` run — **wait for it to complete before
 approving**. A run takes about 25–30 minutes (the 20 hourly scheduled runs up to
 2026-10-23 00:20Z took 14–39 minutes, median 28.7, 14 of them 25–31). Green: approve. Red: do not approve. It is the reading the gate would
 have refused had it been complete, so treat it as that refusal (recovery: the
-`full-battery` job's header in `release.yml`). `CI` is the long battery, so it is the
-window that matters in practice; an in-flight `Lint & Type Check` or `Spec Shape
-Gate` run nearer than its line's run deserves the same wait.
+`full-battery` job's header in `release.yml`). A red first attempt of a
+`schedule` run is not over yet: its failed jobs run once more by themselves, and that
+second answer counts. While they run, the gate refuses when that run is the nearest one,
+and names the run it waits for: wait for it to end, then start the release again, as the
+`full-battery` job's header says. If the second try is cancelled or cannot start, the
+first red stands: do not approve. The run's card says why. `CI` is the long battery, so
+it is the window that matters in practice; an in-flight `Lint & Type Check` or `Spec
+Shape Gate` run nearer than its line's run deserves the same wait.
 
 Why: 18.0.0 (version commit `06cab4849a`) was approved on a green gate that had read
 scheduled `CI` run 39412016980 on `abd5acdaf7`, **9** first-parent commits back,

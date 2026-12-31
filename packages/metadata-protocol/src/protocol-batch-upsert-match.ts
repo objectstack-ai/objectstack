@@ -121,6 +121,13 @@ export function refuseMisplacedMatchFields(request: Pick<BatchUpdateRequest, 'op
     throw invalidRequest(`${place} is not read there, so nothing was written: ${remedy}`);
 }
 
+/** What stands beside `options` on each per-object bulk door: how a refusal says where `atomic` was, and where it goes. */
+const BULK_DOOR_KEYS = {
+    batch: { beside: '`operation` and `records`', example: '"operation": "create", "records": [...]' },
+    updateMany: { beside: '`records`', example: '"records": [...]' },
+    deleteMany: { beside: '`ids`', example: '"ids": [...]' },
+} as const;
+
 /**
  * [#47144, ADR-0119 D4] An `atomic` written anywhere but in `options`: beside
  * `operation` and `records`, where the cross-object `POST /batch` takes it, or
@@ -140,10 +147,16 @@ export function refuseMisplacedMatchFields(request: Pick<BatchUpdateRequest, 'op
  *    and the engine judges the name there. An object that declares a field
  *    named `atomic` is left alone on every row: beside `data` its value is
  *    dropped like any other field's, and is no request for a transaction.
+ *
+ * [#47239] `updateMany` and `deleteMany` ask it too, so the three doors have one
+ * rule. A row of `updateMany` is judged as an update row of `batch`; `deleteMany`
+ * has ids and no rows. The REST routes of those two forward the parsed body, so
+ * they hand the stray key on (`withMisplacedAtomic`, `@objectstack/rest`).
  */
 export function refuseMisplacedAtomic(
-    request: Pick<BatchUpdateRequest, 'operation' | 'matchFields' | 'records' | 'options'>,
+    request: Partial<Pick<BatchUpdateRequest, 'operation' | 'matchFields' | 'records' | 'options'>>,
     batchSchema: any,
+    door: keyof typeof BULK_DOOR_KEYS = 'batch',
 ): void {
     const { operation, matchFields, records, options } = request;
     const lost = (holder: unknown): boolean => {
@@ -154,11 +167,11 @@ export function refuseMisplacedAtomic(
         !row.data && (operation === 'create' || (operation === 'upsert' && !row.id && matchFields === undefined));
     const declaresField = Object.prototype.hasOwnProperty.call(declaredFields(batchSchema) ?? {}, 'atomic');
     const row = Array.isArray(records) && !declaresField ? records.findIndex((r) => lost(r) && !isRecord(r)) : -1;
-    const place = lost(request) ? 'atomic beside `operation` and `records`' : row >= 0 ? `records[${row}].atomic` : undefined;
+    const place = lost(request) ? `atomic beside ${BULK_DOOR_KEYS[door].beside}` : row >= 0 ? `records[${row}].atomic` : undefined;
     if (place === undefined) return;
     const remedy = options?.atomic !== undefined
         ? 'delete it, as this request already has an `options.atomic`, and set the value you want there.'
-        : 'move it to `options`, as in { "operation": "create", "records": [...], "options": { "atomic": true } }.';
+        : `move it to \`options\`, as in { ${BULK_DOOR_KEYS[door].example}, "options": { "atomic": true } }.`;
     throw invalidRequest(`${place} is not read there, so nothing was written: ${remedy}`);
 }
 

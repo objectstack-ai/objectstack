@@ -100,7 +100,7 @@ import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-joi
 import {
     aggregateOrderCutDirective, aggregateOrderCutRefusal, aggregateOrderCutRequestOf, assertAggregateOrderCutShape,
     declineAggregateOrderCut,
-    takeAggregateGroupCount, withAggregateOrderCutDirective,
+    readAggregateOrderCut, withAggregateOrderCutDirective,
 } from './aggregate-order-cut.js';
 import { groupKeyOptionCodes } from './option-order.js';
 import {
@@ -1760,7 +1760,8 @@ export class DeleteAndAggregateFacet {
         // A caller that opted in (`declinable`) is declined instead, nothing
         // read, and serves the groups its own way.
         if (orderCut !== undefined) {
-            const refused = aggregateOrderCutRefusal(object, {
+            const refused = aggregateOrderCutRefusal(object, orderCut, {
+                columns: aggregatedRowColumns(query.groupBy, query.aggregations),
                 driver: drv,
                 nativeAggregate,
                 hasHaving: ast.having != null && typeof ast.having === 'object' && Object.keys(ast.having).length > 0,
@@ -1775,8 +1776,9 @@ export class DeleteAndAggregateFacet {
                 aggregatedRowColumns(ast.groupBy, []),
                 orderCut.declaredOptionOrder === true ? groupKeyOptionCodes(ast.groupBy, this._registry.getObject(object)) : undefined,
             );
-            const cut = await drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, directive)), aggregateOptions);
-            return takeAggregateGroupCount(object, drv, cut, orderCut);
+            return readAggregateOrderCut(object, drv, orderCut, directive, (cut) => (
+                drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, cut)), aggregateOptions)
+            ));
         }
         // [relation group join] Served only as the driver's own statement:
         // the rows path below cannot join. Each planned related read is
