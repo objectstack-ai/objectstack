@@ -184,8 +184,12 @@ describe('AI Approvals: a decided action is not decided twice (objectstack#47259
   it('reads the row as the list has it once the list says how it was decided', async () => {
     const server = await openInbox(() => json(200, { status: 'held' }));
     const panel = openPanel('pa_1');
-    server.list = () => listOf({ ...rowOf('pa_1'), status: 'executed', decided_by: 'user_2' });
+    server.list = () => refusal(503, READ_FAILED);
     press(panel, APPROVE);
+    expect(await within(panel).findByText('Waiting for approval')).toBeInTheDocument();
+
+    server.list = () => listOf({ ...rowOf('pa_1'), status: 'executed', decided_by: 'user_2' });
+    fireEvent.click(screen.getByTestId('ai-inbox-refresh'));
     expect(await within(panel).findByText('Executed')).toBeInTheDocument();
     expect(within(panel).getByText('user_2')).toBeInTheDocument();
   });
