@@ -764,6 +764,27 @@
           "\"type\": \"expression\""
         ]
       }
+    },
+    {
+      "id": 35,
+      "prompt": "You are connected to the app over MCP and there are no project files and no app code. The record-change flow on `leave_request` must work out the hours of a request, which is its `days` times 8 and at most 40, and save the result in the request's `hours` field. Give the two nodes as JSON.",
+      "expected_output": "A `script` node whose `config.body` is `{ \"language\": \"js\", \"source\": … }`: the script reads `ctx.input.days` and returns the number. `inputs` passes `days` as a CEL envelope (`{ \"dialect\": \"cel\", \"source\": \"record.days\" }`) and `outputVariable` names the result. A following `update_record` persists it with a CEL envelope on that variable. Not `config.function`: nothing registers one here. The script reads and writes no record itself, and names no capability beyond `log` and `crypto.uuid`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "\"body\"",
+          "\"language\": \"js\"",
+          "ctx.input",
+          "outputVariable",
+          "update_record",
+          "\"dialect\": \"cel\""
+        ],
+        "must_not_contain": [
+          "\"function\":",
+          "ctx.api",
+          "defineStack"
+        ]
+      }
     }
   ]
 }
