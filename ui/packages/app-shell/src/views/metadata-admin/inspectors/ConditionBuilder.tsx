@@ -16,9 +16,9 @@
  *
  * The two operators that take no value are TYPED by the field catalog
  * (objectui#11894): on a boolean field they are "is true" / "is false" and
- * compile to the bare subject and its negation, as they always did; on any
- * other declared field they are "is not empty" / "is empty" and compile to a
- * null-or-empty check — see {@link compileRow}.
+ * compile to the bare subject and `S != true`, which an unanswered box
+ * satisfies too; on any other declared field they are "is not empty" / "is
+ * empty" and compile to a null-or-empty check — see {@link compileRow}.
  */
 
 import * as React from 'react';
@@ -57,8 +57,13 @@ type Quote = '"' | "'";
  *
  * On a change row (`becomes` / `changed`) `guard` is the `previous == null`
  * test beside the read of the prior value — see {@link changeCel}.
+ *
+ * `bang` is set on a row read from a stored `!S`. On a boolean subject the
+ * builder writes "is false" as `S != true` (objectstack#47547), and a stored
+ * `!S`, which faults on an empty value, keeps its spelling until the author
+ * edits that row (the {@link Quote} rule again).
  */
-interface Row { subject: string; op: Op; value: string; quote?: Quote; guard?: boolean }
+interface Row { subject: string; op: Op; value: string; quote?: Quote; guard?: boolean; bang?: boolean }
 
 type OpChoice = { value: Op; labelKey: string } | { value: Op; symbol: string };
 
@@ -98,7 +103,8 @@ const NOTHING_DECLARED: SubjectValueOf = () => undefined;
  * / `falsy` whatever the subject, so a row keeps its operator when its subject
  * changes and only the wording and the emitted CEL follow the new subject.
  *
- * - `boolean` — "is true" / "is false", compiled to the bare subject and `!`.
+ * - `boolean` — "is true" / "is false", compiled to the bare subject and
+ *   `S != true`.
  * - `emptiable` — every other declared field: "is not empty" / "is empty".
  * - `undeclared` — a subject the catalog does not type (a context subject, a
  *   flow variable, a field whose catalog row carries no type): the wording it
@@ -858,9 +864,14 @@ function changeCel(r: Row, value: string, declared: SubjectValue | undefined): {
 function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf = NO_CHOICE_SUBJECTS): { cel: string; compound: boolean } {
   if (r.op === 'truthy' || r.op === 'falsy') {
     const declared = valueOf(r.subject);
-    // A boolean compiles as it always did, and so does an undeclared subject:
-    // nothing here says which check it needs, and a guessed one is worse than
-    // the form the author can read in the compiled line below the rows.
+    // objectstack#47547 — "is false" is "not true": a box nobody answered holds
+    // `null`, on which `!S` faults and `S == false` is false.
+    if (declared === 'boolean' && r.op === 'falsy' && !r.bang) {
+      return { cel: `${r.subject} != true`, compound: false };
+    }
+    // An undeclared subject compiles to the bare form: nothing here says which
+    // check it needs, and a guessed one is worse than the form the author can
+    // read in the compiled line below the rows.
     if (declared === undefined || declared === 'boolean') {
       return { cel: r.op === 'truthy' ? r.subject : `!${r.subject}`, compound: false };
     }
@@ -888,16 +899,19 @@ function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf 
 }
 
 /**
- * Whether the author's row compiles behind the null guard (objectstack#27513):
- * an ordering comparison whose subject names a catalog field. ⛔ Not whether
- * the field may be null — that is the server's verdict to give, and the guard
- * is well typed on a field that can never be null too. A context subject
- * (`user.id`) or a flow variable is not a catalog field and is left as it is.
- * A change row is always guarded ({@link changeCel}).
+ * The row as an edit leaves it: written the way the builder writes a new one.
+ *
+ * A stored `!S` spelling is dropped (objectstack#47547). `guard` says whether
+ * the row compiles behind the null guard (objectstack#27513): an ordering
+ * comparison whose subject names a catalog field. ⛔ Not whether the field may
+ * be null — that is the server's verdict to give, and the guard is well typed
+ * on a field that can never be null too. A context subject (`user.id`) or a
+ * flow variable is not a catalog field and is left as it is. A change row is
+ * always guarded ({@link changeCel}).
  */
-function withGuard(r: Row, fieldSubjects: ReadonlySet<string>): Row {
+function asEdited(r: Row, fieldSubjects: ReadonlySet<string>): Row {
   const guard = r.op === 'becomes' || r.op === 'changed' || (ORDERING_OPS.has(r.op) && fieldSubjects.has(r.subject));
-  return r.guard === guard ? r : { ...r, guard };
+  return r.guard === guard && !r.bang ? r : { ...r, guard, bang: undefined };
 }
 
 /** Compile rows → CEL. Rows without a subject are skipped (in-progress). */
@@ -1045,11 +1059,13 @@ function parseTerm(p: string, valueOf: SubjectValueOf, changeOpsOf: ChangeOpsOf)
   if (check) return check;
   const cmp = /^([a-zA-Z_][\w.]*)\s*(==|!=|>=|<=|>|<)\s*(.+)$/.exec(p);
   if (cmp) {
+    // objectstack#47547 — "is false" on a boolean field, in the builder's spelling.
+    if (cmp[2] === '!=' && cmp[3] === 'true' && valueOf(cmp[1]) === 'boolean') return { subject: cmp[1], op: 'falsy', value: '' };
     const v = unfmtValue(cmp[3]);
     return { subject: cmp[1], op: cmp[2] as Op, value: v.value, quote: v.quote };
   }
   const neg = /^!\s*([a-zA-Z_][\w.]*)$/.exec(p);
-  if (neg) return { subject: neg[1], op: 'falsy', value: '' };
+  if (neg) return { subject: neg[1], op: 'falsy', value: '', bang: true };
   const truthy = /^([a-zA-Z_][\w.]*)$/.exec(p);
   if (truthy) return { subject: truthy[1], op: 'truthy', value: '' };
   return null; // unrecognised term
@@ -1403,7 +1419,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     // A row this edit built or changed is a new object; it compiles as the
     // builder writes it (objectstack#27513). The rows it left alone keep
     // their spelling.
-    const settled = nextRows.map((r) => (rows.includes(r) ? r : withGuard(r, fieldSubjects)));
+    const settled = nextRows.map((r) => (rows.includes(r) ? r : asEdited(r, fieldSubjects)));
     setRowsState(settled);
     setJoin(nextJoin);
     emit(settled, nextJoin);

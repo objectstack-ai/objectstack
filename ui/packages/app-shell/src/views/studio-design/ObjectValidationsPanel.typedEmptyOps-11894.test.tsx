@@ -133,7 +133,7 @@ describe('the Rules tab types the condition builder (objectui#11894)', () => {
     const onPatch = vi.fn();
     render(<ObjectValidationsPanel draft={draftWith("record.status == 'done' && record.urgent == 'x'")} onPatch={onPatch} />);
     await pickOp('record.urgent', 'is false');
-    expect(writtenCondition(onPatch)).toBe("record.status == 'done' && !record.urgent");
+    expect(writtenCondition(onPatch)).toBe("record.status == 'done' && record.urgent != true");
     expect(evaluate(writtenCondition(onPatch) as string, { status: 'done', urgent: false })).toEqual({ ok: true, value: true });
     await pickOp('record.urgent', 'is true');
     expect(writtenCondition(onPatch)).toBe("record.status == 'done' && record.urgent");

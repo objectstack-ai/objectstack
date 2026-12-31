@@ -200,19 +200,70 @@ describe('a MULTI-VALUE field: "is empty" is null or the empty list', () => {
   });
 });
 
-describe('CONTROL — a boolean field compiles as it always did', () => {
-  it('is worded "is true" / "is false" and emits the bare subject and its negation', async () => {
+describe('a boolean field: "is false" takes the box nobody answered (objectstack#47547)', () => {
+  it('is worded "is true" / "is false" and emits the bare subject and `S != true`', async () => {
     const { container } = mountBenchmark('record.flag');
     const ops = await offeredOps(container);
     expect(ops).toEqual(expect.arrayContaining(['is true', 'is false']));
     expect(ops).not.toContain('is empty');
     await userEvent.click(screen.getByRole('option', { name: 'is false' }));
     const cel = committed();
-    expect(cel).toBe("record.status == 'done' && !record.flag");
+    expect(cel).toBe("record.status == 'done' && record.flag != true");
     expect(evaluate(cel, { status: 'done', flag: false })).toEqual({ ok: true, value: true });
+    expect(evaluate(cel, { status: 'done', flag: null })).toEqual({ ok: true, value: true });
+    expect(evaluate(cel, { status: 'done', flag: true })).toEqual({ ok: true, value: false });
 
     await pickOp(container, 'is true');
     expect(committed()).toBe("record.status == 'done' && record.flag");
+  });
+
+  it('INSTRUMENT CONTROL — the stored spelling faults on an unanswered box in the same engine', () => {
+    expect(evaluate('!record.flag', { flag: null })).toMatchObject({ ok: false, error: expect.stringContaining('no such overload') });
+  });
+
+  const STORED = "record.status == 'done' && !record.flag";
+  const valueBox = (c: HTMLElement) => c.querySelector('input') as HTMLInputElement;
+
+  it('a stored `!S` opens as "is false" and is kept while other rows are edited, added or removed', async () => {
+    const { container } = render(<Harness initial={STORED} fields={TYPED_FIELDS} />);
+    expect(lastOpTrigger(container).textContent).toBe('is false');
+    expect(committed()).toBe(STORED);
+    fireEvent.change(valueBox(container), { target: { value: 'closed' } });
+    expect(committed()).toBe("record.status == 'closed' && !record.flag");
+    fireEvent.click(screen.getByText('Add condition'));
+    fireEvent.click(screen.getAllByLabelText('Remove condition').at(-1)!);
+    fireEvent.click(screen.getAllByLabelText('Remove condition')[0]);
+    expect(committed()).toBe('!record.flag');
+  });
+
+  it('an edit of the stored row itself writes `S != true`', async () => {
+    const { container } = render(<Harness initial={STORED} fields={TYPED_FIELDS} />);
+    await pickOp(container, 'is true');
+    await pickOp(container, 'is false');
+    expect(committed()).toBe("record.status == 'done' && record.flag != true");
+  });
+
+  it('a stored `S != true` opens as "is false", text kept; `S == false` keeps its own reading', () => {
+    for (const [stored, op] of [
+      ["record.status == 'done' && record.flag != true", 'is false'],
+      ["record.status == 'done' && record.flag == false", 'equals'],
+      ["record.status == 'done' && record.flag != false", 'not equals'],
+    ]) {
+      const { container } = render(<Harness initial={stored} fields={TYPED_FIELDS} />);
+      expect(lastOpTrigger(container).textContent).toBe(op);
+      fireEvent.change(valueBox(container), { target: { value: 'closed' } });
+      expect(committed()).toBe(stored.replace("'done'", "'closed'"));
+      cleanup();
+    }
+  });
+
+  it('CONTROL — `S != true` on a subject that is not a declared boolean stays a comparison', () => {
+    for (const fields of [UNTYPED_FIELDS, TYPED_FIELDS]) {
+      const subject = fields === UNTYPED_FIELDS ? 'record.flag' : 'record.score';
+      const { container } = render(<Harness initial={`${subject} != true`} fields={fields} />);
+      expect(lastOpTrigger(container).textContent).toBe('not equals');
+      cleanup();
+    }
   });
 });
 
@@ -250,7 +301,8 @@ describe('a round trip through parse is lossless', () => {
     ['text, is empty, alone', "record.title == null || record.title == ''"],
     ['multi-value, is empty, joined', "record.status == 'done' && (record.tags == null || size(record.tags) == 0)"],
     ['multi-value, is not empty, alone', 'record.tags != null && size(record.tags) != 0'],
-    ['boolean, is false', "record.status == 'done' && !record.flag"],
+    ['boolean, is false', "record.status == 'done' && record.flag != true"],
+    ['boolean, is false, as stored before', "record.status == 'done' && !record.flag"],
   ];
   for (const [name, cel] of cases) {
     it(`${name}: reopens as rows, and an edit to another row re-emits the check unchanged`, () => {
