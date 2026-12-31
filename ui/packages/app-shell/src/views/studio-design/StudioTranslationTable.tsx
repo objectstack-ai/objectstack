@@ -4,6 +4,8 @@
  * objectstack#30285 — the translation item's editor in Studio: one language,
  * a row per string the package declares, its source text beside the
  * translation, a filter for what is still untranslated and a count of it. The
+ * texts of the platform objects the package points at (Users) are folded below
+ * the package's own and not counted (objectstack#47375). The
  * rows and what counts as translated are `translationTable.ts`'s.
  *
  * Every edit writes the item's own JSON at the row's key, the shape the JSON
@@ -24,6 +26,7 @@ import {
   buildTranslationRows,
   countUntranslated,
   readDeclaredStack,
+  referencedKeys,
   withPackageManifests,
   writeTranslationAt,
   type DeclaredStackClient,
@@ -70,6 +73,12 @@ const KIND_LABEL_KEYS: Readonly<Record<string, string>> = {
 /** The metadata type whose own name labels a row's kind, and heads its group: 队列 / Queue. */
 const TYPE_NAMED: Readonly<Record<string, string>> = { queue: 'queue', queues: 'queue' };
 
+/** The walk's keys, and which of them are a platform object's own rather than the package's. */
+export interface TranslationEntriesRead {
+  entries: ExpectedEntry[];
+  referenced: ReadonlySet<string>;
+}
+
 export interface StudioTranslationTableProps {
   /** The package whose declarations are listed. */
   packageId: string;
@@ -80,14 +89,14 @@ export interface StudioTranslationTableProps {
   /** The designer's language, the one this editor's own words read in. */
   locale: string;
   /** Test seam: the walk over the package. Defaults to the declared-stack read and `@objectstack/lint`. */
-  readEntries?: (onProgress: (done: number, total: number) => void) => Promise<ExpectedEntry[]>;
+  readEntries?: (onProgress: (done: number, total: number) => void) => Promise<TranslationEntriesRead>;
   /** Test seam: the language's served translations, `null` when unknown. Defaults to the SDK's i18n read. */
   readServed?: (bundleLocale: string) => Promise<Dict | null>;
 }
 
 type EntriesState =
   | { status: 'reading'; done: number; total: number }
-  | { status: 'ready'; entries: ExpectedEntry[] }
+  | ({ status: 'ready' } & TranslationEntriesRead)
   | { status: 'error' };
 
 function useDefaultReaders(packageId: string) {
@@ -98,7 +107,7 @@ function useDefaultReaders(packageId: string) {
       // A `.custom` pair is read with the code package it customizes, whose declarations it translates.
       const base = customizationBasePackageId(packageId);
       const packageIds = base ? [base, packageId] : [packageId];
-      const [{ stack }, manifests] = await Promise.all([
+      const [{ stack, own, referenced }, manifests] = await Promise.all([
         readDeclaredStack(client as unknown as DeclaredStackClient, packageIds, onProgress),
         // The package's own name and description rows; a failed list read leaves them out, not the table.
         fetchListedPackageManifests().catch(() => new Map()),
@@ -107,7 +116,8 @@ function useDefaultReaders(packageId: string) {
       // asserts it): it loads when a translation item is opened, as
       // `capabilityLint.ts` loads it on publish.
       const { collectExpectedEntries } = await import('@objectstack/lint');
-      return collectExpectedEntries(withPackageManifests(stack, manifests, packageIds));
+      const entries = collectExpectedEntries(withPackageManifests(stack, manifests, packageIds));
+      return { entries, referenced: referencedKeys(entries, collectExpectedEntries(own), referenced) };
     },
     [client, packageId],
   );
@@ -148,8 +158,8 @@ export function StudioTranslationTable({
     readEntries((done, total) => {
       if (!cancelled) setEntriesState({ status: 'reading', done, total });
     }).then(
-      (entries) => {
-        if (!cancelled) setEntriesState({ status: 'ready', entries });
+      (read) => {
+        if (!cancelled) setEntriesState({ status: 'ready', ...read });
       },
       () => {
         if (!cancelled) setEntriesState({ status: 'error' });
@@ -179,26 +189,36 @@ export function StudioTranslationTable({
   const servedTree = served && served.locale === bundleLocale ? served.tree : null;
 
   const rows = React.useMemo(
-    () => (entriesState.status === 'ready' ? buildTranslationRows(entriesState.entries, draft, servedTree, bundleLocale) : []),
+    () =>
+      entriesState.status === 'ready'
+        ? buildTranslationRows(entriesState.entries, draft, servedTree, bundleLocale, entriesState.referenced)
+        : [],
     [entriesState, draft, servedTree, bundleLocale],
   );
-  const { untranslated, total } = countUntranslated(rows);
+  const own = React.useMemo(() => rows.filter((row) => !row.referenced), [rows]);
+  const { untranslated, total } = countUntranslated(own);
   const [onlyMissing, setOnlyMissing] = React.useState(false);
   const shown = onlyMissing ? rows.filter((row) => row.status === 'missing') : rows;
-  const groups = React.useMemo(() => {
-    const out = new Map<string, TranslationRow[]>();
-    for (const row of shown) {
-      const list = out.get(row.groupKey);
-      if (list) list.push(row);
-      else out.set(row.groupKey, [row]);
-    }
-    return [...out.entries()];
-  }, [shown]);
+  const ownGroups = groupRows(shown.filter((row) => !row.referenced));
+  const platformGroups = groupRows(shown.filter((row) => row.referenced));
 
   const setValue = React.useCallback(
     (path: readonly string[], value: string) => onChange(writeTranslationAt(draft, path, value)),
     [draft, onChange],
   );
+
+  const drawGroups = (groups: Array<[string, TranslationRow[]]>) =>
+    groups.map(([groupKey, list]) => (
+      <TranslationGroup
+        key={groupKey}
+        groupKey={groupKey}
+        rows={list}
+        bundleLocale={bundleLocale}
+        locale={locale}
+        readOnly={readOnly}
+        onValue={setValue}
+      />
+    ));
 
   return (
     <div className="space-y-3" data-testid="studio-translation-table">
@@ -251,33 +271,44 @@ export function StudioTranslationTable({
             {t('engine.studio.translationTable.retry', locale)}
           </button>
         </div>
-      ) : rows.length === 0 ? (
+      ) : own.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="studio-translation-empty">
           {t('engine.studio.translationTable.empty', locale)}
         </p>
-      ) : shown.length === 0 ? (
+      ) : ownGroups.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="studio-translation-none-missing">
           {t('engine.studio.translationTable.noneMissing', locale)}
         </p>
       ) : (
-        <div className="space-y-4">
-          {groups.map(([groupKey, groupRows]) => (
-            <TranslationGroup
-              key={groupKey}
-              groupKey={groupKey}
-              rows={groupRows}
-              bundleLocale={bundleLocale}
-              locale={locale}
-              readOnly={readOnly}
-              onValue={setValue}
-            />
-          ))}
-        </div>
+        <div className="space-y-4">{drawGroups(ownGroups)}</div>
+      )}
+
+      {platformGroups.length > 0 && (
+        <details className="rounded-md border" data-testid="studio-translation-referenced">
+          <summary className="cursor-pointer select-none px-3 py-1.5 text-xs font-medium">
+            {tFormat('engine.studio.translationTable.referenced', locale, { count: platformGroups.length })}
+          </summary>
+          <div className="space-y-4 border-t p-3">
+            <p className="text-xs text-muted-foreground">{t('engine.studio.translationTable.referencedHint', locale)}</p>
+            {drawGroups(platformGroups)}
+          </div>
+        </details>
       )}
 
       <TranslationJsonView draft={draft} onChange={onChange} readOnly={readOnly} locale={locale} />
     </div>
   );
+}
+
+/** `rows` by the item they belong to, in the order they come. */
+function groupRows(rows: readonly TranslationRow[]): Array<[string, TranslationRow[]]> {
+  const out = new Map<string, TranslationRow[]>();
+  for (const row of rows) {
+    const list = out.get(row.groupKey);
+    if (list) list.push(row);
+    else out.set(row.groupKey, [row]);
+  }
+  return [...out.entries()];
 }
 
 function TranslationGroup({

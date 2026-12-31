@@ -517,7 +517,7 @@ it('refuses a step that calls the server\'s own code, inside a loop too, at its 
     return (await checkPackageSource(readPackageSource(reader, ID, files))).map(({ file: where, line, message }) => `${where}:${line} ${message}`);
   };
   expect(await at(`${step('mark')},`)).toEqual([
-    "flows/tell_team.flow.ts:11 The step 'mark' calls a function of the server's own code, which cannot be synced. Use another step, or a hook or an action with a script, or keep this flow in `src/`.",
+    "flows/tell_team.flow.ts:11 The step 'mark' calls a function of the server's own code, which cannot be synced. Write the script in the step, in `body`, or name a function of the package's `logic/` in `handler`.",
   ]);
   expect(await at(`{ id: 'mark', type: 'loop', label: 'Each', config: { collection: 'rows', body: {
       nodes: [

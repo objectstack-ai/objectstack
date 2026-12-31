@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { LifecycleClassSchema } from '@objectstack/spec/data';
+import { LifecycleClassSchema, type LifecycleClass } from '@objectstack/spec/data';
 
 /**
  * The key columns of the three `lifecycle` map settings (#30208), served from
@@ -69,6 +69,14 @@ export function lifecycleObjectKeySource(getRegistry: () => LifecycleKeyRegistry
   };
 }
 
+/** What an administrator reads for each lifecycle class: what the records are, not the class's name. */
+const CLASS_LABELS: Record<Exclude<LifecycleClass, 'record'>, string> = {
+  audit: 'Audit records',
+  telemetry: 'Run and activity logs',
+  transient: 'Temporary records',
+  event: 'Event messages',
+};
+
 /**
  * The lifecycle classes a `quota_defaults` row may name: `LifecycleClassSchema`
  * without `record`. A `record` object is never swept (its data is business
@@ -77,6 +85,6 @@ export function lifecycleObjectKeySource(getRegistry: () => LifecycleKeyRegistry
 export function lifecycleClassKeySource(): LifecycleKeySource {
   const options = LifecycleClassSchema.options
     .filter((c) => c !== 'record')
-    .map((c) => ({ value: c, label: c }));
+    .map((c) => ({ value: c, label: CLASS_LABELS[c] }));
   return () => answerOf(options);
 }

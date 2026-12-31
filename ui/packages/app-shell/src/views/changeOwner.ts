@@ -45,12 +45,56 @@ export interface ChangeOwnerObjectDef {
 }
 
 /**
+ * The platform's own `owner_id` column (`OWNER_FIELD_DEF`, `@objectstack/spec/data`)
+ * without its two texts. Written out here because that entry is not browser-safe;
+ * `changeOwner-35403.test.tsx` pins it to the spec's definition.
+ */
+export const PLATFORM_OWNER_COLUMN: Readonly<Record<string, unknown>> = {
+  type: 'lookup',
+  reference: 'sys_user',
+  required: false,
+  readonly: false,
+  system: true,
+};
+
+/**
+ * The served definition with the platform's own `owner_id` left out.
+ *
+ * `/meta` serves the column the platform adds with its `label` and
+ * `description` in the reader's language. The spec compares every key to tell
+ * that column from one the author declared, so a translated one reads as the
+ * author's, and an external table without an owner column offered an action
+ * the server refuses. A definition that does not carry the column means "the
+ * platform adds it", which the spec answers the same in every language. A
+ * field that differs from the platform's by more than those two texts is the
+ * author's and stays.
+ *
+ * Done here and not in the spec's resolution: its other readers hold the
+ * registered definition, which is never translated and which they compare
+ * exactly. An author's copy of the whole column with other words cannot be
+ * told from a translated one here, and is then not offered.
+ */
+function withoutPlatformOwnerColumn(objectDef: ChangeOwnerObjectDef): ChangeOwnerObjectDef {
+  const served = servedField(objectDef, CHANGE_OWNER_FIELD);
+  if (!served) return objectDef;
+  const keys = Object.keys(served).filter((key) => key !== 'name' && key !== 'label' && key !== 'description');
+  const platforms = keys.length === Object.keys(PLATFORM_OWNER_COLUMN).length
+    && keys.every((key) => served[key] === PLATFORM_OWNER_COLUMN[key]);
+  if (!platforms) return objectDef;
+  if (Array.isArray(objectDef.fields)) {
+    return { ...objectDef, fields: objectDef.fields.filter((f) => (f as { name?: unknown } | null)?.name !== CHANGE_OWNER_FIELD) };
+  }
+  const { [CHANGE_OWNER_FIELD]: _platforms, ...fields } = objectDef.fields as Record<string, unknown>;
+  return { ...objectDef, fields };
+}
+
+/**
  * Facts 1 and 2: whether the object offers the action at all, and its
  * per-record predicates. An absent definition offers nothing.
  */
 export function changeOwnerObjectOffer(objectDef: unknown): UserActionTransferResolution {
-  if (!objectDef) return { enabled: false };
-  return resolveUserActionTransfer(objectDef);
+  if (!objectDef || typeof objectDef !== 'object') return { enabled: false };
+  return resolveUserActionTransfer(withoutPlatformOwnerColumn(objectDef as ChangeOwnerObjectDef));
 }
 
 /** The field definition the object serves under `name`, from either `fields` shape. */

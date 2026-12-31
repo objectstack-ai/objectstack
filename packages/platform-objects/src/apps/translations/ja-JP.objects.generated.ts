@@ -1391,6 +1391,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "すべて"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "メンバー"
+      },
+      sys_business_unit: {
+        label: "下位のビジネスユニット"
+      },
+      sys_user: {
+        label: "主所属のユーザー"
+      }
     }
   },
   sys_business_unit_member: {

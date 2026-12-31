@@ -67,6 +67,10 @@ const expressionFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =
 
 const dump = (r: unknown) => JSON.stringify(r, null, 2);
 
+/** A build finding's `path` as the door re-spells it: the top-level index by the object's name. */
+const asAtDoor = <T extends { path: string }>(fs: readonly T[], objects: readonly unknown[]): T[] =>
+  fs.map((f) => ({ ...f, path: f.path.replace(/^objects\[(\d+)\]/, (_, i) => `objects.${(objects[Number(i)] as { name: string }).name}`) }));
+
 describe('#22019 — the object door dispatches the build\'s expression rule', () => {
   it('`validateStackExpressions` is on the object door', () => {
     expect(runtimeAuthoringRulesFor('object').map((r) => r.name)).toContain('validateStackExpressions');
@@ -78,7 +82,7 @@ describe('#22019 — the object door dispatches the build\'s expression rule', (
     expect(result.rulesRun).toContain('validateStackExpressions');
     const errs = expressionFindings(result.errors);
     expect(errs, dump(result)).toHaveLength(1);
-    expect(errs[0]).toMatchObject({ severity: 'error', where: WHERE, path: WHERE });
+    expect(errs[0]).toMatchObject({ severity: 'error', where: WHERE, path: 'objects.fx_sqrt.fields.score.expression' });
     expect(errs[0]!.message).toContain('`sqrt` is not a callable name here');
   });
 
@@ -106,7 +110,7 @@ describe('#22019 — the object door dispatches the build\'s expression rule', (
     const atBuild = expressionFindings(runAuthoringRules('build', { normalized: stack, parsed: stack }));
 
     expect(atBuild).toHaveLength(1);
-    expect(atDoor).toEqual(atBuild);
+    expect(atDoor).toEqual(asAtDoor(atBuild, stack.objects));
   });
 
   it('a stored sibling\'s broken formula is not this write\'s to answer for (the differential)', () => {
@@ -149,7 +153,7 @@ describe('#24410 — the object door refuses a formula hop to a field the target
 
     const errs = expressionFindings(result.errors);
     expect(errs, dump(result)).toHaveLength(1);
-    expect(errs[0]).toMatchObject({ severity: 'error', where: LOAN_WHERE, path: LOAN_WHERE });
+    expect(errs[0]).toMatchObject({ severity: 'error', where: LOAN_WHERE, path: 'objects.fx_loan.fields.summary.expression' });
     expect(errs[0]!.message).toContain('unknown field `name` on `fx_book`');
   });
 
@@ -294,7 +298,7 @@ describe('#32529 / #32554 — the object door judges a stored expression\'s inpu
 
     const advised = ofRule(STORED_EXPRESSION_CROSS_RECORD_INPUT, result.advisories);
     expect(advised, dump(result)).toHaveLength(1);
-    expect(advised[0]).toMatchObject({ severity: 'warning', where: LEAVE_WHERE, path: LEAVE_WHERE });
+    expect(advised[0]).toMatchObject({ severity: 'warning', where: LEAVE_WHERE, path: 'objects.fx_leave.fields.hours.expression' });
     expect(result.errors, dump(result)).toEqual([]);
   });
 
@@ -334,7 +338,7 @@ describe('#32529 / #32554 — the object door judges a stored expression\'s inpu
     const atBuild = ofRule(STORED_EXPRESSION_CROSS_RECORD_INPUT, runAuthoringRules('build', { normalized: stack, parsed: stack }));
 
     expect(atBuild).toHaveLength(1);
-    expect(atDoor).toEqual(atBuild);
+    expect(atDoor).toEqual(asAtDoor(atBuild, stack.objects));
   });
 });
 

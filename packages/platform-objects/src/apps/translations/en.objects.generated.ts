@@ -1391,6 +1391,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "All"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Members"
+      },
+      sys_business_unit: {
+        label: "Sub-units"
+      },
+      sys_user: {
+        label: "Users with This Primary Unit"
+      }
     }
   },
   sys_business_unit_member: {

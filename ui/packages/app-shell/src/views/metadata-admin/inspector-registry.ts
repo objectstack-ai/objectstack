@@ -51,6 +51,13 @@ export interface MetadataInspectorProps {
    * to (objectstack#47288). Omitted: the host does not know.
    */
   savedItem?: () => Record<string, unknown> | null;
+  /**
+   * The author confirmed deleting a member of the item in the inspector's own
+   * dialog. `readers` are the items that dialog named as using it, `null` when
+   * they could not be looked up. A host that would ask about the same loss at
+   * Save reads from it what is already answered.
+   */
+  onRemoveConfirmed?: (name: string, readers: ReadonlyArray<{ type: string; name: string }> | null) => void;
   /** The selection emitted by the matching preview. Never null here. */
   selection: MetadataSelection;
   /** Apply a shallow patch to the draft. */

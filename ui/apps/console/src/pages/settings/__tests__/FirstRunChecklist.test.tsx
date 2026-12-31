@@ -4,7 +4,7 @@
  * The administrator's first-run checklist (objectstack#30206), which replaces
  * the dialog that asked for the workspace timezone and currency, and since
  * objectstack#36739 carries one required form (the organization's basics), the
- * other platform rows optional, and a sidebar 「Get started n/m」 pill.
+ * other platform rows optional, and a sidebar 「Initial setup n/m」 pill.
  *
  * The two rules the dialog's rulings set still hold, and are pinned here on the
  * wire: the browser's answers only PRE-FILL a row, and nothing is written until
@@ -728,7 +728,7 @@ describe('objectstack#43333 — the popover keeps its title and close button on 
     const list = scrollers[0];
     expect(list.contains(row('invite'))).toBe(true);
     for (const part of [
-      within(popover).getByRole('heading', { name: 'Get your system ready' }),
+      within(popover).getByRole('heading', { name: 'Finish initial setup' }),
       within(popover).getByTestId('first-run-checklist-close'),
       within(popover).getByTestId('first-run-checklist-dismiss'),
     ]) {
@@ -945,13 +945,13 @@ describe('the name field while the organization carries the platform name: empty
   });
 });
 
-describe('the sidebar pill: 「Get started n/m」 for an administrator, in every app (objectstack#36739)', () => {
+describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in every app (objectstack#36739)', () => {
   it('an administrator sees it with the rows done of the rows drawn, and a press opens the list in place', async () => {
     renderPill(ADMIN);
     const pill = await screen.findByTestId('first-run-checklist-pill');
     await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
-    expect(pill.textContent).toContain('Get started');
-    expect(pill.getAttribute('aria-label')).toBe('Get started: 0 of 3 done');
+    expect(pill.textContent).toContain('Initial setup');
+    expect(pill.getAttribute('aria-label')).toBe('Initial setup: 0 of 3 done');
     expect(screen.queryByTestId('first-run-checklist')).toBeNull();
 
     fireEvent.click(pill);
@@ -1055,7 +1055,7 @@ describe('the sidebar pill: 「Get started n/m」 for an administrator, in every
     renderPill(ADMIN, 'zh');
     const pill = await screen.findByTestId('first-run-checklist-pill');
     await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
-    expect(pill.textContent).toContain('开始使用');
+    expect(pill.textContent).toContain('初始设置');
   });
 });
 
@@ -1645,7 +1645,7 @@ describe('on a phone, after the apps, the card starts folded to one line (object
     renderChecklist(ADMIN, 'en', 'afterApps');
     await waitFor(() => expect(progress()).toBe('0 of 3 done'));
     expect(card().getAttribute('data-folded')).toBe('true');
-    expect(within(card()).getByText('Get your system ready')).toBeTruthy();
+    expect(within(card()).getByText('Finish initial setup')).toBeTruthy();
     expect(within(card()).queryAllByRole('listitem')).toHaveLength(0);
     const go = screen.getByTestId('first-run-checklist-continue');
     expect(go.textContent).toBe('Continue');
@@ -1763,7 +1763,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
     renderChecklist(ADMIN);
     await waitFor(() => expect(progressText()).toBe('2 of 3 done'));
     expect(card().getAttribute('data-one-line')).toBe('true');
-    expect(within(card()).getByText('Get your system ready')).toBeTruthy();
+    expect(within(card()).getByText('Finish initial setup')).toBeTruthy();
     expect(drawnRowIds()).toEqual(['organization_basics']);
     expect(within(row('organization_basics')).getByText('Organization basics')).toBeTruthy();
     expect(screen.getByTestId('first-run-checklist-set-organization_basics').textContent).toBe('Set');

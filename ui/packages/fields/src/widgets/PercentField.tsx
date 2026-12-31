@@ -17,7 +17,7 @@ import { useFieldTranslation } from './useFieldTranslation.js';
  * Stores values as decimals (0-1) and displays as percentages (0-100%)
  * Includes a slider for interactive control.
  */
-export function PercentField({ value, onChange, field, readonly, error, className, inCell, inCellAlign, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<number>) {
+export function PercentField({ value, onChange, field, readonly, error, className, inCell, inCellAlign, onCommit: _onCommit, onInvalidInputChange, ...props }: FieldWidgetComponentProps<number>) {
   const percentField = field as any;
   /**
    * Decimal places come from `scale`, NOT `precision` (objectui#9568) — the
@@ -69,7 +69,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
    * declared `scale: 0` always has. A stored `12.5%` still shows `12.5` and
    * saves untouched (React re-syncs the input's `value` attribute, the step
    * base, on blur), but TYPING an off-step value and pressing Enter while the
-   * box still has focus is refused by the browser's own step validation.
+   * box still has focus is refused: the form reads the browser's step verdict.
    * objectui#9843's report carries that reading.
    */
   // The objectui#9808 out-of-range clamp retired at its own SUNSET
@@ -78,7 +78,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
   const scale = resolveFieldScale({ type: 'percent', scale: percentField?.scale }) as number;
 
   // Before the readonly return below: hooks are unconditional (objectui#6780).
-  const { refusal, readBadInput } = useBadInputRefusal('12.5');
+  const { refusal, notice, readBadInput } = useBadInputRefusal('12.5', value, onInvalidInputChange);
   const locale = useDisplayLocale();
   const { t } = useFieldTranslation();
 
@@ -91,8 +91,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
   // The list cell reads the same function (`percentCellScale`), so the edit
   // widget, its read-only face and the cell agree — and, crucially, the
   // rendered input stays within its `max` (a whole-number 50 must show "50",
-  // not "5000", or HTML5 constraint validation marks the field `:invalid` and
-  // blocks the whole form's submit).
+  // not "5000", or the form refuses the submit on the browser's range verdict).
   //
   // The type asked about is `percent`, this widget's own, for the reason the
   // width read above gives: a bag without a `type` must still get the percent
@@ -226,13 +225,14 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
         trailing="%"
         // A fraction times 100 can carry binary noise (0.07 → 7.000000000000001).
         value={value != null ? parseFloat(toDisplay(value).toPrecision(12)) : ''}
+        onInput={(e) => readBadInput(e.currentTarget)}
         onChange={handleChange}
         onBlur={handleBlur}
         placeholder={percentField?.placeholder}
         disabled={props.disabled}
         step={Math.pow(10, -scale).toFixed(scale)}
         aria-invalid={!!error || !!refusal}
-        below={refusal ? <div className="px-2.5 pb-1"><BadInputMessage refusal={refusal} /></div> : null}
+        below={notice ? <div className="px-2.5 pb-1"><BadInputMessage refusal={notice} /></div> : null}
       />
     );
   }
@@ -244,13 +244,14 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
           {...domProps}
           type="number"
           value={displayValue}
+          onInput={(e) => readBadInput(e.currentTarget)}
           onChange={handleChange}
           onBlur={handleBlur}
           // The field's own placeholder, or none: an empty box must read as
           // empty, and a `0` stand-in beside the `%` reads as a filled-in 0%.
           placeholder={percentField?.placeholder}
           disabled={readonly || props.disabled}
-          className={cn(PHONE_TOUCH_HEIGHT, 'pe-8', refusal ? BAD_INPUT_BORDER : '', className)}
+          className={cn(PHONE_TOUCH_HEIGHT, 'pe-8', notice ? BAD_INPUT_BORDER : '', className)}
           step={Math.pow(10, -scale).toFixed(scale)}
           // `refusal` is this widget's OWN reading, which no host can produce;
           // `error` keeps its single author (objectui#3222 / objectui#6716).
@@ -260,7 +261,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
           %
         </span>
       </div>
-      <BadInputMessage refusal={refusal} />
+      <BadInputMessage refusal={notice} />
       <Slider
         value={[sliderValue]}
         onValueChange={handleSliderChange}

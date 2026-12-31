@@ -3,7 +3,9 @@
 /**
  * The function form of `handler` (#13718, ruling 8026148607): a hook, an action
  * or a job names a function that a file in `logic/` exports, and this module
- * bundles the function with what it imports into the slot's `body`.
+ * bundles the function with what it imports into the slot's `body`. So does the
+ * script step of a flow in a syncable package (`../sync/logic.ts`), which hands
+ * its steps over as `flowSteps`; the flow of an app's own code does not.
  *
  *   defineHook({ …, handler: keepStock, capabilities: ['api.read'], timeoutMs: 5000 })
  *     becomes
@@ -51,6 +53,7 @@ import path from 'node:path';
 import { injectFileScopePlugin, loadTsConfig, tsconfigPathsToRegExp } from 'bundle-require';
 import type { Metafile, OnLoadArgs, OnLoadResult, Plugin, PluginBuild } from 'esbuild';
 import ts from 'typescript';
+import { FLOW_SCRIPT_CAPABILITIES, ScriptConfigSchema, flowScriptCapabilityRefusal } from '@objectstack/spec/automation';
 import { HookSchema } from '@objectstack/spec/data';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { JobSchema } from '@objectstack/spec/system';
@@ -72,7 +75,7 @@ export const HANDLER_BUNDLER_VERSION = '0.28.2';
 const KB = 1024;
 /** Above this a hook is remarked on: its text is parsed on every record it fires for. */
 const HOOK_REMARK_BYTES = 8 * KB;
-const MAX_BYTES: Readonly<Record<HandlerSlot, number>> = { hook: 32 * KB, action: 192 * KB, job: 192 * KB };
+const MAX_BYTES: Readonly<Record<HandlerSlot, number>> = { hook: 32 * KB, action: 192 * KB, job: 192 * KB, flow: 192 * KB };
 
 const SCRIPT_FILE_RE = /\.[cm]?[jt]sx?$/;
 
@@ -422,7 +425,7 @@ function importRules(root: string, layout: LogicLayout, owner: string | null, ts
   };
 }
 
-const PARAMETERS: Readonly<Record<HandlerSlot, string>> = { hook: 'ctx', action: 'input, ctx', job: 'ctx' };
+const PARAMETERS: Readonly<Record<HandlerSlot, string>> = { hook: 'ctx', action: 'input, ctx', job: 'ctx', flow: 'ctx' };
 
 /** Bundle one exported function and judge the text it becomes. Throws {@link Refusal}. */
 async function bundleFunction(
@@ -569,7 +572,8 @@ function judge(source: string, map: unknown, slot: HandlerSlot, declared: readon
   }
   for (const { name, spelled, offset } of trace.capabilities) {
     if (declared.includes(name)) continue;
-    problem(name, offset, `calls \`${spelled}\`, which needs \`${name}\`. `
+    const refused = slot === 'flow' && !(FLOW_SCRIPT_CAPABILITIES as readonly string[]).includes(name) ? flowScriptCapabilityRefusal(name) : undefined;
+    problem(name, offset, refused ? `calls \`${spelled}\`. ${refused}` : `calls \`${spelled}\`, which needs \`${name}\`. `
       + (slot === 'hook' && name === 'email.send'
         ? 'A hook cannot send mail, because a message cannot be taken back if the write rolls back: send it from an '
           + 'action, a job or a flow.'
@@ -632,6 +636,7 @@ type Visit = (slot: HandlerSlot, item: Definition, name: string, packageIndex: n
 /** `ctx` of the slot, by the context types of `@objectstack/spec`. An action on no named object may run on any. */
 function contextOf(slot: HandlerSlot, item: Definition, object: unknown = item.objectName): string {
   if (slot === 'job') return 'JobContext';
+  if (slot === 'flow') return 'FlowScriptContext<any>';
   const names = (value: unknown): string =>
     [value].flat().map((name) => (name === '*' ? 'string' : `'${String(name).replace(/[\\']/g, '\\$&')}'`)).join(' | ');
   if (slot === 'action') return `ActionContext<${typeof object === 'string' ? names(object) : 'string'}, any>`;
@@ -649,6 +654,7 @@ function mapDefinitions(config: Definition, visit: Visit): Definition {
     set('hooks', mapCollection(body.hooks, each('hook')));
     set('jobs', mapCollection(body.jobs, each('job')));
     set('actions', mapCollection(body.actions, each('action')));
+    set('flowSteps', mapCollection(body.flowSteps, each('flow')));
     set('objects', mapCollection(body.objects, (object, key) => {
       const actions = mapCollection(object.actions, each('action', String(object.name ?? key)));
       return actions === object.actions ? object : copyWith(object, { actions });
@@ -696,7 +702,7 @@ export function unbundledHandlers(config: unknown): string[] {
   return [...found];
 }
 
-const DEFINITION_SCHEMAS = { hook: HookSchema, action: ActionSchema, job: JobSchema };
+const DEFINITION_SCHEMAS = { hook: HookSchema, action: ActionSchema, job: JobSchema, flow: ScriptConfigSchema };
 
 /**
  * What the schemas say about the bodies that bundling wrote: a refusal code or

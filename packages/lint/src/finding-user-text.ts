@@ -85,6 +85,8 @@ import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.us
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
 import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 import { APP_SHELL_REACH_USER_TEXT } from './validate-app-shell-reach.user-text.js';
+import { EXPRESSIONS_USER_TEXT } from './validate-expressions.user-text.js';
+import { FUNCTIONAL_COMPLETENESS_USER_TEXT } from './validate-functional-completeness.user-text.js';
 
 /**
  * The names a finding's user sentence interpolates — the objects, fields,
@@ -232,6 +234,10 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FLOW_VARIABLE_NAMES_USER_TEXT,
   // The connector and flow writes: a credential reference that names a platform setting.
   CONNECTOR_CREDENTIAL_NAMES_USER_TEXT,
+  // The object writes: a field missing the setting it works by, and an
+  // expression that reads a field the object does not have.
+  FUNCTIONAL_COMPLETENESS_USER_TEXT,
+  EXPRESSIONS_USER_TEXT,
 );
 
 /**

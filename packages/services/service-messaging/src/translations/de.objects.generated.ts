@@ -231,19 +231,19 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "Thema",
-        help: "Das Thema, unter dem Benachrichtigungen gesendet werden: das Thema, das der Benachrichtigungsschritt eines Flows nennt, oder eines, das die Plattform sendet, etwa approval.requested oder collab.mention. Geben Sie * für alle Themen ein. Ein Thema, unter dem nichts gesendet wird, trifft auf nichts zu."
+        help: "Worum es in den Benachrichtigungen geht. Wählen Sie ein Thema aus der Liste oder „Alle Themen“, um alles abzudecken. Sie können auch das Thema eingeben, das der Benachrichtigungsschritt eines Flows verwendet. Ein Thema, unter dem nichts gesendet wird, hat keine Wirkung."
       },
       channel: {
         label: "Kanal",
-        help: "Der Kanal: inbox (Benachrichtigungen in der App, immer verfügbar), email (sobald ein E-Mail-Dienst konfiguriert ist), sms (sobald ein SMS-Dienst konfiguriert ist), push (sobald ein Push-Dienst konfiguriert ist, an die registrierten Geräte des Benutzers) oder die ID eines Kanals, den ein installiertes Plugin hinzufügt. Geben Sie * für alle Kanäle ein. Eine ID, die kein Kanal verwendet, trifft auf nichts zu."
+        help: "Wie die Benachrichtigungen zugestellt werden: in der App, per E-Mail, per SMS oder als Push-Nachricht auf den Geräten des Benutzers. Die Liste zeigt auch Kanäle, die Plugins hinzufügen, und kennzeichnet noch nicht eingerichtete. Wählen Sie „Alle Kanäle“, um alle abzudecken."
       },
       enabled: {
         label: "Aktiviert",
-        help: "Bei false ist diese Kombination (Benutzer, Thema, Kanal) stummgeschaltet."
+        help: "Ausschalten, um das gewählte Thema auf dem gewählten Kanal stummzuschalten."
       },
       digest: {
         label: "Zusammenfassung",
-        help: "Fasst diese Benachrichtigungen zu einer Zusammenfassung zusammen, statt jede beim Eintreffen zu senden: daily sendet um Mitternacht, weekly montags um Mitternacht, none sendet jede sofort. Kritische Benachrichtigungen werden immer sofort gesendet. Wirkt bei einer Einstellung mit dem Kanal * (alle Kanäle). Leer gelassen entscheidet die nächste Einstellung: die Vorgabe für alle Benutzer, dann none.",
+        help: "Fasst diese Benachrichtigungen zusammen, statt jede beim Eintreffen zu senden. Die tägliche Zusammenfassung wird um Mitternacht gesendet, die wöchentliche montags um Mitternacht. Wählen Sie „keiner“, um jede sofort zu senden. Kritische Benachrichtigungen werden immer sofort gesendet. Wirkt nur, wenn als Kanal „Alle Kanäle“ gewählt ist. Bleibt das Feld leer, gilt die Vorgabe für alle Benutzer.",
         options: {
           none: "keiner",
           daily: "täglich",
@@ -252,7 +252,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "Ruhezeiten",
-        help: "Ein tägliches Zeitfenster, in dem Benachrichtigungen zurückgehalten und an seinem Ende zugestellt werden, zum Beispiel { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. Zeiten sind HH:MM in dieser Zeitzone (UTC, wenn tz fehlt), und das Fenster darf über Mitternacht reichen. Kritische Benachrichtigungen werden nicht zurückgehalten. Wirkt bei einer Einstellung mit dem Kanal * (alle Kanäle). { \"off\": true } bedeutet keine Ruhezeiten; leer gelassen entscheidet die nächste Einstellung: die Vorgabe für alle Benutzer, dann keine."
+        help: "Eine Tageszeit, in der Benachrichtigungen zurückgehalten und an ihrem Ende zugestellt werden, zum Beispiel von 22 Uhr bis 7 Uhr. Sie darf über Mitternacht reichen. Kritische Benachrichtigungen werden nicht zurückgehalten. Wirkt nur, wenn als Kanal „Alle Kanäle“ gewählt ist. Bleibt das Feld leer, gilt die Vorgabe für alle Benutzer."
       },
       created_at: {
         label: "Erstellt am"
@@ -284,22 +284,22 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "Kanal",
-        help: "Welcher Kanal diese Vorlage verwendet: email oder sms; jeder andere Wert wird abgelehnt. Der In-App-Posteingang verwendet sie nie; für In-App-Inhalte schreiben Sie eine E-Mail-Vorlage und nennen sie im template eines Benachrichtigungsschritts."
+        help: "Wie dieser Text gesendet wird: per E-Mail oder per SMS. Benachrichtigungen in der App verwenden ihn nie; deren Text legen Sie mit einer E-Mail-Vorlage fest."
       },
       locale: {
         label: "Sprache",
-        help: "BCP-47-Sprachcode, z. B. 'en' / 'en-US' / 'zh-CN'."
+        help: "Die Sprache, in der dieser Text geschrieben ist. Jede Person erhält die Vorlage in ihrer eigenen Sprache, wenn es eine gibt. Eine neue Vorlage beginnt in der Sprache Ihrer Organisation."
       },
       version: {
         label: "Version"
       },
       subject: {
         label: "Betreff / Titel",
-        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Variablen: {{ topic }}, jeder Wert, den das gewählte Thema sendet, als {{ name }} oder {{ payload.name }} (die Themenauswahl listet sie auf), und bei Themen, die als Benachrichtigung gesendet werden, {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst)."
+        help: "Die Betreffzeile der E-Mail, zum Beispiel „Ihre Genehmigung wird benötigt“. Eine SMS verwendet sie nur, wenn der Inhalt leer ist. Die Werte, die Sie einfügen können, stehen unter dem Thema."
       },
       body: {
         label: "Inhalt",
-        help: "Vorlageninhalt, gemäß `format` interpretiert. Variablen: {{ topic }}, jeder Wert, den das gewählte Thema sendet, als {{ name }} oder {{ payload.name }} (die Themenauswahl listet sie auf), und bei Themen, die als Benachrichtigung gesendet werden, {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst)."
+        help: "Der Text der Nachricht, geschrieben in dem unter „Inhaltsformat“ gewählten Format. Die Werte, die Sie einfügen können, stehen unter dem Thema."
       },
       format: {
         label: "Inhaltsformat",
@@ -312,7 +312,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "Aktiv",
-        help: "Beim Rendern werden nur aktive Vorlagen ausgewählt."
+        help: "Ausschalten, um die Vorlage nicht mehr zu verwenden, ohne sie zu löschen."
       },
       created_at: {
         label: "Erstellt am"

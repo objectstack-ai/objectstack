@@ -13,7 +13,7 @@
 
 import { expandViewContainer } from '@objectstack/spec/ui';
 import { ITEM_NAME, LOCALE_NAME, documentKey, viewSlots, type Document } from './package-source.js';
-import { fileForm, handlerOf, scriptOf, storedForm } from './logic.js';
+import { fileForm, storedForm, storedScript } from './logic.js';
 import { ORDERED, inWordsOf, readAs, sameValue } from './stored-form.js';
 import type { SyncedType } from './synced-types.js';
 
@@ -50,8 +50,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
  * The documents a set of stored items makes. `written` are the documents the
  * files hold: a list view the file writes in its `list` slot stays there, and
  * the views it lists keep its order, unless `ownOrder` asks for the order the
- * environment has them in. A hook or an action whose file names a function is
- * given back in that form, without its script. What an environment writes
+ * environment has them in. Where the file of a hook, an action or a flow
+ * names a function, it is given back in that form, without its script. What an environment writes
  * another way than the file is said in the file's words (`stored-form.ts`).
  */
 export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Document>, ownOrder = false): ServedDocuments {
@@ -78,9 +78,9 @@ export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Doc
     } else if (!ITEM_NAME.test(item.name) || item.body.name !== item.name) refuse('Its name must be lower-case letters, digits and underscores.');
     else {
       const inFile = written.get(itemKey(item));
-      const handler = handlerOf(inFile);
-      const value = inWordsOf(item.type, item.body, inFile && handler ? storedForm(inFile, scriptOf(item.body) ?? '').value : inFile?.value);
-      add({ type: item.type, name: item.name, value: handler ? fileForm(item.type, value, handler) : value });
+      const value = inWordsOf(item.type, item.body, inFile && storedForm(inFile, (key) => storedScript(item, key)?.source ?? '').value);
+      const doc = { type: item.type, name: item.name, value };
+      add(inFile ? { ...doc, value: fileForm(doc, inFile) } : doc);
     }
   }
   for (const [object, list] of views) {

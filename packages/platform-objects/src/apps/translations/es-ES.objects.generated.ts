@@ -1391,6 +1391,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "Todos"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Miembros"
+      },
+      sys_business_unit: {
+        label: "Subunidades"
+      },
+      sys_user: {
+        label: "Usuarios con esta unidad principal"
+      }
     }
   },
   sys_business_unit_member: {
