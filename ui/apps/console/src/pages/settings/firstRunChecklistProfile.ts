@@ -13,7 +13,8 @@
  * the organization's Members page). No new field is served for this: the
  * profiles are declared here, in the console, and the flag selects one.
  *
- * - {@link SELF_HOSTED_PROFILE}: the platform's rows exactly as they are.
+ * - {@link SELF_HOSTED_PROFILE}: the platform's rows, and the first-app row as
+ *   an optional one (objectstack#47491).
  * - {@link MANAGED_PROFILE}: an environment the cloud's control plane runs.
  *   People, apps and records live in the environment, so its checklist is the
  *   one place a new customer is walked through, and it adds the two rows the
@@ -23,6 +24,10 @@
  *   namespace's `live.provider` statement cannot name (objectstack#32799), so
  *   the row would read "not set up" on an environment whose mail is delivered.
  *   Once the statement reads delivering, the row is drawn (as done).
+ *
+ * `first_app` is REQUIRED on a managed environment (the maintainer's ruling on
+ * objectstack#36739) and optional on a self-hosted one, where an administrator
+ * may be setting the platform up for a team that builds the apps later.
  *
  * The two added rows read their done state from the server, never from a
  * click, like every other row:
@@ -53,7 +58,7 @@ import { isOptionalRow, type ChecklistRowId } from './firstRunChecklistLogic';
 /** The rows a host may add to the platform's own. */
 export type HostChecklistRowId = 'first_app' | 'first_record';
 
-/** What a host changes about the checklist. Every list is empty on the self-hosted profile. */
+/** What a host changes about the checklist. */
 export interface FirstRunChecklistProfile {
   /** Rows the host adds, drawn after the platform's rows in this order. */
   readonly addedRows: readonly HostChecklistRowId[];
@@ -63,11 +68,11 @@ export interface FirstRunChecklistProfile {
   readonly optionalRows: readonly HostChecklistRowId[];
 }
 
-/** A deployment that runs itself: today's checklist, unchanged. */
+/** A deployment that runs itself: the platform's rows, and the first app as an optional one. */
 export const SELF_HOSTED_PROFILE: FirstRunChecklistProfile = Object.freeze({
-  addedRows: Object.freeze([]),
+  addedRows: Object.freeze(['first_app'] as const),
   hiddenUntilDone: Object.freeze([]),
-  optionalRows: Object.freeze([]),
+  optionalRows: Object.freeze(['first_app'] as const),
 });
 
 /** An environment the cloud's control plane runs (`features.cloudManaged: true`). */
@@ -110,9 +115,37 @@ export function ownApps<T extends ChecklistApp>(launcherApps: readonly T[]): T[]
   return launcherApps.filter((app) => !isPlatformBuiltinApp(app));
 }
 
-/** "Put your first app in" is done: the launcher lists an app that is not a platform built-in. */
+/** The first-app row is done: the launcher lists an app that is not a platform built-in. */
 export function hasOwnApp(launcherApps: readonly ChecklistApp[]): boolean {
   return ownApps(launcherApps).length > 0;
+}
+
+/** The Setup menu entry of the app marketplace (`@objectstack/cloud-connection`'s browse plugin). */
+export const MARKETPLACE_ENTRY_ID = 'nav_marketplace_browse';
+
+/**
+ * Where the app marketplace opens for this viewer, or `undefined` when they
+ * have none to open: no marketplace plugin is mounted, so the served Setup app
+ * carries no entry, or the entry asks for a capability the viewer does not
+ * hold. The entry's own address and rule are read, never restated here.
+ */
+export function marketplacePath(
+  apps: readonly ChecklistApp[] | null | undefined,
+  held: readonly string[],
+): string | undefined {
+  type Entry = { id?: unknown; url?: unknown; requiredPermissions?: unknown; children?: unknown } | null | undefined;
+  const find = (items: unknown): Entry => {
+    if (!Array.isArray(items)) return undefined;
+    for (const item of items as Entry[]) {
+      const hit = item?.id === MARKETPLACE_ENTRY_ID ? item : find(item?.children);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  const entry = find((apps ?? []).find((app) => app?.name === 'setup')?.navigation);
+  if (typeof entry?.url !== 'string' || entry.url === '') return undefined;
+  const asks = Array.isArray(entry.requiredPermissions) ? (entry.requiredPermissions as unknown[]) : [];
+  return asks.every((capability) => held.includes(String(capability))) ? entry.url : undefined;
 }
 
 /**
