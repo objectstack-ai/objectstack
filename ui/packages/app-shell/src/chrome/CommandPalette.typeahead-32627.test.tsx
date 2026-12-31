@@ -20,6 +20,7 @@
  * Pins, through the real `CommandPaletteProvider` and `CommandPalette`:
  *  - ⌘K, then "Acme" before the input mounts: the query reads "Acme", and the
  *    page never saw the keys;
+ *  - focus then puts the caret after the held keys, and does not select them;
  *  - Backspace in that window edits the held query;
  *  - CONTROL: with no open asked for, a key reaches the page untouched and the
  *    palette stays closed;
@@ -102,6 +103,17 @@ describe('the keys typed while the palette opens are its query (objectstack#3262
 
     await waitFor(() => expect(input()?.value).toBe('Acme'));
     expect(pageKeys).toEqual([]);
+  });
+
+  it('focus arrives after the held keys, so the next key follows them', async () => {
+    mount();
+    act(() => {
+      pressOnPage('k', { metaKey: true });
+      pressOnPage('A');
+    });
+    await waitFor(() => expect(input()).toHaveFocus());
+    const field = input()!;
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['A', 1, 1]);
   });
 
   it('Backspace in that window edits the held query', async () => {

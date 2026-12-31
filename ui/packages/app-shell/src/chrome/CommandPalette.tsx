@@ -1176,7 +1176,11 @@ function PaletteDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn('overflow-hidden p-0 shadow-lg', wide && PALETTE_WIDE_CLASS)} {...contentProps}>
+      <DialogContent
+        className={cn('overflow-hidden p-0 shadow-lg', wide && PALETTE_WIDE_CLASS)}
+        onOpenAutoFocus={focusAfterHeldKeys}
+        {...contentProps}
+      >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
         <Command shouldFilter={false} value={value} onValueChange={onValueChange} className={PALETTE_COMMAND_CLASS}>
@@ -1185,6 +1189,20 @@ function PaletteDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Focus for a palette that opens with a query: what was typed while it opened
+ * (objectstack#32627). The dialog's own focus selects the input's text, so the
+ * next key replaced it; here the caret goes after it. With an empty query the
+ * dialog's own focus stands.
+ */
+function focusAfterHeldKeys(event: Event) {
+  const input = (event.currentTarget as HTMLElement).querySelector('input');
+  if (!input?.value) return;
+  event.preventDefault();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 /**
