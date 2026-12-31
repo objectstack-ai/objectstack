@@ -74,7 +74,10 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    none, the tab draws the child's derived columns. The notice says both
  *    (the D3 entry carries that residue). At rest (a stored row read alone, a
  *    built artifact) the columns are deleted with a notice naming what to
- *    write: the one-row seam cannot add an extension row. Stored object rows
+ *    write: the one-row seam cannot add an extension row. The exception is an
+ *    artifact's `packages[]`, where the parent can be in a sister package of
+ *    the same app: the columns are kept (`moveWithinApp`), and only a parent
+ *    no package of the app defines has them deleted. Stored object rows
  *    read together convert as one batch (`STORED_BATCH_CONVERSIONS`), so a
  *    stored child's columns land on the stored parent row by the rules above.
  *  - On a field that is not a `lookup` / `master_detail`, an audit
@@ -522,7 +525,7 @@ function moveToParent(
   return next;
 }
 
-/** Move the columns of FKs to a parent another package defines onto this stack's extension of it (sources only). */
+/** Move the columns of FKs to a parent another package defines onto this stack's extension of it (sources, and an app's packages). */
 function moveToPlacement(
   stack: Dict,
   collection: ListSite['collection'],
@@ -532,8 +535,8 @@ function moveToPlacement(
   parent: string,
   columns: unknown,
   emit: (detail: ConversionApplication) => void,
+  list: string = listNameOf(stack, collection, child, field, parent),
 ): Dict {
-  const list = listNameOf(stack, collection, child, field, parent);
   const id = `${child}.${field}`;
   const from = `${collection}[${ownerIndex}].fields.${field}.${KEY}`;
   let next = withoutKey(stack, collection, ownerIndex, field);
@@ -625,6 +628,162 @@ function moveToPlacement(
   return next;
 }
 
+/** The parents the FKs of this stack that carry the key point at. */
+function parentsWithColumns(stack: Dict): Set<string> {
+  const out = new Set<string>();
+  for (const owners of [stack.objects, stack.objectExtensions]) {
+    for (const owner of Array.isArray(owners) ? owners : []) {
+      if (!isDict(owner) || !isDict(owner.fields)) continue;
+      for (const def of Object.values(owner.fields)) {
+        if (isDict(def) && KEY in def && typeof def.reference === 'string') out.add(def.reference);
+      }
+    }
+  }
+  return out;
+}
+
+/** The package bodies in the order they register: a package after the ones it depends on, else as listed. */
+function inRegistrationOrder(bodies: readonly (Dict | undefined)[]): Dict[] {
+  const idOf = (body: Dict): unknown => body.id ?? body.name;
+  const out: Dict[] = [];
+  const visited = new Set<Dict>();
+  const visit = (body: Dict): void => {
+    if (visited.has(body)) return;
+    visited.add(body);
+    for (const id of isDict(body.dependencies) ? Object.keys(body.dependencies) : []) {
+      const dependency = bodies.find((b) => b !== undefined && idOf(b) === id);
+      if (dependency) visit(dependency);
+    }
+    out.push(body);
+  };
+  for (const body of bodies) if (body) visit(body);
+  return out;
+}
+
+/**
+ * An app of several packages at rest (`packages[]`, ADR-0130 D4) keeps the
+ * columns of an FK whose parent a SISTER package defines. Runs on the definition
+ * root, which has the whole app in hand; each body's own pass converts the rest.
+ *
+ *  - The list has a tab: the columns go on a list placement of the child
+ *    package's own extension of the parent, as in sources. A `relatedLists`
+ *    the parent declares is never edited; the placement joins it by the
+ *    registry's rules (an entry's own columns stand).
+ *  - The parent declares none, where no placement applies: its own package
+ *    gets the names alone, the lists its page draws up to the last one with
+ *    columns, then `'*'`, so no list the app carries moves. The placement
+ *    fills the entry of that name.
+ *  - The parent declares a list without `'*'` that leaves this one out, and a
+ *    field group places it: a table with no tab. The columns go on that
+ *    group's `tableColumns`; a placement would add a tab.
+ *
+ * A caller that converts one package at a time keeps each package's own
+ * window by keeping only that package's body.
+ */
+function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => void): Dict {
+  if (!Array.isArray(stack.packages)) return stack;
+  const before = stack.packages.map((entry) => (isDict(entry) && isDict(entry.manifest) ? entry.manifest : undefined));
+  const listIn = (body: Dict | undefined, collection: ListSite['collection']): unknown[] => {
+    const owners = body?.[collection];
+    return Array.isArray(owners) ? owners : [];
+  };
+  const indexIn = (body: Dict | undefined, name: string): number =>
+    listIn(body, 'objects').findIndex((o) => isDict(o) && o.name === name);
+  const ordered = inRegistrationOrder(before);
+  const app = {
+    objects: ordered.flatMap((body) => listIn(body, 'objects')),
+    objectExtensions: ordered.flatMap((body) => listIn(body, 'objectExtensions')),
+  };
+  /** The ones the list derives anyway are left for the body's own pass, which deletes them. */
+  const keeps = (site: ListSite): boolean =>
+    site.columns !== undefined && !equalsDerivedColumns(app.objects[indexIn(app, site.child)], site.columns);
+  const after = [...before];
+  const at = (index: number) => (detail: ConversionApplication) => emit({ ...detail, path: `packages[${index}].manifest.${detail.path}` });
+
+  /** A parent of the app, as its own package and every placement on it read it. */
+  const readParent = (parent: string) => {
+    const definer = before.findIndex((body) => indexIn(body, parent) !== -1);
+    if (definer === -1) return undefined;
+    const index = indexIn(before[definer], parent);
+    const object = listIn(before[definer], 'objects')[index] as Dict;
+    const appIndex = app.objects.indexOf(object);
+    const placed = app.objectExtensions.flatMap((ext) =>
+      (isDict(ext) && ext.extend === parent && Array.isArray(ext.place) ? ext.place : [])
+        .filter((p) => isDict(p) && typeof p.list === 'string'));
+    return {
+      definer, index, placed,
+      lists: Array.isArray(object.relatedLists) ? object.relatedLists as unknown[] : [],
+      undeclared: object.relatedLists === undefined || (Array.isArray(object.relatedLists) && object.relatedLists.length === 0),
+      known: listsOf(app, parent),
+      groupOf: (site: ListSite) => findPlacingGroup(app, parent, appIndex, site.child, site.field),
+    };
+  };
+  type Parent = NonNullable<ReturnType<typeof readParent>>;
+  /** The name the parent's list, or a placement on it, gives this list: only the same name joins the two. */
+  const nameOf = (parent: Parent, site: ListSite): string => {
+    const id = `${site.child}.${site.field}`;
+    return [...parent.lists, ...parent.placed].some((entry) => entryName(entry) === id)
+      ? id : parent.known.find((l) => l.child === site.child && l.field === site.field)?.list ?? site.list;
+  };
+
+  const moves: Array<{ index: number; name: string; parent: Parent; site: ListSite }> = [];
+  before.forEach((body, index) => {
+    if (!body) return;
+    for (const name of parentsWithColumns(body)) {
+      const parent = indexIn(body, name) === -1 ? readParent(name) : undefined;
+      if (parent) for (const site of listsOf(body, name).filter(keeps)) moves.push({ index, name, parent, site });
+    }
+  });
+
+  // The tables with no tab first: a group is written in place, while a placement can shift a `place` list.
+  const placements = moves.filter(({ index, name, parent, site }) => {
+    const { lists, placed, undeclared } = parent;
+    if (undeclared || lists.includes(REMAINDER) || namingIndex([...lists, ...placed], site.child, site.field) !== -1) return true;
+    const found = parent.groupOf(site);
+    if (!found) return true;
+    const holder = app[found.collection][found.ownerIndex];
+    const owner = before.findIndex((body) => listIn(body, found.collection).includes(holder));
+    const local = { ...found, ownerIndex: listIn(before[owner], found.collection).indexOf(holder) };
+    const group = groupAt(after[owner]!, local);
+    const from = `${site.collection}[${site.ownerIndex}].fields.${site.field}.${KEY}`;
+    after[index] = withoutKey(after[index]!, site.collection, site.ownerIndex, site.field);
+    if (group.tableColumns !== undefined) {
+      at(index)({ from: describeColumns(site.columns), to: `(removed: the field group '${found.key}' of '${name}' declares its own tableColumns, which stand)`, path: from });
+      return false;
+    }
+    after[owner] = withGroupAt(after[owner]!, local, { ...group, tableColumns: site.columns });
+    at(owner)({
+      from: `packages[${index}].manifest.${from}: ${describeColumns(site.columns)}`,
+      to: `tableColumns on the field group '${found.key}' of '${name}' (the table it places has no tab)`,
+      path: `${groupPath(local)}.tableColumns`,
+    });
+    return false;
+  });
+
+  const arranged = new Set<string>();
+  for (const { index, name, parent, site } of placements) {
+    after[index] = moveToPlacement(
+      after[index]!, site.collection, site.ownerIndex, site.child, site.field, name, site.columns, at(index), nameOf(parent, site),
+    );
+    if (!parent.undeclared || arranged.has(name)) continue;
+    arranged.add(name);
+    const isPlaced = (l: ListSite): boolean => parent.groupOf(l) !== undefined;
+    const drawn = [...parent.known.filter(isPlaced), ...parent.known.filter((l) => !isPlaced(l))];
+    const names = drawn.slice(0, drawn.map(keeps).lastIndexOf(true) + 1).map((l) => nameOf(parent, l));
+    const relatedLists = [...new Set(names), REMAINDER];
+    const owner = listIn(after[parent.definer], 'objects')[parent.index] as Dict;
+    after[parent.definer] = withOwner(after[parent.definer]!, 'objects', parent.index, { ...owner, relatedLists });
+    at(parent.definer)({
+      from: `'${name}' declares no relatedLists`,
+      to: `relatedLists ${JSON.stringify(relatedLists)}, the order the page draws, so the columns another package of the app places on '${name}' apply`,
+      path: `objects[${parent.index}].relatedLists`,
+    });
+  }
+
+  if (moves.length === 0) return stack;
+  return { ...stack, packages: stack.packages.map((entry, i) => (after[i] === before[i] ? entry : { ...(entry as Dict), manifest: after[i] })) };
+}
+
 const fieldRelatedListColumnsToParent: MetadataConversion = {
   id: 'field-related-list-columns-to-parent',
   toMajor: 19,
@@ -639,9 +798,10 @@ const fieldRelatedListColumnsToParent: MetadataConversion = {
     + "to apply them), the tableColumns of the field group that "
     + 'places a table with no tab, or, for a parent another package defines, a list placement { list, columns } on '
     + "this package's extension of it; columns equal to what the list derives from the child's highlightFields, and "
-    + 'columns of a list nothing draws, are deleted; at rest a parent outside the row is deleted with a notice',
-  apply(stack, emit, context) {
+    + 'columns of a list nothing draws, are deleted; at rest a parent outside the row, and outside the app\'s own packages, is deleted with a notice',
+  apply(input, emit, context) {
     const atRest = context?.atRest === true;
+    const stack = atRest ? moveWithinApp(input, emit) : input;
     const objects = Array.isArray(stack.objects) ? stack.objects : [];
     const objectIndex = new Map<string, number>();
     objects.forEach((o, i) => {

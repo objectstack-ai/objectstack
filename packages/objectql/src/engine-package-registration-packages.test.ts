@@ -168,6 +168,90 @@ describe('an app of several packages whose wrapper declares no range', () => {
   });
 });
 
+describe('a related list whose parent another package of the app defines keeps its columns', () => {
+  const COLUMNS = ['qty', 'name'];
+  /** `sales` defines the parent; `billing` the child, with the retired key on its relationship. */
+  const sales = (protocol: string, order: Bag = {}) => pkg('sales', protocol, {
+    objects: [{ name: 'sales_order', label: 'Order', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } }, ...order }],
+  });
+  const billing = (protocol: string, over: Bag = {}) => pkg('billing', protocol, {
+    dependencies: { 'com.acme.sales': '^1.0.0' },
+    objects: [
+      { name: 'billing_note', label: 'Note', fields: { order: { type: 'lookup', label: 'Order', reference: 'sales_order' } } },
+      {
+        name: 'billing_invoice', label: 'Invoice',
+        fields: {
+          name: { type: 'text', label: 'Name' }, qty: { type: 'number', label: 'Qty' },
+          order: { type: 'master_detail', label: 'Order', reference: 'sales_order', relatedListColumns: COLUMNS },
+        },
+      },
+    ],
+    ...over,
+  });
+  /** The parent's `relatedLists` as the registry serves it after the real conversion, read and registration. */
+  function served(body: Bag): { relatedLists: unknown; warnings: string[]; converted: Bag } {
+    const ql = new ObjectQL();
+    const warnings: string[] = [];
+    (ql as unknown as { logger: { warn: (line: unknown) => void } }).logger.warn = (line: unknown) => { warnings.push(String(line)); };
+    const stored = structuredClone(body);
+    const converted = ql.convertPackageBodyForward(body) as Bag;
+    expect(body).toEqual(stored);
+    expect(ql.convertPackageBodyForward(converted)).toBe(converted);
+    for (const entry of resolveArtifactPackageEntries(converted, { posture: 'at-rest' })) ql.registerApp(entry.manifest as Bag);
+    return { relatedLists: (ql.registry.getObject('sales_order') as Bag).relatedLists, warnings, converted };
+  }
+
+  it('under a parent that declares relatedLists, with an entry for the list and without', () => {
+    expect(served(wrapper([billing('^19.0.0'), sales('^19.0.0', { relatedLists: ['billing_invoice', 'sys_activity'] })])).relatedLists)
+      .toEqual([{ list: 'billing_invoice', columns: COLUMNS }, 'sys_activity']);
+    expect(served(wrapper([billing('^19.0.0'), sales('^19.0.0', { relatedLists: [{ list: 'billing_invoice', columns: ['name'] }] })])).relatedLists)
+      .toEqual([{ list: 'billing_invoice', columns: ['name'] }]);
+    expect(served(wrapper([billing('^19.0.0'), sales('^19.0.0', { relatedLists: ['billing_note', 'sys_activity'] })])).relatedLists)
+      .toEqual(['billing_note', { list: 'billing_invoice', columns: COLUMNS }, 'sys_activity']);
+  });
+
+  it('under a parent that declares none, in the place the page drew the list; the same with one range on the wrapper', () => {
+    const expected = ['billing_note', { list: 'billing_invoice', columns: COLUMNS }, '*'];
+    const each = served(wrapper([billing('^19.0.0'), sales('>=17.7.0')]));
+    expect(each.relatedLists).toEqual(expected);
+    // Each package reports what was written in it, once.
+    const lines = each.warnings.filter((w) => w.includes(`conversion '${COLUMNS_CONVERSION}'`));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("package 'com.acme.billing' registered with declared protocol floor 19.0.0 ");
+    expect(lines[0]).toContain('converted 1 site(s) forward (first at packages[0].manifest.objectExtensions[0].place)');
+    expect(lines[1]).toContain("package 'com.acme.sales' registered with declared protocol floor 17.7.0 ");
+    expect(lines[1]).toContain('converted 1 site(s) forward (first at packages[1].manifest.objects[0].relatedLists)');
+    expect(served(wrapper([billing('^19.0.0'), sales('^19.0.0')], { engines: { protocol: '^19.0.0' } })).relatedLists).toEqual(expected);
+  });
+
+  it('a parent package authored after the retirement is not rewritten: what it declares takes the columns, and none stays none', () => {
+    const declared = wrapper([sales(AUTHORED_TODAY, { relatedLists: ['*'] }), billing('^19.0.0')]);
+    const withList = served(declared);
+    expect(withList.converted.packages[0]).toBe(declared.packages[0]);
+    expect(withList.relatedLists).toEqual([{ list: 'billing_invoice', columns: COLUMNS }, '*']);
+
+    const undeclared = wrapper([sales(AUTHORED_TODAY), billing('^19.0.0')]);
+    const without = served(undeclared);
+    expect(without.converted.packages[0]).toBe(undeclared.packages[0]);
+    expect(without.relatedLists).toBeUndefined();
+    // The columns wait on the placement for the parent to declare its lists.
+    expect(without.converted.packages[1].manifest.objectExtensions).toEqual([{ extend: 'sales_order', place: [{ list: 'billing_invoice', columns: COLUMNS }] }]);
+  });
+
+  it('a child package authored after the retirement is still refused beside an older parent', () => {
+    const body = wrapper([sales('^19.0.0'), billing(AUTHORED_TODAY)]);
+    const converted = engine().convert(body);
+    expect(converted.packages[1]).toBe(body.packages[1]);
+    expectRetiredKeyRefused(converted, 1);
+  });
+
+  it('a parent no package of the app defines: the columns are deleted, as for the package on its own', () => {
+    const converted = engine().convert(wrapper([billing('^19.0.0'), pkg('service', '^19.0.0')]));
+    expect(converted.packages[0].manifest).toEqual(engine().convert(billing('^19.0.0').manifest));
+    expect(converted.packages[0].manifest).not.toHaveProperty('objectExtensions');
+  });
+});
+
 describe('CONTROL: a wrapper that declares a range decides for every package in it', () => {
   it('a package with no range converts under the wrapper\'s', () => {
     const converted = engine().convert(wrapper([pkg('sales')], { engines: { protocol: '^19.0.0' } }));

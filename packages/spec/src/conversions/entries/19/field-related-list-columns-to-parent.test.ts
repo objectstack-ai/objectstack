@@ -6,7 +6,7 @@
  * cross-package list placement in sources, a lookup another package's child
  * gains through this stack's extension, a parent that declares `'*'`, the
  * order the written entries keep, a malformed `relatedLists`, at-rest
- * deletion, and idempotence.
+ * deletion, an app of several packages at rest, and idempotence.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -542,5 +542,108 @@ describe('field-related-list-columns-to-parent — idempotent by construction', 
     const second = run(first.out as Record<string, unknown>);
     expect(second.notices).toEqual([]);
     expect(second.out).toEqual(first.out);
+  });
+});
+
+describe("field-related-list-columns-to-parent — an app of several packages at rest, the parent in a sister package", () => {
+  type Body = Stack & { id: string; dependencies?: Record<string, string> };
+  const crm = (acct: Record<string, unknown> = {}, objects: unknown[] = []): Body => ({ id: 'crm', objects: [account(acct), ...objects] as Stack['objects'] });
+  const billing = (objects: unknown[], extra: Record<string, unknown> = {}): Body => ({
+    id: 'billing', dependencies: { crm: '^1.0.0' }, objects: objects as Stack['objects'], ...extra,
+  });
+  const invoice = childOf('invoice', { relatedListColumns: ['status', 'name'] });
+  /** The entry on the definition root, frozen: copy-on-write or it throws. */
+  const convertApp = (...bodies: Body[]) => {
+    const freeze = (v: unknown): void => { if (v !== null && typeof v === 'object') { Object.freeze(v); Object.values(v).forEach(freeze); } };
+    const stack = { packages: bodies.map((manifest) => ({ manifest: structuredClone(manifest) })) };
+    freeze(stack);
+    const notices: ConversionApplication[] = [];
+    const out = conversion().apply(stack, (n) => notices.push(n), { atRest: true }) as { packages: Array<{ manifest: Body }> };
+    const byId = Object.fromEntries(out.packages.map((e) => [e.manifest.id, e.manifest]));
+    return { stack, out, byId, notices };
+  };
+  const placeOf = (body: Body) => body.objectExtensions?.map((e) => [e.extend, e.place]);
+
+  it('a declared relatedLists is not touched: the columns go on the placement the child package has, or a new one', () => {
+    const { byId, stack, notices } = convertApp(
+      billing([invoice, childOf('payment', { relatedListColumns: ['name', 'status'] })], { objectExtensions: [{ extend: 'acct', place: [{ list: 'invoice', after: 'contact' }] }] }),
+      crm({ relatedLists: ['contact', 'sys_activity'] }),
+    );
+    expect(placeOf(byId.billing!)).toEqual([['acct', [
+      { list: 'invoice', after: 'contact', columns: ['status', 'name'] },
+      { list: 'payment', columns: ['name', 'status'] },
+    ]]]);
+    expect(JSON.stringify(byId.billing)).not.toContain('relatedListColumns');
+    expect(byId.crm).toBe(stack.packages[1]!.manifest);
+    expect(notices.map((n) => n.path)).toEqual(Array(2).fill('packages[0].manifest.objectExtensions[0].place'));
+  });
+
+  it('a declared entry of the same list keeps what it says, and the placement carries its name, long form included', () => {
+    for (const entry of ['invoice', 'invoice.acct', { list: 'invoice.acct', columns: ['name'] }]) {
+      const { byId, stack } = convertApp(crm({ relatedLists: [entry] }), billing([invoice]));
+      const list = typeof entry === 'string' ? entry : entry.list;
+      expect(placeOf(byId.billing!)).toEqual([['acct', [{ list, columns: ['status', 'name'] }]]]);
+      expect(byId.crm).toBe(stack.packages[0]!.manifest);
+    }
+  });
+
+  it("a parent that declares none gets the names its page draws up to the last list with columns, and '*'", () => {
+    // Listed before the package it depends on: 'crm' registers first, so 'a_note' is drawn first.
+    const { byId } = convertApp(
+      billing([childOf('z_plan', {}), invoice, childOf('payment', {})]),
+      crm({ fieldGroups: [{ key: 'visits', label: 'Visits', relatedList: 'visit' }] }, [childOf('a_note', {}), childOf('visit', {})]),
+    );
+    expect(byId.crm!.objects![0]!.relatedLists).toEqual(['visit', 'a_note', 'z_plan', 'invoice', '*']);
+    expect(placeOf(byId.billing!)).toEqual([['acct', [{ list: 'invoice', columns: ['status', 'name'] }]]]);
+
+    // The parent's own pass then fills its own list in, at the place it has.
+    const own = convertApp(billing([invoice]), crm({}, [childOf('a_note', { relatedListColumns: ['status'] })]));
+    expect(run(own.byId.crm!, { atRest: true }).out.objects![0]!.relatedLists)
+      .toEqual([{ list: 'a_note', columns: ['status'] }, 'invoice', '*']);
+  });
+
+  it('a lookup a third package adds to a sister\'s child is that package\'s placement, and both lists are named child.field', () => {
+    const visits: Body = {
+      id: 'visits', dependencies: { billing: '^1.0.0' },
+      objectExtensions: [{ extend: 'invoice', fields: { payer: { type: 'lookup', reference: 'acct', relatedListColumns: ['name'] } } }],
+    };
+    const { byId } = convertApp(crm(), billing([invoice]), visits);
+    expect(byId.crm!.objects![0]!.relatedLists).toEqual(['invoice.acct', 'invoice.payer', '*']);
+    expect(placeOf(byId.billing!)).toEqual([['acct', [{ list: 'invoice.acct', columns: ['status', 'name'] }]]]);
+    expect(placeOf(byId.visits!)).toEqual([['invoice', undefined], ['acct', [{ list: 'invoice.payer', columns: ['name'] }]]]);
+  });
+
+  it('a table the parent\'s group places with no tab takes the tableColumns there, and gains no tab', () => {
+    const lines = { key: 'lines', label: 'Lines', relatedList: 'invoice' };
+    const { byId, notices } = convertApp(crm({ relatedLists: ['contact'], fieldGroups: [lines] }), billing([invoice]));
+    expect(byId.crm!.objects![0]).toMatchObject({ relatedLists: ['contact'], fieldGroups: [{ ...lines, tableColumns: ['status', 'name'] }] });
+    expect(byId.billing).toEqual(billing([childOf('invoice', {})]));
+    expect(notices.map((n) => n.path)).toEqual(['packages[0].manifest.objects[0].fieldGroups[0].tableColumns']);
+
+    const own = convertApp(crm({ relatedLists: ['contact'], fieldGroups: [{ ...lines, tableColumns: ['name'] }] }), billing([invoice]));
+    expect(own.byId.crm).toBe(own.stack.packages[0]!.manifest);
+    expect(own.byId.billing).toEqual(billing([childOf('invoice', {})]));
+    expect(own.notices[0]!.to).toContain('declares its own tableColumns');
+  });
+
+  it('leaves to each body\'s own pass: a parent no package of the app defines, a parent in the same body, and derived columns', () => {
+    const derived = childOf('invoice', { relatedListColumns: ['name', 'status'] }, { highlightFields: ['name', 'status'] });
+    for (const bodies of [
+      [{ id: 'other', objects: [{ name: 'other' }] } as Body, billing([invoice])],
+      [billing([account(), invoice])],
+      [crm(), billing([derived])],
+    ]) {
+      const { out, stack, notices } = convertApp(...bodies);
+      expect(out).toBe(stack);
+      expect(notices).toEqual([]);
+    }
+    const alone = run(billing([invoice]), { atRest: true });
+    expect(alone.out.objectExtensions).toBeUndefined();
+    expect(alone.notices[0]!.to).toContain("the parent 'acct' is not in this row");
+  });
+
+  it('a second pass changes nothing', () => {
+    const { out } = convertApp(crm(), billing([invoice]));
+    expect(conversion().apply(out, () => { throw new Error('converted again'); }, { atRest: true })).toBe(out);
   });
 });
