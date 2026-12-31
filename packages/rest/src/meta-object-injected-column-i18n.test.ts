@@ -22,7 +22,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { injectedSystemColumnDefs } from '@objectstack/spec/data';
+import { injectedSystemColumnDefs, resolveUserActionTransfer } from '@objectstack/spec/data';
 import { RestServer } from './rest-server.js';
 // The server reaches it through a dynamic import, so its first load is paid here,
 // not in a clocked window (`pnpm check:test-source-alias`).
@@ -44,6 +44,13 @@ const SERVED = {
         ...INJECTED,
     },
 };
+
+/** The same document as an external object: the remote table has no owner column, or maps one. */
+const servedExternal = (columnMap?: Record<string, string>) => ({
+    ...SERVED,
+    datasource: 'legacy_crm',
+    external: { remoteName: 'contracts', ...(columnMap ? { columnMap } : {}) },
+});
 
 const BUNDLE: Record<string, any> = {
     'zh-CN': { objects: { showcase_contact: { label: '联系人' } } },
@@ -70,18 +77,18 @@ function mockRes() {
     return { json: vi.fn(), status: vi.fn().mockReturnThis(), header: vi.fn(), send: vi.fn() };
 }
 
-function protocol() {
+function protocol(served: Record<string, any>) {
     return {
         getDiscovery: vi.fn().mockResolvedValue({
             version: 'v0',
             routes: { data: '', metadata: '', ui: '', auth: '/auth' },
         }),
         getMetaTypes: vi.fn().mockResolvedValue([]),
-        getMetaItems: vi.fn(async ({ type }: any) => (type === 'object' || type === 'objects' ? [SERVED] : [])),
+        getMetaItems: vi.fn(async ({ type }: any) => (type === 'object' || type === 'objects' ? [served] : [])),
         getMetaItem: vi.fn(async ({ type, name }: any) => ({
             type: type === 'objects' ? 'object' : type,
             name,
-            item: SERVED,
+            item: served,
             lock: 'none',
             editable: true,
         })),
@@ -90,9 +97,9 @@ function protocol() {
     };
 }
 
-function makeRest() {
+function makeRest(served: Record<string, any>) {
     const rest = new RestServer(
-        mockServer() as any, protocol() as any, { api: { requireAuth: false } } as any,
+        mockServer() as any, protocol(served) as any, { api: { requireAuth: false } } as any,
         undefined, undefined, undefined, undefined, undefined,
         undefined, undefined, undefined, undefined, undefined,
         // i18nServiceProvider — the 14th constructor argument.
@@ -115,9 +122,9 @@ function lastBody(res: ReturnType<typeof mockRes>): any {
     return calls.length ? calls[calls.length - 1][0] : undefined;
 }
 
-async function itemFields(locale: string): Promise<Record<string, any>> {
+async function readItem(locale: string, served: Record<string, any> = SERVED): Promise<Record<string, any>> {
     const res = mockRes();
-    await routeFor(makeRest(), '/api/v1/meta/:type/:name').handler(
+    await routeFor(makeRest(served), '/api/v1/meta/:type/:name').handler(
         {
             method: 'GET',
             params: { type: 'object', name: 'contracts' },
@@ -127,18 +134,26 @@ async function itemFields(locale: string): Promise<Record<string, any>> {
         },
         res,
     );
-    return lastBody(res)?.item?.fields;
+    return lastBody(res)?.item;
 }
 
-async function listFields(locale: string): Promise<Record<string, any>> {
+async function itemFields(locale: string): Promise<Record<string, any>> {
+    return (await readItem(locale))?.fields;
+}
+
+async function readList(locale: string, served: Record<string, any> = SERVED): Promise<Record<string, any>> {
     const res = mockRes();
-    await routeFor(makeRest(), '/api/v1/meta/:type').handler(
+    await routeFor(makeRest(served), '/api/v1/meta/:type').handler(
         { method: 'GET', params: { type: 'object' }, query: {}, body: {}, headers: { 'accept-language': locale } },
         res,
     );
     const body = lastBody(res);
     const items = Array.isArray(body) ? body : body?.items ?? [];
-    return items[0]?.fields;
+    return items[0];
+}
+
+async function listFields(locale: string): Promise<Record<string, any>> {
+    return (await readList(locale))?.fields;
 }
 
 const ZH_CN = {
@@ -203,6 +218,20 @@ describe('#14972 — injected system columns reach the /meta/object reads locali
                 owning_company_id: 'Owning Company',
                 queue: 'Queue',
             });
+        }
+    });
+});
+
+describe('a served external object answers Change Owner the same in every language', () => {
+    it('offers nothing without a remote owner column, and offers it where one is mapped', async () => {
+        for (const read of [readItem, readList]) {
+            for (const [locale, label] of [['en', 'Owner'], ['zh-CN', '负责人']] as const) {
+                const unmapped = await read(locale, servedExternal());
+                expect(unmapped.fields.owner_id.label).toBe(label);
+                expect(resolveUserActionTransfer(unmapped)).toEqual({ enabled: false });
+                const mapped = await read(locale, servedExternal({ account_owner: 'owner_id' }));
+                expect(resolveUserActionTransfer(mapped)).toEqual({ enabled: true });
+            }
         }
     });
 });

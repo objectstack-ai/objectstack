@@ -1,7 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { readDeclaredFieldDef } from './declared-field-def';
 import { resolveInjectedSystemColumns } from './injected-system-columns';
-import { isOwnerAnchorUnprovable } from './injected-system-column-provenance';
+import {
+  externalColumnMapTargets,
+  isInjectedColumnDefinition,
+  isOwnerAnchorUnprovable,
+  OWNER_FIELD_DEF,
+  platformProvisionsStorage,
+} from './injected-system-column-provenance';
 import type { RowCrudPredicates } from './object.zod';
 
 /**
@@ -32,7 +39,9 @@ import type { RowCrudPredicates } from './object.zod';
  * ({@link isOwnerAnchorUnprovable}: the injected `owner_id` has no storage
  * behind it and no `external.columnMap` entry maps a remote column onto it) has
  * no owner to change either, so it does not offer the action; declaring
- * `owner_id`, or mapping a remote column onto it, makes it eligible. A declared
+ * `owner_id`, or mapping a remote column onto it, makes it eligible. The same
+ * object as `/meta` serves it, with the injected column's words translated for
+ * the reader, gets the same answer ({@link servesTranslatedOwnerAnchor}). A declared
  * `readonly: true` on `owner_id` is how an author pins the owner: nothing moves
  * it, so a Change Owner entry would only fail.
  *
@@ -100,6 +109,31 @@ function ownerFieldDeclaredReadonly(obj: AnyRec): boolean {
 }
 
 /**
+ * Is `obj` an external object whose `owner_id` is the platform's injected
+ * column with only its words translated, and no remote column mapped onto it?
+ *
+ * The console reads the definition `/meta` serves, where `translateObject` has
+ * put the injected column's `label` and `description` in the reader's language.
+ * {@link isOwnerAnchorUnprovable} compares every key, so it takes that column
+ * for the author's, and the console offered an action the server refuses. Here
+ * those two texts are set aside and every other key is still compared: an
+ * `owner_id` the author declared differs by more than its words (it carries no
+ * `system: true`, and a parsed field carries the schema's defaults), so it
+ * stays the author's.
+ *
+ * Asked here and not in the provenance verdict, whose other readers (record
+ * permissions, sharing, lint) read the registered definition, never a
+ * translated one.
+ */
+function servesTranslatedOwnerAnchor(obj: AnyRec): boolean {
+  if (platformProvisionsStorage(obj) || externalColumnMapTargets(obj, OWNER_FIELD)) return false;
+  const served = readDeclaredFieldDef(obj, OWNER_FIELD).def;
+  if (typeof served?.label !== 'string' || typeof served.description !== 'string') return false;
+  const { label, description } = OWNER_FIELD_DEF;
+  return isInjectedColumnDefinition({ ...served, label, description }, OWNER_FIELD_DEF);
+}
+
+/**
  * Why `def` cannot offer the Change Owner action, as one clause naming the
  * structural fact — or `undefined` when it is eligible. The ONE structural
  * test: {@link isTransferEligible} is this answer's absence, and the parse
@@ -113,7 +147,8 @@ function ownerFieldDeclaredReadonly(obj: AnyRec): boolean {
  *
  * The owner-column clauses follow {@link resolveInjectedSystemColumns}'s own
  * order, so the reason named is the one that withheld the column; then whether
- * an owner is provable ({@link isOwnerAnchorUnprovable}); then a pinned owner.
+ * an owner is provable ({@link isOwnerAnchorUnprovable}, and
+ * {@link servesTranslatedOwnerAnchor} for a served definition); then a pinned owner.
  */
 export function transferIneligibilityReason(def: unknown): string | undefined {
   // Fail closed: an unreadable definition offers nothing (an empty record would
@@ -148,7 +183,7 @@ export function transferIneligibilityReason(def: unknown): string | undefined {
     }
     return 'the platform gives it no owner_id column';
   }
-  if (isOwnerAnchorUnprovable(obj)) {
+  if (isOwnerAnchorUnprovable(obj) || servesTranslatedOwnerAnchor(obj)) {
     return 'it is an external object whose owner_id has no remote column behind it (it neither declares ' +
       'owner_id nor maps a remote column onto it in external.columnMap), so no owner is provable; ' +
       'to offer it, declare owner_id or map the remote owner column onto it in external.columnMap';

@@ -1,6 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { translateObject } from '../system/i18n-resolver';
+import { OWNER_FIELD_DEF } from './injected-system-column-provenance';
 import { ObjectSchema } from './object.zod';
 import {
   isTransferEligible,
@@ -94,6 +96,37 @@ describe('isTransferEligible — the structural test', () => {
     // The structural arms still answer first: an external object with no owner tier
     // is refused for that, not for an unprovable anchor.
     expect(transferIneligibilityReason(objectWith({ ...EXTERNAL, ownership: 'none' }))).toContain("ownership: 'none'");
+  });
+
+  it('answers the same for an external object served in another language, whose injected owner_id carries translated words', () => {
+    // What `/meta` serves: the injected column on the document, its words translated.
+    const served = (locale: string, extra: Record<string, unknown> = {}, owner: Record<string, unknown> = OWNER_FIELD_DEF) =>
+      translateObject(objectWith({ ...EXTERNAL, ...extra }, { ...TITLE, owner_id: { ...owner } }) as never, undefined, { locale });
+    const ownerOf = (doc: unknown) => (doc as { fields: Record<string, Record<string, unknown>> }).fields.owner_id;
+    expect(isTransferEligible(served('en'))).toBe(false);
+    for (const locale of ['zh-CN', 'ja-JP', 'es-ES']) {
+      const doc = served(locale);
+      expect(ownerOf(doc).label, locale).not.toBe(OWNER_FIELD_DEF.label);
+      expect(isTransferEligible(doc), locale).toBe(false);
+      expect(transferIneligibilityReason(doc), locale).toContain('external object');
+    }
+    const arrayShape = objectWith(EXTERNAL, [{ name: 'owner_id', ...ownerOf(served('zh-CN')) }] as never);
+    expect(isTransferEligible(arrayShape)).toBe(false);
+
+    // A mapped remote owner column, the author's own owner_id, and an object the platform stores still offer it.
+    expect(isTransferEligible(served('zh-CN', { external: { remoteName: 'customers', columnMap: { account_owner: 'owner_id' } } }))).toBe(true);
+    expect(isTransferEligible(served('zh-CN', {}, { type: 'lookup', reference: 'sys_user', label: 'Owner' }))).toBe(true);
+    expect(isTransferEligible(served('zh-CN', { external: undefined, datasource: undefined }))).toBe(true);
+  });
+
+  it('leaves an owner_id the author copied from the platform, words changed, to the author once parsed', () => {
+    const copied = objectWith(
+      { ...EXTERNAL, userActions: { transfer: true } },
+      { ...TITLE, owner_id: { ...OWNER_FIELD_DEF, label: 'Sales Rep', description: 'Who sells to this customer.' } },
+    );
+    const parsed = ObjectSchema.safeParse(copied);
+    expect(transferIssues(parsed)).toEqual([]);
+    expect(resolveUserActionTransfer(parsed.data)).toEqual({ enabled: true });
   });
 
   it('carries each arm\'s own prescription in its reason', () => {
