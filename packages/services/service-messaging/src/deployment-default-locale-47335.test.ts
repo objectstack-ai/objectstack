@@ -11,6 +11,15 @@
 
 import { describe, expect, it } from 'vitest';
 import { createMemoryI18n } from '@objectstack/core';
+import {
+    assertEngineDeleteDispatch,
+    assertEngineFindOnePredicate,
+    assertEngineUpdateDispatch,
+    type EngineDeleteDispatchInput,
+    type EngineFindOneQueryInput,
+    type EngineUpdateDispatchData,
+    type EngineUpdateDispatchInput,
+} from '@objectstack/metadata-core';
 import { MessagingServicePlugin } from './messaging-service-plugin.js';
 import type { MessagingService } from './messaging-service.js';
 
@@ -48,9 +57,18 @@ async function boot(opts: { get?: SettingsGet; appDefault?: string; userLocale?:
                 return { id: `row_${object}`, ...row };
             },
             async find() { return []; },
-            async findOne(object: string) { return object === 'sys_user' ? user : null; },
-            async update() { return {}; },
-            async delete() { return {}; },
+            async findOne(object: string, query?: EngineFindOneQueryInput) {
+                assertEngineFindOnePredicate(object, query);
+                return object === 'sys_user' ? user : null;
+            },
+            async update(_object: string, data: EngineUpdateDispatchData, options?: EngineUpdateDispatchInput) {
+                assertEngineUpdateDispatch(data, options);
+                return {};
+            },
+            async delete(_object: string, options?: EngineDeleteDispatchInput) {
+                assertEngineDeleteDispatch(options);
+                return {};
+            },
         }],
         ['email', {
             async send(input: any) { mail.push(input); return { id: 'mail_1' }; },

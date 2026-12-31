@@ -30,6 +30,8 @@
 //     from becoming a third dialect of the contract.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
+// Loaded here so its first load is paid during collection, not inside a timed case.
+import '@objectstack/lint';
 import {
   ApiRoutesSchema,
   DiscoverySchema,
