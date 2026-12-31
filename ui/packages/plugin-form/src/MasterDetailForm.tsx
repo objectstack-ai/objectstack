@@ -2082,14 +2082,14 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // header <ObjectForm> through its `submitHandler`.
   const permsRef = useRef(perms);
   permsRef.current = perms;
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const newRowValuesByChild = useMemo(() => {
     const out: Record<string, Record<string, unknown>> = {};
     for (const [childObject, childSchema] of Object.entries(childSchemas)) {
-      out[childObject] = schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone });
+      out[childObject] = schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone, homeLocale });
     }
     return out;
-  }, [childSchemas, perms.userId, homeCurrency, homeTimeZone]);
+  }, [childSchemas, perms.userId, homeCurrency, homeTimeZone, homeLocale]);
   // objectstack#41075 — each child's list name, for a collection's heading.
   const childDefs = useMemo(() => {
     const out: Record<string, { label?: unknown; pluralLabel?: unknown }> = {};
