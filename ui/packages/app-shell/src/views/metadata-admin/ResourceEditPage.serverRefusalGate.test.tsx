@@ -171,6 +171,10 @@ import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerBuiltinInspectors } from './inspectors';
 import { registerMetadataPreview, getMetadataPreview, type MetadataSelection } from './preview-registry';
 import { __setCelFormulaLoader } from './celAuthoring';
+// The source reaches dynamic imports of these: their first load is paid at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 registerBuiltinInspectors();
 
