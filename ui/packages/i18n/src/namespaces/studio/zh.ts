@@ -3767,6 +3767,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.refused': '未保存：{items}',
   'engine.studio.save.refusedLine': '{item}：{reason}',
   'engine.studio.save.savedLine': '已保存并生效：{items}',
+  // objectstack#47388 — 见英文条目。
+  'engine.studio.save.savedOff': '已保存：{items}（已停用，启用后才会运行）',
   'engine.studio.save.itemSeparator': '、',
   'engine.studio.save.held': '未保存：{clause}。改动仍保留在页面上。',
   'engine.studio.save.publishFirst': '发布前请先保存或取消本页的改动。',
