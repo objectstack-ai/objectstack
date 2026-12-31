@@ -473,10 +473,149 @@ for (const cell of CELLS) {
         }
       });
 
-      it('CONTROL — no orderBy: the driver is handed no order, and the answer is the groups as the driver gives them', async () => {
+      it('[#47173] `offset` skips groups before `limit` cuts: the pages add up to the whole, equal groups neither repeated nor missed', async () => {
+        // Seven groups of one record each: every one ties under the order asked for.
+        const tied = { groupBy: ['region', 'stage'], aggregations: byStage.aggregations, orderBy: [{ field: 'n', order: 'desc' }] };
+        const whole = await post(tied);
+        expect(column(whole, 'n')).toEqual([1, 1, 1, 1, 1, 1, 1]);
+        expect(whole.body.records.map((r: any) => `${r.region}/${r.stage}`)).toEqual([
+          'east/done', 'north/done', 'north/planned', 'south/active', 'south/archived', 'west/planned', 'null/null',
+        ]);
+        const pages: any[] = [];
+        for (const [offset, hasMore] of [[0, true], [3, true], [6, false]] as const) {
+          const page = await post({ ...tied, limit: 3, offset });
+          expect({ status: page.status, total: page.body.total, hasMore: page.body.hasMore }, `offset ${offset}`).toEqual({ status: 200, total: 7, hasMore });
+          pages.push(...page.body.records);
+        }
+        expect(pages).toEqual(whole.body.records);
+        // By a grouped field, downwards, the group with no value on the last page.
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'region', order: 'desc' }], limit: 2, offset: 2 }), 'region')).toEqual(['north', 'east']);
+        expect(column(await post({ ...byRegion, orderBy: [{ field: 'region', order: 'desc' }], limit: 2, offset: 4 }), 'region')).toEqual([null]);
+        // By the declared order of a select's options.
+        expect(column(await post({ ...byStage, orderBy: [{ field: 'stage', order: 'desc' }], limit: 2, offset: 1 }), 'stage')).toEqual(['active', 'planned']);
+      });
+
+      it('[#47173] `offset` without `limit` answers every group after it; past the last group, no records and the true total', async () => {
+        const sorted = { ...byRegion, orderBy: [{ field: 'region', order: 'asc' }] };
+        const rest = await post({ ...sorted, offset: 3 });
+        expect(column(rest, 'region')).toEqual(['west', null]);
+        expect({ total: rest.body.total, hasMore: rest.body.hasMore }).toEqual({ total: 5, hasMore: false });
+        for (const past of [{ offset: 5 }, { offset: 5, limit: 2 }, { offset: 999, limit: 2 }]) {
+          expect((await post({ ...sorted, ...past })).body, JSON.stringify(past)).toEqual({ object: DEALS, records: [], total: 5, hasMore: false });
+        }
+        expect((await post({ ...sorted, where: { region: 'nowhere' }, offset: 1 })).body).toEqual({ object: DEALS, records: [], total: 0, hasMore: false });
+      });
+
+      it('[#47173] without `orderBy` the pages follow the grouped fields, a `limit` alone as the first of them, one statement each', async () => {
+        const pair = { groupBy: ['region', 'stage'], aggregations: byStage.aggregations };
+        const inOrder = ['east/done', 'north/done', 'north/planned', 'south/active', 'south/archived', 'west/planned', 'null/null'];
+        const names = (res: { status: number; body: any }) => column(res, 'region').map((region: any, i: number) => `${region}/${res.body.records[i].stage}`);
+        const pages: string[] = [];
+        for (const [page, hasMore] of [[{}, true], [{ offset: 3 }, true], [{ skip: 6 }, false]] as const) {
+          const before = reads.n;
+          const res = await post({ ...pair, limit: 3, ...page });
+          expect(reads.n - before, 'statements').toBe(1);
+          expect({ total: res.body.total, hasMore: res.body.hasMore }, JSON.stringify(page)).toEqual({ total: 7, hasMore });
+          pages.push(...names(res));
+        }
+        expect(pages).toEqual(inOrder);
+        // An empty `orderBy` is none, and `offset: 0` is the first page.
+        expect((await post({ ...pair, limit: 3, offset: 0 })).body).toEqual((await post({ ...pair, limit: 3 })).body);
+        expect(names(await post({ ...pair, limit: 3, offset: 3, orderBy: [] }))).toEqual(inOrder.slice(3, 6));
+        expect(names(await post({ ...pair, offset: 5 }))).toEqual(inOrder.slice(5));
+        // An aggregate with no groupBy answers one row, and none after it.
+        expect((await post({ aggregations: byStage.aggregations, offset: 1 })).body).toEqual({ object: DEALS, records: [], total: 1, hasMore: false });
+        // A field a list does not sort by still groups, and its groups still page.
+        expect(column(await post({ groupBy: ['quiet'], limit: 1 }), 'quiet')).toHaveLength(1);
+      });
+
+      it('[#47173] where no statement orders the groups, a `limit` alone is answered as before; an `offset` is refused, and not told to add `orderBy`', async () => {
+        const zone = { timezone: 'Asia/Shanghai' };
+        const cases: Array<[Record<string, unknown>, Record<string, unknown>, string]> = [
+          [{ ...byRegion, having: { total: { $gt: 10 } } }, {}, '`having`'],
+          // The name the group count is answered under, taken by the caller's own alias.
+          [{ groupBy: ['region'], aggregations: [{ function: 'count', alias: '__os_total_groups' }] }, {}, '__os_total_groups'],
+        ];
+        // A bucket in the caller's own zone: the database's on PostgreSQL, the application's elsewhere.
+        if (cell.id !== 'pg') cases.push([{ groupBy: [{ field: 'closed_on', dateGranularity: 'month' }], aggregations: byStage.aggregations }, zone, 'timezone']);
+        for (const [body, context, reason] of cases) {
+          const whole = await post(body, context);
+          const before = reads.n;
+          const cut = await post({ ...body, limit: 2 }, context);
+          expect(cut.status, JSON.stringify(cut.body)).toBe(200);
+          expect(reads.n - before, 'nothing is read for the declined order').toBe(1);
+          expect(cut.body).toEqual({ object: DEALS, records: whole.body.records.slice(0, 2), total: whole.body.records.length, hasMore: true });
+          const refusal = await refused({ ...body, limit: 2, offset: 2 }, 'INVALID_QUERY', context);
+          expect(refusal.error).toContain(reason);
+          expect(refusal.error).not.toMatch(/order ?by|without an order/i);
+        }
+      });
+
+      it('[#47173] the row budget counts the groups skipped, as it does for a list', async () => {
+        const sorted = { ...byRegion, orderBy: [{ field: 'region', order: 'asc' }] };
+        try {
+          process.env.OS_DATA_QUERY_ROW_BUDGET = '4';
+          expect(column(await post({ ...sorted, limit: 2, offset: 2 }), 'region')).toEqual(['south', 'west']);
+          await refused({ ...sorted, limit: 2, offset: 3 }, 'QUERY_ROW_BUDGET_EXCEEDED');
+          const unbounded = await post({ ...sorted, offset: 2 });
+          expect({ status: unbounded.status, code: unbounded.body.code }).toEqual({ status: 400, code: 'QUERY_ROW_BUDGET_EXCEEDED' });
+          process.env.OS_DATA_QUERY_ROW_BUDGET = '5';
+          expect(column(await post({ ...sorted, offset: 2 }), 'region')).toEqual(['south', 'west', null]);
+          await refused({ ...byRegion, limit: 2, offset: 4 }, 'QUERY_ROW_BUDGET_EXCEEDED');
+        } finally {
+          delete process.env.OS_DATA_QUERY_ROW_BUDGET;
+        }
+      });
+
+      it('[#47173] a server without window functions: a `limit` alone is answered as before, an order or an `offset` is refused', async () => {
+        // What `connect()` records of a MySQL before 8.0 or a MariaDB before 10.2; no such server runs in CI.
+        Object.defineProperty(driver, 'serverWindowFunctions', { value: false, configurable: true });
+        try {
+          const whole = await post(byRegion);
+          expect((await post({ ...byRegion, limit: 2 })).body).toEqual({ object: DEALS, records: whole.body.records.slice(0, 2), total: 5, hasMore: true });
+          for (const asked of [{ orderBy: [{ field: 'n', order: 'desc' }] }, { limit: 2, offset: 2 }]) {
+            expect((await refused({ ...byRegion, ...asked }, 'INVALID_QUERY')).error).toContain('window functions');
+          }
+        } finally {
+          delete (driver as any).serverWindowFunctions;
+        }
+      });
+
+      it('[#47173] the names of the row: a `limit` answers the columns the whole does, and what the whole refuses it refuses', async () => {
+        const count = (alias: string) => ({ function: 'count', alias });
+        const sum = (alias: string) => ({ function: 'sum', field: 'amount', alias });
+        const long = 'n'.repeat(70);
+        // One name twice is refused before any read, with and without a `limit`.
+        for (const body of [{ groupBy: ['region', 'region'], aggregations: [count('n')] }, { groupBy: ['region'], aggregations: [count('region')] }]) {
+          await refused(body, 'INVALID_QUERY');
+          await refused({ ...body, limit: 2 }, 'INVALID_QUERY');
+        }
+        const rows = (res: { status: number; body: any }) => {
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+          return res.body.records.map((r: any) => JSON.stringify(r)).sort();
+        };
+        for (const body of [
+          { groupBy: ['region', { field: 'region', alias: 'again' }], aggregations: [count('n')] },
+          // Names a database may read as one: by case, and past its longest name.
+          { groupBy: ['region'], aggregations: [count('Region')] },
+          { groupBy: ['region'], aggregations: [count('n'), sum('N')] },
+          // MySQL refuses the whole of this one: its GROUP BY reads the alias too.
+          ...(cell.id === 'mysql' ? [] : [{ groupBy: ['region', { field: 'stage', alias: 'Region' }], aggregations: [count('n')] }]),
+          { groupBy: [{ field: 'region', alias: `${long}a` }, { field: 'stage', alias: `${long}b` }], aggregations: [count('n')] },
+          { groupBy: ['region'], aggregations: [count(long)] },
+        ]) {
+          const whole = await post(body);
+          const cut = await post({ ...body, limit: 100 });
+          expect(rows(cut), JSON.stringify(body)).toEqual(rows(whole));
+          expect({ total: cut.body.total, hasMore: cut.body.hasMore }).toEqual({ total: whole.body.total, hasMore: false });
+        }
+      });
+
+      // A `limit` alone was here too, until the first page had to agree with the
+      // pages an `offset` reads: it is ordered by the grouped fields, above.
+      it('CONTROL — no orderBy, limit or offset: the driver is handed no order, and the answer is the groups as the driver gives them', async () => {
         const direct = await engine.aggregate(DEALS, byRegion as EngineAggregateOptions);
-        const res = await post({ ...byRegion, limit: 2 });
-        expect(res.body).toEqual({ object: DEALS, records: direct.slice(0, 2), total: 5, hasMore: true });
+        expect((await post(byRegion)).body).toEqual({ object: DEALS, records: direct, total: 5, hasMore: false });
         expect((await post({ ...byRegion, orderBy: [] })).body.records).toEqual(direct);
       });
     },

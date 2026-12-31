@@ -223,6 +223,20 @@ export class AggregationFacet {
     // [aggregate order and cut] Every column the grouped statement projects,
     // under the name the caller reads: the only names an order key may name.
     const projected = new Set<string>();
+    // [#47173] With a cut, the grouped statement is a derived table, and there a
+    // caller's names may not hold: SQLite and MySQL read `region` and `Region` as
+    // one column, PostgreSQL cuts two long names to one, MySQL refuses a long one.
+    // So it projects names of its own, and the outer statement answers each
+    // column under the caller's, as the plain statement does.
+    const derivedNames = new Map<string, string>();
+    /** The alias, quoted, that the grouped statement projects the column `name` under. */
+    const projectedAs = (name: string): string => {
+      projected.add(name);
+      if (orderCut === undefined) return this.aliasIdentifierSql(name);
+      const derived = `__os_c${derivedNames.size}`;
+      derivedNames.set(name, derived);
+      return this.aliasIdentifierSql(derived);
+    };
 
     if (query.groupBy) {
       // groupBy items may be plain strings ('region') or structured objects
@@ -244,8 +258,8 @@ export class AggregationFacet {
         if (typeof g === 'string') {
           const column = columnOf(g);
           builder.groupBy(column);
-          builder.select(column === g ? g : this.knex.raw(`?? as ${this.aliasIdentifierSql(g)}`, [column]));
-          projected.add(g);
+          const as = projectedAs(g);
+          builder.select(column === g && orderCut === undefined ? g : this.knex.raw(`?? as ${as}`, [column]));
           const kind = this.readPresentationKind(table, g);
           if (kind) presentedOutput.set(g, kind);
         } else if (g && typeof g === 'object' && g.field) {
@@ -261,7 +275,7 @@ export class AggregationFacet {
           // renamed, so the buckets are identical and only their column name
           // moves.
           const outKey = g.alias ?? g.field;
-          projected.add(outKey);
+          const as = projectedAs(outKey);
           if (g.dateGranularity) {
             const bucket = this.buildDateBucketExpr(g.field, g.dateGranularity, table, columnOf(g.field), statementZone);
             if (!bucket) {
@@ -274,7 +288,7 @@ export class AggregationFacet {
                 `dialect '${(this.config as any).client}'`,
               );
             }
-            builder.select(this.knex.raw(`${bucket.sql} as ${this.aliasIdentifierSql(outKey)}`, [...bucket.bindings]));
+            builder.select(this.knex.raw(`${bucket.sql} as ${as}`, [...bucket.bindings]));
             if (bucketZone !== undefined) {
               // [#33697] Review item (a): a zoned bucket binds the zone as a
               // VALUE, and PostgreSQL numbers each `?` as its own parameter,
@@ -298,7 +312,7 @@ export class AggregationFacet {
             // [#13714] The alias half is {@link aliasIdentifierSql}, never a
             // `??` binding — the COLUMN stays a `??` reference (it may be
             // qualified), the alias is one identifier by definition.
-            builder.select(outKey === column ? column : this.knex.raw(`?? as ${this.aliasIdentifierSql(outKey)}`, [column]));
+            builder.select(outKey === column && orderCut === undefined ? column : this.knex.raw(`?? as ${as}`, [column]));
             // Keyed by the OUTPUT column, like the aggregation branch below —
             // `presentReadColumns` matches on the name the row actually
             // carries, so an aliased group value went unpresented before.
@@ -453,11 +467,11 @@ export class AggregationFacet {
           ? `${lowering.sql}(CASE WHEN (${measureFilter.sql}) THEN 1 END)`
           : `${lowering.sql}(*)`;
         if (agg.alias) {
-          projected.add(agg.alias);
+          const as = projectedAs(agg.alias);
           if (fieldExpr === '*') {
-            builder.select(this.knex.raw(`${starFunc} as ${this.aliasIdentifierSql(agg.alias)}`, filterBindings));
+            builder.select(this.knex.raw(`${starFunc} as ${as}`, filterBindings));
           } else {
-            builder.select(this.knex.raw(`${rawFunc} as ${this.aliasIdentifierSql(agg.alias)}`, [...filterBindings, columnOf(fieldExpr)]));
+            builder.select(this.knex.raw(`${rawFunc} as ${as}`, [...filterBindings, columnOf(fieldExpr)]));
           }
           // [#15546] What this aggregate answers over NOTHING, read from the
           // policy rather than restated: `sum` (and the two counts, which never
@@ -503,6 +517,7 @@ export class AggregationFacet {
             if (kind && kind !== 'boolean') presentedOutput.set(agg.alias, kind);
           }
         } else {
+          if (orderCut !== undefined) throw aggregateOrderCutFault('an aggregation has no alias to answer under');
           if (fieldExpr === '*') {
             builder.select(this.knex.raw(starFunc, filterBindings));
           } else {
@@ -576,13 +591,14 @@ export class AggregationFacet {
         throw aggregateOrderCutFault(`the group count column '${orderCut.totalGroupsColumn}' is also a projected column`);
       }
       const groups = this.aliasIdentifierSql('__os_groups');
+      const derivedRef = (name: string): string => `${groups}.${this.aliasIdentifierSql(derivedNames.get(name) ?? name)}`;
       let outer = this.knex
-        .select(this.knex.raw(`${groups}.*`))
+        .select([...projected].map((name) => this.knex.raw(`${derivedRef(name)} as ${this.aliasIdentifierSql(name)}`)))
         .select(this.knex.raw(`count(*) over () as ${this.aliasIdentifierSql(orderCut.totalGroupsColumn)}`))
         .from(builder.as('__os_groups'));
       if (options?.transaction) outer = outer.transacting(options.transaction as Knex.Transaction);
       for (const key of orderCut.orderBy) {
-        const ref = `${groups}.${this.aliasIdentifierSql(key.column)}`;
+        const ref = derivedRef(key.column);
         const identity = foldedOutput.get(key.column);
         if (key.rank !== undefined) {
           // A declared order: each listed value ranks by its position, every
@@ -597,6 +613,7 @@ export class AggregationFacet {
           outer.orderByRaw(`case when ${ref} is null then 1 else 0 end, ${ref} ${key.order}`);
         }
       }
+      if (orderCut.offset !== undefined) outer.offset(orderCut.offset);
       if (orderCut.limit !== undefined) outer.limit(orderCut.limit);
       presentedOutput.set(orderCut.totalGroupsColumn, 'number');
       statement = outer;
@@ -671,6 +688,8 @@ export interface AggregateOrderCutDirective {
   }>;
   /** The most groups to answer; absent = every group. */
   readonly limit?: number;
+  /** How many groups of that order to skip before `limit` counts; absent = none. */
+  readonly offset?: number;
   /** The column every row answers the pre-cut group count under. */
   readonly totalGroupsColumn: string;
 }
@@ -696,6 +715,7 @@ export function aggregateOrderCutOf(query: DriverQuery): AggregateOrderCutDirect
       && (k.rank === undefined || (Array.isArray(k.rank) && k.rank.length >= 1
         && k.rank.every((v: unknown) => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))))))
     && (d.limit === undefined || (typeof d.limit === 'number' && Number.isInteger(d.limit) && d.limit >= 1))
+    && (d.offset === undefined || (typeof d.offset === 'number' && Number.isSafeInteger(d.offset) && d.offset >= 0))
     && typeof d.totalGroupsColumn === 'string' && d.totalGroupsColumn !== '';
   if (!ok) throw aggregateOrderCutFault('malformed');
   return d as AggregateOrderCutDirective;

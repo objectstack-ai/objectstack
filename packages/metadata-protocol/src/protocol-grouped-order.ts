@@ -12,6 +12,12 @@
  * serves (`INVALID_QUERY` / 400: a `having`, an aggregate computed in the
  * application, a driver that does not compile it). Nothing is sorted here
  * (Prime Directive 5, ruling record 6888468549).
+ *
+ * [#47173] `offset` skips groups of that order before `limit` counts, in the
+ * same statement. A page that names no `orderBy` is ordered by the group keys,
+ * ascending, the first page (a `limit` alone) as the later ones, so the pages
+ * agree. Where no statement serves that, an `offset` is refused, and a `limit`
+ * alone keeps the groups as the driver gives them, cut at the door.
  */
 
 import type { BaseEngineOptions, EngineAggregateOptions } from '@objectstack/spec/data';
@@ -74,7 +80,12 @@ export function groupedOrderSources(
  * Read the groups in the order asked for, at most `limit` of them (`0` and
  * absent are every group, as the unordered read answers them), with the count
  * of every group before the cut. A read the engine answered without that count
- * was not ordered, and its rows are not an answer.
+ * was not ordered, and its rows are not an answer. `offset` groups are skipped
+ * first. An empty `orderBy` is the order of the group keys.
+ *
+ * `mayDecline` is for a read that asked for no order: where the engine does not
+ * order it, the answer is `undefined`, not a refusal, and the caller reads the
+ * groups unordered.
  */
 export async function readOrderedGroups(
     engine: Pick<ProtocolHost['engine'], 'aggregate'>,
@@ -82,27 +93,34 @@ export async function readOrderedGroups(
     query: EngineAggregateOptions,
     orderBy: readonly SortKey[],
     limit: number | undefined,
-): Promise<{ records: any[]; totalGroups: number }> {
+    offset: number,
+    mayDecline: boolean,
+): Promise<{ records: any[]; totalGroups: number } | undefined> {
     const request: {
         orderBy: readonly SortKey[];
         limit?: number;
+        offset?: number;
         declaredOptionOrder: true;
+        declinable?: true;
         outcome?: { kind?: unknown; totalGroups?: unknown };
     } = {
         // A column named again orders nothing its first key has not, as in SQL
         // and in a list read; the engine takes each column once.
         orderBy: orderBy.filter((key, i) => orderBy.findIndex((k) => k.field === key.field) === i),
         ...(typeof limit === 'number' && limit > 0 ? { limit } : {}),
+        ...(offset > 0 ? { offset } : {}),
         // `QuerySchema.orderBy` orders a single-choice field by its declared options.
         declaredOptionOrder: true,
+        ...(mayDecline ? { declinable: true as const } : {}),
     };
     const readOptions: BaseEngineOptions = {};
     (readOptions as Record<symbol, unknown>)[AGGREGATE_ORDER_CUT] = request;
     const records = await engine.aggregate(object, query, readOptions);
     const totalGroups = request.outcome?.totalGroups;
     if (request.outcome?.kind !== 'served' || typeof totalGroups !== 'number') {
+        if (mayDecline) return undefined;
         const err: any = new Error(
-            `findData('${object}') with groupBy and orderBy: the read came back without being ordered by the `
+            `findData('${object}') over ordered groups: the read came back without being ordered by the `
             + 'database, so its rows are not the answer and none is returned.',
         );
         err.code = 'INTERNAL_ERROR';

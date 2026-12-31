@@ -59,7 +59,10 @@ const query = (directive: unknown, over: Partial<DriverQuery> = {}): DriverQuery
 const cut = (
   orderBy: AggregateOrderCutDirective['orderBy'],
   limit?: number,
-): AggregateOrderCutDirective => ({ orderBy, ...(limit !== undefined ? { limit } : {}), totalGroupsColumn: COUNT_COLUMN });
+  offset?: number,
+): AggregateOrderCutDirective => ({
+  orderBy, ...(limit !== undefined ? { limit } : {}), ...(offset !== undefined ? { offset } : {}), totalGroupsColumn: COUNT_COLUMN,
+});
 
 const customers = (rows: Array<Record<string, unknown>>) => rows.map((r) => r.customer);
 
@@ -135,6 +138,28 @@ function declareCell(cell: DialectCell): void {
       expect(other[0][COUNT_COLUMN]).toBe(1);
     });
 
+    it('an offset skips groups in the statement, with a limit and without one, and every group is still counted', async () => {
+      const seen: string[] = [];
+      const knex = (driver as unknown as { knex: { on: Function; off: Function } }).knex;
+      const listen = (q: { sql: string }) => { seen.push(q.sql); };
+      const order = [{ column: 'revenue', order: 'desc' }, { column: 'customer', order: 'asc' }] as const;
+      knex.on('query', listen);
+      try {
+        const page = await driver.aggregate(TABLE, query(cut(order, 3, 3)), { tenantId: 'org_a' });
+        expect(customers(page)).toEqual(['c56', 'c55', 'c54']);
+        expect(page.map((r) => r[COUNT_COLUMN])).toEqual([62, 62, 62]);
+        const tail = await driver.aggregate(TABLE, query(cut(order, undefined, 59)), { tenantId: 'org_a' });
+        expect(customers(tail)).toEqual(['c00', null, 'cnull']);
+        expect(tail[0][COUNT_COLUMN]).toBe(62);
+        expect(await driver.aggregate(TABLE, query(cut(order, 3, 62)), { tenantId: 'org_a' })).toEqual([]);
+      } finally {
+        knex.off('query', listen);
+      }
+      const statements = seen.filter((s) => /count\(\*\) over \(\)/i.test(s));
+      expect(statements).toHaveLength(3);
+      for (const statement of statements) expect(statement).toMatch(/\boffset\b/i);
+    });
+
     it('the ORDER BY, the LIMIT and the group count are in the statement, not applied after it', async () => {
       const seen: string[] = [];
       const knex = (driver as unknown as { knex: { on: Function; off: Function } }).knex;
@@ -147,7 +172,9 @@ function declareCell(cell: DialectCell): void {
       }
       const statement = seen.find((s) => /count\(\*\) over \(\)/i.test(s));
       expect(statement, seen.join('\n')).toBeDefined();
-      expect(statement).toMatch(/order by .*revenue/i);
+      // The order is over the derived table's own name for `revenue`, its second column.
+      expect(statement).toMatch(/__os_c1\W+ as \W*revenue/i);
+      expect(statement).toMatch(/order by .*__os_c1/i);
       expect(statement).toMatch(/\blimit\b|\bfetch\b|\btop\b/i);
       expect(statement).toMatch(/group by/i);
     });
@@ -162,6 +189,9 @@ function declareCell(cell: DialectCell): void {
       const malformed = await driver.aggregate(TABLE, query({ orderBy: 'revenue' }), { tenantId: 'org_a' })
         .then(() => null, (e: Error & { code?: string }) => e);
       expect(malformed?.code).toBe('INTERNAL_ERROR');
+      const badOffset = await driver.aggregate(TABLE, query(cut([{ column: 'revenue', order: 'desc' }], 5, -1)), { tenantId: 'org_a' })
+        .then(() => null, (e: Error & { code?: string }) => e);
+      expect(badOffset?.code).toBe('INTERNAL_ERROR');
       const unprojected = await driver.aggregate(TABLE, query(cut([{ column: 'amount', order: 'desc' }])), { tenantId: 'org_a' })
         .then(() => null, (e: Error & { code?: string }) => e);
       expect(unprojected?.code).toBe('INTERNAL_ERROR');

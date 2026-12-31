@@ -459,6 +459,7 @@ describe('members inherited unchanged, and true on the remote face', () => {
     await expect(local.textCollationForNewTables()).resolves.toBeNull();
     // [#45965] Nor a product name.
     expect(remote.serverProduct).toBeUndefined();
+    expect(remote.serverWindowFunctions).toBe(true);
     expect(remote.temporalFilterValue('probe_t', 'name', 'x')).toBe(local.temporalFilterValue('probe_t', 'name', 'x'));
     expect(remote.temporalFilterColumnSql('probe_t', 'name', '"name"')).toBe(
       local.temporalFilterColumnSql('probe_t', 'name', '"name"'),
