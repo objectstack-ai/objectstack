@@ -5913,6 +5913,8 @@ const en = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" moved to the recycle bin',
     movedToRecycleBin: '{{label}} moved to the recycle bin',
+    // That toast's button that opens the recycle bin (objectstack#47369).
+    recycleBin: 'Recycle bin',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',

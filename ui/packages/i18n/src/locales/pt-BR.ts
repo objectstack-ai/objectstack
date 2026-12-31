@@ -4889,6 +4889,7 @@ const pt = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" movido para a lixeira',
     movedToRecycleBin: '{{label}} movido para a lixeira',
+    recycleBin: "Lixeira",
   },
   objectViewActions: {
     renameFailed: "Não foi possível renomear a exibição",

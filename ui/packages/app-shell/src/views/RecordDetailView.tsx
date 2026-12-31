@@ -165,6 +165,7 @@ import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjec
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
 import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
+import { useRecycleBinLink } from '../hooks/useRecycleBinLink.js';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 
 interface RecordDetailViewProps {
@@ -1421,6 +1422,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // calling the hook a second time, so the hook order is unchanged in shape.
   // Same structural note PR #7229 recorded for `ListView`'s memo.
   const perms = usePermissions();
+  // objectstack#47369 — the delete toast's way to the object's recycle bin.
+  const openRecycleBin = useRecycleBinLink(objectName);
   // The record pane this view is drawn in, if any (objectstack#27545): its
   // 「Open as full page」 is the header `⋯`'s last item.
   const recordPane = useRecordPane();
@@ -5233,6 +5236,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                 ...deleteDeps,
                 toast,
                 restore,
+                openRecycleBin,
                 refusalLabels: recycleBinRefusalLabelsOf(objectName!, objectDef, (name) =>
                   servedObjectLabel(objects.find((o: any) => o.name === name) ?? { name }, language, objectLabel, name)),
               },

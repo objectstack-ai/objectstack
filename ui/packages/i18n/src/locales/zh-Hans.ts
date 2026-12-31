@@ -5168,6 +5168,7 @@ const zh = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
     movedToRecycleBin: '{{label}}已移入回收站',
+    recycleBin: '回收站',
   },
   objectViewActions: {
     renameFailed: '重命名视图失败',

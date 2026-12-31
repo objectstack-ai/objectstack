@@ -4780,6 +4780,7 @@ const ko = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}"을(를) 휴지통으로 이동됨',
     movedToRecycleBin: '{{label}}을(를) 휴지통으로 이동됨',
+    recycleBin: "휴지통",
   },
   objectViewActions: {
     renameFailed: "보기 이름 변경 실패",

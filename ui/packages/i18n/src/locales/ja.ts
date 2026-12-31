@@ -4783,6 +4783,7 @@ const ja = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: "{{label}}「{{name}}」をごみ箱に移動しました",
     movedToRecycleBin: "{{label}} をごみ箱に移動しました",
+    recycleBin: "ごみ箱",
   },
   objectViewActions: {
     renameFailed: "ビューの名前変更に失敗しました",

@@ -5016,6 +5016,7 @@ const ru = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" перемещён в корзину',
     movedToRecycleBin: '{{label}} перемещён в корзину',
+    recycleBin: "Корзина",
   },
   objectViewActions: {
     renameFailed: "Не удалось переименовать представление",

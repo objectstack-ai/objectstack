@@ -4781,6 +4781,7 @@ const de = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: "{{label}} „{{name}}“ in den Papierkorb verschoben",
     movedToRecycleBin: "{{label}} in den Papierkorb verschoben",
+    recycleBin: "Papierkorb",
   },
   objectViewActions: {
     renameFailed: "Ansicht konnte nicht umbenannt werden",
