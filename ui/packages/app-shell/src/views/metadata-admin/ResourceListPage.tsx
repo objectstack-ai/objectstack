@@ -140,7 +140,7 @@ import {
   type MetadataGridColumn,
 } from './metadataListGrid.js';
 import { formatChangedAt, useListChangedAt } from './listChangedAt.js';
-import { useListDraftMarks } from './listDraftMarks.js';
+import { unlistedDraftItem, useListDraftMarks, type JudgedDraft } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
 import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePlanButton } from './AgentPlanUpgrade.js';
@@ -203,6 +203,8 @@ type ItemRow = {
     errors?: Array<{ path: string; message: string; code?: string }>;
     warnings?: Array<{ path: string; message: string }>;
   };
+  /** objectstack#47294 — the row is this draft: the item was never published, so the list read has no row for it. */
+  unpublished?: JudgedDraft;
 };
 
 /**
@@ -768,7 +770,30 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   });
   // objectstack#36898 — each item's change time and its pending-draft mark.
   const changedAt = useListChangedAt(client, type, listInclude ? { include: listInclude } : undefined, refreshKey);
-  const draftMarkOf = useListDraftMarks(client, type, refreshKey);
+  const drafts = useListDraftMarks(client, type, refreshKey);
+  // objectstack#47294 — and a row for each item that has only its draft.
+  const itemKey = config.primaryKey ?? 'name';
+  const itemMemberField = config.bundleMemberField;
+  const rows = React.useMemo<ItemRow[]>(() => {
+    if (loading || error !== null) return items;
+    const only = drafts.unlisted(
+      items.map(({ item }) => ({
+        name: String(item[itemKey] ?? ''),
+        packageId: item._packageId as string | undefined,
+        member: bundleMemberOf(item, itemMemberField) || undefined,
+      })),
+    );
+    if (only.length === 0) return items;
+    return [
+      ...items,
+      ...only.map((draft): ItemRow => {
+        const item = unlistedDraftItem(draft, itemKey, itemMemberField);
+        return { raw: item, item, source: 'runtime', diagnostics: draft.diagnostics as ItemRow['diagnostics'], unpublished: draft };
+      }),
+    ];
+  }, [items, drafts, loading, error, itemKey, itemMemberField]);
+  const changedAtOf = (row: ItemRow): string | undefined =>
+    row.unpublished ? row.unpublished.updatedAt : changedAt?.[String(row.item[itemKey] ?? '')];
 
   const searchableFields = config.searchableFields ?? ['name', 'label', 'description'];
   // Structural scope — every row this package could ever show for this
@@ -786,8 +811,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // tagged with it — under the area, with its pair's (ADR-0146 D3).
   // `scopeListRows` is shared with the detail's ‹ › order.
   const scopedItems = React.useMemo(
-    () => scopeListRows(items, { type, listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
-    [items, type, activePackage, config, envScope, allLeg, pairId],
+    () => scopeListRows(rows, { type, listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
+    [rows, type, activePackage, config, envScope, allLeg, pairId],
   );
 
   // objectstack#32537 (ADR-0150 D4) — a permission set is identified by
@@ -859,11 +884,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // one implementation the detail's ‹ › order reads too (`metadataListState.ts`).
   const rowReader: ListRowReader<ItemRow> = {
     name: (row) => String(row.item[config.primaryKey ?? 'name'] ?? ''),
-    changedAt: (row) => changedAt?.[String(row.item[config.primaryKey ?? 'name'] ?? '')],
+    changedAt: changedAtOf,
     label: (row) => (typeof row.item.label === 'string' ? row.item.label : undefined),
     matches: (row, q) => matchesQuery(row.item, q, searchableFields),
     source: sourceOf,
-    ...(looseOffered ? { loose: (row: ItemRow) => isLooseRow(row.item) } : {}),
+    ...(looseOffered ? { loose: (row: ItemRow) => !row.unpublished && isLooseRow(row.item) } : {}),
     ...(showCustomizedFilter && !studioList ? { customized: (row: ItemRow) => markOf(row) !== null } : {}),
     // objectstack#37359 — a type whose rows name the object they serve is
     // narrowed to one object by `?targetObject=` (the import wizard's Manage).
@@ -882,6 +907,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       : {}),
   };
   const filtered = applyListState(scopedItems, listState, rowReader, locale);
+  // "Nothing here" is said once the drafts are read too (objectstack#47294).
+  const draftsAwaited = !loading && !packagesPending && error === null && scopedItems.length === 0 && !drafts.settled;
   // objectstack#37359 — the object the list is narrowed to, shown as a chip
   // whose × shows every object again.
   const narrowedObject = rowReader.targetObject ? listState.targetObject : undefined;
@@ -906,7 +933,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     const c = { all: scopedItems.length, artifact: 0, runtime: 0, loose: 0 };
     for (const r of scopedItems) {
       c[sourceOf(r)]++;
-      if (isLooseRow(r.item)) c.loose++;
+      if (!r.unpublished && isLooseRow(r.item)) c.loose++;
     }
     return c;
   }, [scopedItems, sourceOf]);
@@ -1234,14 +1261,16 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // does not come and go while the reader types.
   const changedShownOf = (row: ItemRow): string => {
     const name = String(row.item[primaryKey] ?? '');
-    const draft = draftMarkOf({
+    const draft = drafts.markOf({
       name,
       packageId: (row.item as { _packageId?: string })._packageId,
       member: bundleMemberOf(row.item, config.bundleMemberField) || undefined,
     });
-    return `${formatChangedAt(changedAt?.[name], locale) ?? ''}|${draft ?? ''}`;
+    return `${formatChangedAt(changedAtOf(row), locale) ?? ''}|${draft ?? ''}`;
   };
-  const showChangedColumn = !studioList || new Set(scopedItems.map(changedShownOf)).size > 1;
+  // A never-published item says so in that column, so it is drawn for one.
+  const showChangedColumn =
+    !studioList || scopedItems.some((row) => row.unpublished) || new Set(scopedItems.map(changedShownOf)).size > 1;
   const showSourceColumn = !studioList || new Set(scopedItems.map(studioKindOf)).size > 1;
   const servedCountKeys = new Set(
     (entry?.list?.columns ?? []).filter((c) => c.type === 'count').map((c) => c.field),
@@ -1540,8 +1569,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!info) return null;
     return (
       <ListChangedCell
-        changedAt={changedAt?.[info.name]}
-        draft={draftMarkOf({ name: info.name, packageId: info.rowPkg, member: info.member })}
+        changedAt={changedAtOf(info.row)}
+        draft={drafts.markOf({ name: info.name, packageId: info.rowPkg, member: info.member })}
+        unpublished={!!info.row.unpublished}
         locale={locale}
       />
     );
@@ -1590,7 +1620,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   if (activation || CloneDialog || newSimilarRows) {
     cellDraws[pageField(CONTROLS_COLUMN)] = (_value, rec) => {
       const info = rowInfoOf(rec);
-      if (!info) return null;
+      // Nothing to switch or copy yet where nothing is published.
+      if (!info || info.row.unpublished) return null;
       const newSimilar = newSimilarRows && (!info.rowPkg || info.rowPkg === host?.packageId);
       return (
         <span className="inline-flex items-center gap-2">
@@ -1729,7 +1760,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           />
         )}
         {packageAskDialog}
-        {type === 'skill' && <SkillTextCapTotals items={scopedItems.map((row) => row.item)} locale={locale} />}
+        {type === 'skill' && <SkillTextCapTotals items={scopedItems.filter((row) => !row.unpublished).map((row) => row.item)} locale={locale} />}
         {/* Filter row */}
         {!studioList && (
         <div className="flex items-center gap-3 flex-wrap">
@@ -1938,7 +1969,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         />
 
         {/* Body */}
-        {(loading || packagesPending) && (
+        {(loading || packagesPending || draftsAwaited) && (
           <div className="text-sm text-muted-foreground">{t('engine.edit.loading', locale)} {type}…</div>
         )}
         {error && (
@@ -1952,7 +1983,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             <EmptyDescription>{t('engine.list.noProjectPackagesHint', locale)}</EmptyDescription>
           </Empty>
         )}
-        {!loading && !error && !packagesPending && (envScope || !!host || (projectPackages?.length ?? 0) > 0) && filtered.length === 0 && (
+        {!loading && !error && !packagesPending && (envScope || !!host || (projectPackages?.length ?? 0) > 0) && filtered.length === 0 && !draftsAwaited && (
           <Empty>
             <EmptyTitle>
               {scopedItems.length === 0

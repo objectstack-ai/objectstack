@@ -4,7 +4,8 @@
  * The metadata list's 「修改时间」 cell (objectstack#36898): the item's change
  * time (`listChangedAt.ts`), empty for an item with none, and beneath it the
  * 「有未发布的改动」 mark when the item has a pending draft
- * (`listDraftMarks.ts`) — the AI's draft marked apart from anyone else's.
+ * (`listDraftMarks.ts`) — the AI's draft marked apart from anyone else's, and
+ * an item that was never published (objectstack#47294) as 「未发布」.
  */
 
 import * as React from 'react';
@@ -17,12 +18,15 @@ import { t } from './i18n.js';
 export function ListChangedCell({
   changedAt,
   draft,
+  unpublished = false,
   locale,
 }: {
   /** The item's change time (ISO-8601); `undefined` for none. */
   changedAt: string | undefined;
   /** The item's pending-draft mark; `null` for none. */
   draft: ListDraftMarkKind | null;
+  /** The item has only its draft: nothing of it is published. */
+  unpublished?: boolean;
   locale: string;
 }): React.ReactElement {
   const text = formatChangedAt(changedAt, locale);
@@ -39,6 +43,7 @@ export function ListChangedCell({
         <span
           data-testid="metadata-draft-mark"
           data-draft-by={draft}
+          data-unpublished={unpublished || undefined}
           title={t(`engine.list.draftMark.${draft}Title`, locale)}
           className={cn(
             'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 text-[10px] font-medium leading-4',
@@ -48,7 +53,7 @@ export function ListChangedCell({
           )}
         >
           {draft === 'ai' && <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />}
-          {t(`engine.list.draftMark.${draft}`, locale)}
+          {t(unpublished ? 'engine.studio.unpublished' : `engine.list.draftMark.${draft}`, locale)}
         </span>
       )}
     </span>
