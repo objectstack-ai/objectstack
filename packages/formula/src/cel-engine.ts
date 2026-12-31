@@ -18,7 +18,9 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
-import { DATE_TEXT_REACHES, registerDateTextEquality, registerDateTextOrdering } from './date-text-equality';
+import {
+  DATE_TEXT_REACHES, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
+} from './date-text-equality';
 import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
@@ -161,9 +163,8 @@ function newReading(mixed?: MixedNumberReading): Reading {
   const dateText = () => activeBinding.dateText;
   const isDateText = (text: string) => coercionFor(text, 'temporal') === 'date';
   return (origin) => (built[origin] ??= {
-    env: registerDateTextOrdering(
-      registerDateTextEquality(buildEnvReading(() => activeBinding, mixed, origin), dateText, isDateText),
-      dateText, isDateText,
+    env: [registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction].reduce(
+      (env, register) => register(env, dateText, isDateText), buildEnvReading(() => activeBinding, mixed, origin),
     ),
     programs: new Map(),
   });
@@ -3108,8 +3109,9 @@ function isNumericOverloadError(err: unknown): boolean {
  * number-valued field, a `today()` Timestamp and a Date-valued field:
  *
  *  - `<` `<=` `>` `>=` `+` `-` `*` `/` `%` — **fault**, every shape:
- *    `no such overload: dyn<string> >= int`. Listed. A date's text ordered beside
- *    a Timestamp no longer comes here: {@link registerDateTextOrdering} answers it.
+ *    `no such overload: dyn<string> >= int`. Listed. A date's text beside a
+ *    Timestamp no longer comes here for an ordering ({@link registerDateTextOrdering})
+ *    or a subtraction ({@link registerDateTextSubtraction}), but where a row is asked again.
  *  - `==` `!=` — **answer**, `false` / `true`. CEL equality is defined across
  *    types, so `record.s == 5` over `{ s: "5" }` is a clean `false`, not a
  *    fault. DELIBERATELY ABSENT: coercing an equality is exactly the defect
@@ -3614,8 +3616,9 @@ interface EvaluationPass {
  * (`rating` → `"5.0"`, `amount` → `"250000.00"`) on `record.rating >= 4`
  * (#1534), and date/datetime fields (`end_date` → `"2026-06-20"`) on
  * `now() - record.end_date` (#1530), since cel-js reads the raw string beside the
- * `google.protobuf.Timestamp` from `now()` etc. (An ordering of the two answers
- * without this retry: {@link registerDateTextOrdering}.) Coerce those operands —
+ * `google.protobuf.Timestamp` from `now()` etc. (An ordering and a subtraction
+ * of the two answer without this retry: {@link registerDateTextOrdering},
+ * {@link registerDateTextSubtraction}.) Coerce those operands —
  * and ONLY those — and retry ONCE. #7098: the coercion is per operand POSITION, not scope-wide, so a comparison that already evaluated
  * cleanly is never re-interpreted; the scope itself is never rewritten, so a
  * numeric-looking string RETURNED by the expression keeps its type too. When no
@@ -3829,7 +3832,7 @@ export const celEngine: DialectEngine = {
             raw = run(dateText);
             break;
           } catch (err) {
-            // #47111, #47316, #47410 — a date that is read now can lead to a branch that
+            // #47111, #47316, #47410, #47500 — a date that is read now can lead to a branch that
             // faults. Such a row is asked as before, and keeps the answer it had. Where it
             // had none, the first fault is told: it is the one past the comparisons that
             // are right.
