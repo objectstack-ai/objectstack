@@ -893,6 +893,9 @@ overrides:
   #     boundary per this block's header rule:
   #     ws GHSA-37g9-w4hg-h9qr (fixed 8.23.0) — one copy, 8.22.0, under
   #       @libsql/isomorphic-ws (driver-turso, knowledge-turso) and happy-dom.
+  #       Target now ^8.23.4 for four advisories of 2026-12-30 and 12-31
+  #       (#47362): GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (fixed
+  #       8.23.2), GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w (fixed 8.23.4).
   #     cross-spawn GHSA-ghv9-86vm-4v8m (fixed 7.1.0; Windows batch files
   #       only) — one copy, 7.0.6, under eslint, @modelcontextprotocol/sdk
   #       and @ai-sdk/mcp (their stdio transports spawn through it).
@@ -910,7 +913,7 @@ overrides:
   #   Same card, the patch-level refresh: the better-auth family target
   #     above moves 1.7.12 -> 1.7.29 (all eleven, one commit), and undici's
   #     8.x target moves ^8.12.2 -> ^8.14.0 (jsdom's range admits it).
-  'ws@>=8.0.0 <9.0.0': '^8.23.0'
+  'ws@>=8.0.0 <9.0.0': '^8.23.4'
   'cross-spawn@>=7.0.0 <8.0.0': '^7.1.0'
   'minimatch@>=11.0.0 <12.0.0': '^11.0.25'
   # Snyk 2026-12-04 (#39524) — a customer's Snyk scan of 19.0.0-next.4 listed
