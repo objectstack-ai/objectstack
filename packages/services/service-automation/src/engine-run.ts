@@ -26,7 +26,7 @@
  * terminal messages (#38905 item 6); the engine's condition evaluation; the suspension module's run
  * store, consumed-suspension journal and the members a pause, a cancel and a
  * late branch call (#38905 item 5); the dispatch module's run-started note;
- * and the extensions module's node execution and vocabulary warning. The
+ * and the extensions module's node execution, descriptors and vocabulary warning. The
  * engine's logger and its user-grants resolver are read off the collaborators
  * holder the engine hands it by reference (#38905 item 6). Three public engine
  * members the bodies call, `cancelRun`, `listRunsPage` and
@@ -88,8 +88,8 @@ import {
 } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
 import { childFlowStartRefusal, runnableChild, type ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
-import { mapDataItems } from './map-data-items.js';
-import { mapItemRecords, type MapItemRecords, type MapItemRecordsStep } from './map-item-records.js';
+import { handedOnRecordIds, type HandedOnRecordIds, type HandedOnStep } from './handed-on-record-ids.js';
+import { mapItemRecords, type MapItemRecords } from './map-item-records.js';
 import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './engine-signals.js';
 import { type SuspendedRun, type RunRecord, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
@@ -106,6 +106,14 @@ import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
+
+/** What a `subflow` or `map` step asks about the records it hands on. */
+export interface CalledFlowRecords {
+    /** About the ids in the inputs of the flow it calls: `./handed-on-record-ids.ts`. */
+    inputs: HandedOnRecordIds;
+    /** The rows of a `map` step's items, where the step names their object: `./map-item-records.ts`. */
+    items?: MapItemRecords;
+}
 
 /**
  * [#46621] One run in the calls the current one descends from, for the
@@ -245,7 +253,7 @@ export class RunModule {
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly noteRunStarted: DispatchModule['noteRunStarted'],
         private readonly executeNode: ExtensionsModule['executeNode'],
-        private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
+        private readonly readExtensions: () => Pick<ExtensionsModule, 'warnIfNodeTypeVocabularyNeverSealed' | 'resolveCanonicalDescriptor' | 'readNodeExecutors'>,
     ) {
         this.advancingRuns = collaborators.advancingRuns;
         this.firstRuns = collaborators.firstRuns;
@@ -277,14 +285,14 @@ export class RunModule {
         return childFlowStartRefusal.call(host, flowName, context);
     }
 
-    /** `AutomationEngine#mapItemRecords`: `./map-item-records.ts`, whose header is its contract. */
-    mapItemRecords(step: MapItemRecordsStep, context: AutomationContext | undefined): MapItemRecords {
-        const { flows, resolveFlowCallOfRun } = this;
-        const { object } = step;
-        const host = { flows, resolveFlowCallOfRun };
-        return object === undefined
-            ? mapDataItems(host, step, context)
-            : mapItemRecords(this.collaborators, { ...step, object }, runnableChild(host, step.flowName, context)?.runAs, context);
+    /** `AutomationEngine#calledFlowRecords`: the headers of `./handed-on-record-ids.ts` and `./map-item-records.ts` are its contract. */
+    calledFlowRecords(step: HandedOnStep & { itemObject?: string }, context: AutomationContext | undefined): CalledFlowRecords {
+        const { flows, resolveFlowCallOfRun, collaborators } = this;
+        const called = { flows, resolveFlowCallOfRun, steps: this.readExtensions() };
+        const { label, itemObject: object } = step;
+        const inputs = handedOnRecordIds(collaborators, called, step, context);
+        if (object === undefined) return { inputs };
+        return { inputs, items: mapItemRecords(collaborators, { label, object }, runnableChild(called, step.flowName, context)?.runAs, context) };
     }
 
     /** `AutomationEngine#getFlowBodyChecksum`; the method's docblock there is its contract. */
@@ -441,7 +449,7 @@ export class RunModule {
         // all. Say so once. Placed after the two guards above so the trigger is
         // an execution and not a typo'd flow name (which is already loud) or a
         // flow that cannot run. See the helper for why here and not earlier.
-        this.warnIfNodeTypeVocabularyNeverSealed();
+        this.readExtensions().warnIfNodeTypeVocabularyNeverSealed();
 
         // Re-entrancy loop guard KEY (see `activeRecordFlows`). Only the key is
         // computed here; the CHECK itself lives downstream of the start-condition

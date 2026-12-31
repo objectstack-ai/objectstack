@@ -139,6 +139,7 @@ import { validateHookConditionTraversals } from './validate-hook-condition-trave
 import { validateActionBodyWrites } from './validate-action-body-writes.js';
 import { validateFlowNodeWrites } from './validate-flow-node-writes.js';
 import { validateFlowReadSorts } from './validate-flow-read-sorts.js';
+import { validateFlowCalledInputs } from './validate-flow-called-inputs.js';
 import { validateNotifyEmailFieldRecipients } from './validate-notify-email-field-recipients.js';
 import { validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
 import type { StoredObjectExtension } from './object-graph.js';
@@ -970,6 +971,10 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // object lacks, so the node fails on every run that reaches it: it gates.
   // The `flow` default covers the publish door.
   { name: 'validateFlowReadSorts', run: validateFlowReadSorts },
+  // A record's id a `subflow` or `map` step hands on, against the object the
+  // called flow names for that input. A warning; the `flow` default covers the
+  // publish door.
+  { name: 'validateFlowCalledInputs', run: validateFlowCalledInputs },
   // [ruling 6377731715, letter B] A `notify` node's email-field recipient,
   // `{ emailField }`, names a field of the triggering record whose address is
   // the recipient — resolved here against the trigger object's declared

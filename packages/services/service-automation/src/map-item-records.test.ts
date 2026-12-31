@@ -258,11 +258,11 @@ describe('an item that is data', () => {
   });
 });
 
-describe('an item that is data and carries an id, whose flow runs as the system', () => {
+describe('an item that is data and hands on its id, whose flow runs as the system', () => {
   const calls = (name: string, target: string) =>
     engine.registerFlow(name, chain(name, [{ id: 'sub', type: 'subflow', config: { flowName: target } }]));
   const maps = (flowName: string) =>
-    engine.registerFlow('unnamed', chain('unnamed', [each('items', { itemObject: undefined, flowName })], ITEMS));
+    engine.registerFlow('unnamed', chain('unnamed', [each('items', { itemObject: undefined, flowName, input: { row: { dialect: 'cel', source: 'item' } } })], ITEMS));
   beforeEach(() => {
     engine.registerFlow('as_system', { ...(chain('as_system', [{ id: 'see', type: 'see' }]) as object), runAs: 'system' } as never);
   });
@@ -280,7 +280,12 @@ describe('an item that is data and carries an id, whose flow runs as the system'
     expect([given, reads]).toEqual([[], []]);
   });
 
-  it.each([['a number', 7], ['no value', null], ['an empty text', ''], ['an object', { of: 'anns' }]])(
+  it.each([['no value', null], ['an empty text', '']])('starts for %s, which names no record', async (_what, id) => {
+    maps('as_system');
+    expect((await start('unnamed', [{ id }])).success).toBe(true);
+  });
+
+  it.each([['a number', 7], ['an object', { of: 'anns' }]])(
     'fails the step whatever the id is: %s', async (_what, id) => {
       maps('as_system');
       expect((await start('unnamed', [{ id }])).error).toContain('Declare `itemObject`');
