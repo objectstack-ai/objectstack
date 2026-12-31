@@ -3644,6 +3644,9 @@ const zh = {
       errors: {
         invalidCredentials: '邮箱或密码错误。多次失败后，登录将暂停一段时间。忘记密码？重置密码后即可立即登录。',
         invalidCredentialsNoMail: '邮箱或密码错误。多次失败后，登录将暂停一段时间。忘记密码？请联系管理员为你重置。',
+        invalidPhoneCredentials: '手机号或密码错误。多次失败后，登录将暂停一段时间。忘记密码？重置密码后即可立即登录。',
+        invalidPhoneCredentialsNoMail: '手机号或密码错误。多次失败后，登录将暂停一段时间。忘记密码？请联系管理员为你重置。',
+        phoneNotRegistered: '这个手机号还没有注册账户。请检查号码后重试。',
         emailNotVerified: '请先验证您的邮箱后再登录。',
         accountDeactivated: "你的账户已被所在组织停用。请联系管理员。",
         oauthCallbackFailed: '单点登录未能完成——登录链接已过期或已被使用，请重新发起登录。',

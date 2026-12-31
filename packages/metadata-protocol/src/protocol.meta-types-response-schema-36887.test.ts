@@ -107,7 +107,7 @@ describe('GetMetaTypesResponseSchema declares what GET /meta/types serves (objec
         expect(entries.filter((e: any) => e.schema !== undefined).length).toBeGreaterThan(0);
         expect(byType.get('hook').form.sections.length).toBeGreaterThan(0);
         expect(byType.get('hook').list.columns.length).toBeGreaterThan(0);
-        expect([...byType.values()].filter((e) => 'runsAuthoredBodies' in e).map((e) => [e.type, e.runsAuthoredBodies])).toEqual([['hook', false], ['action', true]]);
+        expect([...byType.values()].filter((e) => 'runsAuthoredBodies' in e).map((e) => [e.type, e.runsAuthoredBodies])).toEqual([['flow', false], ['hook', false], ['action', true]]);
         expect(byType.get('datasource').actions.map((a: any) => a.name)).toContain('test_connection');
     });
 
