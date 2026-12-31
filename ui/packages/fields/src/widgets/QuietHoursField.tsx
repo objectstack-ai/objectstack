@@ -6,33 +6,18 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronsUpDown } from 'lucide-react';
-import {
-  Button,
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  EmptyValue,
-  Input,
-  Label,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  cn,
-} from '@object-ui/components';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Button, EmptyValue, Input, Label, cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import type { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
+import { TimeZonePicker } from './TimeZonePicker.js';
+import { timeZoneCity, timeZoneIds, timeZoneKey, useTimeZoneCities } from './timeZones.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import {
   isEmptyWindow,
   quietHoursZone,
-  quietHoursZones,
   readQuietHours,
   runsPastMidnight,
   timeInputValue,
@@ -76,8 +61,8 @@ function draftDenotes(draft: QuietHoursDraft, value: unknown): boolean {
  * times are cleared. A draft with one time and not the other writes nothing and
  * marks the missing time invalid through the browser's constraint validation,
  * so the form refuses to submit while it stands. Choosing a zone alone writes
- * nothing. A stored window with no `tz` reads as UTC and stays that way until a
- * zone is chosen.
+ * nothing. A stored window with no `tz` reads as UTC and stays that way until
+ * another zone is chosen: picking the zone already shown writes nothing.
  *
  * A NEW window (nothing stored, or a stored value being replaced) opens on the
  * organization's zone and writes it as `tz` with the two times, so the hours
@@ -88,7 +73,8 @@ function draftDenotes(draft: QuietHoursDraft, value: unknown): boolean {
  * replaced only when the person chooses to set a new range.
  */
 export function QuietHoursField({ value, onChange, field: _field, readonly, error, ...props }: FieldWidgetComponentProps<unknown>) {
-  const { t } = useFieldTranslation();
+  const { t, language } = useFieldTranslation();
+  const cities = useTimeZoneCities(language || 'en');
   const { organizationTimezone } = useLocalization();
   const groupId = useId();
   const subId = (part: 'tz' | 'start' | 'end') => `${groupId}-${part}`;
@@ -103,8 +89,6 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
 
   const [draft, setDraft] = useState<QuietHoursDraft>(() => draftOf(value));
   const [replacing, setReplacing] = useState(false);
-  const [zoneOpen, setZoneOpen] = useState(false);
-  const [zoneSearch, setZoneSearch] = useState('');
   const startRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
 
@@ -132,6 +116,19 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
 
   const reading = readQuietHours(value);
 
+  // Only a window that is not stored yet takes the organization's zone: a stored
+  // one with no `tz` runs in UTC, and must go on saying so.
+  const openingZone = reading.kind === 'window' ? undefined : organizationTimezone;
+  const currentZone = quietHoursZone(
+    readonly && reading.kind === 'window' ? reading.window : { tz: draft.tz ?? openingZone },
+  );
+  // A zone the list does not hold is offered first and marked, so it stays shown.
+  const unlistedZones = useMemo(() => {
+    const key = timeZoneKey(currentZone);
+    if (timeZoneIds().some((zone) => timeZoneKey(zone) === key)) return undefined;
+    return [{ value: currentZone, label: t('fields.quietHours.zoneNotInList', { zone: currentZone }) }];
+  }, [currentZone, t]);
+
   if (readonly) {
     if (reading.kind === 'empty') return <EmptyValue {...readonlyHostGroupProps} />;
     if (reading.kind === 'unreadable') {
@@ -146,9 +143,10 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
       );
     }
     const { start, end } = reading.window;
+    const zone = currentZone === 'UTC' || unlistedZones ? currentZone : timeZoneCity(currentZone, cities);
     return (
       <span {...readonlyHostGroupProps} className={cn('text-sm', props.className)} data-testid="quiet-hours-range">
-        {t('fields.quietHours.range', { start, end, zone: quietHoursZone(reading.window) })}
+        {t('fields.quietHours.range', { start, end, zone })}
       </span>
     );
   }
@@ -179,10 +177,6 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     );
   }
 
-  // Only a window that is not stored yet takes the organization's zone: a stored
-  // one with no `tz` runs in UTC, and must go on saying so.
-  const openingZone = reading.kind === 'window' ? undefined : organizationTimezone;
-
   const commit = (edited: QuietHoursDraft) => {
     const hasStart = edited.start !== '';
     const hasEnd = edited.end !== '';
@@ -198,15 +192,6 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     }
   };
 
-  const zones = quietHoursZones();
-  const currentZone = quietHoursZone({ tz: draft.tz ?? openingZone });
-  const zoneNotInList = !zones.includes(currentZone);
-  const zoneOptions = zoneNotInList ? [currentZone, ...zones] : zones;
-  const needle = zoneSearch.trim().toLowerCase();
-  const filteredZones = needle ? zoneOptions.filter((zone) => zone.toLowerCase().includes(needle)) : zoneOptions;
-  const zoneLabel = (zone: string) =>
-    zoneNotInList && zone === currentZone ? t('fields.quietHours.zoneNotInList', { zone }) : zone;
-
   const complete = draft.start !== '' && draft.end !== '';
   let note: string | null = null;
   if (complete && isEmptyWindow(draft.start, draft.end)) note = t('fields.quietHours.sameTimes');
@@ -217,62 +202,17 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
       <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-1">
           <Label htmlFor={subId('tz')} className="text-xs">{t('fields.quietHours.timeZone')}</Label>
-          <Popover
-            open={zoneOpen}
-            onOpenChange={(open) => {
-              setZoneOpen(open);
-              if (!open) setZoneSearch('');
-            }}
-          >
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                {...domProps}
-                id={subId('tz')}
-                variant="outline"
-                role="combobox"
-                aria-expanded={zoneOpen}
-                aria-invalid={!!error}
-                disabled={props.disabled}
-                data-testid="quiet-hours-zone"
-                className={cn('w-full min-w-0 justify-between font-normal', props.className)}
-              >
-                <span className="truncate">{zoneLabel(currentZone)}</span>
-                <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[220px] p-0">
-              <Command shouldFilter={false}>
-                <CommandInput
-                  value={zoneSearch}
-                  onValueChange={setZoneSearch}
-                  placeholder={t('table.search')}
-                  data-testid="quiet-hours-zone-search"
-                />
-                <CommandList>
-                  {filteredZones.length === 0 ? <CommandEmpty>{t('common.noResults')}</CommandEmpty> : null}
-                  {filteredZones.length > 0 ? (
-                    <CommandGroup>
-                      {filteredZones.map((zone) => (
-                        <CommandItem
-                          key={zone}
-                          value={zone}
-                          onSelect={() => {
-                            setZoneOpen(false);
-                            setZoneSearch('');
-                            if (zone !== draft.tz) commit({ ...draft, tz: zone });
-                          }}
-                        >
-                          <Check className={cn('me-2 h-4 w-4', zone === currentZone ? 'opacity-100' : 'opacity-0')} />
-                          {zoneLabel(zone)}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  ) : null}
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
+          <TimeZonePicker
+            {...domProps}
+            id={subId('tz')}
+            value={currentZone}
+            commonZones={unlistedZones}
+            onChange={(tz) => commit({ ...draft, tz })}
+            aria-invalid={!!error}
+            disabled={props.disabled}
+            data-testid="quiet-hours-zone"
+            className={props.className}
+          />
         </div>
         <div className="min-w-0 space-y-1">
           <Label htmlFor={subId('start')} className="text-xs">{t('fields.quietHours.start')}</Label>

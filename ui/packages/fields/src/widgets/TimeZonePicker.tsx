@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import {
   Button,
@@ -24,12 +24,11 @@ import {
 } from '@object-ui/components';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import {
-  loadTimeZoneCities,
-  loadedTimeZoneCities,
   timeZoneKey,
   timeZoneLabel,
   timeZoneMatches,
   timeZoneOptions,
+  useTimeZoneCities,
   type TimeZoneOption,
 } from './timeZones.js';
 
@@ -43,23 +42,6 @@ export interface TimeZonePickerProps
   onChange: (zone: string) => void;
   /** Zones to list first, under the labels given here. Every other zone follows. */
   commonZones?: readonly TimeZoneOption[];
-}
-
-/** The city names of `language`; `undefined` until they are loaded. */
-function useTimeZoneCities(language: string) {
-  const [, setLoads] = useState(0);
-  useEffect(() => {
-    let live = true;
-    // English is loaded beside the reader's language: a city is found by either.
-    // A table that cannot be fetched leaves the names the zone ids spell.
-    void Promise.allSettled([loadTimeZoneCities(language), loadTimeZoneCities('en')]).then(() => {
-      if (live) setLoads((n) => n + 1);
-    });
-    return () => {
-      live = false;
-    };
-  }, [language]);
-  return loadedTimeZoneCities(language);
 }
 
 /**
