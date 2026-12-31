@@ -1397,6 +1397,14 @@ export {
 } from './validate-hook-body-compiles.js';
 export type { HookBodyCompileFinding } from './validate-hook-body-compiles.js';
 
+// The script a flow's `script` step carries in `config.body` (#47329).
+export {
+  validateFlowScriptBodies,
+  FLOW_SCRIPT_BODY_DOES_NOT_COMPILE,
+  FLOW_SCRIPT_CAPABILITY_UNDECLARED,
+} from './validate-flow-script-bodies.js';
+export type { FlowScriptBodyFinding } from './validate-flow-script-bodies.js';
+
 // The same write-set question on the third surface — a flow `update_record`
 // node's structural `config.fields`. Shares the hook rule's field index and
 // implicit-field set so all three agree on what is writable without being

@@ -51,6 +51,7 @@ import {
 } from './flow-value-envelope.js';
 import { FlowStringListField } from './FlowStringListField.js';
 import { FlowRecipientsField } from './FlowRecipientsField.js';
+import { FlowScriptBodyField } from './FlowScriptBodyField.js';
 import { decisionEdgeBranches, FlowObjectListField } from './FlowObjectListField.js';
 import { unpairedDecisionEdges } from './flow-decision-edges.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
@@ -922,6 +923,17 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
             context={context}
             scopeGroups={scopeGroups}
             required={required}
+          />
+        );
+      case 'scriptBody':
+        return (
+          <FlowScriptBodyField
+            label={field.label}
+            value={value}
+            onCommit={(v) => onCommit(v)}
+            placeholder={field.placeholder}
+            disabled={disabled}
+            locale={locale}
           />
         );
       case 'numberList':

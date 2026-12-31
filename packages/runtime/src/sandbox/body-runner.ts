@@ -111,7 +111,7 @@ import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors
 import { jobExecutionContext } from '../job-execution-context.js';
 import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
-interface FactoryOptions {
+export interface FactoryOptions {
   ql: any;
   appId: string;
   logger?: any;
@@ -180,7 +180,7 @@ interface FactoryOptions {
  * once per invocation rather than once per call so a chatty body cannot bury
  * the rest of the log.
  */
-function buildBodyLogSurface(
+export function buildBodyLogSurface(
   opts: FactoryOptions,
   origin: { kind: ScriptOrigin['kind']; name: string },
 ): ScriptContext['log'] {
@@ -556,7 +556,7 @@ function refusalForTimeout(wait: HookRunWait | undefined): ((answerNow: () => un
  * The `timezone` of a job's schedule is not a step: it only says when the job
  * fires.
  */
-function bodyLocalization(
+export function bodyLocalization(
   opts: Pick<FactoryOptions, 'ql' | 'getService'>,
   context: any,
   organizationId: string | undefined,
