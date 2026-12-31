@@ -175,7 +175,7 @@ describe('a page that Setup opened', () => {
 
   it('an item goes back to it too, and says nothing of the list', async () => {
     mount(`${base}/form/contact_us?package=${PKG}`, ADMIN, setupArrival(FROM));
-    expect(await screen.findByTestId('studio-area-setup-return', {}, WAIT)).toHaveAttribute('href', FROM);
+    await waitFor(() => expect(screen.getByTestId('studio-area-setup-return')).toHaveAttribute('href', FROM), WAIT);
     expect(strip()?.textContent).toBe(t('engine.studio.setupCounterpart.back', 'en-US'));
   });
 

@@ -187,7 +187,7 @@ describe('PublicFormsSetupPage', () => {
   it('links to Studio in the header and on each row for a reader who may open it (objectstack#47493)', async () => {
     fake.items = [form(true), form(true, { name: 'loose', _packageId: undefined, sharing: { ...sharing(true), publicLink: 'loose' } })];
     render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access']) });
-    expect(await screen.findByTestId('public-form-design-web_to_lead')).toHaveAttribute('href', '/studio/crm/metadata/form/web_to_lead');
+    await waitFor(() => expect(screen.getByTestId('public-form-design-web_to_lead')).toHaveAttribute('href', '/studio/crm/metadata/form/web_to_lead'));
     expect(screen.getByTestId('public-forms-new-in-studio')).toHaveAttribute('href', '/studio/~all/metadata/form');
     // A form that names no package has nowhere in Studio to open.
     expect(screen.getByTestId('public-form-row-loose')).toBeInTheDocument();
@@ -216,7 +216,7 @@ describe('PublicFormsSetupPage', () => {
     fake.items = [form(true)];
     const from = '/studio/crm/metadata/form/web_to_lead';
     render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access'], `/?studio=${encodeURIComponent(from)}`) });
-    expect(await screen.findByTestId('studio-return')).toHaveAttribute('data-target', from);
+    await waitFor(() => expect(screen.getByTestId('studio-return')).toHaveAttribute('data-target', from));
   });
 
   it('names a form with no label or title by its object, not its first section', async () => {
