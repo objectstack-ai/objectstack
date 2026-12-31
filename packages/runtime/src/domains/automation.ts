@@ -39,7 +39,7 @@ import { toggleEnabledTypeMessage, refuseUngrantedActivationWrite, FLOW_ACTIVATI
 // [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate: under a
 // wall the environment's metadata, flow definitions included, is the platform
 // operator's. The same verdict every `/meta` and `/packages` write door asks.
-import { installedManifestsOf, pairOf, walledCatalogWriteVerdict, type InstalledPackageSource } from '@objectstack/metadata-core';
+import { handlerSourceWithheldFrom, installedManifestsOf, pairOf, walledCatalogWriteVerdict, withoutHandlerSources, type InstalledPackageSource } from '@objectstack/metadata-core';
 // [#19874] What the run-lifecycle refusal names as the remedy is read off the
 // SAME inputs the platform-admin derivation reads — the requested posture, the
 // wall predicate, the declared-administrator variable and the set name — so
@@ -2284,9 +2284,14 @@ const FLOW_METADATA_TYPE = 'flow';
  * the clone answer — and NOT to `automationService.getFlow` itself: that is the
  * in-process read the clone copies a WHOLE definition through (ADR-0126 §7.1),
  * secret included, and redaction is a serving act.
+ *
+ * [#47329] And, by the metadata plane's rule for handler source, without the
+ * text of its script steps for a caller who may not author metadata.
  */
-function servedFlowDefinition<T>(flow: T): T {
-    return redactMetadataItem(FLOW_METADATA_TYPE, flow);
+function servedFlowDefinition<T>(flow: T, context: HttpProtocolContext): T {
+    const served = redactMetadataItem(FLOW_METADATA_TYPE, flow);
+    const ec = context?.executionContext;
+    return ec?.isSystem === true || !handlerSourceWithheldFrom(ec) ? served : withoutHandlerSources(FLOW_METADATA_TYPE, served);
 }
 
 /** The engine-local read over every holder (service-automation's `AutomationEngine.getHeldFlow`). */
@@ -5087,7 +5092,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 return {
                     handled: true,
                     response: deps.success({
-                        flow: servedFlowDefinition(clone),
+                        flow: servedFlowDefinition(clone, context),
                         packageId: written.packageId,
                         notice: FLOW_CLONE_NOTICE,
                         noticeCode: FLOW_CLONE_NOTICE_CODE,
@@ -5800,7 +5805,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 const flow = await automationService.getFlow(name);
                 if (!flow) return { handled: true, response: deps.error('Flow not found', 404) };
                 // [#20552] Served with its credentials withheld.
-                return { handled: true, response: deps.success(servedFlowDefinition(flow)) };
+                return { handled: true, response: deps.success(servedFlowDefinition(flow, context)) };
             }
         }
 
@@ -5851,7 +5856,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                     deps, context, automationService as FlowRegistrationService, name, toRegister, 'definition',
                 );
                 if ('refused' in written) return written.refused;
-                return { handled: true, response: deps.success(servedFlowDefinition(written.registered)) };
+                return { handled: true, response: deps.success(servedFlowDefinition(written.registered, context)) };
             }
         }
 

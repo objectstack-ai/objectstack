@@ -50,7 +50,7 @@ function unknownKeyMessage(schema: Parseable, value: unknown): string | undefine
 }
 
 /** Every key the contract declares. */
-const SCRIPT_SHAPE_KEYS = ['function', 'inputs', 'outputVariable'];
+const SCRIPT_SHAPE_KEYS = ['body', 'function', 'inputs', 'outputVariable'];
 /**
  * The keys #4343 retired. Their tombstones were a 16.x retirement kit and aged
  * out of the shape at 18 (#25767, ADR-0087 D2 = A): each is refused as a strict
@@ -110,6 +110,40 @@ describe('ScriptConfigSchema (converged to a function call)', () => {
     const issues = result.error!.issues as Array<{ code: string; keys?: string[] }>;
     expect(issues).toHaveLength(1);
     expect([...(issues[0]!.keys ?? [])].sort()).toEqual(['actionType', 'recipients', 'template']);
+  });
+});
+
+describe('ScriptConfigSchema — the step carries its script (#47329)', () => {
+  const source = 'return ctx.input.a + 1;';
+  const refusals = (body: unknown) =>
+    (ScriptConfigSchema.safeParse({ body }).error?.issues ?? []).map((i) => [i.path.join('.'), i.message]);
+
+  it('takes a sandboxed JS body with `inputs` and `outputVariable`, and the two capabilities', () => {
+    const config = {
+      body: { language: 'js', source, capabilities: ['log', 'crypto.uuid'], timeoutMs: 1000 },
+      inputs: { a: { dialect: 'cel', source: 'record.days' } },
+      outputVariable: 'days',
+    };
+    expect(ScriptConfigSchema.parse(config)).toEqual(config);
+    expect(ScriptConfigSchema.parse({ body: { language: 'js', source } }).body?.capabilities).toEqual([]);
+  });
+
+  it('refuses every capability that reaches data, mail or the timeline, naming the step to use', () => {
+    for (const [capability, step] of [
+      ['api.read', 'get_record'], ['api.write', 'update_record'], ['api.transaction', 'create_record'],
+      ['email.send', 'notify'], ['activity.append', 'a step of the flow'],
+    ]) {
+      const [[path, message], ...rest] = refusals({ language: 'js', source, capabilities: ['log', capability] });
+      expect(rest).toEqual([]);
+      expect(path).toBe('body.capabilities.1');
+      expect(message).toContain(`cannot use \`${capability}\``);
+      expect(message).toContain(step);
+    }
+  });
+
+  it('refuses an expression body and an unknown key', () => {
+    expect(refusals({ language: 'expression', source: 'a' }).map(([path]) => path)).toEqual(['body.language']);
+    expect(refusals({ language: 'js', source, permissions: [] })[0][1]).toContain('capabilities');
   });
 });
 
@@ -447,7 +481,8 @@ describe('structural contract — what the downstream walkers require', () => {
       expect(json[combinator], `top-level ${combinator} would blind the authorable-surface walk`)
         .toBeUndefined();
     }
-    expect((json.required as string[])).toEqual(['function']);
+    // `function` or `body`: the rule is the parse's, and says so in its words.
+    expect(json.required).toBeUndefined();
   });
 
   it('still converts without throwing, tombstones and all', () => {
