@@ -22,6 +22,9 @@
  *   `== null` / `!= null` (→ `$null`) · string methods `startsWith` / `endsWith`
  *   / `contains` (→ `$startsWith` / `$endsWith` / `$contains`).
  *   `not in` is `!(x in y)`. Negation wraps in `$not`.
+ *   A bare yes/no field (`record.f`, `!record.f`), where the caller hands over
+ *   the object's declared columns ({@link CelFilterCompileOptions.fields}): see
+ *   {@link lowerBareField}.
  *
  * ## Hard boundaries (ADR-0055 stands)
  *   - **No subqueries, no cross-object traversal.** A field path is a SINGLE
@@ -59,10 +62,13 @@
 
 import type { ASTNode } from '@marcbachmann/cel-js';
 import type { FilterCondition } from '@objectstack/spec/data';
+// The zod-free entry, as `matches-filter.ts` reads its spec values (#40029).
+import { BOOLEAN_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 import { CEL_BOUNDS_MEASURE_CAP_FACTOR, parseCelToAstWithReason } from './cel-engine';
 import type { CelBoundsOverrun } from './cel-engine';
 import { celPushdownLimitsMode } from './cel-pushdown-limits';
+import { bareFieldRefusal, membershipRemedy, remedyFor, sourceOf } from './cel-to-filter-remedies';
 import { WORKING_DAY_FUNCTIONS } from './working-day';
 
 // ---------------------------------------------------------------------------
@@ -92,7 +98,21 @@ export interface CelFilterCompileOptions {
    * (field) reference is NEVER resolved here — only `variableRoot` leaves are.
    */
   variables?: Record<string, unknown>;
+  /**
+   * The declared columns of the object the predicate is about, keyed by field
+   * name: the slice `matchesFilterCondition` takes under the same name. Only
+   * `type` is read, and only for a field that stands alone as a condition
+   * (`record.f`, `!record.f`): it lowers when its declared type is a yes/no type
+   * and is refused otherwise ({@link lowerBareField}). Omitted, no field's type
+   * is known, so every bare field is refused.
+   */
+  fields?: CelFilterFieldTypes;
 }
+
+/** Declared columns by name, as a record or a map. */
+export type CelFilterFieldTypes =
+  | Readonly<Record<string, { readonly type: string }>>
+  | ReadonlyMap<string, { readonly type: string }>;
 
 /** Symbol returned for a variable leaf during a shape-only check (never executed). */
 const SHAPE_VALUE = Symbol('cel-filter-shape-placeholder');
@@ -249,7 +269,7 @@ export function compileCelToFilter(
  */
 export function isPushdownableCel(
   input: string | { source?: string },
-  opts: Pick<CelFilterCompileOptions, 'fieldRoots' | 'variableRoots'> = {},
+  opts: Pick<CelFilterCompileOptions, 'fieldRoots' | 'variableRoots' | 'fields'> = {},
 ): { ok: true } | { ok: false; reason: CelFilterFailReason; detail: string } {
   const source = toSource(input);
   if (!source) return { ok: false, reason: 'parse-error', detail: 'empty expression' };
@@ -272,6 +292,8 @@ export function lowerCelAst(
     fieldRoots: new Set(opts.fieldRoots ?? ['record']),
     variableRoots: new Set(opts.variableRoots ?? ['current_user']),
     variables: opts.variables ?? {},
+    fields: opts.fields,
+    holdsBareField: holdsBareField(ast),
     mode,
   };
   try {
@@ -290,6 +312,9 @@ interface Ctx {
   fieldRoots: Set<string>;
   variableRoots: Set<string>;
   variables: Record<string, unknown>;
+  fields: CelFilterFieldTypes | undefined;
+  /** The condition holds a bare field somewhere: every `!` in it goes through {@link lowerNegated}. */
+  holdsBareField: boolean;
   mode: 'value' | 'shape';
 }
 
@@ -312,7 +337,12 @@ function lowerCondition(node: ASTNode, ctx: Ctx): FilterCondition {
     case '||':
       return combine('$or', node, ctx);
     case '!_':
+      if (ctx.holdsBareField) return lowerNegated(args as ASTNode, ctx, node);
       return { $not: lowerCondition(args as ASTNode, ctx) };
+    case 'id':
+    case '.':
+    case '.?':
+      return lowerBareField(node, true, ctx);
     case '==':
     case '!=':
     case '>':
@@ -323,7 +353,7 @@ function lowerCondition(node: ASTNode, ctx: Ctx): FilterCondition {
     case 'in':
       return lowerMembership((args as [ASTNode, ASTNode])[0], (args as [ASTNode, ASTNode])[1], ctx);
     case 'rcall':
-      return lowerStringMethod(args as [string, ASTNode, ASTNode[]], ctx);
+      return lowerStringMethod(node, ctx);
     case 'value': {
       // A bare boolean condition. `true` → no restriction; anything else fails
       // closed (we never let a non-true constant become allow-all).
@@ -333,8 +363,118 @@ function lowerCondition(node: ASTNode, ctx: Ctx): FilterCondition {
     }
     default:
       refuseWorkingDayCall(node);
-      throw new CompileError('unsupported', `unsupported operator "${String(op)}"`);
+      throw new CompileError('unsupported', `unsupported operator "${String(op)}"${remedyFor(node)}`);
   }
+}
+
+/** Does the condition tree under `node` hold a member read standing alone as a condition? */
+function holdsBareField(node: ASTNode): boolean {
+  switch (node.op) {
+    case '&&':
+    case '||':
+      return (node.args as [ASTNode, ASTNode]).some(holdsBareField);
+    case '!_':
+      return holdsBareField(node.args as ASTNode);
+    case 'id':
+    case '.':
+    case '.?':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * [#47507] A yes/no field standing alone: `record.f` lowers to `{ f: true }`,
+ * and `!record.f` to `{ f: false }`.
+ *
+ * ## An empty value matches neither
+ *
+ * The expression answers `record.f` with the value itself, which for an empty
+ * field is not `true`, and `!record.f` over an empty field faults. So `!record.f`
+ * is ⛔ never the `$not` of `{ f: true }`, which takes the empty rows in: the
+ * two comparisons with a stored `true` / `false` are what every backend answers
+ * as the expression does. Under a wider negation the same holds one level up:
+ * {@link lowerNegated}.
+ *
+ * ## Only a field declared yes/no
+ *
+ * On a text or number field `!record.f` faults on every value, so no record may
+ * pass, while what a stored text or number answers when it is compared with
+ * `false` is each database's own coercion. The field is therefore lowered only
+ * when its declared type is a yes/no type; a field of another type, an
+ * undeclared one, and any field where the caller supplied no declarations
+ * ({@link CelFilterCompileOptions.fields}) is refused, with the comparison to
+ * write instead.
+ */
+function lowerBareField(node: ASTNode, expected: boolean, ctx: Ctx, negation?: ASTNode): FilterCondition {
+  const leaf = classify(node, ctx);
+  const field = leaf.kind === 'field' && !ctx.fieldRoots.has(leaf.path) ? leaf.path : null;
+  const type = field !== null && ctx.fields ? declaredTypeOf(ctx.fields, field) : undefined;
+  if (field !== null && node.op !== '.?' && type !== undefined && BOOLEAN_VALUE_TYPES.has(type)) {
+    return { [field]: expected } as FilterCondition;
+  }
+  throw new CompileError('unsupported', bareFieldRefusal(node, { field, isVariable: leaf.kind === 'var', judged: ctx.fields !== undefined, type, negation }));
+}
+
+/** A column's declared type, read as an own entry only. */
+function declaredTypeOf(fields: CelFilterFieldTypes, name: string): string | undefined {
+  if (fields instanceof Map) return (fields as ReadonlyMap<string, { readonly type: string }>).get(name)?.type;
+  const record = fields as Readonly<Record<string, { readonly type: string }>>;
+  return Object.prototype.hasOwnProperty.call(record, name) ? record[name]?.type : undefined;
+}
+
+/**
+ * [#47507] The filter for "`node` answers `false`", used for every `!`
+ * of a condition that holds a bare field ({@link holdsBareField}); a condition
+ * without one keeps its plain `$not`.
+ *
+ * The expression engine answers `!e` with `true` exactly where `e` answers
+ * `false`; where `e` faults there is no answer and the record does not pass. A
+ * `$not` cannot say that, because it takes in every record `e` does not match,
+ * a faulting one included. So the negation is carried down to the leaves, where
+ * the two are told apart. `&&` and `||` carry it exactly: the engine lets
+ * `false && fault` be `false` and `true || fault` be `true`, on either side,
+ * which is what the `$or` / `$and` of the parts answer.
+ *
+ * At a comparison leaf: an equality and a membership test answer an empty value
+ * like any other, so their `$not` stands; an ordering and a string method fault
+ * on one, so an empty operand is left out beside the `$not`.
+ */
+function lowerNegated(node: ASTNode, ctx: Ctx, negation?: ASTNode): FilterCondition {
+  switch (node.op) {
+    case '&&':
+    case '||': {
+      const [l, r] = node.args as [ASTNode, ASTNode];
+      return join(node.op === '&&' ? '$or' : '$and', lowerNegated(l, ctx), lowerNegated(r, ctx));
+    }
+    case '!_':
+      return lowerCondition(node.args as ASTNode, ctx);
+    case 'id':
+    case '.':
+    case '.?':
+      return lowerBareField(node, false, ctx, negation);
+    default: {
+      const positive = lowerCondition(node, ctx);
+      if (Object.keys(positive).length === 0) {
+        // A constant that is always true: its negation matches nothing, and a
+        // non-true constant is refused in every position.
+        throw new CompileError('unsupported', `\`${sourceOf(node)}\` is always true, so its negation matches nothing — remove it`);
+      }
+      const negated = { $not: positive } as FilterCondition;
+      const present = operandsThatMustHaveAValue(node, ctx).map((path) => ({ [path]: { $null: false } }) as FilterCondition);
+      return present.length === 0 ? negated : ({ $and: [negated, ...present] } as FilterCondition);
+    }
+  }
+}
+
+/** The fields an ordering or a string method reads: each faults when empty. */
+function operandsThatMustHaveAValue(node: ASTNode, ctx: Ctx): string[] {
+  const operands: ASTNode[] = CMP_OP[node.op]
+    ? [...(node.args as [ASTNode, ASTNode])]
+    : node.op === 'rcall' ? [(node.args as [string, ASTNode, ASTNode[]])[1]] : [];
+  const paths = operands.map((operand) => classify(operand, ctx)).flatMap((leaf) => (leaf.kind === 'field' ? [leaf.path] : []));
+  return [...new Set(paths)];
 }
 
 /**
@@ -358,8 +498,12 @@ function refuseWorkingDayCall(node: ASTNode): void {
 
 function combine(key: '$and' | '$or', node: ASTNode, ctx: Ctx): FilterCondition {
   const [l, r] = node.args as [ASTNode, ASTNode];
+  return join(key, lowerCondition(l, ctx), lowerCondition(r, ctx));
+}
+
+function join(key: '$and' | '$or', left: FilterCondition, right: FilterCondition): FilterCondition {
   const parts: FilterCondition[] = [];
-  for (const child of [lowerCondition(l, ctx), lowerCondition(r, ctx)]) {
+  for (const child of [left, right]) {
     // Flatten same-key nesting so `a && b && c` is one `$and: [a,b,c]`.
     const nested = (child as Record<string, unknown>)[key];
     if (Array.isArray(nested) && Object.keys(child).length === 1) parts.push(...(nested as FilterCondition[]));
@@ -410,7 +554,7 @@ function lowerComparison(op: string, lNode: ASTNode, rNode: ASTNode, ctx: Ctx): 
 function lowerMembership(elemNode: ASTNode, containerNode: ASTNode, ctx: Ctx): FilterCondition {
   const elem = classify(elemNode, ctx);
   if (elem.kind !== 'field') {
-    throw new CompileError('unsupported', `\`in\` requires a field on the left (got ${elem.kind})`);
+    throw new CompileError('unsupported', `\`in\` requires a field on the left (got ${elem.kind})${classifiesAsField(containerNode, ctx) ? membershipRemedy(elemNode, containerNode) : ''}`);
   }
   const container = classify(containerNode, ctx);
   const value = resolveValue(container, ctx);
@@ -455,10 +599,15 @@ function lowerMembership(elemNode: ASTNode, containerNode: ASTNode, ctx: Ctx): F
   return { [(elem as { path: string }).path]: { $in: value } } as FilterCondition;
 }
 
-function lowerStringMethod(args: [string, ASTNode, ASTNode[]], ctx: Ctx): FilterCondition {
-  const [method, receiver, callArgs] = args;
+/** Is the node a plain read of one record field? */
+function classifiesAsField(node: ASTNode, ctx: Ctx): boolean {
+  return (node.op === 'id' || node.op === '.') && classify(node, ctx).kind === 'field';
+}
+
+function lowerStringMethod(node: ASTNode, ctx: Ctx): FilterCondition {
+  const [method, receiver, callArgs] = node.args as [string, ASTNode, ASTNode[]];
   const mapped = STRING_METHOD[method];
-  if (!mapped) throw new CompileError('unsupported', `unsupported method "${method}()"`);
+  if (!mapped) throw new CompileError('unsupported', `unsupported method "${method}()"${remedyFor(node)}`);
   const recv = classify(receiver, ctx);
   if (recv.kind !== 'field') throw new CompileError('unsupported', `"${method}()" must be called on a field`);
   if (!Array.isArray(callArgs) || callArgs.length !== 1) {
@@ -739,7 +888,7 @@ function classify(node: ASTNode, ctx: Ctx): Leaf {
     }
     default:
       refuseWorkingDayCall(node);
-      throw new CompileError('unsupported', `unsupported operand "${String(node.op)}"`);
+      throw new CompileError('unsupported', `unsupported operand "${String(node.op)}"${remedyFor(node)}`);
   }
 }
 
