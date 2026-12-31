@@ -5888,6 +5888,15 @@ const ja = {
     daysAgo_other: '{{count}} 日前',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "「{{name}}」を公開しますか？",
+      title: "公開して誰でも使えるようにしますか？",
+      opens: "公開するとすぐに有効になります。アドレスを知っている人は誰でも、サインインせずに送信できます。",
+      unread: "確認できませんでした：{{names}}。公開フォームの場合、公開するとアドレスを知っている人は誰でも送信できます。",
+      switchOff: "フォームは「セットアップ → 公開フォーム」でいつでもオフにできます。",
+      publish: "公開して有効にする",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "公開するとここにレコードが表示されます",

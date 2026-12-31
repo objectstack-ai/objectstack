@@ -33,6 +33,7 @@ import { emitMetadataRefresh, emitPublishReceipt } from '../assistant/assistantB
 import { lintDraftCapabilityReferences } from './capabilityLint.js';
 import { draftsOfApp } from './usePendingDrafts.js';
 import { refusedItemsText } from './publishRefusal.js';
+import { usePublicFormLiveQuestion } from './PublicFormLiveQuestion.js';
 import { agentSaveRefusalSentenceLazy } from './agentSaveRefusalLazy.js';
 import { isNavigationTargetType, useNavigationWrites } from '../hooks/useNavigationSync.js';
 // The one authority for the narrowed `t` (objectui#8261) — imported, not
@@ -62,6 +63,9 @@ export function usePublishAllDrafts(t: TranslateFn) {
   // The console's language, which words a host's named plan refusal.
   const { language } = useObjectTranslation();
   const [publishing, setPublishing] = useState(false);
+  // objectstack#47493 — asked before a publish opens a public form. The caller
+  // draws `dialog`, or such a publish waits for an answer nobody can give.
+  const { confirm: confirmPublicForms, dialog } = usePublicFormLiveQuestion();
 
   const publishAll = useCallback(async (opts: PublishAllOptions = {}): Promise<PublishAllResult> => {
     const scope = opts.packageId ?? null;
@@ -89,6 +93,7 @@ export function usePublishAllDrafts(t: TranslateFn) {
         toast.info(t('home.pendingDrafts.nothing', { defaultValue: 'Nothing to publish.' }));
         return { ok: true, attempted: 0 };
       }
+      if (!(await confirmPublicForms(client, pending))) return { ok: false, attempted: 0 };
 
       // ADR-0066 ⑨ — advisory capability-reference lint over the pending
       // drafts (a `requiredPermissions` naming a capability registered
@@ -229,9 +234,9 @@ export function usePublishAllDrafts(t: TranslateFn) {
     } finally {
       setPublishing(false);
     }
-  }, [client, navigationWrites, t, language]);
+  }, [client, navigationWrites, t, language, confirmPublicForms]);
 
-  return { publishAll, publishing };
+  return { publishAll, publishing, dialog };
 }
 
 /**

@@ -6018,6 +6018,15 @@ const fr = {
     daysAgo_other: 'il y a {{count}} jours',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "Publier « {{name}} » ?",
+      title: "Publier et ouvrir au public ?",
+      opens: "Une fois publié, il est en ligne immédiatement : toute personne disposant de l’adresse peut l’envoyer sans se connecter.",
+      unread: "Vérification impossible : {{names}}. S’il s’agit d’un formulaire public, toute personne disposant de son adresse pourra l’envoyer une fois publié.",
+      switchOff: "Vous pouvez désactiver un formulaire à tout moment dans Configuration → Formulaires publics.",
+      publish: "Publier et mettre en ligne",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "Les enregistrements apparaîtront ici après la publication",

@@ -5577,6 +5577,15 @@ const en = {
     back: 'Back',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: 'Publish “{{name}}”?',
+      title: 'Publish and open to the public?',
+      opens: 'Once published, it is live at once: anyone who has the address can submit it, without signing in.',
+      unread: 'Could not check: {{names}}. If it is a public form, anyone who has its address can submit it once it is published.',
+      switchOff: 'You can switch a form off at any time in Setup → Public forms.',
+      publish: 'Publish and go live',
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: 'Records appear here once you publish',

@@ -4865,6 +4865,15 @@ const zhHant = {
     back: '返回',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: '釋出「{{name}}」？',
+      title: '釋出並對外開放？',
+      opens: '釋出後立即上線：任何拿到地址的人，不用登入就能提交。',
+      unread: '無法檢查：{{names}}。如果是對外表單，釋出後任何拿到地址的人都能提交。',
+      switchOff: '隨時可以在“系統設定 → 對外表單”中停用。',
+      publish: '釋出並上線',
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: '釋出後這裡會顯示記錄',

@@ -5885,6 +5885,15 @@ const ko = {
     daysAgo_other: '{{count}}일 전',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "‘{{name}}’을(를) 게시할까요?",
+      title: "게시하고 누구나 사용할 수 있게 할까요?",
+      opens: "게시하면 바로 활성화됩니다. 주소를 가진 사람은 누구나 로그인하지 않고 제출할 수 있습니다.",
+      unread: "확인할 수 없음: {{names}}. 공개 양식이라면 게시 후 주소를 가진 사람은 누구나 제출할 수 있습니다.",
+      switchOff: "양식은 '설정 → 공개 양식'에서 언제든지 끌 수 있습니다.",
+      publish: "게시하고 활성화",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "게시하면 여기에 레코드가 표시됩니다",

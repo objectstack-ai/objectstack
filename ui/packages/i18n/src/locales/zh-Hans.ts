@@ -4865,6 +4865,15 @@ const zh = {
     back: '返回',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: '发布「{{name}}」？',
+      title: '发布并对外开放？',
+      opens: '发布后立即上线：任何拿到地址的人，不用登录就能提交。',
+      unread: '无法检查：{{names}}。如果是对外表单，发布后任何拿到地址的人都能提交。',
+      switchOff: '随时可以在“系统设置 → 对外表单”中停用。',
+      publish: '发布并上线',
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: '发布后这里会显示记录',
