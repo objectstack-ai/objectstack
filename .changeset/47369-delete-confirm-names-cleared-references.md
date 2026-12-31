@@ -1,10 +1,10 @@
 ---
-"@object-ui/core": minor
+"@object-ui/core": patch
 "@object-ui/data-objectstack": patch
-"@object-ui/app-shell": minor
+"@object-ui/app-shell": patch
 "@object-ui/plugin-view": patch
 "@object-ui/plugin-detail": patch
-"@object-ui/i18n": minor
+"@object-ui/i18n": patch
 ---
 
 feat(console): the delete question says which links the delete clears
