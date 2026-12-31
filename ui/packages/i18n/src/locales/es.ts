@@ -4210,6 +4210,10 @@ const es = {
     starredWhen: "Añadido a favoritos {{time}}",
     allFavorites: "Todos los favoritos",
     favoritesUnowned: "Otros",
+    favoriteMenuItems: "Elementos de menú",
+    favoriteContent: "Contenido",
+    menuItemGone: "Ya no está en el menú de la aplicación",
+    menuItemOwnAppOnly: "Solo funciona desde el menú de su aplicación",
     otherArea: "Otros",
     favoriteEvicted: "Se alcanzó el límite de {{max}} favoritos: «{{name}}» se quitó de favoritos",
     allReports: "Todos los informes",
@@ -4662,6 +4666,7 @@ const es = {
         record: "Registro",
         metadata: "Metadatos",
         conversation: "Conversación",
+        nav: "Elemento de menú",
       },
     },
     starredApps: {

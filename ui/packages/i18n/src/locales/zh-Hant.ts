@@ -4258,6 +4258,10 @@ const zhHant = {
     starredWhen: '{{time}}收藏',
     allFavorites: '全部收藏',
     favoritesUnowned: '其他',
+    favoriteMenuItems: '選單項',
+    favoriteContent: '內容',
+    menuItemGone: '已不在該應用的選單中',
+    menuItemOwnAppOnly: '只能在所屬應用的選單中使用',
     otherArea: '其他',
     favoriteEvicted: '已達 {{max}} 個上限，「{{name}}」已移出收藏',
     allReports: '全部報表',
@@ -4698,6 +4702,7 @@ const zhHant = {
         record: '記錄',
         metadata: '中繼資料',
         conversation: '對話',
+        nav: '選單項',
       },
     },
     starredApps: {

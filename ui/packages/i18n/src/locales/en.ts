@@ -4936,6 +4936,10 @@ const en = {
     starredWhen: 'Starred {{time}}',
     allFavorites: 'All favorites',
     favoritesUnowned: 'Other',
+    favoriteMenuItems: 'Menu items',
+    favoriteContent: 'Content',
+    menuItemGone: 'No longer in the app’s menu',
+    menuItemOwnAppOnly: 'Works only from its own app’s menu',
     otherArea: 'Other',
     favoriteEvicted: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
     allReports: 'All reports',
@@ -5400,6 +5404,7 @@ const en = {
         record: 'Record',
         metadata: 'Metadata',
         conversation: 'Conversation',
+        nav: 'Menu item',
       },
     },
     starredApps: {

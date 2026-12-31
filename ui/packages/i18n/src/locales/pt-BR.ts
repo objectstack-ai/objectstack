@@ -4205,6 +4205,10 @@ const pt = {
     starredWhen: "Favoritado {{time}}",
     allFavorites: "Todos os favoritos",
     favoritesUnowned: "Outros",
+    favoriteMenuItems: "Itens de menu",
+    favoriteContent: "Conteúdo",
+    menuItemGone: "Não está mais no menu do aplicativo",
+    menuItemOwnAppOnly: "Funciona apenas pelo menu do próprio aplicativo",
     otherArea: "Outros",
     favoriteEvicted: "Limite de {{max}} favoritos atingido: “{{name}}” foi removido dos favoritos",
     allReports: "Todos os relatórios",
@@ -4657,6 +4661,7 @@ const pt = {
         record: "Registro",
         metadata: "Metadados",
         conversation: "Conversa",
+        nav: "Item de menu",
       },
     },
     starredApps: {

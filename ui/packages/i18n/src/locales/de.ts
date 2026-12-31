@@ -4109,6 +4109,10 @@ const de = {
     starredWhen: "Als Favorit markiert {{time}}",
     allFavorites: "Alle Favoriten",
     favoritesUnowned: "Sonstige",
+    favoriteMenuItems: "Menüeinträge",
+    favoriteContent: "Inhalte",
+    menuItemGone: "Nicht mehr im Menü der App",
+    menuItemOwnAppOnly: "Nur über das Menü der eigenen App nutzbar",
     otherArea: "Sonstiges",
     favoriteEvicted: "Limit von {{max}} Favoriten erreicht: „{{name}}“ wurde aus den Favoriten entfernt",
     allReports: "Alle Berichte",
@@ -4553,6 +4557,7 @@ const de = {
         record: "Datensatz",
         metadata: "Metadaten",
         conversation: "Unterhaltung",
+        nav: "Menüeintrag",
       },
     },
     starredApps: {

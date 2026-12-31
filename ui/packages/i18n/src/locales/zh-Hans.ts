@@ -4258,6 +4258,10 @@ const zh = {
     starredWhen: '{{time}}收藏',
     allFavorites: '全部收藏',
     favoritesUnowned: '其他',
+    favoriteMenuItems: '菜单项',
+    favoriteContent: '内容',
+    menuItemGone: '已不在该应用的菜单中',
+    menuItemOwnAppOnly: '只能在所属应用的菜单中使用',
     otherArea: '其他',
     favoriteEvicted: '已达 {{max}} 个上限，「{{name}}」已移出收藏',
     allReports: '全部报表',
@@ -4698,6 +4702,7 @@ const zh = {
         record: '记录',
         metadata: '元数据',
         conversation: '对话',
+        nav: '菜单项',
       },
     },
     starredApps: {

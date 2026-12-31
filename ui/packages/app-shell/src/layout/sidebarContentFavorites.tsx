@@ -1,29 +1,23 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Which favorites a sidebar lists, and the workbench's compact favorite row
- * (objectstack#39946).
+ * Which content favorites a sidebar lists, and the full favorites list
+ * (objectstack#39946, objectstack#39947).
  *
- * A business app's sidebar lists the favorites that belong to it: the app its
- * stored address names (`favoriteOwner`, objectstack#39945), plus those owned
- * by no app because their address names none (a conversation's `/ai…`). The
- * workbench is the cross-app place: its sidebar lists every app's. Either way
- * at most {@link SIDEBAR_FAVORITE_ROWS}; nav pins are the menu's own and are
- * never listed here.
+ * A business app's sidebar lists the content favorites that belong to it: the
+ * app its stored address names (`favoriteOwner`, objectstack#39945), plus those
+ * owned by no app because their address names none (a conversation's `/ai…`), at
+ * most {@link SIDEBAR_FAVORITE_ROWS}. The starred menu items of that app are its
+ * menu's own pinned section and are not listed here. The workbench's sidebar
+ * lists no content favorite: it lists every app's starred menu items
+ * (`workbenchMenuFavorites`, objectstack#47342).
  *
- * In the workbench each row is compact, one line: a tile and the favorite's
- * name. The tile draws the favorite's icon (its object's, else its kind's) in
- * the colour of the app it belongs to (`WorkbenchRecentTile`, the face the
- * app's own icon tile has), so the colour says which app a row is from; a
- * favorite owned by no app draws the neutral tile. What the row leaves out is
- * in its tooltip: the full name, the kind (a record's object), the app and
- * when it was starred. A favorite whose address names an app the member can no
- * longer open is drawn dimmed, opens nothing, and its tooltip says the app is
- * unavailable.
- *
- * The favorites a sidebar does not list are reached from its last row, 「全部收藏」
- * (objectstack#39947): every content favorite, grouped by the app it belongs
- * to, with the count against the cap.
+ * The favorites a sidebar does not list are reached from its last row, 「全部收藏」:
+ * grouped by the app each belongs to, with the count against the cap. In a
+ * business app it holds the content favorites; in the workbench the starred
+ * menu items too. Each row has a tile in the colour of its app
+ * (`WorkbenchRecentTile`), its name, its kind, and why it opens nothing where it
+ * does not; a favorite owned by no app draws the neutral tile.
  *
  * @module
  */
@@ -45,7 +39,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
-import { MAX_FAVORITES, type FavoriteItem } from '../context/FavoritesProvider.js';
+import { MAX_FAVORITES, MAX_NAV_PINS, type FavoriteItem } from '../context/FavoritesProvider.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { metadataTypeSettled } from '../hooks/useObjectPresence.js';
 import { useNavTargetIcon } from '../hooks/useNavTargetIcon.js';
@@ -59,50 +53,44 @@ import { favoriteAppSegment, favoriteOwner, type FavoriteOwnerApp } from './favo
 import { CONTENT_KIND_ICON, favoriteItemObject } from './contentItemTile.js';
 import { WorkbenchRecentTile } from './workbenchRecentRow.js';
 import type { AppTileApp } from './appTileColors.js';
-import type { FavoriteRowDragProps } from './SortableFavoriteRows.js';
 
 /** How many favorites a sidebar lists; the rest are reached from the full list. */
 export const SIDEBAR_FAVORITE_ROWS = 8;
 
-/** From this many content favorites on, every sidebar offers the full list. */
+/** From this many content favorites on, a business app's sidebar offers the full list. */
 export const ALL_FAVORITES_ENTRY_FROM = 15;
 
 /**
- * The content favorites a sidebar lists, in the store's order, at most
+ * The content favorites a business app's sidebar lists, in the store's order, at most
  * {@link SIDEBAR_FAVORITE_ROWS}.
  *
  * @param apps The apps a favorite's address resolves against: the enabled ones
  *   (`active !== false`), the list `activeApp` was matched in.
  * @param activeApp The app the sidebar draws.
- * @param aggregate The workbench: every app's favorites, not only `activeApp`'s.
  */
 export function sidebarContentFavorites<T extends FavoriteOwnerApp>(
   favorites: readonly FavoriteItem[],
   apps: readonly T[] | null | undefined,
   activeApp: T | null | undefined,
-  aggregate: boolean,
 ): FavoriteItem[] {
   return favorites
-    .filter((f) => f.type !== 'nav')
-    .filter((f) => aggregate || favoriteBelongsToApp(f, apps, activeApp))
+    .filter((f) => f.type !== 'nav' && favoriteBelongsToApp(f, apps, activeApp))
     .slice(0, SIDEBAR_FAVORITE_ROWS);
 }
 
 /**
- * Whether a sidebar ends its Favorites with the 「全部收藏」 row
- * (objectstack#39947): the workbench whenever there is a content favorite; a
- * business app when the row cap hides some of the favorites it would list, or
- * when the member holds {@link ALL_FAVORITES_ENTRY_FROM} or more.
+ * Whether a business app's sidebar ends its Favorites with the 「全部收藏」 row
+ * (objectstack#39947): when the row cap hides some of the favorites it would
+ * list, or when the member holds {@link ALL_FAVORITES_ENTRY_FROM} or more. The
+ * workbench has it whenever there is a favorite of any kind.
  */
 export function allFavoritesEntryShown<T extends FavoriteOwnerApp>(
   favorites: readonly FavoriteItem[],
   apps: readonly T[] | null | undefined,
   activeApp: T | null | undefined,
-  aggregate: boolean,
 ): boolean {
   const content = favorites.filter((f) => f.type !== 'nav');
-  if (content.length === 0) return false;
-  if (aggregate || content.length >= ALL_FAVORITES_ENTRY_FROM) return true;
+  if (content.length >= ALL_FAVORITES_ENTRY_FROM) return true;
   return content.filter((f) => favoriteBelongsToApp(f, apps, activeApp)).length > SIDEBAR_FAVORITE_ROWS;
 }
 
@@ -121,18 +109,21 @@ export interface FavoriteGroup<T> {
  * The content favorites grouped by the app they belong to, in the order of
  * `apps` (the enabled ones), each group in the store's order; then those
  * naming an app the member can no longer open; then those owned by no app.
+ * A starred menu item is in it only where `navReading` places it (the
+ * workbench's list, objectstack#47342).
  */
 export function groupFavoritesByApp<T extends FavoriteOwnerApp>(
   favorites: readonly FavoriteItem[],
   apps: readonly T[],
   appsSettled: boolean,
+  navReading?: (favorite: FavoriteItem) => FavoriteAppReading<T> | undefined,
 ): FavoriteGroup<T>[] {
   const byApp = new Map<T, FavoriteItem[]>();
   const unavailable: FavoriteItem[] = [];
   const unowned: FavoriteItem[] = [];
   for (const favorite of favorites) {
-    if (favorite.type === 'nav') continue;
-    const reading = favoriteAppReading(favorite, apps, appsSettled);
+    const reading = favorite.type === 'nav' ? navReading?.(favorite) : favoriteAppReading(favorite, apps, appsSettled);
+    if (!reading) continue;
     if (reading.app) byApp.set(reading.app, [...(byApp.get(reading.app) ?? []), favorite]);
     else (reading.unavailable ? unavailable : unowned).push(favorite);
   }
@@ -184,7 +175,7 @@ export function favoriteAppReading<T extends FavoriteOwnerApp>(
   return { app, unavailable: !app && appsSettled };
 }
 
-/** What a compact favorite row draws. */
+/** What a content favorite's row in the full list draws. */
 export interface CompactFavoriteFace {
   /** The app whose colour the tile takes, or `undefined` for the neutral tile. */
   app: AppTileApp | undefined;
@@ -200,8 +191,35 @@ export interface CompactFavoriteFace {
   tooltip: string;
 }
 
+/** What a starred menu item draws, in the workbench's rows and in its full list (objectstack#47342). */
+export interface NavFavoriteFace {
+  /** The app whose colour the tile takes, or `undefined` for the neutral tile. */
+  app: AppTileApp | undefined;
+  /** The app it is listed under in the full list, as the app list holds it. */
+  groupApp: FavoriteOwnerApp | undefined;
+  /** It names an app the member can no longer open. */
+  appMissing: boolean;
+  /** A Lucide name: the entry's own, its object's, else its kind's. */
+  icon: string;
+  /** The entry's own current label. */
+  label: string;
+  /** 「菜单项」. */
+  kind: string;
+  /** Why it opens nothing here, else `undefined`. */
+  note?: string;
+  /** Its entry or its app is gone: the row is dimmed. */
+  dimmed: boolean;
+  /** Where it goes; `undefined` for one that opens nothing here or runs something. */
+  href?: string;
+  /** `href` opens in a new tab. */
+  external: boolean;
+  /** Runs an `action` entry of the workbench's own menu. */
+  onRun?: () => void;
+  tooltip: string;
+}
+
 /**
- * `(favorite) =>` its compact row's face, read against `apps` (the enabled
+ * `(favorite) =>` its row's face, read against `apps` (the enabled
  * ones). `objectReading` is the sidebar's one presence read of the objects its
  * rows name: an object not answered `read` is asked nothing by name.
  */
@@ -271,66 +289,23 @@ export function preventInertRowAuxClick(event: React.MouseEvent) {
   event.preventDefault();
 }
 
-export interface CompactFavoriteButtonProps {
-  favorite: FavoriteItem;
-  face: CompactFavoriteFace;
-  /** A drag handle's props, on a row the user can reorder. */
-  drag?: FavoriteRowDragProps;
-  /** The row's own click (a conversation opens in the drawer). */
-  onClick?: (event: React.MouseEvent) => void;
-  /**
-   * Why the row is struck through: its conversation is gone. Its tooltip is
-   * then the full name and this note.
-   */
-  goneNote?: string;
-  isMobile?: boolean;
-}
-
-/**
- * The compact row's button: the app-coloured tile and the name, one line.
- * Its tooltip shows in the open sidebar too, since the row carries no trail.
- */
-export function CompactFavoriteButton({ favorite, face, drag, onClick, goneNote, isMobile = false }: CompactFavoriteButtonProps) {
-  const { unavailable } = face;
-  const note = face.note ?? goneNote;
-  return (
-    <SidebarMenuButton
-      asChild
-      tooltip={{ children: note ? `${favorite.label} · ${note}` : face.tooltip, hidden: isMobile }}
-      className={note ? INERT_FAVORITE_ROW_BUTTON_CLASS : undefined}
-    >
-      <NavTargetLink
-        to={favorite.href}
-        {...(drag ?? {})}
-        onClick={unavailable ? (event) => event.preventDefault() : onClick}
-        onAuxClick={note ? preventInertRowAuxClick : undefined}
-        aria-disabled={note ? true : undefined}
-        data-testid="workbench-favorite-row"
-        data-favorite-type={favorite.type}
-        data-unavailable={note ? true : undefined}
-        className={cn(
-          unavailable && 'opacity-50',
-          !unavailable && goneNote && 'text-muted-foreground line-through decoration-muted-foreground/60',
-        )}
-      >
-        <WorkbenchRecentTile app={face.app} icon={face.icon} size={isMobile ? 'md' : 'sm'} />
-        <span className="truncate">{favorite.label}</span>
-        {note ? <span className="sr-only">{`(${note})`}</span> : null}
-      </NavTargetLink>
-    </SidebarMenuButton>
-  );
-}
-
 export interface AllFavoritesEntryProps {
-  /** The store's favorites; nav pins are left out. */
+  /** The store's favorites; the starred menu items are listed only with `navFace`. */
   favorites: readonly FavoriteItem[];
   /** The enabled apps, in the order their groups take. */
   apps: readonly FavoriteOwnerApp[];
-  /** A row's face, as the compact rows read it ({@link useCompactFavoriteFace}). */
+  /** A content favorite's face ({@link useCompactFavoriteFace}). */
   face: (favorite: FavoriteItem) => CompactFavoriteFace;
+  /**
+   * The workbench's list (objectstack#47342): a starred menu item's face. The
+   * list then holds those too, and its header counts each kind against its cap.
+   */
+  navFace?: (favorite: FavoriteItem) => NavFavoriteFace | undefined;
   onRemove: (id: string) => void;
   /** A row's own click before the list closes (a conversation opens in the drawer). */
   onOpen?: (favorite: FavoriteItem, event: React.MouseEvent) => void;
+  /** The list opened or closed. */
+  onOpenChange?: (open: boolean) => void;
   /** Why a row opens nothing though its app is there (its conversation is gone). */
   goneNote?: (favorite: FavoriteItem) => string | undefined;
   isMobile?: boolean;
@@ -339,16 +314,19 @@ export interface AllFavoritesEntryProps {
 /**
  * The Favorites section's last row, 「全部收藏」, and the list it opens
  * (objectstack#39947): a popover beside the sidebar on a desktop, a sheet from
- * the bottom on a phone. The list holds every content favorite, grouped by
- * {@link groupFavoritesByApp}, each row with its name, its kind and a remove
- * control; its header reads the count against the cap, 「收藏 n/20」.
+ * the bottom on a phone. The list holds every content favorite, and in the
+ * workbench every starred menu item, grouped by {@link groupFavoritesByApp},
+ * each row with its name, its kind and a remove control; its header reads the
+ * count against the cap, 「收藏 n/20」, one count for each kind it holds.
  */
 export function AllFavoritesEntry({
   favorites,
   apps,
   face,
+  navFace,
   onRemove,
   onOpen,
+  onOpenChange,
   goneNote,
   isMobile = false,
 }: AllFavoritesEntryProps) {
@@ -356,11 +334,21 @@ export function AllFavoritesEntry({
   const { getTypeStatus } = useMetadata();
   const appsSettled = metadataTypeSettled(getTypeStatus?.('app'));
   const { appLabel } = useServedAppLabel();
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpenState] = React.useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const entryLabel = t('sidebar.allFavorites', { defaultValue: 'All favorites' });
   const title = t('console.nav.favorites', { defaultValue: 'Favorites' });
-  const count = favorites.filter((f) => f.type !== 'nav').length;
-  const groups = open ? groupFavoritesByApp(favorites, apps, appsSettled) : [];
+  const navCount = favorites.filter((f) => f.type === 'nav').length;
+  const count = favorites.length - navCount;
+  const groups = open
+    ? groupFavoritesByApp(favorites, apps, appsSettled, (favorite) => {
+        const nav = navFace?.(favorite);
+        return nav && { app: nav.groupApp, unavailable: nav.appMissing };
+      })
+    : [];
   const groupLabel = (group: FavoriteGroup<FavoriteOwnerApp>) =>
     group.app
       ? appLabel(group.app as unknown as ServedAppSource)
@@ -371,12 +359,15 @@ export function AllFavoritesEntry({
   const header = (titleNode: React.ReactNode) => (
     <div className={cn('flex items-baseline gap-2 border-b px-3 py-2', isMobile && 'pe-12')}>
       {titleNode}
-      <span
-        data-testid="all-favorites-count"
-        className={cn('text-xs tabular-nums text-muted-foreground', count >= MAX_FAVORITES && 'font-medium text-foreground')}
-      >
-        {`${count}/${MAX_FAVORITES}`}
-      </span>
+      {navFace && (
+        <FavoritesCount testId="all-favorites-nav-count" count={navCount} max={MAX_NAV_PINS} label={t('sidebar.favoriteMenuItems', { defaultValue: 'Menu items' })} />
+      )}
+      <FavoritesCount
+        testId="all-favorites-count"
+        count={count}
+        max={MAX_FAVORITES}
+        label={navFace ? t('sidebar.favoriteContent', { defaultValue: 'Content' }) : undefined}
+      />
     </div>
   );
   const body = (
@@ -391,8 +382,7 @@ export function AllFavoritesEntry({
                 <AllFavoritesRow
                   key={favorite.id}
                   favorite={favorite}
-                  face={face(favorite)}
-                  goneNote={goneNote?.(favorite)}
+                  face={navFace?.(favorite) ?? contentRowFace(favorite, face(favorite), goneNote?.(favorite))}
                   onOpen={(event) => {
                     onOpen?.(favorite, event);
                     setOpen(false);
@@ -444,34 +434,65 @@ export function AllFavoritesEntry({
   );
 }
 
+/** One kind's count against its cap, with the kind's name where the list holds two. */
+function FavoritesCount({ testId, count, max, label }: { testId: string; count: number; max: number; label?: string }) {
+  return (
+    <span
+      data-testid={testId}
+      className={cn('whitespace-nowrap text-xs tabular-nums text-muted-foreground', count >= max && 'font-medium text-foreground')}
+    >
+      {label ? `${label} ` : null}
+      {`${count}/${max}`}
+    </span>
+  );
+}
+
+/** What a row of the full list draws, of either kind of favorite. */
+type FavoriteRowFace = Pick<NavFavoriteFace, 'app' | 'icon' | 'label' | 'kind' | 'note' | 'dimmed' | 'href' | 'external' | 'onRun' | 'tooltip'>;
+
+function contentRowFace(favorite: FavoriteItem, face: CompactFavoriteFace, goneNote: string | undefined): FavoriteRowFace {
+  // Opens nothing: its app is unavailable, or its conversation is gone.
+  const note = face.note ?? goneNote;
+  return {
+    app: face.app,
+    icon: face.icon,
+    label: favorite.label,
+    kind: note ? '' : (face.kind ?? ''),
+    note,
+    dimmed: face.unavailable,
+    href: note ? undefined : favorite.href,
+    external: false,
+    tooltip: note ? `${favorite.label} · ${note}` : face.tooltip,
+  };
+}
+
 /** One row of the full favorites list: the tile, the name over its kind, and a remove control. */
 function AllFavoritesRow({
   favorite,
   face,
-  goneNote,
   onOpen,
   onRemove,
   isMobile,
 }: {
   favorite: FavoriteItem;
-  face: CompactFavoriteFace;
-  goneNote?: string;
+  face: FavoriteRowFace;
   onOpen: (event: React.MouseEvent) => void;
   onRemove: () => void;
   isMobile: boolean;
 }) {
   const { t } = useObjectTranslation();
-  const note = face.note ?? goneNote;
+  const { note, href, onRun } = face;
   const content = (
     <>
       <WorkbenchRecentTile app={face.app} icon={face.icon} size={isMobile ? 'md' : 'sm'} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{favorite.label}</span>
-        <span className="block truncate text-xs text-muted-foreground">{note ?? face.kind}</span>
+        <span className="block truncate">{face.label}</span>
+        <span className="block truncate text-xs text-muted-foreground">{[face.kind, note].filter(Boolean).join(' · ')}</span>
       </span>
     </>
   );
   const rowClass = 'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm';
+  const opensClass = cn(rowClass, 'outline-none focus-visible:ring-2 focus-visible:ring-ring');
   return (
     <li
       data-testid="all-favorites-row"
@@ -479,27 +500,37 @@ function AllFavoritesRow({
       data-unavailable={note ? true : undefined}
       className="flex items-center gap-1 rounded-md hover:bg-accent"
     >
-      {note ? (
-        // Opens nothing: its app is unavailable, or its conversation is gone.
-        <span title={`${favorite.label} · ${note}`} className={cn(rowClass, face.unavailable ? 'opacity-50' : 'text-muted-foreground')}>
+      {href && face.external ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" title={face.tooltip} onClick={onOpen} className={opensClass}>
           {content}
-        </span>
-      ) : (
-        <NavTargetLink
-          to={favorite.href}
-          title={face.tooltip}
-          onClick={onOpen}
-          className={cn(rowClass, 'outline-none focus-visible:ring-2 focus-visible:ring-ring')}
-        >
+        </a>
+      ) : href ? (
+        <NavTargetLink to={href} title={face.tooltip} onClick={onOpen} className={opensClass}>
           {content}
         </NavTargetLink>
+      ) : onRun ? (
+        <button
+          type="button"
+          title={face.tooltip}
+          onClick={(event) => {
+            onOpen(event);
+            onRun();
+          }}
+          className={opensClass}
+        >
+          {content}
+        </button>
+      ) : (
+        <span title={face.tooltip} className={cn(rowClass, face.dimmed ? 'opacity-50' : note && 'text-muted-foreground')}>
+          {content}
+        </span>
       )}
       <Button
         type="button"
         variant="ghost"
         size="icon"
         onClick={onRemove}
-        aria-label={t('sidebar.removeFromFavorites', { defaultValue: 'Remove {{name}} from favorites', name: favorite.label })}
+        aria-label={t('sidebar.removeFromFavorites', { defaultValue: 'Remove {{name}} from favorites', name: face.label })}
         className={cn('shrink-0 text-muted-foreground hover:text-foreground', isMobile ? 'h-10 w-10' : 'h-7 w-7')}
       >
         <X className="h-3.5 w-3.5" aria-hidden />

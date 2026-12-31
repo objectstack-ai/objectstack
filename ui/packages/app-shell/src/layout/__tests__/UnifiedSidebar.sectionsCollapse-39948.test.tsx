@@ -15,10 +15,8 @@
  *    five, one compact line each: the tile is drawn in its app's colour, and
  *    the name, kind, app and time are in the tooltip. A business app's Recent
  *    still lists its own entries (`UnifiedSidebar.recentThisApp-36112.test.tsx`);
- *  - objectstack#39946: a business app's Favorites list its own favorites; the
- *    workbench's list every app's, after its menu, compact as its Recent is,
- *    and a favorite whose app the member can no longer open is drawn dimmed,
- *    opens nothing, and its ⋯ still removes it;
+ *  - objectstack#39946: a business app's Favorites list its own favorites (what
+ *    the workbench's list is `workbenchMenuFavorites-47342.test.tsx`);
  *  - objectstack#39947: the section ends with 「全部收藏」 (the workbench whenever
  *    it holds a favorite, a business app when its rows hide some), which opens
  *    every favorite grouped by app, unowned last, under the count against the
@@ -31,7 +29,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
@@ -133,7 +131,6 @@ import { UnifiedSidebar } from '../UnifiedSidebar';
 import { UserStateAdaptersProvider } from '../../context/UserStateAdapters';
 import { SidebarSectionsProvider, SIDEBAR_SECTIONS_PREFERENCE_KEY } from '../../context/SidebarSectionsProvider';
 import { autoTileColor } from '../appTileColors';
-import { installSidebarPointerRules } from './sidebarButtonPointerRules';
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 const record = (app: string, id: string, label: string, minutes: number) => ({
@@ -285,7 +282,7 @@ describe('the workbench’s Recent lists every app’s entries, compact (objects
   });
 });
 
-describe('Favorites: a business app lists its own; the workbench aggregates every app’s (objectstack#39946)', () => {
+describe('Favorites: a business app lists its own (objectstack#39946)', () => {
   const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
   const CRM_RECORD = {
     id: 'record:crm_account:a1',
@@ -296,22 +293,10 @@ describe('Favorites: a business app lists its own; the workbench aggregates ever
   };
   const HR_DASHBOARD = { id: 'dashboard:headcount', type: 'dashboard', label: 'Headcount', href: '/apps/hr/dashboard/headcount', favoritedAt: daysAgo(1) };
   const CONVERSATION = { id: 'conversation:c1', type: 'conversation', label: 'Quarterly plan', href: '/ai/c1', favoritedAt: daysAgo(2) };
-  const GONE_APP = { id: 'dashboard:old', type: 'dashboard', label: 'Old board', href: '/apps/retired/dashboard/old', favoritedAt: daysAgo(9) };
-  const WORKBENCH_WITH_MENU = [
-    {
-      ...APPS[0],
-      navigation: [
-        { id: 'wb_home', type: 'url', url: '/apps/workbench', label: 'Home' },
-        { id: 'wb_approvals', type: 'url', url: '/apps/workbench/approvals', label: 'Approvals' },
-      ],
-    },
-    ...APPS.slice(1),
-  ];
 
   const favoritesSection = () => screen.queryByTestId('nav-favorites-section');
-  const favoriteRows = () => within(favoritesSection()!).getAllByTestId('workbench-favorite-row');
 
-  it('a record starred in CRM shows in CRM’s sidebar and the workbench’s, not in HR’s', () => {
+  it('a record starred in CRM shows in CRM’s sidebar, not in HR’s nor among the workbench’s rows', () => {
     starred.items = [CRM_RECORD];
     const crm = renderSidebar('crm');
     expect(within(favoritesSection()!).getByRole('link', { name: /Acme Corporation/ })).toBeInTheDocument();
@@ -321,8 +306,10 @@ describe('Favorites: a business app lists its own; the workbench aggregates ever
     expect(favoritesSection()).not.toBeInTheDocument();
     hr.unmount();
 
+    // objectstack#47342 — the workbench lists starred menu items: a record is in its full list alone.
     renderSidebar('workbench');
-    expect(within(favoritesSection()!).getByRole('link', { name: /Acme Corporation/ })).toBeInTheDocument();
+    expect(within(favoritesSection()!).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(favoritesSection()!).getByTestId('all-favorites-entry')).toBeInTheDocument();
   });
 
   it('a business app keeps the unowned conversation and its own, never another app’s; its rows are not compact', () => {
@@ -331,84 +318,6 @@ describe('Favorites: a business app lists its own; the workbench aggregates ever
     const links = within(favoritesSection()!).getAllByRole('link');
     expect(links.map((link) => link.textContent?.trim())).toEqual(['Headcount', 'Quarterly plan']);
     expect(within(favoritesSection()!).queryByTestId('workbench-favorite-row')).not.toBeInTheDocument();
-  });
-
-  it('the workbench lists every app’s, after its menu, one compact line each, tile in its app’s colour', () => {
-    starred.items = [CRM_RECORD, HR_DASHBOARD, CONVERSATION];
-    renderSidebar('workbench', WORKBENCH_WITH_MENU);
-    const menuEntry = screen.getByRole('link', { name: /Approvals/ });
-    expect(menuEntry.compareDocumentPosition(favoritesSection()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    const rows = favoriteRows();
-    expect(rows.map((row) => row.textContent?.trim())).toEqual(['Acme Corporation', 'Headcount', 'Quarterly plan']);
-    const tiles = rows.map((row) => within(row).getByTestId('workbench-recent-tile').getAttribute('data-app-tile'));
-    // The conversation names no app: the neutral tile.
-    expect(tiles).toEqual([autoTileColor('crm'), autoTileColor('hr'), 'neutral']);
-    // Each tile draws its kind's icon (a record of an unloaded object, a dashboard, a conversation).
-    expect(rows.map((row) => within(row).getByTestId('workbench-recent-tile').getAttribute('data-icon'))).toEqual([
-      'file',
-      'layout-dashboard',
-      'message-circle',
-    ]);
-    // The row carries its name alone: no kind, no app.
-    expect(rows[0]).not.toHaveTextContent('CRM');
-    expect(rows[1]).not.toHaveTextContent(/Dashboard|HR/);
-  });
-
-  it('the tooltip names the favorite, its kind, its app and when it was starred', async () => {
-    const user = userEvent.setup();
-    starred.items = [HR_DASHBOARD];
-    renderSidebar('workbench');
-    await user.hover(favoriteRows()[0]);
-    const parts = ((await screen.findByRole('tooltip')).textContent ?? '').split(' · ');
-    expect(parts.slice(0, 3)).toEqual(['Headcount', 'Dashboard', 'HR']);
-    expect(parts[3]).toMatch(/^Starred /);
-    expect(parts).toHaveLength(4);
-  });
-
-  it('a favorite whose app the member can no longer open: dimmed, opens nothing, says so; its ⋯ removes it', async () => {
-    const user = userEvent.setup();
-    const removed: string[] = [];
-    starred.remove = (id) => removed.push(id);
-    starred.items = [GONE_APP, HR_DASHBOARD];
-    renderSidebar('workbench');
-    const [gone, live] = favoriteRows();
-    expect(gone).toHaveAttribute('data-unavailable', 'true');
-    expect(gone).toHaveAttribute('aria-disabled', 'true');
-    expect(gone.className).toMatch(/opacity-50/);
-    expect(within(gone).getByTestId('workbench-recent-tile')).toHaveAttribute('data-app-tile', 'neutral');
-    // A click goes nowhere, nor does a middle click (its default is prevented).
-    fireEvent.click(gone);
-    expect(fireEvent(gone, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
-    expect(screen.getByTestId('location')).toHaveTextContent('/apps/workbench');
-    // CONTROL: the live row's click opens it.
-    expect(live).not.toHaveAttribute('data-unavailable');
-    expect(fireEvent(live, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(true);
-    fireEvent.click(live);
-    expect(screen.getByTestId('location')).toHaveTextContent('/apps/hr/dashboard/headcount');
-
-    // The mouse reaches it: the sidebar button's own aria-disabled rule would
-    // set pointer-events none, and the tooltip would open by keyboard alone.
-    const removeRules = installSidebarPointerRules();
-    try {
-      expect(getComputedStyle(gone).pointerEvents).toBe('auto');
-      await user.hover(gone);
-      expect((await screen.findByRole('tooltip')).textContent).toBe('Old board · App unavailable');
-    } finally {
-      removeRules();
-    }
-
-    // This harness's `t` returns the default text uninterpolated.
-    const goneItem = gone.closest('[data-sidebar="menu-item"]') as HTMLElement;
-    fireEvent.keyDown(within(goneItem).getByRole('button', { name: /^More actions for/ }), { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove from favorites' }));
-    expect(removed).toEqual([GONE_APP.id]);
-  });
-
-  it('at most eight rows in the workbench', () => {
-    starred.items = Array.from({ length: 11 }, (_, i) => ({ ...HR_DASHBOARD, id: `dashboard:d${i}`, label: `Board ${i}` }));
-    renderSidebar('workbench');
-    expect(favoriteRows()).toHaveLength(8);
   });
 });
 
