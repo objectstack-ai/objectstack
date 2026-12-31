@@ -1,9 +1,9 @@
 ---
-'@object-ui/app-shell': minor
-'@object-ui/console': minor
-'@object-ui/i18n': minor
+'@object-ui/app-shell': patch
+'@object-ui/console': patch
+'@object-ui/i18n': patch
 '@objectstack/plugin-sharing': patch
-'@objectstack/service-datasource': minor
+'@objectstack/service-datasource': patch
 ---
 
 fix(setup): five Setup screens say it in words instead of system strings
