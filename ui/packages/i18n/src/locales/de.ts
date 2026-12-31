@@ -2805,7 +2805,7 @@ const de = {
       logoUploadIncomplete: 'Der Upload wurde nicht abgeschlossen, daher wurde das Logo nicht geändert. Versuchen Sie es erneut.',
     },
     firstRunChecklist: {
-      title: "System einrichten",
+      title: "Ersteinrichtung abschließen",
       description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt außer der Standardwährung lässt sich später in Setup ändern.",
       progress: "{{done}} von {{total}} erledigt",
       dismiss: "Checkliste ausblenden",
@@ -2835,9 +2835,9 @@ const de = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Erste Schritte",
+        label: "Ersteinrichtung",
         count: "{{done}}/{{total}}",
-        aria: "Erste Schritte: {{done}} von {{total}} erledigt",
+        aria: "Ersteinrichtung: {{done}} von {{total}} erledigt",
       },
       mail: {
         title: "E-Mail-Versand",

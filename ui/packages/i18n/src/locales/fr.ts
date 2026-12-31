@@ -2869,7 +2869,7 @@ const fr = {
       logoUploadIncomplete: 'L’importation n’a pas abouti, le logo n’a donc pas été modifié. Réessayez.',
     },
     firstRunChecklist: {
-      title: "Préparez votre système",
+      title: "Terminez la configuration initiale",
       description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément, sauf la devise par défaut, peut être modifié plus tard dans Configuration.",
       progress: "{{done}} sur {{total}} terminés",
       dismiss: "Masquer la liste",
@@ -2899,9 +2899,9 @@ const fr = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Bien démarrer",
+        label: "Configuration initiale",
         count: "{{done}}/{{total}}",
-        aria: "Bien démarrer : {{done}} sur {{total}} terminés",
+        aria: "Configuration initiale : {{done}} sur {{total}} terminés",
       },
       mail: {
         title: "Envoi des e-mails",

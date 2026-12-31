@@ -2730,9 +2730,9 @@ const zhHant = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: '開始使用',
+        label: '初始設定',
         count: '{{done}}/{{total}}',
-        aria: '開始使用：已完成 {{done}}/{{total}}',
+        aria: '初始設定：已完成 {{done}}/{{total}}',
       },
       mail: {
         title: '郵件傳送',
