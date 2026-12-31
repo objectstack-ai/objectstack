@@ -1669,13 +1669,15 @@ The official ObjectStack adapter lives in `@object-ui/data-objectstack`
 (`createObjectStackUserStateAdapter`).
 
 ```tsx
-import { useFavorites, useRecentItems, useNavPins } from '@object-ui/app-shell';
+import { useFavorites, useMetadata, useRecentItems, useNavPins } from '@object-ui/app-shell';
 
 const { favorites, toggleFavorite, isFavorite } = useFavorites();
 const { recentItems, addRecentItem } = useRecentItems();
 // Sidebar pins live in the same store as Favorites — synced to the backend
 // via the same `UserDataAdapter<FavoriteItem>` when one is attached.
 // Handed an app and the app list, it reads and writes that app's pins alone.
+const { apps } = useMetadata();
+const app = apps.find((a) => a.name === 'crm');
 const { pinnedIds, togglePin, isPinned, applyPins } = useNavPins({ app, apps });
 ```
 
