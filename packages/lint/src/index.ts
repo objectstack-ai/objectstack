@@ -241,6 +241,7 @@ export {
   validateReadonlyHookWrites,
   HOOK_API_UPDATE_READONLY_FIELD,
   HOOK_API_UPDATE_READONLY_WHEN_FIELD,
+  HOOK_API_UPDATE_SUMMARY_FIELD,
   READONLY_HOOK_WRITE_PATTERN_IDS,
   READONLY_HOOK_WRITE_EXCLUSIONS,
 } from './validate-readonly-hook-writes.js';
@@ -252,6 +253,7 @@ export type {
 export {
   validateReadonlyActionWrites,
   ACTION_API_UPDATE_READONLY_WHEN_FIELD,
+  ACTION_API_UPDATE_SUMMARY_FIELD,
   READONLY_ACTION_WRITE_PATTERN_IDS,
   READONLY_ACTION_WRITE_EXCLUSIONS,
 } from './validate-readonly-action-writes.js';
@@ -1425,6 +1427,11 @@ export {
   FLOW_READ_SORT_FIELD_UNPROVISIONED,
 } from './validate-flow-read-sorts.js';
 export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-read-sorts.js';
+
+// A record's id a `subflow` or `map` step hands to a flow that runs as the
+// system, which names no object for it, or reads it at more places than are followed.
+export { validateFlowCalledInputs, FLOW_CALLED_INPUT_OBJECT_MISSING, FLOW_CALLED_INPUT_NOT_FOLLOWED } from './validate-flow-called-inputs.js';
+export type { FlowCalledInputFinding } from './validate-flow-called-inputs.js';
 
 // A `notify` node's email-field recipient (`{ emailField }`) against the
 // trigger object's declared fields: the field must exist and be `email`-typed.

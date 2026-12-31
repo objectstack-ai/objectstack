@@ -25,13 +25,14 @@ If the declared default does not connect, the command stops with the error that
 datasource is opened only where a rule keeps a platform table in it, and one
 that is down is a warning.
 
-Not repaired here: the `--apply` runs that change stored metadata in one
-transaction (`meta --stored`, `protocol`, `packageless-overlays`,
-`security-catalog-overlays`, `recorded-by`) are still refused on a declared
-default datasource, and the stored rows stay as they are. Where it is declared
-by `host` and `port`, set `OS_DATABASE_URL` to that same database for the run.
+The `--apply` runs that change stored metadata in one transaction
+(`meta --stored`, `protocol`, `packageless-overlays`,
+`security-catalog-overlays`, `recorded-by`) work on a declared default
+datasource too. One setup is still refused, with nothing changed: a rule, or
+`datasource` on an object, keeps some object in the primary database while the
+stored metadata is in the declared one.
 
-19.0.0 has the same fault. There `OS_DATABASE_URL` does not get round it,
+19.0.0 has the fault repaired here. There `OS_DATABASE_URL` does not get round it,
 because the rule of the config wins over the variable in that release.
 
 Clause-②: no

@@ -15,7 +15,7 @@
  * the `<measure>__compare` columns the executor sends back are actually shown.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
 import { DashboardWidgetSchema as SpecDashboardWidgetSchema } from '@objectstack/spec/ui';
 
@@ -482,6 +482,17 @@ describe('DatasetWidget — the comparison label names the window compared (obje
   // The dashboard's `last_30_days` date range as `DashboardRenderer` merges it
   // into a widget's filter: `{30_days_ago}` to `{today}`.
   const LAST_30_DAYS = { created_at: { $gte: '{30_days_ago}', $lte: '{today}' } };
+
+  // These words are read off today's date, and the name with them: on the 31st
+  // the window is that whole month (objectstack#47328).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const compared = async () => ({
     rows: [{ revenue: 120, revenue__compare: 100 }],
     fields: [{ name: 'revenue', type: 'number', label: 'Revenue' }],
@@ -506,6 +517,22 @@ describe('DatasetWidget — the comparison label names the window compared (obje
     const [td] = selectionOf(src).timeDimensions;
     expect(td.dimension).toBe('created_at');
     expect(td.dateRange[0]).not.toBe(td.dateRange[1]);
+  });
+
+  it('labels the same words "vs previous month" on a day their window is one whole month (objectstack#47328)', async () => {
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+    const src = makeSource(compared);
+    render(
+      <DatasetWidget
+        widget={{
+          type: 'metric', dataset: 'sales', values: ['revenue'],
+          filter: LAST_30_DAYS, compareTo: { kind: 'previousPeriod' },
+        }}
+        dataSource={src}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('dataset-compare-trend')).toHaveTextContent(/vs previous month/i));
+    expect(selectionOf(src).timeDimensions).toEqual([{ dimension: 'created_at', dateRange: ['2026-12-01', '2026-12-31'] }]);
   });
 
   it('names the chart’s comparison series the same way (the line legend)', async () => {

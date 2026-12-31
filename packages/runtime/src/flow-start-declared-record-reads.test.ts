@@ -290,6 +290,17 @@ describe('flowDeclaredRecordReads: the record reads a definition declares for it
         expect(await readsOf(Object.values(FLOWS), MAP_PARENT)).toEqual({ contractIds: [{ object: CONTRACT, many: true }] });
     });
 
+    it('what is handed on as it is, in a definition too large to follow every value inside its inputs', async () => {
+        const lists = Array.from({ length: 8000 }, (_, at) => ({ id: `l${at}`, type: 'loop', label: 'L', config: { collection: cel(`item.c${at}`), iteratorVariable: 'item', body: { nodes: [], edges: [] } } }));
+        const large = flow('f', ['rows', 'x', 'ids'], [
+            { id: 'rows', type: 'loop', label: 'Rows', config: { collection: cel('rows'), iteratorVariable: 'item', body: { nodes: [], edges: [] } } }, ...lists,
+            { id: 'one', type: 'subflow', label: 'One', config: { flowName: 'g', input: { y: cel('x') } } },
+            { id: 'each', type: 'map', label: 'Each', config: { flowName: 'g', collection: cel('ids'), iteratorVariable: 'one', input: { y: cel('one') } } },
+        ]);
+        expect(await readsOf([large, flow('g', ['y'], [getRow(CONTRACT, { id: cel('y') })])]))
+            .toEqual({ x: [{ object: CONTRACT, many: false }], ids: [{ object: CONTRACT, many: true }] });
+    });
+
     it('a flow that calls itself is read once, and the reading ends', async () => {
         const self = flow('f', ['x'], [
             getRow(CONTRACT, { id: cel('x') }),

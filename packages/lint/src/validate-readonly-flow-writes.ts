@@ -68,10 +68,17 @@
 //     option B): a flow that writes a roll-up passed `os build` before the
 //     engine lock landed, and ERROR would refuse that build, a narrowing the
 //     ruling did not take. The branch is THIS rule's (`summaryFieldIndex`): the
-//     shared `buildReadonlyIndex` and the hook and action rules do not read it.
+//     shared `buildReadonlyIndex` does not read it.
 //     A roll-up that also declares `readonly: true` is the static branch's,
-//     at ERROR, as before. Same gates as the static branch: `runAs:'system'`
-//     writes it, and a create on an insert-strip-exempt object is not judged.
+//     at ERROR, as before, on a run that is not elevated.
+//
+//     ⚠️ `runAs:'system'` exempts a CREATE only. On an update the engine takes
+//     a roll-up from application code whatever it runs as (ruling record
+//     8225076449, objectql's `app-code-roll-up.ts`), so an elevated
+//     `update_record` is reported too, a roll-up that declares `readonly: true`
+//     included: elevation lifts that flag's strip and not this one. A create on
+//     an insert-strip-exempt object is not judged. The hook and action rules
+//     report the same update under ids of their own, off {@link summaryFieldIndex}.
 //
 // A pure `(stack) => Finding[]` rule (ADR-0019): no I/O, no runtime. Shared by
 // the CLI and any other consumer (AI authoring), so hand-authored and generated
@@ -108,9 +115,9 @@ export interface ReadonlyFlowWriteFinding {
 export const FLOW_UPDATE_READONLY_FIELD = 'flow-update-readonly-field';
 export const FLOW_UPDATE_READONLY_WHEN_FIELD = 'flow-update-readonly-when-field';
 /**
- * A non-system `create_record` / `update_record` write to a roll-up `summary`
- * field that does not declare `readonly: true` (the header's last bullet). One
- * id for both verbs, as the static id is.
+ * An `update_record` write to a roll-up `summary` field, whatever the flow runs
+ * as, and a non-system `create_record` one (the header's last bullet). One id
+ * for both verbs, as the static id is.
  */
 export const FLOW_UPDATE_SUMMARY_FIELD = 'flow-update-summary-field';
 
@@ -149,6 +156,18 @@ export const READONLY_INSERT_STRIP_OUTCOME = 'so the row is created WITHOUT this
 const BUTTON_STARTED_FLOW_TYPE = 'autolaunched';
 /** The elevated flows a button or action can start for a user (#32666). */
 const ELEVATED_BUTTON_ENTRY = "a 'screen' or 'api' flow";
+
+/**
+ * [#47162] The one remedy for a roll-up an update writes: elevation is none.
+ * Shared by the flow, hook and action rules; `drop` is how each names the write
+ * to take the field out of.
+ */
+export function rollUpWriteRemedy(field: string, drop: string): string {
+  return (
+    `Remove '${field}' from ${drop}; for another number, declare a field of its own with an expression that ` +
+    `reads the roll-up`
+  );
+}
 
 /** The node type whose payload the STATIC branch alone judges (#15394). */
 const CREATE_NODE_TYPE = 'create_record';
@@ -289,12 +308,12 @@ export function buildInsertStripExemptObjects(objects: AnyRec[]): Set<string> {
 /**
  * object name → the names of its roll-up `summary` fields, over the objects as
  * served (the fold {@link buildServedReadonlyIndex} reads, tied fields left
- * out). Flow-local on purpose: the engine reads a roll-up as read-only on both
- * verbs whether or not it declares `readonly: true`, and only THIS rule reports
- * that implicit lock, at its own id and severity; the shared readonly index
- * keeps answering what the author declared.
+ * out). Apart from the shared readonly index, which keeps answering what the
+ * author declared: the engine reads a roll-up as read-only on both verbs whether
+ * or not it declares `readonly: true`. Shared by the flow, hook and action
+ * rules, each of which reports that lock at an id of its own, as a warning.
  */
-function summaryFieldIndex(stack: AnyRec): Map<string, Set<string>> {
+export function summaryFieldIndex(stack: AnyRec): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objectsWithoutTiedFields(objectsAsServed(stack))) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
@@ -461,7 +480,10 @@ export function validateReadonlyFlowWrites(stack: AnyRec): ReadonlyFlowWriteFind
             // autolaunched flow the line names the elevated flow a button or
             // action can start, and a create leads with the stamp, which a
             // button-started run keeps.
-            hint: isCreate
+            // [#47162] A roll-up is taken from an elevated update too.
+            hint: !isCreate && summaryFields?.has(fieldName)
+              ? rollUpWriteRemedy(fieldName, `this ${nodeType} node`)
+              : isCreate
               ? buttonStarted
                 ? `Stamp '${fieldName}' in a beforeInsert hook on '${objectName}', or remove it from this ` +
                   `create_record node; runAs:'system' from a button needs ${ELEVATED_BUTTON_ENTRY} or a subflow node`
@@ -473,10 +495,11 @@ export function validateReadonlyFlowWrites(stack: AnyRec): ReadonlyFlowWriteFind
                 : `Declare the flow runAs:'system' if automation maintains '${fieldName}', or remove it from this ` +
                   `update_record node`,
           });
-        } else if (summaryFields?.has(fieldName) && !isSystemRun) {
+        } else if (summaryFields?.has(fieldName) && !(isCreate && isSystemRun)) {
           // The implicit roll-up lock (header, last bullet): a certain drop on
-          // both verbs, reported as a warning by the area ruling. A roll-up
-          // declaring `readonly: true` took the static branch above instead.
+          // both verbs, and on an update for an elevated run too, reported as a
+          // warning by the area ruling. Under a user run a roll-up declaring
+          // `readonly: true` took the static branch above instead.
           findings.push({
             severity: 'warning',
             rule: FLOW_UPDATE_SUMMARY_FIELD,
@@ -484,10 +507,8 @@ export function validateReadonlyFlowWrites(stack: AnyRec): ReadonlyFlowWriteFind
             path: `${nodePath}.config.fields.${fieldName}`,
             message:
               `writes roll-up summary field '${fieldName}' of object '${objectName}', which the engine computes and ` +
-              `drops from a runAs:'${runAs}' write on create and update alike`,
-            hint:
-              `Remove '${fieldName}' from this ${nodeType} node; the engine recomputes it whenever a child record ` +
-              `changes`,
+              (isSystemRun ? `drops from a flow's update, runAs:'system' included` : `drops from a runAs:'${runAs}' write on create and update alike`),
+            hint: rollUpWriteRemedy(fieldName, `this ${nodeType} node`),
           });
         } else if (meta.readonlyWhen && !isCreate) {
           // `!isCreate`: the conditional lock has no prior record to evaluate on

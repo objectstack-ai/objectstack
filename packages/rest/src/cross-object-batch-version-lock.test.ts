@@ -16,6 +16,11 @@
  * and both commit (what the code before the locks did, every time); with the
  * locks the second is still waiting in the phase, and the first goes on alone.
  *
+ * [#47276] Each server twice: as the engine's primary, and as the default
+ * datasource a project declares (`datasourceMapping` with `default: true`)
+ * beside a primary that holds none of the objects. The transaction opens on the
+ * declared one there, so the locks have to be asked of that driver too.
+ *
  * Needs `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` and reports a named SKIP
  * for the one that is missing; `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns that
  * into a red.
@@ -94,7 +99,10 @@ for (const cell of CELLS) {
     continue;
   }
 
-  describe(`[#43202] concurrent batches holding one version (${cell.label})`, { timeout: 60_000 }, () => {
+  describe.each([
+    ['the primary', false],
+    ['a declared default', true],
+  ] as const)(`[#43202] concurrent batches holding one version (${cell.label}, as %s)`, { timeout: 60_000 }, (_as, declared) => {
     let admin: SqlDriver;
     let engine: ObjectQL;
     let send: (method: string, path: string, req: { params?: object; body?: unknown; headers?: object }) => Promise<Answer>;
@@ -107,7 +115,15 @@ for (const cell of CELLS) {
       await admin.execute(cell.drop);
       await admin.execute(cell.create);
       engine = new ObjectQL();
-      engine.registerDriver(new SqlDriver(cell.config() as any), true);
+      const server = new SqlDriver(cell.config() as any);
+      if (declared) {
+        Object.defineProperty(server, 'name', { value: 'home' });
+        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
+        engine.registerDriver(server as any);
+        engine.setDatasourceMapping([{ default: true, datasource: 'home' }]);
+      } else {
+        engine.registerDriver(server as any, true);
+      }
       await engine.init();
       engine.registry.registerObject(INVOICE as any);
       engine.registry.registerObject(LINE as any);
@@ -189,6 +205,18 @@ for (const cell of CELLS) {
       const lost = await expectOneWinner(answers, [{ memo: 'A', quantity: 2 }, { memo: 'B', quantity: 3 }]);
       expect(lost.body.failedOperation).toEqual({ index: 0, object: 'bvl_invoice' });
       expect(['A', 'B']).toContain(lost.body.currentRecord?.memo);
+    });
+
+    it('twenty pairs in a row: each has one 200 and one 409', async () => {
+      overlap = false;
+      const answered: number[][] = [];
+      for (let round = 0; round < 20; round++) {
+        version = { invoice: await token('bvl_invoice', 'inv-1'), line: await token('bvl_line', 'line-1') };
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const answers = await Promise.all([batch([header(`A${round}`)]), batch([header(`B${round}`)])]);
+        answered.push(answers.map((a) => a.status).sort());
+      }
+      expect(answered).toEqual(Array.from({ length: 20 }, () => [200, 409]));
     });
 
     it('the operations in opposite orders: the loser is told its version is stale, not that it lost a deadlock', async () => {

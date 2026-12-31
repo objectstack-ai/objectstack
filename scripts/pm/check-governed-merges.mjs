@@ -734,6 +734,9 @@
  * commit and `--branch` / `--pr` per PR. The reader is dependency-free on
  * purpose: the guard's `pull_request` leg runs before any install.
  *
+ * The weekly audit also checks the record of a workflow-only seat landing
+ * (`readWorkflowLanding`).
+ *
  * ### The generator co-edit fence (#11084) — a NARROWING, not a widening
  *
  * A recompute has to run the tree under test's OWN generator (it must — the
@@ -1341,6 +1344,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 35 → 36 (#38863): the queue's own removal one second before the merge, on the split leg's landing half.
   // 36 → 42 (#39766): a workflow row beside the split, its diff read: PASS, BREACH, Tier H, cleared, the facts that win, no parent.
   '⚖️ #35612: the sweep lists a `.claude/**` declaration-split landing APART and judges it on the record that verifies it': 42,
+  'the weekly audit also checks the record of a workflow-only seat landing': 9,
   '⚖️ #33539: the ADR leg of the low-risk arm — an add-only note lands Tier S, any other ADR change stays H': 52,
   // 40 → 44 (#35612, N1 of #35610): a record the queue's record leg refuses — a FAIL, below its tier, or a leg not
   // read — keeps the split at Tier H however its `Rule-change-verified:` line reads; one case pins the words.
@@ -1362,8 +1366,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // 38 → 39 with the weekly audit card's battery (#33814), 39 → 40 with the arm's ADR leg (#33539),
 // 40 → 41 with the guard-instrument rows and the `.claude/**` declaration split (#35321), 41 → 42 with the
 // stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612), 43 → 44 with the parent
-// register battery (maintainer ruling 2026-11-21), 44 → 45 with the narrowed leg asked by `--pr`: one battery, one row.
-const SELF_TEST_BATTERY_FLOOR = 45;
+// register battery (maintainer ruling 2026-11-21), 44 → 45 with the narrowed leg asked by `--pr`, 45 → 46 with the
+// workflow-only seat landing (#39766): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 46;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -5594,7 +5599,7 @@ export function pullSizeFrom(head) {
 export const ARM_READER_SOURCE = './check-governed-queue-guard.mjs';
 
 /** The guard exports the arm leg reads with. A missing one is NOT MEASURED, never a second parser here. */
-export const ARM_READER_EXPORTS = Object.freeze(['decomposeGovernedWork', 'attachWorkflowReadings', 'readLowRiskTier', 'landsOnLowRiskArm', 'recordAuthorTrusted', 'ignoredAuthorLines', 'authorizedApprovalVerdict', 'enqueueVerdictFromTimeline', 'loadRecordRecognisers', 'recordVerdict', 'lowRiskRecordVerdict', 'ruleChangeRecordVerdict', 'lowRiskRecordStagePending', 'lowRiskRecordStage', 'readCardLabels', 'namedCardsOf', 'readLowRiskRecordStage', 'makePullReader', 'makeReviewReader', 'makeCommentReader', 'makeTimelineReader', 'makeLabelReader']);
+export const ARM_READER_EXPORTS = Object.freeze(['decomposeGovernedWork', 'attachWorkflowReadings', 'readLowRiskTier', 'landsOnLowRiskArm', 'recordAuthorTrusted', 'ignoredAuthorLines', 'authorizedApprovalVerdict', 'enqueueVerdictFromTimeline', 'loadRecordRecognisers', 'recordVerdict', 'recordPassVerdict', 'lowRiskRecordVerdict', 'ruleChangeRecordVerdict', 'lowRiskRecordStagePending', 'lowRiskRecordStage', 'readCardLabels', 'namedCardsOf', 'readLowRiskRecordStage', 'makePullReader', 'makeReviewReader', 'makeCommentReader', 'makeTimelineReader', 'makeLabelReader']);
 
 /** Load the guard and check it still exports `names`. Never throws: `{ available, guard }`, or the reason it is not. */
 export async function loadGuardExports(names, load = (specifier) => import(specifier)) {
@@ -5952,9 +5957,10 @@ async function readLandingClearance({ entry, headSha, events, guard, fetchers, a
 }
 
 /**
- * The landing half both seat legs read alike — the arm's (#33603) and the `.claude/**` split's (#35612), after each has
- * read its pull and its tier: the merge that ties a record to THIS commit (S2), the approval leg then the enqueue leg as
- * the queue read them before the merge (S1), and the record threads as they stood at the landing, cut by the guard's
+ * The landing half the seat legs read alike — the arm's (#33603), the `.claude/**` split's (#35612) and the
+ * workflow-only one's, after each has read its pull and its tier: the merge that ties a record to THIS commit (S2), the
+ * approval leg then the enqueue leg as the queue read them before the merge (S1), and the record threads as they stood
+ * at the landing, cut by the guard's
  * author binding (S3, N4, N7). Returns `{ settled }` — the state a leg returns as is (`breach`, `cleared`,
  * `not-measured`) — or what the record leg reads next: `{ landed, pair, unedited, editedAfter, ignoredAuthors, card,
  * cardNote }`. Never throws.
@@ -6061,8 +6067,9 @@ function landingBreach({ guard, recognisers, record, unedited, editedAfter, card
  * ⚖️ "Already in use" (an action, a job name) is read on the landed commit's FIRST PARENT. The queue reads it on its
  * group's base: the same commit when the group held one pull, or when the pull was first in it. Behind a neighbour in
  * the group the parent also holds the neighbour, and git alone cannot show that. ⛔ It cannot turn a refusal into a
- * `pass`: a row the queue read Tier H landed only on an authorized approval or enqueue, and `readLandingThreads`
- * settles that `cleared` before it looks for a record. The other way round the row reads Tier H here: `tier-h`,
+ * `pass`: a row the queue read Tier H landed only on an authorized approval or enqueue, and `readLandingThreads`,
+ * reading them as the approval and the enqueue stood at `merged_at`, settles that `cleared` before it looks for a
+ * record. The other way round the row reads Tier H here: `tier-h`,
  * listed with the maintainer's merges.
  */
 export async function readRuleChangeLanding(entry, { paths, repo, readers, fetchers, runGit, attribution = null }) {
@@ -6105,7 +6112,7 @@ export async function readRuleChangeLanding(entry, { paths, repo, readers, fetch
       // `cleared` settles here: a BREACH or a failed read on the landing half stays NOT MEASURED on the unread input.
       const clearance = await readLandingClearance({ entry, headSha, events, guard, fetchers, attribution });
       if (clearance.settled?.state === 'cleared') return { ...clearance.settled, declared: split.find((v) => v.declared)?.declared ?? null };
-      return unmeasured(`${unread.map((s) => `\`${s.glob}\``).join(', ')} beside it is Tier H only on an input this sweep does not read (${unread[0].splitVerdict.reason}), so how its queue read the landing is not known`);
+      return unmeasured(`${unread.map((s) => `\`${s.glob}\``).join(', ')} beside it is Tier H only on an input this sweep could not read (${unread[0].splitVerdict.reason}), so how its queue read the landing is not known`);
     }
     const reasons = [...split.flatMap((v) => (v.measured ? v.reasons ?? [] : [v.reason])), ...(beside.length > 0 ? [`a Tier H row beside it: ${beside.join(', ')}`] : [])];
     return { state: 'tier-h', headSha, reasons: reasons.filter(Boolean) };
@@ -6117,13 +6124,61 @@ export async function readRuleChangeLanding(entry, { paths, repo, readers, fetch
   if (bound === false) return { state: 'unbound', headSha, declared };
   const landing = await readLandingThreads({ entry, head, headSha, events, readers, fetchers, runGit, attribution, paths: work.paths, repo });
   if (landing.settled) return { ...landing.settled, declared };
+  const judge = (record) => guard.ruleChangeRecordVerdict(record, landing.pair, recognisers, declared);
+  return landingOnRecord({ guard, recognisers, landing, headSha, judge, more: { declared }, notPass: 'its record does not verify the declaration' });
+}
+
+/** A seat landing nothing settled, answered on its record: `judge` is the queue guard's own verdict for the leg. Pure but for `pair.runGit`. */
+function landingOnRecord({ guard, recognisers, landing, headSha, judge, more = {}, ...words }) {
   const { pair, unedited, editedAfter, ignoredAuthors, cardNote } = landing;
-  const record = guard.ruleChangeRecordVerdict(guard.recordVerdict({ pair, recognisers, cardNote }), pair, recognisers, declared);
-  if (record.state === 'unreadable') return { ...unmeasured(record.reason), declared };
+  const record = judge(guard.recordVerdict({ pair, recognisers, cardNote }));
+  if (record.state === 'unreadable') return { state: 'not-measured', reason: record.reason, headSha, ...more };
   const found = { where: record.where ?? null, id: record.id ?? null, at: record.at ?? null, cardNote };
   const ignored = guard.ignoredAuthorLines({ ignoredAuthors }).map((line) => line.trim());
-  if (record.state === 'stands') return { state: 'pass', headSha, declared, record: found, ...(ignored.length > 0 ? { ignored } : {}) };
-  return landingBreach({ guard, recognisers, record, unedited, editedAfter, cardNote, headSha, found, ignored, declared, notPass: 'its record does not verify the declaration' });
+  if (record.state === 'stands') return { state: 'pass', headSha, ...more, record: found, ...(ignored.length > 0 ? { ignored } : {}) };
+  return landingBreach({ guard, recognisers, record, unedited, editedAfter, cardNote, headSha, found, ignored, ...more, ...words });
+}
+
+/**
+ * The weekly audit also checks the record of a workflow-only seat landing. The states are `readRuleChangeLanding`'s,
+ * without `unbound`: no landed tree is asked whether the split stood. A landing whose first parent held the
+ * `workflows` row without its split (2026-10-13 to 2026-11-08) is not read here and stays on the maintainer's list;
+ * one older than that row is judged by today's rule. `recordPassVerdict` is the queue's verdict on the record. Never
+ * throws.
+ */
+export async function readWorkflowLanding(entry, { paths, repo, readers, fetchers, runGit, attribution = null }) {
+  const surfaces = entry?.surfaces ?? [];
+  if (!entry || entry.pr == null || surfaces.length === 0 || !surfaces.every((s) => s?.splitVerdict)) return null;
+  const why = (error) => String(error?.message ?? error).split('\n')[0];
+  let headSha = null;
+  const unmeasured = (reason) => ({ state: 'not-measured', reason, headSha });
+  if (readers?.available !== true) return unmeasured(readers?.reason ?? 'the queue guard readers were not loaded');
+  const { guard, recognisers } = readers;
+  const rows = guard.attachWorkflowReadings([{ pr: entry.pr, sha: entry.sha, subject: entry.subject, paths }], { mergeBase: `${entry.sha}^1`, runGit });
+  const [work] = guard.decomposeGovernedWork(rows, repo).governed;
+  if (!work) return null;
+  const verdicts = work.surfaces.map((s) => s.splitVerdict);
+  const unread = verdicts.some((v) => v?.measured !== true);
+  const hot = verdicts.flatMap((v) => v?.files ?? []).filter((f) => f.tier !== GOVERNED_TIER_S);
+  if (hot.length > 0) return { state: 'tier-h', headSha, reasons: hot.map((f) => `${f.path}: ${f.reasons.join('; ')}`) };
+  if (sizeLimbFires(entry.size)) return { state: 'tier-h', headSha, reasons: [`the landed diff crosses the ${HUMAN_MERGE_LINE_THRESHOLD}-line human-merge line`] };
+  let pull;
+  let events;
+  try {
+    pull = await fetchers.fetchPull(entry.pr);
+    headSha = pull.sha;
+    events = await fetchers.fetchTimeline(entry.pr);
+  } catch (error) {
+    return unmeasured(`${pull ? 'its timeline' : 'its pull request'} could not be read (${why(error)})`);
+  }
+  if (unread) {
+    const clearance = await readLandingClearance({ entry, headSha, events, guard, fetchers, attribution });
+    return clearance.settled?.state === 'cleared' ? clearance.settled : unmeasured(`its workflow diff could not be read (${verdicts.find((v) => v?.measured !== true && v?.reason)?.reason ?? 'a governed file of it has no split reading'}), so how its queue read the landing is not known`);
+  }
+  const head = { number: entry.pr, body: pull.body, labels: pull.labels, fork: pull.fork, head: { ref: pull.headRef } };
+  const landing = await readLandingThreads({ entry, head, headSha, events, readers, fetchers, runGit, attribution, paths: work.paths, repo });
+  if (landing.settled) return landing.settled;
+  return landingOnRecord({ guard, recognisers, landing, headSha, judge: (record) => guard.recordPassVerdict(record, landing.pair, recognisers) });
 }
 
 /** The split's own declaration, at a line start: a tree whose copy of this file has it ran the split in its queue. */
@@ -6349,21 +6404,35 @@ export function ruleChangeCell(entry) {
   return `\n      ${lead}: Tier H${head} — ${reasons.slice(0, 2).join('; ') || 'no reason recorded'}${reasons.length > 2 ? ` (+${reasons.length - 2} more)` : ''}`;
 }
 
-/** The seat leg a sweep entry was read on — the low-risk arm's or the declaration split's (never both), or null. Pure. */
+/** A workflow-only landing's cell under a sweep row (`readWorkflowLanding`), or ''. Pure. */
+export function workflowCell(entry) {
+  const w = entry?.workflow;
+  if (!w) return '';
+  const head = w.headSha ? ` on head ${String(w.headSha).slice(0, 12)}` : '';
+  const ignored = (w.ignored ?? []).map((line) => `\n         ${line}`).join('');
+  if (w.state === 'pass') return `\n      ✅ workflow-only landing${head}: same-head at-tier PASS record ${w.record?.where ?? ''} comment ${w.record?.id ?? '(no id)'}${ignored}`;
+  if (w.state === 'breach') return `\n      ⛔ BREACH — workflow-only landing${head} WITHOUT a same-head at-tier PASS record: ${w.reason}${ignored}`;
+  if (w.state === 'cleared') return `\n      workflow-only landing${head}: cleared by an authorized ${w.by === 'review' ? 'approval' : w.basis === 'standing' ? 'standing enqueue' : 'enqueue'} (${(w.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
+  if (w.state === 'not-measured') return `\n      ⚠️  workflow-only landing NOT MEASURED${head} — ${w.reason}; listed here, unjudged`;
+  const reasons = w.reasons ?? [];
+  return `\n      workflow-only landing: Tier H${head} — ${reasons.slice(0, 2).join('; ') || 'no reason recorded'}${reasons.length > 2 ? ` (+${reasons.length - 2} more)` : ''}`;
+}
+
+/** The seat leg a sweep entry was read on — the low-risk arm's, the declaration split's or the workflow-only one (never two), or null. Pure. */
 export function seatLegOf(entry) {
-  return entry?.arm ?? entry?.ruleChange ?? null;
+  return entry?.arm ?? entry?.ruleChange ?? entry?.workflow ?? null;
 }
 
 /** The name of the seat leg a sweep entry was read on, as the audit card prints it on each of its rows. Pure. */
 export function seatLegName(entry) {
-  return entry?.arm ? 'low-risk skills arm' : entry?.ruleChange ? '`.claude/**` declaration split' : 'no seat leg';
+  return entry?.arm ? 'low-risk skills arm' : entry?.ruleChange ? '`.claude/**` declaration split' : entry?.workflow ? 'workflow-only landing' : 'no seat leg';
 }
 
 /**
  * What the audit's BREACH list holds, as both of its headings print it (the run summary and the card): seat landings on
- * EITHER leg, each row naming its own (S1 of record 7238665187) — never the arm alone, since #35612 files the split's too.
+ * ANY seat leg, each row naming its own (S1 of record 7238665187) — never the arm alone, since #35612 files the split's too.
  */
-export const AUDIT_BREACH_WHAT = "seat landing(s) whose record does not clear the leg it landed on — each row names its leg: the low-risk skills arm, or the `.claude/**` declaration split";
+export const AUDIT_BREACH_WHAT = "seat landing(s) whose record does not clear the leg it landed on — each row names its leg: the low-risk skills arm, the `.claude/**` declaration split, or a workflow-only landing";
 
 /**
  * The per-run NAMED fallback lines (#9619): one line per repo+reason group
@@ -6621,6 +6690,8 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
   // Listed APART (#35612): a `.claude/**` landing the declaration split put at Tier S is a seat landing too.
   const splitLandings = entries.filter((e) => e.ruleChange?.state === 'pass' || e.ruleChange?.state === 'breach');
   const splitBreaches = splitLandings.filter((e) => e.ruleChange.state === 'breach').length;
+  const workflowLandings = entries.filter((e) => e.workflow?.state === 'pass' || e.workflow?.state === 'breach');
+  const workflowBreaches = workflowLandings.filter((e) => e.workflow.state === 'breach').length;
   const head =
     `governed-merges sweep: ${entries.length - oversizedOnly.length} governed merge(s)` +
     (oversizedOnly.length > 0 ? ` and ${oversizedOnly.length} oversized landing(s) with no governed path` : '') +
@@ -6628,6 +6699,7 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
     `across ${audited.length}/${repos.length} governed repo(s)\n` +
     (armLandings.length > 0 ? `  of which ${armLandings.length} landed through the low-risk skills arm, ${breaches} of them ⛔ BREACH (no same-head at-tier PASS record, or a record stage at Tier H)\n` : '') +
     (splitLandings.length > 0 ? `  of which ${splitLandings.length} landed through the \`.claude/**\` declaration split, ${splitBreaches} of them ⛔ BREACH (no same-head at-tier PASS record that verifies the declaration)\n` : '') +
+    (workflowLandings.length > 0 ? `  of which ${workflowLandings.length} are workflow-only seat landings, ${workflowBreaches} of them ⛔ BREACH (no same-head at-tier PASS record)\n` : '') +
     `  scanned ${scanned} mainline commit(s); ${lookups} API lookup(s).\n` +
     (sweepCode ? `${describeSweepCode(sweepCode)}\n` : '') +
     describeWindow(window);
@@ -6670,9 +6742,9 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
       e.surfaces.length === 0
         ? '      surfaces: (none — listed on SIZE alone)'
         : `      surfaces: ${surfaces}\n${files.map((f) => `        - ${f}`).join('\n')}`;
-    return `  • ${e.repoSlug ? `${e.repoSlug} ` : ''}${prName} — ${e.subject}\n      commit ${e.sha.slice(0, 9)} @ ${e.date}; ${who}${sizeCell(e)}${armCell(e)}${ruleChangeCell(e)}\n${surfaceBlock}${registerCell(e)}${parentRegisterCell(e)}`;
+    return `  • ${e.repoSlug ? `${e.repoSlug} ` : ''}${prName} — ${e.subject}\n      commit ${e.sha.slice(0, 9)} @ ${e.date}; ${who}${sizeCell(e)}${armCell(e)}${ruleChangeCell(e)}${workflowCell(e)}\n${surfaceBlock}${registerCell(e)}${parentRegisterCell(e)}`;
   };
-  const lines = entries.filter((e) => !armLandings.includes(e) && !splitLandings.includes(e)).map(row);
+  const lines = entries.filter((e) => !armLandings.includes(e) && !splitLandings.includes(e) && !workflowLandings.includes(e)).map(row);
   if (armLandings.length > 0) {
     lines.push(
       `  Low-risk skills arm landings (${LOW_RISK_ARM_RULING}): the arm reads them Tier S, so they land on the`,
@@ -6688,6 +6760,14 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
       "  only on a same-head at-tier PASS record whose `Rule-change-verified:` line reads the declared value; a ⛔ BREACH row",
       '  is the violation signal — file it as an incident.',
       ...splitLandings.map(row),
+    );
+  }
+  if (workflowLandings.length > 0) {
+    lines.push(
+      `  Workflow-only seat landings (${WORKFLOW_SPLIT_RULING}): the split reads them Tier S, so they land on the seat's own`,
+      "  review and are NOT the maintainer's to recognise. Each stands only on a same-head at-tier PASS record; a ⛔ BREACH",
+      '  row is the violation signal — file it as an incident.',
+      ...workflowLandings.map(row),
     );
   }
 
@@ -6764,7 +6844,7 @@ export function auditRowName(e) {
 function auditReadingOf(e) {
   switch (seatLegOf(e)?.state) {
     case 'breach': return 'BREACH';
-    case 'not-measured': return e?.arm ? 'NOT MEASURED on the low-risk arm' : 'NOT MEASURED on the `.claude/**` declaration split';
+    case 'not-measured': return e?.arm ? 'NOT MEASURED on the low-risk arm' : e?.ruleChange ? 'NOT MEASURED on the `.claude/**` declaration split' : 'NOT MEASURED as a workflow-only landing';
     case 'unbound': return "a `.claude/**` landing older than the declaration split, the maintainer's merge";
     case 'pass': return 'a landing on a same-head at-tier PASS record';
     case 'cleared': return 'cleared by an authorized approval or enqueue';
@@ -6804,7 +6884,7 @@ export function readAuditSweep({ exit = '', raw = '', stderr = '' } = {}) {
     }
     for (const e of sweep.entries) {
       const key = auditRowKey(e);
-      // The seat leg the entry was read on: the low-risk arm's (#33603) or the declaration split's (#35612).
+      // The seat leg the entry was read on: the low-risk arm's (#33603), the declaration split's (#35612) or the workflow-only one.
       const leg = seatLegOf(e);
       if (!(key in readings) || leg?.state === 'breach') readings[key] = auditReadingOf(e);
       if (leg?.state === 'breach') {
@@ -6812,7 +6892,7 @@ export function readAuditSweep({ exit = '', raw = '', stderr = '' } = {}) {
         const head = leg.headSha ? ` on head \`${String(leg.headSha).slice(0, 12)}\`` : '';
         breaches.push({ key, line: `${auditRowName(e)} — ${seatLegName(e)} BREACH — ${auditClean(e.subject)} — commit \`${String(e.sha ?? '').slice(0, 12)}\`; ${who}${head}: ${auditClean(leg.reason)}` });
       }
-      if (leg?.state === 'not-measured') unread.push(`${auditRowName(e)} ${e.arm ? 'low-risk arm' : '`.claude/**` declaration split'} NOT MEASURED: ${auditClean(leg.reason)}`);
+      if (leg?.state === 'not-measured') unread.push(`${auditRowName(e)} ${e.arm ? 'low-risk arm' : seatLegName(e)} NOT MEASURED: ${auditClean(leg.reason)}`);
       if (e?.attributionError) unread.push(`${auditRowName(e)} attribution unavailable: ${auditClean(e.attributionError)}`);
       if (e?.pr == null) {
         unread.push(`${auditRowName(e)} NOT MEASURED — ${auditClean(e.subject)}: a governed landing with no pull request, so no merge, review or record could be read for it. A re-run reads it the same way: rule on it in a comment; it leaves this card when it leaves the 7-day window`);
@@ -7072,8 +7152,8 @@ export function composeAuditCard({ findings, existing = null, ruling = { ruled: 
       '',
       'This card is for the maintainer: the weekly post-merge governed audit (AGENTS.md Prime Directive 14, the',
       'compensating control for seat-landed governed merges) found a seat landing with no same-head at-tier PASS',
-      'record that clears the leg it landed on — the low-risk skills arm, or the `.claude/**` declaration split, whose',
-      'record must also verify the declared `Rule-change:` value — or could not read the whole week. Each BREACH row',
+      'record that clears the leg it landed on — the low-risk skills arm, a workflow-only landing, or the',
+      '`.claude/**` declaration split, whose record must also verify the declared `Rule-change:` value — or could not read the whole week. Each BREACH row',
       'names its leg. A seat landing without its record is a seat violation,',
       'filed and rolled back, and no seat judges it. ⛔ No seat dispatches this card. The audit files nothing on a',
       'clean week and closes nothing, so a `Swept` line past its `next by` deadline means the audit died OR the',
@@ -7553,13 +7633,13 @@ function rearmProxyOrNull(args, what, whatLower) {
  */
 /**
  * Did the sweep read its whole window — the `complete` its JSON carries and the exit-0 condition? Every unread
- * input makes it false: an attribution, a repository, a window edge, an arm reading, a split reading (#35612). Pure.
+ * input makes it false: an attribution, a repository, a window edge, an arm reading, a split reading (#35612), a workflow-only reading. Pure.
  */
-export function sweepComplete({ attributionFailed = false, unaudited = [], edged = [], armUnmeasured = 0, splitUnmeasured = 0 } = {}) {
-  return !attributionFailed && unaudited.length === 0 && edged.length === 0 && armUnmeasured === 0 && splitUnmeasured === 0;
+export function sweepComplete({ attributionFailed = false, unaudited = [], edged = [], armUnmeasured = 0, splitUnmeasured = 0, workflowUnmeasured = 0 } = {}) {
+  return !attributionFailed && unaudited.length === 0 && edged.length === 0 && armUnmeasured === 0 && splitUnmeasured === 0 && workflowUnmeasured === 0;
 }
 
-function reportSweepIncomplete({ unaudited, edged, attributionFailed, rearm, armUnmeasured = 0, splitUnmeasured = 0 }, emit = console.error) {
+function reportSweepIncomplete({ unaudited, edged, attributionFailed, rearm, armUnmeasured = 0, splitUnmeasured = 0, workflowUnmeasured = 0 }, emit = console.error) {
   const why = [];
   // The footer names WHICH precondition failed per repo (#13836): two
   // footers minutes apart used to differ only by a slug list, so a repo
@@ -7570,6 +7650,7 @@ function reportSweepIncomplete({ unaudited, edged, attributionFailed, rearm, arm
   if (attributionFailed) why.push('at least one entry has no merged_by reading on any channel');
   if (armUnmeasured > 0) why.push(`${armUnmeasured} skills landing(s) whose low-risk arm reading or record could not be read — listed with the maintainer's merges, unjudged`);
   if (splitUnmeasured > 0) why.push(`${splitUnmeasured} \`.claude/**\` landing(s) whose declaration-split reading or record could not be read — listed with the maintainer's merges, unjudged`);
+  if (workflowUnmeasured > 0) why.push(`${workflowUnmeasured} workflow-only landing(s) whose diff or record could not be read — listed with the maintainer's merges, unjudged`);
   emit(
     `\n⚠️  sweep INCOMPLETE — ${why.join('; ')}. The list above is printed, but it must not read as\n` +
       `    clean (#4690): "does the maintainer recognise every entry" cannot be answered over repos that\n` +
@@ -7963,8 +8044,11 @@ async function main() {
   let splitUnmeasured = 0;
   const armCandidates = entries.filter((e) => e.pr != null && (e.surfaces ?? []).some((s) => s?.lowRiskVerdict));
   const splitCandidates = entries.filter((e) => e.pr != null && !armCandidates.includes(e) && (e.surfaces ?? []).some((s) => s?.ruleChangeVerdict));
-  const armReaders = armCandidates.length + splitCandidates.length > 0 ? await loadArmReaders() : null;
-  for (const entry of [...armCandidates, ...splitCandidates]) {
+  // The weekly audit also checks the record of a workflow-only seat landing.
+  const workflowCandidates = entries.filter((e) => e.pr != null && (e.surfaces ?? []).length > 0 && e.surfaces.every((s) => s?.splitVerdict));
+  let workflowUnmeasured = 0;
+  const armReaders = armCandidates.length + splitCandidates.length + workflowCandidates.length > 0 ? await loadArmReaders() : null;
+  for (const entry of [...armCandidates, ...splitCandidates, ...workflowCandidates]) {
     const token = entry.attributionChannel === 'env-token' ? process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null : null;
     const api = { apiUrl: ctx.apiUrl, slug: entry.repoSlug ?? GOVERNED_REPOS[0].slug, token };
     const counted = (read) => async (n) => {
@@ -7977,14 +8061,16 @@ async function main() {
     const root = repoById.get(entry.repoId)?.path;
     const leg = { paths: pathsBySha.get(entry.sha) ?? [], repo: entry.repoId, readers: armReaders, fetchers, runGit: checkoutGitReader(root), attribution: entry.attribution ?? null };
     if (armCandidates.includes(entry)) entry.arm = await readArmLanding(entry, leg);
+    else if (workflowCandidates.includes(entry)) entry.workflow = await readWorkflowLanding(entry, leg);
     else entry.ruleChange = await readRuleChangeLanding(entry, leg);
     if (entry.arm?.state === 'not-measured') armUnmeasured += 1;
     if (entry.ruleChange?.state === 'not-measured') splitUnmeasured += 1;
+    if (entry.workflow?.state === 'not-measured') workflowUnmeasured += 1;
   }
 
   const unaudited = repos.filter((r) => r.status !== 'audited');
   const edged = repos.filter((r) => r.status === 'audited' && r.windowIncomplete);
-  const complete = sweepComplete({ attributionFailed, unaudited, edged, armUnmeasured, splitUnmeasured });
+  const complete = sweepComplete({ attributionFailed, unaudited, edged, armUnmeasured, splitUnmeasured, workflowUnmeasured });
   const sweepCode = readSweepCode();
 
   if (args.includes('--json')) {
@@ -8044,7 +8130,7 @@ async function main() {
       flagSupported: process.allowedNodeEnvironmentFlags.has(PROXY_FLAG),
       guard: PROXY_REARM_GUARD,
     });
-    return reportSweepIncomplete({ unaudited, edged, attributionFailed, rearm, armUnmeasured, splitUnmeasured });
+    return reportSweepIncomplete({ unaudited, edged, attributionFailed, rearm, armUnmeasured, splitUnmeasured, workflowUnmeasured });
   }
   return EXIT_SWEPT;
 }
@@ -12553,7 +12639,7 @@ async function selfTest() {
     // the pending split is Tier H on an unread input, so the landing is NOT MEASURED; a measured fact settles Tier H.
     const WF = '.github/workflows/lint.yml';
     assert('⛔ N2-a-workflow-row-beside-a-pending-split-whose-diff-git-cannot-read-is-NOT-MEASURED',
-      await unmeasuredSplit({ paths: [CL, WF] }, /`\.github\/workflows\/\*\*` beside it is Tier H only on an input this sweep does not read/) === true);
+      await unmeasuredSplit({ paths: [CL, WF] }, /`\.github\/workflows\/\*\*` beside it is Tier H only on an input this sweep could not read/) === true);
     assert('N2-control-a-measured-fact-beside-it-settles-Tier-H-a-yes-body-another-Tier-H-row-or-the-size-line',
       await state({ paths: [CL, WF], body: 'Fixes #69\n\nRule-change: yes\n' }, 'tier-h', /declares `Rule-change: yes`/, 'reasons') === true &&
       await state({ paths: [CL, WF, 'AGENTS.md'] }, 'tier-h', /a Tier H row beside it: .*`AGENTS\.md`/, 'reasons') === true &&
@@ -12565,15 +12651,15 @@ async function selfTest() {
     assert('⭐ S2-an-authorized-approval-before-the-landing-CLEARS-a-pending-split-beside-an-unread-workflow-diff',
       approvedBeside?.state === 'cleared' && approvedBeside.by === 'review' && approvedBeside.who?.includes('os-zhuang') && approvedBeside.declared === 'none' && approvedBeside.headSha === HEAD, JSON.stringify(approvedBeside));
     assert('S2-control-the-same-approval-one-hour-after-the-landing-clears-nothing-it-stays-NOT-MEASURED-on-the-unread-diff',
-      await unmeasuredSplit({ ...beside, reviews: [APPROVED('os-zhuang', '2026-11-25T06:00:00Z')] }, /`\.github\/workflows\/\*\*` beside it is Tier H only on an input this sweep does not read/) === true);
+      await unmeasuredSplit({ ...beside, reviews: [APPROVED('os-zhuang', '2026-11-25T06:00:00Z')] }, /`\.github\/workflows\/\*\*` beside it is Tier H only on an input this sweep could not read/) === true);
     const queuedBeside = await run({ ...beside, events: QUEUED('os-zhuang') });
     assert('⭐ S2-an-authorized-enqueue-before-the-landing-CLEARS-a-pending-split-beside-an-unread-workflow-diff',
       queuedBeside?.state === 'cleared' && queuedBeside.by === 'enqueue' && queuedBeside.who?.[0] === 'os-zhuang' && queuedBeside.declared === 'none', JSON.stringify(queuedBeside));
     assert('S2-control-the-same-enqueue-by-the-seat-relay-clears-nothing-it-stays-NOT-MEASURED-on-the-unread-diff',
-      await unmeasuredSplit({ ...beside, events: QUEUED('objectstack-fleet[bot]') }, /`\.github\/workflows\/\*\*` beside it is Tier H only on an input this sweep does not read/) === true);
+      await unmeasuredSplit({ ...beside, events: QUEUED('objectstack-fleet[bot]') }, /`\.github\/workflows\/\*\*` beside it is Tier H only on an input this sweep could not read/) === true);
     assert('S2-a-landing-half-that-does-not-clear-a-breach-or-an-unread-review-thread-stays-NOT-MEASURED-on-the-unread-diff',
-      await unmeasuredSplit({ ...beside, attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) } }, /beside it is Tier H only on an input this sweep does not read/) === true &&
-      await unmeasuredSplit({ ...beside, throws: 'reviews' }, /beside it is Tier H only on an input this sweep does not read/) === true);
+      await unmeasuredSplit({ ...beside, attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) } }, /beside it is Tier H only on an input this sweep could not read/) === true &&
+      await unmeasuredSplit({ ...beside, throws: 'reviews' }, /beside it is Tier H only on an input this sweep could not read/) === true);
     // A workflow diff git DOES read is read as the queue reads it: the landed commit against its first parent, "already
     // in use" on that parent too. `wfGit` answers `was` on the parent and `now` on the landed commit.
     const WF_TEXT = (minutes, added = '') => `name: Lint\non: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    timeout-minutes: ${minutes}\n    steps:\n      - uses: actions/checkout@v7\n${added}`;
@@ -12586,21 +12672,21 @@ async function selfTest() {
       return text;
     };
     const readBeside = { paths: [CL, WF], git: wfGit(WF_TEXT(30)) };
-    assert('⭐ a-read-workflow-diff-with-no-Tier-H-trigger-beside-a-verified-none-is-PASS', await state(readBeside, 'pass') === true, JSON.stringify(await run(readBeside)));
+    assert('⭐ a-read-workflow-diff-with-no-Tier-H-trigger-beside-a-verified-none-is-PASS', ARM_READER_EXPORTS.includes('attachWorkflowReadings') && await state(readBeside, 'pass') === true, JSON.stringify(await run(readBeside)));
     assert('⛔ the-same-landing-with-no-record-is-a-BREACH-never-the-maintainers-merge', await state({ ...readBeside, prRows: [] }, 'breach', /no `## Contract review` record on its head/) === true);
     assert('⛔ a-read-workflow-diff-WITH-a-Tier-H-trigger-is-tier-h-on-the-workflow-row-an-action-the-first-parent-does-not-use-and-an-added-permission',
       await state({ ...readBeside, git: wfGit(WF_TEXT(20, '      - uses: someone/new-action@v1\n')) }, 'tier-h', /a Tier H row beside it: `\.github\/workflows\/\*\*`/, 'reasons') === true &&
       await state({ ...readBeside, git: wfGit(WF_TEXT(20).replace('jobs:', 'permissions:\n  contents: write\njobs:')) }, 'tier-h', /a Tier H row beside it: `\.github\/workflows\/\*\*`/, 'reasons') === true);
     // The inventory base cannot turn the queue's refusal into a PASS: such a landing carries the maintainer's click,
     // and that settles `cleared` before the record is looked for.
-    assert('⭐ an-authorized-approval-or-enqueue-settles-CLEARED-before-the-record-whatever-the-workflow-diff-reads',
+    assert('⭐ an-authorized-approval-or-enqueue-settles-CLEARED-before-the-record-when-the-workflow-diff-reads-Tier-S',
       await state({ ...readBeside, reviews: [APPROVED('os-zhuang')] }, 'cleared') === true && await state({ ...readBeside, events: QUEUED('os-zhuang') }, 'cleared') === true);
     assert('the-size-line-another-Tier-H-row-and-a-yes-body-still-win-over-a-read-workflow-diff',
       await state({ ...readBeside, size: { additions: HUMAN_MERGE_LINE_THRESHOLD + 1, deletions: 0 } }, 'tier-h', /human-merge line/, 'reasons') === true &&
       await state({ ...readBeside, paths: [CL, WF, 'AGENTS.md'] }, 'tier-h', /a Tier H row beside it: `AGENTS\.md`$/, 'reasons') === true &&
       await state({ ...readBeside, body: 'Fixes #69\n\nRule-change: yes\n' }, 'tier-h', /declares `Rule-change: yes`/, 'reasons') === true);
     assert('⛔ a-first-parent-git-cannot-resolve-leaves-the-landing-NOT-MEASURED-with-the-reason-named',
-      await unmeasuredSplit({ ...beside, git: (args) => { if (args[0] === 'rev-parse') throw new Error('fatal: Needed a single revision'); return wfGit(WF_TEXT(30))(args); } }, /this sweep does not read \(.*the first parent of 111111111111 could not be read/) === true);
+      await unmeasuredSplit({ ...beside, git: (args) => { if (args[0] === 'rev-parse') throw new Error('fatal: Needed a single revision'); return wfGit(WF_TEXT(30))(args); } }, /this sweep could not read \(.*the first parent of 111111111111 could not be read/) === true);
     // Which landings the leg binds: a tree whose copy of this file predates the split ran the raw row.
     assert('⭐ a-landing-whose-tree-predates-the-split-is-UNBOUND-unjudged-on-the-maintainers-list-and-reads-no-thread',
       await state({ git: gitOf(OLD_TREE), throws: 'comments' }, 'unbound') === true && ruleChangeSplitBound(gitOf(), LANDED) === true && ruleChangeSplitBound(gitOf(OLD_TREE), LANDED) === false);
@@ -12658,8 +12744,8 @@ async function selfTest() {
       sweepComplete({ attributionFailed: true }) === false && sweepComplete({ unaudited: [{}] }) === false && sweepComplete({ edged: [{}] }) === false);
     assert('⛔ N1-structural-the-sweep-loop-counts-each-unread-split-reading-and-hands-the-count-to-complete-and-the-banner',
       /if \(entry\.ruleChange\?\.state === 'not-measured'\) splitUnmeasured \+= 1;/.test(readFileSync(scriptPath, 'utf8')) &&
-      /const complete = sweepComplete\(\{ attributionFailed, unaudited, edged, armUnmeasured, splitUnmeasured \}\);/.test(readFileSync(scriptPath, 'utf8')) &&
-      /return reportSweepIncomplete\(\{ unaudited, edged, attributionFailed, rearm, armUnmeasured, splitUnmeasured \}\);/.test(readFileSync(scriptPath, 'utf8')));
+      /const complete = sweepComplete\(\{ attributionFailed, unaudited, edged, armUnmeasured, splitUnmeasured, workflowUnmeasured \}\);/.test(readFileSync(scriptPath, 'utf8')) &&
+      /return reportSweepIncomplete\(\{ unaudited, edged, attributionFailed, rearm, armUnmeasured, splitUnmeasured, workflowUnmeasured \}\);/.test(readFileSync(scriptPath, 'utf8')));
     const banner = [];
     reportSweepIncomplete({ unaudited: [], edged: [], attributionFailed: false, rearm: { hint: false }, splitUnmeasured: 1 }, (l) => banner.push(l));
     assert('⛔ an-unmeasured-split-reading-makes-the-sweep-INCOMPLETE-and-says-so', banner.join('').includes('1 `.claude/**` landing(s) whose declaration-split reading or record could not be read'), banner.join(''));
@@ -12667,6 +12753,67 @@ async function selfTest() {
     const own = readFileSync(scriptPath, 'utf8');
     assert('⛔ structural-the-sweep-loop-reads-the-split-leg-for-every-claude-entry-the-arm-leg-does-not-read',
       /const splitCandidates = entries\.filter\(\(e\) => e\.pr != null && !armCandidates\.includes\(e\) && \(e\.surfaces \?\? \[\]\)\.some\(\(s\) => s\?\.ruleChangeVerdict\)\);/.test(own) && /else entry\.ruleChange = await readRuleChangeLanding\(entry, leg\);/.test(own));
+
+    battery('the weekly audit also checks the record of a workflow-only seat landing');
+    // The split leg's fixtures: the same landing with the one path under `.github/workflows/`.
+    const wfEntry = (paths = [WF], size = null) => classifyCommit({ sha: LANDED, date: '2026-11-25T04:30:00Z', subject: 'ci: a timeout (#71)' }, paths, OS, size);
+    const plain = record({ line: null });
+    const runWf = async ({ prRows = [plain], cardRows = [], throws = null, paths = [WF], size = null, rd = readers, attribution = LANDING, reviews = [], events = [], git = wfGit(WF_TEXT(30)), entry = null } = {}) => readWorkflowLanding(entry ?? wfEntry(paths, size), {
+      paths, repo: 'objectstack', readers: rd, runGit: git, attribution,
+      fetchers: {
+        fetchPull: async () => { if (throws === 'pull') throw new Error('HTTP 502'); return { sha: HEAD, body: 'Fixes #69\n', labels: [], fork: { measured: true, isFork: false, headRepo: 'o/r', baseRepo: 'o/r' }, headRef: 'claude/issue-69-x' }; },
+        fetchReviews: async () => { if (throws === 'reviews') throw new Error('HTTP 502'); return reviews; },
+        fetchTimeline: async () => { if (throws === 'timeline') throw new Error('HTTP 502'); return events; },
+        fetchComments: async (n) => { if (throws === 'comments') throw new Error('HTTP 502'); return n === 71 ? prRows : n === 69 ? cardRows : []; },
+      },
+    });
+    const wfState = async (over, want, re = null) => {
+      const v = await runWf(over);
+      return v?.state === want && (re === null || re.test([v.reason, ...(v.reasons ?? [])].join(' | '))) ? true : JSON.stringify(v);
+    };
+    const wfPass = await runWf();
+    assert('⭐ a-workflow-only-landing-on-a-same-head-at-tier-PASS-record-is-PASS-on-the-pull-or-on-its-card',
+      ARM_READER_EXPORTS.includes('recordPassVerdict') && wfPass?.state === 'pass' && wfPass.record.id === 800 && wfPass.headSha === HEAD && (await runWf({ prRows: [], cardRows: [plain] }))?.record?.where === 'card', JSON.stringify(wfPass));
+    assert('⛔ no-record-a-FAIL-one-below-its-tier-on-another-head-after-the-landing-or-by-an-untrusted-author-is-a-BREACH',
+      await wfState({ prRows: [] }, 'breach', /no `## Contract review` record on its head/) === true &&
+      await wfState({ prRows: [record({ line: null, verdict: '**VERDICT: FAIL**' })] }, 'breach', /its record does not read PASS \(it reads FAIL\)/) === true &&
+      await wfState({ prRows: [record({ line: null, tier: 'TIER_DEFAULT' })] }, 'breach', /does not stand at the tier its face owes/) === true &&
+      await wfState({ prRows: [record({ line: null, head: '6'.repeat(40) })] }, 'breach') === true && await wfState({ prRows: [record({ line: null, at: '2026-11-25T06:00:00Z' })] }, 'breach') === true &&
+      await wfState({ prRows: [record({ line: null, by: 'some-commenter' })] }, 'breach') === true && await wfState({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) } }, 'breach', /landed as 777777777777/) === true);
+    assert('⭐ an-authorized-approval-or-enqueue-settles-it-CLEARED-a-seat-enqueue-does-not',
+      await wfState({ prRows: [], reviews: [APPROVED('os-zhuang')] }, 'cleared') === true && await wfState({ prRows: [], events: QUEUED('os-zhuang') }, 'cleared') === true &&
+      await wfState({ prRows: [], events: QUEUED('objectstack-fleet[bot]') }, 'breach') === true);
+    assert('⭐ a-Tier-H-trigger-or-the-size-line-is-tier-h-with-its-reason-and-reads-no-pull',
+      await wfState({ git: wfGit(WF_TEXT(20, '      - uses: someone/new-action@v1\n')), throws: 'pull' }, 'tier-h', /lint\.yml: .*someone\/new-action/) === true &&
+      await wfState({ size: { additions: HUMAN_MERGE_LINE_THRESHOLD + 1, deletions: 0 }, throws: 'pull' }, 'tier-h', /human-merge line/) === true);
+    assert('⛔ every-read-that-fails-is-NOT-MEASURED-an-unread-diff-too-unless-an-approval-clears-it',
+      await wfState({ throws: 'pull' }, 'not-measured', /its pull request could not be read/) === true && await wfState({ throws: 'timeline' }, 'not-measured', /its timeline could not be read/) === true &&
+      await wfState({ throws: 'reviews' }, 'not-measured', /its reviews could not be read/) === true && await wfState({ throws: 'comments' }, 'not-measured', /comment thread could not be read/) === true &&
+      await wfState({ attribution: null }, 'not-measured', /its merge could not be read/) === true && await wfState({ rd: { available: false, reason: 'no guard' } }, 'not-measured', /no guard/) === true &&
+      await wfState({ git: gitOf() }, 'not-measured', /its workflow diff could not be read/) === true && await wfState({ git: gitOf(), reviews: [APPROVED('os-zhuang')] }, 'cleared') === true &&
+      await wfState({ git: gitOf(), attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) } }, 'not-measured', /its workflow diff could not be read/) === true &&
+      await wfState({ entry: wfEntry(), paths: [WF, 'AGENTS.md'] }, 'not-measured', /a governed file of it has no split reading/) === true);
+    assert('the-leg-reads-only-an-entry-with-a-PR-whose-every-governed-file-is-a-workflow',
+      (await runWf({ entry: { ...wfEntry(), pr: null } })) === null && (await runWf({ entry: entryOf([CL, WF]) })) === null && (await runWf({ entry: wfEntry([WF, 'AGENTS.md']) })) === null &&
+      wfEntry([WF, 'README.md']).surfaces.length === 1 && (await runWf({ paths: [WF, 'README.md'] }))?.state === 'pass');
+    const wfAt = (pr, workflow) => ({ ...wfEntry(), pr, subject: `ci: y (#${pr})`, attribution: { mergedBy: 'os-steve', mergedAt: MERGED_AT, title: 't', size: null }, attributionChannel: 'env-token', workflow });
+    const wfBreach = wfAt(82, { state: 'breach', headSha: HEAD, reason: 'no record', record: {} });
+    const wfReport = renderReport({ window: dateWindowFor('2026-11-24T00:00:00Z'), repos: allAudited, scanned: 4, lookups: 4,
+      entries: [wfAt(81, wfPass), wfBreach, wfAt(83, { state: 'tier-h', headSha: null, reasons: ['r'] }), wfAt(84, { state: 'cleared', by: 'review', who: ['os-zhuang'], headSha: HEAD }), wfAt(85, { state: 'not-measured', reason: 'x', headSha: null })] });
+    const wfApart = wfReport.indexOf('  Workflow-only seat landings');
+    assert('⭐ PASS-and-BREACH-rows-are-listed-apart-and-counted-the-others-stay-on-the-maintainers-list',
+      wfReport.includes('of which 2 are workflow-only seat landings, 1 of them ⛔ BREACH') && wfApart > 0 && [81, 82].every((n) => wfReport.indexOf(`PR #${n}`) > wfApart) && [83, 84, 85].every((n) => { const at = wfReport.indexOf(`PR #${n}`); return at > 0 && at < wfApart; }) &&
+      ['✅ workflow-only landing on head 222222222222: same-head at-tier PASS record PR comment 800', '⛔ BREACH — workflow-only landing on head', 'workflow-only landing: Tier H — r', 'cleared by an authorized approval (os-zhuang)', 'workflow-only landing NOT MEASURED — x'].every((w) => wfReport.includes(w)), wfReport);
+    const wfCard = readAuditSweep({ exit: '2', raw: sweep([wfAt(81, wfPass), wfBreach, wfAt(85, { state: 'not-measured', reason: 'x' })]) });
+    assert('⭐ the-audit-card-files-a-workflow-only-BREACH-and-lists-an-unread-one-each-named-as-that-leg',
+      wfCard.verdict === 'breach-and-unread' && wfCard.breaches.length === 1 && wfCard.breaches[0].line.startsWith('PR #82 — workflow-only landing BREACH — ') && wfCard.unread.some((u) => u.startsWith('PR #85 workflow-only landing NOT MEASURED')) &&
+      wfCard.readings['PR #85'] === 'NOT MEASURED as a workflow-only landing' && /a workflow-only landing/.test(AUDIT_BREACH_WHAT), JSON.stringify(wfCard));
+    const wfBanner = [];
+    reportSweepIncomplete({ unaudited: [], edged: [], attributionFailed: false, rearm: { hint: false }, workflowUnmeasured: 1 }, (l) => wfBanner.push(l));
+    assert('⛔ an-unread-one-makes-the-sweep-INCOMPLETE-and-the-loop-reads-counts-and-hands-it-on',
+      sweepComplete({ workflowUnmeasured: 1 }) === false && wfBanner.join('').includes('1 workflow-only landing(s) whose diff or record could not be read') &&
+      /const workflowCandidates = entries\.filter\(\(e\) => e\.pr != null && \(e\.surfaces \?\? \[\]\)\.length > 0 && e\.surfaces\.every\(\(s\) => s\?\.splitVerdict\)\);/.test(own) &&
+      /else if \(workflowCandidates\.includes\(entry\)\) entry\.workflow = await readWorkflowLanding\(entry, leg\);/.test(own) && /if \(entry\.workflow\?\.state === 'not-measured'\) workflowUnmeasured \+= 1;/.test(own), wfBanner.join(''));
   }
 
   // ── ⭐ the weekly audit card: every reading the job files on, both ways (#33814) ──

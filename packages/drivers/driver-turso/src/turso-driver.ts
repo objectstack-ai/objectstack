@@ -1262,6 +1262,8 @@ export const REMOTE_FACE_ANSWERS = {
   textCollationForNewTables: 'inherited',
   // [#45965] `undefined`, as on every database that is no MySQL server.
   serverProduct: 'inherited',
+  // [#47173] `true`: libSQL is no MySQL server.
+  serverWindowFunctions: 'inherited',
   // Pure functions of the registries the remote arms read themselves.
   temporalFilterValue: 'inherited',
   temporalFilterColumnSql: 'inherited',

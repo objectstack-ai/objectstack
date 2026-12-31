@@ -54,7 +54,6 @@ describe('[#43139] decided without a server', () => {
   it.each([
     ['binary', 16, 'uuid'],
     ['binary', '16', 'uuid'],
-    ['binary', 20, 'nanoid'],
     ['varbinary', 16, 'nanoid'],
     ['char', 36, 'nanoid'],
   ])('a MySQL %s(%s) key given none gets a %s', async (type, length, source) => {

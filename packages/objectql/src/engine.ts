@@ -5372,6 +5372,7 @@ export class ObjectQL implements IObjectQLEngine {
         get drivers() { return readDrivers(); },
         get defaultDriver() { return readDefaultDriver(); },
         summaryBatchStore: this.summaryBatchStore,
+        openUnitOwner: (...a) => this.openUnitOwner(...a),
       };
       return execute.call(host, command, options);
   }
@@ -5404,11 +5405,11 @@ export class ObjectQL implements IObjectQLEngine {
    *   which THROWS {@link TransactionUnsupportedError} instead (#5696 point 1).
    * - On callback success the transaction is committed; on any thrown error
    *   it is rolled back and the original error is re-thrown.
-   * - The transaction covers ONE driver's connection — the default one — as
-   *   ADR-0119 D1 declared and this engine still provides (no two-phase
-   *   commit). What a write routed elsewhere gets is decided by
-   *   {@link enforceTransactionOrigin} (#5351 / #5696, 2026-08-06 ruling): a
-   *   BUSINESS write is refused with
+   * - The transaction covers ONE driver's connection, as ADR-0119 D1 declared
+   *   (no two-phase commit): the primary, or the declared datasource that
+   *   `datasourceMapping` keeps the objects in (`unitDatasourceOf`).
+   *   {@link enforceTransactionOrigin} decides what a write routed elsewhere
+   *   gets (#5351 / #5696, 2026-08-06 ruling): a BUSINESS write is refused with
    *   {@link CrossDatasourceTransactionWriteError}; an append-only SYSTEM
    *   LEDGER (`lifecycle.class` audit / telemetry / event) is carved out and
    *   executed OUTSIDE the transaction, so it survives a rollback — the orphan
@@ -5447,6 +5448,10 @@ export class ObjectQL implements IObjectQLEngine {
   private isClosedUnitHandle(handle: unknown): boolean {
     // [#29986 codemod] The body moved to `engine-transactions-section.ts`, its docblock with it (see `TransactionsSectionHost`).
     return TransactionsSectionFacet.isClosedUnitHandle.call(transactionsSectionHost.of(this), handle);
+  }
+
+  private openUnitOwner(handle: unknown): IDataDriver | undefined {
+    return TransactionsSectionFacet.openUnitOwner.call(transactionsSectionHost.of(this), handle);
   }
 
   private newTransactionScope(owner: IDataDriver): TransactionScope {
@@ -5802,10 +5807,8 @@ export class ObjectQL implements IObjectQLEngine {
       collectCascadeDeleteSet: (...a) => engine.collectCascadeDeleteSet(...a),
       count: (...a) => engine.count(...a),
       countReferencingRowsOutside: (...a) => engine.countReferencingRowsOutside(...a),
-      get defaultDriver() { return engine.defaultDriver; },
       delete: (...a) => engine.delete(...a),
       deleteRestrictedError: (...a) => engine.deleteRestrictedError(...a),
-      get drivers() { return engine.drivers; },
       fileReferenceCheckElevation: (...a) => engine.fileReferenceCheckElevation(...a),
       find: (...a) => engine.find(...a),
       getDriver: (...a) => engine.getDriver(...a),
@@ -5937,8 +5940,6 @@ export class ObjectQL implements IObjectQLEngine {
       get _defaultBodyRunner() { return engine._defaultBodyRunner; },
       set _defaultBodyRunner(v) { engine._defaultBodyRunner = v; },
       get _registry() { return engine._registry; },
-      get defaultDriver() { return engine.defaultDriver; },
-      get drivers() { return engine.drivers; },
       facade: engine,
       get functions() { return engine.functions; },
       get functionHolders() { return engine.functionHolders; },
@@ -6201,7 +6202,6 @@ export class ObjectQL implements IObjectQLEngine {
     }));
     transactionsSectionHost.install((engine) => ({
       datasourceNameOf: (...a) => engine.datasourceNameOf(...a),
-      get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; }, facade: engine,
       newTransactionScope: (...a) => engine.newTransactionScope(...a),
       get openedUnits() { return engine.openedUnits; },

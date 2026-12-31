@@ -19,6 +19,10 @@
  * which is exactly what stayed green for the entire life of the defect. So the
  * `data` service here is a real `ObjectQL` over a recording driver, and the
  * assertions are on what a FLOW RUN reports.
+
+ *
+ * [#47162] `update_record` on a roll-up is driven here too, on the same real
+ * engine: the engine takes that value from an elevated run as well.
  */
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
@@ -80,7 +84,7 @@ async function makeStack() {
     logger,
     getService: (n: string) => (n === 'data' ? engine : undefined),
   } as any);
-  return { automation, engine, creates };
+  return { automation, engine, creates, driver };
 }
 
 function seedFlow(name: string, runAs?: 'system' | 'user') {
@@ -138,5 +142,48 @@ describe('#14147 — a NON-system create_record now receives the readonly drop',
     const runs = await automation.listRuns('seed_sys');
     const step = runs[0].steps.find((s: any) => s.nodeId === 'mk')!;
     expect(step.warnings, 'no warning is manufactured for a write that landed').toBeUndefined();
+  });
+});
+
+describe('[#47162] an update_record stores no value of its own in a roll-up, whatever the flow runs as', () => {
+  it.each(['user', 'system'] as const)('runAs %s: the rest is stored, the run succeeds, and the step names the field', async (runAs) => {
+    const { automation, engine, driver } = await makeStack();
+    engine.registry.registerObject({
+      name: 'duly_line',
+      fields: { id: { name: 'id', type: 'text', primaryKey: true }, amount: { name: 'amount', type: 'number' }, shelf: { name: 'shelf', type: 'lookup', reference: 'duly_shelf' } },
+    } as any, 'test');
+    engine.registry.registerObject({
+      name: 'duly_shelf',
+      fields: {
+        id: { name: 'id', type: 'text', primaryKey: true },
+        title: { name: 'title', type: 'text' },
+        total: { name: 'total', type: 'summary', summaryOperations: { object: 'duly_line', field: 'amount', function: 'sum', relationshipField: 'shelf' } },
+      },
+    } as any, 'test');
+    const row = { id: 's1', title: 'old', total: 30 };
+    const updates: Array<Record<string, unknown>> = [];
+    driver.find = async () => [{ ...row }];
+    driver.findOne = async () => ({ ...row });
+    driver.update = async (_o: string, id: string, data: Record<string, unknown>) => { updates.push({ ...data }); return { ...row, id, ...data }; };
+
+    automation.registerFlow('own_total', {
+      name: 'own_total', label: 'own_total', type: 'autolaunched', runAs,
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'set', type: 'update_record', label: 'Set', config: { objectName: 'duly_shelf', filter: { id: 's1' }, fields: { title: 'flow', total: 999 } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'set' }, { id: 'e2', source: 'set', target: 'end' }],
+    } as any);
+    expect((await automation.execute('own_total', { userId: 'u1' })).success).toBe(true);
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ title: 'flow' });
+    expect(updates[0]).not.toHaveProperty('total');
+    const step = (await automation.listRuns('own_total'))[0].steps.find((s: any) => s.nodeId === 'set')!;
+    expect(step.status).toBe('success');
+    expect(step.warnings).toHaveLength(1);
+    expect(step.warnings![0]).toContain('update_record(duly_shelf)');
+    expect(step.warnings![0]).toContain('total');
   });
 });

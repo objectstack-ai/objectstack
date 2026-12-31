@@ -6047,7 +6047,9 @@ export class ObjectStackProtocolImplementation implements
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
+        const readEngine = () => this.engine;
         const host: ThisParameterType<typeof updateManyData> = {
+            get engine() { return readEngine(); },
             assertObjectRegistered: (...a) => this.assertObjectRegistered(...a),
             buildRolledBackBatchResponse: (...a) => this.buildRolledBackBatchResponse(...a),
             buildUpdateManyResponse: (...a) => this.buildUpdateManyResponse(...a),

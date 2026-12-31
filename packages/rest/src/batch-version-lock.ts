@@ -48,31 +48,48 @@
  * - The object's driver does not declare `supports.lockRows` (the in-memory and
  *   MongoDB drivers): the comparison is only a read there, as it is for a
  *   cascading versioned delete (`DriverCapabilities.lockRows`).
- * - The object lives on another datasource than the default one, on which the
- *   engine opens the batch's transaction: the handle is not that driver's, and
- *   the engine refuses the operation's write itself. This reads the default
- *   driver as the transaction's owner, which holds because the route opens the
- *   transaction. A caller that ran it inside a unit opened on another driver
- *   would have to name that driver instead.
+ * - The object lives on another datasource than the one the engine opens the
+ *   batch's transaction on: the handle is not that driver's, and the engine
+ *   refuses the operation's write itself. {@link lockingDriver} asks the engine
+ *   whether a unit covers the object (`canRequireTransaction`), since a unit
+ *   opens on the primary driver or on the default datasource the project
+ *   declares (#47276). That holds because the route opens the transaction. A
+ *   caller that ran it inside a unit opened on another driver would have to
+ *   name that driver instead.
  */
 
 import type { StandardErrorCode } from '@objectstack/spec/api';
-import type { IDataDriver, IDataEngine } from '@objectstack/spec/contracts';
+import type { IDataDriver, IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { DriverOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import { StorageNameMapping } from '@objectstack/spec/system';
 
 /** The engine members the locks are taken through; an engine without the driver getters (a double) takes none. */
-type LockingEngine = Pick<IDataEngine, 'find' | 'getDefaultDriverName' | 'getDriverByName' | 'getDriverForObject'> & {
+type LockingEngine = Pick<IDataEngine, 'find' | 'getDefaultDriverName' | 'getDriverByName' | 'getDriverForObject'> & Pick<IObjectQLEngine, 'canRequireTransaction'> & {
     readonly registry?: { getObject?(name: string): Parameters<typeof StorageNameMapping.resolveTableName>[0] | undefined };
 };
 
 /** The security layer refusing the caller's read of the object, by its declared code (ADR-0112). */
 const READ_REFUSED: StandardErrorCode = 'PERMISSION_DENIED';
 
-/** The default driver, on which the batch's transaction opens, when it can lock rows. */
-function lockingDriver(engine: LockingEngine): IDataDriver | undefined {
-    const driver = engine.getDriverByName?.(engine.getDefaultDriverName?.() ?? '');
-    return driver?.supports?.lockRows === true ? driver : undefined;
+/** A row to lock, and the driver that serves it: the one the transaction opens on. */
+interface LockableRow {
+    readonly driver: IDataDriver;
+    readonly table: string;
+    readonly id: string;
+}
+
+/**
+ * The driver that serves `object`, when the batch's transaction opens on it and
+ * it can lock rows. An engine that does not say which objects a transaction
+ * covers (a double) opens it on its default driver.
+ */
+function lockingDriver(engine: LockingEngine, object: string): IDataDriver | undefined {
+    const driver = engine.getDriverForObject?.(object);
+    if (driver?.supports?.lockRows !== true) return undefined;
+    const covered = typeof engine.canRequireTransaction === 'function'
+        ? engine.canRequireTransaction(object)
+        : driver === engine.getDriverByName?.(engine.getDefaultDriverName?.() ?? '');
+    return covered ? driver : undefined;
 }
 
 /** `records` as ids by key, each id once. */
@@ -88,7 +105,7 @@ function idsBy(records: Iterable<readonly [key: string, id: string]>): Map<strin
 
 /**
  * The stored rows of `records` {@link lockVersionedRows} may lock: the ones
- * the engine returns to `context`, on objects the locking driver serves. Call
+ * the engine returns to `context`, on objects a {@link lockingDriver} serves. Call
  * it before the transaction opens. A caller refused the read of an object has
  * no row of it here; any other failure of the read propagates. An object no
  * one registered is left to the comparison, which refuses it.
@@ -97,17 +114,16 @@ export async function lockableVersionedRows(
     engine: LockingEngine,
     records: ReadonlyArray<{ object: string; id: string }>,
     context: EngineQueryOptions['context'],
-): Promise<Array<{ table: string; id: string }>> {
-    const driver = lockingDriver(engine);
-    if (!driver) return [];
-    const lockable: Array<{ table: string; id: string }> = [];
+): Promise<LockableRow[]> {
+    const lockable: LockableRow[] = [];
     for (const [object, ids] of idsBy(records.map((r) => [r.object, r.id] as const))) {
         const schema = engine.registry?.getObject?.(object);
-        if (!schema || engine.getDriverForObject?.(object) !== driver) continue;
+        const driver = schema && lockingDriver(engine, object);
+        if (!driver) continue;
         const table = StorageNameMapping.resolveTableName(schema);
         try {
             const rows = await engine.find(object, { where: { id: { $in: [...ids] } }, fields: ['id'], context });
-            for (const row of rows) lockable.push({ table, id: String(row.id) });
+            for (const row of rows) lockable.push({ driver, table, id: String(row.id) });
         } catch (error: unknown) {
             if ((error as { code?: unknown } | null)?.code !== READ_REFUSED) throw error;
         }
@@ -117,14 +133,16 @@ export async function lockableVersionedRows(
 
 /**
  * Lock `rows` until `transaction` ends, all of them, before any is compared.
- * A row that is gone by now locks nothing.
+ * A row that is gone by now locks nothing. Each row names its driver, so this
+ * cannot choose another one than {@link lockableVersionedRows} did.
  */
 export async function lockVersionedRows(
-    engine: LockingEngine,
-    rows: ReadonlyArray<{ table: string; id: string }>,
+    _engine: LockingEngine,
+    rows: readonly LockableRow[],
     transaction: DriverOptions['transaction'],
 ): Promise<void> {
-    const driver = lockingDriver(engine);
+    // Every row's driver is the one the transaction opens on, so they have one.
+    const driver = rows[0]?.driver;
     if (!driver || transaction === undefined) return;
     // By table, so two spellings of one object are one entry in the order.
     const idsByTable = idsBy(rows.map((r) => [r.table, r.id] as const));

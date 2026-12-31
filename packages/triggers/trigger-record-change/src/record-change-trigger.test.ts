@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi } from 'vitest';
-import { STARTED_BY_KEY, markRunCaller } from '@objectstack/core';
+import { STARTED_BY_KEY, markRunCaller, suppliedBy } from '@objectstack/core';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { ExpressionEngine } from '@objectstack/formula';
@@ -178,6 +178,16 @@ describe('RecordChangeTrigger', () => {
         ['the user an elevated write names', { api: { executionContext: { isSystem: true, userId: 'u9' } } }, { kind: 'person', userId: 'u9' }],
         ['nobody, by an elevated write that names none', { api: { executionContext: { isSystem: true } } }, { kind: 'system' }],
         ['a writer the write does not tell', { session: {} }, { kind: 'unknown' }],
+        [
+            'everybody who supplied the values of the run that wrote it, and not the user its write names',
+            { api: { executionContext: suppliedBy({ isSystem: true, userId: 'approver' }, [{ kind: 'person', userId: 'u9' }, { kind: 'guest' }]) } },
+            [{ kind: 'person', userId: 'u9' }, { kind: 'guest' }],
+        ],
+        [
+            'the user it names, where the list of that run did not travel with it',
+            { api: { executionContext: JSON.parse(JSON.stringify(suppliedBy({ isSystem: true, userId: 'approver' }, [{ kind: 'person', userId: 'u9' }]))) } },
+            { kind: 'person', userId: 'approver' },
+        ],
     ])('says whose write started the run: %s', async (_who, write, supplier) => {
         const { engine, hooks } = fakeEngine();
         const seen: AutomationContext[] = [];

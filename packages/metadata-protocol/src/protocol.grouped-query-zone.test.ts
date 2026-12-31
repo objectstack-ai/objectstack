@@ -57,11 +57,37 @@ describe('[#47142] findData: a grouped query with orderBy', () => {
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
     });
 
-    it('CONTROL — no orderBy: the engine is handed no read option', async () => {
-        const aggregate = vi.fn(async () => [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }]);
-        const { orderBy: _orderBy, ...unsorted } = query;
-        expect(await door(aggregate).findData({ object: 'deal', query: unsorted } as never))
+    const { orderBy: _orderBy, limit: _limit, ...whole } = query;
+
+    it('[#47173] a limit and no orderBy asks for the group keys\' order and may be declined; then the groups are read unordered', async () => {
+        const aggregate = vi.fn(async (_object: string, _query: any, options?: any) => {
+            if (!options) return [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }];
+            options[ORDER_CUT].declined = { reason: 'no statement orders them' };
+            return [];
+        });
+        expect(await door(aggregate).findData({ object: 'deal', query: { ...whole, limit: 1 } } as never))
             .toEqual({ object: 'deal', records: [{ closed_at: null, n: 2 }], total: 2, hasMore: true });
+        expect(aggregate).toHaveBeenCalledTimes(2);
+        expect(aggregate.mock.calls[0]![2][ORDER_CUT]).toMatchObject({ orderBy: [], limit: 1, declinable: true });
+        expect(aggregate.mock.calls[1]).toHaveLength(2);
+    });
+
+    it('[#47173] an offset and no orderBy asks for the same order, and may not be declined', async () => {
+        const aggregate = vi.fn(async (_object: string, _query: any, options?: any) => {
+            options[ORDER_CUT].outcome = { kind: 'served', totalGroups: 3 };
+            return [{ closed_at: 'x', n: 1 }];
+        });
+        expect(await door(aggregate).findData({ object: 'deal', query: { ...whole, limit: 1, offset: 1 } } as never))
+            .toEqual({ object: 'deal', records: [{ closed_at: 'x', n: 1 }], total: 3, hasMore: true });
+        expect(aggregate.mock.calls[0]![2][ORDER_CUT]).toMatchObject({ orderBy: [], limit: 1, offset: 1 });
+        expect(aggregate.mock.calls[0]![2][ORDER_CUT]).not.toHaveProperty('declinable');
+    });
+
+    // With a `limit` this control moved: the first page now takes the group keys' order, above.
+    it('CONTROL — no orderBy, limit or offset: the engine is handed no read option', async () => {
+        const aggregate = vi.fn(async () => [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }]);
+        expect(await door(aggregate).findData({ object: 'deal', query: whole } as never))
+            .toEqual({ object: 'deal', records: [{ closed_at: null, n: 2 }, { closed_at: 'x', n: 1 }], total: 2, hasMore: false });
         expect(aggregate.mock.calls[0]).toHaveLength(2);
     });
 });

@@ -179,6 +179,13 @@ export * from './flow-cycle.js';
 // rule `validateApprovalClosedStates` asks it at every authoring door.
 export * from './approval-opening.js';
 
+// The record reads a flow's definition declares for its inputs: one walk for
+// the doors that start a flow by name, the steps that call one, and lint.
+export * from './flow-record-reads.js';
+// What a `map` step hands on that is made of its items' own `id`: one reading
+// for the step and lint.
+export * from './flow-item-ids.js';
+
 // [epic cloud#3652 Q3] The package upgrade plan — one comparison of an installed
 // package version with the incoming one, read by `os diff`, the marketplace
 // install door's dry run and the `manifest` service's `planUpgrade`, so the

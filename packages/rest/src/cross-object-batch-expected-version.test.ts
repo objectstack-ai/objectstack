@@ -68,10 +68,17 @@ function makeRes() {
 /** The driver stamps `updated_at` to the millisecond: let the clock move. */
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-async function boot(opts: { withoutVersionCheck?: boolean } = {}) {
+async function boot(opts: { withoutVersionCheck?: boolean; declaredDefault?: boolean } = {}) {
   const engine = new ObjectQL();
   liveEngines.push(engine);
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+  if (opts.declaredDefault) {
+    // [#47276] The project declares where its objects are; the primary holds none of them.
+    const home = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    Object.defineProperty(home, 'name', { value: 'home' });
+    engine.registerDriver(home);
+    engine.setDatasourceMapping([{ default: true, datasource: 'home' }]);
+  }
   await engine.init();
   engine.registry.registerObject(INVOICE as any);
   engine.registry.registerObject(LINE as any);
@@ -346,7 +353,7 @@ describe('[#43202] the version phase locks every versioned row before it compare
    * the invoice's stored total, under the lock its write would take (#46412).
    */
   function traceReads(engine: ObjectQL) {
-    const driver: any = engine.getDriverByName(engine.getDefaultDriverName()!);
+    const driver: any = engine.getDriverForObject('ev_invoice');
     const reads: Array<{ object: string; where: unknown; lock: boolean; hold: unknown; total: boolean; transaction: unknown }> = [];
     for (const verb of ['find', 'findOne'] as const) {
       const run = driver[verb].bind(driver);
@@ -437,6 +444,31 @@ describe('[#43202] the version phase locks every versioned row before it compare
     const answer = await ctx.batch([{ object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' } }]);
     expect(answer.status).toBe(200);
     expect(reads.filter((r) => r.lock)).toEqual([]);
+  });
+
+  const versioned = (ctx: Awaited<ReturnType<typeof boot>>) => ctx.batch([
+    { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' }, expectedVersion: ctx.asRead.invoice.updated_at },
+  ]);
+
+  it('[#47276] on a default datasource the project declares, that datasource\'s driver is asked, in the batch\'s transaction', async () => {
+    const ctx = await boot({ declaredDefault: true });
+    const { driver, reads } = traceReads(ctx.engine);
+    expect(driver.name).toBe('home');
+    expect((await versioned(ctx)).status).toBe(200);
+    const locks = reads.filter((r) => r.lock);
+    expect(locks.map((r) => r.where)).toEqual([{ id: { $in: ['inv-1'] } }]);
+    expect(locks[0]!.transaction).toBeDefined();
+    expect(reads.find((r) => r.transaction !== undefined)).toBe(locks[0]);
+  });
+
+  it('[#47276] an engine that does not say which objects a transaction covers: its default driver is asked, and no other', async () => {
+    for (const [declaredDefault, asked] of [[false, 1], [true, 0]] as const) {
+      const ctx = await boot({ declaredDefault });
+      Object.assign(ctx.engine, { canRequireTransaction: undefined });
+      const { reads } = traceReads(ctx.engine);
+      expect((await versioned(ctx)).status).toBe(200);
+      expect(reads.filter((r) => r.lock)).toHaveLength(asked);
+    }
   });
 
   it('a driver that does not declare supports.lockRows is not asked, and the version is still compared', async () => {

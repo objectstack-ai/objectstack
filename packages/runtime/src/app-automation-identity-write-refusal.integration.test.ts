@@ -54,7 +54,8 @@ import '@objectstack/metadata';
 import { ObjectQL, bindHooksToEngine, wrapDeclarativeHook } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { PermissionSetSchema } from '@objectstack/spec/security';
-import { APP_AUTOMATION_ELEVATIONS, appAutomationElevationOf, type AppAutomationElevation } from '@objectstack/core';
+import { APP_AUTOMATION_ELEVATIONS, appAutomationElevationOf, runImport, type AppAutomationElevation } from '@objectstack/core';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysJob, SysJobRun } from '@objectstack/platform-objects/audit';
 import { DbJobAdapter } from '@objectstack/service-job';
 import { SecurityPlugin } from '@objectstack/plugin-security';
@@ -941,6 +942,105 @@ describe('a scheduled job follows the same write rules as the app\'s other code'
     expect(runs.get('qa_doors')!.error).toBe(null);
     expect(sent).toHaveLength(1);
     expect(appended).toHaveLength(1);
+  }, 30000);
+
+  it.each(FORMS)('[#47162] a job %s stores no total of its own in a roll-up: the rest of the write is stored', async (form) => {
+    const engine = await boot([SysJob, SysJobRun, ...SHELF_AND_LINES]);
+    await seedShelf(engine);
+    const { runs } = await runJobs(engine, [{
+      name: 'qa_total',
+      body: `await ctx.api.object('qa_shelf').update({ id: 's1', title: 'job', total: 999 });`,
+      handler: async ({ ql, executionContext }) => {
+        await (ql as unknown as ObjectQL).update('qa_shelf', { id: 's1', title: 'job', total: 999 }, { context: executionContext } as never);
+      },
+    }], form, 'trigger');
+    expect(runs.get('qa_total')!.error).toBe(null);
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ title: 'job', total: 30 });
+  }, 30000);
+
+  it('[#47162] an import a job starts, historical ones included, does not either, and its row names the drop', async () => {
+    const engine = await boot([SysJob, SysJobRun, ...SHELF_AND_LINES]);
+    await seedShelf(engine);
+    const load = (context: unknown, treatAsHistorical: boolean) => runImport({
+      p: new ObjectStackProtocolImplementation(engine as never) as never, objectName: 'qa_shelf', context: context as never,
+      rows: [{ id: 's1', title: 'import', total: 999 }], metaMap: new Map(), writeMode: 'update', matchFields: ['id'],
+      dryRun: false, runAutomations: true, treatAsHistorical, trimWhitespace: true, createMissingOptions: false, skipBlankMatchKey: false,
+    });
+    const answers: any[] = [];
+    const { runs } = await runJobs(engine, [{
+      name: 'qa_import',
+      body: '',
+      handler: async ({ executionContext }) => { for (const historical of [false, true]) answers.push(await load(executionContext, historical)); },
+    }], 'handler', 'trigger');
+    expect(runs.get('qa_import')!.error).toBe(null);
+    for (const answer of answers) {
+      expect(answer).toMatchObject({ updated: 1, errors: 0 });
+      expect(answer.results[0].droppedFields).toEqual([{ object: 'qa_shelf', fields: ['total'], reason: 'readonly' }]);
+    }
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ title: 'import', total: 30 });
+    // CONTROL: the historical import platform code runs keeps the total it carries.
+    expect(await load(PLATFORM, true)).toMatchObject({ updated: 1, errors: 0 });
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ total: 999 });
+  }, 30000);
+});
+
+/** [#47162] A parent with a roll-up, and its lines. */
+const SHELF_AND_LINES = [
+  inline('qa_shelf', ['title', 'organization_id'], {
+    fields: {
+      id: pk, title: text('title'), organization_id: text('organization_id'),
+      total: { name: 'total', type: 'summary', summaryOperations: { object: 'qa_line', field: 'amount', function: 'sum', relationshipField: 'shelf' } },
+    },
+  }),
+  inline('qa_line', [], {
+    fields: {
+      id: pk, organization_id: text('organization_id'), amount: { name: 'amount', type: 'number' },
+      shelf: { name: 'shelf', type: 'lookup', reference: 'qa_shelf' },
+    },
+  }),
+];
+/** One parent whose two lines sum to 30, stored as the platform writes them. */
+async function seedShelf(engine: ObjectQL): Promise<void> {
+  const context = { ...PLATFORM };
+  await engine.insert('qa_shelf', { id: 's1', title: 'old' }, { context } as never);
+  await engine.insert('qa_line', [{ id: 'l1', shelf: 's1', amount: 10 }, { id: 'l2', shelf: 's1', amount: 20 }], { context } as never);
+  expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ total: 30 });
+}
+
+/**
+ * [#47162] The ruling 「应用代码都不能改」 (2026-12-30), on the bodies the platform
+ * really runs: a value of their own for a roll-up is not stored on an update,
+ * though each runs as the system. The doors of the engine, the report and the
+ * refusal: `summary-hook-overwrite-47095.test.ts` (objectql).
+ */
+describe('[#47162] a hook and an action store no total of their own in a roll-up', () => {
+  const bindOwnTotal = (engine: ObjectQL, hook: Record<string, unknown>) => bindHooksToEngine(engine, [{
+    name: 'qa_own_total', object: 'qa_shelf', events: ['afterUpdate'],
+    body: {
+      language: 'js',
+      source: `if (ctx.input.title !== 'hook') await ctx.api.object('qa_shelf').update({ id: 's1', title: 'hook', total: 999 });`,
+      capabilities: ['api.read', 'api.write'],
+    },
+    ...hook,
+  } as any], { packageId: 'qa' });
+
+  it.each([{}, { runAs: 'system' }])('a sandboxed hook body of the parent, %o, when a line changes and when the parent is edited', async (hook) => {
+    const engine = await boot(SHELF_AND_LINES);
+    await seedShelf(engine);
+    bindOwnTotal(engine, hook);
+    await engine.update('qa_line', { id: 'l1', amount: 15 }, { context: { ...PLATFORM } } as never);
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ title: 'hook', total: 35 });
+    await engine.update('qa_shelf', { id: 's1', title: 'edited' }, { context: { ...PLATFORM } } as never);
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ title: 'hook', total: 35 });
+  }, 30000);
+
+  it('an action body, through `ctx.api` and through `ctx.engine`', async () => {
+    const engine = await boot(SHELF_AND_LINES);
+    await seedShelf(engine);
+    expect(await runAction(engine, `await ctx.api.object('qa_shelf').update({ id: 's1', title: 'api', total: 999 });`)).toBe(null);
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ title: 'api', total: 30 });
+    await buildActionEngineFacade({} as never, engine, { ...PLAIN }).update('qa_shelf', 's1', { title: 'engine', total: 999 });
+    expect(await stored(engine, 'qa_shelf', 's1')).toMatchObject({ title: 'engine', total: 30 });
   }, 30000);
 });
 

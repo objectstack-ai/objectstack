@@ -83,8 +83,6 @@ export interface HooksAndFunctionsHost {
   _defaultActionRunner: ObjectQL['_defaultActionRunner'];
   _defaultBodyRunner: ObjectQL['_defaultBodyRunner'];
   readonly _registry: ObjectQL['_registry'];
-  readonly defaultDriver: ObjectQL['defaultDriver'];
-  readonly drivers: ObjectQL['drivers'];
   /** The engine itself: a moved body reads `this.facade` where the method read a bare `this` (#30020). */
   readonly facade: ObjectQL;
   readonly functions: ObjectQL['functions'];
@@ -426,7 +424,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#triggerHooks`; the method's docblock there is its contract. */
-  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'logger' | 'txStore'>, event: string, context: HookContext, only?: readonly HookEntry[]): Promise<void> {
+  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'logger' | 'txStore'>, event: string, context: HookContext, only?: readonly HookEntry[]): Promise<void> {
     const entries = only ?? (this.hooks.get(event) || []);
     // [#28251] `ctx.notice` — the write's own `onNotice` listener, bound here
     // so every insert / update dispatch site carries it (see hook-notice.ts).
@@ -481,7 +479,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** [#46004] What `batch-hooks.ts` dispatches the hooks of one insert through. */
-  static insertHooks(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'logger' | 'txStore'>): InsertHookHost {
+  static insertHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'logger' | 'txStore'>): InsertHookHost {
     return {
       hooksOn: (event) => this.hooks.get(event) ?? [],
       trigger: (event, context, only) => HooksAndFunctionsFacet.triggerHooks.call(this, event, context, only),
@@ -569,7 +567,7 @@ export class HooksAndFunctionsFacet {
    * Its package switched on before the dispatch, the hook starts with the next
    * write where it would run in no unit here (`lacksItsWriteUnit`).
    */
-  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined, payloads?: readonly unknown[]): OwnWriteUnit {
+  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined, payloads?: readonly unknown[]): OwnWriteUnit {
     const threaded = context?.transaction;
     const ambient = this.txStore.getStore()?.transaction;
     const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : ambient;
@@ -593,7 +591,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#canRequireTransaction`; the contract's docblock is `IObjectQLEngine`'s. */
-  static canRequireTransaction(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver'>, objectName: string): boolean {
+  static canRequireTransaction(this: Pick<HooksAndFunctionsHost, 'facade' | 'getDriver'>, objectName: string): boolean {
     return canOpenUnitFor(this, objectName);
   }
 

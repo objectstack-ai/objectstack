@@ -97,6 +97,7 @@ export const REMOTE_UNIT_ANSWERS = {
   dialectName: 'sends-nothing',
   textCollationForNewTables: 'sends-nothing',
   serverProduct: 'sends-nothing',
+  serverWindowFunctions: 'sends-nothing',
   temporalFilterValue: 'sends-nothing',
   temporalFilterColumnSql: 'sends-nothing',
   dateBucketSql: 'sends-nothing',

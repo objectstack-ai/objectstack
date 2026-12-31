@@ -1340,13 +1340,10 @@ prints a warning and goes on.
 <Callout type="warn">
 Some steps change stored metadata in one transaction: `--apply` of `os migrate meta --stored`,
 `os migrate protocol`, `os migrate packageless-overlays`, `os migrate
-security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource these steps
-are refused, and the stored rows stay as they are. The report, without `--apply`, is correct. For a
-default declared by `host` and `port`, set `OS_DATABASE_URL` to the URL of that same database for the run.
-
-`os migrate organization-ownership --apply` has the same limit in the steps that save metadata, such as
-`authored-conversion` over permission sets made in Setup. A run that has none to save completes. One that has
-stops at that step with exit `1`, keeps the steps before it, and continues when you run it again.
+security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource the
+transaction is on that datasource, so a change that fails is undone there.
+One setup is still refused, with nothing changed: a rule, or `datasource` on an object, keeps
+some object in the primary database while the stored metadata is in the declared one.
 </Callout>
 
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
@@ -2314,6 +2311,13 @@ installed is not loaded, so records of its objects are not read: the run names e
 A dry run over 100,000 empty records takes a few seconds, and `--apply` one to two
 minutes. The server can stay up: a record that gets a company meanwhile keeps it. On
 SQLite, stop it first or pass `--force`.
+
+**On a remote libSQL (Turso) database**, neither the dry run nor `--apply` creates a
+table or column. The command says so before it starts, and `--json` carries
+`schemaSync: 'skipped'`. Start the deployment on the new release first, then run the dry
+run, then `--apply`. Where a table or column is still missing, both stop with an error
+and write nothing. One dry run does not work there yet: where a record to fill is one of
+a sealed object, it stops with an error and shows no counts.
 
 #### `os migrate blank-single-values`
 
@@ -4521,6 +4525,11 @@ URL, the user code, an error) is printed as one line of printable characters,
 with control characters shown escaped and the length capped; `--json` records
 carry the server's fields as they are.
 
+A server offers the device flow only when its auth configuration has
+[`plugins: { deviceAuthorization: true }`](/docs/permissions/authentication#cli-device-flow).
+It is off by default, also on `os dev`. On a server without it, `os login` says so
+and asks for your email and password in the terminal.
+
 ```bash
 os login
 os login --url https://api.example.com
@@ -4587,6 +4596,9 @@ $ echo $?
 The same applies when only one of the two is supplied, which is the usual shape
 of the mistake: a CI step whose `--password` secret interpolated and whose
 `--email` did not gets that record, not a `Password: ` prompt.
+
+In a terminal, a `--json` run against a server without the device flow is refused the
+same way, and the record's `error` names `--email` and `--password`.
 
 Without `--json`, `os login` still prompts on a pipe as before. What changed for
 that path is the ending: if stdin reaches end of input before a prompt is

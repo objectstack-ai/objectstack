@@ -185,7 +185,8 @@ column's range as the nearest one it holds. It stores `null` in a `NOT NULL` col
 updates a row or inserts several at once, and 0 for such a column that a new row leaves out and that
 has no default. For a record's own id and for a `lookup`, that is another record. Such a write is
 refused with `400 VALIDATION_FAILED` and the field, and nothing is written. Other number fields store
-what MySQL stores.
+what MySQL stores. Without strict mode, MySQL also cuts a text to the length of its column. A record's own
+`id` that is longer than its key column is refused with `max_length`, as strict mode refuses it.
 
 A `BEFORE` trigger of the remote table that fills in the `lookup` still does in strict mode, and for a
 `null` in a single new row in every mode. The other writes named above are refused before the trigger
@@ -195,7 +196,9 @@ transactions.
 
 Before such a refusal, the driver reads the catalog again when its reading is ten seconds old or
 older, so a column you widen or make nullable counts without a reconnect. Reconnect the datasource
-after a change the other way: a column made `NOT NULL` or narrower, or strict mode turned off.
+after a change the other way: a column made `NOT NULL` or narrower, `AUTO_INCREMENT` taken off a key, or
+strict mode turned off. Until then, a create without an `id` in a table that lost its `AUTO_INCREMENT` can
+be stored under the key 0.
 
 **A value you write that the remote table refuses is a client error on every database.** A
 duplicate key answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one
@@ -250,7 +253,7 @@ A `rename` of your own wins. An OData datasource needs no such mapping, because
 
 **A key that nobody makes is required.** An import looks at who makes the key of a new row. Where the
 database does (an identity, `AUTO_INCREMENT`, a default or a trigger that may set it), or where the key
-is a uuid, a create needs no `id`. Any other key is one only you know, such as an order number, so the
+is a uuid, a create needs no `id`. On MySQL that is `AUTO_INCREMENT` and a uuid only: see below. Any other key is one only you know, such as an order number, so the
 import marks the field with `required: true`. A create that sends no `id`, `null` or an empty text is
 then refused with `400 VALIDATION_FAILED` and `required` on the field `id`, before anything reaches the
 remote table. The New form in the Console asks for the key by its label, and every row of a file import
@@ -263,6 +266,22 @@ this rule has none, and importing its table again does not add it: without a key
 its field `id`. Saved over the metadata API, this is first refused with `DESTRUCTIVE_CHANGE`, because the
 platform cannot tell whether every row has a value; a key always has one, so send it again with
 `?force=true`. To stop asking for a key, remove `required`.
+
+**On MySQL, a key made by a default or a trigger has to be sent.** MySQL tells the platform the key of a new
+row only where the column is `AUTO_INCREMENT`. A key that a trigger or an expression made could be found
+only by a guess, and a literal default (`DEFAULT 0`) gives every row the same key. So a create that leaves
+out a number key of this kind is refused with `400 VALIDATION_FAILED` and `required` on `id`, nothing is
+stored, and an import marks the key as required. Send the `id`, or make the column `AUTO_INCREMENT`; a
+trigger may still set the key of such a column. A trigger that fills a key must keep an `id` that is sent:
+if it writes another one, the row is stored under that key and the answer is not the new record.
+
+Two more cases on MySQL:
+
+- **The key is a UUID in a text column.** Where a `char` or `varchar` key of 36 characters or more has the
+  default `(uuid())`, the platform makes the UUID itself, so a create needs no `id`.
+- **The column cannot hold the platform's id.** That id is a text of 16 characters. A create without an
+  `id` is refused with `required` where the key is a shorter text, or of another type that cannot keep it,
+  such as `year`, `date`, `bit`, `enum` or a `BINARY` that is not 16 bytes long.
 
 Nothing is mapped by guess. In these cases the `review` names the table, the reason and what to do:
 
@@ -737,7 +756,9 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 `fields` declares them or an `external.columnMap` entry names them. A row created without
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
-`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key. Where the
+`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key. On MySQL, a create
+without an `id` is refused where the column cannot hold that id, or where a default or a trigger fills a
+number key: see "On MySQL, a key made by a default or a trigger has to be sent" above. Where the
 object declares `id` required, nothing is made up and the create is refused.
 An `id` sent as `null` or as an empty text counts as none.
 

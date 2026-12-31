@@ -1005,10 +1005,12 @@ export async function owningCompaniesOf(
 
 /** The body of `ObjectStackProtocolImplementation#updateManyData`; the method's docblock there is its contract. */
 export async function updateManyData(
-    this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildRolledBackBatchResponse' | 'buildUpdateManyResponse' | 'runAtomicBatch' | 'runUpdateManyLoop'>,
+    this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildRolledBackBatchResponse' | 'buildUpdateManyResponse' | 'engine' | 'runAtomicBatch' | 'runUpdateManyLoop'>,
     request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
     const { object, records, options, context } = request;
     this.assertObjectRegistered(object); // [#3770]
+    // [#47239] An `atomic` anywhere but in `options`, refused as `batchData` refuses it.
+    refuseMisplacedAtomic(request, this.engine.registry?.getObject(object), 'updateMany');
 
     // [#4620] `atomic` used not to appear ANYWHERE in this method: the
     // option was accepted, declared in `BatchOptionsSchema` with a contract
@@ -1191,6 +1193,9 @@ export async function deleteManyData(
         err.fields = idFields;
         throw err;
     }
+    // [#47239] As on `updateManyData`. An id list has no row that could carry a
+    // field, so the object's declaration is not asked for.
+    refuseMisplacedAtomic(request, undefined, 'deleteMany');
 
     // [#4620] `atomic` here was the same fake-atomic `batchData` carried
     // before ADR-0119 D4 — it only `break`-ed the loop, so every row deleted

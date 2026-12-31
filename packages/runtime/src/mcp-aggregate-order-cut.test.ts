@@ -105,7 +105,8 @@ describe('[aggregate order and cut] the HTTP MCP bridge over a real SQLite datab
     const ran = statements.filter((s) => /group by/i.test(s));
     expect(ran, statements.join('\n')).toHaveLength(1);
     expect(ran[0]).toMatch(/count\(\*\) over \(\)/i);
-    expect(ran[0]).toMatch(/order by coalesce\([^)]*revenue[^)]*, 0\) desc/i);
+    // The derived table names its columns itself: `revenue`, the second one, is `__os_c1`.
+    expect(ran[0]).toMatch(/order by coalesce\([^)]*__os_c1[^)]*, 0\) desc/i);
     expect(ran[0]).toMatch(/limit \?/i);
   });
 
@@ -153,7 +154,7 @@ describe('[aggregate order and cut] the HTTP MCP bridge over a real SQLite datab
     // The unlisted values follow the column's own ascending order, NULL last, so the cut keeps `lost` and `open`.
     expect(first).toEqual({ rows: [{ stage: 'won', n: 36 }, { stage: 'lost', n: 36 }, { stage: 'open', n: 34 }], totalGroups: 4 });
     const ran = statements.filter((s) => /group by/i.test(s));
-    expect(ran[0]).toMatch(/order by case [^ ]+ when \? then 0 else 1 end asc, case when [^ ]+stage[^ ]* is null then 1 else 0 end, [^ ]+stage[^ ]* asc/i);
+    expect(ran[0]).toMatch(/order by case [^ ]+ when \? then 0 else 1 end asc, case when [^ ]+__os_c0[^ ]* is null then 1 else 0 end, [^ ]+__os_c0[^ ]* asc/i);
     const again = await bridge.aggregateGroups(OBJECT, { ...COUNT, orderBy: [ranked], limit: 3 });
     expect(again).toEqual(first);
     const all = await bridge.aggregateGroups(OBJECT, { ...COUNT, orderBy: [ranked], limit: 10 });

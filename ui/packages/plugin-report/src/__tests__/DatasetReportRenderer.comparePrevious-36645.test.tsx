@@ -48,6 +48,10 @@ let chartProps: Record<string, any> | null = null;
 let chartRenders: Array<Record<string, any>> = [];
 
 beforeEach(() => {
+  // The report's period is `last_30_days`, named by the days it covers today: on
+  // the 31st that is one whole month (objectstack#47328).
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
   chartProps = null;
   chartRenders = [];
   ComponentRegistry.register('chart', (props: any) => {
@@ -58,6 +62,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -322,6 +327,16 @@ describe('「Compare with previous period」 on a report (objectstack-ai/objects
     fireEvent.click(compareSwitch());
     await waitFor(() => expect(chartProps!.schema.series).toHaveLength(2));
     expect(chartProps!.schema.series[1].label).toBe(words);
+  });
+
+  it('over last_30_days on a day that is one whole month, the comparison series reads "vs previous month" (objectstack#47328)', async () => {
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'));
+    const src = makeSource();
+    renderReport({ ...BASE, chart: { type: 'bar', xAxis: 'stage', yAxis: 'amount' } }, src);
+    await waitFor(() => expect(chartProps?.schema?.series).toBeDefined());
+    fireEvent.click(compareSwitch());
+    await waitFor(() => expect(chartProps!.schema.series).toHaveLength(2));
+    expect(chartProps!.schema.series[1].label).toBe('Amount · vs previous month');
   });
 
   it('reads 「和上一期对比」 on a zh-CN console', async () => {

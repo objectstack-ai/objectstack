@@ -2867,10 +2867,10 @@ export interface StripWarningOptions {
    */
   readonly preserveAuditApplies?: boolean;
   /**
-   * [#47162] The field is a roll-up `summary`. No `beforeUpdate` hook stores a
-   * value in one, so on an update the line does not name a hook as a way to
-   * write it. On a create it still does: a `beforeInsert` hook sets the value a
-   * record is created with.
+   * [#47162] The field is a roll-up `summary`. No application code stores a
+   * value in one on an update, so there the line names neither a hook nor a
+   * system context as an app's way to write it. On a create it names both: a
+   * `beforeInsert` hook sets the value a record is created with.
    */
   readonly rollUp?: boolean;
 }
@@ -3016,14 +3016,15 @@ export function readonlyStripWarning(
   return (
     `Field '${field}'${on} is read-only: ` +
     consequence +
-    ` Server-side code that legitimately writes read-only columns (a plugin, a cron / ` +
-    `background job persisting a system-computed value) must declare itself trusted by passing ` +
-    `{ context: { isSystem: true } } on the write; ` +
     (options?.rollUp === true && !insert
-      ? `a beforeUpdate hook is no way to write this one: it is a roll-up the engine computes from ` +
-        `the child records, and what a hook sets on it in ctx.input is not stored. For another number, declare a ` +
-        `field of its own with an 'expression' that reads the roll-up.`
-      : `a ${insert ? 'beforeInsert' : 'beforeUpdate'} ` +
+      ? ` It is a roll-up the engine computes from the child records. Only platform code writes one on an update, by ` +
+        `passing { context: { isSystem: true } }; application code (a hook, a flow, an action, a job) does not, with a ` +
+        `system context or without. For another number, declare a field of its own with an 'expression' that reads ` +
+        `the roll-up.`
+      : ` Server-side code that legitimately writes read-only columns (a plugin, a cron / ` +
+        `background job persisting a system-computed value) must declare itself trusted by passing ` +
+        `{ context: { isSystem: true } } on the write; ` +
+        `a ${insert ? 'beforeInsert' : 'beforeUpdate'} ` +
         `hook does NOT need this because hook-written keys are not caller-supplied.`) +
     preserveAuditRemedySentence(options) +
     observeInsteadSentence(options) +

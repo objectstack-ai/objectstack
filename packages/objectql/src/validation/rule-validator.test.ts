@@ -1317,6 +1317,7 @@ describe('#8214 — strictReadonlyWrites: the line reports a REFUSAL, not a comm
     // The sentence that is true of every other field, and false here.
     expect(other).toContain('hook-written keys are not caller-supplied');
     expect(line).not.toContain('hook-written keys are not caller-supplied');
+    // Platform code writes one so; the line does not offer it to an app's.
     expect(line).toContain('{ context: { isSystem: true } }');
     // A beforeInsert hook does set the value a record is created with.
     expect(readonlyStripWarning('total', 'o', { verb: 'insert', rollUp: true })).toBe(readonlyStripWarning('total', 'o', { verb: 'insert' }));
