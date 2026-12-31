@@ -5858,6 +5858,16 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.loses.otherObject': '这个对象的改动会影响已有的数据。',
   'engine.studio.save.loses.stillUsedBy': '{items}还在使用它，保存不会修改这些内容。',
   'engine.list.createNamedHint': '点击上方「新建{type}」创建第一个。',
+  'engine.studio.rules.messageExample.crossField': '例如：结束日期不能早于开始日期',
+  'engine.studio.rules.messageExample.stateMachine': '例如：已关闭的工单不能改回新建',
+  'engine.studio.rules.nameLabelFromWords': 'API 名称（编辑前随显示名自动生成，没有显示名时随错误消息）',
+  'engine.studio.rules.messageExample.format': '例如：请填写 11 位手机号',
+  'engine.studio.rules.messageExample.jsonSchema': '例如：配置内容缺少必填的部分',
+  'engine.studio.designer.hiddenField': '已隐藏',
+  'engine.studio.designer.hiddenFieldHint': '这个字段不会出现在表单和记录页上。在它的属性里取消「隐藏」即可显示。',
+  'engine.studio.designer.group.columnsOnRecordPage': '记录页列数',
+  'engine.studio.designer.group.columnsOnRecordPageHint': '该分组的字段在记录页上排几列。新建和编辑表单按宽度自己决定列数，不受此项影响。「自动」沿用页面自身的排法；抽屉和手机上始终单列，长文本独占一整行。',
+  'engine.inspector.dataset.vocabularyTip': '可选：填写同义词或描述后，AI 能把用户的提问对应到它。',
 };
 
 export default STUDIO_ZH;

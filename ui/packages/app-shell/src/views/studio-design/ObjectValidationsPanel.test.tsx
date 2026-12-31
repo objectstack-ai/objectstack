@@ -86,7 +86,7 @@ describe('ObjectValidationsPanel', () => {
     expect(onPatch).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /\(name\)$/ }));
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad move' },
     });
     // It runs on Create, so it also waits for the states a record may start in.
@@ -514,7 +514,7 @@ describe('a State machine rule names the states a record may start in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'State machine — allowed transitions' }));
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: field }));
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad move' },
     });
   }

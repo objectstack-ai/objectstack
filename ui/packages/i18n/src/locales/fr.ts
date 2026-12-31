@@ -304,6 +304,8 @@ const fr = {
     conflictTitle: "Conflit d'enregistrement",
     conflictMessage: "Cet enregistrement a été modifié par quelqu'un d'autre pendant votre édition. L'écrasement remplacera ses modifications par les vôtres.",
     conflictLatestVersion: "Son enregistrement : {{time}}",
+    conflictTheirChanges: 'Champs modifiés par l’autre personne : {{fields}}',
+    conflictLoadTheirs: 'Charger sa version',
     conflictOverwrite: "Écraser",
     fieldRequired: "Ce champ est obligatoire",
     saveError: "Échec de l'enregistrement",

@@ -301,6 +301,8 @@ const ko = {
     conflictTitle: "저장 충돌",
     conflictMessage: "편집하는 동안 다른 사용자가 이 레코드를 변경했습니다. 덮어쓰면 상대방의 변경 내용이 내 내용으로 대체됩니다.",
     conflictLatestVersion: "상대방 저장 시각: {{time}}",
+    conflictTheirChanges: '상대방이 변경한 항목: {{fields}}',
+    conflictLoadTheirs: '상대방 버전 불러오기',
     conflictOverwrite: "덮어쓰기",
     fieldRequired: "이 필드는 필수입니다",
     saveError: "저장에 실패했습니다",

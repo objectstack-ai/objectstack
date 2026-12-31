@@ -301,6 +301,8 @@ const de = {
     conflictTitle: "Speicherkonflikt",
     conflictMessage: "Dieser Datensatz wurde während Ihrer Bearbeitung von jemand anderem geändert. Beim Überschreiben werden dessen Änderungen durch Ihre ersetzt.",
     conflictLatestVersion: "Deren Speicherung: {{time}}",
+    conflictTheirChanges: 'Dort geändert: {{fields}}',
+    conflictLoadTheirs: 'Andere Version laden',
     conflictOverwrite: "Überschreiben",
     fieldRequired: "Dieses Feld ist erforderlich",
     saveError: "Speichern fehlgeschlagen",

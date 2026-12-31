@@ -399,7 +399,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   // this record, to its object or to `'*'` re-reads the record IN PLACE through
   // the effect below while the form is pristine, and is held while it is dirty.
   // Dirtiness is the form renderer's `onDirtyChange`, wired below.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   // Also reported to a hosting master-detail form (`formDirtyReport.ts`).
   const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
@@ -602,6 +602,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
           recordId: schema.recordId,
           payload: writePayload,
           baseRecord: formData,
+          onLoadTheirs: loadStoredRecord,
         });
         if (outcome.status === 'cancelled') return;
         result = outcome.result;
@@ -629,7 +630,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
       }
       throw err;
     }
-  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, pageCreate, recordCreated]);
+  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, pageCreate, recordCreated]);
 
   // On a page's create form, one write per entry however often the button is
   // pressed (`usePageCreate`).

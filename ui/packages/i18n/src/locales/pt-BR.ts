@@ -304,6 +304,8 @@ const pt = {
     conflictTitle: "Conflito ao salvar",
     conflictMessage: "Outra pessoa alterou este registro enquanto você editava. Sobrescrever substituirá as alterações dela pelas suas.",
     conflictLatestVersion: "Salvamento dela: {{time}}",
+    conflictTheirChanges: 'A outra pessoa alterou: {{fields}}',
+    conflictLoadTheirs: 'Carregar a versão dela',
     conflictOverwrite: "Sobrescrever",
     fieldRequired: "Este campo é obrigatório",
     saveError: "Falha ao salvar",

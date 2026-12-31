@@ -313,6 +313,8 @@ const zh = {
     conflictTitle: '保存冲突',
     conflictMessage: '您编辑期间，这条记录已被其他人修改。覆盖保存将用您的内容替换对方的修改。',
     conflictLatestVersion: '对方保存时间：{{time}}',
+    conflictTheirChanges: '对方改了：{{fields}}',
+    conflictLoadTheirs: '载入对方的版本',
     conflictOverwrite: '覆盖保存',
     stepOf: '第 {{current}} 步，共 {{total}} 步',
     createTitle: '新建{{object}}',

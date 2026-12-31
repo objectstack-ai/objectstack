@@ -313,6 +313,8 @@ const zhHant = {
     conflictTitle: '儲存衝突',
     conflictMessage: '您編輯期間，這條記錄已被其他人修改。覆蓋儲存將用您的內容替換對方的修改。',
     conflictLatestVersion: '對方儲存時間：{{time}}',
+    conflictTheirChanges: '對方改了：{{fields}}',
+    conflictLoadTheirs: '載入對方的版本',
     conflictOverwrite: '覆蓋儲存',
     stepOf: '第 {{current}} 步，共 {{total}} 步',
     createTitle: '新建{{object}}',
