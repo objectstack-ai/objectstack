@@ -67,9 +67,8 @@
  * remedy is often a change of the column, so before a row is refused on MySQL the
  * catalog is asked again where its reading is {@link READING_TRUSTED_MS} old.
  *
- * [#47224] Without it MySQL also cuts a row's own `id` to the length of a text
- * column, and the row is stored under a key that nobody was told. An `id` that is
- * too long is refused as strict mode refuses it.
+ * [#47224, #47313] Without it MySQL also cuts a text to the length of its column.
+ * An `id` or a lookup that is too long is refused as strict mode refuses it.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -175,7 +174,7 @@
 
 import type { Knex } from 'knex';
 import { exactNumberOf } from '@objectstack/core';
-import { REFERENCE_VALUE_TYPES, filterSubtreeProvenanceOf, isComposedReadableIds } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, filterSubtreeProvenanceOf, isComposedReadableIds, isMultiValueField } from '@objectstack/spec/data';
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
@@ -185,7 +184,7 @@ import { NOT_A_BINARY_UUID, binaryUuidBytes } from './mysql-binary-uuid.js';
 import { REFUSES_UNREAD, mayBeUnread, mssqlUnread, oracleUnread, postgresUnread, type UnreadByKey } from './sql-driver-federated-number-key.js';
 import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
-import { changesMissing, mysqlStoredRange, outsideRange, storesNullAsZero, type NullAsZero, type RowWrite, type StoredRange } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, isCut, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero, type NullAsZero, type RowWrite, type StoredRange, type TextLength } from './sql-driver-mysql-stored-key.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** How a number column compares a text: see the table in the module docblock. */
@@ -366,8 +365,8 @@ interface KeyColumns {
   readonly nullAsZero: ReadonlyMap<string, NullAsZero>;
   /** [#45981] The columns of MySQL that an INSERT must name: NOT NULL, and with no value of their own. */
   readonly noDefault: ReadonlySet<string>;
-  /** [#47224] The length of MySQL's text columns: characters, or bytes where the type is one of bytes. */
-  readonly textLengths: ReadonlyMap<string, number>;
+  /** [#47224] The length of MySQL's text columns. */
+  readonly textLengths: ReadonlyMap<string, TextLength>;
   /** When the catalog answered. */
   readonly readAt: number;
 }
@@ -409,7 +408,7 @@ type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schem
 /** `again` says that a reading is held and a value is about to be refused by it. The readers of SQL Server and Oracle hold one of their own, and ask its age; for the others {@link tableColumns} does. */
 type ColumnReader = (
   runner: Pick<Knex, 'raw'>, path: string[], table: Knex.QueryBuilder, options?: DriverOptions, again?: boolean,
-) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean, textLength?: number]>>;
+) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean, textLength?: TextLength]>>;
 
 /** By the dialect knex compiles for; one that is not listed is not read. */
 const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
@@ -465,21 +464,21 @@ function postgresKind(type: string, modifier: number): ColumnKind {
  * compares as doubles, plain digits too (#43363). It rounds a text it stores in
  * a column that declares a scale, a `double(20,0)` included.
  */
-async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean, number | undefined]>> {
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean, TextLength | undefined]>> {
   const [rows] = (await runner.raw(
-    'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.NUMERIC_SCALE AS scale, ' +
+    'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.CHARACTER_SET_NAME AS charset, c.NUMERIC_SCALE AS scale, ' +
       'c.COLUMN_TYPE AS declared, c.IS_NULLABLE AS nullable, c.COLUMN_DEFAULT AS preset, c.EXTRA AS extra, ' +
       't.ENGINE AS engine, @@SESSION.sql_mode AS mode ' +
       'FROM information_schema.COLUMNS c LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME ' +
       'WHERE c.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND c.TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
   )) as unknown as [Array<{
-    name: string; type: string; length: number | string | null; scale: number | string | null;
+    name: string; type: string; length: number | string | null; charset?: string | null; scale: number | string | null;
     declared: string; nullable: string; preset: string | null; extra: string; engine: string | null; mode: string;
   }>];
-  return rows.map(({ name, type, length, scale, declared, nullable, preset, extra, engine, mode }) => [
+  return rows.map(({ name, type, length, charset, scale, declared, nullable, preset, extra, engine, mode }) => [
     name, withRange(mysqlKind(type, Number(length), scale), mysqlStoredRange(declared)), nullable === 'NO' ? storesNullAsZero(mode, engine) : undefined,
-    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), /char|binary/i.test(type) ? Number(length) : undefined,
+    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), mysqlTextLength(type, length, charset),
   ]);
 }
 
@@ -594,7 +593,7 @@ async function tableColumns(
     const bits = new Set<string>();
     const nullAsZero = new Map<string, NullAsZero>();
     const noDefault = new Set<string>();
-    const textLengths = new Map<string, number>();
+    const textLengths = new Map<string, TextLength>();
     for (const [spelled, kind, takesNull, needsValue, textLength] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
       if (takesNull) nullAsZero.set(name, takesNull);
@@ -964,9 +963,10 @@ function findingsOf(
       if (values.some(isNoGuid)) findings.push({ field, code: 'invalid_format', message: `${field} ${NOT_A_GUID}` });
       continue;
     }
-    const most = field === 'id' && use === 'stored' ? columns?.textLengths.get(column.toLowerCase()) : undefined;
-    if (most !== undefined && values.some((value) => typeof value === 'string' && isCut(value, most))) {
-      findings.push({ field, code: 'max_length', message: `id ${TOO_LONG}` });
+    const length = use === 'stored' && !columns?.uuids.has(column.toLowerCase()) ? columns?.textLengths.get(column.toLowerCase()) : undefined;
+    const shape = host.valueShapeFields?.[object]?.[field];
+    if (length !== undefined && values.some((value) => isCut(value, length, shape !== undefined && isMultiValueField(shape)))) {
+      findings.push({ field, code: 'max_length', message: `${field} ${TOO_LONG}` });
       continue;
     }
     const kind = kindOf(columns, column);
@@ -982,9 +982,6 @@ function findingsOf(
   }
   return findings;
 }
-
-/** [#47224] Whether MySQL, without strict mode, cuts `text` in a column of length `most`. Spaces at its end are cut in every mode. A length in bytes is reached no earlier. */
-const isCut = (text: string, most: number): boolean => text.length > most && [...text.replace(/ +$/, '')].length > most;
 
 interface KeyFinding { field: string; code: FieldErrorCode; message: string }
 

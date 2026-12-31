@@ -7,6 +7,7 @@
  * and a `null` in a NOT NULL one as 0, and every door reported success: the row
  * was linked to a record that nobody chose. A NOT NULL lookup with no default that
  * a new row left out was 0 as well. All are refused now, in either mode.
+ * [#47313] So is one longer than its text column, which MySQL cut.
  *
  * The live block runs in the "Temporal Conformance (live PG + MySQL)" job.
  */
@@ -14,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { notNullViolationSite } from '@objectstack/types';
 import { SqlDriver } from './sql-driver.js';
-import { changesMissing, mysqlStoredRange, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, isCut, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
 import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45981_orders';
@@ -41,6 +42,12 @@ const COLUMNS = [
   ['exact', 'decimal(5,0)', [[123_456, 'max_value'], ['1e5', 'max_value'], ['-100000', 'min_value']], ['99999', '-99999']],
   ['scaled', 'decimal(5,2)', [['1000', 'max_value'], [999.996, 'max_value']], ['999.99', -999.99]],
   ['floating', 'double(5,0)', [[123_456, 'max_value']], [99_999]],
+  // [#47313] Characters where the type counts them, bytes where it counts those.
+  ['code', 'char(4)', [['abcdef', 'max_length'], [123_456, 'max_length'], [123_456n, 'max_length'], ['\u{1F600}'.repeat(5), 'max_length']], ['abcd', 'abc', '\u{1F600}'.repeat(4), 1234]],
+  ['name_key', 'varchar(5)', [['\u00e9'.repeat(6), 'max_length']], ['\u00e9'.repeat(5), '']],
+  ['raw_key', 'varbinary(4)', [['abcde', 'max_length'], ['\u00e9'.repeat(3), 'max_length'], ['abcd ', 'max_length']], ['\u00e9'.repeat(2)]],
+  ['long_key', 'tinytext', [['x'.repeat(256), 'max_length'], ['\u00e9'.repeat(128), 'max_length']], ['x'.repeat(255)]],
+  ['latin_key', 'tinytext character set latin1', [['x'.repeat(256), 'max_length']], ['\u00e9'.repeat(255)]],
 ] as const;
 
 declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => {
@@ -77,7 +84,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         } as never);
         (driver as unknown as { logger: unknown }).logger = SILENT;
         await drop();
-        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x'";
+        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x', several varchar(12), several_json json";
         await run(`create table ${T} (id varchar(20) primary key, title varchar(20), hits int not null default 1, quantity int, ` +
           `${COLUMNS.map(([name, type]) => `${name} ${type}`).join(', ')}, ${required})`);
         await run(`create table ${FILLED} (id varchar(20) primary key, parent int not null)`);
@@ -96,6 +103,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         const fields = {
           id: { type: 'text' }, title: { type: 'text' }, hits: { type: 'number' }, quantity: { type: 'number' },
           ...Object.fromEntries(COLUMNS.map(([name]) => [name, lookup])), owner: lookup, must_text: lookup, must_uuid: lookup,
+          several: { ...lookup, multiple: true }, several_json: { ...lookup, multiple: true },
         };
         driver.registerExternalObject({ name: T, external: { remoteName: T, columnMap: { must: 'owner' } }, fields } as never);
         driver.registerExternalObject({ name: FILLED, external: { remoteName: FILLED }, fields: { id: { type: 'text' }, parent: lookup } } as never);
@@ -140,6 +148,17 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
               expect(String((await rows()).find((row) => row.id === id)?.[field]), `${door} ${field} ${value}`).toBe(String(value));
             }
           }
+        }
+      });
+
+      it('[#47313] a lookup of several ids is as long as its text of JSON', async () => {
+        const before = await reset().then(() => rows());
+        for (const [door, call] of doors({ several: ['abc', 'defg'] })) await expect(call(), door).rejects.toMatchObject(refusing('several', 'max_length'));
+        expect(await rows()).toEqual(before);
+        for (const [door, call] of doors({ several: ['abc', 'def'], several_json: ['abc'.repeat(9)] })) {
+          await reset();
+          await call();
+          expect((await rows()).filter((row) => row.several === '["abc","def"]').length, door).toBe(1);
         }
       });
 
@@ -310,6 +329,27 @@ describe('the rule, with no server', () => {
     expect(outsideRange('9'.repeat(200_000), range)).toBe('max_value');
     expect(outsideRange(`${'0'.repeat(200_000)}7`, range)).toBeUndefined();
     expect(outsideRange(`1.${'0'.repeat(200_000)}x`, range)).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('[#47313] judges a text by the length its column counts', () => {
+    const cut = (type: string, most: number | string | null, charset: string | null, value: unknown, json = false) => {
+      const length = mysqlTextLength(type, most, charset);
+      return length && isCut(value, length, json);
+    };
+    for (const [type, most, charset, value, json, expected] of [
+      ['varchar', '3', 'utf8mb4', '\u{1F600}'.repeat(3), false, false], ['varchar', 3, 'utf8mb4', '\u{1F600}'.repeat(4), false, true],
+      ['varchar', 3, 'utf8mb4', 'abc  ', false, false], ['varbinary', 3, null, 'abc ', false, true], ['blob', 3, null, '\u00e9\u00e9', false, true],
+      ['text', 3, 'utf8mb3', '\u00e9\u00e9', false, true], ['text', 3, 'latin1', '\u00e9\u00e9', false, false], ['text', 3, undefined, 'abcd', false, true],
+      ['char', 3, 'utf8mb4', 1234, false, true], ['char', 3, 'utf8mb4', null, false, false], ['char', 3, 'utf8mb4', undefined, true, false],
+      ['char', 3, 'utf8mb4', ['a'], false, false], ['char', 4, 'utf8mb4', ['a'], true, true], ['char', 5, 'utf8mb4', ['a'], true, false],
+      // No length, or no text: left to the server.
+      ['varchar', null, 'utf8mb4', 'abcd', false, undefined], ['enum', 3, 'utf8mb4', 'abcd', false, undefined], ['json', null, null, 'abcd', true, undefined],
+    ] as const) {
+      expect(cut(type, most, charset as string | null, value, json), `${type}(${most}) ${charset} ${JSON.stringify(value)}`).toBe(expected);
+    }
+    const started = performance.now();
+    expect(cut('varchar', 3, 'utf8mb4', `${' '.repeat(200_000)}x`)).toBe(true);
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
