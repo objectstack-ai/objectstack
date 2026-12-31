@@ -2955,30 +2955,17 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#28001] `IObjectQLEngine.getCascadeDeleteObjects`: the objects a delete
    * of a record of `object` can cascade into, which the metadata read serves
-   * beside the object as `cascadeDeleteObjects` so a delete confirmation can
-   * name them (ruling B on #28001: the client gets the list from the server,
-   * never from a second copy of the engine rule).
+   * beside the object so a delete confirmation can name them (ruling B on
+   * #28001: the client gets the list from the server, never from a second
+   * copy of the engine rule).
    *
-   * Read from the rule the delete runs: breadth-first through the relations
-   * whose resolved behaviour is `cascade` ({@link cascadeRelationBehavior},
-   * through the same scan {@link collectCascadeDeleteSet} makes at each
-   * depth), so a `master_detail` child is named by default and a lookup only
-   * when it declares `deleteBehavior: 'cascade'`. A child's own cascading
-   * children are named too, since the delete reaches them through it. Each
-   * object once, in the order the walk first reaches it; `object` itself only
-   * when a cascading relation leads back to it.
-   *
-   * It is object-level, and that is the whole of its disclosure: it reads the
-   * registry and no row, so it says what a delete MAY remove, never which
-   * records or how many. {@link inspectCascadeDelete} is the record-level
-   * reading, as SYSTEM, for the operator's command, and is not served.
-   *
-   * What it leaves out is what removes nothing: a `restrict` relation (it
-   * refuses the delete) and a `set_null` one (it clears the reference),
-   * as {@link inspectCascadeDelete} leaves them out.
-   *
-   * `undefined` when the registry does not hold `object`: the read then
-   * serves no key, rather than `[]`, which says nothing cascades.
+   * Breadth-first through the relations whose resolved behaviour is `cascade`
+   * ({@link cascadeRelationBehavior}, through the same scan
+   * {@link collectCascadeDeleteSet} makes at each depth), each object once, in
+   * the order the walk first reaches it; `object` itself only when a cascading
+   * relation leads back to it. Object-level: it reads the registry and no row
+   * ({@link inspectCascadeDelete} is the record-level reading, not served).
+   * `undefined` when the registry does not hold `object`, never `[]`.
    */
   getCascadeDeleteObjects(object: string): string[] | undefined {
     // [#29986 codemod] The body moved to `engine-references-and-master-detail.ts` (see `ReferencesAndMasterDetailHost`).
@@ -2986,28 +2973,10 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /**
-   * [#47369] `IObjectQLEngine.getClearedReferences`: the references a delete of
-   * a record of `object` CLEARS, one `{ object, field }` per relation, so a
-   * delete confirmation can say what the delete unlinks. The other half of
-   * {@link getCascadeDeleteObjects}, read from the same rule
-   * ({@link cascadeRelationBehavior}): every field whose resolved behaviour is
-   * `set_null`, in registry order, then field order.
-   *
-   * What it leaves out is what the delete does not clear: a `cascade`
-   * relation, a `restrict` one, a required single-value field (an empty value
-   * would violate it, so the delete is refused while a row holds the record),
-   * and, for an organization, its rows' own tenant column and the references
-   * kept as history. A required MULTI-value field is named: the delete takes
-   * the record out of the set, and refuses only a row the removal would empty.
-   *
-   * Only the relations into `object` itself, not those into the records its
-   * cascade deletes. Object-level: it reads no row.
-   *
-   * ⛔ It names FIELDS of other objects, which those objects' field permissions
-   * can withhold from a caller (ADR-0106). A door that serves it must filter
-   * it for its caller first.
-   *
-   * `undefined` when the registry does not hold `object`.
+   * [#47369] `IObjectQLEngine.getClearedReferences`, whose docblock is the
+   * contract: the references a delete of a record of `object` clears, from the
+   * same rule. ⛔ It names FIELDS of other objects, which their field
+   * permissions can withhold: a door that serves it filters it first.
    */
   getClearedReferences(object: string): Array<{ object: string; field: string }> | undefined {
     return ReferencesAndMasterDetailFacet.getClearedReferences.call(referencesAndMasterDetailHost.of(this), object);

@@ -491,8 +491,11 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * `{ object, field }` per relation: every field that points at it and whose
      * resolved delete behaviour is `set_null` (a `lookup` or `tree` by
      * default). A required single-value field is not named: the delete is
-     * refused while a row holds the record. Nor is a `cascade` or `restrict`
-     * relation, nor a relation into a record the delete cascades into. `[]`
+     * refused while a row holds the record. A required MULTI-value one is: the
+     * delete takes the record out of the set, and refuses only a row that would
+     * empty. Not named either: a `cascade` or `restrict` relation, a relation
+     * into a record the delete cascades into, and, for an organization, its
+     * rows' own tenant column and the references kept as history. `[]`
      * when it clears nothing; `undefined` when the engine does not hold
      * `objectName`.
      *

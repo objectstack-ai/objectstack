@@ -7,6 +7,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// The dispatcher's source imports it lazily: its first load is paid here, not in the case's clock.
+import '@objectstack/metadata';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 const COMPANY = { name: 'company', label: 'Company', fields: { name: { type: 'text', label: 'Name' } } };
