@@ -16,6 +16,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
 import '../../../renderers';
+// Loaded here, outside any test's clock: the page renderer imports it on demand.
+import '@object-ui/react-runtime';
 import { FormErrorCount, FormErrorCountContext } from '../error-count';
 
 beforeEach(() => {
