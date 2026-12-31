@@ -40,9 +40,6 @@
 
 import process from 'node:process';
 
-// The one reader of WHY a job was cancelled, shared with the shard gates. Its
-// load closure is `node:*` builtins and dependency-free siblings, as this one's.
-import { classifyCancelAnnotations } from '../check-shard-attestation.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
 import * as mod from './scheduled-full-run.mjs';
 
@@ -145,77 +142,6 @@ export async function snapshotCardStep({ github, context, core, env = process.en
   core.setOutput('case', kind);
 }
 
-/** The most pages of 100 jobs one attempt is read to. `CI`'s full battery is about one. */
-const JOB_PAGES = 10;
-
-/** What GitHub writes on a job when a person, or a token acting for one, cancels its run. */
-const CANCELLED_BY_SOMEONE = 'The run was canceled by';
-
-/**
- * What GitHub wrote on each cancelled job of a list: the jobs that reached
- * their own time limit, whether a person or a newer run is on record as the
- * cause, and what the jobs that name neither say.
- */
-export async function cancelCauses({ github, owner, repo, jobs }) {
-  const over = [];
-  const unexplained = [];
-  let chosen = false;
-  for (const job of jobs.filter((j) => j.conclusion === 'cancelled')) {
-    const { data } = await github.rest.checks.listAnnotations({ owner, repo, check_run_id: job.id, per_page: 100 });
-    const cause = classifyCancelAnnotations(data);
-    if (cause.kind === 'timeout') over.push({ id: job.id, name: job.name, detail: cause.detail });
-    else if (cause.kind === 'superseded' || data.some((a) => String(a?.message ?? '').trim().startsWith(CANCELLED_BY_SOMEONE))) chosen = true;
-    else unexplained.push(`${job.name}: ${cause.detail}`);
-  }
-  return { over, chosen, unexplained };
-}
-
-/** The refusal to judge a cancelled run whose jobs name no cause. */
-export const unexplainedCancel = (run, unexplained) =>
-  new Error(
-    `${run.name} run ${run.id} was cancelled and no job says why: no job reached its own time limit, and none names a person or a newer run. `
-      + `No card is filed on a guess -- read ${run.html_url}. `
-      + (unexplained.length > 0 ? `What the cancelled jobs say: ${unexplained.join('; ')}` : 'The run lists no cancelled job.'),
-  );
-
-/**
- * Why a cancelled run was cancelled (#46113).
- *
- * GitHub concludes a run `cancelled` when a job of it reached its own
- * `timeout-minutes`, the same word it gives a run that a person or a newer run
- * stopped. What tells them apart is the annotation on each cancelled job's
- * check run (a job's id is its check run's id):
- * `The job has exceeded the maximum execution time of 40m0s` against
- * `Canceling since a higher priority waiting request for …` or
- * `The run was canceled by …`.
- *
- * It is read per RUN. One job over its limit is enough, whatever stopped the
- * others: what it checks has no result, and nobody chose that. One job that
- * names a person or a newer run answers for the rest, because GitHub can leave
- * the other jobs of that run without an annotation (`CI` run 52000774272: one of
- * 16). ⛔ With neither, this THROWS, as a read that fails does, and the step is
- * red: a job no runner picked up ends `cancelled` too, and calling that a
- * choice would hide it.
- *
- * @returns {Promise<{ id: number, name: string, detail: string }[]>} the jobs over their
- *   own limit, in the run's job order; empty only when a person or a newer run
- *   is on record as the cause
- */
-export async function jobsOverTheirLimit({ github, owner, repo, run }) {
-  const jobs = [];
-  for (let page = 1; ; page += 1) {
-    if (page > JOB_PAGES) throw new Error(`run ${run.id} lists more than ${JOB_PAGES * 100} jobs -- refusing to judge a partial list`);
-    const { data } = await github.rest.actions.listJobsForWorkflowRunAttempt({
-      owner, repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100, page,
-    });
-    jobs.push(...data.jobs);
-    if (data.jobs.length < 100) break;
-  }
-  const { over, chosen, unexplained } = await cancelCauses({ github, owner, repo, jobs });
-  if (over.length === 0 && !chosen) throw unexplainedCancel(run, unexplained);
-  return over;
-}
-
 /**
  * The step body. `github` / `context` / `core` are the ones
  * `actions/github-script` passes; `now` exists for the self-test.
@@ -229,8 +155,17 @@ export async function fileCardStep({ github, context, core, now = () => new Date
   const { owner, repo } = context.repo;
   const run = judged?.run ?? context.payload.workflow_run;
 
-  const overLimit = judged?.overLimit ?? (run.conclusion === 'cancelled' ? await jobsOverTheirLimit({ github, owner, repo, run }) : []);
-  if (run.conclusion === 'cancelled' && overLimit.length === 0) {
+  // A run without a job never started, whatever GitHub calls its end. A red run
+  // whose jobs cannot be read is still red, and its card is filed.
+  const cancelled = run.conclusion === 'cancelled';
+  const jobs = judged || run.conclusion === 'startup_failure' ? [] : await mod.attemptJobs({ github, owner, repo, run }).catch((error) => {
+    if (cancelled) throw error;
+    core.info(`the jobs of ${run.name} run ${run.id} could not be read (${error.message}); the run ended ${run.conclusion}, and the card is written without them`);
+    return null;
+  });
+  const neverStarted = !judged && jobs?.length === 0;
+  const overLimit = judged?.overLimit ?? (cancelled && !neverStarted ? await mod.jobsOverTheirLimit({ github, owner, repo, run, jobs }) : []);
+  if (cancelled && !neverStarted && overLimit.length === 0) {
     core.info(`nothing to file: ${run.name} was cancelled by a person or a newer run -- no job reached its own time limit`);
     core.setOutput('action', 'none');
     return;
@@ -299,6 +234,7 @@ export async function fileCardStep({ github, context, core, now = () => new Date
     commitsTruncated,
     rangeNote,
     overLimit,
+    neverStarted,
     tries: judged?.tries,
   });
 
@@ -320,7 +256,7 @@ export async function fileCardStep({ github, context, core, now = () => new Date
   core.info(`${outcome.action} ${identity.marker} card #${outcome.number} (${body.length} chars)`);
   if (outcome.block) core.info(`block: ${outcome.blockSummary}`);
   const moved = outcome.block === 'expired' ? ' (every blocker closed: pm:blocked moved to pm:queue)' : '';
-  core.notice(`${run.name} is red on the scheduled full run — card #${outcome.number} ${outcome.action}${moved}.`);
+  core.notice(`${run.name} ${neverStarted ? 'never started' : 'is red'} on the scheduled full run — card #${outcome.number} ${outcome.action}${moved}.`);
   core.setOutput('action', outcome.action);
   core.setOutput('number', String(outcome.number));
 }
@@ -347,6 +283,8 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
 const watchedRun = (over = {}) => ({
   name: 'CI',
   workflow_id: 77,
+  id: 900,
+  run_attempt: 1,
   html_url: 'https://github.com/objectstack-ai/objectstack/actions/runs/900',
   head_sha: SHA('b'),
   conclusion: 'failure',
@@ -374,9 +312,9 @@ const SCAN = {
   api: 'issues.listForRepo',
   params: { ...OWNER_REPO, state: 'open', sort: 'created', direction: 'asc', per_page: 100, page: 1 },
 };
-const created = (number, name = 'CI') => [
+const created = (number, name = 'CI', what = 'is red') => [
   { info: `filed ${mod.cardIdentity(name).marker} card #${number}` },
-  { notice: `${name} is red on the scheduled full run — card #${number} filed.` },
+  { notice: `${name} ${what} on the scheduled full run — card #${number} filed.` },
   { output: ['action', 'filed'] },
   { output: ['number', String(number)] },
 ];
@@ -398,6 +336,7 @@ const renderArgs = (over = {}) => ({
   commitsTruncated: false,
   rangeNote: null,
   overLimit: [],
+  neverStarted: false,
   ...Object.fromEntries(Object.entries(over).filter(([k]) => k !== 'name')),
 });
 
@@ -422,6 +361,8 @@ const jobsCall = (page = 1, run = cutRun()) => ({
   api: 'actions.listJobsForWorkflowRunAttempt',
   params: { ...OWNER_REPO, run_id: run.id, attempt_number: run.run_attempt, per_page: 100, page },
 });
+/** A red run that ran: the step asks whether it has a job at all. */
+const ONE_RED_JOB = jobsPage([jobOf(301, 'Test Core (1/6)', 'failure')]);
 const annotationsCall = (id) => ({ api: 'checks.listAnnotations', params: { ...OWNER_REPO, check_run_id: id, per_page: 100 } });
 const cancelledByChoice = (name) => [
   { info: `nothing to file: ${name} was cancelled by a person or a newer run -- no job reached its own time limit` },
@@ -558,12 +499,13 @@ const SELF_TEST_CASES = [
     label: 'a red run with a green predecessor and no open card files one card over the compare range',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => previousGreenRun,
       'repos.compareCommitsWithBasehead': async () => compareOf(2),
       'issues.listForRepo': async () => ({ data: [] }),
       'issues.create': async () => ({ data: { number: 501 } }),
     },
-    calls: [LOOKUP, COMPARE, SCAN, createCall()],
+    calls: [jobsCall(1, watchedRun()), LOOKUP, COMPARE, SCAN, createCall()],
     body: renderArgs({ commits: commitsOf(2), compareUrl: COMPARE_URL }),
     reports: created(501),
   },
@@ -571,11 +513,12 @@ const SELF_TEST_CASES = [
     label: 'no green predecessor in the API window: no compare call, and the body says why there is no range',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => ({ data: { workflow_runs: [] } }),
       'issues.listForRepo': async () => ({ data: [] }),
       'issues.create': async () => ({ data: { number: 502 } }),
     },
-    calls: [LOOKUP, SCAN, createCall()],
+    calls: [jobsCall(1, watchedRun()), LOOKUP, SCAN, createCall()],
     body: renderArgs({
       previousGreen: null,
       rangeNote: 'No previous GREEN `schedule` run of this workflow is in the API window — either this is the first one, or every scheduled run in the window was red.',
@@ -586,11 +529,12 @@ const SELF_TEST_CASES = [
     label: 'a refused previous-green lookup files anyway and names the refusal, never an empty range',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => { throw httpError(503, 'No server is currently available'); },
       'issues.listForRepo': async () => ({ data: [] }),
       'issues.create': async () => ({ data: { number: 503 } }),
     },
-    calls: [LOOKUP, SCAN, createCall()],
+    calls: [jobsCall(1, watchedRun()), LOOKUP, SCAN, createCall()],
     body: renderArgs({ previousGreen: null, rangeNote: 'The previous-green lookup failed (No server is currently available).' }),
     reports: created(503),
   },
@@ -598,12 +542,13 @@ const SELF_TEST_CASES = [
     label: 'a refused compare drops the range entirely rather than reading as "nothing landed"',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => previousGreenRun,
       'repos.compareCommitsWithBasehead': async () => { throw httpError(404, 'Not Found'); },
       'issues.listForRepo': async () => ({ data: [] }),
       'issues.create': async () => ({ data: { number: 504 } }),
     },
-    calls: [LOOKUP, COMPARE, SCAN, createCall()],
+    calls: [jobsCall(1, watchedRun()), LOOKUP, COMPARE, SCAN, createCall()],
     body: renderArgs({ previousGreen: null, rangeNote: 'The commit range could not be read (Not Found).' }),
     reports: created(504),
   },
@@ -611,12 +556,13 @@ const SELF_TEST_CASES = [
     label: 'a compare past the endpoint cap is marked truncated, and the watched workflow names the card',
     run: watchedRun({ name: 'Lint & Type Check' }),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => previousGreenRun,
       'repos.compareCommitsWithBasehead': async () => compareOf(3, 300),
       'issues.listForRepo': async () => ({ data: [] }),
       'issues.create': async () => ({ data: { number: 505 } }),
     },
-    calls: [LOOKUP, COMPARE, SCAN, createCall('Lint & Type Check')],
+    calls: [jobsCall(1, watchedRun()), LOOKUP, COMPARE, SCAN, createCall('Lint & Type Check')],
     body: renderArgs({ name: 'Lint & Type Check', commits: commitsOf(3), compareUrl: COMPARE_URL, commitsTruncated: true }),
     reports: created(505, 'Lint & Type Check'),
   },
@@ -624,6 +570,7 @@ const SELF_TEST_CASES = [
     label: 'an open card is refreshed in place: one issues.update, no create, no label write',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => previousGreenRun,
       'repos.compareCommitsWithBasehead': async () => compareOf(1),
       'issues.listForRepo': async () => ({
@@ -631,7 +578,7 @@ const SELF_TEST_CASES = [
       }),
       'issues.update': async () => ({ data: {} }),
     },
-    calls: [LOOKUP, COMPARE, SCAN, { api: 'issues.update', params: { ...OWNER_REPO, issue_number: 420 } }],
+    calls: [jobsCall(1, watchedRun()), LOOKUP, COMPARE, SCAN, { api: 'issues.update', params: { ...OWNER_REPO, issue_number: 420 } }],
     body: renderArgs({ commits: commitsOf(1), compareUrl: COMPARE_URL }),
     reports: [
       { info: `refreshed ${mod.cardIdentity('CI').marker} card #420` },
@@ -645,6 +592,7 @@ const SELF_TEST_CASES = [
     label: 'a pm:blocked card whose only blocker closed reaches every callback: comments, issue read, add then remove',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => previousGreenRun,
       'repos.compareCommitsWithBasehead': async () => compareOf(0),
       'issues.listForRepo': async () => ({
@@ -664,6 +612,7 @@ const SELF_TEST_CASES = [
       'issues.update': async () => ({ data: {} }),
     },
     calls: [
+      jobsCall(1, watchedRun()),
       LOOKUP, COMPARE, SCAN,
       { api: 'issues.listComments', params: { ...OWNER_REPO, issue_number: 430, per_page: 100, page: 1 } },
       { api: 'issues.get', params: { ...OWNER_REPO, issue_number: 600 } },
@@ -687,6 +636,7 @@ const SELF_TEST_CASES = [
     label: 'a pm:blocked card whose blocker is a PR closed unmerged is held: the PR shape reaches the judgement, no label write',
     run: watchedRun(),
     api: {
+      'actions.listJobsForWorkflowRunAttempt': ONE_RED_JOB,
       'actions.listWorkflowRuns': async () => previousGreenRun,
       'repos.compareCommitsWithBasehead': async () => compareOf(0),
       'issues.listForRepo': async () => ({
@@ -706,6 +656,7 @@ const SELF_TEST_CASES = [
       'issues.update': async () => ({ data: {} }),
     },
     calls: [
+      jobsCall(1, watchedRun()),
       LOOKUP, COMPARE, SCAN,
       { api: 'issues.listComments', params: { ...OWNER_REPO, issue_number: 440, per_page: 100, page: 1 } },
       { api: 'issues.get', params: { ...OWNER_REPO, issue_number: 601 } },
@@ -719,6 +670,65 @@ const SELF_TEST_CASES = [
       { output: ['action', 'refreshed'] },
       { output: ['number', '440'] },
     ],
+  },
+  {
+    label: 'never started: a nightly run that ended startup_failure files a card that says so, and no jobs are asked for',
+    run: watchedRun({ name: 'UI Coverage', conclusion: 'startup_failure' }),
+    api: {
+      'actions.listWorkflowRuns': async () => previousGreenRun,
+      'repos.compareCommitsWithBasehead': async () => compareOf(1),
+      'issues.listForRepo': async () => ({ data: [] }),
+      'issues.create': async () => ({ data: { number: 521 } }),
+    },
+    calls: [LOOKUP, COMPARE, SCAN, createCall('UI Coverage')],
+    body: renderArgs({ name: 'UI Coverage', conclusion: 'startup_failure', commits: commitsOf(1), compareUrl: COMPARE_URL, neverStarted: true }),
+    reports: created(521, 'UI Coverage', 'never started'),
+  },
+  ...['failure', 'cancelled'].map((conclusion) => ({
+    label: `never started: a run without a job that ended ${conclusion} refreshes the open card with the same words`,
+    run: watchedRun({ name: 'Node 22 Floor', conclusion }),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': jobsPage([]),
+      'actions.listWorkflowRuns': async () => previousGreenRun,
+      'repos.compareCommitsWithBasehead': async () => compareOf(1),
+      'issues.listForRepo': async () => ({ data: [{ number: 522, title: mod.cardIdentity('Node 22 Floor').title, body: 'x', state: 'open', labels: [] }] }),
+      'issues.update': async () => ({ data: {} }),
+    },
+    calls: [jobsCall(1, watchedRun()), LOOKUP, COMPARE, SCAN, { api: 'issues.update', params: { ...OWNER_REPO, issue_number: 522 } }],
+    body: renderArgs({ name: 'Node 22 Floor', conclusion, commits: commitsOf(1), compareUrl: COMPARE_URL, neverStarted: true }),
+    reports: [
+      { info: `refreshed ${mod.cardIdentity('Node 22 Floor').marker} card #522` },
+      { info: 'block: not-blocked' },
+      { notice: 'Node 22 Floor never started on the scheduled full run — card #522 refreshed.' },
+      { output: ['action', 'refreshed'] },
+      { output: ['number', '522'] },
+    ],
+  })),
+  {
+    label: 'a red run whose jobs cannot be read files its card all the same, and does not say that it never started',
+    run: watchedRun({ name: 'UI Coverage' }),
+    api: {
+      'actions.listJobsForWorkflowRunAttempt': async () => { throw httpError(503, 'No server is currently available'); },
+      'actions.listWorkflowRuns': async () => previousGreenRun,
+      'repos.compareCommitsWithBasehead': async () => compareOf(1),
+      'issues.listForRepo': async () => ({ data: [] }),
+      'issues.create': async () => ({ data: { number: 523 } }),
+    },
+    calls: [jobsCall(1, watchedRun()), LOOKUP, COMPARE, SCAN, createCall('UI Coverage')],
+    body: renderArgs({ name: 'UI Coverage', commits: commitsOf(1), compareUrl: COMPARE_URL }),
+    reports: [
+      { info: 'the jobs of UI Coverage run 900 could not be read (No server is currently available); the run ended failure, and the card is written without them' },
+      ...created(523, 'UI Coverage'),
+    ],
+  },
+  {
+    label: 'cancelled: jobs that cannot be read stop the step',
+    run: cutRun(),
+    api: { 'actions.listJobsForWorkflowRunAttempt': async () => { throw httpError(503, 'No server is currently available'); } },
+    calls: [jobsCall()],
+    throws: 'No server is currently available',
+    body: null,
+    reports: [],
   },
 ];
 
@@ -864,6 +874,11 @@ const SNAPSHOT_CASES = [
 // scripts/check-agent-model-declared.mjs): each row label is a battery with a
 // floor of 1, so a deleted or renamed row names itself at the floor.
 const SELF_TEST_BATTERIES = Object.freeze({
+  'never started: a nightly run that ended startup_failure files a card that says so, and no jobs are asked for': 1,
+  'never started: a run without a job that ended failure refreshes the open card with the same words': 1,
+  'never started: a run without a job that ended cancelled refreshes the open card with the same words': 1,
+  'a red run whose jobs cannot be read files its card all the same, and does not say that it never started': 1,
+  'cancelled: jobs that cannot be read stop the step': 1,
   'cancelled: shards cut off by their own time limit file one card that names each of them': 1,
   'cancelled: a run that a newer run replaced files nothing and reads no board': 1,
   'cancelled: a run that a person stopped files nothing': 1,
@@ -891,7 +906,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a pm:blocked card whose blocker is a PR closed unmerged is held: the PR shape reaches the judgement, no label write': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 25;
+const SELF_TEST_BATTERY_FLOOR = 30;
 
 /** Doubles of what github-script hands the step, recording every call. */
 function doubles(caseDef) {
