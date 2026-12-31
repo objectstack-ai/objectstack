@@ -2,6 +2,7 @@
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 '@object-ui/console': patch
+'@object-ui/plugin-chatbot': patch
 ---
 
 feat(studio,setup): public forms, approval flows and assignment rules link between App Studio and Setup, and back
@@ -16,6 +17,8 @@ App Studio designs these three and Setup administers them, but each side only na
 - **Assignment rules.** Setup's list holds the organization's own rules, App Studio's the rules that come with apps. Each says so and links to the other.
 - **The way back** leads to the page the person came from. Someone who may not open the other side sees no link to it.
 
-**Widening.** The language bundles gain keys; none is removed.
+**Widening.** The language bundles gain keys; none is removed. `DraftReviewPublishResult` (`@object-ui/plugin-chatbot`) gains `{ kind: 'cancelled' }`, which a host may report and need not.
 
 **A form switched off while the publish question is open stays off.** App Studio's form editor read the switches before it asked and wrote them after the answer. It reads them again once the question is answered.
+
+**A cancelled publish in the AI chat is no error.** Answering no to the public form question left the draft's row reading "Not published." in the error colour. The row now offers Publish again.
