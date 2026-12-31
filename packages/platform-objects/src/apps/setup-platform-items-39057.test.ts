@@ -99,17 +99,20 @@ const platformItem = (id: string): NavItem | undefined =>
 // follows the overview: both read the whole access layer.
 // Audit & Data ends with the runs of the background jobs (`nav_job_runs`,
 // 任务执行, #45484), where the notice about a failing job sends the reader.
+// Data Retention and File Storage left Audit & Data for the end of Integrations
+// & Developer (#47491), the folded group: a new administrator does not need
+// them, and Public Forms is no longer the last entry there.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
   ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
-  ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage', 'nav_job_runs'], ['回收站', '数据保留', '文件存储', '任务执行']],
+  ['group_audit_data', ['nav_recycle_bin', 'nav_job_runs'], ['回收站', '任务执行']],
   ['group_company', ['nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions'], ['语言与区域', '工作日历', '节假日与调休']],
   ['group_currency_units', ['nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['汇率', '计量单位', '标准单位小数位']],
   ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications', 'nav_notification_events'], ['邮件通道', '短信通道', '发送记录', '通知事件']],
   ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_settings_calendar_feeds', 'nav_sessions'], ['登录方式', '访问策略', '日历订阅', '在线会话']],
-  ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms'], ['API 密钥', 'OAuth 应用', '对外表单']],
+  ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms', 'nav_settings_lifecycle', 'nav_settings_storage'], ['API 密钥', 'OAuth 应用', '对外表单', '数据保留', '文件存储']],
 ];
 
 // ── Renamed entries: the former and the new label in every locale ────────────
@@ -252,9 +255,25 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     expect(priorities('group_notifications', 'nav_settings_mail')).toBe(200);
     expect(priorities('group_notifications', 'nav_notifications')).toBe(400);
     expect(priorities('group_notifications', 'nav_notification_events')).toBe(400);
-    // Public Forms last, after the integrations other packages contribute.
+    // Public Forms after the integrations other packages contribute; Data
+    // Retention and File Storage last, after the knowledge packages' Search
+    // Terms (510) and Knowledge Sync Status (511) (#47491).
     expect(priorities('group_integrations_dev', 'nav_api_keys')).toBe(100);
     expect(priorities('group_integrations_dev', 'nav_public_forms')).toBe(500);
+    expect(priorities('group_integrations_dev', 'nav_settings_lifecycle')).toBe(520);
+    expect(priorities('group_integrations_dev', 'nav_settings_storage')).toBe(520);
+  });
+
+  it('Data Retention and File Storage sit in a group that starts folded, behind the gate they always had (#47491)', () => {
+    const group = shellGroups().find((g) => g.id === 'group_integrations_dev') as { expanded?: boolean; requiredPermissions?: string[] };
+    expect(group.expanded).not.toBe(true);
+    // The move changes who sees them for nobody: the group asks for the
+    // capability each entry already asked for.
+    expect(group.requiredPermissions).toEqual(['manage_platform_settings']);
+    for (const id of ['nav_settings_lifecycle', 'nav_settings_storage']) {
+      expect({ id, gate: (platformItem(id) as { requiredPermissions?: string[] } | undefined)?.requiredPermissions })
+        .toEqual({ id, gate: ['manage_platform_settings'] });
+    }
   });
 
   it('zh-CN: each entry reads as the epic\'s table does', () => {

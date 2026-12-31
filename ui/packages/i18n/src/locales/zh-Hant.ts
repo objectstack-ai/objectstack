@@ -2720,6 +2720,7 @@ const zhHant = {
     firstRunChecklist: {
       title: '完成初始設定',
       description: '同事開始使用之前，先設定好這幾項。除預設貨幣外，每一項之後都可以在系統設定中修改。',
+      purpose: '系統設定用來管人、權限和全域配置；應用搭建用來做應用。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隱藏清單',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2764,6 +2765,13 @@ const zhHant = {
         done: '已有同事加入或已發出邀請。',
         action: '邀請',
       },
+      assignPositions: {
+        title: '給同事分配職位',
+        todo: '職位決定同事能看到和修改什麼。',
+        todoOnUser: '職位決定同事能看到和修改什麼。開啟一位同事，在“職位”標籤裡分配。',
+        done: '已有同事分配到職位。',
+        action: '去分配',
+      },
       aiProvider: {
         title: '設定內建 AI',
         todo: '尚未啟用 AI 服務商。請選擇一個並填寫其金鑰。',
@@ -2777,7 +2785,7 @@ const zhHant = {
         done: '你已連線了 AI 助手或 API 金鑰。',
         action: '連線',
       },
-      firstApp: { title: '放進第一個應用', todo: '還沒有你自己的應用。從應用市場安裝一個或自己搭建一個，它會出現在首頁。', done: '你自己的應用已在首頁。' },
+      firstApp: { title: '裝或建第一個應用', todo: '從應用市場安裝，或在應用搭建裡自己建。', done: '你自己的應用已在首頁。', action: '應用市場' },
       firstRecord: { title: '新增第一條記錄', todo: '還沒有人在你的應用裡建立記錄。', done: '你的應用裡已經有人建立了記錄。', action: '開啟應用' },
     },
     error: {

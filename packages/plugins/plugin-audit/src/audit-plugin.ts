@@ -497,7 +497,7 @@ export class AuditPlugin implements Plugin {
       pages: [SysAuditLogDetailPage],
       // ADR-0029 D7 — contribute the one Audit Log entry into the Setup app's
       // `group_audit_data` slot, first (priority 100; platform-objects' Recycle
-      // Bin, Data Retention and File Storage follow at 200). The id is named
+      // Bin and Job Runs follow at 200). The id is named
       // directly (epic #39050 ruling D1, #39058): the retired
       // `group_diagnostics` reaches the slot only through the anchor's
       // `renamedFrom`, which warns. The plugin owns sys_audit_log (K2), so the

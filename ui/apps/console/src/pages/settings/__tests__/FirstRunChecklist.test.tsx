@@ -382,6 +382,10 @@ const DELIVERING_MAIL = () => ({
   smtp_host: resolved('mx', 'global'),
   from_email: resolved('a@b.co', 'global'),
 });
+/** An app of the organization's own on the launcher: the first-app row (objectstack#47491) is done. */
+const ownAppIn = () => {
+  SHELL.apps = [{ name: 'crm', _packageId: 'app.crm', navigation: [] }];
+};
 function drawnRowIds() {
   return within(screen.getByTestId('first-run-checklist'))
     .getAllByRole('listitem')
@@ -499,16 +503,16 @@ describe('one required row, the basics; every other platform row optional (objec
   it('a fresh workspace: the basics first and required, then mail and invite, optional, each with its way in', async () => {
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-invite');
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
-    for (const id of ['organization_basics', 'mail', 'invite']) expect(row(id).getAttribute('data-done')).toBe('false');
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
+    for (const id of ['organization_basics', 'mail', 'invite', 'first_app']) expect(row(id).getAttribute('data-done')).toBe('false');
     expect(row('organization_basics').getAttribute('data-optional')).toBeNull();
     expect(screen.queryByTestId('first-run-checklist-optional-organization_basics')).toBeNull();
-    for (const id of ['mail', 'invite']) {
+    for (const id of ['mail', 'invite', 'first_app']) {
       expect(row(id).getAttribute('data-optional')).toBe('true');
       expect(screen.getByTestId(`first-run-checklist-optional-${id}`).textContent).toBe('Optional');
     }
     // The progress counts every row drawn, the optional ones included.
-    expect(progressText()).toBe('0 of 3 done');
+    expect(progressText()).toBe('0 of 4 done');
     expect(within(row('organization_basics')).getByText('Organization basics')).toBeTruthy();
     expect(screen.getByTestId('first-run-checklist-set-organization_basics').textContent).toBe('Set');
     expect(screen.getByTestId('first-run-checklist-link-mail').getAttribute('href')).toBe('/apps/setup/system/settings/mail');
@@ -523,7 +527,7 @@ describe('one required row, the basics; every other platform row optional (objec
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-invite');
     expect(row('organization_basics').getAttribute('data-done')).toBe('false');
-    expect(progressText()).toBe('0 of 3 done');
+    expect(progressText()).toBe('0 of 4 done');
   });
 
   it('the basics done, with mail, invite and the AI left: finished, and Home draws nothing', async () => {
@@ -542,7 +546,7 @@ describe('one required row, the basics; every other platform row optional (objec
     mailValues = DELIVERING_MAIL();
     renderChecklist(ADMIN, 'en', 'popover');
     await screen.findByTestId('first-run-checklist-row-invite');
-    expect(progressText()).toBe('1 of 3 done');
+    expect(progressText()).toBe('1 of 4 done');
     await showDone();
     expect(row('mail').getAttribute('data-done')).toBe('true');
     expect(screen.getByTestId('first-run-checklist-link-mail').textContent).toBe('Change');
@@ -563,9 +567,9 @@ describe("the invite row follows the platform's invitation, read from the served
   it('CONTROL: a host that leaves it offered draws the row as before, from one read', async () => {
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-invite');
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
     expect(usersLinks()).toHaveLength(1);
-    expect(progressText()).toBe('0 of 3 done');
+    expect(progressText()).toBe('0 of 4 done');
     expect(getObjectSchema.mock.calls).toEqual([['sys_user']]);
   });
 
@@ -578,14 +582,14 @@ describe("the invite row follows the platform's invitation, read from the served
     expect(screen.getByTestId('first-run-checklist-row-organization_basics')).toBeTruthy();
     expect(screen.getByTestId('first-run-checklist-row-mail')).toBeTruthy();
     expect(usersLinks()).toEqual([]);
-    expect(progressText()).toBe('0 of 2 done');
+    expect(progressText()).toBe('0 of 3 done');
   });
 
   it('withheld, with colleagues already here: the done row is left out too, and not counted', async () => {
     getObjectSchema.mockResolvedValue(SYS_USER_INVITE_WITHHELD);
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
     renderPill(ADMIN);
-    expect((await screen.findByTestId('first-run-checklist-pill-count')).textContent).toBe('0/2');
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
   });
 
   it('withheld, every other row done: the checklist is finished and the pill stands aside', async () => {
@@ -593,6 +597,7 @@ describe("the invite row follows the platform's invitation, read from the served
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
     localizationValues = ALL_KEYS_SET();
     mailValues = DELIVERING_MAIL();
+    ownAppIn();
     renderAccountMenu(ADMIN);
     // The way back is offered only once the answers are in and nothing is left.
     await settle();
@@ -601,8 +606,8 @@ describe("the invite row follows the platform's invitation, read from the served
   });
 
   it.each([
-    ['offered', SERVED_SYS_USER, '0/3'],
-    ['withheld', SYS_USER_INVITE_WITHHELD, '0/2'],
+    ['offered', SERVED_SYS_USER, '0/4'],
+    ['withheld', SYS_USER_INVITE_WITHHELD, '0/3'],
   ])('while the answer is out nothing is drawn, then the whole count at once (%s)', async (_label, served, count) => {
     let answer: (object: unknown) => void = () => {};
     getObjectSchema.mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -619,7 +624,7 @@ describe("the invite row follows the platform's invitation, read from the served
   it('a refused or failed read leaves the row out, as an unreadable member list does, and the rest is drawn', async () => {
     getObjectSchema.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
     renderPill(ADMIN);
-    expect((await screen.findByTestId('first-run-checklist-pill-count')).textContent).toBe('0/2');
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
   });
 });
 
@@ -671,7 +676,7 @@ describe("the invite row leads to the action the Users page offers, judged by th
     features(false);
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-invite');
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
     expect(link().textContent).toBe('Invite');
     expect(link().getAttribute('href')).toBe('/apps/setup/sys_user/view/all_users');
   });
@@ -708,7 +713,7 @@ describe("the invite row leads to the action the Users page offers, judged by th
     await screen.findByTestId('first-run-checklist');
     await settle();
     expect(screen.queryByTestId('first-run-checklist-row-invite')).toBeNull();
-    expect(progressText()).toBe('0 of 2 done');
+    expect(progressText()).toBe('0 of 3 done');
   });
 });
 
@@ -771,7 +776,7 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
     expect(putBody()).toEqual({ locale: 'zh-CN', default_country: 'CN', timezone: 'Asia/Shanghai', currency: 'CNY' });
     expect(toastSuccess).toHaveBeenCalledTimes(1);
     // Done: the row folds away with the done ones, and the progress says how far it is.
-    await waitFor(() => expect(progressText()).toBe('1 of 3 done'));
+    await waitFor(() => expect(progressText()).toBe('1 of 4 done'));
     expect(screen.queryByTestId('first-run-checklist-row-organization_basics')).toBeNull();
     await showDone();
     expect(row('organization_basics').getAttribute('data-done')).toBe('true');
@@ -949,9 +954,9 @@ describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in eve
   it('an administrator sees it with the rows done of the rows drawn, and a press opens the list in place', async () => {
     renderPill(ADMIN);
     const pill = await screen.findByTestId('first-run-checklist-pill');
-    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/4'));
     expect(pill.textContent).toContain('Initial setup');
-    expect(pill.getAttribute('aria-label')).toBe('Initial setup: 0 of 3 done');
+    expect(pill.getAttribute('aria-label')).toBe('Initial setup: 0 of 4 done');
     expect(screen.queryByTestId('first-run-checklist')).toBeNull();
 
     fireEvent.click(pill);
@@ -972,10 +977,10 @@ describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in eve
     localizationValues = ALL_KEYS_SET();
     renderPill(ADMIN);
     const pill = await screen.findByTestId('first-run-checklist-pill');
-    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('1/3'));
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('1/4'));
     fireEvent.click(pill);
     const card = await screen.findByTestId('first-run-checklist');
-    expect(drawnRowIds()).toEqual(['mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['mail', 'invite', 'first_app']);
     expect(within(card).getByTestId('first-run-checklist-link-mail')).toBeTruthy();
   });
 
@@ -986,7 +991,7 @@ describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in eve
     fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: 'Acme' } });
     fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('1/3'));
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('1/4'));
     expect(screen.getByTestId('first-run-checklist-pill')).toBeTruthy();
   });
 
@@ -995,6 +1000,7 @@ describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in eve
     localizationValues = ALL_KEYS_SET();
     mailValues = DELIVERING_MAIL();
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
     renderPill(ADMIN);
     await waitFor(() => expect(AUTH.getMembers).toHaveBeenCalled());
     await settle();
@@ -1006,8 +1012,9 @@ describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in eve
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
     localizationValues = ALL_KEYS_SET();
     mailValues = DELIVERING_MAIL();
+    ownAppIn();
     renderPill(ADMIN);
-    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('2/3'));
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('3/4'));
   });
 
   it("the popover's X only closes it: the pill stays, and nothing is hidden on this device", async () => {
@@ -1054,7 +1061,7 @@ describe('the sidebar pill: 「Initial setup n/m」 for an administrator, in eve
   it('zh: the pill reads in the reader language', async () => {
     renderPill(ADMIN, 'zh');
     const pill = await screen.findByTestId('first-run-checklist-pill');
-    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/4'));
     expect(pill.textContent).toContain('初始设置');
   });
 });
@@ -1065,6 +1072,7 @@ describe('the way back: 「Initial setup」 in the account menu once the pill ha
     localizationValues = ALL_KEYS_SET();
     mailValues = DELIVERING_MAIL();
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
   };
 
   it('while the pill is shown the menu carries nothing: the pill is the way in', async () => {
@@ -1086,9 +1094,9 @@ describe('the way back: 「Initial setup」 in the account menu once the pill ha
     const dialog = await screen.findByTestId('first-run-checklist-dialog');
     const card = within(dialog).getByTestId('first-run-checklist');
     expect(card.getAttribute('data-placement')).toBe('dialog');
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
     expect(row('invite').getAttribute('data-done')).toBe('true');
-    expect(progressText()).toBe('3 of 3 done');
+    expect(progressText()).toBe('4 of 4 done');
     expect(within(dialog).queryByTestId('first-run-checklist-dismiss')).toBeNull();
     expect(puts()).toHaveLength(0);
   });
@@ -1181,6 +1189,7 @@ describe('the reads wait for the first paint (objectui#12980)', () => {
 describe('Connect an AI assistant: done from a real record, never from a click', () => {
   const ACCOUNT_APP = {
     name: 'account',
+    _packageId: 'com.objectstack.account',
     navigation: [{ type: 'group', id: 'grp', children: [{ type: 'page', id: 'nav_connect_agent', pageName: 'connect_agent' }] }],
   };
   let granted: unknown[];
@@ -1192,7 +1201,7 @@ describe('Connect an AI assistant: done from a real record, never from a click',
     granted = [];
     keys = [];
     list = vi.fn(async () => ({ clients: granted, truncated: false }));
-    find = vi.fn(async () => ({ data: keys }));
+    find = vi.fn(async (object: string) => ({ data: object === 'sys_api_key' ? keys : [] }));
     SHELL.apps = [ACCOUNT_APP];
     SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find, getObjectSchema };
   });
@@ -1210,9 +1219,9 @@ describe('Connect an AI assistant: done from a real record, never from a click',
       ),
     ).toBeTruthy();
     expect(screen.getByTestId('first-run-checklist-link-connect_assistant').getAttribute('href')).toBe(
-      '/apps/account/page/connect_agent',
+      '/apps/com.objectstack.account/page/connect_agent',
     );
-    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 4 done');
+    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 6 done');
     expect(find).toHaveBeenCalledWith('sys_api_key', expect.objectContaining({ $filter: { user_id: 'u_admin' } }));
   });
 
@@ -1257,7 +1266,7 @@ describe('Connect an AI assistant: done from a real record, never from a click',
     await settle();
     expect(screen.queryByTestId('first-run-checklist-row-connect_assistant')).toBeNull();
     expect(list).not.toHaveBeenCalled();
-    expect(find).not.toHaveBeenCalled();
+    expect(find.mock.calls.map(([object]) => object)).not.toContain('sys_api_key');
   });
 
   it('a member reads nothing of it', async () => {
@@ -1379,7 +1388,7 @@ describe('the built-in AI: the provider the server runs, from live.provider (obj
     expect(within(r).getByText('Set up the built-in AI')).toBeTruthy();
     expect(within(r).getByText('No AI provider is in use yet. Choose one and add its key.')).toBeTruthy();
     await screen.findByTestId('first-run-checklist-row-invite');
-    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 4 done');
+    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 5 done');
 
     fireEvent.click(within(r).getByRole('link', { name: 'Set up' }));
     expect(await screen.findByRole('heading', { name: 'AI settings page' })).toBeTruthy();
@@ -1429,7 +1438,7 @@ describe('the built-in AI: the provider the server runs, from live.provider (obj
     await settle();
     expect(calls('GET', '/api/settings/ai')).toHaveLength(1);
     expect(screen.queryByTestId('first-run-checklist-row-ai_provider')).toBeNull();
-    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 3 done');
+    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 4 done');
   });
 
   it('a session that may not write ai never reads it and draws no row', async () => {
@@ -1507,14 +1516,17 @@ describe('the host profile: a managed environment adds the first-app and first-r
   }
   const activityReads = (find: ReturnType<typeof vi.fn>) => find.mock.calls.filter(([object]) => object === 'sys_activity');
 
-  it('self-hosted: exactly the platform rows, and no activity read', async () => {
+  it('self-hosted: the platform rows and the first app, optional (objectstack#47491), and no activity read', async () => {
     SHELL.apps = [SETUP_APP, OWN_APP];
     const find = activityAdapter([{ id: 'act_1' }]);
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-invite');
     await settle();
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
-    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 3 done');
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'assign_positions']);
+    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('1 of 5 done');
+    await showDone();
+    expect(row('first_app').getAttribute('data-done')).toBe('true');
+    expect(row('first_app').getAttribute('data-optional')).toBe('true');
     expect(activityReads(find)).toHaveLength(0);
   });
 
@@ -1525,7 +1537,10 @@ describe('the host profile: a managed environment adds the first-app and first-r
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-invite');
     await settle();
-    expect(screen.queryByTestId('first-run-checklist-row-first_app')).toBeNull();
+    // Mail is drawn before it is done there, and the first app is optional.
+    expect(row('mail').getAttribute('data-done')).toBe('false');
+    await showDone();
+    expect(row('first_app').getAttribute('data-optional')).toBe('true');
     expect(screen.queryByTestId('first-run-checklist-row-first_record')).toBeNull();
   });
 
@@ -1580,10 +1595,10 @@ describe('the host profile: a managed environment adds the first-app and first-r
     renderChecklist(ADMIN);
     await screen.findByTestId('first-run-checklist-row-first_record');
     // The required rows first (the basics, then the app), the optional ones after.
-    expect(drawnRowIds()).toEqual(['organization_basics', 'first_app', 'invite', 'first_record']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'first_app', 'invite', 'assign_positions', 'first_record']);
     expect(row('first_record').getAttribute('data-optional')).toBe('true');
     expect(row('first_app').getAttribute('data-optional')).toBeNull();
-    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 4 done');
+    expect(screen.getByTestId('first-run-checklist-progress').textContent).toBe('0 of 5 done');
   });
 
   it('CONTROL: managed, mail that delivers is drawn, done', async () => {
@@ -1632,7 +1647,7 @@ describe('the host profile: a managed environment adds the first-app and first-r
     SHELL.apps = [SETUP_APP];
     activityAdapter([]);
     renderChecklist(ADMIN, 'zh');
-    expect(within(await screen.findByTestId('first-run-checklist-row-first_app')).getByText('放进第一个应用')).toBeTruthy();
+    expect(within(await screen.findByTestId('first-run-checklist-row-first_app')).getByText('装或建第一个应用')).toBeTruthy();
     expect(within(await screen.findByTestId('first-run-checklist-row-first_record')).getByText('添加第一条记录')).toBeTruthy();
   });
 });
@@ -1643,7 +1658,7 @@ describe('on a phone, after the apps, the card starts folded to one line (object
 
   it('one line: the title, the progress and Continue; no row is drawn and nothing is written', async () => {
     renderChecklist(ADMIN, 'en', 'afterApps');
-    await waitFor(() => expect(progress()).toBe('0 of 3 done'));
+    await waitFor(() => expect(progress()).toBe('0 of 4 done'));
     expect(card().getAttribute('data-folded')).toBe('true');
     expect(within(card()).getByText('Finish initial setup')).toBeTruthy();
     expect(within(card()).queryAllByRole('listitem')).toHaveLength(0);
@@ -1663,12 +1678,12 @@ describe('on a phone, after the apps, the card starts folded to one line (object
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     expect(fold.getAttribute('aria-controls')).toBe(screen.getByRole('list').id);
     expect(screen.getByTestId('first-run-checklist-dismiss')).toBeTruthy();
-    expect(progress()).toBe('0 of 3 done');
+    expect(progress()).toBe('0 of 4 done');
 
     fireEvent.click(fold);
     expect(card().getAttribute('data-folded')).toBe('true');
     expect(screen.queryByTestId('first-run-checklist-row-invite')).toBeNull();
-    expect(progress()).toBe('0 of 3 done');
+    expect(progress()).toBe('0 of 4 done');
   });
 
   it('folding changes no completion rule: the folded line counts what the card counts, and a set workspace draws nothing', async () => {
@@ -1679,7 +1694,7 @@ describe('on a phone, after the apps, the card starts folded to one line (object
       currency: resolved('CNY', 'tenant'),
     };
     renderChecklist(ADMIN, 'en', 'afterApps');
-    await waitFor(() => expect(progress()).toBe('0 of 3 done'));
+    await waitFor(() => expect(progress()).toBe('0 of 4 done'));
     cleanup();
 
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
@@ -1707,23 +1722,24 @@ describe('on a phone, after the apps, the card starts folded to one line (object
 });
 
 describe('rows that are done are folded away, so the card keeps the screen for the work left (objectstack#32157)', () => {
-  function twoDone() {
+  function threeDone() {
     mailValues = DELIVERING_MAIL();
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
   }
 
   it('done rows are not drawn; one control says how many and unfolds them in their place', async () => {
-    twoDone();
+    threeDone();
     renderChecklist(ADMIN, 'en', 'popover');
-    await waitFor(() => expect(progressText()).toBe('2 of 3 done'));
+    await waitFor(() => expect(progressText()).toBe('3 of 4 done'));
     expect(drawnRowIds()).toEqual(['organization_basics']);
     const toggle = screen.getByTestId('first-run-checklist-toggle-done');
-    expect(toggle.textContent).toBe('Show completed (2)');
+    expect(toggle.textContent).toBe('Show completed (3)');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.getAttribute('aria-controls')).toBe(screen.getByRole('list').id);
 
     fireEvent.click(toggle);
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
     expect(toggle.textContent).toBe('Hide completed');
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
@@ -1735,15 +1751,15 @@ describe('rows that are done are folded away, so the card keeps the screen for t
   it('CONTROL: with nothing done every row is drawn and there is nothing to unfold', async () => {
     renderChecklist(ADMIN, 'en', 'popover');
     await screen.findByTestId('first-run-checklist-row-invite');
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
     expect(screen.queryByTestId('first-run-checklist-toggle-done')).toBeNull();
   });
 
   it('zh: the control reads in the reader language', async () => {
-    twoDone();
+    threeDone();
     renderChecklist(ADMIN, 'zh', 'popover');
     const toggle = await screen.findByTestId('first-run-checklist-toggle-done');
-    await waitFor(() => expect(toggle.textContent).toBe('显示已完成的项（2）'));
+    await waitFor(() => expect(toggle.textContent).toBe('显示已完成的项（3）'));
     fireEvent.click(toggle);
     expect(toggle.textContent).toBe('收起已完成的项');
   });
@@ -1752,16 +1768,17 @@ describe('rows that are done are folded away, so the card keeps the screen for t
 describe('above Home\'s page, two rows left or fewer: the card folds to one line', () => {
   const card = () => screen.getByTestId('first-run-checklist');
   const DESCRIPTION = 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.';
-  /** Mail delivers and a colleague is in: only the basics are left. */
+  /** Mail delivers, a colleague is in and so is an app: only the basics are left. */
   function onlyBasicsLeft() {
     mailValues = DELIVERING_MAIL();
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
   }
 
   it('one row left: title, progress, the row with its Set, 「Show completed」 and the close button; no description, no done rows', async () => {
     onlyBasicsLeft();
     renderChecklist(ADMIN);
-    await waitFor(() => expect(progressText()).toBe('2 of 3 done'));
+    await waitFor(() => expect(progressText()).toBe('3 of 4 done'));
     expect(card().getAttribute('data-one-line')).toBe('true');
     expect(within(card()).getByText('Finish initial setup')).toBeTruthy();
     expect(drawnRowIds()).toEqual(['organization_basics']);
@@ -1769,7 +1786,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
     expect(screen.getByTestId('first-run-checklist-set-organization_basics').textContent).toBe('Set');
     expect(screen.getByTestId('first-run-checklist-dismiss')).toBeTruthy();
     expect(screen.queryByText(DESCRIPTION)).toBeNull();
-    expect(screen.getByTestId('first-run-checklist-toggle-done').textContent).toBe('Show completed (2)');
+    expect(screen.getByTestId('first-run-checklist-toggle-done').textContent).toBe('Show completed (3)');
   });
 
   it('the progress counts rows the line does not draw, so the line opens them (objectstack#39869 item 4): the whole card, done rows drawn; hiding them folds it back', async () => {
@@ -1778,7 +1795,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
     await waitFor(() => expect(card().getAttribute('data-one-line')).toBe('true'));
     fireEvent.click(screen.getByTestId('first-run-checklist-toggle-done'));
     expect(card().getAttribute('data-one-line')).toBeNull();
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite', 'first_app']);
     expect(screen.getByTestId('first-run-checklist-toggle-done').textContent).toBe('Hide completed');
     expect(puts()).toHaveLength(0);
 
@@ -1805,8 +1822,9 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
 
   it('two rows left: an optional row that links opens its page from the line, and the close button hides it', async () => {
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
     renderChecklist(ADMIN);
-    await waitFor(() => expect(progressText()).toBe('1 of 3 done'));
+    await waitFor(() => expect(progressText()).toBe('2 of 4 done'));
     expect(card().getAttribute('data-one-line')).toBe('true');
     expect(drawnRowIds()).toEqual(['organization_basics', 'mail']);
     expect(row('mail').getAttribute('data-optional')).toBe('true');
@@ -1820,6 +1838,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
   // jsdom has no layout: these are the classes that carry it (objectstack#44400).
   it('a narrow bar gives each step a line of its own under the title; one line needs the room of the bar itself', async () => {
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
     renderChecklist(ADMIN);
     await waitFor(() => expect(card().getAttribute('data-one-line')).toBe('true'));
     const tokens = (el: Element | null) => [...(el?.classList ?? [])];
@@ -1842,6 +1861,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
 
   it('the reading and Tab order is the steps, 「Show completed」, then the close button, at every width', async () => {
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    ownAppIn();
     renderChecklist(ADMIN);
     await waitFor(() => expect(card().getAttribute('data-one-line')).toBe('true'));
     expect([...card().querySelectorAll('button, a')].map((el) => el.getAttribute('data-testid'))).toEqual([
@@ -1852,9 +1872,9 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
     ]);
   });
 
-  it('CONTROL: three rows left, the card is drawn whole', async () => {
+  it('CONTROL: more rows left, the card is drawn whole', async () => {
     renderChecklist(ADMIN);
-    await waitFor(() => expect(progressText()).toBe('0 of 3 done'));
+    await waitFor(() => expect(progressText()).toBe('0 of 4 done'));
     expect(card().getAttribute('data-one-line')).toBeNull();
     expect(screen.getByText(DESCRIPTION)).toBeTruthy();
   });
@@ -1862,7 +1882,7 @@ describe('above Home\'s page, two rows left or fewer: the card folds to one line
   it('CONTROL: on a phone the card keeps its own fold, with no one-line row list', async () => {
     onlyBasicsLeft();
     renderChecklist(ADMIN, 'en', 'afterApps');
-    await waitFor(() => expect(progressText()).toBe('2 of 3 done'));
+    await waitFor(() => expect(progressText()).toBe('3 of 4 done'));
     expect(card().getAttribute('data-folded')).toBe('true');
     expect(card().getAttribute('data-one-line')).toBeNull();
     expect(screen.getByTestId('first-run-checklist-continue')).toBeTruthy();
@@ -1921,8 +1941,9 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
   // Every read the provider can send: settings (list, localization, mail),
   // members, invitations, whether the platform's invitation is offered (the
   // served `sys_user` object), connected access (authorized clients + API keys)
-  // and the first record (`sys_activity`), on a managed environment with the
-  // Connect an AI Assistant page served, so all six paths are live.
+  // who holds a position (`sys_user_position`) and the first record
+  // (`sys_activity`), on a managed environment with the
+  // Connect an AI Assistant page served, so all seven paths are live.
   const ACCOUNT_APP = {
     name: 'account',
     navigation: [{ type: 'group', id: 'grp', children: [{ type: 'page', id: 'nav_connect_agent', pageName: 'connect_agent' }] }],
@@ -1948,7 +1969,12 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
         : [],
       truncated: false,
     }));
-    const find = vi.fn(async (object: string) => ({ data: object === 'sys_activity' && connected ? [{ id: 'act_1' }] : [] }));
+    const answers: Record<string, unknown[]> = {
+      sys_activity: [{ id: 'act_1' }],
+      sys_user_position: [{ user_id: 'u_2' }],
+      sys_member: [{ user_id: 'u_2', role: 'member' }],
+    };
+    const find = vi.fn(async (object: string) => ({ data: (connected && answers[object]) || [] }));
     SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find, getObjectSchema };
     return { list, find };
   }
@@ -1962,10 +1988,11 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
       inviteOffered: getObjectSchema.mock.calls.length,
       connectedAccess:
         adapter.list.mock.calls.length + adapter.find.mock.calls.filter(([object]) => object === 'sys_api_key').length,
+      positions: adapter.find.mock.calls.filter(([object]) => object === 'sys_user_position').length,
       firstRecord: adapter.find.mock.calls.filter(([object]) => object === 'sys_activity').length,
     };
   }
-  const NONE = { settings: 0, members: 0, invitations: 0, inviteOffered: 0, connectedAccess: 0, firstRecord: 0 };
+  const NONE = { settings: 0, members: 0, invitations: 0, inviteOffered: 0, connectedAccess: 0, positions: 0, firstRecord: 0 };
 
   /** A full page load: a new mount with a new adapter, every read counted from zero. */
   function reload(systemPermissions: string[] = ADMIN) {
@@ -1993,7 +2020,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     SHELL.apps = [SETUP_APP, OWN_APP, ACCOUNT_APP];
   });
 
-  it('hidden on this device: the next full load sends none of the six reads, and the menu item stays', async () => {
+  it('hidden on this device: the next full load sends none of the seven reads, and the menu item stays', async () => {
     let adapter = reload();
     fireEvent.click(await screen.findByTestId('first-run-checklist-pill'));
     // CONTROL: the first load read every path, so the counts below can see one.
@@ -2010,7 +2037,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     expect(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item')).toBeTruthy();
   });
 
-  it('every row done: the next full load sends none of the six reads, and the menu item stays', async () => {
+  it('every row done: the next full load sends none of the seven reads, and the menu item stays', async () => {
     allDone();
     let adapter = reload();
     await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());
