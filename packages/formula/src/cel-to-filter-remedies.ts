@@ -79,6 +79,11 @@ function sizeSubject(node: ASTNode): string | null {
  * visual condition builder writes get their own rewrite.
  */
 export function remedyFor(node: ASTNode): string {
+  // Fixed text: the parse rewrites a choice with a `null` arm, so the node's own
+  // text is not always the author's.
+  if (node.op === '?:') {
+    return ' — a query filter has no `a ? b : c`; write each case as a comparison, joined by `&&` and `||`';
+  }
   const written = sourceOf(node);
   const counted = sizeSubject(node);
   if (counted !== null) {
