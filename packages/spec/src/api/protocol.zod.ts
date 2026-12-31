@@ -918,7 +918,8 @@ export const GetMetaItemResponseSchema = lazySchema(() => z.object({
     + '`restrict` one or a required single-value field, which refuse the delete instead. Read from the rule '
     + 'the delete runs; it never says which records or how many, and covers the deleted record only, not the '
     + 'records its cascade deletes. Filtered for the caller: a reference held in an object they may not read, '
-    + 'or in a field they may not read, is left out, and nothing says so. Present only where '
+    + 'or in a field they may not read, is left out, and nothing says so. A list served, `[]` included, is '
+    + 'therefore what this caller may be told, not everything the delete clears. Present only where '
     + '`cascadeDeleteObjects` is, and `[]` when there is nothing to name. Absent otherwise, also when the '
     + 'caller\'s field permissions could not be evaluated; absence never means that nothing is cleared. '
     + 'Beside `item`, never inside it, and not authorable.',

@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { AppMetadataBundleResponseSchema, GetMetaItemResponseSchema } from '@objectstack/spec/api';
 // `RestServer` imports the engine inside some handlers: its first load is paid here, not in a case's clock.
 import '@objectstack/objectql';
+import { createMetaItemAnswer, type MetaItemAnswerSources } from './meta-item-read-gate.js';
 import { RestServer } from './rest-server.js';
 
 const META = '/api/v1/meta';
@@ -191,6 +192,40 @@ describe('[#47369] no list rather than a wrong one', () => {
             const res = await setup({ cached, cascade: null }).company('reader');
             expect(res.statusCode).toBe(200);
             expect(res.body).not.toHaveProperty('clearedReferences');
+        }
+    });
+
+    it('a transport that supplies no list serves no key, and logs nothing for it', async () => {
+        // A host outside this package keeps compiling: the member is optional.
+        const optional: Record<string, never> extends Pick<MetaItemAnswerSources, 'resolveClearedReferences'> ? true : never = true;
+        expect(optional).toBe(true);
+        const passthrough = { kind: 'passthrough', reason: 'not-applicable' } as const;
+        const host = {
+            translateEnvelope: async (envelope: any, item: unknown) => ({ ...envelope, item }),
+            requestLocale: () => undefined,
+            resolveCaller: async () => ({ userId: 'u1', systemPermissions: [] }),
+            resolveObjectMasker: async () => async () => passthrough,
+        };
+        const answerOf = (sources: object) => createMetaItemAnswer(sources as MetaItemAnswerSources, {
+            metaType: 'object', name: 'company', policy: { arms: 'all', app: 'gate' }, maskPosture: passthrough,
+        } as any)({ type: 'object', name: 'company', item: clone(OBJECTS.company), cascadeDeleteObjects: [] }) as Promise<any>;
+        // This package's tests mute its log: without the level, "nothing logged" would hold of anything.
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const without = await answerOf(host);
+            expect(without.kind).toBe('serve');
+            expect(without.envelope.cascadeDeleteObjects).toEqual([]);
+            expect(without.envelope).not.toHaveProperty('clearedReferences');
+            expect(warn).not.toHaveBeenCalled();
+            // Control: the same host serves the list once it supplies one, and a failed read of it is logged.
+            expect((await answerOf({ ...host, resolveClearedReferences: async () => clone(ALL) })).envelope.clearedReferences).toEqual(ALL);
+            expect((await answerOf({ ...host, resolveClearedReferences: async () => { throw new Error('x'); } })).envelope)
+                .not.toHaveProperty('clearedReferences');
+            expect(warn).toHaveBeenCalledTimes(1);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
         }
     });
 });

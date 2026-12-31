@@ -39,8 +39,10 @@ export interface ClearedReferencesSources {
     /**
      * The request's data engine's own answer (`IObjectQLEngine.getClearedReferences`),
      * UNFILTERED; `undefined` when no engine answers it. ⛔ Never served as is.
+     * Optional: a transport outside this package that supplies none serves no
+     * list, which is a composition and not a fault, so nothing is logged.
      */
-    resolveClearedReferences(objectName: string): Promise<readonly ClearedReference[] | undefined>;
+    resolveClearedReferences?(objectName: string): Promise<readonly ClearedReference[] | undefined>;
     /** This request's object-schema masker, asked about each object that holds a reference. */
     resolveObjectMasker(): Promise<(objectName: string) => Promise<ObjectSchemaMaskPosture>>;
 }
@@ -79,6 +81,7 @@ export async function clearedReferencesForCaller(
     sources: ClearedReferencesSources,
     objectName: string,
 ): Promise<ClearedReference[] | undefined> {
+    if (!sources.resolveClearedReferences) return undefined;
     let references: readonly ClearedReference[] | undefined;
     try {
         references = await sources.resolveClearedReferences(objectName);

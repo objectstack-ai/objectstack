@@ -37,6 +37,12 @@ function makeDriver() {
         if (!((v as Row).$in as unknown[]).some((x) => String(x) === String(row[k]))) return false;
         continue;
       }
+      // The probe of a multi-value reference: membership.
+      if (v && typeof v === 'object' && '$contains' in (v as Row)) {
+        const held = row[k];
+        if (!Array.isArray(held) || !held.some((x) => String(x) === String((v as Row).$contains))) return false;
+        continue;
+      }
       const exp = v && typeof v === 'object' && '$eq' in (v as Row) ? (v as Row).$eq : v;
       if ((row[k] ?? null) !== (exp ?? null)) return false;
     }
@@ -166,6 +172,18 @@ describe('[#47369] getClearedReferences: the references a delete clears, by the 
         .rejects.toMatchObject({ code: 'DELETE_RESTRICTED' });
       expect(driver.rowIds('cr_company')).toHaveLength(1);
     }
+  });
+
+  it('agrees with a real delete: a required multi-value reference loses the record, and refuses only a row it would empty', async () => {
+    const { engine, driver } = await makeEngine();
+    const [a, b] = [await engine.insert('cr_company', { name: 'A' }, SYSTEM), await engine.insert('cr_company', { name: 'B' }, SYSTEM)];
+    await engine.insert('cr_event', { name: 'E', companies: [a.id, b.id] }, SYSTEM);
+    const remove = (id: unknown) => engine.delete('cr_company', { where: { id }, context: { isSystem: true } } as any);
+
+    await remove(a.id);
+    expect((await driver.find('cr_event', undefined))[0].companies).toEqual([b.id]);
+    await expect(remove(b.id)).rejects.toMatchObject({ code: 'DELETE_RESTRICTED' });
+    expect((await driver.find('cr_event', undefined))[0].companies).toEqual([b.id]);
   });
 
   it('an organization delete keeps its rows\' tenant column, so it is not named', async () => {

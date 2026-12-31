@@ -5827,8 +5827,8 @@ export interface MetaItemAnswerSources extends MetaItemReadGateSources {
      * serves it ({@link projectMetaActionForCaller}).
      */
     resolveObjectMasker(): Promise<(objectName: string) => Promise<ObjectSchemaMaskPosture>>;
-    /** [#47369] The engine's own list of references a delete clears, UNFILTERED: only {@link withClearedReferences} reads it. */
-    resolveClearedReferences: ClearedReferencesSources['resolveClearedReferences'];
+    /** [#47369] The engine's own list of references a delete clears, UNFILTERED: only {@link withClearedReferences} reads it. Optional: a transport that supplies none serves no list. */
+    resolveClearedReferences?: ClearedReferencesSources['resolveClearedReferences'];
 }
 
 /** The request facts the item chain reads — no transport shape. */
