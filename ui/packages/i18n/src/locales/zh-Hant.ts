@@ -210,6 +210,7 @@ const zhHant = {
     max: '{{field}}不能大於{{max}}',
     email: '請輸入有效的郵箱地址',
     url: '請輸入有效的URL',
+    phone: '請輸入至少 5 個字元的電話號碼，只能用數字、空格和 + ( ) - .',
     pattern: '{{field}}格式不正確',
     wholeNumber: '{{field}}必須是整數',
     decimalPlaces: '{{field}}最多可填的小數位數：{{places}}',

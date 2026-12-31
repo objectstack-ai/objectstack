@@ -201,6 +201,7 @@ const de = {
     max: "{{field}} darf höchstens {{max}} sein",
     email: "Bitte geben Sie eine gültige E-Mail-Adresse ein",
     url: "Bitte geben Sie eine gültige URL ein",
+    phone: "Geben Sie eine Telefonnummer mit mindestens 5 Zeichen ein, nur mit Ziffern, Leerzeichen und + ( ) - .",
     pattern: "{{field}} hat ein ungültiges Format",
     wholeNumber: "{{field}} muss eine ganze Zahl sein",
     decimalPlaces: "Zulässige Nachkommastellen in {{field}}: {{places}}",

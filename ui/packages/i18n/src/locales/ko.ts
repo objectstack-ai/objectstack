@@ -201,6 +201,7 @@ const ko = {
     max: "{{field}}은(는) {{max}} 이하여야 합니다",
     email: "유효한 이메일 주소를 입력해주세요",
     url: "유효한 URL을 입력해주세요",
+    phone: "숫자, 공백, + ( ) - . 만 사용하여 5자 이상의 전화번호를 입력해주세요",
     pattern: "{{field}} 형식이 올바르지 않습니다",
     wholeNumber: "{{field}}은(는) 정수여야 합니다",
     decimalPlaces: "{{field}}에 허용되는 소수 자릿수: {{places}}",

@@ -724,6 +724,7 @@
     "PASSTHROUGH_NESTED_CREDENTIAL_REFUSED (const)",
     "PERIOD_KEY_TOKENS (const)",
     "PERIOD_KEY_TOKEN_DESCRIPTIONS (const)",
+    "PHONE_FIELD_VALUE_RE (const)",
     "PLAIN_TEXT_READING_OF_TYPE (const)",
     "PRIVATE_OBJECT_OWNER_WAY_OUT (const)",
     "PaginationConformanceCase (interface)",

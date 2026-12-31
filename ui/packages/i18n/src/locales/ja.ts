@@ -201,6 +201,7 @@ const ja = {
     max: "{{field}}は{{max}}以下にしてください",
     email: "有効なメールアドレスを入力してください",
     url: "有効なURLを入力してください",
+    phone: "電話番号は5文字以上で、数字、スペース、+ ( ) - . のみを使って入力してください",
     pattern: "{{field}}の形式が正しくありません",
     wholeNumber: "{{field}}は整数で入力してください",
     decimalPlaces: "{{field}}で使用できる小数点以下の桁数：{{places}}",

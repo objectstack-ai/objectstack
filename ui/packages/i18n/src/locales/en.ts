@@ -273,6 +273,7 @@ const en = {
     max: '{{field}} must be at most {{max}}',
     email: 'Please enter a valid email address',
     url: 'Please enter a valid URL',
+    phone: 'Enter a phone number of at least 5 characters, using only digits, spaces and + ( ) - .',
     pattern: '{{field}} format is invalid',
     wholeNumber: '{{field}} must be a whole number',
     decimalPlaces: 'Decimal places allowed in {{field}}: {{places}}',

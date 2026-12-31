@@ -203,6 +203,7 @@ const pt = {
     max: "{{field}} deve ser no máximo {{max}}",
     email: "Por favor, insira um endereço de e-mail válido",
     url: "Por favor, insira uma URL válida",
+    phone: "Insira um número de telefone com pelo menos 5 caracteres, usando apenas dígitos, espaços e + ( ) - .",
     pattern: "O formato de {{field}} é inválido",
     wholeNumber: "{{field}} deve ser um número inteiro",
     decimalPlaces: "Casas decimais permitidas em {{field}}: {{places}}",

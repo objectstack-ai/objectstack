@@ -210,6 +210,7 @@ const zh = {
     max: '{{field}}不能大于{{max}}',
     email: '请输入有效的邮箱地址',
     url: '请输入有效的URL',
+    phone: '请输入至少 5 个字符的电话号码，只能用数字、空格和 + ( ) - .',
     pattern: '{{field}}格式不正确',
     wholeNumber: '{{field}}必须是整数',
     decimalPlaces: '{{field}}最多可填的小数位数：{{places}}',
