@@ -680,6 +680,20 @@ const computeDirty = (
 };
 
 /**
+ * Whether a value breaks a rule `buildValidationRules` declares for its field,
+ * in the order react-hook-form runs its own rules of these names. `''`, `null`
+ * and `undefined` never reach it. A `pattern` leaves a blank value to
+ * `required`, as the server does.
+ */
+const DECLARED_RULE_BREAKS: ReadonlyArray<[string, (value: unknown, limit: unknown) => boolean]> = [
+  ['max', (value, limit) => !Array.isArray(value) && Number(value) > (limit as number)],
+  ['min', (value, limit) => !Array.isArray(value) && Number(value) < (limit as number)],
+  ['maxLength', (value, limit) => typeof value === 'string' && value.length > (limit as number)],
+  ['minLength', (value, limit) => typeof value === 'string' && value.length < (limit as number)],
+  ['pattern', (value, limit) => typeof value === 'string' && !isMissingForRequired(value) && !(limit as RegExp).test(value)],
+];
+
+/**
  * Widget types that render a two-state control, whose empty state IS `false`
  * (see the `defaultValues` seeding below). Covers the bare builtin spellings
  * and the registry ids `mapFieldTypeToFormType` produces for the object-schema
@@ -4109,10 +4123,11 @@ ComponentRegistry.register('form',
     const nativeChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
     const nativeChecks = (nativeChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
 
-    // Per field name, what the format of an email, url or phone value refuses,
-    // or `null`. Republished on every render and read at call time, likewise.
-    const formatChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
-    const formatChecks = (formatChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
+    // Per field name, what one of its declared rules (`DECLARED_RULE_BREAKS`)
+    // refuses, or `null`. Republished on every render and read at call time,
+    // likewise.
+    const declaredChecksRef = React.useRef<Map<string, (rule: string, value: unknown) => string | null> | undefined>(undefined);
+    const declaredChecks = (declaredChecksRef.current ??= new Map<string, (rule: string, value: unknown) => string | null>());
 
     // --- Field rendering ---------------------------------------------------
     // Renders ONE field row (or a virtual section divider). Hoisted out of the
@@ -4382,31 +4397,59 @@ ComponentRegistry.register('form',
           scale: declaredScale,
           unchanged: previousRecord !== undefined && valuesEqualForDirty(previousRecord[name], value),
         }));
-      // The format of an email, url or phone value (`buildValidationRules`'s
-      // `pattern`, the one that carries a `messageKey`). The server's reading of
-      // it: a blank value is `required`'s business, and on an edit form the
-      // stored value is not judged until it is changed, because the save leaves
-      // an unchanged field out (a save with no change at all sends the record
-      // whole, and the server judges it). An authored `pattern` stays
+      // Localize the standard validation messages emitted by
+      // buildValidationRules. Each such rule carries a `messageKey`
+      // and leaves `message` undefined for the auto-generated case
+      // (a field-authored message is a string and is left untouched);
+      // we fill the blanks through i18n so they track the label's
+      // language. A fresh object avoids mutating the shared rule.
+      const localizeRule = (
+        rule: any,
+        interp?: (r: any) => Record<string, unknown>,
+      ) => {
+        if (
+          rule && typeof rule === 'object' &&
+          rule.message == null && typeof rule.messageKey === 'string'
+        ) {
+          return {
+            ...rule,
+            message: t(rule.messageKey, { field: label || name, ...(interp?.(rule)) }),
+          };
+        }
+        return rule;
+      };
+      if (rules.minLength) rules.minLength = localizeRule(rules.minLength, r => ({ min: r.value }));
+      if (rules.maxLength) rules.maxLength = localizeRule(rules.maxLength, r => ({ max: r.value }));
+      if (rules.min) rules.min = localizeRule(rules.min, r => ({ min: r.value }));
+      if (rules.max) rules.max = localizeRule(rules.max, r => ({ max: r.value }));
+      if (rules.pattern) rules.pattern = localizeRule(rules.pattern);
+
+      // The limits and the format a field declares (`buildValidationRules`'s
+      // rules, the ones that carry a `messageKey`). On an edit form the stored
+      // value is not judged until it is changed, because the save leaves an
+      // unchanged field out (a save with no change at all sends the record
+      // whole, and the server judges it). An authored rule stays
       // react-hook-form's.
-      const format = rules.pattern;
-      if (format?.value instanceof RegExp && typeof format.messageKey === 'string') {
-        delete rules.pattern;
-        const message = typeof format.message === 'string'
-          ? format.message
-          : t(format.messageKey, { field: label || name });
-        formatChecks.set(name, (value) => {
-          if (typeof value !== 'string' || isMissingForRequired(value)) return null;
-          if (previousRecord && valuesEqualForDirty(previousRecord[name], value)) return null;
-          return format.value.test(value) ? null : message;
-        });
-      } else {
-        formatChecks.delete(name);
+      const declared = new Map<string, { value: unknown; message: string }>();
+      for (const [key] of DECLARED_RULE_BREAKS) {
+        const rule = rules[key];
+        const limit = key === 'pattern' ? rule?.value instanceof RegExp : typeof rule?.value === 'number';
+        if (!limit || typeof rule.messageKey !== 'string') continue;
+        declared.set(key, rule);
+        delete rules[key];
       }
+      declaredChecks.set(name, (key, value) => {
+        const rule = declared.get(key);
+        if (!rule || value === '' || value === null || value === undefined) return null;
+        if (previousRecord && valuesEqualForDirty(previousRecord[name], value)) return null;
+        const breaks = DECLARED_RULE_BREAKS.find(([declaredKey]) => declaredKey === key)?.[1];
+        return breaks?.(value, rule.value) ? rule.message : null;
+      });
       rules.validate = {
-        // First, and under react-hook-form's own key for it: where its
-        // `pattern` rule would run.
-        pattern: (value: unknown) => formatChecks.get(name)?.(value) ?? true,
+        // First, each under react-hook-form's own key for it: where its rules
+        // of these names would run.
+        ...Object.fromEntries(DECLARED_RULE_BREAKS.map(([key]) =>
+          [key, (value: unknown) => declaredChecks.get(name)?.(key, value) ?? true])),
         // Text the widget could not parse was never written, so the value
         // cannot speak for it: this verdict comes first, under its own key,
         // and refuses submit the way a missing required value does
@@ -4439,33 +4482,6 @@ ComponentRegistry.register('form',
         },
         requiredParts: (value: unknown) => requiredPartsChecks.get(name)?.(value) ?? true,
       };
-
-      // Localize the standard validation messages emitted by
-      // buildValidationRules. Each such rule carries a `messageKey`
-      // and leaves `message` undefined for the auto-generated case
-      // (a field-authored message is a string and is left untouched);
-      // we fill the blanks through i18n so they track the label's
-      // language. A fresh object avoids mutating the shared rule.
-      const localizeRule = (
-        rule: any,
-        interp?: (r: any) => Record<string, unknown>,
-      ) => {
-        if (
-          rule && typeof rule === 'object' &&
-          rule.message == null && typeof rule.messageKey === 'string'
-        ) {
-          return {
-            ...rule,
-            message: t(rule.messageKey, { field: label || name, ...(interp?.(rule)) }),
-          };
-        }
-        return rule;
-      };
-      if (rules.minLength) rules.minLength = localizeRule(rules.minLength, r => ({ min: r.value }));
-      if (rules.maxLength) rules.maxLength = localizeRule(rules.maxLength, r => ({ max: r.value }));
-      if (rules.min) rules.min = localizeRule(rules.min, r => ({ min: r.value }));
-      if (rules.max) rules.max = localizeRule(rules.max, r => ({ max: r.value }));
-      if (rules.pattern) rules.pattern = localizeRule(rules.pattern);
 
       // Use field.id or field.name for stable keys (never use index alone)
       const fieldKey = field.id ?? name;
