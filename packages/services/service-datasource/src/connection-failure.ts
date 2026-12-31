@@ -11,7 +11,9 @@
  *
  * The host and port are read as host and port only. A connection string is
  * parsed for those two and dropped, and an address that is not plainly a host
- * is left out, so no sentence can carry a user name, a password or the string.
+ * is left out. The address the error names stands in only where the settings
+ * give none, never for one that cannot be read. So no sentence can carry a user
+ * name, a password or the string.
  */
 
 import { redactDatasourceConfig, redactUrlCredentials } from '@objectstack/spec/data';
@@ -110,13 +112,32 @@ function placeFromUrl(value: unknown): ConnectionPlace {
   }
 }
 
-/** The host and port a datasource's settings point at. A connection string wins over the separate fields, as in the drivers. */
-export function connectionPlaceOf(config: Record<string, unknown> | undefined, secret?: string): ConnectionPlace {
-  for (const candidate of [secret, config?.url]) {
-    const place = placeFromUrl(candidate);
-    if (place.host !== undefined) return place;
+const isGiven = (value: unknown): boolean => value !== undefined && value !== null && !(typeof value === 'string' && value.trim() === '');
+
+/**
+ * The host and port a datasource's settings point at: `{}` where they give an
+ * address that cannot be read safely, `undefined` where they give none.
+ *
+ * The first address given decides, a connection string before the separate
+ * fields, as in the drivers. An unreadable one is never passed over for the
+ * next: the driver would still use it.
+ */
+export function connectionPlaceOf(config: Record<string, unknown> | undefined, secret?: string): ConnectionPlace | undefined {
+  // A secret is most often a password alone, which is no address.
+  if (secret !== undefined && SCHEME.test(secret.trim())) return placeFromUrl(secret);
+  // `connectString` is Oracle's.
+  for (const address of [config?.url, config?.connectString]) {
+    if (isGiven(address)) return placeFromUrl(address);
   }
-  return placeFrom(config?.host, config?.port);
+  return isGiven(config?.host) ? placeFrom(config?.host, config?.port) : undefined;
+}
+
+/** Where `failure` happened, as far as it may be said: the settings' address, or the error's own where they give none. */
+export function connectionFailurePlace(failure: ConnectionFailure, { config, secret }: ConnectionSettings): ConnectionPlace {
+  const configured = connectionPlaceOf(config, secret);
+  if (configured === undefined) return { host: failure.host, port: failure.port };
+  if (configured.host === undefined) return {};
+  return { host: configured.host, port: configured.port ?? failure.port };
 }
 
 /** `host:port`, the host alone when no port is known, or `undefined`. */
@@ -167,6 +188,9 @@ const MASKED_ANYWHERE_FROM = 6;
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** `password=x`, `password = x` or `password: x`; the value may be quoted and hold spaces. An unclosed quote runs to the end. */
+const PASSWORD_OPTION = /\b((?:password|passwd|pwd)["']?\s*[=:]\s*)(?:'(?:\\.|''|[^'\\])*(?:'|$)|"(?:\\.|""|[^"\\])*(?:"|$)|[^\s;,&]+)/gi;
+
 /**
  * `text`, a driver's own words, without the secrets of `settings` and without
  * the password (and the user it belongs to) or the secret options of any
@@ -184,5 +208,5 @@ export function withoutConnectionSecrets(text: string, settings: ConnectionSetti
   return safe
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s:/?#@]*:\S*@/gi, `$1${MASK}@`)
     .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"`]+/gi, (url) => redactUrlCredentials(url))
-    .replace(/\b(password|passwd|pwd)=[^\s;,&]+/gi, `$1=${MASK}`);
+    .replace(PASSWORD_OPTION, `$1${MASK}`);
 }

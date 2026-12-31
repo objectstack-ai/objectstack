@@ -1,7 +1,8 @@
 /**
  * objectstack#47393 — the audit log's drawer names the tenant, the actor and
  * the record. It prints none of their ids; each one's copy button copies it,
- * also where the record cannot be read.
+ * also where the record cannot be read. An id the browser would not copy is
+ * shown, so it stays within reach.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -109,4 +110,20 @@ it('a row with no tenant or record shows the dash and offers no copy', async () 
     expect(under(drawer, caption)).toHaveTextContent('—');
     expect(within(under(drawer, caption)).queryByRole('button')).toBeNull();
   }
+});
+
+it.each([
+  ['a page without a clipboard, as over plain http', undefined],
+  ['a clipboard the browser refuses', { writeText: async () => { throw new Error('denied'); } }],
+])('%s: says the id was not copied and shows it to be selected', async (_how, clipboard) => {
+  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: clipboard } }));
+  const drawer = await openRow(0);
+  await copyFrom(drawer, 'Target record');
+  const told = within(under(drawer, 'Target record')).getByRole('alert');
+  expect(told).toHaveTextContent("The browser didn't copy the ID. Select it here and copy it yourself.");
+  expect(within(told).getByText(READABLE.record_id)).toHaveClass('select-all');
+  expect(within(under(drawer, 'Target record')).queryByRole('button', { name: 'Copied!' })).toBeNull();
+  // Only the one asked for: the other ids stay out of the way.
+  expect(within(drawer).getAllByRole('alert')).toHaveLength(1);
+  expect(drawer).not.toHaveTextContent(READABLE.user_id.id);
 });

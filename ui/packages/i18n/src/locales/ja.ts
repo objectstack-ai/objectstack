@@ -3409,6 +3409,7 @@ const ja = {
         openAsList: 'リストで開く',
         openEntryPage: 'エントリページを開く',
         openEntryPageHint: 'エントリページには、同じレコードへのすべての変更が新しい順に表示されます。',
+        idNotCopied: 'ブラウザーで ID をコピーできませんでした。ここで選択して手動でコピーしてください。',
         openPresetAsList: '{{label}} をリストで開く',
         presets: 'プリセット',
         presetOtherSource: 'このビューは別のデータソースを読み取ります。',

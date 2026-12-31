@@ -4146,6 +4146,7 @@ const en = {
         openAsList: 'Open as list',
         openEntryPage: 'Open entry page',
         openEntryPageHint: 'The entry page lists every change to the same record, newest first.',
+        idNotCopied: "The browser didn't copy the ID. Select it here and copy it yourself.",
         openPresetAsList: 'Open {{label}} as list',
         presets: 'Presets',
         presetOtherSource: 'This view reads another data source.',

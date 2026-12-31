@@ -3798,6 +3798,7 @@ const ar = {
         openAsList: 'فتح كقائمة',
         openEntryPage: 'فتح صفحة الإدخال',
         openEntryPageHint: 'تعرض صفحة الإدخال كل التغييرات على السجل نفسه، الأحدث أولاً.',
+        idNotCopied: 'لم ينسخ المتصفح المعرّف. حدّده هنا وانسخه بنفسك.',
         openPresetAsList: 'فتح {{label}} كقائمة',
         presets: 'إعدادات مسبقة',
         presetOtherSource: 'يقرأ هذا العرض مصدر بيانات آخر.',

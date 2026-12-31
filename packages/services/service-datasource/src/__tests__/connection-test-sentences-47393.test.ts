@@ -53,7 +53,7 @@ describe('which failure an error is', () => {
 });
 
 describe('the host and port', () => {
-  const text = (config: Record<string, unknown>, secret?: string) => connectionPlaceText(connectionPlaceOf(config, secret));
+  const text = (config: Record<string, unknown>, secret?: string) => connectionPlaceText(connectionPlaceOf(config, secret) ?? {});
 
   it.each([
     ['fields', { host: 'db.example.com', port: 5432 }, 'db.example.com:5432'],
@@ -75,7 +75,11 @@ describe('the host and port', () => {
     ['a login typed into the host field', { host: 'app:s3cret@db.example.com' }],
     ['a socket path', { host: '/var/run/postgresql' }],
   ])('names no place for %s', (_how, config) => {
-    expect(text(config)).toBeUndefined();
+    expect(connectionPlaceOf(config)).toEqual({});
+  });
+
+  it('tells settings that give no address from settings whose address cannot be read', () => {
+    for (const config of [undefined, {}, { url: ' ', host: '' }]) expect(connectionPlaceOf(config, 'a-password')).toBeUndefined();
   });
 });
 
@@ -94,6 +98,12 @@ describe('a driver text shown to a person', () => {
     ['a connection string from elsewhere', 'proxy mysql://root:hunter2@10.0.0.1/x refused'],
     ['a password with an @ in it', 'proxy mysql://root:hunter2@pw@10.0.0.1/x refused'],
     ['a key=value connection string', 'dsn "host=h user=root password=hunter2 dbname=x"'],
+    ['a quoted value with a space', "dsn host=h password='pw@ hunter2' dbname=x"],
+    ['a quoted value with an escaped quote', String.raw`dsn password='pw@\' hunter2' dbname=x`],
+    ['a quoted value that never closes', "dsn password='pw@ hunter2"],
+    ['spaces around the equals sign', 'dsn host = h password = hunter2'],
+    ['a colon and a space', 'options { password: "pw@ hunter2", port: 1 }'],
+    ['a JSON key', '{"password":"pw@ hunter2","port":1}'],
   ])('keeps no trace of %s', (_what, text) => {
     const safe = withoutConnectionSecrets(text, settings);
     for (const secret of ['b0und', 'field-pw', 'inl1ne-pw', 'hunter2', 'root:', 'app:', 'pw@']) expect(safe).not.toContain(secret);
@@ -103,6 +113,7 @@ describe('a driver text shown to a person', () => {
   it('CONTROL: leaves a text with no secret in it as it is, and a short secret blanks only itself', () => {
     for (const text of ['self-signed certificate', 'write it as mongodb://user@host/db']) expect(withoutConnectionSecrets(text, settings)).toBe(text);
     expect(withoutConnectionSecrets('a bad value a=1', { secret: 'a' })).toBe('*** bad value ***=1');
+    expect(withoutConnectionSecrets("password='a b' dbname=x", {})).toBe('password=*** dbname=x');
   });
 });
 
@@ -132,6 +143,28 @@ describe('the sentence', () => {
   it('takes the address the error names when the settings name none', () => {
     expect(connectionTestSentence(connectionTestFailureOf(FAILURES.refused), {}, 'en')).toContain('(192.0.2.10:5432)');
     expect(connectionTestSentence(connectionTestFailureOf(FAILURES.timeout), {}, 'en')).not.toContain('(');
+  });
+
+  describe.each([
+    ['a connection string', { config: { url: 'mysql://app:12/34@db.example.com/crm' } }],
+    ['a connection string beside a host field', { config: { url: 'mysql://app:12/34@db.example.com/crm', host: 'db.example.com' } }],
+    ['a connection string given as the secret', { config: { host: 'db.example.com' }, secret: 'mysql://app:12/34@db.example.com/crm' }],
+    ['a host field', { config: { host: 'app:12@db.example.com' } }],
+    ["Oracle's connect string", { config: { connectString: 'app/12@db.example.com' } }],
+  ])('names no place where the address cannot be read: %s', (_how, unreadable) => {
+    it.each([
+      ['an error that names a host', coded('getaddrinfo ENOTFOUND app', 'ENOTFOUND', { hostname: 'app' }), 'Host not found. Check'],
+      ['an error that names an address and a port', coded('connect ECONNREFUSED 127.0.0.1:12', 'ECONNREFUSED', { address: '127.0.0.1', port: 12 }), 'Connection refused. Check'],
+    ])('%s', (_what, error, opening) => {
+      const sentence = connectionTestSentence(connectionTestFailureOf(error), unreadable, 'en');
+      expect(sentence.startsWith(opening), sentence).toBe(true);
+      expect(sentence).not.toMatch(/\bapp\b|12|127\.0/);
+    });
+  });
+
+  it('CONTROL: a readable address takes its missing port from the error', () => {
+    const settings = { config: { host: 'db.example.com' } };
+    expect(connectionTestSentence(connectionTestFailureOf(FAILURES.refused), settings, 'en')).toContain('(db.example.com:5432)');
   });
 
   it('puts any other driver text behind a lead-in, without its secrets', () => {

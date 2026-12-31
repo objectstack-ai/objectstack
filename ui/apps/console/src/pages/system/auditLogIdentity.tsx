@@ -9,6 +9,10 @@
  * A name comes from `RecordPointerCell`, the resolver the page's Record column
  * uses: a record this reader cannot read, or that is gone, is said to be
  * unavailable there, and its id can still be copied.
+ *
+ * A page served over plain `http` has no clipboard, and a browser may refuse
+ * one. The id is then shown under the name to be selected, with a line that
+ * says so: the button is the only way to it.
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -20,8 +24,11 @@ import { Check, Copy } from 'lucide-react';
 /** How long the button says the id was copied. */
 const COPIED_MS = 1500;
 
-/** Copies `id`; `describedBy` is the caption that tells this drawer's copy buttons apart. */
-function CopyIdButton({ id, describedBy }: { id: string; describedBy: string }) {
+/**
+ * Copies `id` and tells `onCopied` whether the browser did; `describedBy` is
+ * the caption that tells this drawer's copy buttons apart.
+ */
+function CopyIdButton({ id, describedBy, onCopied }: { id: string; describedBy: string; onCopied: (done: boolean) => void }) {
   const { t } = useObjectTranslation();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -31,9 +38,10 @@ function CopyIdButton({ id, describedBy }: { id: string; describedBy: string }) 
     try {
       await navigator.clipboard.writeText(id);
     } catch {
-      // No clipboard here: the button never says it copied.
+      onCopied(false);
       return;
     }
+    onCopied(true);
     setCopied(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), COPIED_MS);
@@ -70,7 +78,10 @@ export interface AuditIdentityProps {
 
 /** One captioned name of the drawer, with its id to copy. */
 export function AuditIdentity({ caption, objectName, recordId, dataSource, name, className }: AuditIdentityProps) {
+  const { t } = useObjectTranslation();
   const captionId = useId();
+  // The id the browser would not copy, not a flag: another record starts clean.
+  const [notCopied, setNotCopied] = useState<string | null>(null);
   return (
     <div className={className}>
       <div id={captionId} className="text-xs text-muted-foreground">{caption}</div>
@@ -80,8 +91,18 @@ export function AuditIdentity({ caption, objectName, recordId, dataSource, name,
             ? <RecordPointerCell pointer={{ objectName, recordId }} dataSource={dataSource} />
             : '—')}
         </div>
-        {recordId && <CopyIdButton id={recordId} describedBy={captionId} />}
+        {recordId && (
+          <CopyIdButton id={recordId} describedBy={captionId} onCopied={(done) => setNotCopied(done ? null : recordId)} />
+        )}
       </div>
+      {recordId && notCopied === recordId && (
+        <div role="alert" className="mt-1 text-xs text-muted-foreground">
+          {t('console.system.auditLog.idNotCopied', {
+            defaultValue: "The browser didn't copy the ID. Select it here and copy it yourself.",
+          })}
+          <span className="mt-0.5 block select-all break-all font-mono text-foreground">{recordId}</span>
+        </div>
+      )}
     </div>
   );
 }

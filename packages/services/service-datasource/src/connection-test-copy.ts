@@ -16,7 +16,7 @@
 import { platformLocaleTagOf, type PlatformLocaleTag } from '@objectstack/spec/system';
 import {
   connectionFailureOf,
-  connectionPlaceOf,
+  connectionFailurePlace,
   connectionPlaceText,
   withoutConnectionSecrets,
   type ConnectionFailure,
@@ -178,11 +178,7 @@ export function connectionTestSentence(
 ): string {
   const copy = copyFor(locale);
   if (failure) {
-    const configured = connectionPlaceOf(settings.config, settings.secret);
-    const place = connectionPlaceText({
-      host: configured.host ?? failure.host,
-      port: configured.port ?? failure.port,
-    });
+    const place = connectionPlaceText(connectionFailurePlace(failure, settings));
     return copy[failure.kind](place === undefined ? '' : `${copy.brackets[0]}${place}${copy.brackets[1]}`);
   }
   const reason = withoutConnectionSecrets(error, settings).trim();

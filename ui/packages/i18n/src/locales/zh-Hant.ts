@@ -3578,6 +3578,7 @@ const zhHant = {
         openAsList: '以列表開啟',
         openEntryPage: '開啟條目頁',
         openEntryPageHint: '條目頁按時間倒序列出同一記錄的全部變更。',
+        idNotCopied: '瀏覽器沒有複製成功。請在這裡選中 ID，自己複製。',
         openPresetAsList: '以列表開啟{{label}}',
         presets: '預設',
         presetOtherSource: '此檢視讀取的是其他資料來源。',

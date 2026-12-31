@@ -3578,6 +3578,7 @@ const zh = {
         openAsList: '以列表打开',
         openEntryPage: '打开条目页',
         openEntryPageHint: '条目页按时间倒序列出同一记录的全部变更。',
+        idNotCopied: '浏览器没有复制成功。请在这里选中 ID，自己复制。',
         openPresetAsList: '以列表打开{{label}}',
         presets: '预设',
         presetOtherSource: '此视图读取的是其他数据源。',
