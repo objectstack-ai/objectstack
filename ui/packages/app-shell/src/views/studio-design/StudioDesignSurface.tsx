@@ -212,7 +212,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     pillarPendingDrafts,
   } = useStudioDraftLedger({ draftScope, publishNonce, setDraftNonce, locale });
 
-  const { openAccessRef, doPublish } = useStudioPublishAction({
+  const { openAccessRef, doPublish, publicFormQuestion } = useStudioPublishAction({
     shellClient,
     packageId,
     pairId,
@@ -390,6 +390,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         onPackageChanged={onPackageChanged}
         overviewRefresh={overviewRefresh}
       />
+      {publicFormQuestion}
     </StudioSurfaceFrame>
   );
 }

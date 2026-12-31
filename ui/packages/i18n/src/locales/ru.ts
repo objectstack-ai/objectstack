@@ -6158,6 +6158,15 @@ const ru = {
     daysAgo_other: '{{count}} дн назад',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "Опубликовать «{{name}}»?",
+      title: "Опубликовать и открыть для всех?",
+      opens: "После публикации форма сразу начнёт работать: любой, у кого есть адрес, сможет отправить её без входа.",
+      unread: "Не удалось проверить: {{names}}. Если это публичная форма, после публикации её сможет отправить любой, у кого есть адрес.",
+      switchOff: "Форму можно отключить в любой момент в разделе «Настройка → Публичные формы».",
+      publish: "Опубликовать и включить",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "Записи появятся здесь после публикации",

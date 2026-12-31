@@ -6419,6 +6419,15 @@ const ar = {
     daysAgo_other: 'قبل {{count}} يوم',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "هل تريد نشر «{{name}}»؟",
+      title: "هل تريد النشر والفتح للجميع؟",
+      opens: "بمجرد النشر يصبح متاحًا فورًا: يمكن لأي شخص لديه العنوان إرساله دون تسجيل الدخول.",
+      unread: "تعذّر التحقق من: {{names}}. إذا كان نموذجًا عامًا، فسيتمكن أي شخص لديه عنوانه من إرساله بعد النشر.",
+      switchOff: "يمكنك إيقاف أي نموذج في أي وقت من الإعداد ← النماذج العامة.",
+      publish: "النشر والتفعيل",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "ستظهر السجلات هنا بعد النشر",
