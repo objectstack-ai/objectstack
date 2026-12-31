@@ -169,7 +169,7 @@ export const zhCN: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '默认时区',
-          help: '决定公式中的「今天」是哪一天、报表如何按日期分组，以及日期和时间如何显示。可填写任意 IANA 时区名称（如 Asia/Shanghai）。',
+          help: '决定公式中的「今天」是哪一天、报表如何按日期分组，以及日期和时间如何显示。可按城市或 IANA 时区名称（如 Asia/Shanghai）搜索。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 洛杉矶',
