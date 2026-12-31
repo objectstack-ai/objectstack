@@ -1588,7 +1588,7 @@ const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calenda
  * faces, and the location box, whose refused coordinate text is never written
  * (objectstack#32139).
  */
-const INVALID_INPUT_REPORTING_WIDGET_TYPES: ReadonlySet<string> = new Set([
+export const INVALID_INPUT_REPORTING_WIDGET_TYPES: ReadonlySet<string> = new Set([
   'date', 'datetime', 'location', 'number', 'currency', 'percent', 'geolocation',
 ]);
 

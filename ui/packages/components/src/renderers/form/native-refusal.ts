@@ -104,18 +104,41 @@ function ownControls(wrapper: HTMLElement, form: HTMLFormElement | null): Native
   );
 }
 
-/** The first refusal among the field's controls, or `null` when they all pass. */
+/** What a drawn field is refused for: the sentence, the box it is about, and who says it. */
+export interface ControlRefusal {
+  message: string;
+  control: HTMLElement;
+  /** The widget draws `message` beside the box itself, so the host must not repeat it. */
+  saidByWidget: boolean;
+}
+
+/**
+ * The first refusal among the controls drawn in `wrapper`, or `null` when they
+ * all pass. For a form that draws its rows without the form renderer; `form`
+ * is the `noValidate` element they belong to.
+ */
+export function readControlRefusal(
+  wrapper: HTMLElement | null,
+  form: HTMLFormElement | null,
+  context: NativeRefusalContext,
+): ControlRefusal | null {
+  if (!wrapper) return null;
+  for (const control of ownControls(wrapper, form)) {
+    const message = controlRefusal(control, context);
+    if (message) {
+      return { message, control, saidByWidget: control.validity.customError && control.validationMessage === message };
+    }
+  }
+  return null;
+}
+
+/** The sentence of {@link readControlRefusal} alone. */
 export function nativeRefusal(
   wrapper: HTMLElement | null,
   form: HTMLFormElement | null,
   context: NativeRefusalContext,
 ): string | null {
-  if (!wrapper) return null;
-  for (const control of ownControls(wrapper, form)) {
-    const refusal = controlRefusal(control, context);
-    if (refusal) return refusal;
-  }
-  return null;
+  return readControlRefusal(wrapper, form, context)?.message ?? null;
 }
 
 /** The box a refusal is about, in a field drawn as several. */
