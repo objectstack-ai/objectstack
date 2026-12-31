@@ -482,12 +482,25 @@ describe('DatasetWidget — the comparison label names the window compared (obje
   // The dashboard's `last_30_days` date range as `DashboardRenderer` merges it
   // into a widget's filter: `{30_days_ago}` to `{today}`.
   const LAST_30_DAYS = { created_at: { $gte: '{30_days_ago}', $lte: '{today}' } };
+  // objectstack#47241 — those macros resolve against the clock, and on the 31st
+  // of a 31-day month `{30_days_ago}` … `{today}` is exactly the calendar month,
+  // named "vs previous month". A case over LAST_30_DAYS that expects "vs previous
+  // period" pins the clock, with `Date` alone faked, to 2026-12-15, whose window
+  // (2026-11-15 … 2026-12-15) is no calendar month.
+  const NOT_A_MONTH_DAY = new Date('2026-12-15T12:00:00Z');
+  /** 2026-12-31: LAST_30_DAYS is 2026-12-01 … 2026-12-31, the whole month. */
+  const MONTH_END_DAY = new Date('2026-12-31T12:00:00Z');
+  const pinClock = (now: Date) => vi.useFakeTimers({ toFake: ['Date'], now });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const compared = async () => ({
     rows: [{ revenue: 120, revenue__compare: 100 }],
     fields: [{ name: 'revenue', type: 'number', label: 'Revenue' }],
   });
 
   it('labels previousPeriod over a {today} window "vs previous period", not "vs yesterday"', async () => {
+    pinClock(NOT_A_MONTH_DAY);
     const src = makeSource(compared);
     render(
       <DatasetWidget
@@ -509,6 +522,7 @@ describe('DatasetWidget — the comparison label names the window compared (obje
   });
 
   it('names the chart’s comparison series the same way (the line legend)', async () => {
+    pinClock(NOT_A_MONTH_DAY);
     const src = makeSource(async () => ({
       rows: [
         { stage: 'won', revenue: 120, revenue__compare: 100 },
@@ -586,6 +600,7 @@ describe('DatasetWidget — the comparison label names the window compared (obje
   });
 
   it.each(SPEC_KINDS)('labels %s over a {today} window', async (kind) => {
+    pinClock(NOT_A_MONTH_DAY);
     const src = makeSource(compared);
     render(
       <DatasetWidget
@@ -599,6 +614,23 @@ describe('DatasetWidget — the comparison label names the window compared (obje
     const trend = await screen.findByTestId('dataset-compare-trend');
     expect(trend).toHaveTextContent(LABEL_OF_KIND[kind]);
     expect(trend).not.toHaveTextContent(/yesterday/i);
+  });
+
+  it('labels previousPeriod over the 30 days ending the 31st of a 31-day month "vs previous month" (objectstack#47241)', async () => {
+    // Pins today's naming: `{30_days_ago}` … `{today}` on 2026-12-31 is the calendar month.
+    pinClock(MONTH_END_DAY);
+    const src = makeSource(compared);
+    render(
+      <DatasetWidget
+        widget={{
+          type: 'metric', dataset: 'sales', values: ['revenue'],
+          filter: LAST_30_DAYS, compareTo: { kind: 'previousPeriod' },
+        }}
+        dataSource={src}
+      />,
+    );
+    const trend = await screen.findByTestId('dataset-compare-trend');
+    expect(trend).toHaveTextContent(/vs previous month/i);
   });
 });
 

@@ -59,7 +59,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
+
+/**
+ * objectstack#47241 — `last_30_days` resolves against the clock, and the label
+ * names the window it resolves to (objectstack#46021): on the 31st of a 31-day
+ * month the 30 days ending today are exactly the calendar month and read
+ * "vs previous month". A case that expects "vs previous period" over this
+ * window pins the clock, with `Date` alone faked, to 2026-12-15, whose window
+ * (2026-11-15 … 2026-12-15) is no calendar month.
+ */
+const NOT_A_MONTH_DAY = new Date('2026-12-15T12:00:00Z');
+/** 2026-12-31: `last_30_days` is 2026-12-01 … 2026-12-31, the whole month. */
+const MONTH_END_DAY = new Date('2026-12-31T12:00:00Z');
+const pinClock = (now: Date) => vi.useFakeTimers({ toFake: ['Date'], now });
 
 /**
  * A dataset source that answers like the executor: with `compareTo` in the
@@ -133,6 +147,7 @@ describe('「Compare with previous period」 on a report (objectstack-ai/objects
   });
 
   it('turned on, the chart queries the previous period on the window dimension and draws it as a comparison series', async () => {
+    pinClock(NOT_A_MONTH_DAY);
     const src = makeSource();
     renderReport({ ...BASE, chart: { type: 'bar', xAxis: 'stage', yAxis: 'amount' } }, src);
     await waitFor(() => expect(chartProps?.schema?.series).toBeDefined());
@@ -261,6 +276,7 @@ describe('「Compare with previous period」 on a report (objectstack-ai/objects
   });
 
   it('a single number shows the previous period and the change under it', async () => {
+    pinClock(NOT_A_MONTH_DAY);
     const src = makeSource();
     renderReport({ ...BASE, chart: { type: 'metric', yAxis: 'amount' } }, src);
     await screen.findByTestId('dataset-report-metric');
@@ -322,6 +338,17 @@ describe('「Compare with previous period」 on a report (objectstack-ai/objects
     fireEvent.click(compareSwitch());
     await waitFor(() => expect(chartProps!.schema.series).toHaveLength(2));
     expect(chartProps!.schema.series[1].label).toBe(words);
+  });
+
+  it('over last_30_days on the 31st of a 31-day month, the comparison series reads "vs previous month" (objectstack#47241)', async () => {
+    // Pins today's naming: the 30 days ending 2026-12-31 are the calendar month.
+    pinClock(MONTH_END_DAY);
+    const src = makeSource();
+    renderReport({ ...BASE, chart: { type: 'bar', xAxis: 'stage', yAxis: 'amount' } }, src);
+    await waitFor(() => expect(chartProps?.schema?.series).toBeDefined());
+    fireEvent.click(compareSwitch());
+    await waitFor(() => expect(chartProps!.schema.series).toHaveLength(2));
+    expect(chartProps!.schema.series[1].label).toBe('Amount · vs previous month');
   });
 
   it('reads 「和上一期对比」 on a zh-CN console', async () => {
