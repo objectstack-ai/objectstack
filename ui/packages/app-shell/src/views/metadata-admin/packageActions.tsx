@@ -468,6 +468,14 @@ export type PackageDisableAccessState =
   | { status: 'ready'; contents: PackageAccessContents; holders: PackageHolderCount | { error: true } | undefined };
 
 /**
+ * Whether another item of the same list has `item`'s label. Only then is the
+ * stored name drawn beside the label, to tell the two apart (objectstack#47393).
+ */
+function sharesLabel(items: readonly { name: string; label: string }[], item: { name: string; label: string }): boolean {
+  return items.some((other) => other.name !== item.name && other.label === item.label);
+}
+
+/**
  * The Disable dialog's access block: drawn only when the package holds
  * positions or permission sets. While the list is read, or when it cannot be
  * read, one line says so rather than nothing, so "nothing listed" never reads
@@ -530,7 +538,7 @@ export function PackageDisableAccessSummary({
           <li key={`position:${p.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-position-${p.name}`}>
             <span className="min-w-0 break-words">
               {p.label}
-              {p.label !== p.name && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{p.name}</span>}
+              {sharesLabel(positions, p) && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{p.name}</span>}
             </span>
             <span className="shrink-0 text-muted-foreground">{translateMetadataType('position', locale)}</span>
           </li>
@@ -539,7 +547,7 @@ export function PackageDisableAccessSummary({
           <li key={`permission:${s.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-permission-${s.name}`}>
             <span className="min-w-0 break-words">
               {s.label}
-              {s.label !== s.name && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{s.name}</span>}
+              {sharesLabel(permissionSets, s) && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{s.name}</span>}
             </span>
             <span className="shrink-0 text-muted-foreground">{translateMetadataType('permission', locale)}</span>
           </li>

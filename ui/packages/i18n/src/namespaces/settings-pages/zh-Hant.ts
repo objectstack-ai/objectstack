@@ -121,6 +121,8 @@ const zhHant = {
     refresh: "重新整理",
     emptyTitle: "還沒有對外表單",
     emptyBody: "對外表單在應用搭建裡設計。應用裡有了對外表單，就會列在這裡。",
+    emptyBodyNoStudio: "對外表單在應用搭建裡設計，您的帳號打不開應用搭建。請讓能打開的管理員設計一個，之後會列在這裡。",
+    emptyAction: "到應用搭建裡設計表單",
     loadFailed: "無法載入對外表單。請重新整理重試。",
     columnName: "名稱",
     columnObject: "提交後新增",

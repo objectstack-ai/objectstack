@@ -124,6 +124,8 @@ const ja = {
     refresh: "更新",
     emptyTitle: "公開フォームはまだありません",
     emptyBody: "公開フォームは App Studio で設計します。アプリに公開フォームがあると、ここに表示されます。",
+    emptyBodyNoStudio: "公開フォームは App Studio で設計しますが、お使いのアカウントでは App Studio を開けません。開くことができる管理者に設計を依頼してください。作成されるとここに表示されます。",
+    emptyAction: "App Studio でフォームを開く",
     loadFailed: "公開フォームを読み込めませんでした。更新して再試行してください。",
     columnName: "名前",
     columnObject: "作成されるレコード",

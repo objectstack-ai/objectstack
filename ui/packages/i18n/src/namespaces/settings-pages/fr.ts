@@ -124,6 +124,8 @@ const fr = {
     refresh: "Actualiser",
     emptyTitle: "Aucun formulaire public pour l'instant",
     emptyBody: "Les formulaires publics se conçoivent dans App Studio. Dès qu'une application en a un, il apparaît ici.",
+    emptyBodyNoStudio: "Les formulaires publics se conçoivent dans App Studio, que votre compte ne peut pas ouvrir. Demandez à un administrateur qui y a accès d'en concevoir un ; il apparaîtra ensuite ici.",
+    emptyAction: "Ouvrir les formulaires dans App Studio",
     loadFailed: "Impossible de charger les formulaires publics. Actualisez pour réessayer.",
     columnName: "Nom",
     columnObject: "Crée un enregistrement de",

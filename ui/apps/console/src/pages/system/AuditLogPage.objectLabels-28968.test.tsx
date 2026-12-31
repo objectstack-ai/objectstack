@@ -124,7 +124,7 @@ function drawerTitleObject(dialog: HTMLElement): string {
   return (title.textContent ?? '').slice(badge.length);
 }
 
-/** The drawer's target-record line, `object / record`. */
+/** The drawer's target record: its name, never its id (objectstack#47393). */
 function drawerTarget(dialog: HTMLElement): string {
   const caption = within(dialog).getByText('Target record');
   return caption.nextElementSibling?.textContent?.trim() ?? '';
@@ -138,22 +138,22 @@ describe('AuditLogPage — the Object column and drawer show the served object l
     expect(objectCells()).toEqual(['客户', 'nightly_widget', 'crm_blank', '—']);
   });
 
-  it("names a served object by its label in the drawer's title and target line", async () => {
+  it("names a served object by its label in the drawer's title, and the record by its own name", async () => {
     renderPage();
     await waitFor(() => expect(objectCells()).toHaveLength(LEDGER.length));
 
     const dialog = await openDrawer(0);
     expect(drawerTitleObject(dialog)).toBe('客户');
-    expect(drawerTarget(dialog)).toBe('客户 / acc_1');
+    await waitFor(() => expect(drawerTarget(dialog)).toBe('Acme Corp'));
   });
 
-  it("names an unserved object by its stored name in the drawer's title and target line", async () => {
+  it("names an unserved object by its stored name in the drawer's title and its unavailable record", async () => {
     renderPage();
     await waitFor(() => expect(objectCells()).toHaveLength(LEDGER.length));
 
     const dialog = await openDrawer(1);
     expect(drawerTitleObject(dialog)).toBe('nightly_widget');
-    expect(drawerTarget(dialog)).toBe('nightly_widget / wid_1');
+    await waitFor(() => expect(drawerTarget(dialog)).toBe('nightly_widget · record unavailable'));
   });
 
   it('shows stored names when the metadata serves no objects', async () => {
