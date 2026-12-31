@@ -263,7 +263,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "إجراء الموافقة",
-    pluralLabel: "إجراءات الموافقة",
+    pluralLabel: "سجل الموافقات",
     description: "سجل تدقيق إلحاقي فقط لإجراءات الموافقة",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "بالنيابة عن",
-        help: "الخانة التي نُفّذ الإجراء بصفتها، للعرض: اسم الشخص الذي تسمّيه، أو عنوانها حين لا تسمّي شخصًا"
+        help: "من نُفّذ هذا الإجراء بالنيابة عنه، للعرض: اسم الشخص الذي تسمّيه الخانة، أو عنوانها حين لا تسمّي شخصًا. يكون فارغًا عندما يتصرف الشخص عن نفسه."
       },
       comment: {
         label: "التعليق"

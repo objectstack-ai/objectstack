@@ -6892,10 +6892,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * List every registered object (code- and DB-defined) from the metadata
    * registry — `GET /api/v1/meta/object`. Returns lightweight `{ name, label }`
    * headers for object-picker widgets (e.g. the sharing-rule `object-ref`
-   * field). The list endpoint is uncached server-side, so no cache-busting
+   * field), with `isSystem: true` on an object the registry marks as the
+   * platform's own. The list endpoint is uncached server-side, so no cache-busting
    * dance is needed. Returns `[]` on any failure so callers degrade gracefully.
    */
-  async getObjects(): Promise<Array<{ name: string; label?: string }>> {
+  async getObjects(): Promise<Array<{ name: string; label?: string; isSystem?: true }>> {
     try {
       await this.connect();
       const url = `${this.baseUrl}/api/v1/meta/object`;
@@ -6919,6 +6920,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         .map((it: any) => ({
           name: String(it?.name ?? ''),
           label: it?.label != null ? String(it.label) : undefined,
+          ...(it?.isSystem === true && { isSystem: true as const }),
         }))
         .filter((it) => it.name);
     } catch {

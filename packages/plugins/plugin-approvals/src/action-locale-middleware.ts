@@ -10,7 +10,7 @@ import { readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js
  * door's timeline applies.
  *
  * `sys_approval_action` is read straight through the generic data path:
- * Setup's Approval Actions list (views `recent`, `by_actor`, `all_actions`),
+ * Setup's Approval History list (views `recent`, `by_actor`, `all_actions`),
  * the action's record page, a lookup's title, the export. Engine middleware
  * on the object covers that whole family for the reason
  * `reader-locale-labels-middleware.ts` gives for the request's labels, beside

@@ -18,7 +18,9 @@ import { APPROVAL_ACTION_KINDS, APPROVAL_ACTION_KIND_LABELS } from '@objectstack
 export const SysApprovalAction = ObjectSchema.create({
   name: 'sys_approval_action',
   label: 'Approval Action',
-  pluralLabel: 'Approval Actions',
+  // The page's title and its Setup menu entry (`nav_approval_actions`) are one
+  // phrase in every language (`approval-history-name.test.ts`).
+  pluralLabel: 'Approval History',
   icon: 'check-circle',
   color: 'orange',
   isSystem: true,
@@ -248,12 +250,17 @@ export const SysApprovalAction = ObjectSchema.create({
     // written before this column are filled by that backfill too, and every
     // `acted_as` the action-slot backfill writes gets its label in the same
     // write. A snapshot: a later rename does not rewrite an append-only row.
+    //
+    // The column names whom the actor stood in for, so an action the actor took
+    // in their own slot stores the empty string: "nobody else", as against null,
+    // "not labelled yet" (`approval-display.ts`, `actedAsLabels`). Rows labelled
+    // before that rule keep the actor's own name.
     acted_as_label: Field.text({
       label: 'Acting As',
       required: false,
       maxLength: 255,
       readonly: true,
-      description: 'The slot this action was taken as, for display: the name of the person it names, or its address when it names no person',
+      description: 'Whom this action was taken for, for display: the name of the person the slot names, or its address when it names no person. Empty when the person acted for themselves.',
       group: 'Action',
     }),
 

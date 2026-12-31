@@ -19,7 +19,8 @@
  *  - `pending_approver_labels` — one label per slot of `pending_approvers`,
  *    written with the slate on every write that sets it and cleared with it;
  *  - on every action row, from its request: `step_label`, the pointer pair
- *    `object_name` + `record_id`, and `acted_as_label`.
+ *    `object_name` + `record_id`, and `acted_as_label`: empty where the actor
+ *    took their own slot.
  *
  * A slot that names a person (a user id, or an email an account carries) is
  * labelled with the account's name by the resolver the approvals door already
@@ -181,7 +182,7 @@ describe('#23889 — the approval lists read engine-written display columns', ()
     });
   });
 
-  it('(b) a partial tally rewrites whom the request waits on, each decision labels the slot it took, and the final decision clears the column', async () => {
+  it('(b) a partial tally rewrites whom the request waits on, each decision labels the slot it took unless it is the actor\'s own, and the final decision clears the column', async () => {
     const id = await open('b', [
       { type: 'position', value: 'legal' }, { type: 'user', value: 'u_alice' }, { type: 'user', value: EMAIL },
     ], { behavior: 'unanimous' });
@@ -200,8 +201,9 @@ describe('#23889 — the approval lists read engine-written display columns', ()
 
     const decisions = (await actionsOf(id)).filter((a) => a.action === 'approve');
     expect(decisions.map((a) => [a.acted_as, a.acted_as_label])).toEqual([
-      ['u_alice', 'Alice'],
-      [EMAIL, 'Mia Mail'],
+      // Their own slot, by id and by email: they acted for nobody else.
+      ['u_alice', ''],
+      [EMAIL, ''],
       [POSITION, POSITION],
     ]);
     for (const a of decisions) {
@@ -249,7 +251,7 @@ describe('#23889 — the approval lists read engine-written display columns', ()
     await svc.comment('areq_legacy', { actorId: 'u_alice', comment: 'looking' }, asUser('u_alice'));
     const comment = (await actionsOf('areq_legacy')).find((a) => a.action === 'comment');
     expect(comment).toMatchObject({
-      step_label: 'Old label', object_name: 'crm_deal', record_id: 'D_d', acted_as: 'u_alice', acted_as_label: 'Alice',
+      step_label: 'Old label', object_name: 'crm_deal', record_id: 'D_d', acted_as: 'u_alice', acted_as_label: '',
     });
     // The row itself is not rewritten by a thread entry: it gains its waiting-on
     // column on its next slate write.

@@ -263,7 +263,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Genehmigungsaktion",
-    pluralLabel: "Genehmigungsaktionen",
+    pluralLabel: "Genehmigungsverlauf",
     description: "Nur anfügbarer Prüfpfad der Genehmigungsaktionen",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "Handelnd als",
-        help: "Der Slot, als der diese Aktion ausgeführt wurde, zur Anzeige: der Name der genannten Person oder seine Adresse, wenn er keine Person nennt"
+        help: "Für wen diese Aktion ausgeführt wurde, zur Anzeige: der Name der Person, die der Slot nennt, oder seine Adresse, wenn er keine Person nennt. Leer, wenn die Person für sich selbst gehandelt hat."
       },
       comment: {
         label: "Kommentar"

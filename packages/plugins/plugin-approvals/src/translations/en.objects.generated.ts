@@ -263,7 +263,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Approval Action",
-    pluralLabel: "Approval Actions",
+    pluralLabel: "Approval History",
     description: "Append-only audit trail for approval actions",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "Acting As",
-        help: "The slot this action was taken as, for display: the name of the person it names, or its address when it names no person"
+        help: "Whom this action was taken for, for display: the name of the person the slot names, or its address when it names no person. Empty when the person acted for themselves."
       },
       comment: {
         label: "Comment"
