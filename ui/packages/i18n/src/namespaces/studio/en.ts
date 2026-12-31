@@ -4196,6 +4196,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.refused': 'Not saved: {items}',
   'engine.studio.save.refusedLine': '{item}: {reason}',
   'engine.studio.save.savedLine': 'Saved and live: {items}',
+  // objectstack#47388 — a Save of a flow that is switched off: saved, and nothing runs yet.
+  'engine.studio.save.savedOff': 'Saved: {items} (switched off; it runs once you switch it on)',
   'engine.studio.save.itemSeparator': ', ',
   'engine.studio.save.held': 'Not saved: {clause}. Your changes are kept on the page.',
   'engine.studio.save.publishFirst': 'Save or cancel the changes on this page before you publish.',
@@ -6160,6 +6162,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.colSource': 'Source column',
   'engine.studio.sync.colName': 'Name here',
   'engine.studio.sync.colType': 'Type',
+  'engine.studio.sync.nameOfSystem': 'A system field is already called “{label}”. Choose another name.',
+  'engine.studio.sync.nameTwice': 'Another column brought in is also called “{label}”. Give each its own name.',
   'engine.studio.sync.needed': 'Needed',
   'engine.studio.sync.name': 'Object name',
   'engine.studio.sync.identifier': 'Identifier',

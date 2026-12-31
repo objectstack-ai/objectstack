@@ -470,17 +470,26 @@ moves nothing.
   package holds the name.
   [#40485](https://github.com/objectstack-ai/objectstack/pull/40485) — `next.7`
 - A package-less stored `doc` row under a name exactly one enabled package
-  ships is that package's unserved leftover: every read naming no package
+  ships is that package's unserved leftover: a read naming no package
   (`GET /api/v1/meta/doc/NAME`, its layers and published reads, the registry
-  and metadata facade reads) answers the package's doc, and the boot report
+  read) answers the package's doc, and the boot report
   (`metadata_sealed_overlay_unserved`) names the row, which is kept at rest.
   To keep its wording, save it as a declared override in the package's
-  `PACKAGE.custom` pair.
+  `PACKAGE.custom` pair. The metadata service's own read,
+  `kernel.getService('metadata').get('doc', NAME)`, answers the package's doc
+  too when the package is part of the artifact the server booted and no other
+  package there ships the name.
   [#40372](https://github.com/objectstack-ai/objectstack/pull/40372) — `next.7`
 - The same holds when a later install, enable or uninstall leaves one enabled
   holder of the name: the row's entry is taken down then, not at the next
-  boot. The metadata facade read does not follow a late install or an
-  uninstall yet, and a disable that leaves one holder is not covered.
+  boot. From 19.1.0 a disable that leaves one holder does the same
+  ([#42318](https://github.com/objectstack-ai/objectstack/pull/42318)).
+  The metadata service's own read does not follow an install, an enable or a
+  disable: it answers from the artifact the server booted. From 19.1.0 it drops
+  the docs of a package that is uninstalled
+  ([#45932](https://github.com/objectstack-ai/objectstack/pull/45932)), and
+  does not put the remaining holder's doc in their place. After any such change
+  read the doc from `GET /api/v1/meta/doc/NAME`.
   [#40467](https://github.com/objectstack-ai/objectstack/pull/40467) — `next.7`
 
 #### Switching an item or a flow on and off

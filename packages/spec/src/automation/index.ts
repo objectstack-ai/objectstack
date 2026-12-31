@@ -20,6 +20,7 @@ export * from './control-flow.zod';
 export * from './io-node-config.zod';
 export * from './builtin-node-config.zod';
 export * from './schemaless-node-config.zod';
+export type { FlowScriptContext } from './flow-script-context';
 export * from './flow-function.zod';
 export { flowForm } from './flow.metadata-form';
 export * from './execution.zod';
