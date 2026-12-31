@@ -118,8 +118,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Доставка уведомления",
-    pluralLabel: "Доставки уведомлений",
+    label: "Журнал отправки",
+    pluralLabel: "Журнал отправки",
     description: "Надёжная исходящая очередь доставок по получателю × каналу.",
     fields: {
       id: {

@@ -573,7 +573,21 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session ended early: idle too long (`idle_timeout`), maximum length reached (`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended (`organization_membership_ended`), password reset by the user (`password_reset`) or by an administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did not record how it was signed in (`sso_sign_in_renewal`)."
+        help: "Why the session ended early. “New sign-in needed” means the session did not record how it was signed in, so its owner signs in once more.",
+        options: {
+          idle_timeout: "Idle too long",
+          absolute_max: "Maximum length reached",
+          concurrent_cap: "Too many sessions",
+          ip_not_allowed: "Address not allowed",
+          user_revoked: "Ended by the user",
+          admin: "Ended by an administrator",
+          organization_membership_ended: "Organization membership ended",
+          password_reset: "Password reset by the user",
+          admin_password_reset: "Password reset by an administrator",
+          dev_seed_retired: "Development password retired",
+          sso_provider_deleted: "Single sign-on provider deleted",
+          sso_sign_in_renewal: "New sign-in needed"
+        }
       },
       sso_provider_id: {
         label: "SSO Provider",
@@ -5220,7 +5234,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_standard_unit_setting: {
     label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
+    pluralLabel: "Standard Unit Decimals",
     description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
     fields: {
       id: {

@@ -119,7 +119,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_notification_delivery: {
     label: "Notification Delivery",
-    pluralLabel: "Notification Deliveries",
+    pluralLabel: "Delivery Log",
     description: "Durable per-recipient × channel delivery outbox.",
     fields: {
       id: {

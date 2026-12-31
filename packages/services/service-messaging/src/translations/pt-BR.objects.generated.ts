@@ -118,8 +118,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Entrega de notificação",
-    pluralLabel: "Entregas de notificações",
+    label: "Registro de envios",
+    pluralLabel: "Registro de envios",
     description: "Caixa de saída durável de entregas por destinatário × canal.",
     fields: {
       id: {

@@ -118,8 +118,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Benachrichtigungszustellung",
-    pluralLabel: "Benachrichtigungszustellungen",
+    label: "Versandprotokoll",
+    pluralLabel: "Versandprotokoll",
     description: "Dauerhafter Zustellungs-Postausgang je Empfänger × Kanal.",
     fields: {
       id: {

@@ -118,8 +118,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Livraison de notification",
-    pluralLabel: "Livraisons de notifications",
+    label: "Journal des envois",
+    pluralLabel: "Journal des envois",
     description: "Boîte d’envoi durable des livraisons par destinataire × canal.",
     fields: {
       id: {

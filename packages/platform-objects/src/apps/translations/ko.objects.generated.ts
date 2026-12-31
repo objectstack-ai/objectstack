@@ -573,7 +573,21 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "취소 사유",
-        help: "세션이 일찍 끝난 이유입니다. 오래 사용하지 않음(`idle_timeout`), 최대 시간 도달(`absolute_max`), 세션이 너무 많음(`concurrent_cap`), 허용되지 않은 주소(`ip_not_allowed`), 사용자가 종료(`user_revoked`), 관리자가 종료(`admin`), 조직 멤버십 종료(`organization_membership_ended`), 사용자가 비밀번호 재설정(`password_reset`), 관리자가 비밀번호 재설정(`admin_password_reset`), 개발용 초기 비밀번호 폐기(`dev_seed_retired`), 싱글 사인온 공급자 삭제(`sso_provider_deleted`), 로그인 방법이 기록되지 않아 다시 로그인 필요(`sso_sign_in_renewal`) 중 하나입니다."
+        help: "세션이 일찍 끝난 이유입니다. ‘다시 로그인 필요’는 세션에 로그인 방법이 기록되지 않아 사용자가 한 번 더 로그인해야 한다는 뜻입니다.",
+        options: {
+          idle_timeout: "오래 사용하지 않음",
+          absolute_max: "최대 시간 도달",
+          concurrent_cap: "세션이 너무 많음",
+          ip_not_allowed: "허용되지 않은 주소",
+          user_revoked: "사용자가 종료",
+          admin: "관리자가 종료",
+          organization_membership_ended: "조직 멤버십 종료",
+          password_reset: "사용자가 비밀번호 재설정",
+          admin_password_reset: "관리자가 비밀번호 재설정",
+          dev_seed_retired: "개발용 초기 비밀번호 폐기",
+          sso_provider_deleted: "싱글 사인온 공급자 삭제",
+          sso_sign_in_renewal: "다시 로그인 필요"
+        }
       },
       sso_provider_id: {
         label: "SSO 공급자",
@@ -5219,8 +5233,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "표준 단위 설정",
-    pluralLabel: "표준 단위 설정",
+    label: "표준 단위 소수 자릿수",
+    pluralLabel: "표준 단위 소수 자릿수",
     description: "표준 측정 단위(KGM, H87 등)의 수량을 이 조직에서 소수점 이하 몇 자리까지 표시할지 정합니다. 조직이 설정한 표준 단위마다 한 행입니다.",
     fields: {
       id: {

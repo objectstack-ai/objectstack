@@ -118,8 +118,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Entrega de notificación",
-    pluralLabel: "Entregas de notificación",
+    label: "Registro de envíos",
+    pluralLabel: "Registro de envíos",
     description: "Bandeja de salida persistente de entregas por destinatario × canal.",
     fields: {
       id: {

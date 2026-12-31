@@ -118,8 +118,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "알림 전송",
-    pluralLabel: "알림 전송",
+    label: "발송 기록",
+    pluralLabel: "발송 기록",
     description: "수신자 × 채널별 영속 전송 발신함입니다.",
     fields: {
       id: {

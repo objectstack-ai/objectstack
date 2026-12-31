@@ -21,7 +21,7 @@ import { F } from '@objectstack/spec';
 export const NotificationDelivery = ObjectSchema.create({
     name: 'sys_notification_delivery',
     label: 'Notification Delivery',
-    pluralLabel: 'Notification Deliveries',
+    pluralLabel: 'Delivery Log',
     icon: 'send',
     isSystem: true,
     managedBy: 'engine-owned',
