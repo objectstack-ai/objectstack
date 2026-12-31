@@ -60,7 +60,7 @@ export const SysApprovalDelegation = ObjectSchema.create({
   userActions: {
     edit: { visibleWhen: P`has(record.delegator_id) && record.delegator_id == current_user.id` },
   },
-  // The sentence Setup shows under the "Delegations (OOO)" title. It says
+  // The sentence Setup shows under the "Approval Delegations" title. It says
   // "assigned to them personally" because only individually-routed approvers
   // (`user` / `field` / `manager`) are rerouted; team, department, position and
   // membership-level approvers are not (`ApproverResolver.expandApprovers`).

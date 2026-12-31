@@ -109,7 +109,7 @@ describe('#39417 — the mine view and the Setup entry are two different pages',
     expect(isCallerScoped(listViews.mine)).toBe(true);
   });
 
-  it('Setup\'s Delegations (OOO) entry names active, and the Account entry names mine', async () => {
+  it('Setup\'s Approval Delegations entry names active, and the Account entry names mine', async () => {
     const manifest = await registeredManifest();
     const items = (manifest.navigationContributions as any[]).flatMap((c) =>
       (c.items as any[]).map((i) => ({ app: c.app, ...i })),
