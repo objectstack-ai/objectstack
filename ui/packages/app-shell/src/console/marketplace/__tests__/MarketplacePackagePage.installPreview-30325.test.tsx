@@ -18,6 +18,9 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// The page reaches `import('@objectstack/formula/eval-permissions')` (ExpressionProvider's loader); its first
+// load is paid here, at module top, never inside a clocked `it`.
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
