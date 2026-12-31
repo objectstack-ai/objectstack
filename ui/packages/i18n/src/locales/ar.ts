@@ -4398,6 +4398,7 @@ const ar = {
     forbidden: "تم رفض الوصول.",
     unknown: "حدث خطأ غير متوقع.",
     blockFailed: 'تعذّر عرض المكوّن',
+    partNotLoaded: 'لم يُحمَّل جزء من هذه الصفحة. ربما جرى تحديث التطبيق أو انقطع الاتصال. حدّث الصفحة للمحاولة مرة أخرى.',
     namedBlockFailed: 'تعذّر عرض المكوّن «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

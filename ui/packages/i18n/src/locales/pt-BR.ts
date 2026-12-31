@@ -4101,6 +4101,7 @@ const pt = {
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
     blockFailed: 'Falha ao exibir o componente',
+    partNotLoaded: 'Parte desta página não foi carregada. O aplicativo pode ter sido atualizado ou a conexão caiu. Atualize a página para tentar novamente.',
     namedBlockFailed: 'Falha ao exibir o componente "{{type}}"',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

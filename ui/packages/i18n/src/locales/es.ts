@@ -4106,6 +4106,7 @@ const es = {
     forbidden: "Acceso denegado.",
     unknown: "Ha ocurrido un error inesperado.",
     blockFailed: 'No se pudo mostrar el componente',
+    partNotLoaded: 'Una parte de esta página no se ha cargado. Puede que la aplicación se haya actualizado o que se haya perdido la conexión. Actualice la página para volver a intentarlo.',
     namedBlockFailed: 'No se pudo mostrar el componente «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

@@ -4007,6 +4007,7 @@ const de = {
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
     blockFailed: 'Komponente konnte nicht angezeigt werden',
+    partNotLoaded: 'Ein Teil dieser Seite wurde nicht geladen. Möglicherweise wurde die App aktualisiert oder die Verbindung unterbrochen. Aktualisieren Sie die Seite, um es erneut zu versuchen.',
     namedBlockFailed: 'Komponente „{{type}}“ konnte nicht angezeigt werden',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
