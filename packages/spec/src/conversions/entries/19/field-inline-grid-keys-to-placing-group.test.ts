@@ -260,3 +260,59 @@ describe('field-inline-grid-keys-to-placing-group — the group the served paren
     expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toMatchObject({ collection: 'objects', index: 0 });
   });
 });
+
+/** The entry on the root of an app of two packages, `sales` with the parent and `billing` with the child: frozen, so copy-on-write or it throws. */
+const freeze = <T>(value: T): T => {
+  if (value !== null && typeof value === 'object') { Object.freeze(value); Object.values(value).forEach(freeze); }
+  return value;
+};
+function runApp(sales: Record<string, unknown>, billing: Record<string, unknown>) {
+  const notices: ConversionApplication[] = [];
+  const stack = freeze(structuredClone({ packages: [
+    { manifest: { id: 'billing', dependencies: { sales: '^1.0.0' }, ...billing } }, { manifest: { id: 'sales', ...sales } },
+  ] }));
+  const convert = (input: Record<string, unknown>, emit: (n: ConversionApplication) => void) =>
+    conversion().apply(input, emit, { atRest: true, reportTodo: () => { throw new Error('a TODO at rest'); } }) as typeof stack;
+  const out = convert(stack, (n) => notices.push(n));
+  expect(convert(out, () => { throw new Error('converted again'); })).toBe(out);
+  const [child, parent] = out.packages.map((p) => p.manifest as Record<string, any>);
+  return { stack, out, child: child!, parent: parent!, notices, salesKept: out.packages[1] === stack.packages[1] };
+}
+
+describe('field-inline-grid-keys-to-placing-group — an app of several packages at rest, the parent in a sister package', () => {
+  const grid = { inlineEdit: 'form', inlineColumns: [{ name: 'qty' }], inlineAmountField: 'amount' };
+  const moved = { inlineEdit: 'form', formColumns: [{ name: 'qty' }], amountField: 'amount' };
+  const line = (fk: Record<string, unknown> = grid) => ({ ...child, fields: { order: { type: 'master_detail', reference: 'order', ...fk } } });
+
+  it("fills what the parent's own group leaves out, and what that group declares stands", () => {
+    const { parent: sales, child: billing, notices } = runApp(
+      { objects: [parent([{ ...ownGroup, amountField: 'net' }])] }, { objects: [line()] },
+    );
+    expect(sales.objects[0].fieldGroups).toEqual([{ ...ownGroup, ...moved, amountField: 'net' }]);
+    expect(billing.objects).toEqual([line({})]);
+    expect(notices.map((n) => n.path)).toEqual([
+      'packages[1].manifest.objects[0].fieldGroups[0].inlineEdit',
+      'packages[1].manifest.objects[0].fieldGroups[0].formColumns',
+      'packages[0].manifest.objects[0].fields.order.inlineAmountField',
+    ]);
+    expect(notices[0]!.from).toBe("packages[0].manifest.objects[0].fields.order.inlineEdit: 'form'");
+    expect(notices[2]!.to).toContain('declares its own amountField, which stands');
+  });
+
+  it("writes on the group the child's package places, and leaves the parent's package as it is", () => {
+    const { salesKept, child: billing } = runApp(
+      { objects: [parent([{ key: 'basic', label: 'Basic' }])] },
+      { objects: [line()], objectExtensions: [{ extend: 'order', place: [{ group: ownGroup, before: 'basic' }] }] },
+    );
+    expect(salesKept).toBe(true);
+    expect(billing.objectExtensions).toEqual([{ extend: 'order', place: [{ group: { ...ownGroup, ...moved }, before: 'basic' }] }]);
+  });
+
+  it("leaves a parent outside the app, and one in the same package, to each body's own pass", () => {
+    for (const objects of [[{ ...line(), fields: { order: { type: 'lookup', reference: 'elsewhere', ...grid } } }], [parent([ownGroup]), line()]]) {
+      const { stack, out, notices } = runApp({ objects: [{ name: 'other', label: 'Other', fields: {} }] }, { objects });
+      expect(out).toBe(stack);
+      expect(notices).toEqual([]);
+    }
+  });
+});

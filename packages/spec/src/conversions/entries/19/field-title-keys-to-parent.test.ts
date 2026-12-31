@@ -412,3 +412,80 @@ describe('field-title-keys-to-parent — an audit FK whose parent is not an obje
     expect(at('owner_id.inlineTitle')).toContain('move it to objects.<parent>._sections.<group>.label');
   });
 });
+
+/** The entry on the root of an app of two packages, `sales` with the parent and `billing` with the child: frozen, so copy-on-write or it throws. */
+const freeze = <T>(value: T): T => {
+  if (value !== null && typeof value === 'object') { Object.freeze(value); Object.values(value).forEach(freeze); }
+  return value;
+};
+function runApp(sales: Record<string, unknown>, billing: Record<string, unknown>) {
+  const notices: ConversionApplication[] = [];
+  const stack = freeze(structuredClone({ packages: [
+    { manifest: { id: 'billing', dependencies: { sales: '^1.0.0' }, ...billing } }, { manifest: { id: 'sales', ...sales } },
+  ] }));
+  const convert = (input: Record<string, unknown>, emit: (n: ConversionApplication) => void) =>
+    conversion().apply(input, emit, { atRest: true, reportTodo: () => { throw new Error('a TODO at rest'); } }) as typeof stack;
+  const out = convert(stack, (n) => notices.push(n));
+  expect(convert(out, () => { throw new Error('converted again'); })).toBe(out);
+  const [child, parent] = out.packages.map((p) => p.manifest as Record<string, any>);
+  return { stack, out, child: child!, parent: parent!, notices, salesKept: out.packages[1] === stack.packages[1] };
+}
+
+describe('field-title-keys-to-parent — an app of several packages at rest, the parent in a sister package', () => {
+  const line = (fk: Record<string, unknown>) => ({
+    name: 'invoice', label: 'Invoice', pluralLabel: 'Invoices',
+    fields: { name: { type: 'text' }, account: { type: 'lookup', reference: 'account', ...fk } },
+  });
+  const group = { key: 'lines', label: 'Lines', relatedList: 'invoice' };
+  const placing = (place: unknown[]) => ({ objectExtensions: [{ extend: 'account', place }] });
+
+  it("relatedListTitle labels the child package's list placement, beside the columns the entry before it wrote", () => {
+    const { salesKept, child: billing, notices } = runApp(
+      { objects: [parent({ relatedLists: ['contact', '*'] })] },
+      { objects: [line({ relatedListTitle: 'Bills' })], ...placing([{ list: 'invoice', columns: ['name'] }]) },
+    );
+    expect(salesKept).toBe(true);
+    expect(billing).toMatchObject({ objects: [line({})], ...placing([{ list: 'invoice', columns: ['name'], label: 'Bills' }]) });
+    expect(billing.objects[0].fields.account).not.toHaveProperty('relatedListTitle');
+    expect(notices.map((n) => n.path)).toEqual(['packages[0].manifest.objectExtensions[0].place']);
+  });
+
+  it("a label the parent's own entry or group declares stands, and the notice says so", () => {
+    const own = parent({ relatedLists: [{ list: 'invoice', label: 'Own' }, '*'], fieldGroups: [group] });
+    const { salesKept, child: billing, notices } = runApp({ objects: [own] }, { objects: [line({ relatedListTitle: 'Bills', inlineTitle: 'Rows' })] });
+    expect(salesKept).toBe(true);
+    expect(billing).not.toHaveProperty('objectExtensions');
+    expect(billing.objects).toEqual([line({})]);
+    expect(notices.find((n) => n.path.endsWith('relatedListTitle'))!.to).toContain('declares its own label, which stands');
+    expect(notices.find((n) => n.path.endsWith('inlineTitle'))!.to).toContain("write it as that group's label there");
+  });
+
+  it('a table a group places with no tab has no list to title: deleted, and the notice says what gives it one', () => {
+    const { salesKept, notices } = runApp({ objects: [parent({ relatedLists: ['contact'], fieldGroups: [group] })] }, { objects: [line({ relatedListTitle: 'Bills' })] });
+    expect(salesKept).toBe(true);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.to).toContain('which gives it a tab too');
+  });
+
+  it('inlineTitle heads a group a package places, not one that holds fields too, and its string follows', () => {
+    const sales = { objects: [parent({ fieldGroups: [{ key: 'basics', label: 'Basics' }] })] };
+    const words = [{ de: { objects: { invoice: { fields: { account: { inlineTitle: 'Zeilen' } } } } } }];
+    const moved = runApp(sales, { objects: [line({ inlineTitle: 'Rows' })], ...placing([{ group }]), translations: words });
+    expect(moved.salesKept).toBe(true);
+    expect(moved.child.objectExtensions).toEqual([{ extend: 'account', place: [{ group: { ...group, label: 'Rows' } }] }]);
+    expect(moved.child.translations).toEqual([{ de: { objects: { account: { _sections: { lines: { label: 'Zeilen' } } } } } }]);
+
+    const mixed = runApp(sales, { objects: [line({ inlineTitle: 'Rows' })], ...placing([{ group: { ...group, fields: ['name'] } }]) });
+    expect(mixed.child.objectExtensions[0].place[0].group.label).toBe('Lines');
+    expect(mixed.notices[0]!.to).toContain('holds other fields');
+  });
+
+  it("leaves a parent outside the app, and one in the same package, to each body's own pass", () => {
+    const titled = line({ relatedListTitle: 'Bills', inlineTitle: 'Rows' });
+    for (const objects of [[titled], [parent(), titled]]) {
+      const { stack, out, notices } = runApp({ objects: [{ name: 'other' }] }, { objects });
+      expect(out).toBe(stack);
+      expect(notices).toEqual([]);
+    }
+  });
+});
