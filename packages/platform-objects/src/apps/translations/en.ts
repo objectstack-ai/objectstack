@@ -153,7 +153,7 @@ export const en: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Requests' },
-        nav_approval_actions: { label: 'Action History' },
+        nav_approval_actions: { label: 'Approval History' },
         nav_approval_delegations: { label: 'Delegations (OOO)' },
 
         // Configuration

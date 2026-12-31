@@ -81,7 +81,6 @@ import {
   type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
-  declaresQuantityUnit,
   withObjectUnitCode,
   recordDisplayValueAt,
   singleChoiceOptions,
@@ -3461,12 +3460,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           // `date` reads in one absolute face down the column, its relative
           // phrase the tooltip. A declared `format` still wins.
           inGridColumn: true,
-          // A record-mode amount reads its currency off the ROW (ADR-0144 D2):
-          // its sibling code field, or, when it follows the parent, the record
-          // this list hangs under, laid on the row by `withFollowedParent`.
-          ...(recordCurrencyField(def) !== undefined && { dependentValues: withFollowedParent(row, def, parentRecord) ?? undefined }),
-          // A quantity reads its unit code and organization off the ROW (ADR-0158).
-          ...(recordCurrencyField(def) === undefined && declaresQuantityUnit(def as { type?: string; unitConfig?: unknown }) && { dependentValues: row }),
+          // Every cell gets its ROW, as the grid's do: a quantity reads its unit
+          // code and organization there (ADR-0158), a queue member which kind of
+          // id it holds. A record-mode amount reads its currency there too
+          // (ADR-0144 D2): its sibling code field, or, when it follows the
+          // parent, the record this list hangs under, laid on the row by
+          // `withFollowedParent`.
+          dependentValues: recordCurrencyField(def) !== undefined
+            ? withFollowedParent(row, def, parentRecord) ?? undefined
+            : row,
         });
       };
     };

@@ -106,7 +106,7 @@ export const jaJP: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'リクエスト' },
-        nav_approval_actions: { label: 'アクション履歴' },
+        nav_approval_actions: { label: '承認履歴' },
         nav_approval_delegations: { label: '委任 (不在時)' },
         nav_settings_localization: { label: '言語と地域', keywords: ['ローカリゼーション'] },
         nav_exchange_rates: { label: '為替レート' },

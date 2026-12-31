@@ -919,9 +919,11 @@ export interface DataSource<T = any> {
    * field. Backed by the metadata-registry list endpoint, so it includes both
    * code- and DB-defined objects. Optional: adapters that can't enumerate
    * objects may omit it, and callers should fall back gracefully (e.g. query
-   * the metadata object) when it is absent.
+   * the metadata object) when it is absent. `isSystem` is `true` on an object
+   * the registry marks as the platform's own, so a picker can offer the app's
+   * objects first.
    */
-  getObjects?(): Promise<Array<{ name: string; label?: string }>>;
+  getObjects?(): Promise<Array<{ name: string; label?: string; isSystem?: true }>>;
 
   /**
    * List the items one metadata registry type declares (lightweight

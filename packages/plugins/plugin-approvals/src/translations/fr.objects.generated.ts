@@ -263,7 +263,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Action d’approbation",
-    pluralLabel: "Actions d’approbation",
+    pluralLabel: "Historique des approbations",
     description: "Piste d’audit en ajout seul des actions d’approbation",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "En tant que",
-        help: "L’emplacement au titre duquel cette action a été prise, pour l’affichage : le nom de la personne qu’il désigne, ou son adresse s’il ne désigne personne"
+        help: "Pour qui cette action a été prise, pour l’affichage : le nom de la personne que désigne l’emplacement, ou son adresse s’il ne désigne personne. Vide lorsque la personne a agi pour elle-même."
       },
       comment: {
         label: "Commentaire"

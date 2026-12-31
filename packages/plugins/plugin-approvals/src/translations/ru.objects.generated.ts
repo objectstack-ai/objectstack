@@ -263,7 +263,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Действие согласования",
-    pluralLabel: "Действия согласования",
+    pluralLabel: "История согласований",
     description: "Журнал аудита действий согласования, только для добавления",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "От имени",
-        help: "Слот, от имени которого выполнено действие, для показа: имя указанного человека или адрес слота, если человек не указан"
+        help: "За кого выполнено действие, для показа: имя человека, на которого указывает слот, или адрес слота, если человек не указан. Пусто, если человек действовал за себя."
       },
       comment: {
         label: "Комментарий"

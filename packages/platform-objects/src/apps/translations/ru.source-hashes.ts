@@ -104,7 +104,7 @@ export const ruSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_access_positions.label': '517a2743f949b5f0',
   'apps.setup.navigation.nav_access_permission_sets.label': '4addfe2b8b28b78a',
   'apps.setup.navigation.nav_approval_requests.label': 'aafd0f7c6a376f55',
-  'apps.setup.navigation.nav_approval_actions.label': 'd2ebad7acfd50978',
+  'apps.setup.navigation.nav_approval_actions.label': '3c41f72671237b79',
   'apps.setup.navigation.nav_approval_delegations.label': 'fc0d41741659c462',
   'apps.setup.navigation.nav_settings_localization.label': '8001ca4f9a27b2a0',
   'apps.setup.navigation.nav_exchange_rates.label': '6d043e1f08434720',

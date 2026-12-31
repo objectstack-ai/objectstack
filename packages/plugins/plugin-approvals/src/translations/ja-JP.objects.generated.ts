@@ -263,7 +263,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "承認アクション",
-    pluralLabel: "承認アクション",
+    pluralLabel: "承認履歴",
     description: "承認アクションの追記専用監査証跡",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "代理元",
-        help: "このアクションを実行したスロット（表示用）：人を指す場合はその名前、指さない場合はアドレス"
+        help: "このアクションが誰の代わりに実行されたか（表示用）：スロットが人を指す場合はその名前、指さない場合はアドレス。本人が自分として実行した場合は空です。"
       },
       comment: {
         label: "コメント"
