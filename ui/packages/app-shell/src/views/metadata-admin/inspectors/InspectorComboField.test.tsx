@@ -48,6 +48,25 @@ describe('InspectorComboField · the list opens on the current choice (objectsta
     expect(screen.getByRole('status')).toHaveTextContent(new RegExp(`^${initial}$`));
   });
 
+  it.each(['{ArrowDown}', '{ArrowUp}', '{Enter}', ' '])('opens from the keyboard on %j, ready to be typed in', async (key) => {
+    const user = userEvent.setup();
+    render(<Host initial="deposit" />);
+    await user.tab();
+    expect(screen.getByRole('combobox', { name: 'Field' })).toHaveFocus();
+    await user.keyboard(key);
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    await user.keyboard('visi{Enter}');
+    expect(screen.getByRole('status')).toHaveTextContent(/^visitor_name$/);
+  });
+
+  it('leaves an arrow key with a modifier to the panel around it', async () => {
+    const user = userEvent.setup();
+    render(<Host initial="deposit" />);
+    await user.tab();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect(screen.queryByRole('option')).toBeNull();
+  });
+
   it('a typed match still leads: Enter picks it, not the current choice', async () => {
     const user = userEvent.setup();
     render(<Host initial="deposit" />);
