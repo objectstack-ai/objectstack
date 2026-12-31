@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x and @objectstack/formula 19.x (CEL)
 metadata:
   author: objectstack-ai
-  version: "19.0.0"
+  version: "19.1.0"
   domain: expression
   tags: cel, formula, predicate, condition, validation, visibility, seed-dynamic
 ---

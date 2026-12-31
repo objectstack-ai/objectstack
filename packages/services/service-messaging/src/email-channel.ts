@@ -16,7 +16,7 @@ import {
     renderNotification,
     DEFAULT_LOCALE,
 } from './template-renderer.js';
-import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
+import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveDeliveryLocale, type DeploymentDefaultLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import {
     resolveSenderAvatar,
@@ -159,20 +159,20 @@ export interface EmailChannelOptions {
     /** Locale used when the delivery carries none (default {@link DEFAULT_LOCALE}). */
     defaultLocale?: string;
     /**
-     * The DEPLOYMENT DEFAULT locale — `II18nService.getDefaultLocale()`,
-     * probed lazily at delivery time so it tracks live settings changes and
-     * a late-registered i18n service.
+     * The DEPLOYMENT DEFAULT locale of the delivery's organization
+     * (`recipient-locale.ts`, rung 2), probed lazily at delivery time so it
+     * tracks live settings changes and a late-registered service.
      *
      * Since #13881 (maintainer ruling 2026-09-01) this is the SECOND rung of
      * the recipient-locale chain, not the whole of it: the first is the
      * recipient's own `sys_user.locale`, read off the same row the address
      * comes from, and the two are composed in ONE place —
-     * `recipient-locale.ts` (`resolveRecipientLocale`). The 2026-08-13
+     * `recipient-locale.ts` (`resolveDeliveryLocale`). The 2026-08-13
      * deferral that made this the whole answer lifted when hotcrm measured
      * the pull. Request-scoped locale (`Accept-Language`) still does not
      * exist at async delivery time and is not a rung.
      */
-    getDefaultTemplateLocale?(): string | undefined;
+    getDefaultTemplateLocale?(organizationId?: string): DeploymentDefaultLocale;
     /**
      * The tenant default currency (ISO 4217, the `localization.currency`
      * setting) of the delivery's organization, read the way a currency field
@@ -332,8 +332,6 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
     const userObject = opts.userObject ?? USER_OBJECT;
     const defaultLocale = opts.defaultLocale ?? DEFAULT_LOCALE;
 
-    const deploymentLocale = (): string | undefined => opts.getDefaultTemplateLocale?.();
-
     /**
      * The recipient, resolved ONCE per delivery: the address to send to and
      * the locale to render in (#13881 — one `sys_user` read yields both, so
@@ -349,11 +347,13 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
         ctx: MessagingChannelContext,
         data: IDataEngine | undefined,
         recipient: string,
+        organizationId: string | undefined,
     ): Promise<ResolvedRecipient | undefined> {
+        const deploymentLocale = () => opts.getDefaultTemplateLocale?.(organizationId);
         if (EMAIL_SHAPE(recipient)) {
             // A literal address has no `sys_user` row to read a locale from —
             // for it the deployment default is the whole chain.
-            return { address: recipient, locale: resolveRecipientLocale(undefined, deploymentLocale) };
+            return { address: recipient, locale: await resolveDeliveryLocale(undefined, deploymentLocale) };
         }
         if (!data) return undefined;
         let user: Record<string, unknown> | null | undefined;
@@ -393,7 +393,7 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
         if (!(typeof email === 'string' && EMAIL_SHAPE(email))) return undefined;
         return {
             address: email,
-            locale: resolveRecipientLocale(localeRead ? user?.[RECIPIENT_LOCALE_FIELD] : undefined, deploymentLocale),
+            locale: await resolveDeliveryLocale(localeRead ? user?.[RECIPIENT_LOCALE_FIELD] : undefined, deploymentLocale),
         };
     }
 
@@ -489,7 +489,7 @@ export function createEmailChannel(opts: EmailChannelOptions): MessagingChannel 
             }
 
             const n = delivery.notification;
-            const resolved = await resolveRecipient(ctx, opts.getData(), delivery.recipient);
+            const resolved = await resolveRecipient(ctx, opts.getData(), delivery.recipient, n.organizationId);
             if (!resolved) {
                 return { ok: false, error: `no email address for recipient '${delivery.recipient}'` };
             }

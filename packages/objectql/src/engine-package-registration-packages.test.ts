@@ -1,0 +1,182 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `ObjectQL.convertPackageBodyForward` over an app of several packages whose
+ * WRAPPER declares no protocol range: the body the marketplace serves, `id`,
+ * `name`, `version` and `packages`, with the range on each
+ * `packages[i].manifest`.
+ *
+ * Each package converts under its own range, and the judge that follows is the
+ * real one (`resolveArtifactPackageEntries`, as the `manifest` service reads
+ * an artifact at rest). A key retired before a package was authored is still
+ * refused in that package.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { resolveArtifactPackageEntries } from '@objectstack/core';
+import { ObjectQL } from './engine.js';
+
+type Bag = Record<string, any>;
+
+const COLUMNS_CONVERSION = 'field-related-list-columns-to-parent';
+/** A floor no retirement postdates, on any runtime this suite runs on. */
+const AUTHORED_TODAY = '>=99.0.0';
+
+/** Two objects, the child with a relationship that still states the retired `relatedListColumns`. */
+const pkg = (key: string, protocol?: string, over: Bag = {}): Bag => ({
+  manifest: {
+    id: `com.acme.${key}`,
+    name: key,
+    version: '1.0.0',
+    type: 'app',
+    ...(protocol === undefined ? {} : { engines: { protocol } }),
+    objects: [
+      { name: `${key}_order`, label: 'Order', fields: { name: { type: 'text', label: 'Name' } } },
+      {
+        name: `${key}_line`,
+        label: 'Order Line',
+        fields: {
+          name: { type: 'text', label: 'Name' },
+          qty: { type: 'number', label: 'Qty' },
+          order: { type: 'master_detail', label: 'Order', reference: `${key}_order`, relatedListColumns: ['qty', 'name'] },
+        },
+      },
+    ],
+    ...over,
+  },
+});
+const wrapper = (packages: unknown, over: Bag = {}): Bag => ({
+  id: 'com.acme.suite', name: 'suite', version: '1.0.0', type: 'app', packages, ...over,
+});
+const relationship = (entry: Bag): Bag => {
+  const line = entry.manifest.objects.find((o: Bag) => o.name.endsWith('_line'));
+  return line.fields.order;
+};
+
+function engine() {
+  const ql = new ObjectQL();
+  const warnings: string[] = [];
+  (ql as unknown as { logger: { warn: (line: unknown) => void } }).logger.warn = (line: unknown) => { warnings.push(String(line)); };
+  return { warnings, convert: (body: unknown) => ql.convertPackageBodyForward(body) as Bag };
+}
+const judge = (artifact: unknown): { code?: string; status?: number; message: string } | undefined => {
+  try {
+    resolveArtifactPackageEntries(artifact, { posture: 'at-rest' });
+    return undefined;
+  } catch (e) {
+    return e as { code: string; status: number; message: string };
+  }
+};
+/** The entry parse refuses `packages[index]` for the retired key. */
+const expectRetiredKeyRefused = (artifact: unknown, index: number) => {
+  const refusal = judge(artifact);
+  expect({ code: refusal?.code, status: refusal?.status }).toEqual({ code: 'INVALID_ARTIFACT_PACKAGE_ENTRY', status: 422 });
+  expect(refusal!.message).toContain(`packages[${index}]`);
+  expect(refusal!.message).toContain('relatedListColumns');
+};
+
+describe('an app of several packages whose wrapper declares no range', () => {
+  it('converts every package that declares a range, and the at-rest read then accepts the app', () => {
+    const { convert, warnings } = engine();
+    const body = wrapper([pkg('sales', '^19.0.0-next.2'), pkg('service', '>=17.7.0')]);
+    const stored = structuredClone(body);
+    expectRetiredKeyRefused(body, 0);
+
+    const converted = convert(body);
+
+    expect(judge(converted)).toBeUndefined();
+    for (const entry of converted.packages) expect(relationship(entry)).not.toHaveProperty('relatedListColumns');
+    // The wrapper gains no range of its own.
+    expect(converted).not.toHaveProperty('engines');
+    // Copy-on-write: the stored body is as it was.
+    expect(body).toEqual(stored);
+
+    // One line per package and conversion, with that package's id and floor,
+    // located from the wrapper.
+    const lines = warnings.filter((w) => w.includes(`conversion '${COLUMNS_CONVERSION}'`));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("package 'com.acme.sales'");
+    expect(lines[0]).toContain('protocol floor 19.0.0 ');
+    expect(lines[0]).toContain('first at packages[0].manifest.');
+    expect(lines[1]).toContain("package 'com.acme.service'");
+    expect(lines[1]).toContain('protocol floor 17.7.0 ');
+    expect(lines[1]).toContain('first at packages[1].manifest.');
+
+    // Converted again, as a package or in the wrapper: nothing to do, nothing said.
+    expect(convert(converted)).toBe(converted);
+    expect(convert(converted.packages[0].manifest)).toBe(converted.packages[0].manifest);
+    convert(structuredClone(stored));
+    expect(warnings.filter((w) => w.includes(`conversion '${COLUMNS_CONVERSION}'`))).toHaveLength(2);
+  });
+
+  it('a package converts to the same body as the same package registered on its own', () => {
+    const entry = pkg('sales', '^19.0.0');
+    expect(engine().convert(wrapper([pkg('service', '^19.0.0'), entry])).packages[1].manifest)
+      .toEqual(engine().convert(entry.manifest));
+  });
+
+  it('a package authored after the retirement is not converted beside one that is, and is still refused', () => {
+    const { convert, warnings } = engine();
+    const body = wrapper([pkg('sales', '^19.0.0'), pkg('service', AUTHORED_TODAY)]);
+
+    const converted = convert(body);
+
+    expect(relationship(converted.packages[0])).not.toHaveProperty('relatedListColumns');
+    expect(converted.packages[1]).toBe(body.packages[1]);
+    expectRetiredKeyRefused(converted, 1);
+    expect(warnings.some((w) => w.includes("package 'com.acme.service'"))).toBe(false);
+  });
+
+  it('a package with no range is not converted beside one that has it, as on its own', () => {
+    const { convert } = engine();
+    const body = wrapper([pkg('sales', '^19.0.0'), pkg('service')]);
+
+    const converted = convert(body);
+
+    expect(relationship(converted.packages[0])).not.toHaveProperty('relatedListColumns');
+    expect(converted.packages[1]).toBe(body.packages[1]);
+    expect(convert(body.packages[1].manifest)).toBe(body.packages[1].manifest);
+    expectRetiredKeyRefused(converted, 1);
+  });
+
+  it('a body built in code, no package of which declares a range, comes back by reference', () => {
+    const { convert, warnings } = engine();
+    const body = wrapper([pkg('sales'), pkg('service')]);
+    expect(convert(body)).toBe(body);
+    expect(warnings).toEqual([]);
+  });
+
+  it('converts what is read from a package\'s manifest half, which only the definition root reaches', () => {
+    const body = wrapper([
+      pkg('sales', '>=17.7.0', { objects: [], permissions: ['system.user.read'] }),
+    ]);
+    const converted = engine().convert(body);
+    expect(converted.packages[0].manifest).not.toHaveProperty('permissions');
+    expect(judge(converted)).toBeUndefined();
+  });
+
+  it('leaves what is not a package entry, and a range that is not a string, to the entry parse', () => {
+    const { convert } = engine();
+    const misfits = [null, 'x', { ref: 'x' }, { manifest: null }, { manifest: { id: 'a', engines: { protocol: 19 } } }];
+    for (const misfit of misfits) {
+      const body = wrapper([misfit]);
+      expect(convert(body)).toBe(body);
+      expect(judge(body)).toMatchObject({ code: 'INVALID_ARTIFACT_PACKAGE_ENTRY', status: 422 });
+    }
+    const notAList = wrapper('x');
+    expect(convert(notAList)).toBe(notAList);
+  });
+});
+
+describe('CONTROL: a wrapper that declares a range decides for every package in it', () => {
+  it('a package with no range converts under the wrapper\'s', () => {
+    const converted = engine().convert(wrapper([pkg('sales')], { engines: { protocol: '^19.0.0' } }));
+    expect(relationship(converted.packages[0])).not.toHaveProperty('relatedListColumns');
+    expect(judge(converted)).toBeUndefined();
+  });
+
+  it('and a wrapper authored after the retirement converts none', () => {
+    const body = wrapper([pkg('sales', '^19.0.0')], { engines: { protocol: AUTHORED_TODAY } });
+    expect(engine().convert(body)).toBe(body);
+  });
+});

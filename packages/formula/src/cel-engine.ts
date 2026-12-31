@@ -18,7 +18,7 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
-import { registerDateTextEquality } from './date-text-equality';
+import { DATE_TEXT_REACHES, registerDateTextEquality } from './date-text-equality';
 import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
@@ -3117,7 +3117,7 @@ function isNumericOverloadError(err: unknown): boolean {
  *    source rather than guessed from an unrelated conjunct's fault, and by
  *    {@link registerDateTextEquality} for an operand whose value only the run knows.
  *  - `in` — **answers** too (`"7" in [1, 7]` is a clean `false`). Absent for the
- *    same reason.
+ *    same reason, and a date's text is {@link registerDateTextEquality}'s there too.
  */
 const COERCIBLE_OPS: ReadonlySet<string> = new Set([
   '<', '<=', '>', '>=', '+', '-', '*', '/', '%',
@@ -3818,15 +3818,17 @@ export const celEngine: DialectEngine = {
         }
       };
       try {
-        const dateText: DateTextReading = { asDate: true, decided: false };
         let raw: unknown;
-        try {
-          raw = run(dateText);
-        } catch (err) {
-          // #47111 — a date that is equal now can lead to a branch that faults. Such
-          // a row is asked as before, and keeps the answer, or the fault, it had.
-          if (!dateText.decided) throw err;
-          raw = run({ asDate: false, decided: false });
+        for (const reach of DATE_TEXT_REACHES) {
+          const dateText: DateTextReading = { reach, decided: false };
+          try {
+            raw = run(dateText);
+            break;
+          } catch (err) {
+            // #47111, #47316 — a date that is equal now can lead to a branch that faults.
+            // Such a row is asked as before, and keeps the answer, or the fault, it had.
+            if (!dateText.decided) throw err;
+          }
         }
         return { ok: true, value: coerce(raw) as T };
       } finally {

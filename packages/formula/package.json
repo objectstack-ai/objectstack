@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/formula",
-  "version": "19.0.0",
+  "version": "19.1.0",
   "license": "Apache-2.0",
   "description": "ObjectStack canonical expression engine — CEL (cel-js) + ObjectStack stdlib + dialect registry",
   "type": "commonjs",
@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit && pnpm check:test-typecheck"
   },
   "dependencies": {
-    "@marcbachmann/cel-js": "^8.0.0",
+    "@marcbachmann/cel-js": "~8.0.0",
     "@objectstack/spec": "workspace:*"
   },
   "devDependencies": {

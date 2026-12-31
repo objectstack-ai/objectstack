@@ -2162,13 +2162,13 @@ export class ObjectQL implements IObjectQLEngine {
    * The policy function reads the body's own `engines.protocol` (the manifest
    * half of a package body carries it; every `os build` stamps it). A body
    * with NO declared range is, at this door, a manifest a plugin built in code
-   * (`manifest.register({ … })` in its `init`), not data at rest: it has an
-   * author, and it meets the registry's refusals exactly as before — nothing
-   * is replayed for it. That keeps the registry's own refusals the authority
-   * for code-registered metadata while an installed body converts under the
-   * same versioned window every artifact door opens, decided by the same
-   * function (`applyArtifactForwardConversions`, `@objectstack/metadata-core`),
-   * never by a second table.
+   * (`manifest.register({ … })`): it has an author and meets the registry's
+   * refusals, nothing is replayed for it. An installed body converts under the
+   * window every artifact door opens, by the same function
+   * (`applyArtifactForwardConversions`, `@objectstack/metadata-core`). An app
+   * of several packages whose wrapper declares none (as the marketplace serves
+   * it) is asked per `packages[i].manifest`: each converts under its OWN range,
+   * and one that declares none is not converted, as on its own.
    *
    * Idempotent: a body an artifact door already converted comes back by
    * reference with no notice, so the two doors never print one conversion

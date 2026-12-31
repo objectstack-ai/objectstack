@@ -1,5 +1,1547 @@
 # @object-ui/plugin-report
 
+## 19.1.0
+
+### Minor Changes
+
+- 1f8ae50: feat(report): a report can leave out the rows whose every number is 0
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A report with `hideZeroRows: true` does not list a row whose every number is 0, on the page and in the exported file. A cross-tab row is left out whole and a listed row keeps its zero cells. The embedded chart leaves out a category whose every drawn number is 0, except a line, area, radar or combo chart, which keeps every category.
+  
+  The report builder has a switch for it under **Group by** ("Hide rows where every number is 0"), in every shipped language. Turning it on turns off "Show groups with no records", which the schema refuses beside it. In Studio, switching a report to **Joined** clears the key with the other keys a joined report refuses.
+- e8dfa72: feat(ui)!: a tile or chart on a hand-picked range compares with the days before it, and every comparison names the period it compares with
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up owed — skills/objectstack-ui/rules/dashboards.md (the `previousPeriod` row of its comparison table)
+  
+  <!-- adr-0087: not-required (no-migration-prescription) the return type of one Console helper changed; no spec key, metadata or stored row is touched, and the compiler reports the break at the caller -->
+  
+  The `object-metric` tile and the `object-chart` page block, which count their own object's records, now read the same rule as a chart over a dataset: a window of whole calendar months steps back by that many months, any other window by its number of days.
+  
+  - **A hand-picked range is compared.** 3 to 20 March used to be compared with itself and read "0%". It is now compared with 13 February to 2 March. Windows written with date words keep their answers for a day, a week, a month, a quarter, a year and the rolling ranges.
+  - **No window, no comparison.** A filter that dates nothing, leaves one end open or states two hand-picked windows on different fields draws its number alone. A filter with no date, or with two hand-picked windows, used to be compared with itself.
+  - **One set of words.** A tile, a chart legend, a table column and a report now read "vs previous month", "vs previous quarter", "vs previous year" or "vs previous period" over the same window, in every language of the console. A dataset chart over a month read "vs previous period", and an `object-chart` read "Previous month" in English in every language. "Previous" replaces "last" and "this": the window compared need not be the current one.
+  - **A value the earlier window does not have stays empty.** An average with no records before it is a gap in the chart and gives a tile no change figure. It was read as 0.
+  
+  **BREAKING** for code that calls `shiftFilterByCompareTo` of `@object-ui/core`: it returns `T | undefined`, where it returned `T`. `undefined` means that a `previousPeriod` has no window to step back. TypeScript code that uses the result as a filter no longer compiles; plain JavaScript that passes it on queries every record. Fix: check for `undefined` and draw no comparison.
+  
+  `previousYear` keeps its answers. `@object-ui/core` adds `COMPARE_PERIOD_LABELS`, `ComparePeriodLabelKey`, `comparePeriodLabelKey` and `shiftRepeatedPeriod`. The translation keys `dashboard.trend.vsPreviousMonth`, `vsPreviousQuarter` and `vsPreviousYear` are new; `vsThisMonth` and `vsThisQuarter`, which nothing reads any more, are gone.
+- 905e47a: feat(spec,service-analytics,ui): a dataset measure can be the balance at the start or the end of the period
+  
+  A stock report needs three numbers: the quantity at the start of the period, the
+  movement in it and the quantity at its end. A `sum` or `count` measure now takes
+  `balance: { at: 'start' | 'end', dimension? }`:
+  
+  ```ts
+  { name: 'opening_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'start' } },
+  { name: 'moved_qty', aggregate: 'sum', field: 'quantity' },
+  { name: 'closing_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'end' } },
+  ```
+  
+  `start` reads every record before the first day of the period, `end` every record
+  through its last day, so the opening plus the movement is always the closing. The
+  period is the reader's: the report's `dateRange`, or the date conditions of the
+  dashboard and the widget. Totals, `compareTo`, a measure `filter` and `derived`
+  measures work as for any other measure.
+  
+  A click on such a number opens the records it read. The dataset answer states
+  them in a new key, `balanceDrillRanges`, which a host lists by in place of the
+  row's `drillRanges` on that date.
+  
+  `POST /analytics/query` does not compute a balance and refuses one with
+  `400 INVALID_FIELD`. A dataset without `balance` answers as before.
+  
+  `list_datasets` says which measures are a balance, and at which end. `os verify
+  --dashboard-windows` leaves a balance out and says so, because it reads records
+  outside the window on purpose. Publishing does not warn about a tile of opening
+  balances that reads 0, since no period is chosen at that moment.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- e435502: feat(report): a report can let its reader filter it by record (`userFilters`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A report names the dimensions of its dataset that the reader may filter by. Each one is a record picker above the report:
+  
+  ```ts
+  {
+    name: 'stock_on_hand',
+    type: 'summary',
+    dataset: 'stock_ledger',
+    rows: ['item'],
+    values: ['quantity'],
+    userFilters: { dimensions: ['warehouse', 'item', 'item_group'] },
+  }
+  ```
+  
+  - A dimension need not be in `rows` or `columns`. Its field must point to records: a lookup, a master-detail, a tree or a user field. `os lint` and `os validate` refuse an unknown dimension and one with no records to pick from, the record's own `id` included (`report-user-filter-dimension-unknown`, `report-user-filter-dimension-not-reference`).
+  - Several records in one picker mean any of them; two pickers filter together. The table, its totals, the chart, the comparison with the previous period, the export and the records behind a number all follow the choice.
+  - When the records form a tree (the object has a `tree` field), a choice includes everything below it, and the picker says so. A choice that covers more than 1,000 records shows a message in place of the numbers; the list is never cut short. Every other picker says that a choice counts only the chosen records. A reader who may not read the `tree` field gets that one. An object with several `tree` fields is followed by the first one the reader may read, so there two readers may get different numbers for one choice.
+  - The choice belongs to the reader. It is not saved, and it only lists records the reader may open.
+  - A bare list, and `fields` in place of `dimensions`, are refused with the right form. A joined report and its blocks do not take the key.
+  
+  `@object-ui/core` exports `treeParentFieldOf`, `readTreeDescendants` and `TREE_DESCENDANT_LIMIT`. A report without `userFilters` is unchanged.
+- c487260: feat(spec,service-analytics,ui): a balance measure grouped by its own date answers the balance of each month
+  
+  A chart of the stock or the bank balance over time was refused. A measure with
+  `balance` can now be grouped by its own date with a bucket size
+  (`dateGranularity`), and answers the balance at the start or the end of each
+  bucket. There is no new metadata key.
+  
+  Every bucket of the period and every group has its line, also a month without
+  movement and an item that did not move. Sorting and the row limit apply after
+  that. A total without the date takes the balance at the same end of the
+  whole period.
+  
+  One answer holds at most 250,000 lines (groups times buckets). A larger one, the
+  date without a bucket size, and the date in two columns at once are refused with
+  `400 DATASET_INVALID`.
+  
+  A click on such a number opens the records up to the end of its own bucket:
+  `balanceDrillRanges` has a range per row. The dataset answer states the ranges of
+  the totals in a new key, `balanceDrillTotals`, aligned to `totals` as
+  `drillRawTotals` is. A subtotal of a report opens the records of the total it
+  shows, and the line of undated records, which has no balance, opens nothing.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 407c63b: feat(report): a summary report can be drawn without a subtotal for each level
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `summary` report with `hideSubtotals: true` draws one line for each group and one total, on the page, on a phone and in the exported file. It asks the server for the grand total alone, so a long report answers sooner. In Studio the report form offers the switch, and switching a report to **Joined** clears it with the other keys a joined report refuses.
+
+### Patch Changes
+
+- 9965894: Small screen fixes: a total that is not added up says why, and choices show their names.
+  
+  - On a phone, a report's total that is not added up, because its rows hold different currencies or units, now says so under the dash. A CSV or Excel export says it in the cell. Both showed only the dash.
+  - In Studio, a metadata form shows the sort direction, report type, report block type, button style, widget color, badge style and record mode by name in the page's language, also inside a table row. They showed the stored value, such as `desc`.
+  - An action's result dialog keeps its own title and fields while it closes. In an app whose stylesheet fades dialogs out, the text changed to the default words for a moment.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- adff987: feat(spec): more zod-free `data` helpers on `@objectstack/spec/browser-safe`; the console reads its `data` helpers there
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `emptyGroupValueFor`, `CONTROLLED_BY_PARENT_MASTER_INVALID`, `controlledByParentMasterOf`, `provisionPrimary`, `EXTENSION_FIELD_SUFFIX`, `readFieldGroupMembership`, `isVirtualSearchField`, `PLAIN_TEXT_READING_OF_TYPE`, `fieldValuePlainText`, `htmlToPlainText` and `markdownToPlainText`, with their parameter and result types. Each is the same object `@objectstack/spec/data` serves, and the entry's built graph still links no `zod`.
+  - **`isAggregateCompatibleWithFieldType`** builds its "every field type" rows from `FIELD_TYPES`, the array `FieldType` is built from, instead of `FieldType.options`, so its module no longer imports the field schema. The rows list the same types. It is still served from `@objectstack/spec/data` only for now.
+  - **The console** reads those helpers, and the ones the entry already served, from `@objectstack/spec/browser-safe` wherever a first-load module imported them from `@objectstack/spec/data`. The field type lists in the picklist binding, the object field editor and `ACTION_PARAM_FIELD_TYPES` come from `FIELD_TYPES`; `ACTION_PARAM_FIELD_TYPES` is now that array itself, with the same members, and keeps its published type `ActionParamFieldType[]`.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 25393fa: fix(plugin-report): a report without rows says "No data", in the reader's language
+  
+  Clause-②: yes (widening) — five new message keys under `report`: `noMeasures`, `chartTypeUnsupported`, `sourceUnsupported`, `nothingToDisplay` and `dateRange.dimensionWithoutField`
+  Metadata-protocol: none
+  
+  - A summary, matrix or joined report whose query found no rows showed "The dataset returned no rows for this report's scope.", in English in every language, and readers took it for a failure. It now says "No data" in the reader's language. In a joined report each empty block says it under its own title.
+  - While a report or its chart loads, "Loading…" and "Loading chart…" are translated too.
+  - So are the other fixed English texts of a report: a report with no measure chosen, a chart type that cannot be drawn, a data source that does not support reports, a date dimension without a field, and the Print and Refresh buttons of the report viewer, with the names a screen reader reads.
+  - In the report viewer, the group of rows without a value is called "(None)", as on a chart. It was "(empty)".
+  
+  Nothing to migrate.
+- ae0cffa: fix(core,plugin-report): a crashed action and a refused report say what to do, in the reader's language
+  
+  Clause-②: yes (widening) — `ActionResult` and `ActionResponseOutcome` gain the optional `errorKey`, `AnalyticsForbiddenError` gains the optional `userMessage`
+  Metadata-protocol: none
+  
+  - When an action crashed on the server and the answer held only the fixed phrase `Internal server error`, the console showed that phrase, in English in every language. It now says that the action did not finish, to try again, and to contact the administrator if it keeps happening. A sentence the server did write (an action that ran out of time, a refusal) is shown as before.
+  - A report with a measure or a grouping the reader may not see said only that they have no permission to view the report's data. It now shows the server's own sentence, which names the cause and what to do. A refusal with no such sentence reads as before.
+  - For hosts of `@object-ui/core`: such a failure carries the sentence's locale-pack key in `ActionResult.errorKey`, beside the English `error`. `AnalyticsForbiddenError` of `@object-ui/data-objectstack` carries the server's `userMessage`.
+- 606c510: fix(report): a custom period with only one date filters by that date
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A report whose period chip was set to Custom with only an end date, or only a start date, kept showing the numbers of all dates, and nothing said that the date was not applied. One given end now filters by that end: an end date alone counts everything up to and including that day, a start date alone everything from that day on. The table, its totals, the chart, the export and the drill-down list all read the same dates. "Compare with previous period" still needs both dates. When the dataset cannot be read to apply the date, the report shows that error instead of unfiltered numbers.
+- 74e9da4: fix(ui): a report or dashboard cross-tab keeps two customers of the same name apart
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When two records have the same name, for example two customers called Acme, a cross-tab in a report or on a dashboard drew one row or column for both and left out one of the two numbers, so the table no longer added up to its own total. A report with two or more grouping levels put both under one heading with one subtotal.
+  
+  Each record now has its own row, column, heading and subtotal, and the drawn numbers add up to the total. A click on a number opens the records of that customer only. The two still read alike on the page, as they already do in a plain report table. The export writes the same rows and columns.
+  
+  For developers: `queryDataset` of the data adapter now also returns `drillRawTotals`, the stored values behind each total, when the server sends it. `@object-ui/core` exports `datasetBucketRows`, which gives the rows a grouped layout must build its keys from.
+- 96e9a0e: fix(ui): in Arabic, more icons, counts and notes keep their gap on the side of the text beside them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console, in 153 more source files:
+  
+  - The gap between an icon and its label lies between the two. It lay on the icon's other side.
+  - A count, a time or a button that belongs at the end of its row stands there, and so does the person's own message in the chat.
+  - The line and the indent of a nested list in these files are on the side the page is read from.
+  - A switch that is on keeps its thumb inside the track, now on the left. The thumb left the track to the right. Studio's two on/off switches for flows draw their own thumb and are not changed.
+  
+  Some screens still have the old gaps; a later change turns those. A left-to-right console looks as before.
+- 29396c0: fix(ui): in Arabic, table heads stand over their columns and frozen columns hold the side the table is read from
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Arabic console:
+  
+  - The head of a table column stands over the column's text, the head of an amount column over its figures. They stood at the opposite end. This holds for lists, pivot tables, time sheets, trees and most tables of Setup and Studio. Dashboard tables, dataset reports, the related lists of a record, the compact list and the other tables of Setup and Studio follow in a later change.
+  - The check boxes, the first column and the row's actions stay in view when a wide table scrolls sideways, and the shadow that says "more columns this way" lies on the left, where they are. It lay over the check boxes.
+  - Dragging the edge of a column outward makes it wider. It made it narrower.
+  - A tab strip that does not fit fades at the end where more tabs wait.
+  - The week view's hours stay in view, and the bar of an event over several days runs on into the next day and is resized from its last day's end.
+  
+  A left-to-right console looks the same as before.
+- eb9a15b: fix(ui): a chart keeps two customers of the same name apart
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When two records have the same name, for example two customers called Acme, a chart split by customer drew one series for both and left one of the two numbers out, on a dashboard and in a report. In a pie, bar or funnel by customer both were drawn, but a click on the second one opened the records of the first.
+  
+  Each record now has its own series, legend entry, bar or slice, and a click opens the records of that customer only. The two still read alike.
+  
+  For developers: `buildChartSeries` and `findChartSeriesRow` take an optional `bucketRows`: the rows to key groups by, from `datasetBucketRows`. The dashboard chart, the report chart and the dataset-bound `object-chart` pass it. The label is still what the chart draws. An answer without the stored values draws what it drew before, and the console now says when a second value for one mark is left out.
+- 7c35bb7: In a right-to-left language such as Arabic, the left and right keys and the edges you drag work the way the page reads: the tiles of "All apps", a dashboard's cards, the rows of a Gantt chart, a form's fields in Studio, a carousel, the width of the chat panel, of Studio's right-hand panel and of a table's columns, and a swipe over the calendar. The switches of Studio's flows keep their thumb inside the track, the fade of a tab row is on the side with more tabs, and code, commands and error details keep their left-to-right order. A date range in a list's filter line is now written with a dash instead of an arrow, in every language. In Studio, the Align list of a text block has a first entry, Default, that takes a chosen side away. Everything else in left-to-right languages looks and works as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 30643f2: In a right-to-left language such as Arabic, more of the console keeps its spacing on the side it is read from: icons stand clear of their labels, counts and buttons move to the end of their row, a search box keeps its room under the magnifier, and the dots of an approval's history sit on their line. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- ea93364: In a right-to-left language such as Arabic, text starts on the right in more places: menu entries stand beside their icons, and so do names in lists and buttons. A written arrow ("old → new", previous and next article, "View all") points the way the person reads, a note behind a name keeps its gap, the line between two panes is on the side where they meet, and code keeps its left-to-right order. Pages in left-to-right languages look the same as before.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 3cd6ac7: fix(ui): on a phone a report shows its measures and its description
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below 768px a report's table was one long row that scrolled sideways, so its measures, which always come last, stood outside the screen with nothing to say so; and its description was cut to one line beside the title, and not drawn at all below 640px.
+  
+  - **Detail and summary reports** draw each row as a line, in the look of a list's phone card: the first dimension is the title, the others stand under it, and the measure stands beside them. With more than one measure, each stands under its own name below them, so none is cut. Groups, subtotals (which now name their group) and the grand total keep their numbers.
+  - **A matrix** keeps its names and its column headers in place while the cells scroll, and shades the end edge while more columns remain.
+  - **Tapping** a line, a measure or a cell opens the records it opened before, and the keyboard reaches them too.
+  - **The description** of a report is a line under the title. One longer than four lines folds, with a button that opens it; opened, it takes at most 40% of the screen's height and scrolls in it. The same holds for dashboards and for the console's own pages opened outside the Setup app (the approvals inbox, the marketplace and others), and, between 640 and 767px, for an object's data page. Printed from a phone, the description is whole.
+  
+  From 768px up nothing changes, and neither do the exported file and the printed table.
+- a9202a4: feat(ui): print or export the table an action answered with
+  
+  When an action's answer draws a table, its result dialog now has Print and Export. Print puts the title, the description and every field on paper, all rows of every table included, with the headings repeated on each sheet and nothing of the page behind. Export writes the tables to a CSV or an XLSX, one sheet per table, with numbers as numbers. A field or column shown as a secret is on neither, and whoever may run the action may print and export its answer.
+  
+  `@object-ui/plugin-report` exports `downloadDrawnTables`, with the types `DrawnTable`, `ReportExportCell` and `ReportTableExportFormat`: the report page's own CSV and XLSX writer, for several tables another page has drawn.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- ecc9b4f: feat(service-analytics,ui): a total beside a quantity in different units is answered, with that quantity left empty
+  
+  A report or dashboard table that shows a quantity in the unit of each record, or
+  an amount in the currency of each record, can now have totals. Until now the
+  whole query was refused with `400 INVALID_FIELD`, because that quantity cannot be
+  added up over units.
+  
+  Each total answers the measures that can be added up. The others are `null`, and
+  the entry names them with the reason in a new key, `totals[].notAdded`:
+  
+  ```json
+  { "dimensions": [], "rows": [{ "worth": 500, "pieces": null }], "notAdded": { "pieces": "unit" } }
+  ```
+  
+  The Console shows an empty cell with "Not added up: different units" or "Not
+  added up: different currencies". A quantity is still never added up over units,
+  and rows that do not show the unit are still refused.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 3d2061e: fix(service-analytics): a number filtered through a relationship opens the records it counted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A dataset measure with a filter on a field of a related record (`filter: { 'stock_ledger.reason': 'purchase' }`), a
+    dataset whose own `filter` does that, and a measure that aggregates a related field now have an entry in the answer's
+    `drillScopes`. A report, a dashboard and a chart therefore open the records behind such a number, which they did not
+    before.
+  - The entry holds the path as a nested condition (`{ stock_ledger: { reason: 'purchase' } }`), the form a record list
+    serves. The numbers themselves do not change.
+  - Still left out: a path under `$not`, one compared with another field (`$field`), one under `$or` beside a branch that
+    does not need the same related record, and one through a lookup that holds several records. For these no nested
+    condition is sure to list the records of the number.
+  - `@objectstack/spec`: the description of `drillScopes` says so. No key or type changed.
+- 404bc6c: feat(report-builder): pick what a report's reader may filter by
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The report builder has a **Reader filters** section, so a simple report with one metric gets its first `userFilters` on the screen and not in the report's source. It offers the dimensions the report panel offers, those that point to records, and removing the last one removes the key.
+  
+  A report that has reader filters no longer leaves the builder for the panel: **Edit** opens a report in the same editor before and after it gets them. Reports the builder cannot hold (several metrics, columns across, joined blocks, a filter it does not offer) stay in the panel, which lists reader filters too.
+  
+  Picking another data source removes the reader filters, as before, and a line under the picker now says so.
+  
+  `ReportBuilder` takes two new optional props, `readerFilterDimensions` and `readerFilterDimensionsLoading`. A host that does not pass the first sees no new section.
+- 7f91696: perf(report): a report of 10,000 lines shows its first lines at once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `tabular` or `summary` report drew all of its lines before it showed any. With
+  10,000 lines, three groupings and eight measures the page stayed empty for about
+  five seconds after the answer had arrived. Now the first 100 lines are drawn at
+  once and all the others follow, with the total under the last one. Every line is
+  in the page when it is done: scrolling, the browser's own search, the export and
+  the printed page have them all, and a print asked for in between waits for them.
+  
+  Most of that time was one `Intl.NumberFormat` built for each number. Numbers
+  drawn by `formatDisplayNumber` and `formatMeasure` now share one for each locale
+  and format, with the same text as before, so lists, dashboards and charts gain
+  from it too.
+- 5c23d9a: fix(report): the list behind a filtered number shows the field that is added up
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A click on a number of a report opens its records with the fields the number is made of. When the measure has a `filter`, the added-up field was missing, and "is not null" on it stood above the list as a condition of its own. Both now work as on a dashboard: the field is a column, and the condition is not shown. Reports and dashboards read the measured fields with one function, `measuredFieldsOf` in `@object-ui/core`.
+- e3f5050: chore(ui): the Console and the `@object-ui/*` packages are licensed under Apache-2.0
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The packages under `ui/` move from MIT to Apache-2.0, the license of the rest of the repository. Versions already published under MIT stay under MIT. Each package ships the Apache-2.0 text as `LICENSE` and keeps the earlier notice as `LICENSE-MIT`. Plugins that `create-plugin` scaffolds are not affected: the author still picks the license.
+  
+  The Vercel AI Elements files in `@object-ui/plugin-chatbot` are now marked Apache-2.0 with Vercel's copyright line. They were marked MIT by mistake: the upstream license was already Apache-2.0 when they were copied.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [1180845]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [0a47c5a]
+- Updated dependencies [8863221]
+- Updated dependencies [0516b23]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [6b8f044]
+- Updated dependencies [719ffe0]
+- Updated dependencies [287c473]
+- Updated dependencies [984a3cf]
+- Updated dependencies [8d5d777]
+- Updated dependencies [caaadc6]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [2080339]
+- Updated dependencies [9fd2f02]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [35b28d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [812132f]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [07f2676]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [f6d2af5]
+- Updated dependencies [a9f5739]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [d4ffd37]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [7a16dad]
+- Updated dependencies [c3fb445]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [0a52984]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [a8e3037]
+- Updated dependencies [cb7760f]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [bcf1c62]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [577b3b0]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [c027080]
+- Updated dependencies [6abe06b]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [470e10d]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [1360a4b]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [509c0a0]
+- Updated dependencies [60780c1]
+- Updated dependencies [9b4e347]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [f1b75cc]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [ee18ed0]
+- Updated dependencies [110694e]
+- Updated dependencies [b35a9d6]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [bcef343]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [007b1a9]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [9619945]
+- Updated dependencies [b69b98c]
+- Updated dependencies [7501e72]
+- Updated dependencies [8750ca1]
+- Updated dependencies [6b7df39]
+- Updated dependencies [bca373b]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [dba4d70]
+- Updated dependencies [103b16a]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [595f07b]
+- Updated dependencies [76a5e67]
+- Updated dependencies [c592db6]
+- Updated dependencies [f86f67b]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [d05e5fb]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [0c5bab1]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [89effc9]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [71a6fcc]
+- Updated dependencies [b19ac40]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [f93119d]
+- Updated dependencies [c3fb445]
+- Updated dependencies [458ccfb]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [58b9d31]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [afdcdac]
+- Updated dependencies [014117c]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [3bdcd8d]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [f301adc]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [96bca2c]
+- Updated dependencies [25393fa]
+- Updated dependencies [c230c02]
+- Updated dependencies [4e088bf]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [8627dfd]
+- Updated dependencies [ed8bd91]
+- Updated dependencies [582782b]
+- Updated dependencies [00459f8]
+- Updated dependencies [e32ed74]
+- Updated dependencies [8eeee52]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [c2033b3]
+- Updated dependencies [66abe4e]
+- Updated dependencies [05ebd63]
+- Updated dependencies [dc975f3]
+- Updated dependencies [a8aaf76]
+- Updated dependencies [1ea3c26]
+- Updated dependencies [e0cb389]
+- Updated dependencies [b62c970]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [19b4de6]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [fb94413]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [82b78c3]
+- Updated dependencies [3c31cb5]
+- Updated dependencies [17ba366]
+- Updated dependencies [88d7dbc]
+- Updated dependencies [bc20a7d]
+- Updated dependencies [9979d54]
+- Updated dependencies [b2322c1]
+- Updated dependencies [dc42ca6]
+- Updated dependencies [87ca4a4]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [2371607]
+- Updated dependencies [9ee3eeb]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [1fe112f]
+- Updated dependencies [2694b60]
+- Updated dependencies [b3682da]
+- Updated dependencies [9065a76]
+- Updated dependencies [a5b1b38]
+- Updated dependencies [4f69ba1]
+- Updated dependencies [78a47ce]
+- Updated dependencies [9fbe29b]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [00f9c42]
+- Updated dependencies [efe1d9f]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [ce6206c]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [0358dd3]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [bf2df78]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [95d9711]
+- Updated dependencies [677b3be]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [062f668]
+- Updated dependencies [367769f]
+- Updated dependencies [92e2394]
+- Updated dependencies [44a1375]
+- Updated dependencies [5f34098]
+- Updated dependencies [614322a]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [5ee600a]
+- Updated dependencies [a2c00fb]
+- Updated dependencies [e5cc244]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [ec24f6b]
+- Updated dependencies [4f6c233]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [758efbb]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [a64c7de]
+- Updated dependencies [648304f]
+- Updated dependencies [128e24c]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [8890abb]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [4dd48ec]
+- Updated dependencies [6ef57c3]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [7c19ac3]
+- Updated dependencies [487fc60]
+- Updated dependencies [4cb9b3f]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [8337d07]
+- Updated dependencies [0caacc9]
+- Updated dependencies [81803f3]
+- Updated dependencies [c813b5f]
+- Updated dependencies [97684d7]
+- Updated dependencies [11090b8]
+- Updated dependencies [342db2c]
+- Updated dependencies [f0812d9]
+- Updated dependencies [a76e012]
+- Updated dependencies [a6861cc]
+- Updated dependencies [64b5f1f]
+- Updated dependencies [708e3d5]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [e7946ec]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [88c26d7]
+- Updated dependencies [40c91db]
+- Updated dependencies [cfa291a]
+- Updated dependencies [a935603]
+- Updated dependencies [a3285a8]
+- Updated dependencies [996b87e]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [e31f0d0]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [03cd218]
+- Updated dependencies [69e3681]
+- Updated dependencies [bd2873e]
+- Updated dependencies [5df8614]
+- Updated dependencies [4caf21e]
+- Updated dependencies [b7655d7]
+- Updated dependencies [60f46a9]
+- Updated dependencies [21b4e54]
+- Updated dependencies [86fe3b8]
+- Updated dependencies [5574993]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [84e8da9]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [15bd69c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [f29e1e2]
+- Updated dependencies [17281cc]
+- Updated dependencies [502e36c]
+- Updated dependencies [c09d011]
+- Updated dependencies [3f09aa6]
+- Updated dependencies [e3c9022]
+- Updated dependencies [b32b214]
+- Updated dependencies [40cd543]
+- Updated dependencies [a4dd9a2]
+- Updated dependencies [772a91c]
+- Updated dependencies [d25f662]
+- Updated dependencies [dc9c3ef]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [5204657]
+- Updated dependencies [d5e607e]
+- Updated dependencies [7cc2127]
+- Updated dependencies [e079194]
+- Updated dependencies [d5185e9]
+- Updated dependencies [aaebe54]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [177d11c]
+- Updated dependencies [73d3aac]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [246e1eb]
+- Updated dependencies [fbbf451]
+- Updated dependencies [63063ea]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [eac60f3]
+- Updated dependencies [54e88d4]
+- Updated dependencies [07dc478]
+- Updated dependencies [ad418b6]
+- Updated dependencies [c4d1431]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [c5256a7]
+- Updated dependencies [75061c3]
+- Updated dependencies [dcc057b]
+- Updated dependencies [fd8297e]
+- Updated dependencies [b8b8f6b]
+- Updated dependencies [06e1f91]
+- Updated dependencies [f9ee636]
+- Updated dependencies [7d2e3cd]
+- Updated dependencies [12031a3]
+- Updated dependencies [aa7ea23]
+- Updated dependencies [167191e]
+- Updated dependencies [aa697c6]
+- Updated dependencies [06b61b0]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [9034380]
+- Updated dependencies [ef36863]
+- Updated dependencies [17cede1]
+- Updated dependencies [43ae7ad]
+- Updated dependencies [70ad9bd]
+- Updated dependencies [59c24ef]
+- Updated dependencies [94840c9]
+- Updated dependencies [cbc872e]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [6d8c585]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [5448a40]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [56e3840]
+- Updated dependencies [e394e45]
+- Updated dependencies [6b330f7]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [1afb2f9]
+- Updated dependencies [74e9da4]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c4fed06]
+- Updated dependencies [785186a]
+- Updated dependencies [c8334ee]
+- Updated dependencies [411ea66]
+- Updated dependencies [f355c0b]
+- Updated dependencies [d2a348a]
+- Updated dependencies [96e9a0e]
+- Updated dependencies [29396c0]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [1b28f12]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [eb9a15b]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [93b6c79]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [74b8d2c]
+- Updated dependencies [016dc43]
+- Updated dependencies [c558a51]
+- Updated dependencies [30c2eb5]
+- Updated dependencies [636929d]
+- Updated dependencies [4769c7a]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [e0c2230]
+- Updated dependencies [5d92428]
+- Updated dependencies [7c35bb7]
+- Updated dependencies [30643f2]
+- Updated dependencies [ea93364]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [08b245e]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fd8f314]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [b5a02a9]
+- Updated dependencies [f3f8060]
+- Updated dependencies [6416d84]
+- Updated dependencies [9237d30]
+- Updated dependencies [566ec43]
+- Updated dependencies [9655cdc]
+- Updated dependencies [412c4ec]
+- Updated dependencies [a16825c]
+- Updated dependencies [6fae3be]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [eb64894]
+- Updated dependencies [9aac550]
+- Updated dependencies [3eb45cc]
+- Updated dependencies [8504339]
+- Updated dependencies [f8eef33]
+- Updated dependencies [3da872c]
+- Updated dependencies [b835b1f]
+- Updated dependencies [f64bbce]
+- Updated dependencies [0b554e2]
+- Updated dependencies [efe525e]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [5998194]
+- Updated dependencies [ff5d97f]
+- Updated dependencies [944c69e]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e93e5da]
+- Updated dependencies [5ac5d59]
+- Updated dependencies [c6a8b5e]
+- Updated dependencies [656b4c1]
+- Updated dependencies [f13a7c2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [5379f01]
+- Updated dependencies [1bd9587]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [977fdce]
+- Updated dependencies [f2fc0d5]
+- Updated dependencies [fdcb011]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [0248820]
+- Updated dependencies [f773048]
+- Updated dependencies [388f73c]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [eb99a3f]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [ef788eb]
+- Updated dependencies [2e991bc]
+- Updated dependencies [d5b8664]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [de7094d]
+- Updated dependencies [5810116]
+- Updated dependencies [6bed16d]
+- Updated dependencies [fcdeae8]
+- Updated dependencies [4b5af49]
+- Updated dependencies [727fbf1]
+- Updated dependencies [70d523f]
+- Updated dependencies [d0f2958]
+- Updated dependencies [558f355]
+- Updated dependencies [96eda54]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [bbec728]
+- Updated dependencies [63e1601]
+- Updated dependencies [993031a]
+- Updated dependencies [0ecf406]
+- Updated dependencies [84366d7]
+- Updated dependencies [65198d8]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [bde4f09]
+- Updated dependencies [2449f54]
+- Updated dependencies [52b2a5f]
+- Updated dependencies [a04f8f0]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [3024efe]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [0bbceef]
+- Updated dependencies [f59fee4]
+- Updated dependencies [aac8660]
+- Updated dependencies [dbf85d6]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [e8fa0c2]
+- Updated dependencies [0ae426c]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [89140d4]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [288686b]
+- Updated dependencies [edcbfba]
+- Updated dependencies [a6b7367]
+- Updated dependencies [cc200cc]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [1ad747f]
+- Updated dependencies [82fc3ba]
+- Updated dependencies [4b5b07c]
+- Updated dependencies [17b8548]
+- Updated dependencies [3c266d4]
+- Updated dependencies [60d46f3]
+- Updated dependencies [11a7f80]
+- Updated dependencies [4d6a521]
+- Updated dependencies [a01dbb3]
+- Updated dependencies [3c959f5]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [94405d0]
+- Updated dependencies [257d2b9]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [3416b8f]
+- Updated dependencies [2f40238]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [c02db7d]
+- Updated dependencies [28417c3]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [1076dc3]
+- Updated dependencies [8464273]
+- Updated dependencies [c8815bc]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [cce5f1d]
+- Updated dependencies [0286028]
+- Updated dependencies [47c7996]
+- Updated dependencies [0a446dd]
+- Updated dependencies [11ecb86]
+- Updated dependencies [7ee0352]
+- Updated dependencies [017c5ab]
+- Updated dependencies [017c5ab]
+- Updated dependencies [5155646]
+- Updated dependencies [e2e1167]
+- Updated dependencies [d8c67a5]
+- Updated dependencies [b3d02b5]
+- Updated dependencies [ad93d41]
+- Updated dependencies [6d44f72]
+- Updated dependencies [6f64f7d]
+- Updated dependencies [62d626a]
+- Updated dependencies [8132f83]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [ca97532]
+- Updated dependencies [fbe3d10]
+- Updated dependencies [728082e]
+- Updated dependencies [219f9b5]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [09b7bec]
+- Updated dependencies [783bb9d]
+- Updated dependencies [a64ee51]
+- Updated dependencies [29b95a0]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [277ca22]
+- Updated dependencies [8b483f5]
+- Updated dependencies [074aeee]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [3715283]
+- Updated dependencies [655b00b]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [6ba064b]
+- Updated dependencies [bca8268]
+- Updated dependencies [9a8401c]
+- Updated dependencies [3920095]
+- Updated dependencies [40f2a2a]
+- Updated dependencies [103cf20]
+- Updated dependencies [e8dfa72]
+- Updated dependencies [80916f0]
+- Updated dependencies [6a5061d]
+- Updated dependencies [93c2c77]
+- Updated dependencies [23b7133]
+- Updated dependencies [50e46f7]
+- Updated dependencies [a1bb004]
+- Updated dependencies [ba2c714]
+- Updated dependencies [6f54769]
+- Updated dependencies [0390cb7]
+- Updated dependencies [733d1f2]
+- Updated dependencies [acb1fef]
+- Updated dependencies [0f52bbb]
+- Updated dependencies [4f2aa21]
+- Updated dependencies [6968906]
+- Updated dependencies [edfcc6e]
+- Updated dependencies [397ffff]
+- Updated dependencies [d291abc]
+- Updated dependencies [e50ebd3]
+- Updated dependencies [60bb6ad]
+- Updated dependencies [b8492d1]
+- Updated dependencies [69fcd26]
+- Updated dependencies [5c80f21]
+- Updated dependencies [5df990f]
+- Updated dependencies [2b9d152]
+- Updated dependencies [1fabf5b]
+- Updated dependencies [fb55c5d]
+- Updated dependencies [9e6265d]
+- Updated dependencies [1567efd]
+- Updated dependencies [dc29d7b]
+- Updated dependencies [6cd6786]
+- Updated dependencies [9929aad]
+- Updated dependencies [62fad27]
+- Updated dependencies [68385c9]
+- Updated dependencies [96bdc0c]
+- Updated dependencies [811d58f]
+- Updated dependencies [d99adf4]
+- Updated dependencies [b30208b]
+- Updated dependencies [358e113]
+- Updated dependencies [84030e7]
+- Updated dependencies [150a8f1]
+- Updated dependencies [0dd1b6e]
+- Updated dependencies [8b80a1f]
+- Updated dependencies [01d6eef]
+- Updated dependencies [2b4bd25]
+- Updated dependencies [fdec6a7]
+- Updated dependencies [80716d6]
+- Updated dependencies [c9f75cc]
+- Updated dependencies [34593f5]
+- Updated dependencies [1c5f574]
+- Updated dependencies [3213bdd]
+- Updated dependencies [5aae6e3]
+- Updated dependencies [262c31a]
+- Updated dependencies [17c9d0d]
+- Updated dependencies [c85cbd1]
+- Updated dependencies [b156524]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [3c63447]
+- Updated dependencies [c1ee52a]
+- Updated dependencies [2fe897f]
+- Updated dependencies [6a3ecb0]
+- Updated dependencies [a00c82c]
+- Updated dependencies [8a31f1f]
+- Updated dependencies [3765d68]
+- Updated dependencies [b213602]
+- Updated dependencies [9097882]
+- Updated dependencies [10ab3e0]
+- Updated dependencies [afc34f6]
+- Updated dependencies [dca9a4d]
+- Updated dependencies [7232995]
+- Updated dependencies [ab7c0ab]
+- Updated dependencies [8888967]
+- Updated dependencies [1562f63]
+- Updated dependencies [1562f63]
+- Updated dependencies [b286932]
+- Updated dependencies [905e47a]
+- Updated dependencies [3191edd]
+- Updated dependencies [f5cda4f]
+- Updated dependencies [e435502]
+- Updated dependencies [ecc9b4f]
+- Updated dependencies [3d2061e]
+- Updated dependencies [f8dbcfd]
+- Updated dependencies [c487260]
+- Updated dependencies [f58aea3]
+- Updated dependencies [1b16b05]
+- Updated dependencies [c941e11]
+- Updated dependencies [663dbca]
+- Updated dependencies [6f2765b]
+- Updated dependencies [a8bb7a3]
+- Updated dependencies [1dfc827]
+- Updated dependencies [404bc6c]
+- Updated dependencies [df884c1]
+- Updated dependencies [b056efa]
+- Updated dependencies [5afbfef]
+- Updated dependencies [f9c8d22]
+- Updated dependencies [82e1377]
+- Updated dependencies [874b620]
+- Updated dependencies [fc5b48b]
+- Updated dependencies [49a9053]
+- Updated dependencies [a0ee361]
+- Updated dependencies [9c3a54e]
+- Updated dependencies [374bb8d]
+- Updated dependencies [fb93ddd]
+- Updated dependencies [8ba2675]
+- Updated dependencies [374bb8d]
+- Updated dependencies [e1c4534]
+- Updated dependencies [1a34dfc]
+- Updated dependencies [b301bf8]
+- Updated dependencies [19ceb3b]
+- Updated dependencies [12e6b15]
+- Updated dependencies [7f32622]
+- Updated dependencies [795f86e]
+- Updated dependencies [db66fab]
+- Updated dependencies [cac5fed]
+- Updated dependencies [c79f946]
+- Updated dependencies [6e13de7]
+- Updated dependencies [de8761b]
+- Updated dependencies [f02985c]
+- Updated dependencies [8773344]
+- Updated dependencies [e4cf0a2]
+- Updated dependencies [c34b261]
+- Updated dependencies [407c63b]
+- Updated dependencies [7f91696]
+- Updated dependencies [8f0c90c]
+- Updated dependencies [5c23d9a]
+- Updated dependencies [ffabac8]
+- Updated dependencies [0429a0e]
+- Updated dependencies [28fd4bc]
+- Updated dependencies [1b8a074]
+- Updated dependencies [3be042f]
+- Updated dependencies [12f5b63]
+- Updated dependencies [1a3f553]
+- Updated dependencies [b850354]
+- Updated dependencies [7fc83e3]
+- Updated dependencies [2cdd524]
+- Updated dependencies [40cbb80]
+- Updated dependencies [cd65755]
+- Updated dependencies [b7eda01]
+- Updated dependencies [3b82bec]
+- Updated dependencies [3bc66f3]
+- Updated dependencies [8e79fa6]
+- Updated dependencies [84f4919]
+- Updated dependencies [ce6b7d2]
+- Updated dependencies [dab0d32]
+- Updated dependencies [137d960]
+- Updated dependencies [51a5194]
+- Updated dependencies [96a4e1c]
+- Updated dependencies [ec45eea]
+- Updated dependencies [1ea2643]
+- Updated dependencies [5b98d88]
+- Updated dependencies [71a3880]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [ab763bc]
+- Updated dependencies [37d1e22]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [df72c1b]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [d30abea]
+- Updated dependencies [b0c0f7a]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [89dffad]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [be512ee]
+- Updated dependencies [c0a96ed]
+- Updated dependencies [45648b8]
+- Updated dependencies [a07b84c]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [3357a24]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [9bf5f38]
+- Updated dependencies [8f637fe]
+- Updated dependencies [a214433]
+- Updated dependencies [c087a03]
+- Updated dependencies [c12fbdd]
+- Updated dependencies [35d0ed2]
+- Updated dependencies [ed0c118]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [c2d62e4]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [640d5f9]
+- Updated dependencies [e448052]
+- Updated dependencies [bf389a8]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [b40fe0f]
+- Updated dependencies [f981e0e]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [fdb397f]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [5df8614]
+- Updated dependencies [e15f44a]
+- Updated dependencies [58cd18d]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [cb3f246]
+- Updated dependencies [1162f53]
+- Updated dependencies [f71b2f0]
+- Updated dependencies [cdaafd2]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [acf6297]
+- Updated dependencies [609fba0]
+- Updated dependencies [3924fdf]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [a48a98a]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [8774649]
+- Updated dependencies [53a5e3e]
+- Updated dependencies [27a0c43]
+- Updated dependencies [08128a2]
+- Updated dependencies [9f96835]
+- Updated dependencies [3979923]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [ed51ad9]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [f50bca4]
+- Updated dependencies [0021454]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [3ab18c8]
+- Updated dependencies [15428bd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [a0b32aa]
+- Updated dependencies [66889f8]
+- Updated dependencies [78a35e7]
+- Updated dependencies [d6fa595]
+- Updated dependencies [5097ce0]
+- Updated dependencies [a11c438]
+- Updated dependencies [1a9e484]
+- Updated dependencies [ffd01e2]
+- Updated dependencies [cd578a2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fc32f68]
+- Updated dependencies [8f0048d]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [ba58c95]
+- Updated dependencies [32be872]
+- Updated dependencies [85ff3dc]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e3f5050]
+- Updated dependencies [6698810]
+- Updated dependencies [e21975f]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/permissions@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

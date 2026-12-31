@@ -18,6 +18,7 @@ import {
     // The ONE environment-membership judgment — this dispatcher and the REST
     // server ask it alike, so the two doors of one host cannot disagree.
     judgeEnvironmentMembership as judgeEnvironmentMembershipOf, isMembershipJudgedEnvironment,
+    readOrganizationTextLocale, resolveOfferedLocale,
     type AuthGate,
 } from '@objectstack/core';
 import { isMcpServerEnabled, looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, declaredUserMessage, inProcessSessionReadInput, driverNotNullRefusalAnswer, thrownAnswerOf, answerVariesByLanguage, LOCALIZED_ANSWER_VARY } from '@objectstack/types';
@@ -2338,10 +2339,26 @@ export class HttpDispatcher {
         // Derive locale info from actual i18n service when available
         let locale = { default: 'en', supported: ['en'], timezone: 'UTC' };
         if (hasI18n && i18nSvc) {
-            const defaultLocale = typeof i18nSvc.getDefaultLocale === 'function'
-                ? i18nSvc.getDefaultLocale() : 'en';
-            const locales = typeof i18nSvc.getLocales === 'function'
+            const locales: string[] = typeof i18nSvc.getLocales === 'function'
                 ? i18nSvc.getLocales() : [];
+            // [#47341] The deployment's default, read as `getDiscovery()` reads
+            // it: the Localization setting (or `OS_LOCALIZATION_LOCALE`) when
+            // somebody set it, else the app's declared default. This kernel's
+            // own settings only, and no organization: discovery is public. A
+            // read that fails never costs the answer.
+            let defaultLocale = typeof i18nSvc.getDefaultLocale === 'function'
+                ? i18nSvc.getDefaultLocale() : 'en';
+            const settingsSvc = await this.resolveService(kernel, 'settings');
+            try {
+                const chosen = await readOrganizationTextLocale(
+                    (slot) => (slot === 'settings' ? settingsSvc : slot === 'i18n' ? i18nSvc : undefined),
+                    undefined,
+                );
+                if (chosen) defaultLocale = resolveOfferedLocale(chosen, locales) ?? chosen;
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                console.warn(`[HttpDispatcher] The default language setting could not be read (${reason}), so discovery answers the app's declared default.`);
+            }
             locale = {
                 default: defaultLocale,
                 supported: locales.length > 0 ? locales : [defaultLocale],

@@ -72,9 +72,14 @@ function reached(database: string): SqlConfig {
   return { client: 'pg', connection: live.toString() };
 }
 
-let dir: string;
-beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'os-47276-')); });
-afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
+const scratch: string[] = [];
+/** A new directory of this file's own under the system's temp directory, removed when the file is done. */
+function scratchDir(name: string): string {
+  const made = mkdtempSync(join(tmpdir(), `os-47276-${name}-`));
+  scratch.push(made);
+  return made;
+}
+afterAll(() => { for (const made of scratch.splice(0)) rmSync(made, { recursive: true, force: true }); });
 
 if (PG_URL) {
   const onServer = async (statements: string[]): Promise<void> => {
@@ -117,7 +122,7 @@ function named(config: SqlConfig, name: string): SqlDriver {
 
 /** `home` holds the objects, `archive` one more, and the primary none: or one, where `keepsLocal`. */
 async function engineOn(home: SqlConfig, keepsLocal = false): Promise<ObjectQL> {
-  const own = mkdtempSync(join(dir, 'engine-'));
+  const own = scratchDir('engine');
   const engine = new ObjectQL({ logger: { debug() {}, info() {}, warn() {}, error() {} } } as any);
   engines.push(engine);
   engine.registerDriver(named(sqlite(join(own, 'primary.db')), PRIMARY) as any, true);
@@ -318,7 +323,7 @@ function childEnv(home: string): Record<string, string | undefined> {
 
 /** `os start` on `declared`, a person signed in: the metadata save and the two batches, and what the database holds after them. */
 async function httpDoors(declared: Record<string, unknown>, home: (project: string) => SqlConfig): Promise<void> {
-  const project = mkdtempSync(join(dir, 'project-'));
+  const project = scratchDir('project');
   mkdirSync(join(project, 'node_modules', '@objectstack'), { recursive: true });
   symlinkSync(dirname(createRequire(import.meta.url).resolve('@objectstack/spec/package.json')), join(project, 'node_modules', '@objectstack', 'spec'), 'dir');
   const stack = {
@@ -382,7 +387,7 @@ async function httpDoors(declared: Record<string, unknown>, home: (project: stri
 }
 
 describe('a unit of work on a declared default datasource (SQLite)', () => {
-  engineCells(() => sqlite(join(mkdtempSync(join(dir, 'home-')), 'home.db')));
+  engineCells(() => sqlite(join(scratchDir('home'), 'home.db')));
 
   it('`os start` saves metadata and runs an atomic batch there, declared by filename', async () => {
     await httpDoors({ driver: 'sqlite', config: { filename: './home.db' } }, (project) => sqlite(join(project, 'home.db')));

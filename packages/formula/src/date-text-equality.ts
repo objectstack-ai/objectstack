@@ -23,18 +23,41 @@
  * operand has no known type, and such an operand was accepted beside a Timestamp
  * and beside text already. So `"2026-06-20" == today()` is refused as before.
  *
- * `in` and the equality of two lists or maps compare their members inside cel-js
- * and do not come through here.
+ * [#47316] `in` and the equality of two lists or maps compare their members inside
+ * cel-js, where no overload reaches. {@link readMembersAsDates} asks cel-js first;
+ * where it finds no equal, the texts that name the very date beside them are
+ * exchanged for it and cel-js is asked again. So cel-js still decides everything,
+ * lists in lists included, and only that one reading is added.
  */
 
-import type { Environment } from '@marcbachmann/cel-js';
+import type { ASTNode, Environment } from '@marcbachmann/cel-js';
+
+// A global of every host this runs on; the package compiles without the DOM's typings.
+declare const console: { warn(message: string): void };
+
+/**
+ * Where a date's text beside a date is read as a date. A row that faults is asked
+ * again with the next, which is how it answered before (`celEngine.evaluate`):
+ * first also inside lists and maps (#47316), then only by the operator itself
+ * (#47111), then nowhere.
+ */
+export const DATE_TEXT_REACHES = ['members', 'operands', 'none'] as const;
 
 /** How the evaluation now running reads a date's text beside a date. */
 export interface DateTextReading {
-  /** False while a row is asked again as it answered before (`celEngine.evaluate`). */
-  readonly asDate: boolean;
-  /** Set once an answer depended on {@link asDate}: with it false, a comparison had come out the other way. */
+  readonly reach: (typeof DATE_TEXT_REACHES)[number];
+  /** Set once an answer depended on {@link reach}: with `none`, a comparison had come out the other way. */
   decided: boolean;
+  /** True while a list, a map or an `in` is compared: the ones inside it are part of that question. */
+  comparing?: boolean;
+}
+
+type IsDateText = (text: string) => boolean;
+
+/** The one rule: `text` is a date's, and the date is this one. */
+function isTextOf(text: string, date: Date, isDateText: IsDateText): boolean {
+  // The time first: it is the cheaper of the two, and most members of a long list fail it.
+  return new Date(text.trim()).getTime() === date.getTime() && isDateText(text);
 }
 
 /**
@@ -43,13 +66,169 @@ export interface DateTextReading {
  * text is a date's.
  */
 export function registerDateTextEquality(
-  env: Environment, reading: () => DateTextReading | undefined, isDateText: (text: string) => boolean,
+  env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText,
 ): Environment {
   // cel-js derives `!=` and the other order of the operands from this one.
-  return env.registerOperator('dyn<string> == google.protobuf.Timestamp', (text: string, date: Date): boolean => {
+  env.registerOperator('dyn<string> == google.protobuf.Timestamp', (text: string, date: Date): boolean => {
     const current = reading();
-    if (!current?.asDate || !isDateText(text) || new Date(text.trim()).getTime() !== date.getTime()) return false;
+    if (!current || current.reach === 'none' || !isTextOf(text, date, isDateText)) return false;
     current.decided = true;
     return true;
   });
+  // The operator above is the environment's own, so its overloads are too.
+  readMembersAsDates(env, reading, isDateText);
+  return env;
+}
+
+type Compare = (a: unknown, b: unknown, ast: unknown, evaluator: unknown) => boolean;
+
+/**
+ * An overload as cel-js 8.0 keeps it. Its typings name neither this nor
+ * {@link OverloadSet}, so the package takes 8.0.x alone: read both again in its
+ * source before that range moves.
+ */
+interface Overload {
+  readonly rightType: { readonly kind: string } | null;
+  readonly handler: Compare;
+}
+
+/** The overloads of one operator, from which cel-js picks at the check and at the run. */
+interface OverloadSet {
+  declarations: Overload[];
+  add(overload: Overload): void;
+}
+
+/**
+ * Give `in` a list, and `==` and `!=` of two lists or two maps, the rule of
+ * {@link registerDateTextEquality}. The wrap lives in the overload sets of this
+ * environment's registry and not in its list of operators, so a clone that
+ * registers an operator of its own would lose it.
+ */
+function readMembersAsDates(env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText): void {
+  const wrap = (equal: Compare, equalAsDates: Compare): Compare => (a, b, ast, evaluator) => {
+    const current = reading();
+    if (current?.reach !== 'members' || current.comparing) return equal(a, b, ast, evaluator);
+    current.comparing = true;
+    try {
+      if (equal(a, b, ast, evaluator)) return true;
+      let found = false;
+      // It reads members the first look did not come to. One that cannot be read decides nothing.
+      try { found = equalAsDates(a, b, ast, evaluator); } catch { /* the answer above stands */ }
+      if (found) current.decided = true;
+      return found;
+    } finally {
+      current.comparing = false;
+    }
+  };
+
+  /** `equal`, asked again of `a` as it reads beside `b`. */
+  const beside = (equal: Compare): Compare => wrap(equal, (a, b, ast, evaluator) => {
+    const read = readBeside(a, b, isDateText);
+    return read !== undefined && read !== a && equal(read, b, ast, evaluator);
+  });
+
+  const reread = (operator: string, kind: string | undefined, compare: Compare): Compare | undefined => {
+    if (operator === 'in') {
+      // The keys of a map are text or whole numbers: `in` a map stays as it is.
+      return kind !== 'list' ? undefined : wrap(compare, (value, list, ast, evaluator) => includesAsDate(
+        value, list, isDateText, (read, member) => compare(read, [member], ast, evaluator)));
+    }
+    if (kind !== 'list' && kind !== 'map') return undefined;
+    return operator === '==' ? beside(compare) : not(beside(not(compare)));
+  };
+
+  for (const [operator, sample] of [['in', '1 in [1]'], ['==', '1 == 1'], ['!=', '1 != 1']] as const) {
+    const overloads = overloadsOf(env, sample);
+    if (!overloads) {
+      warnUnknownOverloads(operator);
+      continue;
+    }
+    const declared = overloads.declarations;
+    overloads.declarations = [];
+    for (const overload of declared) {
+      const handler = reread(operator, overload.rightType?.kind, overload.handler);
+      // Through `add`, which also drops what the sample above left in the cache.
+      overloads.add(handler ? { ...overload, handler } : overload);
+    }
+  }
+}
+
+/** A later cel-js can keep its overloads otherwise. Every formula then runs, and this rule is missing. */
+function warnUnknownOverloads(operator: string): void {
+  console.warn(
+    `[formula] The installed @marcbachmann/cel-js does not show its overloads of \`${operator}\`, so a date stored as `
+    + 'text is not found equal to a date inside a list or a map, and no formula says so. '
+    + 'Install the version @objectstack/formula was built with (8.0.x).',
+  );
+}
+
+const not = (compare: Compare): Compare => (...operands) => !compare(...operands);
+
+/** The overloads the environment picks from for the one operator of `sample`. */
+function overloadsOf(env: Environment, sample: string): OverloadSet | undefined {
+  const program = env.parse(sample);
+  program.check();
+  const { candidates } = program.ast as ASTNode & { candidates?: Partial<OverloadSet> };
+  return Array.isArray(candidates?.declarations) && typeof candidates.add === 'function'
+    && candidates.declarations.every((overload) => typeof overload.handler === 'function')
+    ? candidates as OverloadSet : undefined;
+}
+
+/** Is a member of `list` equal to `value` once a date's text is read as a date? */
+function includesAsDate(
+  value: unknown, list: unknown, isDateText: IsDateText, equal: (value: unknown, member: unknown) => boolean,
+): boolean {
+  // Most lists are of names, keys and numbers: nothing in them is read twice.
+  if (value === null || (typeof value !== 'object' && !(typeof value === 'string' && isDateText(value)))) return false;
+  for (const member of list as Iterable<unknown>) {
+    const read = readBeside(value, member, isDateText);
+    if (read !== undefined && read !== value && equal(read, member)) return true;
+  }
+  return false;
+}
+
+/**
+ * `a` as it reads beside `b`: where one holds a date and the other the text of that
+ * date, `b`'s own value stands in for `a`'s, at every depth of lists and maps. `a`
+ * itself when nothing changes, `undefined` when nothing can make the two equal. A
+ * `Set` is left as it is.
+ */
+function readBeside(a: unknown, b: unknown, isDateText: IsDateText): unknown {
+  if (typeof a === 'string') {
+    if (typeof b === 'string') return a === b ? a : undefined;
+    return b instanceof Date && isTextOf(a, b, isDateText) ? b : a;
+  }
+  if (a instanceof Date) return typeof b === 'string' && isTextOf(b, a, isDateText) ? b : a;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b)) return a;
+    if (a.length !== b.length) return undefined;
+    let read: unknown[] | undefined;
+    for (let i = 0; i < a.length; i++) {
+      const member = readBeside(a[i], b[i], isDateText);
+      if (member === undefined && a[i] !== undefined) return undefined;
+      if (member !== a[i]) (read ??= [...a])[i] = member;
+    }
+    return read ?? a;
+  }
+  const left = entriesOf(a);
+  const right = left && entriesOf(b);
+  if (!left || !right) return a;
+  if (left.size !== right.size) return undefined;
+  let changed = false;
+  for (const [key, value] of left) {
+    if (!right.has(key)) return undefined;
+    const member = readBeside(value, right.get(key), isDateText);
+    if (member === undefined && value !== undefined) return undefined;
+    if (member === value) continue;
+    left.set(key, member);
+    changed = true;
+  }
+  return changed ? left : a;
+}
+
+/** The entries of what cel-js reads as a map, in a `Map` of their own. */
+function entriesOf(value: unknown): Map<unknown, unknown> | undefined {
+  if (value instanceof Map) return new Map(value);
+  if (value === null || typeof value !== 'object') return undefined;
+  return value.constructor === undefined || value.constructor === Object ? new Map(Object.entries(value)) : undefined;
 }

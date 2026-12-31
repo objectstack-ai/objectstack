@@ -217,7 +217,7 @@ function compose(
     ql: ObjectQL,
     opts: {
         i18n?: ReturnType<typeof catalog>;
-        deploymentDefault?: string;
+        deploymentDefault?: string | ((organizationId?: string) => Promise<string | undefined>);
         renderer?: boolean;
         outbox?: 'sql' | 'memory';
         preferenceResolver?: PreferenceResolver;
@@ -230,7 +230,9 @@ function compose(
     const textRenderer = opts.renderer === false ? undefined : new NotificationTextRenderer({
         getData,
         getI18n: () => i18n,
-        getDefaultLocale: () => opts.deploymentDefault,
+        getDefaultLocale: (organizationId) => typeof opts.deploymentDefault === 'function'
+            ? opts.deploymentDefault(organizationId)
+            : opts.deploymentDefault,
         logger,
     });
     const outbox = opts.outbox === 'sql'
@@ -296,6 +298,19 @@ describe('#24978 — keyed notification text, inline fan-out', () => {
         expect(await inboxOf(ql, 'u_none')).toEqual([{ title: ZH.title, body_md: ZH.body }]);
         // The recipient's own locale outranks the deployment default.
         expect(await inboxOf(ql, 'u_en')).toEqual([{ title: LITERAL.title, body_md: LITERAL.body }]);
+    });
+
+    it('[#47335] the durable path asks the default of the delivery row\'s organization', async () => {
+        const ql = await boot();
+        const { messaging, dispatcher } = compose(ql, {
+            outbox: 'sql',
+            deploymentDefault: async (organizationId) => (organizationId === ORG ? 'zh-CN' : 'en'),
+        });
+
+        await messaging.emit(emitTo(['u_none']));
+        await dispatcher!.tick();
+
+        expect(await inboxOf(ql, 'u_none')).toEqual([{ title: ZH.title, body_md: ZH.body }]);
     });
 
     it("a key with no entry in the recipient's locale, and no declared fallback, delivers the literal — said once", async () => {

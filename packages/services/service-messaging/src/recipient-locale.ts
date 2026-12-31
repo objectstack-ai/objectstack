@@ -26,8 +26,13 @@
  *     for the address — one query per recipient, no second lookup there; the
  *     inbox channel, which never read the row before, makes one read for it
  *     on the template path only;
- *  2. the deployment default — `II18nService.getDefaultLocale()`, probed
- *     lazily at delivery time by the plugin (`getDefaultTemplateLocale`).
+ *  2. the deployment default, read lazily at delivery time by the plugin
+ *     (`getDefaultTemplateLocale`): the organization's Setup → Company
+ *     Settings → Language & Region → Default language when somebody set it
+ *     (`localization.locale`, or its `OS_LOCALIZATION_LOCALE` override), else the app's declared
+ *     `i18n.defaultLocale` (`II18nService.getDefaultLocale()`). That is the
+ *     ladder `organization-locale.ts` in `@objectstack/core` reads, and the
+ *     one the auth mails keep (ruling 2026-09-02).
  *
  * Absent, empty, whitespace, non-string, or malformed ⇒ rung 2. Nothing in
  * rung 1 can ever produce a value the template lookup has not seen a locale
@@ -161,4 +166,33 @@ export function resolveRecipientLocale(
         fallback = undefined;
     }
     return normalizeRecipientLocale(fallback);
+}
+
+/**
+ * What the deployment-default probe answers: a tag, nothing, or a promise of
+ * either. The default is read from the settings store, so the plugin's probe
+ * is asynchronous; a composition with a fixed answer may give it directly.
+ */
+export type DeploymentDefaultLocale = string | undefined | Promise<string | undefined>;
+
+/**
+ * {@link resolveRecipientLocale} for a delivery: the same chain, with a
+ * deployment default that may have to be awaited. It is asked only when the
+ * recipient names no language of their own, so a recipient who has one costs
+ * no settings read. A probe that rejects names nothing, as one that throws
+ * does: it never costs the delivery.
+ */
+export async function resolveDeliveryLocale(
+    recipientLocale: unknown,
+    deploymentDefault: (() => DeploymentDefaultLocale) | undefined,
+): Promise<string | undefined> {
+    const own = normalizeRecipientLocale(recipientLocale);
+    if (own) return own;
+    let fallback: string | undefined;
+    try {
+        fallback = await deploymentDefault?.();
+    } catch {
+        fallback = undefined;
+    }
+    return resolveRecipientLocale(undefined, () => fallback);
 }
