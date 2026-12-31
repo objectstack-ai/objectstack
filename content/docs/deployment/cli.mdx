@@ -3871,7 +3871,7 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
 | `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the seed data |
-| `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+| `os locate [log]` | Find the source file and line of a failed hook, action, job or flow script in a server log |
 
 #### `os run`
 
@@ -3924,7 +3924,7 @@ hook's condition did not hold).
 
 #### `os locate`
 
-A production log names a failed hook, action or job by the line of its built
+A production log names a failed hook, action, job or flow script by the line of its built
 text. For a `handler` from `logic/`, `os build` keeps a source map beside the
 artifact, in `dist/body-maps/`, and `os locate` reads the two:
 
