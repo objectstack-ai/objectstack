@@ -18,14 +18,12 @@ const MINUTE = 60_000;
 const HOURLY = { type: 'interval', intervalMs: 60 * MINUTE } as const;
 const JOB = 'hourly_sync';
 
-/** One database. `failReads` makes every read of it throw. */
+/** One database. */
 function makeEngine() {
   const tables = new Map<string, any[]>();
   const engine = {
-    failReads: false,
     row: () => tables.get('sys_job')?.[0],
     async find(table: string, opts: any = {}) {
-      if (engine.failReads) throw new Error('store down');
       const matched = (tables.get(table) ?? []).filter((r) =>
         Object.entries(opts.where ?? {}).every(([k, v]) => {
           if (k.startsWith('$')) throw new Error(`fake engine: unsupported operator ${k}`);
@@ -146,7 +144,7 @@ describe('[#47454] an interval job across restarts', () => {
     await server(engine).schedule(JOB, HOURLY, handler);
     await servers.pop()!.destroy();
     await minutes(20);
-    engine.failReads = true;
+    engine.find = async () => { throw new Error('store down'); };
     await server(engine).schedule(JOB, HOURLY, handler);
     await minutes(60);
     expect(ran).toEqual(['11:20']);
