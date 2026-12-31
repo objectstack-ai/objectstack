@@ -29,6 +29,11 @@
  * read beside the forms; a failed read says the line cannot be read, never
  * that there is nothing, and leaves the rest of the page as it is.
  *
+ * For a reader who may open Studio, the page and each row link to where the
+ * forms are designed (objectstack#47493); Studio's own back button returns
+ * here. A page Studio opened (`?studio=`) draws the way back to it. A form that
+ * names no package has no row link: Studio opens a form in its package.
+ *
  * The address is the router's answer for the anonymous form route `/f/:slug`
  * (`useHref`, which prefixes the console's basename), as Studio's page builds
  * it (objectui#11769), so it follows the mount the console runs under.
@@ -37,7 +42,7 @@
 import * as React from 'react';
 import { Link, useHref } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertCircle, ExternalLink, FormInput, Link2, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, ExternalLink, FormInput, Link2, Loader2, RefreshCw } from 'lucide-react';
 import {
   Alert,
   AlertDescription,
@@ -80,7 +85,9 @@ import {
 import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
 import type { ListedPackageSummary } from '../studio-design/packages-io.js';
 import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
-import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
+import { STUDIO_ALL_PACKAGES_SEGMENT, studioItemPath, studioMetadataTypePath } from '../studio-design/studioAddress.js';
+import { STUDIO_ENTRY_CAPABILITY } from './studioCounterpartLine.js';
+import { StudioReturnButton, useStudioReturnPath } from '../StudioReturnButton.js';
 
 /**
  * The recipe that routes a submission to an owner and tells them: an assignment
@@ -91,9 +98,6 @@ export const AFTER_SUBMIT_RECIPE_URL =
 
 /** The anonymous form route, as the console's router declares it (`/f/:slug`). */
 const PUBLIC_FORM_ROUTE = '/f';
-
-/** The capability the console's `/studio` route admits its reader by (`studioEntry.ts`). */
-const STUDIO_ENTRY_CAPABILITY = 'studio.access';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -256,6 +260,7 @@ function PublicFormsSetupBody() {
   const { hasCapabilities } = usePermissions();
   const canSwitch = hasCapabilities([AUTHORING_CAPABILITY]);
   const opensStudio = hasCapabilities([STUDIO_ENTRY_CAPABILITY]);
+  const backToStudio = useStudioReturnPath();
   const [read, setRead] = React.useState<Read>({ kind: 'loading' });
   const [busy, setBusy] = React.useState<string | null>(null);
   const [nonce, setNonce] = React.useState(0);
@@ -407,9 +412,21 @@ function PublicFormsSetupBody() {
   }
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{t('publicFormsSetup.designHint')}</p>
-        {refresh}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 basis-full text-sm text-muted-foreground lg:flex-1 lg:basis-0">{t('publicFormsSetup.designHint')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {backToStudio && opensStudio && <StudioReturnButton to={backToStudio} />}
+          {/* An empty page draws its own, below. */}
+          {opensStudio && read.rows.length > 0 && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, 'form')} data-testid="public-forms-new-in-studio">
+                {t('publicFormsSetup.newInStudio')}
+                <ArrowUpRight className="ms-1.5 h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
+              </Link>
+            </Button>
+          )}
+          {refresh}
+        </div>
       </div>
       {!canSwitch && (
         <Alert data-testid="public-forms-no-switch">
@@ -488,6 +505,19 @@ function PublicFormsSetupBody() {
                     </TableCell>
                     <TableCell className="text-end">
                       <div className="inline-flex gap-1">
+                        {opensStudio && row.packageId && (
+                          <Button variant="ghost" size="sm" asChild>
+                            <Link
+                              to={studioItemPath(row.packageId, 'form', row.name)}
+                              aria-label={t('publicFormsSetup.designLabel', { name: row.title })}
+                              title={t('publicFormsSetup.designLabel', { name: row.title })}
+                              data-testid={`public-form-design-${row.name}`}
+                            >
+                              {t('publicFormsSetup.design')}
+                              <ArrowUpRight className="ms-1 h-3.5 w-3.5 rtl:-scale-x-100" aria-hidden="true" />
+                            </Link>
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"
