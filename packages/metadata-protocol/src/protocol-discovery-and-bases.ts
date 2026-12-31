@@ -39,7 +39,7 @@
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { unrecognisedMetaTypeRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
-import type { TranslationBundle } from '@objectstack/spec/system';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf, type TranslationBundle } from '@objectstack/spec/system';
 import { FLOW_SCRIPT_RUNNER_SERVICE, type FlowScriptRunner } from '@objectstack/spec/contracts';
 import { deepMerge, engineCanSaveWhole, engineStoresSaveOnce, readAuthoredTranslationLayer, readOrganizationTextLocale, resolveOfferedLocale } from '@objectstack/core';
 import { restoreTranslatedEchoes } from './protocol-translated-echo.js';
@@ -1294,7 +1294,11 @@ export class ProtocolDiscoveryAndBasesFacet {
      * [#29673] The registered i18n service's catalog as a `TranslationBundle`
      * (`locale -> data`), or `undefined` when no service or no locale is
      * registered — the bundle the `/meta` read exits translate with
-     * (`translationBundleOf` in `@objectstack/rest`, built the same way).
+     * (`metaTranslationBundlesOf` in `@objectstack/rest`, built the same way).
+     *
+     * [#47374] It holds the platform languages the project does not declare as
+     * well: a read serves the platform's own text in them, and a save does not
+     * say which language its body was read in.
      *
      * [#35707] It has two readers, and neither may go on without it: the
      * object SAVE (the echo restore above and
@@ -1319,9 +1323,16 @@ export class ProtocolDiscoveryAndBasesFacet {
         }
         const bundle: Record<string, any> = {};
         try {
-            for (const locale of service.getLocales() as string[]) {
+            const locales: string[] = service.getLocales();
+            for (const locale of locales) {
                 const data = service.getTranslations(locale);
                 if (data && typeof data === 'object') bundle[locale] = data;
+            }
+            const declared = new Set(locales.map((locale) => platformLocaleTagOf(locale)));
+            for (const tag of locales.length > 0 ? PLATFORM_LOCALE_TAGS : []) {
+                if (declared.has(tag)) continue;
+                const data = service.getTranslations(tag);
+                if (data && typeof data === 'object' && Object.keys(data).length > 0) bundle[tag] = data;
             }
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
