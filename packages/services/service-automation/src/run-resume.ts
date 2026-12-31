@@ -2545,7 +2545,7 @@ export async function resumeInternal(
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
         const resolvedContext = await this.resolveDecisionSegmentContext(
-            { ...run, context: withResumeSuppliers(markResumed(run.context), run, signal) },
+            { ...run, context: withResumeSuppliers(markResumed(run.context), run, signal, run.flowChecksum !== undefined && target.unrecovered === undefined ? flow : undefined) },
             signal,
         );
         let segmentContext = resolvedContext;

@@ -2576,6 +2576,21 @@ loaded again at its turn. An `id` is text or a whole number, which is read as it
 text, and the child gets it as text; any other value under that key fails the
 step.
 
+**An approver who adds a note.** Somebody who sends values while the run is under
+way is asked only where those values can be in the list. The approver of item one
+who writes a note does not have to be able to read item two. They are asked where
+the list reads the answered step or what a called flow puts out, and where a step
+that can still run after their answer sets a variable the list reads, whatever it
+sets it to. What cannot be told counts: a list that reads `vars[name]` or
+`current_user`, a `script` step with a `function` or a step a plugin brings that
+can still run, a definition that changed under the run and is gone.
+
+- Load the list before the first approval of the flow. A `get_record` that loads
+  it after an approval with a note asks that approver about every item.
+- The one who started the run, or whose write started it, is always asked. A flow
+  that a step calls begins with everybody its caller had by then: a `map` in it
+  asks them all.
+
 - A child that runs as the system gets the row as its own `get_record` would,
   with the fields the starter does not see. Any other child gets it as the one
   who started the run sees it.
@@ -2620,6 +2635,10 @@ each item. The called flow may set it to a variable first (`assignment`).
   able to read each of those rows, whatever `runAs` says. One row that is not
   delivered fails the step with `RECORD_NOT_FOUND`; a `map` asks for its whole
   list before an item starts, and again at each item's turn after a pause.
+- Somebody who sent values while the run was under way is asked about an input only
+  where those values can be in it, input by input, as
+  [for the list of a `map`](#batch-approval--a-map-node-one-item-at-a-time): a note
+  handed on beside an id asks nobody about the id.
 - Where the called flow and every flow it calls in turn run as the user, each
   reads the row as that user itself, so the run's own user is not asked.
   Everybody else who supplied values is. Where one of these flows holds an
