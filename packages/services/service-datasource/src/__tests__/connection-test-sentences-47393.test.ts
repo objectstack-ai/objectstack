@@ -3,6 +3,8 @@
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
+// The source loads this on demand; its first load is paid here (`pnpm check:test-source-alias`).
+import '@objectstack/driver-sql';
 import { PLATFORM_LOCALES } from '@objectstack/spec/system';
 import { connectionFailureOf, connectionPlaceOf, connectionPlaceText, withoutConnectionSecrets } from '../connection-failure.js';
 import { CONNECTION_TEST_COPY, connectionTestFailureOf, connectionTestSentence } from '../connection-test-copy.js';
