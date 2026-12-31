@@ -284,8 +284,11 @@ describe('Studio: a stored package the server has not loaded is said as that (ob
   ])('%s: named, never "not found", and nothing to build in', async (_state, id, name, key) => {
     const fetchMock = servePackages();
     renderAt(`/studio/${id}/data`);
-    const page = await screen.findByTestId('studio-package-not-loaded');
-    expect(page).toHaveTextContent(tFormat(`engine.studio.notLoaded.${key}`, 'en', { name, id }));
+    await waitFor(() =>
+      expect(screen.getByTestId('studio-package-not-loaded')).toHaveTextContent(
+        tFormat(`engine.studio.notLoaded.${key}`, 'en', { name, id }),
+      ),
+    );
     expect(screen.queryByTestId('studio-package-not-found')).toBeNull();
     expect(screen.queryByTestId('studio-menu')).toBeNull();
     expect(screen.queryByTestId('studio-right-slot')).toBeNull();
@@ -298,7 +301,9 @@ describe('Studio: a stored package the server has not loaded is said as that (ob
     within(await screen.findByTestId('studio-package-not-loaded'))
       .getByRole('button', { name: t('engine.studio.notLoaded.openInSetup', 'en') })
       .click();
-    expect(await screen.findByTestId('setup-packages')).toHaveTextContent(`?face=admin&package=${REFUSED_ID}`);
+    await waitFor(() =>
+      expect(screen.getByTestId('setup-packages')).toHaveTextContent(`?face=admin&package=${REFUSED_ID}`),
+    );
     cleanup();
 
     renderAt(`/studio/${REFUSED_ID}/data`, <StudioDesignSurface />, STUDIO_ONLY);
