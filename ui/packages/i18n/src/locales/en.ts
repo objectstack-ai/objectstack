@@ -3219,7 +3219,7 @@ const en = {
     // timezone the system uses now. `progress` counts the rows shown. A row
     // that is done shows its value alone, so it has no `done` line here.
     firstRunChecklist: {
-      title: 'Get your system ready',
+      title: 'Finish initial setup',
       description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
@@ -3251,9 +3251,9 @@ const en = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: 'Get started',
+        label: 'Initial setup',
         count: '{{done}}/{{total}}',
-        aria: 'Get started: {{done}} of {{total}} done',
+        aria: 'Initial setup: {{done}} of {{total}} done',
       },
       mail: {
         title: 'Email delivery',

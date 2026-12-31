@@ -3069,7 +3069,7 @@ const ar = {
       logoUploadIncomplete: 'لم يكتمل الرفع، لذلك لم يتغير الشعار. حاول مرة أخرى.',
     },
     firstRunChecklist: {
-      title: "جهّز نظامك",
+      title: "أكمل الإعداد الأولي",
       description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد، ما عدا العملة الافتراضية.",
       progress: "اكتمل {{done}} من {{total}}",
       dismiss: "إخفاء القائمة",
@@ -3099,9 +3099,9 @@ const ar = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "البدء",
+        label: "الإعداد الأولي",
         count: "{{done}}/{{total}}",
-        aria: "البدء: تم {{done}} من {{total}}",
+        aria: "الإعداد الأولي: تم {{done}} من {{total}}",
       },
       mail: {
         title: "إرسال البريد الإلكتروني",

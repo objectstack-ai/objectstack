@@ -2805,7 +2805,7 @@ const ko = {
       logoUploadIncomplete: '업로드가 완료되지 않아 로고가 변경되지 않았습니다. 다시 시도하세요.',
     },
     firstRunChecklist: {
-      title: "시스템 준비하기",
+      title: "초기 설정 완료하기",
       description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
@@ -2835,9 +2835,9 @@ const ko = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "시작하기",
+        label: "초기 설정",
         count: "{{done}}/{{total}}",
-        aria: "시작하기: {{total}}개 중 {{done}}개 완료",
+        aria: "초기 설정: {{total}}개 중 {{done}}개 완료",
       },
       mail: {
         title: "이메일 발송",

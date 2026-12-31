@@ -2807,7 +2807,7 @@ const ja = {
       logoUploadIncomplete: 'アップロードが完了しなかったため、ロゴは変更されていません。もう一度お試しください。',
     },
     firstRunChecklist: {
-      title: "システムの準備",
+      title: "初期設定を完了する",
       description: "同僚が使い始める前に設定しておく項目です。既定の通貨を除き、どの項目も後から「セットアップ」で変更できます。",
       progress: "{{total}} 件中 {{done}} 件完了",
       dismiss: "チェックリストを非表示",
@@ -2837,9 +2837,9 @@ const ja = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "はじめに",
+        label: "初期設定",
         count: "{{done}}/{{total}}",
-        aria: "はじめに: {{total}} 件中 {{done}} 件完了",
+        aria: "初期設定: {{total}} 件中 {{done}} 件完了",
       },
       mail: {
         title: "メール配信",

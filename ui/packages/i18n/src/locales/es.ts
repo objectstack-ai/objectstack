@@ -2873,7 +2873,7 @@ const es = {
       logoUploadIncomplete: 'La subida no terminó, así que el logotipo no cambió. Inténtelo de nuevo.',
     },
     firstRunChecklist: {
-      title: "Prepare su sistema",
+      title: "Complete la configuración inicial",
       description: "Lo que conviene configurar antes de que empiecen sus compañeros. Cada elemento, salvo la moneda predeterminada, se puede cambiar más tarde en Configuración.",
       progress: "{{done}} de {{total}} completados",
       dismiss: "Ocultar lista",
@@ -2903,9 +2903,9 @@ const es = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Primeros pasos",
+        label: "Configuración inicial",
         count: "{{done}}/{{total}}",
-        aria: "Primeros pasos: {{done}} de {{total}} completados",
+        aria: "Configuración inicial: {{done}} de {{total}} completados",
       },
       mail: {
         title: "Envío de correo",

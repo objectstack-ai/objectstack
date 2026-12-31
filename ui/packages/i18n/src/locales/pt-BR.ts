@@ -2868,7 +2868,7 @@ const pt = {
       logoUploadIncomplete: 'O envio não terminou, então o logotipo não foi alterado. Tente novamente.',
     },
     firstRunChecklist: {
-      title: "Prepare seu sistema",
+      title: "Conclua a configuração inicial",
       description: "O que configurar antes de seus colegas começarem. Cada item, exceto a moeda padrão, pode ser alterado depois em Configuração.",
       progress: "{{done}} de {{total}} concluídos",
       dismiss: "Ocultar lista",
@@ -2898,9 +2898,9 @@ const pt = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Primeiros passos",
+        label: "Configuração inicial",
         count: "{{done}}/{{total}}",
-        aria: "Primeiros passos: {{done}} de {{total}} concluídos",
+        aria: "Configuração inicial: {{done}} de {{total}} concluídos",
       },
       mail: {
         title: "Envio de e-mails",
