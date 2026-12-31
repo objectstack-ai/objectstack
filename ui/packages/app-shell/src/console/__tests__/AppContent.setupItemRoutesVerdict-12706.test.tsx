@@ -227,6 +227,9 @@ vi.mock('../../context/LastAppProvider', async (importOriginal) => ({
 // The console's preview and authoring code loads `@objectstack/lint` lazily;
 // warmed here so its first load is paid at import, not inside a test's clock.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 
 function LocationProbe() {

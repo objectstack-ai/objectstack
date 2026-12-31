@@ -22,6 +22,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+// The source under test loads these lazily; warmed here so the first load is
+// paid at import, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { AdapterCtx, subscribeDataChanges } from '@object-ui/react';
 import { I18nProvider, LOCALE_STORAGE_KEY, useObjectTranslation } from '@object-ui/i18n';
 
@@ -176,9 +182,9 @@ describe('Home renders in the saved language from an empty storage (objectstack#
     userRow.locale = 'zh-CN';
     renderConsoleAt('/home');
     await waitFor(() => expect(homeLanguage()).toBe(SIMPLIFIED_CHINESE));
-    await settle();
     fireEvent.click(screen.getByRole('link', { name: 'Open CRM' }));
     await waitFor(() => expect(screen.getByTestId('app-language')).toHaveTextContent(SIMPLIFIED_CHINESE));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that nothing more is read
     await settle();
     expect(userRow.readAs).toEqual([['usr_1', 'zh-CN']]);
   });
@@ -247,14 +253,16 @@ describe("the switch's own write reaches the readers above the language key (obj
     try {
       userRow.locale = 'en';
       renderConsoleAt('/home');
-      await waitFor(() => expect(homeLanguage()).toBe('en'));
-      await settle();
-      written.length = 0;
+      await waitFor(() => expect(userRow.reads).toBe(1));
+      expect(homeLanguage()).toBe('en');
+      expect(written).toEqual([]);
 
       fireEvent.click(screen.getByText('Deutsch'));
-      await waitFor(() => expect(homeLanguage()).toBe('de'));
-      await settle();
+      await waitFor(() => expect(written).toHaveLength(1));
+      expect(homeLanguage()).toBe('de');
       expect(userRow.locale).toBe('de');
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that the write is announced once
+      await settle();
       expect(written).toHaveLength(1);
     } finally {
       stop();
@@ -265,16 +273,15 @@ describe("the switch's own write reaches the readers above the language key (obj
     userRow.locale = 'de';
     const { rerender } = renderConsoleAt('/home');
     await waitFor(() => expect(homeLanguage()).toBe('de'));
-    await settle();
 
     session.user = { id: 'usr_2', email: 'next@example.com' };
     userRow.locale = 'ja';
     rerender(consoleAt('/home'));
     await waitFor(() => expect(homeLanguage()).toBe('ja'));
-    await settle();
     expect(userRow.readAs).toEqual([['usr_1', 'de'], ['usr_2', 'ja']]);
 
     act(() => mutations.listeners.forEach((listener) => listener({ resource: 'sys_user', id: 'usr_1' })));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that nothing more is read
     await settle();
     expect(userRow.reads).toBe(2);
     expect(homeLanguage()).toBe('ja');

@@ -458,12 +458,17 @@ describe('useTrackRouteAsRecent — an object route that lands before the app’
  * takes the entry out, whichever of the two effects runs first.
  */
 describe('an address that names nothing leaves Recent (objectstack#47411)', () => {
-  let seen: RecentItem[] = [];
   function Shell({ path, missing }: { path: string; missing?: 'page' | 'report' }) {
     useTrackRouteAsRecent({ pathname: path, appName: 'crm' });
-    seen = useRecentItems().recentItems;
-    return missing ? <ForgetRecentItem type={missing} name={path.split('/').pop()} /> : null;
+    const ids = useRecentItems().recentItems.map((item) => item.id);
+    return (
+      <>
+        <output>{ids.join(' ')}</output>
+        {missing && <ForgetRecentItem type={missing} name={path.split('/').pop()} />}
+      </>
+    );
   }
+  const listed = (container: HTMLElement) => container.querySelector('output')?.textContent;
 
   beforeEach(() => {
     localStorage.clear();
@@ -472,15 +477,22 @@ describe('an address that names nothing leaves Recent (objectstack#47411)', () =
   });
 
   it.each(['page', 'report'] as const)('a %s that does not exist is taken out, and the others stay', (type) => {
-    const { rerender } = render(<Shell path="/apps/crm/page/welcome" />, { wrapper });
-    expect(seen.map((i) => i.id)).toEqual(['page:welcome']);
+    const { container, rerender } = render(<Shell path="/apps/crm/page/welcome" />, { wrapper });
+    expect(listed(container)).toBe('page:welcome');
+    rerender(<Shell path={`/apps/crm/${type}/nope_zzz`} />);
+    expect(listed(container)).toBe(`${type}:nope_zzz page:welcome`);
     rerender(<Shell path={`/apps/crm/${type}/nope_zzz`} missing={type} />);
-    expect(seen.map((i) => i.id)).toEqual(['page:welcome']);
+    expect(listed(container)).toBe('page:welcome');
+  });
+
+  it('an address that is known to be missing on arrival is taken out too', () => {
+    const { container } = render(<Shell path="/apps/crm/page/nope_zzz" missing="page" />, { wrapper });
+    expect(listed(container)).toBe('');
   });
 
   it('a list that failed to load takes nothing out', () => {
     metadata.status = 'error';
-    render(<Shell path="/apps/crm/page/welcome" missing="page" />, { wrapper });
-    expect(seen.map((i) => i.id)).toEqual(['page:welcome']);
+    const { container } = render(<Shell path="/apps/crm/page/welcome" missing="page" />, { wrapper });
+    expect(listed(container)).toBe('page:welcome');
   });
 });

@@ -26,6 +26,12 @@
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
+// The source under test loads these lazily; warmed here so the first load is
+// paid at import, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { MetadataCtx } from '@object-ui/react';
 
 vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => ({

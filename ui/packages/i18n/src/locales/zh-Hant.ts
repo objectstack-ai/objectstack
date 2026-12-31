@@ -4135,7 +4135,7 @@ const zhHant = {
     forbidden: '訪問被拒絕。',
     unknown: '發生未知錯誤。',
     blockFailed: '此元件未能顯示',
-    partNotLoaded: '頁面有一部分沒有載入，可能是應用程式剛更新過，或網路中斷了。請重新整理頁面再試一次。',
+    partNotLoaded: '頁面有一部分沒有加載出來，可能是應用剛更新過，或者網路斷開了。請重新整理頁面重試。',
     namedBlockFailed: '元件“{{type}}”未能顯示',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
