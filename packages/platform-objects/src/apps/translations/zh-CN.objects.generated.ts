@@ -1398,6 +1398,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "下级业务单元"
+      },
+      sys_user: {
+        label: "主属本单元的用户"
       }
     }
   },

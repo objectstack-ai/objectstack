@@ -1398,6 +1398,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "Untergeordnete Einheiten"
+      },
+      sys_user: {
+        label: "Benutzer mit dieser Haupteinheit"
       }
     }
   },

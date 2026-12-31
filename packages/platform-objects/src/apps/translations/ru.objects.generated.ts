@@ -1398,6 +1398,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "Нижестоящие подразделения"
+      },
+      sys_user: {
+        label: "Пользователи с этим основным подразделением"
       }
     }
   },

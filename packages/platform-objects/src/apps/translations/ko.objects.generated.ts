@@ -1398,6 +1398,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "하위 사업부"
+      },
+      sys_user: {
+        label: "주 소속 사용자"
       }
     }
   },

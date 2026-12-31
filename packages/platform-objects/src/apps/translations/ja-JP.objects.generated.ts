@@ -1398,6 +1398,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "下位のビジネスユニット"
+      },
+      sys_user: {
+        label: "主所属のユーザー"
       }
     }
   },

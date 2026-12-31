@@ -1398,6 +1398,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "Sous-unités"
+      },
+      sys_user: {
+        label: "Utilisateurs dont c’est l’unité principale"
       }
     }
   },

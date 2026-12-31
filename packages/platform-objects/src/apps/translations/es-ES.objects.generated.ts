@@ -1398,6 +1398,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "Subunidades"
+      },
+      sys_user: {
+        label: "Usuarios con esta unidad principal"
       }
     }
   },

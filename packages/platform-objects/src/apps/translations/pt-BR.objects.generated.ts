@@ -1398,6 +1398,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "Subunidades"
+      },
+      sys_user: {
+        label: "Usuários com esta unidade principal"
       }
     }
   },

@@ -52,11 +52,14 @@ export const SysBusinessUnit = ObjectSchema.create({
 
   // The tabs of the unit's record page. Any object may look up a unit, so
   // undeclared, the lists follow registration order and an app's own records
-  // stand before the people. The two an administrator opens a unit for come
-  // first, and `'*'` draws every other list after them. Both carry a title:
+  // stand before the people. The lists an administrator opens a unit for come
+  // first, and `'*'` draws every other list after them. Each carries a title:
   // the child units would otherwise be headed by the object's own label, the
-  // same words as the record they sit under. The people of a unit are its
-  // memberships alone: `sys_user.primary_business_unit_id` derives no list here.
+  // same words as the record they sit under, and two lists would read as the
+  // people of the unit. Both people lists stay. Members is every membership;
+  // the users are those whose primary unit this is
+  // (`sys_user.primary_business_unit_id`), and an ordinary member, who may read
+  // users but not memberships, sees the people of a unit in that list alone.
   relatedLists: [
     {
       list: 'sys_business_unit_member',
@@ -64,6 +67,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       columns: ['user_id', 'function_in_business_unit', 'is_primary', 'effective_from', 'effective_to'],
     },
     { list: 'sys_business_unit', label: 'Sub-units', columns: ['name', 'code', 'kind', 'manager_user_id', 'active'] },
+    { list: 'sys_user', label: 'Users with This Primary Unit', columns: ['name', 'email'] },
     '*',
   ],
 

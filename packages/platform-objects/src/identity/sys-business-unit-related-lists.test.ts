@@ -2,7 +2,7 @@
 
 /**
  * #47385: a business unit's record page opens with its members and the units
- * below it, and shows one list of people, not two.
+ * below it, and its two lists of people are told apart by their titles.
  *
  * Any object may look up a unit, so without a declaration the tabs follow
  * registration order and an app's own records stand before the members.
@@ -22,10 +22,11 @@ const unitLookups = (object: { fields: unknown }) =>
   Object.entries(fieldsOf(object)).filter(([, f]) => f.reference === 'sys_business_unit');
 
 describe("sys_business_unit's relatedLists (#47385)", () => {
-  it("names the members, then the child units, then every other list ('*')", () => {
+  it("names the members, the child units and the users of the unit, then every other list ('*')", () => {
     expect(entries.map((e) => (typeof e === 'string' ? e : (e as Entry).list))).toEqual([
       'sys_business_unit_member',
       'sys_business_unit',
+      'sys_user',
       '*',
     ]);
   });
@@ -35,6 +36,9 @@ describe("sys_business_unit's relatedLists (#47385)", () => {
   it.each([
     ['sys_business_unit_member', SysBusinessUnitMember, 'business_unit_id'],
     ['sys_business_unit', SysBusinessUnit, 'parent_business_unit_id'],
+    // An ordinary member may read users and not memberships, so this list is
+    // the only one that shows them the people of a unit: it must stay derived.
+    ['sys_user', SysUser, 'primary_business_unit_id'],
   ])('%s reaches the unit through one lookup, and its columns are its own fields', (name, object, key) => {
     expect(unitLookups(object).map(([field]) => field)).toEqual([key]);
     expect(fieldsOf(object)[key]!.relatedList).not.toBe(false);
@@ -43,15 +47,12 @@ describe("sys_business_unit's relatedLists (#47385)", () => {
     expect(columns.filter((column) => !(column in fieldsOf(object)))).toEqual([]);
   });
 
-  it('titles the child units apart from the object itself', () => {
-    const { label } = entries.find((e) => (e as Entry).list === 'sys_business_unit') as Entry;
+  it.each([
+    ['sys_business_unit', SysBusinessUnit],
+    ['sys_user', SysUser],
+  ])("titles %s apart from the object's own name", (name, object) => {
+    const { label } = entries.find((e) => (e as Entry).list === name) as Entry;
     expect(label).toBeTruthy();
-    expect([SysBusinessUnit.label, SysBusinessUnit.pluralLabel]).not.toContain(label);
-  });
-
-  it('draws no second list of people: the user lookup derives none', () => {
-    expect(unitLookups(SysUser).map(([field, f]) => [field, f.relatedList])).toEqual([
-      ['primary_business_unit_id', false],
-    ]);
+    expect([object.label, object.pluralLabel]).not.toContain(label);
   });
 });

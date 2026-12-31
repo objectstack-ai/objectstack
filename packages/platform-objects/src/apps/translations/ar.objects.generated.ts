@@ -1398,6 +1398,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "الوحدات الفرعية"
+      },
+      sys_user: {
+        label: "المستخدمون الذين هذه وحدتهم الأساسية"
       }
     }
   },

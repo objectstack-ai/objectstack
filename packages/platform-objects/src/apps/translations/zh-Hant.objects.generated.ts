@@ -1398,6 +1398,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sys_business_unit: {
         label: "下級業務單位"
+      },
+      sys_user: {
+        label: "主屬本單位的使用者"
       }
     }
   },
