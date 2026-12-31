@@ -26,7 +26,7 @@ function CopyIdButton({ id, describedBy }: { id: string; describedBy: string }) 
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const label = copied ? t('detail.copied', { defaultValue: 'Copied' }) : t('detail.copyRecordId', { defaultValue: 'Copy record ID' });
+  const label = copied ? t('detail.copied', { defaultValue: 'Copied!' }) : t('detail.copyRecordId', { defaultValue: 'Copy record ID' });
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(id);

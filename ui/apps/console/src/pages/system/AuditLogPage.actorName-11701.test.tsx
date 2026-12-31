@@ -171,7 +171,7 @@ describe('AuditLogPage — the actor is named (objectui#11701)', () => {
       fireEvent.click(within(actor).getByRole('button', { name: 'Copy record ID' }));
     });
     expect(writeText).toHaveBeenCalledWith(ADMIN.id);
-    expect(within(actor).getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(within(actor).getByRole('button', { name: 'Copied!' })).toBeInTheDocument();
   });
 });
 
