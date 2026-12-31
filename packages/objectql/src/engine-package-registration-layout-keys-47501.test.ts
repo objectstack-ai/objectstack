@@ -138,12 +138,16 @@ describe('each layout key keeps its value where another package of the app defin
     for (const [door, body] of doors([sales({ object: { fieldGroups: [{ key: 'basics', label: 'Basics' }] } }), placed])) {
       expect(served(body).order.fieldGroups[1], door).toMatchObject({ ...lines, label: 'Line Items' });
     }
-    const parent = sales({ object: { fieldGroups: [lines] } });
-    for (const [door, body] of doors([parent, billing({ inlineTitle: 'Line Items' })])) {
+    const parent = sales({ object: { fieldGroups: [lines], relatedLists: ['*'] } });
+    // Behind another title of the same conversion: the one line per conversion quotes only the first.
+    const behind = [line('billing_note', { relatedListTitle: 'Notes' }), line('billing_line', { inlineTitle: 'Line Items' })];
+    for (const [door, body] of doors([parent, billing({}, { objects: behind })])) {
       const { order, converted, warnings } = served(body);
       expect(order.fieldGroups, door).toMatchObject([lines]);
       expect(converted.packages[0]).toBe(parent);
-      expect(warnings.join('\n')).toContain('to head it with this title, write it as that group\'s label there');
+      expect(leftBehind(warnings)).toHaveLength(1);
+      expect(leftBehind(warnings)[0]).toContain('states "Line Items" at packages[1].manifest.objects[1].fields.order.inlineTitle');
+      expect(leftBehind(warnings)[0]).toContain("to keep this title, write it as that group's label there");
     }
   });
 

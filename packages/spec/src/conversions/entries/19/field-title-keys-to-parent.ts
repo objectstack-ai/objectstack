@@ -577,7 +577,7 @@ function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => voi
       }
       if (site.collection === 'objects') {
         deleted(`the field group '${site.key}' declares the label ${JSON.stringify(group.label)} in the package that defines `
-          + `'${parent}', and it stands and heads the table; to head it with this title, write it as that group's label there`);
+          + `'${parent}', and it stands and heads the table; to keep this title, write it as that group's label there`);
         continue;
       }
       if (holdsFields(app.stack as unknown as Dict, site, parentAt)) {
@@ -613,7 +613,7 @@ function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => voi
     }
     if (tabLessGroupOf(app, parent, site)) {
       deleted(`'${parent.name}' declares relatedLists without '${REMAINDER}' and no entry for '${list}', so the table its field `
-        + `group places has no tab to title and is headed by the child's plural label; to title it, write { list: '${list}', `
+        + `group places has no tab to title and is headed by the child's plural label; to keep this title, write { list: '${list}', `
         + `label } on the relatedLists of '${parent.name}', which gives it a tab too`);
       continue;
     }

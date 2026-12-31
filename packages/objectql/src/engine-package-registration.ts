@@ -197,7 +197,10 @@ function declaresReadableRange(manifest: any): boolean {
     return resolveDeclaredRange(manifest) !== null;
 }
 
-/** One `warn` per (package, conversion) for what `result` converted in `body`; nothing when it converted nothing. */
+/**
+ * One `warn` per (package, conversion) for what `result` converted in `body`; nothing when it converted nothing.
+ * It quotes the first notice only, so a title that a sister package's own layout keeps out gets a line of its own.
+ */
 function warnConvertedForward(
   host: ConversionHost,
   body: any,
@@ -225,6 +228,15 @@ function warnConvertedForward(
             + `converted ${agg.count} site(s) forward (first at ${agg.firstPath}). ${agg.message} `
             + `The installed body itself is unchanged, so it converts again at every registration until the package `
             + `is rebuilt ('os build') and re-published with tooling from a release that ships this retirement.`,
+        );
+    }
+    for (const n of result.notices) {
+        const key = `${id}|${n.conversionId}|${n.path}`;
+        if (!n.to.includes('; to keep this title, write ') || host.registrationConversionWarned.has(key)) continue;
+        host.registrationConversionWarned.add(key);
+        host.logger.warn(
+            `[ObjectQL] package '${id}' states ${n.from} at ${n.path}, and the value does not apply after ADR-0087 `
+            + `conversion '${n.conversionId}': ${n.to}.`,
         );
     }
 }
