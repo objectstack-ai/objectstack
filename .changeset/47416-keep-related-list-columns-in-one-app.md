@@ -8,7 +8,7 @@ fix(spec): after the upgrade from 19.0.0, an app of several packages keeps the r
 Clause-②: no
 Metadata-protocol: none
 
-19.1 retired `relatedListColumns` on a relationship field, and the platform converts it when an installed app loads: the columns move to the parent object. Where another package of the same app defines the parent, the columns were deleted instead, so the list showed its default columns. In HotCRM 7.1.0 that was 20 related lists, among them Quotes, Payment Plans, Invoices and Payments on an account.
+19.1 retired `relatedListColumns` on a relationship field, and the platform converts it when an installed app loads: the columns move to the parent object. Where another package of the same app defines the parent, the columns were deleted instead, so the list showed its default columns. In HotCRM 7.1.0 that was 19 related lists, among them Quotes, Payment Plans, Invoices and Payments on an account.
 
 The conversion now sees the whole app and keeps the columns:
 
