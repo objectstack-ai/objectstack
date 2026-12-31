@@ -3186,7 +3186,6 @@ const en = {
       retentionRecycleBin: 'The number of days a deleted record stays is set on the server with OS_RECYCLE_BIN_RETENTION_DAYS (30 if it is not set). Here you can only keep records longer.',
       retentionShortenTitle: 'Shorten how long records are kept?',
       retentionShortenBody: 'The next cleanup applies the shorter periods, and erased records cannot be restored. A period below a platform minimum is not applied.',
-      retentionChange: '{{before}} → {{after}}',
       retentionEffectErase: 'Records more than {{period}} past “{{date}}” are erased for good.',
       retentionEffectArchive: 'Records more than {{period}} past “{{date}}” leave this table for the archive. If no archive is set up, they stay.',
       retentionEffectUnknown: 'The default for this object could not be read, so this change may erase records.',

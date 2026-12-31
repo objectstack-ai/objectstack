@@ -2792,7 +2792,6 @@ const de = {
       retentionRecycleBin: "Wie viele Tage ein gelöschter Datensatz bleibt, wird auf dem Server mit OS_RECYCLE_BIN_RETENTION_DAYS festgelegt (30, wenn nicht gesetzt). Hier lässt sich die Zeit nur verlängern.",
       retentionShortenTitle: "Aufbewahrungsdauer verkürzen?",
       retentionShortenBody: "Die nächste Bereinigung wendet die kürzeren Zeiträume an; gelöschte Datensätze lassen sich nicht wiederherstellen. Ein Zeitraum unter einem Mindestwert der Plattform wird nicht angewendet.",
-      retentionChange: "{{before}} → {{after}}",
       retentionEffectErase: "Datensätze, bei denen „{{date}}“ mehr als {{period}} zurückliegt, werden endgültig gelöscht.",
       retentionEffectArchive: "Datensätze, bei denen „{{date}}“ mehr als {{period}} zurückliegt, wechseln aus dieser Tabelle ins Archiv. Ist kein Archiv eingerichtet, bleiben sie.",
       retentionEffectUnknown: "Der Standard dieses Objekts konnte nicht gelesen werden; diese Änderung kann Datensätze löschen.",

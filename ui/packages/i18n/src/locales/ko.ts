@@ -2792,7 +2792,6 @@ const ko = {
       retentionRecycleBin: "삭제된 레코드를 보관하는 일수는 서버에서 OS_RECYCLE_BIN_RETENTION_DAYS(으)로 설정합니다(설정하지 않으면 30일). 여기서는 늘리기만 할 수 있습니다.",
       retentionShortenTitle: "보관 기간을 줄일까요?",
       retentionShortenBody: "다음 정리부터 더 짧은 기간이 적용되며, 지워진 레코드는 복원할 수 없습니다. 플랫폼 최소 기간보다 짧은 기간은 적용되지 않습니다.",
-      retentionChange: "{{before}} → {{after}}",
       retentionEffectErase: "‘{{date}}’에서 {{period}}이(가) 지난 레코드는 영구히 지워집니다.",
       retentionEffectArchive: "‘{{date}}’에서 {{period}}이(가) 지난 레코드는 이 테이블에서 보관소로 옮겨집니다. 보관소가 설정되지 않았으면 그대로 남습니다.",
       retentionEffectUnknown: "이 객체의 기본 기간을 읽지 못했으므로, 이 변경으로 레코드가 지워질 수 있습니다.",

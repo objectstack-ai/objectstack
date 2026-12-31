@@ -7,6 +7,7 @@
  * are already older. Cancel leaves the edits on the page, unsaved.
  */
 
+import { ArrowRight } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,11 +61,10 @@ export function RetentionShortenDialog({
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span className="font-medium">{page.objectName(item.object)}</span>
                 {item.change ? (
-                  <span className="text-muted-foreground">
-                    {t('console.settingsView.retentionChange', {
-                      before: periodText(item.change.before, language),
-                      after: periodText(item.change.after, language),
-                    })}
+                  <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="settings-retention-change">
+                    <span>{periodText(item.change.before, language)}</span>
+                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span>{periodText(item.change.after, language)}</span>
                   </span>
                 ) : null}
               </div>

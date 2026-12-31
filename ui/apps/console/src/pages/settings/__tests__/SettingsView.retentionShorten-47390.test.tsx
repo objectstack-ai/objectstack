@@ -112,6 +112,8 @@ const column = (object: string, name: string) => entry(object).querySelector<HTM
 const setPeriod = (object: string, name: string, value: string) =>
   fireEvent.change(within(column(object, name)).getByRole('spinbutton'), { target: { value } });
 const pressSave = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+const periods = (root: HTMLElement) =>
+  [...root.querySelectorAll('[data-testid="settings-retention-change"] > span')].map((n) => n.textContent);
 const question = () => screen.findByTestId('settings-retention-shorten');
 
 beforeEach(() => {
@@ -129,7 +131,7 @@ describe('SettingsView — a shorter retention is asked about before it is saved
     const dialog = await question();
     const item = dialog.querySelector<HTMLElement>('[data-retention-object="sys_job_run"]')!;
     expect(item.textContent).toContain('Job Run');
-    expect(item.textContent).toContain('30 days → 1 day');
+    expect(periods(item)).toEqual(['30 days', '1 day']);
     expect(item.textContent).toMatch(/erased for good/);
     expect(saveSettingsNamespace).not.toHaveBeenCalled();
 
@@ -154,7 +156,7 @@ describe('SettingsView — a shorter retention is asked about before it is saved
     await open({ sys_job_run: { maxAge: '1y' } });
     fireEvent.click(within(entry('sys_job_run')).getByRole('button', { name: /Remove/ }));
     pressSave();
-    expect((await question()).textContent).toContain('1 year → 30 days');
+    expect(periods(await question())).toEqual(['1 year', '30 days']);
   });
 
   it('a longer period, and a save of another setting, ask nothing', async () => {

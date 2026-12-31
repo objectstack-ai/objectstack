@@ -207,7 +207,7 @@ function DurationCell({ columnLabel, cell, disabled, invalid, describedBy, onCel
         aria-label={columnLabel}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? describedBy : undefined}
-        className="w-24"
+        className="w-20"
         onChange={(e) => {
           const typed = e.target.value;
           onCell(typed === '' ? undefined : `${typed}${shownUnit}`);
@@ -339,7 +339,12 @@ export function SettingsMapField({
 
   return (
     <div role="group" aria-labelledby={labelId} className="space-y-2">
-      <Table aria-describedby={errorAt ? undefined : describedBy}>
+      {/* Narrow cells: with two duration columns the row, its remove button
+          included, fits the settings column on a desktop. */}
+      <Table
+        aria-describedby={errorAt ? undefined : describedBy}
+        className="[&_td]:px-2 [&_th]:whitespace-normal [&_th]:px-2"
+      >
         <TableHeader>
           <TableRow>
             <TableHead id={keyHeaderId} title={keyHelp}>{keyHeader}</TableHead>
@@ -388,7 +393,7 @@ export function SettingsMapField({
                       aria-labelledby={keyHeaderId}
                       aria-invalid={keyMarked || undefined}
                       aria-describedby={keyMarked ? describedBy : undefined}
-                      className={cn('w-56', keyMarked && 'border-destructive')}
+                      className={cn('w-48', keyMarked && 'border-destructive')}
                       onValueChange={(next) => {
                         // Picking the row's own key again deselects it; a row
                         // keeps its key until another is picked.
@@ -407,7 +412,7 @@ export function SettingsMapField({
                       </Badge>
                     ) : null}
                   </div>
-                  {rowNote ? <p className="mt-1 w-56 whitespace-normal text-xs text-muted-foreground">{rowNote}</p> : null}
+                  {rowNote ? <p className="mt-1 w-48 whitespace-normal break-words text-xs text-muted-foreground">{rowNote}</p> : null}
                 </TableCell>
                 {columns.map((column, i) => {
                   const cellValue = cellOf(row.entry, column, single);
@@ -462,7 +467,7 @@ export function SettingsMapField({
         aria-label={t('console.settingsView.mapAddRow')}
         searchPlaceholder={searchText}
         emptyText={emptyText}
-        className="w-56"
+        className="w-48"
         onValueChange={(key) => {
           if (!key || usedKeys.has(key)) return;
           commit([...rows, { id: nextRowId(), key, entry: single ? undefined : {} }]);

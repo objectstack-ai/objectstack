@@ -2860,7 +2860,6 @@ const es = {
       retentionRecycleBin: "Los días que se conserva un registro eliminado se definen en el servidor con OS_RECYCLE_BIN_RETENTION_DAYS (30 si no está definida). Aquí solo se puede ampliar el plazo.",
       retentionShortenTitle: "¿Acortar el tiempo de conservación?",
       retentionShortenBody: "La próxima limpieza aplica los plazos más cortos, y los registros borrados no se pueden restaurar. Un plazo inferior a un mínimo de la plataforma no se aplica.",
-      retentionChange: "{{before}} → {{after}}",
       retentionEffectErase: "Los registros con más de {{period}} desde «{{date}}» se borran definitivamente.",
       retentionEffectArchive: "Los registros con más de {{period}} desde «{{date}}» pasan de esta tabla al archivo. Si no hay un archivo configurado, se conservan.",
       retentionEffectUnknown: "No se pudo leer el plazo predeterminado de este objeto, así que este cambio puede borrar registros.",

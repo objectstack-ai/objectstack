@@ -3056,7 +3056,6 @@ const ar = {
       retentionRecycleBin: "يُضبط عدد أيام بقاء السجل المحذوف على الخادم عبر OS_RECYCLE_BIN_RETENTION_DAYS (30 إن لم يُضبط). هنا يمكنك إطالة المدة فقط.",
       retentionShortenTitle: "هل تريد تقصير مدة الاحتفاظ؟",
       retentionShortenBody: "تطبّق عملية التنظيف التالية المدد الأقصر، ولا يمكن استعادة السجلات الممحوة. لا تُطبَّق مدة أقل من الحد الأدنى للمنصة.",
-      retentionChange: "{{before}} ← {{after}}",
       retentionEffectErase: "تُمحى نهائيًا السجلات التي مضى على «{{date}}» فيها أكثر من {{period}}.",
       retentionEffectArchive: "تنتقل السجلات التي مضى على «{{date}}» فيها أكثر من {{period}} من هذا الجدول إلى الأرشيف. إن لم يُهيّأ أرشيف فإنها تبقى.",
       retentionEffectUnknown: "تعذّرت قراءة المدة الافتراضية لهذا الكائن، لذا قد يمحو هذا التغيير سجلات.",

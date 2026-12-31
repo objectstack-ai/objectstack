@@ -2855,7 +2855,6 @@ const pt = {
       retentionRecycleBin: "Quantos dias um registro excluído fica guardado é definido no servidor com OS_RECYCLE_BIN_RETENTION_DAYS (30 se não estiver definida). Aqui só é possível aumentar o prazo.",
       retentionShortenTitle: "Encurtar o tempo de retenção?",
       retentionShortenBody: "A próxima limpeza aplica os prazos menores, e os registros apagados não podem ser restaurados. Um prazo abaixo de um mínimo da plataforma não é aplicado.",
-      retentionChange: "{{before}} → {{after}}",
       retentionEffectErase: "Registros com mais de {{period}} desde “{{date}}” são apagados definitivamente.",
       retentionEffectArchive: "Registros com mais de {{period}} desde “{{date}}” saem desta tabela para o arquivo. Se não houver arquivo configurado, eles permanecem.",
       retentionEffectUnknown: "Não foi possível ler o padrão deste objeto, então esta alteração pode apagar registros.",

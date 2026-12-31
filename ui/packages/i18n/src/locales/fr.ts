@@ -2856,7 +2856,6 @@ const fr = {
       retentionRecycleBin: "Le nombre de jours de conservation d’un enregistrement supprimé se règle sur le serveur avec OS_RECYCLE_BIN_RETENTION_DAYS (30 si elle n’est pas définie). Ici, vous pouvez seulement l’allonger.",
       retentionShortenTitle: "Raccourcir la durée de conservation ?",
       retentionShortenBody: "Le prochain nettoyage applique les durées plus courtes, et les enregistrements effacés ne peuvent pas être restaurés. Une durée inférieure à un minimum de la plateforme n’est pas appliquée.",
-      retentionChange: "{{before}} → {{after}}",
       retentionEffectErase: "Les enregistrements dont « {{date}} » remonte à plus de {{period}} sont effacés définitivement.",
       retentionEffectArchive: "Les enregistrements dont « {{date}} » remonte à plus de {{period}} quittent cette table pour l’archive. Sans archive configurée, ils restent.",
       retentionEffectUnknown: "La durée par défaut de cet objet n’a pas pu être lue : ce changement peut effacer des enregistrements.",
