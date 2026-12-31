@@ -64,7 +64,7 @@ vi.mock('../../providers/MetadataProvider', () => ({
 
 vi.mock('../../providers/ExpressionProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useExpressionContext: () => ({ evaluator: null }),
+  useExpressionContext: () => ({ evaluator: { withContext: () => null } }),
   evaluateVisibility: (expr: unknown) => expr !== false && expr !== 'false',
   evaluateNavigationVisibility: (expr: unknown) => expr !== false && expr !== 'false',
   useHasExpressionScope: () => true,
@@ -91,6 +91,7 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/spec/kernel';
 import { SidebarProvider, useSidebar } from '@object-ui/components';
+import { SchemaRendererContext } from '@object-ui/react';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { FavoritesProvider, type FavoriteItem } from '../../context/FavoritesProvider';
 import { autoTileColor } from '../appTileColors';
@@ -129,14 +130,18 @@ const stored = () => JSON.parse(localStorage.getItem(STORE) ?? '[]') as Favorite
 function Where() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
+/** The console's own `fetch`, for an entry that reads its record from an API. */
+const apiFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 'lead_1' }) }) as unknown as Response);
 const ui = (app: string) => (
   <MemoryRouter initialEntries={[`/apps/${app}`]}>
     <Where />
-    <FavoritesProvider>
-      <SidebarProvider>
-        <UnifiedSidebar activeAppName={app} />
-      </SidebarProvider>
-    </FavoritesProvider>
+    <SchemaRendererContext.Provider value={{ dataSource: null, apiFetch }}>
+      <FavoritesProvider>
+        <SidebarProvider>
+          <UnifiedSidebar activeAppName={app} />
+        </SidebarProvider>
+      </FavoritesProvider>
+    </SchemaRendererContext.Provider>
   </MemoryRouter>
 );
 const APPS = [workbench, crm(), hr()];
@@ -267,19 +272,21 @@ describe('the workbench lists every app’s starred menu items (objectstack#4734
   it('what works only in its own app’s menu is in the full list alone, opening nothing, and can be removed', async () => {
     const own = [
       { id: 'nav_run', type: 'action', label: '同步', actionDef: { actionName: 'sync' } },
-      object('nav_mine', 'crm_lead', '我的线索', { recordId: '{data}', dataSource: { api: { url: '/api/v1/mine' } } }),
+      object('nav_mine', 'crm_lead', '我的线索', { recordId: '{data}', dataSource: { provider: 'api', read: { url: '/api/v1/mine-47342' }, path: 'id' } }),
+      { id: 'nav_nowhere', type: 'page', label: '帮助' },
     ];
-    seed([pin('com.acme.crm', 'nav_run', ''), oldPin('nav_staff', '')]);
+    seed([pin('com.acme.crm', 'nav_run', ''), pin('com.acme.crm', 'nav_mine'), pin('com.acme.crm', 'nav_nowhere', ''), oldPin('nav_staff', '')]);
     await open('workbench', [workbench, crm(own), hr()]);
-    expect(rows()).toHaveLength(0);
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
     const { groups, row } = await fullList();
+    expect(rows()).toHaveLength(0);
     expect(groups).toEqual([
-      ['客户管理', ['同步Menu item · Works only from its own app’s menu']],
+      ['客户管理', ['同步', '我的线索', '帮助'].map((name) => `${name}Menu item · Works only from its own app’s menu`)],
       ['Other', ['员工Menu item · Works only from its own app’s menu']],
     ]);
     expect(row('nav:com.acme.crm:nav_run').querySelector('.opacity-50')).toBeNull();
     fireEvent.click(within(row('nav:com.acme.crm:nav_run')).getByRole('button', { name: /^Remove / }));
-    expect(stored().map((f) => f.id)).toEqual(['nav:nav_staff']);
+    expect(stored().map((f) => f.id)).toEqual(['nav:com.acme.crm:nav_mine', 'nav:com.acme.crm:nav_nowhere', 'nav:nav_staff']);
   });
 
   it('the workbench’s own starred entries are rows too, an action among them runs', async () => {
