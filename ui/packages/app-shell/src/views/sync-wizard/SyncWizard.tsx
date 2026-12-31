@@ -52,6 +52,7 @@ import {
   deletedChoices,
   deletedColumnOf,
   draftColumns,
+  nameClashes,
   proposeSource,
   stepOfRefusal,
   syncItems,
@@ -227,9 +228,10 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const flagHint = flagged
     ? (flagged.empty ? 'engine.studio.sync.flagEmptyHint' : 'engine.studio.sync.flagHint')
     : (readsAll ? 'engine.studio.sync.markFullHint' : 'engine.studio.sync.flagNeededHint');
+  const clashes = nameClashes((proposal?.fields ?? []).filter((f) => f.include || f.column === proposal?.keyColumn || f.column === watermark));
   const ready = tested && [
     possible && supported && otherDrafts === 0,
-    !!proposal?.keyColumn && (service ? (!test.changed || test.changed.state === 'kept') : !!watermark),
+    !!proposal?.keyColumn && clashes.size === 0 && (service ? (!test.changed || test.changed.state === 'kept') : !!watermark),
     !!label.trim() && IDENTIFIER.test(name) && (!marks || readsAll || !!flag),
   ][step];
   const columnsThat = (fits: (c: SourceProposal['fields'][number]) => boolean) =>
@@ -385,14 +387,17 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                   <div className={cn('hidden gap-3 bg-muted/40 px-3 py-2 text-xs text-muted-foreground sm:grid', row)}><span />{t('engine.studio.sync.colSource', locale)}<span>{t('engine.studio.sync.colName', locale)}</span>{web && <span>{t('engine.studio.sync.example', locale)}</span>}<span>{t('engine.studio.sync.colType', locale)}</span></div>
                   {proposal.fields.map((f, i) => {
                     const needed = f.column === proposal.keyColumn || f.column === watermark;
+                    const clash = clashes.get(f.column);
+                    const clashId = `sync-clash-${f.column}`;
                     const set = (patch: Partial<typeof f>) => setProposal({ ...proposal, fields: proposal.fields.map((g, j) => (j === i ? { ...g, ...patch } : g)) });
                     return (
                       <div key={f.column} className={cn('grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2', row)}>
                         <Checkbox checked={f.include || needed} disabled={needed} onCheckedChange={(v) => set({ include: v === true })} aria-label={f.remote} />
                         <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ms-2 [unicode-bidi:isolate] rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
-                        <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} />
+                        <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} aria-invalid={clash ? true : undefined} aria-describedby={clash ? clashId : undefined} />
                         {web && <span className="hidden truncate text-xs text-muted-foreground sm:block">{web.examples[f.column] || t('engine.studio.sync.noValue', locale)}</span>}
                         <span className="text-xs text-muted-foreground">{t(`engine.fieldType.${f.type}`, locale)}</span>
+                        {clash && <p id={clashId} className="order-last col-span-2 col-start-2 text-xs text-destructive sm:col-start-3">{tFormat(clash === 'platform' ? 'engine.studio.sync.nameOfSystem' : 'engine.studio.sync.nameTwice', locale, { label: f.label.trim() })}</p>}
                       </div>
                     );
                   })}
