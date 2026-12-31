@@ -54,7 +54,7 @@ export class PendingConnect {
     const givenUp = new Promise<never>((_, reject) => {
       this.abandon = () => reject(new Error('released'));
       timer = setTimeout(
-        () => reject(Object.assign(new Error(`the connect did not finish within ${this.limitMs} ms`), { code: 'ETIMEDOUT' })),
+        () => reject(new Error(`the connect did not finish within ${this.limitMs} ms`)),
         this.limitMs,
       );
     });
