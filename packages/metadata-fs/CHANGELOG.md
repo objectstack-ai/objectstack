@@ -1,5 +1,52 @@
 # @objectstack/metadata-fs
 
+## 19.1.0
+
+### Patch Changes
+
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [b2ba440]
+- Updated dependencies [b3f4664]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [c356c04]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [0d137ee]
+- Updated dependencies [bb80438]
+- Updated dependencies [395e6f6]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [5d83780]
+- Updated dependencies [73c5566]
+- Updated dependencies [7d3594d]
+- Updated dependencies [01dca60]
+- Updated dependencies [960b871]
+- Updated dependencies [3da872c]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8132f83]
+- Updated dependencies [783bb9d]
+- Updated dependencies [26b7542]
+- Updated dependencies [96bdc0c]
+- Updated dependencies [1dfc827]
+- Updated dependencies [4836c07]
+- Updated dependencies [1a34dfc]
+- Updated dependencies [8d9724f]
+- Updated dependencies [96a4e1c]
+- Updated dependencies [c0a96ed]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [90bbb78]
+- Updated dependencies [58cd18d]
+- Updated dependencies [27bd956]
+- Updated dependencies [0021454]
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes
