@@ -730,7 +730,7 @@ function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => voi
   }));
 
   // Package by package as listed, each package's lists parent by parent.
-  const moves = crossingSites(app, (site) => site.columns !== undefined || site.titled === true)
+  const moves = [...crossingSites(app, (site) => site.columns !== undefined || site.titled === true)]
     .sort((a, b) => whereOf(a.site).body - whereOf(b.site).body);
   // The tables with no tab first: a group is written in place, while a placement can shift a `place` list.
   const placements = moves.filter(({ parent, site }) => {
