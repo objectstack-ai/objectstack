@@ -23,17 +23,24 @@ const LIST_ROWS = 3;
 export function SkeletonHome() {
   const desktop = useDesktopHome();
   const renderSidebarExpand = useShellSidebarExpandSlot();
+  const greeting = (
+    <div className="space-y-2">
+      <Skeleton className="h-8 w-72 max-w-full" />
+      <Skeleton className="h-3 w-48" />
+    </div>
+  );
   return (
     <div className="w-full px-4 pt-7 pb-16 sm:px-6 lg:px-8" data-skeleton-shape="home">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
         {/* The greeting, and the line summing up what is waiting. */}
-        <div className="flex items-start gap-2 [&>button]:mt-0.5">
-          {renderSidebarExpand?.()}
-          <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-8 w-72 max-w-full" />
-            <Skeleton className="h-3 w-48" />
+        {renderSidebarExpand ? (
+          <div className="flex items-start gap-2 [&>button]:mt-0.5 [&>div]:flex-1">
+            {renderSidebarExpand()}
+            {greeting}
           </div>
-        </div>
+        ) : (
+          greeting
+        )}
 
         {/* The app tiles. */}
         {!desktop && (

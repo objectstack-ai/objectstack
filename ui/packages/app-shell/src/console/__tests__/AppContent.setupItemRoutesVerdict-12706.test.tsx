@@ -434,3 +434,66 @@ describe('AppContent — the approvals inbox under the setup alias opens in the 
     expect(pathname()).toBe('/apps/com.objectstack.setup/system/approvals');
   });
 });
+
+/**
+ * objectstack#47411 — Setup's own dashboards, pages, reports and component
+ * pages are menu entries of the Setup app: a member the app refuses gets the
+ * refusal there too, never the page in another app's frame.
+ */
+describe("AppContent — Setup's menu pages wait on the app's access verdict (objectstack#47411)", () => {
+  const MENU_PAGES = [
+    ['a dashboard', '/apps/setup/dashboard/system_overview'],
+    ['a page', '/apps/setup/page/cloud_connection_settings'],
+    ['a report', '/apps/setup/report/login_history'],
+    ['a component page', '/apps/setup/component/security/access-overview'],
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const k of Object.keys(mounts)) delete mounts[k];
+    currentAppNameFixture = undefined;
+    lastAppFixture = null;
+    metadataApps = [CRM_APP];
+    metaItemRequests = [];
+    byName = { setup: () => json(403, deniedBody('setup')) };
+    adapter = makeAdapter();
+  });
+
+  it.each(MENU_PAGES)('a refused caller gets app-access-denied on %s, at the address as typed', async (_label, url) => {
+    renderConsoleAt(url);
+    expect(await screen.findByTestId('app-access-denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('console-layout')).not.toBeInTheDocument();
+    expect(metaItemRequests[0]).toContain('/api/v1/meta/app/setup');
+    expect(pathname()).toBe(url);
+  });
+
+  it.each(MENU_PAGES)('until the verdict is back no app frame is drawn on %s', async (_label, url) => {
+    const gate: { open?: () => void } = {};
+    const verdict = new Promise<void>((resolve) => { gate.open = resolve; });
+    const real = adapter as { probeMetaItemAccess: (type: string, name: string) => Promise<unknown> };
+    const probe = real.probeMetaItemAccess.bind(real);
+    const asked = vi.fn();
+    real.probeMetaItemAccess = async (type, name) => {
+      asked(type, name);
+      await verdict;
+      return probe(type, name);
+    };
+    // Every frame drawn while the verdict is out is watched, not one instant.
+    let framed = false;
+    const watch = new MutationObserver(() => {
+      if (document.querySelector('[data-testid="console-layout"]')) framed = true;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    try {
+      renderConsoleAt(url);
+      await vi.waitFor(() => expect(asked).toHaveBeenCalledWith('app', 'setup'));
+      expect(screen.queryByTestId('console-layout')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('app-access-denied')).not.toBeInTheDocument();
+      gate.open?.();
+      expect(await screen.findByTestId('app-access-denied')).toBeInTheDocument();
+      expect(framed).toBe(false);
+    } finally {
+      watch.disconnect();
+    }
+  });
+});

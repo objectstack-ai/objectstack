@@ -519,7 +519,7 @@ export function PageView() {
     }
     return (
       <RememberedPageFallback>
-        <ForgetRecentItem id={`page:${pageName}`} />
+        <ForgetRecentItem type="page" name={pageName} />
         <div className="h-full flex items-center justify-center p-8">
           <Empty>
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

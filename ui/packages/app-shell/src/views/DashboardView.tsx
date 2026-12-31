@@ -384,7 +384,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     }
     return (
       <RememberedPageFallback stays={dashboardShown}>
-        <ForgetRecentItem id={`dashboard:${dashboardName}`} />
+        {access.absent && <ForgetRecentItem type="dashboard" name={dashboardName} />}
         <div className="h-full flex items-center justify-center p-8">
           <Empty>
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

@@ -377,7 +377,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     if (!loading && !initialReport) {
       return (
         <RememberedPageFallback>
-          <ForgetRecentItem id={`report:${reportName}`} />
+          <ForgetRecentItem type="report" name={reportName} />
           <div className="h-full flex items-center justify-center p-8">
             <Empty>
               <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

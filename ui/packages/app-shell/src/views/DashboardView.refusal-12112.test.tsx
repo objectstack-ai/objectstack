@@ -58,6 +58,12 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   useObjectTranslation: () => ({ t: (k: string) => k }),
 }));
 
+const recents = vi.hoisted(() => ({ items: [] as unknown[], remove: vi.fn() }));
+vi.mock('../context/RecentItemsProvider.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useRecentItems: () => ({ recentItems: recents.items, removeRecentItem: recents.remove }),
+}));
+
 import { DashboardView } from './DashboardView';
 import { PreviewModeProvider } from '../preview/PreviewModeContext';
 
@@ -170,5 +176,43 @@ describe('objectui#12112 — a refused dashboard URL says it was refused', () =>
     expect(probe).not.toHaveBeenCalled();
     expect(screen.queryByText('empty.dashboardNotFound')).toBeNull();
     expect(screen.queryByTestId('dashboard-access-denied')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#47411 — the shell records a dashboard's address in Recent before
+ * anything knows whether it exists; the page takes it out again once the
+ * server says there is none, and only then.
+ */
+describe('objectstack#47411 — a dashboard that does not exist leaves Recent', () => {
+  const visited = { id: 'dashboard:legal_board', type: 'dashboard', name: 'legal_board' };
+  const kept = { id: 'dashboard:ops', type: 'dashboard', name: 'ops' };
+
+  beforeEach(() => {
+    recents.items = [visited, kept];
+    recents.remove.mockClear();
+  });
+  afterEach(() => {
+    recents.items = [];
+  });
+
+  it('the server answers that there is no such dashboard: the entry is taken out', async () => {
+    probeAnswering({ verdict: 'not_found' });
+    mount([OPS_BOARD]);
+    await screen.findByText('empty.dashboardNotFound');
+    await waitFor(() => expect(recents.remove).toHaveBeenCalledWith('dashboard:legal_board'));
+    expect(recents.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a refusal', { verdict: 'denied', message: REFUSAL }, 'ready'],
+    ['no answer', { verdict: 'unreachable' }, 'ready'],
+    ['a list that failed to load', { verdict: 'not_found' }, 'error'],
+  ])('%s keeps the entry: the dashboard may well exist', async (_label, access, status) => {
+    const probe = probeAnswering(access);
+    mount([OPS_BOARD], status);
+    await waitFor(() => expect(screen.queryByText(/dashboardNotFound$|widgetForbiddenTitle/)).not.toBeNull());
+    if (status === 'ready') expect(probe).toHaveBeenCalled();
+    expect(recents.remove).not.toHaveBeenCalled();
   });
 });
