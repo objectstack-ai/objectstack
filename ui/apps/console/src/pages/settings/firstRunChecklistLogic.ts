@@ -167,7 +167,7 @@ export interface ChecklistCompletion {
   complete: boolean;
   /**
    * Every row shown is done, optional ones included (or none is shown). The
-   * sidebar's 「Get started n/m」 entry stays until this, so an optional row
+   * sidebar's 「Initial setup n/m」 entry stays until this, so an optional row
    * left undone is still one press away.
    */
   allDone: boolean;

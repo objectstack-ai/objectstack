@@ -3767,6 +3767,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.refused': '未保存：{items}',
   'engine.studio.save.refusedLine': '{item}：{reason}',
   'engine.studio.save.savedLine': '已保存并生效：{items}',
+  // objectstack#47388 — 见英文条目。
+  'engine.studio.save.savedOff': '已保存：{items}（已停用，启用后才会运行）',
   'engine.studio.save.itemSeparator': '、',
   'engine.studio.save.held': '未保存：{clause}。改动仍保留在页面上。',
   'engine.studio.save.publishFirst': '发布前请先保存或取消本页的改动。',
@@ -5623,6 +5625,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.colSource': '源数据列',
   'engine.studio.sync.colName': '在这里叫什么',
   'engine.studio.sync.colType': '类型',
+  'engine.studio.sync.nameOfSystem': '系统字段已使用名称“{label}”，请换一个名称。',
+  'engine.studio.sync.nameTwice': '另一个要同步的列也叫“{label}”，请给每一列起不同的名称。',
   'engine.studio.sync.needed': '必选',
   'engine.studio.sync.name': '对象名称',
   'engine.studio.sync.identifier': '标识',

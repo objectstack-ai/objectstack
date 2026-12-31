@@ -492,7 +492,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const { userId: currentUserId } = perms;
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
   // field opens on in create mode.
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const { t } = useWizardTranslation();
   // Upload-in-flight gate (objectui#10166). Scoped to the FINAL commit, not to
   // step navigation: moving between steps writes nothing, and blocking Next
@@ -679,7 +679,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           // Declared static defaults are this wizard's opening values (#4047)
           // — see `schemaDefaults` for the create-only boundary and for why
           // runtime defaults are left to the server.
-          setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
+          setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone, homeLocale })));
           seededRef.current = true;
         }
         // Not a read, so no earlier record read's failure describes the form.
@@ -1104,11 +1104,11 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // values the wizard had, defaults included (#4047), not a blank object the
   // first entry never started from.
   const startNextEntry = useCallback(() => {
-    setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
+    setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone, homeLocale })));
     setCompletedSteps(new Set());
     setCurrentStep(0);
     setResetNonce((n) => n + 1);
-  }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone]);
+  }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone, homeLocale]);
 
   // Handle step data collection (merge partial data into formData)
   const handleStepSubmit = useCallback(async (stepData: Record<string, any>) => {

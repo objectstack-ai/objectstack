@@ -2868,7 +2868,7 @@ const pt = {
       logoUploadIncomplete: 'O envio não terminou, então o logotipo não foi alterado. Tente novamente.',
     },
     firstRunChecklist: {
-      title: "Prepare seu sistema",
+      title: "Conclua a configuração inicial",
       description: "O que configurar antes de seus colegas começarem. Cada item, exceto a moeda padrão, pode ser alterado depois em Configuração.",
       progress: "{{done}} de {{total}} concluídos",
       dismiss: "Ocultar lista",
@@ -2898,9 +2898,9 @@ const pt = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Primeiros passos",
+        label: "Configuração inicial",
         count: "{{done}}/{{total}}",
-        aria: "Primeiros passos: {{done}} de {{total}} concluídos",
+        aria: "Configuração inicial: {{done}} de {{total}} concluídos",
       },
       mail: {
         title: "Envio de e-mails",
@@ -3652,6 +3652,11 @@ const pt = {
         invalidPhoneCredentials: "Número de telefone ou senha inválidos. Após várias tentativas sem sucesso, o login fica pausado por um tempo. Esqueceu a senha? Redefina-a para entrar imediatamente.",
         invalidPhoneCredentialsNoMail: 'Número de telefone ou senha inválidos. Após várias tentativas sem sucesso, o login fica pausado por um tempo. Esqueceu a senha? Peça ao seu administrador para redefini-la.',
         phoneNotRegistered: "Nenhuma conta está registrada com este número de telefone. Verifique o número e tente novamente.",
+        phoneCodeInvalid: "Esse código de verificação não está correto. Verifique o código e tente novamente.",
+        phoneCodeExpired: "Este código de verificação expirou. Obtenha um novo código e tente novamente.",
+        phoneCodeNotFound: "Não há nenhum código de verificação válido para este número de telefone. Obtenha um novo código e tente novamente.",
+        phoneCodeTooManyAttempts: "Muitos códigos incorretos, por isso este código de verificação não funciona mais. Obtenha um novo código e tente novamente.",
+        phoneNumberInvalid: "Este número de telefone não é válido. Verifique o número e tente novamente.",
         emailNotVerified: "Por favor, verifique seu e-mail antes de fazer login.",
         accountDeactivated: "Sua conta foi desativada pela sua organização. Entre em contato com o administrador.",
       },

@@ -214,6 +214,7 @@
     "FlowRunSummaryParsed": "src/automation/execution.zod.ts#FlowRunSummaryParsed (type)",
     "FlowRunSummarySchema": "src/automation/execution.zod.ts#FlowRunSummarySchema (const)",
     "FlowSchema": "src/automation/flow.zod.ts#FlowSchema (const)",
+    "FlowScriptContext": "src/automation/flow-script-context.ts#FlowScriptContext (interface)",
     "FlowSlotRefusalCode": "src/automation/flow-node-expression-paths.ts#FlowSlotRefusalCode (type)",
     "FlowSlotRefusalParams": "src/automation/flow-node-expression-paths.ts#FlowSlotRefusalParams (interface)",
     "FlowStartConfigRefusal": "src/automation/flow-start-config-refusals.ts#FlowStartConfigRefusal (interface)",

@@ -2869,7 +2869,7 @@ const fr = {
       logoUploadIncomplete: 'L’importation n’a pas abouti, le logo n’a donc pas été modifié. Réessayez.',
     },
     firstRunChecklist: {
-      title: "Préparez votre système",
+      title: "Terminez la configuration initiale",
       description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément, sauf la devise par défaut, peut être modifié plus tard dans Configuration.",
       progress: "{{done}} sur {{total}} terminés",
       dismiss: "Masquer la liste",
@@ -2899,9 +2899,9 @@ const fr = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Bien démarrer",
+        label: "Configuration initiale",
         count: "{{done}}/{{total}}",
-        aria: "Bien démarrer : {{done}} sur {{total}} terminés",
+        aria: "Configuration initiale : {{done}} sur {{total}} terminés",
       },
       mail: {
         title: "Envoi des e-mails",
@@ -3653,6 +3653,11 @@ const fr = {
         invalidPhoneCredentials: "Numéro de téléphone ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Réinitialisez-le pour vous connecter immédiatement.",
         invalidPhoneCredentialsNoMail: 'Numéro de téléphone ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Demandez à votre administrateur de le réinitialiser.',
         phoneNotRegistered: "Aucun compte n’est enregistré pour ce numéro de téléphone. Vérifiez le numéro et réessayez.",
+        phoneCodeInvalid: "Ce code de vérification est incorrect. Vérifiez le code et réessayez.",
+        phoneCodeExpired: "Ce code de vérification a expiré. Obtenez un nouveau code et réessayez.",
+        phoneCodeNotFound: "Aucun code de vérification n’est en cours de validité pour ce numéro de téléphone. Obtenez un nouveau code et réessayez.",
+        phoneCodeTooManyAttempts: "Trop de codes incorrects : ce code de vérification n’est plus valable. Obtenez un nouveau code et réessayez.",
+        phoneNumberInvalid: "Ce numéro de téléphone n’est pas valide. Vérifiez le numéro et réessayez.",
         emailNotVerified: "Veuillez vérifier votre adresse e-mail avant de vous connecter.",
         accountDeactivated: "Votre compte a été désactivé par votre organisation. Contactez votre administrateur.",
       },

@@ -29,6 +29,8 @@
  *     tables at all (the card's item 5, see there).
  *   - {@link withDetailWritesWithheld} — ruling A's client half: a locked
  *     record's master-detail children draw no New / Edit / Delete.
+ *   - {@link withReadOnlyMasterDetails} — the same for a reader who may not
+ *     edit the record, on the children written by the right to it.
  *
  * [ADR-0162 D4] A Save whose field draft puts the record into one of its
  * object's `closedStates` writes the record's update after every line write
@@ -160,6 +162,46 @@ export function withDetailWritesWithheld(
       // Import creates children too (objectstack#42538).
       const { onCreate: _create, onImport: _import, onEdit: _edit, onDelete: _delete, ...rest } = handlers;
       return rest;
+    },
+  };
+}
+
+/**
+ * objectstack#47355 — the related-record bridge for a reader the server says
+ * may not edit THIS record. A `controlled_by_parent` detail takes the right to
+ * write its rows from the right to edit the master, so its list draws no New,
+ * Import, Add, Edit or Delete. The object's own two opt-ins keep what they
+ * admit: `writeRequiresMasterRead` everything, `ownerMayEdit` the edit of a
+ * row, which the server judges row by row. Every other child is written by
+ * rights of its own and is untouched, as are authored actions.
+ */
+export function withReadOnlyMasterDetails(
+  bridge: RelatedRecordActionsValue,
+  objects: ReadonlyArray<any> | null | undefined,
+  parentObject: string | undefined,
+  parentId: string | undefined,
+): RelatedRecordActionsValue {
+  return {
+    ...bridge,
+    resolve: (input) => {
+      const handlers = bridge.resolve(input);
+      // A list bound to a record of its own hangs under that one.
+      const under = input.pressedRecord;
+      if (under && (under.objectName !== parentObject || under.recordId !== parentId)) return handlers;
+      const child = (objects ?? []).find((o) => o?.name === input.objectName);
+      // Read as `controlledByParentWriteRequiresMasterRead` and
+      // `controlledByParentOwnerMayEdit` of `@objectstack/spec/data` read them,
+      // which would bring the schemas into this chunk; a test pins the parity.
+      const optIns = child?.sharing?.controlledByParent;
+      if (
+        (child?.sharingModel ?? child?.security?.sharingModel) !== 'controlled_by_parent'
+        || optIns?.writeRequiresMasterRead === true
+        || !isMasterDetailChild(objects, parentObject, input.objectName, input.relationshipField)
+      ) return handlers;
+      const { onCreate: _create, onImport: _import, onDelete: _delete, ...kept } = handlers;
+      if (optIns?.ownerMayEdit === true) return { ...kept, addWithheld: true };
+      const { onEdit: _edit, ...rest } = kept;
+      return { ...rest, addWithheld: true, rowEditWithheld: true };
     },
   };
 }

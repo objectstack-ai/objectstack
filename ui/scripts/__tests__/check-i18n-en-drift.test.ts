@@ -764,8 +764,12 @@ describe('the waiver ledger', () => {
  * of the Account menu's entry in `en`; fr, ja, ru and zh-Hant took the menu's
  * words in the same change, and the other six already said what their menu
  * says, so they had nothing to follow.
+ *
+ * 9 -> 10 (objectstack#47351). The first-run checklist's heading moved to
+ * "Finish initial setup"; both Chinese packs already said that, and the other
+ * eight changed with it.
  */
-const WAIVER_CEILING = 9;
+const WAIVER_CEILING = 10;
 
 describe('the shipped ledger', () => {
   const ledger = readLedger(repoRoot);

@@ -264,7 +264,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const { userId: currentUserId } = perms;
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
   // field opens on in create mode.
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const { t } = useDiscardTranslation();
   // The heading of the trailing ungrouped-fields bucket (`deriveFieldGroupSections`).
   const ungroupedLabel = t('common.ungroupedSection');
@@ -433,7 +433,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
         // Declared static defaults are this form's opening values (#4047) —
         // see `schemaDefaults` for the create-only boundary and for why
         // runtime defaults are left to the server.
-        setFormData(seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone }));
+        setFormData(seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone, homeLocale }));
         // Not a read, so no earlier record read's failure describes the form.
         run.commit();
         setLoading(false);

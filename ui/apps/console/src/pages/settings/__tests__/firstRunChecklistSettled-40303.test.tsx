@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#40303 — the 「Get started n/m」 count is one count.
+ * objectstack#40303 — the 「Initial setup n/m」 count is one count.
  *
  * A row is drawn only once its reading has answered, so a provider that
  * handed the checklist out before every reading was in drew a count that grew
@@ -149,7 +149,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('the 「Get started」 count is drawn once every reading has settled (objectstack#40303)', () => {
+describe('the 「Initial setup」 count is drawn once every reading has settled (objectstack#40303)', () => {
   it('draws nothing while the invite reading is out, then the whole count, never a partial one', async () => {
     let answerMembers: (members: unknown[]) => void = () => {};
     AUTH.getMembers.mockReset().mockReturnValue(new Promise((resolve) => (answerMembers = resolve)));

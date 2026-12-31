@@ -138,11 +138,12 @@ export default class Push extends Command {
   private async sayWhatWillNotRun(server: SyncServer, scripted: ReadonlyArray<Pick<StoredItem, 'type' | 'name'>>): Promise<void> {
     if (scripted.length === 0) return;
     const unrun = await server.unrunScripts();
-    const kinds = (['hook', 'action'] as const).filter((kind) => unrun.has(kind) && scripted.some(({ type }) => (type === 'hook') === (kind === 'hook')));
+    const kindOf = (type: string): 'hook' | 'action' | 'flow' => (type === 'hook' || type === 'flow' ? type : 'action');
+    const kinds = (['hook', 'action', 'flow'] as const).filter((kind) => unrun.has(kind) && scripted.some(({ type }) => kindOf(type) === kind));
     if (kinds.length === 0) return;
     printWarning(`${server.url} runs no ${kinds.join(' or ')} script that comes from a push or from Studio. These are saved there, and their scripts will not run:`);
-    for (const { type, name } of scripted) if (unrun.has(type === 'hook' ? 'hook' : 'action')) console.log(`    ${type} '${name}'`);
-    printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind.toUpperCase()}S`).join(' and ')}.`);
+    for (const { type, name } of scripted) if (unrun.has(kindOf(type))) console.log(`    ${type} '${name}'`);
+    printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind === 'flow' ? 'FLOW_SCRIPT' : kind.toUpperCase()}S`).join(' and ')}.`);
   }
 
   /** A server whose config does not ask for automation stores a flow, and nothing starts it. */
