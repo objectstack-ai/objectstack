@@ -114,9 +114,21 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
  * reads a package's manifest half reaches it from the definition root), and
  * each notice is located from the wrapper. Copy-on-write, per package and for
  * the wrapper.
+ *
+ * The other packages stand beside it with their object half, as stored, for an
+ * entry that has to see the whole app: `field-related-list-columns-to-parent`
+ * moves a list's columns only where a package of the app defines the parent.
+ * They are read, never written: of each call only the one package whose range
+ * opened the window is kept, and only its notices.
  */
 function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
     const packages: unknown[] = wrapper.packages;
+    const beside = packages.map((entry: any) => {
+        const manifest = entry?.manifest;
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return undefined;
+        const { id, name, dependencies, objects, objectExtensions } = manifest;
+        return { manifest: { id, name, dependencies, objects, objectExtensions } };
+    });
     let touched = false;
     const next = packages.map((entry: any, i) => {
         const manifest = entry?.manifest;
@@ -125,9 +137,10 @@ function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
         const result = applyArtifactForwardConversions({
             engines: manifest.engines,
             engine: manifest.engine,
-            packages: packages.map((_, j) => (j === i ? entry : undefined)),
+            packages: beside.map((other, j) => (j === i ? entry : other)),
         });
-        warnConvertedForward(host, manifest, result);
+        const own = result.notices.filter((n) => n.path.startsWith(`packages[${i}].`));
+        warnConvertedForward(host, manifest, { ...result, notices: own });
         const converted = result.definition.packages[i];
         if (converted !== entry) touched = true;
         return converted;
