@@ -1328,7 +1328,7 @@
       "title": "Setup → Routing & Approvals lists the approval tables and the routing entries in the ruled order; the Approvals Inbox is not a Setup entry",
       "since": "v17",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "browser",
       "personas": ["platform admin with Setup access"],
@@ -1348,7 +1348,7 @@
       ],
       "acceptance": [
         {
-          "clause": "the group lists the three approval tables first, then the routing entries: Requests, Action History, Delegations (OOO), Assignment Rules, Work Queues, Queue Members",
+          "clause": "the group lists the three approval tables first, then the routing entries: Requests, Approval History, Delegations (OOO), Assignment Rules, Work Queues, Queue Members",
           "oracle": "api",
           "verify": "the children of group_routing_approvals in the served Setup app are [nav_approval_requests, nav_approval_actions, nav_approval_delegations] (plugin-approvals, priority 100) followed by [nav_assignment_rules, nav_queues, nav_queue_members] (plugin-sharing, priority 200); the rendered sidebar lists the same labels in the same order",
           "evidence": "meta/apps/setup read + the sidebar screenshot and DOM link order"
@@ -1390,7 +1390,8 @@
         { "revision": 1, "date": "2026-08-10", "change": "initial — the Setup-side Approvals Inbox entry had no checklist coverage", "ref": "#7331" },
         { "revision": 2, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
         { "revision": 3, "date": "2026-12-03", "change": "Rewritten for the regrouped Setup (epic #39050): the group is Routing & Approvals (group_routing_approvals, which took the retired Approvals group over), and the Approvals Inbox entry left Setup (ruling D2; #39058 removed nav_approvals_inbox). title, fixtures.requires[1], steps[1..4], every clause, both negatives and source re-written: the inbox-first clauses now read the inbox's absence, Requests opens the organization-wide all_requests view, and the routing entries plugin-sharing contributes follow the approval tables. Read from source and from the live admin sidebar at origin/main dc4a2cdbd6; the e2e run of #39060 pins the admin's order and the auditor's absence", "ref": "#39060" },
-        { "revision": 4, "date": "2026-12-22", "change": "acceptance[0] and [3]: the menu names of #40767, pinned by packages/platform-objects/src/apps/setup-platform-items-39057.test.ts: Queues is Work Queues, and 审批委派（外出） is 审批委派 (zh-CN.ts, nav_approval_delegations; 外出 stays a search word). QA record #42765 read both in the served menu. Not re-run", "ref": "#42853" }
+        { "revision": 4, "date": "2026-12-22", "change": "acceptance[0] and [3]: the menu names of #40767, pinned by packages/platform-objects/src/apps/setup-platform-items-39057.test.ts: Queues is Work Queues, and 审批委派（外出） is 审批委派 (zh-CN.ts, nav_approval_delegations; 外出 stays a search word). QA record #42765 read both in the served menu. Not re-run", "ref": "#42853" },
+        { "revision": 5, "date": "2026-12-31", "change": "acceptance[0]: the entry nav_approval_actions reads Approval History, the page's own title, where the menu said Action History (plugin-approvals src/approval-history-name.test.ts pins the two as one phrase in every language). zh-CN 审批历史 unchanged. Not re-run", "ref": "#47389" }
       ]
     },
     {

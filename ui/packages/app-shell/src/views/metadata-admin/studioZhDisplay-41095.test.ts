@@ -58,6 +58,9 @@ describe('item 3 — zh empty states put no Latin spacing around the type name',
 
   it('the create hint', () => {
     expect(tFormat('engine.list.createHint', 'zh-CN', { type: '权限集' })).toBe('点击上方"新建"创建第一个权限集。');
+    // Studio's button reads `engine.list.createNamed`; its hint quotes that text whole.
+    const button = tFormat('engine.list.createNamed', 'zh-CN', { type: '权限集' });
+    expect(tFormat('engine.list.createNamedHint', 'zh-CN', { type: '权限集' })).toBe(`点击上方「${button}」创建第一个。`);
   });
 
   it('CONTROL: English keeps its spaces', () => {

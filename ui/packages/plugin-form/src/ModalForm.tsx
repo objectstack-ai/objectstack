@@ -28,6 +28,8 @@ import {
   RecordTopBarButton,
   toast,
   ComputedDefaultsContext,
+  FormErrorCount,
+  FormErrorCountContext,
   FormSectionNavContext,
   Switch,
   resolveIcon,
@@ -451,6 +453,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // do not all fit the body (objectstack#35472).
   const sectionNav = useFormSectionNav();
   const [drawsSectionNav, setDrawsSectionNav] = useState(false);
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = useState(0);
   const previewMode = usePreviewMode();
   const perms = usePermissions();
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
@@ -729,7 +734,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // this record, to its object or to `'*'` re-reads the record IN PLACE through
   // the effect below while the form is pristine, and is held while it is dirty.
   // `isDirty` stays this modal's close guard; the bus hears the same channel.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setIsDirty(dirty);
@@ -1008,6 +1013,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           recordId: schema.recordId,
           payload: writePayload,
           baseRecord: formData,
+          onLoadTheirs: loadStoredRecord,
         });
         if (outcome.status === 'cancelled') return;
         result = outcome.result;
@@ -1040,7 +1046,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, createMoreOn, startNextRecord]);
+  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, createMoreOn, startNextRecord]);
 
   // Actually close the modal, firing onCancel only when the close originated
   // from the explicit Cancel button.
@@ -1621,6 +1627,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           </DialogHeader>
         )}
 
+        <FormErrorCountContext.Provider value={hasFooter ? setErrorCount : null}>
         <FormSectionNavContext.Provider value={sectionNav.sink}>
         <FormSectionNav items={sectionNav.items} onDrawnChange={setDrawsSectionNav} className="shrink-0 px-2 sm:px-4" />
         {/* `relative`: the absolutely positioned hidden inputs in the form (a
@@ -1655,6 +1662,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           </UploadGateProvider>
         </div>
         </FormSectionNavContext.Provider>
+        </FormErrorCountContext.Provider>
 
         {/* Sticky footer — always visible action buttons */}
         {hasFooter && (
@@ -1677,6 +1685,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                   {t('form.createMore')}
                 </label>
               )}
+              <FormErrorCount count={errorCount} className="sm:me-2" />
               {showCancel && (
                 <Button
                   type="button"

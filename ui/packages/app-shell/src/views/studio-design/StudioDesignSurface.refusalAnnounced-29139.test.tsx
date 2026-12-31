@@ -22,6 +22,11 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 
+// The source loads these on demand; the first load is paid here, outside any test's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { StudioRefusalStrip } from './StudioDesignSurface';
 
 afterEach(cleanup);
@@ -65,7 +70,7 @@ describe('StudioRefusalStrip — the refusal is announced (objectstack#29139)', 
     const details = screen.getByTestId('studio-refusal-detail');
     expect(alert).not.toContainElement(details);
 
-    fireEvent.click(within(details).getByText('Details'));
+    fireEvent.click(within(details).getByText('Developer details'));
     (details as HTMLDetailsElement).open = true;
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert').textContent).toBe(SENTENCE);

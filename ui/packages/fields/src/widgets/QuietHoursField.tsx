@@ -124,7 +124,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     setReplacing(false);
   }, [value, draft, incomplete]);
 
-  // The missing time carries the refusal, so the browser focuses it on submit.
+  // The missing time carries the refusal, so the form focuses it on submit.
   useEffect(() => {
     startRef.current?.setCustomValidity(incomplete && draft.start === '' ? incompleteText : '');
     endRef.current?.setCustomValidity(incomplete && draft.end === '' ? incompleteText : '');

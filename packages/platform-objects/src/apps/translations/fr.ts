@@ -107,7 +107,7 @@ export const fr: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Demandes d’approbation' },
-        nav_approval_actions: { label: 'Historique des actions' },
+        nav_approval_actions: { label: 'Historique des approbations' },
         // `Délégations d’approbation` matches sys_approval_delegation's object
         // plural label; `(absence)` renders the entry's own "(OOO)" qualifier.
         nav_approval_delegations: { label: 'Délégations d’approbation (absence)' },

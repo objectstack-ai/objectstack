@@ -20,7 +20,7 @@
 //
 // Only the reading changes. `sys_approval_action` is the approval's immutable
 // audit (ADR-0019): every row stays stored, and the generic data door (Setup's
-// Approval Actions list, the export) serves them all, as do the readers of a
+// Approval History list, the export) serves them all, as do the readers of a
 // request's own columns (`submitter_id` stays the person, #24817).
 //
 // "The approval" is the one ADR-0162 Execution item 7 names, the grouping

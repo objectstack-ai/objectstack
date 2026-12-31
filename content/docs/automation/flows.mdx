@@ -4543,6 +4543,14 @@ flows: [
 ],
 ```
 
+In Studio, the start condition of a flow that runs on an update offers two
+operators for this, so no expression is needed: **becomes** (for example
+"Stage becomes Closed won") and **changed**. "Equals" is true again at every
+later edit of the record, so a flow that sends a notification on it sends one
+for each of those edits; "becomes" is true only for the write that sets the
+value. A record created with the value counts as "becomes" too, which matters on
+a "created or updated" trigger.
+
 ### Create-or-update flow (`record-after-write`)
 
 A `record_change` start node binds to lifecycle events through `triggerType`.

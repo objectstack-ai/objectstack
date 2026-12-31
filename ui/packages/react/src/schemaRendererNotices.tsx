@@ -25,6 +25,10 @@ export function LoadingBlockLine({ type }: { type: string }) {
   );
 }
 
+/** `errors.partNotLoaded`, for a host that ships no language pack. */
+const PART_NOT_LOADED =
+  'Part of this page did not load. The app may have been updated, or the connection dropped. Refresh the page to try again.';
+
 /** What `SchemaErrorBoundary` draws. A function, so it can read the language. */
 export function FailedBlockPanel({
   componentType,
@@ -49,7 +53,11 @@ export function FailedBlockPanel({
             })
           : t('errors.blockFailed', { defaultValue: 'Component failed to render' })}
       </p>
-      <p className="text-sm mt-1">{error.message}</p>
+      {/* A chunk fetch error's message is the script's address, which says
+          nothing to a reader (objectstack#47411). */}
+      <p className="text-sm mt-1">
+        {isChunkFetchError(error) ? t('errors.partNotLoaded', { defaultValue: PART_NOT_LOADED }) : error.message}
+      </p>
       {isDev && objuiError?.code && (
         <p className="text-xs mt-1">
           Error code: {objuiError.code}

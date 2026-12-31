@@ -125,7 +125,9 @@ import {
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { publishSavedItem, readPublishedPin, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
-import { irreversibleFieldChanges } from './objectSaveConfirm.js';
+import { agreedTo, irreversibleFieldChanges, type ConfirmedRemovals } from './objectSaveConfirm.js';
+import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.js';
+import { destructiveChangeText } from './destructiveChangeText.js';
 import {
   destructiveFindings,
   objectHeldEdit,
@@ -878,6 +880,7 @@ export function DataPillar({
           dropReplacedBuffer();
         }
         objStoredRef.current = authored.body;
+        removalsRef.current = new Map();
         setDestructive(null);
         setObjDraft(authored.body);
         setServedOnly(
@@ -1009,6 +1012,7 @@ export function DataPillar({
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
         extLiveRef.current = published;
+        removalsRef.current = new Map();
         setExtRefused(null);
         setExt({
           for: name,
@@ -1209,10 +1213,23 @@ export function DataPillar({
   // for the author's answer: what it would lose, and the save itself.
   const [destructive, setDestructive] = React.useState<ObjDraftSend & {
     findings: DestructiveChangeIssue[];
+    /** The object as the server held it when the save was refused. */
+    stored: Record<string, unknown> | null;
   } | null>(null);
   // The object as the server holds it for this buffer (as loaded, or as last
   // saved): what keeping a field restores it from.
   const objStoredRef = React.useRef<Record<string, unknown> | null>(null);
+  // The field deletes the author confirmed in the inspector since the buffer
+  // was loaded, with what its dialog named as using each: Save asks about
+  // none of them again.
+  const removalsRef = React.useRef<Map<string, ReadonlyArray<{ type: string; name: string }> | null>>(new Map());
+  const onRemoveConfirmed = React.useCallback(
+    (field: string, readers: ReadonlyArray<{ type: string; name: string }> | null) => {
+      removalsRef.current.set(field, readers);
+    },
+    [],
+  );
+  const { ask: askIrreversible, dialog: irreversibleDialog } = useIrreversibleChangesConfirm(locale);
   // The buffer as last committed: a save that lands clears the dirty flag
   // only while the buffer is still the body it sent.
   const objDraftRef = React.useRef(objDraft);
@@ -1233,26 +1250,32 @@ export function DataPillar({
     // body, to the address it wrote (`packageId` included), never re-derived.
     const { name, packageId: to, draft, body } =
       forced ?? { name: current.name, packageId, draft: objDraft, body: dropServedPicklistOptions(objDraft) };
-    // A removed or retyped published field is asked about before anything is sent.
-    if (!forced) {
-      const changes = irreversibleFieldChanges(objStoredRef.current, draft, publishedFieldNames, locale);
-      if (
-        changes.length > 0 &&
-        !window.confirm(tFormat('engine.studio.save.confirmIrreversible', locale, { changes: changes.join('\n') }))
-      ) {
-        return { kind: 'declined' };
-      }
-    }
+    // A removed or retyped published field is asked about before anything is
+    // sent, a delete already confirmed in the inspector excepted.
+    const removals: ConfirmedRemovals = removalsRef.current;
+    const changes = forced ? [] : irreversibleFieldChanges(objStoredRef.current, draft, publishedFieldNames, locale);
+    const unasked = changes.filter((c) => c.kind !== 'removed' || !removals.has(c.field));
+    if (unasked.length > 0 && !(await askIrreversible(unasked))) return { kind: 'declined' };
+    let force = forced !== undefined;
     setSaving('draft');
     setError(null);
     const hadDraft = hasDraft;
     const storedBefore = objStoredRef.current;
     try {
-      const outcome = await saveObjDraft('object', name, body, {
+      const send = () => saveObjDraft('object', name, body, {
         mode: 'draft',
         packageId: to,
         surface: 'studio',
-        ...(forced ? { force: true } : {}),
+        ...(force ? { force: true } : {}),
+      });
+      // The door refuses a save that loses stored data unless `force` says the
+      // author agreed. When they already did, to everything it names, the same
+      // save is sent again; anything it names beyond that is asked about below.
+      const outcome = await send().catch((e: unknown) => {
+        const findings = force ? null : destructiveFindings(e);
+        if (!findings || !agreedTo(findings, changes, removals)) throw e;
+        force = true;
+        return send();
       });
       // objectui#11773 — the author chose the saved version; the load replaces the buffer.
       if (outcome === 'reloaded') return { kind: 'declined' };
@@ -1295,9 +1318,9 @@ export function DataPillar({
     } catch (e) {
       // objectstack#34931 — what the save would lose is asked about, once:
       // a forced save refused again reads as any other refusal.
-      const findings = forced ? null : destructiveFindings(e);
+      const findings = force ? null : destructiveFindings(e);
       if (findings) {
-        setDestructive({ name, packageId: to, draft, body, findings });
+        setDestructive({ name, packageId: to, draft, body, findings, stored: storedBefore });
         return { kind: 'declined' };
       }
       const refusal = objectSaveRefusal(e, body, locale);
@@ -1306,7 +1329,7 @@ export function DataPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveObjDraft, recordObjRead, publishObj, heldObjDraftVersion, client, current, objDraft, hasDraft, publishedFieldNames, packageId, locale]);
+  }, [saveObjDraft, recordObjRead, publishObj, heldObjDraftVersion, client, current, objDraft, hasDraft, publishedFieldNames, packageId, locale, askIrreversible]);
 
   // objectstack#34931 — Cancel keeps what the refused save would have lost:
   // each field a finding names goes back as the server holds it, and nothing
@@ -1381,12 +1404,8 @@ export function DataPillar({
     // extension only patches how it is shown.
     const liveExt = extLiveRef.current;
     const changes = irreversibleFieldChanges(liveExt, body, new Set(extensionFieldNames(liveExt)), locale);
-    if (
-      changes.length > 0 &&
-      !window.confirm(tFormat('engine.studio.save.confirmIrreversible', locale, { changes: changes.join('\n') }))
-    ) {
-      return { kind: 'declined' };
-    }
+    const unasked = changes.filter((c) => c.kind !== 'removed' || !removalsRef.current.has(c.field));
+    if (unasked.length > 0 && !(await askIrreversible(unasked))) return { kind: 'declined' };
     setSaving('draft');
     setError(null);
     const hadDraft = extHasDraft;
@@ -1448,13 +1467,19 @@ export function DataPillar({
       if (JSON.stringify(extBodyRef.current) === JSON.stringify(body)) setExtDirty(false);
       return { kind: 'saved' };
     } catch (e) {
-      const refusal = plainRefusal(e);
+      const lost = destructiveFindings(e);
+      const refusal = lost?.length
+        ? {
+            message: lost.map((f) => destructiveChangeText(f, liveExt, body, locale)).join('\n'),
+            detail: formatMetadataError(e),
+          }
+        : plainRefusal(e);
       setError(refusal);
       return { kind: 'refused', reason: refusal.message };
     } finally {
       setSaving(false);
     }
-  }, [extOpen, customization, extPairFor, saveExtDraft, recordExtRead, recordExtPublished, publishExt, heldExtDraftVersion, client, extHasDraft, locale, adapter]);
+  }, [askIrreversible, extOpen, customization, extPairFor, saveExtDraft, recordExtRead, recordExtPublished, publishExt, heldExtDraftVersion, client, extHasDraft, locale, adapter]);
   // An edit of the folded object's fields, written into the extension: an
   // extension field whole, a base field's whitelisted change as its patch.
   const onExtFieldsPatch = React.useCallback(
@@ -2106,16 +2131,22 @@ export function DataPillar({
       <AlertDialog open={destructive !== null} onOpenChange={(open) => !open && keepDestructive()}>
         <AlertDialogContent data-testid="object-destructive-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('engine.edit.destructiveTitle', locale)}</AlertDialogTitle>
-            <AlertDialogDescription>{t('engine.edit.destructiveDesc', locale)}</AlertDialogDescription>
+            <AlertDialogTitle>{t('engine.studio.save.losesTitle', locale)}</AlertDialogTitle>
+            <AlertDialogDescription>{t('engine.studio.save.losesDesc', locale)}</AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
               <li key={i} className="border-s-2 border-amber-500 ps-2">
-                {f.message}
+                {destructiveChangeText(f, destructive.stored, destructive.body, locale)}
               </li>
             ))}
           </ul>
+          <details className="text-xs" data-testid="object-destructive-detail">
+            <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.developerDetails', locale)}</summary>
+            <pre dir="auto" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono opacity-90">
+              {destructive?.findings.map((f) => f.message).join('\n')}
+            </pre>
+          </details>
           <AlertDialogFooter>
             <Button variant="ghost" data-testid="object-destructive-keep" onClick={keepDestructive}>
               {t('engine.cancel', locale)}
@@ -2132,11 +2163,12 @@ export function DataPillar({
                 });
               }}
             >
-              {t('engine.edit.forceSave', locale)}
+              {t('engine.studio.save.confirmAction', locale)}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {irreversibleDialog}
       {extConflictDialog}
       <div className="relative flex min-h-0 flex-1">
         <div className={cn('flex min-w-0 flex-1 flex-col overflow-hidden', DATA_CONTENT_CONTAINER)} data-testid="data-content-column">
@@ -2787,6 +2819,7 @@ export function DataPillar({
                       draft: shownDraft,
                       // objectstack#47288 — a field in the stored object keeps its API name when its label changes.
                       savedItem: () => objStoredRef.current,
+                      onRemoveConfirmed,
                       selection: fieldSel,
                       onPatch: extOpen ? onExtFieldsPatch : onPatch,
                       onClearSelection: () => setFieldSel(null),

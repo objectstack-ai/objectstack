@@ -22,6 +22,8 @@ import {
   SheetTitle,
   SheetDescription,
   Button,
+  FormErrorCount,
+  FormErrorCountContext,
   cn,
   Skeleton,
   toast,
@@ -272,6 +274,9 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // EXPLAINED while a file/image widget below is still uploading.
   const uploadGate = useUploadGate();
   const previewMode = usePreviewMode();
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = useState(0);
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
@@ -404,7 +409,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // this record, to its object or to `'*'` re-reads the record IN PLACE through
   // the effect below while the form is pristine, and is held while it is dirty.
   // `isDirty` stays this drawer's close guard; the bus hears the same channel.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setIsDirty(dirty);
@@ -680,6 +685,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
           recordId: schema.recordId,
           payload: writePayload,
           baseRecord: formData,
+          onLoadTheirs: loadStoredRecord,
         });
         if (outcome.status === 'cancelled') return;
         result = outcome.result;
@@ -705,7 +711,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [schema, dataSource, objectSchema, saveWithOcc, formData, perms, uploadGate.uploading, uploadGate.reason, recordSaved]);
+  }, [schema, dataSource, objectSchema, saveWithOcc, formData, perms, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord]);
 
   // Actually close the drawer, firing onCancel only when the close originated
   // from the explicit Cancel button.
@@ -1034,6 +1040,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
     );
   }
 
+  const hasFooter = !error && !loading && !(subforms?.length && schema.mode !== 'view') && (showSubmit || showCancel || showReset);
+
   return (
     <Sheet
       open={isOpen}
@@ -1070,18 +1078,21 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
           <UploadGateProvider gate={uploadGate}>
             {/* The drawer owns its body's wait (objectui#13238) — see
                 `DrawerFormBodyPending`. */}
-            <Suspense fallback={<DrawerFormBodyPending />}>{drawerBody}</Suspense>
+            <FormErrorCountContext.Provider value={hasFooter ? setErrorCount : null}>
+              <Suspense fallback={<DrawerFormBodyPending />}>{drawerBody}</Suspense>
+            </FormErrorCountContext.Provider>
           </UploadGateProvider>
         </div>
 
         {/* Sticky footer — own action buttons. Cancel calls the discard guard
             directly (no form.reset), so unsaved input survives "Keep editing".
             Suppressed for the master-detail path, which owns its own action bar. */}
-        {!error && !loading && !(subforms?.length && schema.mode !== 'view') && (showSubmit || showCancel || showReset) && (
+        {hasFooter && (
           <div className="shrink-0 border-t px-4 py-3 bg-background" data-testid="drawer-form-footer">
             {/* The REASON the Save below is disabled (objectui#10166). */}
             <UploadInFlightNotice gate={uploadGate} />
-            <div className="flex flex-col sm:flex-row gap-2 sm:justify-end">
+            <div className="flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-end">
+              <FormErrorCount count={errorCount} className="sm:me-2" />
               {showCancel && (
                 <Button
                   type="button"

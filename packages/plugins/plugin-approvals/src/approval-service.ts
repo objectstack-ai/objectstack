@@ -804,6 +804,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, organizationId));
     SLOT_LABELS.set(this, {
       slotLabels: (slots) => this.display.slotLabels(slots),
+      actedAsLabels: (actions) => this.display.actedAsLabels(actions),
     });
     REQUEST_VISIBILITY.set(this, {
       visibleRequestIdsFor: async (context, target) => {
@@ -10963,7 +10964,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The text a reader reads on an approval action row, in the reader's
    * language: the ONE render both doors serve an action row by — the
    * approvals door's timeline ({@link listActions}) and [#37531] the generic
-   * data door (`action-locale-middleware.ts`: Setup's Approval Actions list,
+   * data door (`action-locale-middleware.ts`: Setup's Approval History list,
    * the action's record page, the export).
    *
    *  - `step_label`, where the row carries the column: the step's label from

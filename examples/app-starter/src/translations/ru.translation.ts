@@ -182,4 +182,7 @@ export const ru: TranslationData = {
       description: 'Просмотр и экспорт компаний, контактов и справочных статей.',
     },
   },
+  knowledgeSources: {
+    biz_articles: { label: 'Справочные статьи', description: 'Опубликованные справочные статьи, по одному фрагменту на раздел.' },
+  },
 };

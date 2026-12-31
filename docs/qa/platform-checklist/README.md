@@ -486,6 +486,11 @@ item — files no record: its evidence is the PR body and the item's `history` r
 Run records). Item text, fixtures learned, and new traps discovered flow **back into the
 ledger** as revisions — that is the accumulation the one-off checklists never had.
 
+After the publish, the npm smoke (one `qa-run` record, `smoke:npm-X.Y.Z`) installs the
+release from the registry. It carries
+`platform-core.marketplace-multi-package-app-install-upgrade` as a cell of its own, on
+SQLite and on one server database: a marketplace app of several packages, new and upgraded.
+
 ## Relationship to what already exists
 
 | System | Relationship |

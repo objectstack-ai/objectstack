@@ -5,7 +5,7 @@
  * vocabulary.
  *
  * Setup opens three of these objects from its Approvals group (Requests,
- * Action History and Delegations); the sentence under each page title is the
+ * Approval History and Delegations); the sentence under each page title is the
  * object's `description`, a field's help tooltip is the field's
  * `description`, and the generated bundles carry both into every locale. An
  * ADR number, a decision id ("D2"), a review-finding id ("finding F2"), an

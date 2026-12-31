@@ -263,7 +263,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "核准動作",
-    pluralLabel: "核准動作",
+    pluralLabel: "核准歷史",
     description: "僅可附加的核准動作稽核軌跡",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "代表",
-        help: "此動作所代表的槽位（用於顯示）：指向人員時為其姓名，否則為槽位位址"
+        help: "此動作是代表誰執行的（用於顯示）：槽位指向人員時為其姓名，否則為槽位位址。本人為自己執行時為空。"
       },
       comment: {
         label: "留言"
