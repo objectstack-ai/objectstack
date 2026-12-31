@@ -1238,8 +1238,12 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      * organization-ownership --apply`, whose column drops are that set's drift
      * and whose security catalog is the one the deployment serves.
      *
-     * Off by default and opted into at the call site rather than deduced here:
-     * the DATA subcommands declare their own, narrower set through
+     * [#47322] Set at the call site, with one exception. In a project without
+     * build output, on a database nobody named, `bootOverProjectDatabase`
+     * (`./unbuilt-stored-metadata.ts`) sets it for the caller when the config
+     * routes objects to a datasource of its own, or when the caller passes
+     * {@link UnbuiltProjectOption.readsAppObjects}. A boot with build output
+     * never deduces it: the DATA subcommands declare their own, narrower set through
      * `buildDataMigrationPlugins`, and a capability that appears because of a
      * default nobody wrote down is invisible at every call site (AGENTS.md →
      * Route & surface ownership §2).
