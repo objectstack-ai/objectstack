@@ -1,5 +1,2067 @@
 # @objectstack/verify
 
+## 19.1.0
+
+### Minor Changes
+
+- 4c6923d: feat(spec,cli): a hook, an action and a job take their code from an exported function (`handler` with `capabilities`), and the build bundles it
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `handler` on a hook, a `script` action and a job now takes a function that a file in `src/logic/` (or a package's `src/PACKAGE/logic/`) exports, with `capabilities` beside it. `os build` bundles the function with everything it imports into the `body` it always wrote, so two definitions can share a routine without a copy of its text. The artifact format and the sandbox are unchanged.
+  
+  ```ts
+  import { postMovement } from '../logic/post-movement.js';
+  
+  defineAction({
+    name: 'post_movement', label: 'Post', type: 'script', objectName: 'stock_movement',
+    handler: postMovement,
+    capabilities: ['api.read', 'api.write', 'api.transaction'],
+    timeoutMs: 30_000,
+  });
+  ```
+  
+  - **`capabilities` is what the script may use**, `[]` when it uses nothing. The build follows the context through helper functions, and names the call that needs a capability the list does not have.
+  - **A function that cannot be bundled stops the build**, with the definition, the file and line, and the reason: an npm or Node import, a path alias, a file outside `src/`, a definition file, another package's `logic/`, an import cycle, a name the sandbox does not have, or a bundle over 32 KB (hook) or 128 KB (action, job). `os validate`, `os lint`, `os dev` and `os serve` say the same; `os serve --prebuilt`, which has no sources to bundle from, refuses the boot and names the way: build, then start the artifact. This form never falls back to a runtime module.
+  - **New action keys** `handler`, `capabilities` and `timeoutMs`; new `capabilities` on a hook and a job; a job's `handler` takes a function beside the deprecated name. `capabilities` on an action was refused before with the advice to write `requiredPermissions`; that is still the key for who may run it.
+  - **`bootStack(config)` of `@objectstack/verify` refuses** a configuration that holds such functions and names the way: build, then `bootStack(config, { artifact: 'dist/objectstack.json' })`.
+  - The CLI depends on esbuild 0.28.2 exactly, because the text of a bundle depends on it. An app that overrides the version is warned.
+  - **The kernel does not bind** a hook that has a function in `handler`, `capabilities` and no `body`. It is logged as an error, and is fatal under `strict`: such a hook would run in the server process with its list ignored.
+  
+  No app has to change. A hook function without `capabilities` keeps the path it had, also when a file in `logic/` exports it; the build then warns that it did not bundle the function. `os validate --strict` and `os lint --strict` exit 1 on that warning, as on any other; add `capabilities`, or write the function inline, to clear it. Every existing hook, action and job builds to the same artifact as before.
+- 7f47c10: feat(print): every served boot composes the print service, so a print button reaches its door on the official image
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `print` is a new platform capability token, on the always-on slate. `os start`, `os dev` and `os serve` now compose `PrintServicePlugin` (`@objectstack/service-print`) for every app, without the app asking; `--preset minimal` composes none. `@objectstack/cli` and `@objectstack/verify` depend on the package, so the official image carries the provider. That brings `playwright-core`, the driver library only: no browser is installed, downloaded or detected anywhere. With no engine configured the library is never loaded; with one configured, the boot probes the engine, so the library loads at start.
+  
+  - **No engine configured.** The print door is mounted on every boot, so a print answers `503 SERVICE_UNAVAILABLE` instead of the transport's `404 Not found`. The console reads that answer and opens the record's print page for the browser's own print. The `503` sentence for a deployment where no engine was ever configured is new (`print_engine_unconfigured`): "Records cannot be printed to a file: printing is not set up on this deployment. Ask an administrator to set it up." (zh-CN: 「无法将记录打印为文件：此部署尚未设置打印，请联系管理员设置。」). An engine that is set up and not ready keeps the existing sentence. The code and status are the same for both.
+  - **Boot line.** With no engine configured, `PrintServicePlugin` now logs its remedy once at `info`, not `warn`: every deployment that does not print would otherwise warn on every start. A misconfigured or unreachable engine still warns.
+  - **An app that lists the plugin itself.** It keeps that one instance, with its options; the boot composes no second. Nothing to change in such an app, and it may drop the entry.
+  - **Printing to a PDF** still needs the operator's own engine: `OS_PRINT_CHROMIUM_PATH` (a Chromium in the operator's image) or `OS_PRINT_BROWSER_ENDPOINT` (a browser service they run), with `OS_PRINT_CONSOLE_URL`.
+  - **Skills.** `objectstack-platform`'s `requires:` table lists `print` (always-on, `@objectstack/service-print`) with its engine variables and the browser-print fallback, and `objectstack-project`'s generated platform catalog carries the token.
+- 663dbca: feat(automation)!: package-authored scheduled work runs by default; `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` becomes an opt-out
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none owed — no published skill states the default
+  
+  <!-- adr-0087: registered package-scheduled-work-runs-by-default -->
+  
+  **BREAKING.** With `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` unset, a deployment now runs what its packages ship on a clock: flows that start on a schedule or a `timeRelative` sweep, and packaged `defineJob` jobs. Until now unset meant off, so an app that shipped a schedule looked complete and that part of it silently never ran.
+  
+  **Before you upgrade.** A deployment that never set the variable starts running its jobs and sweeps after the upgrade, and those can write records and send notifications. To keep them off, set the switch first:
+  
+  ```bash
+  OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false
+  ```
+  
+  A hosted fleet sets this, or hands each kernel a `scheduledWorkPolicy`, for every environment **before** it takes this release. A deployment of several servers needs a cluster driver that they share, or the variable set to `false` on all but one: with the in-memory driver each server runs every job.
+  
+  - **Off stays off.** `false`, `0`, `off` and `no` turn all of it off, and the startup summary, `GET /automation/_status` and `os doctor` still say so. A host's own `scheduledWorkPolicy` still wins over the variable and over the default.
+  - **A mistyped value stays off, and is now reported.** Any other value, an empty one included, reads as off. The log and `os doctor` warn with the value, and so does the startup summary where a time-triggered flow is held back.
+  - **`isolated` tenancy.** A pull job that declares no `organization` refuses the boot only where scheduled work was switched on by name, with the variable or by the host. Under the default the server starts, the job is not scheduled, and one error line names it.
+  - **Jobs wait for the seed.** Packaged jobs, stored pull jobs, schedules and sweeps start only once the seed data of that start has finished loading, whether it succeeded or failed. Before, a seed that outlasted `OS_INLINE_SEED_BUDGET_MS` let a job run on half-loaded data.
+  - **`os verify` and `bootStack`** keep scheduled work off when nobody set the variable, so a check runs beside no ticking job.
+  
+  - **A host policy reaches installed packages.** `MarketplaceInstallLocalPlugin` takes a `scheduledWorkPolicy`. A host that hands a kernel a policy hands it to this plugin too: without it, the jobs of packages installed through that door follow the variable, and unset now runs them.
+  
+  New exports: `readScheduledWorkSwitch`, `ScheduledWorkSwitch` and `scheduledWorkUnrecognizedReason` (`@objectstack/types`), and `bootSeedSettled` (`@objectstack/core`). `AppArtifactJobScheduling.withheld` gains `'boot-seed-loading'`, and `ScheduledWorkPolicy` gains the optional `unrecognizedValue`.
+
+### Patch Changes
+
+- 259b4e6: feat(verify): a flow refusal carries the userMessage the door served
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `VerifyRefusal`, the error `flows.run`, `flows.resume` and `actions.run` throw when the route refuses, now carries `userMessage` when the route's envelope served one. That is where a hook's catalogued, localized refusal sentence lives for a failed flow, while `message` keeps the run's diagnostic. A test can now pin that sentence through the handle, for example after a failed screen-flow submit, instead of calling the REST resume door directly. The field is optional and absent when the route served none. Nothing else on the refusal changes.
+- 2080339: fix(automation): a notification about a deleted record no longer opens the record that is gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A `notify` step that names no link opens the record its flow is about. In a flow that starts when a record is deleted, that record is gone, and the notification opened a page that does not exist. It now has no link. A flow the delete flow calls has none either; a `map` step's items, which are stored records, keep theirs.
+  - When saving or publishing raises many findings, the message lists the first five, each on its own line, and then says how many more there are. The title still counts all of them.
+  - `@objectstack/verify`: `flows.resume` takes an optional `screenNodeId`, the screen the input answers. The run refuses the input, 409, when it shows another screen.
+  - The MCP tool text of `import_object` also names the digits its review lists, and the connection's skill text, also in the console's download, says when `resume_run` can tell two screens apart: the flow's author gives them different node ids.
+  - Two code comments on the audit row of "Run Again" name the answer that writes no row (501), and one on the refusal notice says when the notice has no text. Behaviour is unchanged.
+- 465d011: fix(plugin-sharing): the "In a queue" filter list is worked out from assignment rules only, so `/auth/me/permissions` no longer reads every object that can hold queued records
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/auth/me/permissions` carries `objectsUsingQueues`: the objects on which the Console's list toolbar offers the **In a queue** toggle. The Console's first screen waits on this response. It used to name an object when an active assignment rule routes its new records into a queue, or when a record of the object sits in a queue now. The second half cost one query per object that has the platform `queue` column, eight at a time. An organization with queues and 80 such objects paid about 80 extra queries and 10 extra store rounds on every Console load.
+  
+  The answer now comes from assignment rules only: the organization's own `sys_assignment_rule` rows, and the declared rules the activation ledger leaves on. The two reads it makes run side by side, in one store round, however many objects the stack has.
+  
+  What changes for users: an object that no assignment rule routes into a queue, and whose records are only moved into a queue by hand, no longer shows the **In a queue** toggle. To get it back, add an active assignment rule that routes the object's records into a queue. The response keeps the same keys and types. `hasAnyQueue` is unchanged.
+  
+  `@objectstack/spec`: the description of `MePermissionsAuthenticatedResponseSchema.objectsUsingQueues` and the `IOwnershipQueueService.objectsUsingQueues` contract text now state the rules-only answer. No schema shape changes.
+  
+  `@object-ui/permissions` and `@object-ui/plugin-list`: the doc comments on `PermissionContextValue.objectsUsingQueues` and on the exported `objectUsesQueues` now state the rules-only answer. `@objectstack/plugin-hono-server`: the comment on the `/auth/me/permissions` route states it too. `@objectstack/verify`: its end-to-end test pins that an object whose records are only moved into a queue by hand is not named. No code path changes in these four packages.
+- ee0a46b: docs(automation): comments name the module that now owns each member the engine split moved
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Comments and TSDoc in `service-automation`, the `cli` flow generator and `verify` still named `AutomationEngine` members that the engine state split moved off the class. Each now names the module that holds the member: `ExtensionsModule` (trigger binding and arming), `RunModule` (retry), `FlowCatalogModule` (registration checks), `EnablementModule` (the enablement gate and subflow re-judging) and `FlowSlotsModule` (slot readers). Documentation only; no behaviour changes.
+- f305fe2: fix(verify): `os verify --parent-write-reach` judges a detail that declares `writeRequiresMasterRead` by read on its master
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `controlled_by_parent` detail that declares `sharing.controlledByParent.writeRequiresMasterRead: true` may be written by anyone who can read its master, under the detail's own permissions (ADR-0055 §3 as amended). `os verify --parent-write-reach` expected edit on the master for every detail, so it reported the correct writes of such a detail as `CONTRADICTED` and exited 1.
+  
+  - **The expected answer follows the declaration.** For a detail with the key, the second half of the comparison is whether the persona can read the master, measured by its own read of the master record. A detail without the key is judged as before, by an empty update of the master.
+  - **An unreadable master is probed for such a detail.** Its edit, delete and create are expected to be refused, and one that is admitted is reported `contradicted`. An app with such a detail runs one more verifier persona, `master-unreadable`, which is granted nothing on the root master and writes those details only.
+  - **The report says which rule applied.** The object's line carries `[writeRequiresMasterRead: judged by read on the master, not edit]`, and the case and the object result carry `writeRequiresMasterRead: true`.
+  
+  An app that declares the key nowhere gets the same personas, probes and verdicts as before.
+- 3a255e1: fix(verify): `os verify --parent-write-reach` judges the owner's edit of a detail that declares `ownerMayEdit` by read on its master
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a `controlled_by_parent` detail that declares `sharing.controlledByParent.ownerMayEdit: true`, the owner of a record may edit it with read access to the master (ADR-0055 §3 as amended). `os verify --parent-write-reach` expected edit on the master for every write, so it reported that correct edit as `CONTRADICTED` and exited 1.
+  
+  - **The owner's edit is judged by read on the master.** Every other write of such a detail is judged as before, by edit on the master: an edit of a record another principal owns, every delete, and every create.
+  - **The owner's edit is probed under a master the owner cannot read**, and is expected to be refused. An app with such a detail runs the `master-unreadable` verifier persona, as one that declares `writeRequiresMasterRead` does.
+  - **A detail below such a master still needs edit up the chain.** The owner of the master may edit it on read, and a write on the detail may not rely on that, so the edit of the master's own master is measured too.
+  - **The report says which rule applied.** The object's line carries `[ownerMayEdit: the owner's edit judged by read on the master, every other write by edit]`, and the case and the object result carry `ownerMayEdit: true`.
+  - **The `--parent-write-reach` help text names the key** beside `writeRequiresMasterRead`.
+  
+  On an object that carries no `owner_id` column the key names nobody, and every write is judged by edit. An app that declares the key nowhere gets the same personas, probes and verdicts as before.
+- dcc057b: feat(spec)!: `unique: 'company'`, one holder per company of the organization
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #46240 (`skills/objectstack-data/rules/indexing.md`). `content/docs/data-modeling/indexing.mdx` carries the rules.
+  
+  Two companies of one organization may each have an invoice `INV-0001`, and one company may not have two. A field and a declared index take the new scope beside `'organization'` and `'global'`:
+  
+  ```ts
+  invoice_no: Field.text({ label: 'Invoice number', unique: 'company' }),
+  indexes: [{ fields: ['fiscal_year', 'voucher_no'], unique: 'company' }],
+  ```
+  
+  - **The company is the one the record names** in `owning_company_id`. Records without a company share one group per organization, so an organization that keeps no companies sees what `'organization'` gives it. A refused save answers `409 UNIQUE_VIOLATION`, as today.
+  - **The object must have a company on its records**: `ownership: 'user'` (the default), stored by the platform. Anywhere else the declaration is refused at parse, by `os validate` and by `os lint` (`unique/company-without-company`), and the message names the field or the index. It is never read as another scope. An object extension is judged against the object it extends; where that object has no company, the unique is not built and an `error` line says that it is not enforced.
+  - **Such a value does not name one record.** A reference cell of an import does not try the field. An import or a batch `upsert` whose whole match key is unique inside a company only is refused with a `400`: matched by the number alone, one company's file could rewrite another company's record. In an import, add `owning_company_id` to the key and to each row.
+  - **A restore from the recycle bin**, the duplicate report of `os migrate duplicates`, `os generate`, `os verify` and the "save and new" of a form read the new scope.
+  - **MongoDB does not support the scope yet**: the index is written but has not run on a real server. An object that declares it is not served there: the start names it and its fields in an error line, and every read and write of it answers `400 VALIDATION_ERROR` with the same sentence. The rest of the app runs. An extension that adds the scope to another package's object takes that object out of service too, and disabling the extension's package does not bring it back: uninstall it and restart the server, or change its scope. Declare `'organization'`, or keep these objects in a SQL database.
+  
+  **BREAKING** a business unit can no longer be created with the id `__none__`, in any letter case and with or without spaces around it: a seed, an import, a flow, a plugin and the API get `400 VALIDATION_FAILED` on `id`. That word stands for "no company" in the new keys. FROM `{ id: '__none__' }` TO any other id, or no id. A create that sets no id, and a unit already stored, are unchanged.
+  
+  New exports of `@objectstack/spec/data`: `isCompanyUnique`, `companyUniqueWithoutCompany`, `CompanyUniqueWithoutCompany`. `UniqueScope` and the declared index's `unique` gain a member, so a `switch` that lists every scope needs a third arm. Code that reads "declared unique, and not global" as "one holder per organization" (`isUniqueDeclared` and not `isGlobalUnique`) now also meets `'company'`: ask `isCompanyUnique` first.
+  
+  Every existing declaration means and builds what it did before.
+  
+  <!-- adr-0087: registered business-unit-id-none-reserved -->
+- dd02cbd: feat(verify): `bootStack` runs on PostgreSQL, so an app can test two users acting at once
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `bootStack(config, { databaseDriver: 'postgres', databaseUrl })` boots the app on a PostgreSQL server. The `sqlite-wasm` and `memory` engines run writers one after another, so a test for overselling was green on them whether the app was right or wrong. The boot creates a schema of its own, `os_verify_` and a random suffix, and drops it at `stop()` or when the boot fails. `databaseUrl` must name the host and an empty database: one that holds a table, view or sequence is refused with `RESOURCE_CONFLICT` (409), and no environment variable is read in its place. Managed datasources the app declares still run on in-memory stand-ins. The other engines, the default and the in-process handle do not change.
+- e1ac6c0: fix(verify): `objectstack verify` writes a real unit code into a field that holds one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack verify` wrote `verify-sample` into every text field. The engine admits only a unit code in a text field that declares `unitConfig: { unitMode: 'code' }`, and in the text field a quantity names in `unitConfig: { unitMode: 'record', unitField }`, so an app that keeps quantities in units failed its own verification with `ERR_UNIT_CODE_UNKNOWN`, over a value the tool had made up. Every object that required such an object was skipped too, and its row-level-security proof with it.
+  
+  - **The sample is a standard code.** It is `H87` (piece) when no dimension is declared, and a unit of the declared `unitDimension` otherwise. Where two quantities ask one unit field for different dimensions, no code fits: the object is reported as not exercised when one of the fields is required, and the fields are left out when none is.
+  - **A unique unit code gets distinct codes.** The delete behaviour, unique scope and reference shape checks wrote a tagged sample such as `H87-2` or `verify-sample-u15` into one, so its proof read "inconclusive". They now write other codes of the field's own dimension. A dimension with fewer codes than the unique scope check needs (six for a field written through both doors; `count` has three) is reported as not derivable, with that reason.
+  - **The row-level-security probe leaves unit codes alone.** It takes another text field, or reports that the object has none. In `deriveCrudCases`, the assert of such a field carries `type: 'unit-code'` instead of `'text'`.
+  - **A quantity whose unit code only the app may fill** (a `readonly` unit field left blank, `ERR_UNIT_CODE_REQUIRED`) is `needs-fixture`, no longer `create-failed`. Every other unit refusal still fails the run.
+- 78897b8: fix(verify): `objectstack verify` fills a required reference to a user, and a field required only in one state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack verify` had no value for a `user` field, so an object that requires one was skipped, every object that requires that one was skipped with it, and neither's access rules were proven. A field whose `requiredWhen` held on the sample record was left empty, the create was refused, and the report asked for a fixture that no flag or file takes.
+  
+  - **A required user is the user the record is written as**: the dev admin in `os verify`, in every proof family, for a `user` field (one or several) and for a `lookup` to `sys_user`. A row-level-security probe's own persona is never named on the row it probes, so an app rule that shows a record to its assignee or owner cannot decide the verdict. An optional user is still left empty.
+  - **A field whose `requiredWhen` holds on the sample is filled**, judged by the function the engine's own insert calls. A lookup required that way has its target created first. Where verify has no value for the field's type (an image), or the condition reads the parent record, the report names the field and the condition.
+  - **The report no longer asks for a fixture.** A `needs-fixture` line says that the app's validation refused the sample record, and the report says how to exercise such an object: write its record in a test of your own through `bootStack`.
+  - **A text field with a `valueDomain`** gets one of its members (`USD`, `US`, `UTC`) instead of `verify-sample`. In `deriveCrudCases`, its assert carries `type: 'value-domain'` instead of `'text'`.
+  
+  For a caller of `deriveCrudCases` and `fillRelationalRefs`: an object that requires a user is no longer `blocked`. Its `relationalRefs` holds the field with `target: 'sys_user'`, so put a user's id under `sys_user` in the map you fill from; without one, `fillRelationalRefs` answers `missing`.
+- c2e58b6: feat(runtime): the log line of a hook, action or job body that fails names the line
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a `body` throws, crashes, does not compile or is refused by the platform, its `[BodyRunner]` log line now carries `at`: the body, the line and column of `body.source`, and the lines that called it when the failure is inside a helper (`hook 'order_guard' line 12, column 9 (called from line 30, column 3)`). Before, a body of 20 KB that failed said what failed and not where.
+  
+  With `NODE_ENV=development` (`os dev`, and `bootStack` in an app's tests) the line also carries `sourceLine`, the text of that line, with credential-shaped values withheld as in every error text the loggers print. A production log has the position alone.
+  
+  Only the log has it. API answers, `sys_job_run`, `sys_automation_run` and the message a user reads are unchanged. A refusal keeps its `info` level, so its position shows with `OS_LOG_LEVEL=info`. A thrown plain object or string, a rejected call returned without `await`, and a body stopped at its time limit have no position.
+- 87c4dab: feat(cli,runtime): a failed `handler` from `logic/` is traced to its file and line
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `os build` now writes the source map of each `handler` function it bundles to `dist/body-maps/`, beside the artifact and never in it: the artifact is the same, byte for byte. With `NODE_ENV=development` (`os dev`, and `bootStack` over a built artifact) the `[BodyRunner]` log line of a body that failed names the file and line it was written on, in `source`: `src/logic/price.ts:12:9 (called from src/logic/stock.ts:30:3)`.
+  
+  A production log has no maps to read, so its line carries `checksum`, the start of the body's sha256, and the new command `os locate server.log` (or a log piped into `os locate`) finds the map by it and prints the files and lines. It reads the maps beside `dist/objectstack.json`; `--artifact` names another build. Each build replaces the maps of the one before, so keep `dist/body-maps/` with a release, or build that release again.
+  
+  API answers and stored runs are unchanged. A body written as text keeps the line of its own text.
+- 20457fa: feat(cli,verify): `os run` runs one hook, action or job of the app
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `os run hook NAME`, `os run action NAME` and `os run job NAME` run that one item once and print its result, or its refusal or error with the source file and line, its `ctx.log` lines, and what it wrote. Each run boots the app from its source on a new in-memory database with the seed data, and nothing is kept afterwards. No mail, SMS or webhook is sent.
+  
+  A hook runs through the write that fires it: `--input` alone inserts, `--record` with `--input` updates, and `--record` alone deletes, which the first line of the output says. An action runs through its HTTP route, on `--record` and with `--input` as its parameters. `--as` names an account the app declares in `demoStaff`. The command exits 0 when the item was accepted, and 1 when it was refused, failed or did not run.
+  
+  `@objectstack/verify` exports `runItem` and the types `ItemRunRequest` and `ItemRunReport`, which the command is built on. `runFlowProof` now reports `no_automation` for an app without the automation service; before, it threw.
+- 1b9d681: fix(verify): `objectstack verify` passes on an app without a fault, so it can gate a CI run
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack verify` failed on an app whose own declarations refused or changed the sample record it writes. It now reads those declarations, and each object's row names the reason:
+  
+  - **An object nobody creates through the API is skipped.** This covers `managedBy: 'engine-owned'`, `'append-only'` and the other buckets whose create the server refuses, `enable.apiEnabled: false`, and `enable.apiMethods` without `create`. The create is still sent: an admitted one, or a refusal that is not the one the declaration gives, is a failure.
+  - **A field the signed-in administrator may not write is left out.** A field with `requiredPermissions` no longer fails the whole object. When the field is required, the object is skipped and the field is named.
+  - **A refusal a hook declares is `needs-fixture`.** The row names the hook and the code. A refusal the app does not declare is still a failure.
+  - **A value the app's own hook changed is no fidelity gap.** The row names the value written and the value stored. A stored value other than the one the hooks left is still a gap.
+  - **The stack's `demoStaff` exist before the seed runs**, as under `os dev`, in `objectstack verify` and in `bootStack`. A seed record that names one of these people is written instead of dropped. A test that boots an app with `demoStaff` now finds these accounts and those records.
+  
+  A cross-owner hole still ends the run with exit 1. There is no new flag.
+- b799800: fix(verify): `bootStack` returns when the app's seed is complete, however long it takes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A test that boots an app with a large seed could read it with the last rows missing. The seed gets 8 seconds at boot and goes on in the background after that, and `bootStack` returned without waiting for it. Raising `OS_INLINE_SEED_BUDGET_MS` helped up to 30 seconds, and past that failed the boot.
+  
+  `bootStack` now returns once every seeded row is written and has its owner. There is nothing to set: a suite that set `OS_INLINE_SEED_BUDGET_MS`, or waited for the rows itself, can drop that. Give a suite with a large seed a timeout that fits it, because the boot has no limit of its own; the log says once what it waits for.
+  
+  `os verify` boots the same way: it now waits for a seed until it ends, where it failed after 120 seconds.
+  
+  An app without a seed, a seed that finishes in time and a multi-tenant boot take as long as before, and a seed that drops rows is reported as before.
+- bca8268: A form answer that is sent twice is no longer taken by the next form where both forms have the same node id.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An answer could already name its form by node id. Studio names the nodes of every flow `node_1`, `node_2` and so on, so a flow and a flow it calls share ids, and a repeated answer still filled the called form. The same happened where a flow came back to one form in a loop. Each time a run shows a form, the form now has an id of its own, and an answer that names it is refused once the run has moved on.
+  
+  - **REST.** The `screen` a paused run answers with carries `visitId`. `POST /api/v1/automation/:name/runs/:runId/resume` takes it back as the optional `screenVisitId`, beside `screenNodeId`. When the run shows the form for another answer, or shows another form, the answer is `409 RESUME_IN_PROGRESS`, nothing is stored and the run stays where it is. An empty string, `null` or a value that is not text is `400 VALIDATION_FAILED`.
+  - **Console.** It sends the id with every step. A tab still on an old step shows the current one, empty, with a notice that the earlier submission went through.
+  - **`@objectstack/client`.** `automation.resume` takes `screenVisitId`. Pass `screen.visitId` with every answer: the client keeps no screen between calls, so it does not add the id itself.
+  - **MCP `resume_run`** takes `screenVisitId` and asks the agent for it on every call. A bridge of your own receives it in the second argument of `McpActionBridge.resumeRun`.
+  - **`@objectstack/verify`.** `flows.resume` takes `screenVisitId` in its options.
+  - **In process.** `ScreenSpec.visitId` and `ResumeSignal.screenVisitId`.
+  
+  The id is random and says nothing about the run. Read it from the screen and send it back as it is.
+  
+  An answer without `screenVisitId` is accepted as before, so clients of your own keep working, and keep the old behaviour until they send it. A run that was already waiting on a form when the server was updated has no id for that form; its next form has one.
+  
+  A server older than this release refuses the new key as unknown (`400 VALIDATION_FAILED`) and leaves the run paused. Update the server before a client that sends it. A console page only sends the id it was given, so it meets that answer only while two releases of the server run side by side.
+  
+  Not covered: an approval a person gives in the app for an AI agent's answer still names the form by its node id alone.
+- 150a8f1: feat(plugin-sharing): the community edition allows one company in an organization
+  
+  **BREAKING**: a write of `sys_business_unit` that adds a company to an
+  organization that has one already is refused with `403 COMPANY_LIMIT_REACHED`:
+  creating a unit of kind `company`, changing a unit's kind to `company`, and
+  moving a unit so that one more company results, from the screen, the API, an
+  import, seed data and a package alike. The refusal carries
+  `details: { reason: 'company_limit', allowed, current }`, and a sentence in the
+  person's language.
+  
+  The top unit of a group is not counted once a company is below it. Departments,
+  divisions, offices and cost centers are never counted. An organization that has
+  several companies keeps all of them, and can rename, move, deactivate and delete
+  them; only adding one is refused.
+  
+  A distribution says how many companies are allowed by registering a kernel
+  service under `multi-company-gate` (`IMultiCompanyGate`,
+  `MULTI_COMPANY_GATE_SERVICE`, `@objectstack/spec/contracts`). With none
+  registered the number is one. Where the answer cannot be had, no company is
+  added and the reason reads `license_unconfirmed`; where it says that a licence
+  has ended, none is added beyond the first and the reason reads `license_ended`.
+  
+  **BREAKING** for code that writes business units as the system: a write whose
+  context names one organization, for a unit of another, is refused with
+  `400 VALIDATION_FAILED` on `organization_id` where it could add a company. Write
+  the unit under the context of its own organization.
+  
+  An insert or an update of a business unit now runs in a transaction where the
+  database has them, so a hook that fails after the write undoes it.
+  
+  A test whose organization has several companies boots with
+  `bootStack(app, { companies: 'any-number' })` (`@objectstack/verify`).
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No declared metadata key and no stored record changes. An organization that has several companies keeps them, so an upgrading author has nothing to convert. -->
+- 0dd1b6e: feat(spec)!: a permission set can use the record depths `unit`, `unit_and_below` and `own_and_reports` without declaring a capability
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: added
+  Skills-docs: follow-up #46190
+  
+  <!-- adr-0087: registered stack-hierarchy-scope-capability-code-retired -->
+  
+  Every edition enforces these depths, so a stack declares nothing to use them.
+  
+  The hierarchy resolver belongs to the community edition now: `@objectstack/plugin-sharing` brings it. This replaces what the entry for `capabilities.hierarchyScopes` in the same release says, that the enterprise `hierarchy-security` capability registers it. What `hierarchyScopes` answers follows the same rule as before: `true` when a resolver is mounted.
+  
+  - `defineStack` accepts a grant with `readScope` or `writeScope` set to one of the three. Before, it refused the stack unless `requires` named `hierarchy-security`.
+  - A stack that still declares `requires: ['hierarchy-security']` builds as before. The token mounts nothing: record sharing (`@objectstack/plugin-sharing`) applies the depths, and every start mounts it except one with `--preset minimal`. Such a stack declares `sharing` to use them. `os validate`, `os verify` and `os serve` no longer advise on it. You can delete it.
+  - The lint hint on a private object that is read without a depth offers every scope.
+  - In Studio and Setup the depths no longer carry the note that they need the enterprise edition. The Business Unit page, the Setup manual and the documentation say the same.
+  - On a kernel composed without record sharing nothing changes: the depths behave as `own`, publishing a permission set that uses one is refused, and discovery answers `hierarchyScopes: false`. The refusal names the package that brings the depths.
+  
+  With `OS_SECURITY_STRICT_TENANT_GATE=1` the server also does not start when its objects or permission sets cannot be read. Without it, that case is a warning in the log.
+  
+  **BREAKING** for code that names the refusal: `STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED` is removed from `ErrorCode` and `ERROR_CODE_LEDGER`, because nothing raises it. FROM a branch on `error.code === 'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED'` TO nothing: delete the branch.
+- 905e47a: feat(spec,service-analytics,ui): a dataset measure can be the balance at the start or the end of the period
+  
+  A stock report needs three numbers: the quantity at the start of the period, the
+  movement in it and the quantity at its end. A `sum` or `count` measure now takes
+  `balance: { at: 'start' | 'end', dimension? }`:
+  
+  ```ts
+  { name: 'opening_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'start' } },
+  { name: 'moved_qty', aggregate: 'sum', field: 'quantity' },
+  { name: 'closing_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'end' } },
+  ```
+  
+  `start` reads every record before the first day of the period, `end` every record
+  through its last day, so the opening plus the movement is always the closing. The
+  period is the reader's: the report's `dateRange`, or the date conditions of the
+  dashboard and the widget. Totals, `compareTo`, a measure `filter` and `derived`
+  measures work as for any other measure.
+  
+  A click on such a number opens the records it read. The dataset answer states
+  them in a new key, `balanceDrillRanges`, which a host lists by in place of the
+  row's `drillRanges` on that date.
+  
+  `POST /analytics/query` does not compute a balance and refuses one with
+  `400 INVALID_FIELD`. A dataset without `balance` answers as before.
+  
+  `list_datasets` says which measures are a balance, and at which end. `os verify
+  --dashboard-windows` leaves a balance out and says so, because it reads records
+  outside the window on purpose. Publishing does not warn about a tile of opening
+  balances that reads 0, since no period is chosen at that moment.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- 3191edd: feat(spec,service-analytics): a measure that shows a sum with the opposite sign
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - A `sum` measure of a dataset takes `reverseSign: true`. Records that add up to -9 are answered as 9, which is what a report
+    of goods sold shows from a ledger that stores what goes out below zero:
+  
+    ```ts
+    { name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, reverseSign: true }
+    ```
+  
+  - Totals, order, a `compareTo` column and a `derived` measure go by the number shown. It combines with a measure `filter`
+    and with `balance`. A click opens the records of the sum, which a `derived` measure that turns the sign cannot do.
+  - Refused with a message: `reverseSign` on another aggregate, on a `derived` or a `duration` measure, and such a measure on a
+    query of the cube (`POST /analytics/query`), which would answer the stored sum under the same name.
+  - Studio's dataset form has it as *Opposite Sign*, `list_datasets` names it, and `os verify --dashboard-windows` judges
+    such a measure as it judges a sum.
+- 799965b: fix(verify): `os verify --rls` can pass on an isolated project whose membership is invite-only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Where a sign-up joins no organization, the check could not write the grants of its own test people, and reported every one of them as a failure. It now has the administrator add each of them to the organization through `POST /auth/organization/add-member`, the way the platform offers for that. The membership policy is not changed, and a by-id write that skips the row scope still fails the check. A project whose sign-ups join by themselves runs as before.
+- 75b498e: fix(verify): `os verify --parent-write-reach` can pass on an isolated project whose membership is invite-only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Where a sign-up joins no organization, the check could not write the grants of its own test people or its fixture records, and proved nothing. The administrator now adds those people to the organization through `POST /auth/organization/add-member`, as `os verify --rls` does, and the fixture records name that organization. The membership policy is not changed, and a detail whose write answer disagrees with its master still fails the check. A project whose sign-ups join by themselves runs as before.
+- 28fd4bc: An administrator who may not use a field is no longer offered it as an empty box
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A person who may open Setup or Studio, and who lacks the capability a field asks for (`requiredPermissions`), was offered that field as an empty input on every record form, and as an empty column and line elsewhere. A save of it was refused. `GET /api/v1/auth/me/permissions` now answers `{ "readable": false, "editable": false }` for such a field, and for every field computed from it, so forms, lists and record pages leave them out, as they do for any member. The verdict is the one that masks the served object definition. Anyone who is not served the whole definition is told no new field name, and a field row of a permission set no longer reads as open where the field's own capability closes it. A holder of the capability, and an app without the security plugin, are answered as before.
+  
+  In `@objectstack/verify` and `@object-ui/core` only a source comment about this answer is corrected.
+- bc14365: feat(types)!: the `group` tenancy posture is no longer available
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** narrowing of what a deployment can request. `OS_TENANCY_POSTURE=group` refuses the boot. `resolveTenancyPosture()` throws on it, so the refusal is the same under `os serve`, in a composed or embedded kernel, and with `OS_ALLOW_DEGRADED_TENANCY=1`. `os serve` and `os doctor` name the variable and the value to set. `@objectstack/organizations` declares `supportedPostures: ['isolated']`. No switch restores the posture. (ADR-0105 D1, as amended.)
+  
+  A deployment that sets `single`, `isolated`, `multi` or nothing is not affected.
+  
+  FROM → TO: `OS_TENANCY_POSTURE=group` → `OS_TENANCY_POSTURE=isolated`
+  
+  Fix: set `OS_TENANCY_POSTURE=isolated` and start the server. The stored data and the memberships stay as they are, and no migration runs. Then:
+  
+  - Each person works in one organization at a time and reaches the records of another by switching to it.
+  - Declare `organization` on every time-triggered flow and packaged job; one that declares none does not run under `isolated`.
+  - Replace an API key that carries no organization with one minted in the organization it should reach.
+  - Remove `organization` from the approvers of an approval node; `isolated` refuses it.
+  - Check records that point at a record of another organization. The stored value stays and other edits are saved, but a person in the record's organization cannot open the target, a new or changed link to it is refused (`reference_not_found`), and the integrity audit reports the record as a dangling reference. When every organization shares the target records and the object is your own app's, declare it `tenancy: { enabled: false }`. That opens every record of the object to every organization, not only the linked ones, so use it only where every organization may see the whole list. Then drop its old organization column with `os migrate apply --allow-destructive`, which also applies every other pending destructive change: read `os migrate plan` first, try both on a copy of the database, and take a backup. If the command names `os migrate organization-ownership`, run that first. A link to a record that must stay closed to the other organizations cannot be kept under `isolated`. Such a deployment needs its companies in one organization with business units; no command moves records from one organization to another, so plan that move before the upgrade.
+  - Review an app's installation-wide unique constraints. `os doctor` and `os migrate plan` list them, and the next install of such a package stops until they are confirmed.
+  
+  Do not set `single` on a deployment that holds several organizations: it draws no line between them. To run several companies as one organization, model them as business units under `single`, on a deployment that holds one organization.
+  
+  `@objectstack/types` adds `REQUESTABLE_TENANCY_POSTURES`, `GROUP_POSTURE_REFUSAL` and `isGroupPostureRequest`. The upgrade guide lists the change as `group-tenancy-posture-refused`.
+  
+  <!-- adr-0087: registered group-tenancy-posture-refused -->
+- 08128a2: fix(service-datasource,runtime)!: a postgres datasource answers for its whole connection
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill shows a postgres datasource without a user or relies on a `PG*` variable)
+  
+  **BREAKING** A `postgres` datasource, whether declared in code or created in Setup, no longer takes a connection value from the environment of the server process (`PGUSER`, `PGPASSWORD`, `PGHOST`, `PGSSLMODE` and the other `PG*` variables, or a password file). What it leaves out is the default: host `localhost`, port 5432, no TLS, and, as PostgreSQL itself does, the user's name as the database. This holds for a connection test, a start, a refresh and the creation of a missing database.
+  
+  - **No user.** The datasource is refused by name. FROM `config: { host: 'db.internal', database: 'app' }` TO `config: { host: 'db.internal', database: 'app', username: 'app' }`, or write the user in the URL: `postgresql://app@db.internal/app`.
+  - **No password.** The connection fails when the database asks for one, and the message says to bind a secret: the password field in Setup, or `OS_DATASOURCE_<NAME>_PASSWORD` for a datasource defined in code. A database that asks for none connects as before.
+  - **TLS.** A datasource that left TLS to the server process goes on connecting, but without TLS: nothing fails unless the database insists on it. Look for `PGSSLMODE` on the server before the upgrade. FROM `PGSSLMODE=require` (or `verify-full`) TO `config.ssl: true`, or `?sslmode=verify-full` in the URL. FROM `PGSSLMODE=no-verify` TO `ssl: { enabled: true, rejectUnauthorized: false }` beside `config`, or `?sslmode=no-verify` in the URL. For a default database the project declares, write it in the URL: only its URL is read.
+  - **A default database the project declares** (`datasourceMapping` with `default: true`). A server that starts today only because `PGPASSWORD` is set stops starting. The message at that start names the datasource and what to set: `OS_DATASOURCE_<NAME>_PASSWORD` with `OS_DATASOURCE_ENV_CREDENTIALS=on` (the default of `os serve`, `os start` and `os dev`), or `OS_DATABASE_URL`. An `external.credentialsRef` on this one datasource is not read, because the secrets are stored in the database it opens: leave it out.
+  
+  A database the operator names (`OS_DATABASE_URL`, `--database`) is unchanged and reads the `PG*` variables as before. So is a host's own `standalone.databaseUrl`.
+  
+  Also: a datasource with a URL and no bound secret now creates its database when the server answers that it does not exist, as one with a secret or with discrete fields does.
+  
+  For hosts that compose their own boot:
+  
+  - `DatasourceConnectionSpec.serverAddress` (`@objectstack/service-datasource`) says that a connection is the server's own address. A host that calls the driver factory itself for such an address sets it; without it the connection is an authored datasource's.
+  - `DefaultDatasourcePlugin` takes `declared`, and `createStandaloneStack` takes `databaseUrlDeclared`: the name of the declared datasource a URL was resolved from. `databaseUrlFromProject: true` without a name counts as declared too. A host that sets none of them boots as before.
+  - `@objectstack/verify` opens the test database a caller names (`BootOptions.databaseUrl`) as before.
+  - In `SqlDriver`'s `connection` for `pg`, `options`, `application_name`, `client_encoding`, `replication` and `binary` given as `null` mean none, in a `connection` without a `connectionString`. Left out, they are read as before.
+  
+  <!-- adr-0087: registered postgres-datasource-answers-for-its-connection -->
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [1180845]
+- Updated dependencies [764cedb]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [cfe5b20]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [db00998]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2fdfb52]
+- Updated dependencies [66e3236]
+- Updated dependencies [5ea7e14]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [8e1bdaf]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [1f0d878]
+- Updated dependencies [72abbb5]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [e616fe4]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [942eff4]
+- Updated dependencies [fefeb16]
+- Updated dependencies [45b8630]
+- Updated dependencies [378fcff]
+- Updated dependencies [00c70a4]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [259b4e6]
+- Updated dependencies [a442d47]
+- Updated dependencies [62e3972]
+- Updated dependencies [3c36c35]
+- Updated dependencies [9558a2c]
+- Updated dependencies [e0afdad]
+- Updated dependencies [b75a578]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [c1c6f1d]
+- Updated dependencies [0507d7d]
+- Updated dependencies [be76641]
+- Updated dependencies [c019c17]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [41974a3]
+- Updated dependencies [2586315]
+- Updated dependencies [312b9ef]
+- Updated dependencies [e0e3004]
+- Updated dependencies [704cf13]
+- Updated dependencies [0491682]
+- Updated dependencies [334088b]
+- Updated dependencies [fedc665]
+- Updated dependencies [85e8fbf]
+- Updated dependencies [58a9c5b]
+- Updated dependencies [c4da115]
+- Updated dependencies [37a76a9]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [c75cc19]
+- Updated dependencies [65a3ada]
+- Updated dependencies [f4c6c63]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [f4c6c63]
+- Updated dependencies [8dd4f6d]
+- Updated dependencies [1bd5051]
+- Updated dependencies [bf2ce07]
+- Updated dependencies [2977b4a]
+- Updated dependencies [b781b5a]
+- Updated dependencies [0a47c5a]
+- Updated dependencies [8863221]
+- Updated dependencies [306f882]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [287c473]
+- Updated dependencies [085ad99]
+- Updated dependencies [083506e]
+- Updated dependencies [09bf141]
+- Updated dependencies [a937aa7]
+- Updated dependencies [f5090f7]
+- Updated dependencies [262f3d2]
+- Updated dependencies [62c7d13]
+- Updated dependencies [20a0f20]
+- Updated dependencies [8aa4747]
+- Updated dependencies [1a53139]
+- Updated dependencies [79b8a04]
+- Updated dependencies [95aea0d]
+- Updated dependencies [2bc8079]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [efb09e3]
+- Updated dependencies [2080339]
+- Updated dependencies [9fd2f02]
+- Updated dependencies [0bd4be1]
+- Updated dependencies [6935f88]
+- Updated dependencies [c176f72]
+- Updated dependencies [2bc8079]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [6cb5e03]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [cacbc0f]
+- Updated dependencies [c8142d6]
+- Updated dependencies [bf96088]
+- Updated dependencies [a694652]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [871ab1c]
+- Updated dependencies [ba75be8]
+- Updated dependencies [bf52b7a]
+- Updated dependencies [c828771]
+- Updated dependencies [2a7deab]
+- Updated dependencies [52311bb]
+- Updated dependencies [c65793f]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [1d9ccc4]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [819c4d7]
+- Updated dependencies [bd1e8a0]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [86b723c]
+- Updated dependencies [c1e522c]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [61864b9]
+- Updated dependencies [2e612cb]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [ee0a46b]
+- Updated dependencies [e351710]
+- Updated dependencies [36d4659]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [292986b]
+- Updated dependencies [2aabcde]
+- Updated dependencies [d72d51c]
+- Updated dependencies [207b75f]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [1645420]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [2df4098]
+- Updated dependencies [1c9fff1]
+- Updated dependencies [d713572]
+- Updated dependencies [4d2b470]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [cafae93]
+- Updated dependencies [cafae93]
+- Updated dependencies [08c65a1]
+- Updated dependencies [b6832cf]
+- Updated dependencies [23997ba]
+- Updated dependencies [9510b47]
+- Updated dependencies [991b30e]
+- Updated dependencies [f013498]
+- Updated dependencies [81e3f26]
+- Updated dependencies [b3f4664]
+- Updated dependencies [cfcd65e]
+- Updated dependencies [80c4f2f]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [69b329a]
+- Updated dependencies [5d5ecd3]
+- Updated dependencies [6cb499d]
+- Updated dependencies [a8eb72b]
+- Updated dependencies [be6c69c]
+- Updated dependencies [ba7f411]
+- Updated dependencies [990ea57]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [dcd4901]
+- Updated dependencies [3918944]
+- Updated dependencies [8d04790]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [67d5678]
+- Updated dependencies [cc2ad02]
+- Updated dependencies [83f0bcf]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [ab638f6]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [76d0eeb]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [b6516c6]
+- Updated dependencies [4cd75c6]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [0edc6b8]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [20a7a30]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [3f55ac0]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [331a258]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [3015370]
+- Updated dependencies [c7869c8]
+- Updated dependencies [969f716]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [91158f3]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [58bc56b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5e7ea61]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [5e170d4]
+- Updated dependencies [5e170d4]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [577b3b0]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [b478fd6]
+- Updated dependencies [63c5587]
+- Updated dependencies [4e194f3]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [6d281d5]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [09b3c34]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [aa69d0c]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [c40cc3d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [b8f01e8]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [0d58aee]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [bb3f4c3]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [e269b84]
+- Updated dependencies [bd997fc]
+- Updated dependencies [c659531]
+- Updated dependencies [585275d]
+- Updated dependencies [007b1a9]
+- Updated dependencies [d3a5b8f]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [c596704]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [774f1f8]
+- Updated dependencies [aae9bdb]
+- Updated dependencies [9e0685d]
+- Updated dependencies [d7aa411]
+- Updated dependencies [9619945]
+- Updated dependencies [7501e72]
+- Updated dependencies [d7b6513]
+- Updated dependencies [61f5eee]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [b08b869]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dc69f0d]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [5d5271b]
+- Updated dependencies [c333f60]
+- Updated dependencies [b9faaaf]
+- Updated dependencies [25feadc]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [dfadfc2]
+- Updated dependencies [eeccdaf]
+- Updated dependencies [7097146]
+- Updated dependencies [bb16b29]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [595f07b]
+- Updated dependencies [d0154d5]
+- Updated dependencies [6f40352]
+- Updated dependencies [76a5e67]
+- Updated dependencies [c592db6]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [6e3ab95]
+- Updated dependencies [78eeb8f]
+- Updated dependencies [833cac3]
+- Updated dependencies [04ce6f1]
+- Updated dependencies [7a7d3b2]
+- Updated dependencies [60f8e95]
+- Updated dependencies [045a0b9]
+- Updated dependencies [746a64b]
+- Updated dependencies [acb4bab]
+- Updated dependencies [18bd119]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [3403d33]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [3ebd694]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [f12bc7b]
+- Updated dependencies [37fee99]
+- Updated dependencies [bc45e9a]
+- Updated dependencies [96546b0]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [d0e97dc]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [290090f]
+- Updated dependencies [83f8957]
+- Updated dependencies [9b3088c]
+- Updated dependencies [36948e8]
+- Updated dependencies [a295b81]
+- Updated dependencies [506a279]
+- Updated dependencies [297fcee]
+- Updated dependencies [d343cb9]
+- Updated dependencies [48929d6]
+- Updated dependencies [1acd044]
+- Updated dependencies [2eeb90a]
+- Updated dependencies [3e8be7e]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [3facb45]
+- Updated dependencies [8f98dda]
+- Updated dependencies [91d32de]
+- Updated dependencies [75b73e0]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [1de5d7f]
+- Updated dependencies [17500a7]
+- Updated dependencies [3a42e75]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [707d8ae]
+- Updated dependencies [2ee1d2a]
+- Updated dependencies [5771104]
+- Updated dependencies [b535805]
+- Updated dependencies [f2eaa80]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [367cb60]
+- Updated dependencies [3cec4b3]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [5e53fe5]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [6a80e41]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [d70670a]
+- Updated dependencies [a9696c4]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [b595f37]
+- Updated dependencies [ae2251f]
+- Updated dependencies [90ab22c]
+- Updated dependencies [b2b6721]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [6d3fb10]
+- Updated dependencies [8627dfd]
+- Updated dependencies [3a2af41]
+- Updated dependencies [e7d9e67]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d866687]
+- Updated dependencies [d6f762b]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [88c82ed]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [8036882]
+- Updated dependencies [6386b11]
+- Updated dependencies [f887ed7]
+- Updated dependencies [66abe4e]
+- Updated dependencies [d7e803b]
+- Updated dependencies [1e5f496]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e72f157]
+- Updated dependencies [77af6ee]
+- Updated dependencies [0cb15ae]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [6932803]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [db0bbc7]
+- Updated dependencies [46a4a37]
+- Updated dependencies [5e79c27]
+- Updated dependencies [3e5f0cd]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [0d4831a]
+- Updated dependencies [c99990f]
+- Updated dependencies [8fa6d4d]
+- Updated dependencies [2cf0be6]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [74ee189]
+- Updated dependencies [adbcc00]
+- Updated dependencies [06151b1]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [56f4e36]
+- Updated dependencies [51f1c12]
+- Updated dependencies [e21af03]
+- Updated dependencies [180bb1f]
+- Updated dependencies [dd8bc92]
+- Updated dependencies [64108f3]
+- Updated dependencies [2521267]
+- Updated dependencies [bc20a7d]
+- Updated dependencies [3f3ae54]
+- Updated dependencies [87ca4a4]
+- Updated dependencies [b31aa29]
+- Updated dependencies [f3ae8b5]
+- Updated dependencies [e0a7bf1]
+- Updated dependencies [bb80438]
+- Updated dependencies [f7e1074]
+- Updated dependencies [b31205a]
+- Updated dependencies [e73daa9]
+- Updated dependencies [7e8e1cc]
+- Updated dependencies [653e5be]
+- Updated dependencies [84f3cac]
+- Updated dependencies [1c32ef5]
+- Updated dependencies [2371607]
+- Updated dependencies [ef08b1e]
+- Updated dependencies [ada6154]
+- Updated dependencies [69ac64e]
+- Updated dependencies [8c68584]
+- Updated dependencies [6932803]
+- Updated dependencies [9ee3eeb]
+- Updated dependencies [142e558]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [b3682da]
+- Updated dependencies [9065a76]
+- Updated dependencies [64d8a89]
+- Updated dependencies [2d64897]
+- Updated dependencies [f578e5a]
+- Updated dependencies [0941f80]
+- Updated dependencies [73b94cf]
+- Updated dependencies [6ebf7ec]
+- Updated dependencies [9e23482]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [71cd326]
+- Updated dependencies [feee648]
+- Updated dependencies [66889f8]
+- Updated dependencies [a0a5ba3]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [ee23720]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [f1f1e20]
+- Updated dependencies [75c5317]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [3228c7a]
+- Updated dependencies [03e7db2]
+- Updated dependencies [2d64897]
+- Updated dependencies [0842436]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [0fd3ee7]
+- Updated dependencies [b1824e5]
+- Updated dependencies [ba30fe3]
+- Updated dependencies [ba30fe3]
+- Updated dependencies [4bf052c]
+- Updated dependencies [eab5d15]
+- Updated dependencies [062f668]
+- Updated dependencies [44a1375]
+- Updated dependencies [b79d031]
+- Updated dependencies [1cab5c0]
+- Updated dependencies [614322a]
+- Updated dependencies [1e6c3e8]
+- Updated dependencies [e2b927f]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [c028a68]
+- Updated dependencies [1488b8e]
+- Updated dependencies [c986559]
+- Updated dependencies [e09b596]
+- Updated dependencies [c4a5d6c]
+- Updated dependencies [a64c7de]
+- Updated dependencies [ccd952c]
+- Updated dependencies [e081648]
+- Updated dependencies [acf5afc]
+- Updated dependencies [eca6f7c]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f679a85]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [1bfdf93]
+- Updated dependencies [161af62]
+- Updated dependencies [8890abb]
+- Updated dependencies [a7d4a70]
+- Updated dependencies [4972935]
+- Updated dependencies [7388931]
+- Updated dependencies [e4f4935]
+- Updated dependencies [c1b94e0]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [32cb240]
+- Updated dependencies [5216d15]
+- Updated dependencies [dcf452f]
+- Updated dependencies [7c19ac3]
+- Updated dependencies [0a435e1]
+- Updated dependencies [b7e8892]
+- Updated dependencies [dce67e5]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [40cf12a]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [182aafa]
+- Updated dependencies [e7946ec]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [fac0952]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [ef2bcaa]
+- Updated dependencies [20ff6ac]
+- Updated dependencies [d76de01]
+- Updated dependencies [eab7341]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [e585d33]
+- Updated dependencies [e30cff2]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [4f8503d]
+- Updated dependencies [343f88d]
+- Updated dependencies [362f7cf]
+- Updated dependencies [71704b6]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [d32e1c0]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [97702d7]
+- Updated dependencies [35e4404]
+- Updated dependencies [8c59b43]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [9256dc9]
+- Updated dependencies [6ff326c]
+- Updated dependencies [9cf1164]
+- Updated dependencies [baa7130]
+- Updated dependencies [d59b415]
+- Updated dependencies [01c0ba0]
+- Updated dependencies [0855a71]
+- Updated dependencies [0acf5cf]
+- Updated dependencies [221ff00]
+- Updated dependencies [625813c]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [18f6217]
+- Updated dependencies [fbb8a3d]
+- Updated dependencies [c2b1503]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [34b7990]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [5b1e697]
+- Updated dependencies [be00508]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [2642b60]
+- Updated dependencies [1160477]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [73c5566]
+- Updated dependencies [c5256a7]
+- Updated dependencies [f423573]
+- Updated dependencies [75061c3]
+- Updated dependencies [1294586]
+- Updated dependencies [dcc057b]
+- Updated dependencies [06e1f91]
+- Updated dependencies [6b0150c]
+- Updated dependencies [5b305c1]
+- Updated dependencies [f9ee636]
+- Updated dependencies [7d2e3cd]
+- Updated dependencies [f464cd4]
+- Updated dependencies [12031a3]
+- Updated dependencies [167191e]
+- Updated dependencies [aa697c6]
+- Updated dependencies [06b61b0]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [518ed09]
+- Updated dependencies [f6322df]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [19f2f4e]
+- Updated dependencies [166fd66]
+- Updated dependencies [5955173]
+- Updated dependencies [273dd8e]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [2a95b86]
+- Updated dependencies [cb0254f]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [36852d6]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [8929521]
+- Updated dependencies [0895e1c]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [60f248b]
+- Updated dependencies [6c6b627]
+- Updated dependencies [51b042c]
+- Updated dependencies [3ec2c60]
+- Updated dependencies [e7e82e5]
+- Updated dependencies [cb79b9b]
+- Updated dependencies [47330eb]
+- Updated dependencies [649db08]
+- Updated dependencies [349cb3b]
+- Updated dependencies [8b9cd06]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [56e3840]
+- Updated dependencies [051b187]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [01dca60]
+- Updated dependencies [822c535]
+- Updated dependencies [266e3dd]
+- Updated dependencies [8182e94]
+- Updated dependencies [c14ca05]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [61343a3]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [e3ee4b9]
+- Updated dependencies [383c7f2]
+- Updated dependencies [97935af]
+- Updated dependencies [c8334ee]
+- Updated dependencies [343e5e2]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [8981e05]
+- Updated dependencies [b00e06f]
+- Updated dependencies [502fe49]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [5c21b38]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [c6b31d0]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [6f2fa86]
+- Updated dependencies [de56ea8]
+- Updated dependencies [58e4b2d]
+- Updated dependencies [bdb2613]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [cb8262b]
+- Updated dependencies [64a0035]
+- Updated dependencies [d5b1962]
+- Updated dependencies [ad231d5]
+- Updated dependencies [1106e5b]
+- Updated dependencies [b6976f8]
+- Updated dependencies [d5bf2dd]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [d93cd11]
+- Updated dependencies [aa74450]
+- Updated dependencies [1d35a7c]
+- Updated dependencies [2b73990]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [2b018c8]
+- Updated dependencies [ed5d1b5]
+- Updated dependencies [e6b25cb]
+- Updated dependencies [74b8d2c]
+- Updated dependencies [636929d]
+- Updated dependencies [27d33fd]
+- Updated dependencies [f530f22]
+- Updated dependencies [3a0d234]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [3185502]
+- Updated dependencies [4c6936e]
+- Updated dependencies [c2e58b6]
+- Updated dependencies [87c4dab]
+- Updated dependencies [b7fa96f]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [a2e5265]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [5fe6523]
+- Updated dependencies [c05cd14]
+- Updated dependencies [e0b77ed]
+- Updated dependencies [90b2f7c]
+- Updated dependencies [5fb38a1]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [5ed1653]
+- Updated dependencies [5da2912]
+- Updated dependencies [7c0b57c]
+- Updated dependencies [092ba9d]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [b654bf1]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [e93e5da]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [dbf386a]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [1ccd5c8]
+- Updated dependencies [fae8794]
+- Updated dependencies [6fc662d]
+- Updated dependencies [65c6cc7]
+- Updated dependencies [2051878]
+- Updated dependencies [31ecca6]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [346fb90]
+- Updated dependencies [5cb4dd4]
+- Updated dependencies [5379f01]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [fded980]
+- Updated dependencies [33c3a35]
+- Updated dependencies [1cd7f21]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [32f87c3]
+- Updated dependencies [565684a]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [ea61347]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [09ad21f]
+- Updated dependencies [4e5da5e]
+- Updated dependencies [4b5af49]
+- Updated dependencies [ee2b7c9]
+- Updated dependencies [e4e1730]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [37e9738]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [03d28e4]
+- Updated dependencies [02951d5]
+- Updated dependencies [993031a]
+- Updated dependencies [1b6eed0]
+- Updated dependencies [84366d7]
+- Updated dependencies [5b316e6]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9e9f361]
+- Updated dependencies [4f731e1]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [d2b2ffb]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [ba52057]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [6dc38fb]
+- Updated dependencies [0ae426c]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [58a8b4d]
+- Updated dependencies [44dd89f]
+- Updated dependencies [89140d4]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b675f51]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [441e6ff]
+- Updated dependencies [4ed816a]
+- Updated dependencies [1ad747f]
+- Updated dependencies [82fc3ba]
+- Updated dependencies [4b5b07c]
+- Updated dependencies [17b8548]
+- Updated dependencies [f3f8475]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [8815893]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3666405]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [c02db7d]
+- Updated dependencies [ae4490d]
+- Updated dependencies [dcefe50]
+- Updated dependencies [0acf8ae]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [53d74a3]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [bcd97e5]
+- Updated dependencies [7259f2a]
+- Updated dependencies [be37e8f]
+- Updated dependencies [0286028]
+- Updated dependencies [af0356e]
+- Updated dependencies [366593d]
+- Updated dependencies [a0a380c]
+- Updated dependencies [afdbeac]
+- Updated dependencies [017c5ab]
+- Updated dependencies [d04c090]
+- Updated dependencies [5155646]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [8132f83]
+- Updated dependencies [e766a5c]
+- Updated dependencies [e766a5c]
+- Updated dependencies [69d749a]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [f1bef1c]
+- Updated dependencies [8b5c059]
+- Updated dependencies [43db914]
+- Updated dependencies [f7ab04e]
+- Updated dependencies [ca97532]
+- Updated dependencies [fbe3d10]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [b6a8577]
+- Updated dependencies [09b7bec]
+- Updated dependencies [783bb9d]
+- Updated dependencies [a64ee51]
+- Updated dependencies [cbae3e6]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [df177e4]
+- Updated dependencies [8b483f5]
+- Updated dependencies [c54e472]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [1b41573]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [d5bed1b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [6ba064b]
+- Updated dependencies [bca8268]
+- Updated dependencies [9a8401c]
+- Updated dependencies [40f2a2a]
+- Updated dependencies [103cf20]
+- Updated dependencies [4a5e3c4]
+- Updated dependencies [21c4f11]
+- Updated dependencies [e8dfa72]
+- Updated dependencies [80916f0]
+- Updated dependencies [e0e5926]
+- Updated dependencies [23b7133]
+- Updated dependencies [50e46f7]
+- Updated dependencies [0daee4c]
+- Updated dependencies [f413c43]
+- Updated dependencies [df6bd42]
+- Updated dependencies [a1bb004]
+- Updated dependencies [ba2c714]
+- Updated dependencies [b8ab7bb]
+- Updated dependencies [8b5b150]
+- Updated dependencies [0390cb7]
+- Updated dependencies [7de29ed]
+- Updated dependencies [040773e]
+- Updated dependencies [b8bbaad]
+- Updated dependencies [066cfec]
+- Updated dependencies [6968906]
+- Updated dependencies [8abaa69]
+- Updated dependencies [4692873]
+- Updated dependencies [b508016]
+- Updated dependencies [68bd55e]
+- Updated dependencies [397ffff]
+- Updated dependencies [d291abc]
+- Updated dependencies [5175b2c]
+- Updated dependencies [e50ebd3]
+- Updated dependencies [60bb6ad]
+- Updated dependencies [69fcd26]
+- Updated dependencies [8cc0eac]
+- Updated dependencies [2b9d152]
+- Updated dependencies [04bcdcd]
+- Updated dependencies [26b7542]
+- Updated dependencies [aad0f3b]
+- Updated dependencies [40dfae6]
+- Updated dependencies [2a46fdf]
+- Updated dependencies [8e06ddb]
+- Updated dependencies [1567efd]
+- Updated dependencies [dc29d7b]
+- Updated dependencies [d92a334]
+- Updated dependencies [6cd6786]
+- Updated dependencies [9929aad]
+- Updated dependencies [62fad27]
+- Updated dependencies [68385c9]
+- Updated dependencies [96bdc0c]
+- Updated dependencies [358e113]
+- Updated dependencies [dc8ac5f]
+- Updated dependencies [84030e7]
+- Updated dependencies [150a8f1]
+- Updated dependencies [36b16d0]
+- Updated dependencies [0dd1b6e]
+- Updated dependencies [8b80a1f]
+- Updated dependencies [01d6eef]
+- Updated dependencies [69ad978]
+- Updated dependencies [7e50691]
+- Updated dependencies [3f4a682]
+- Updated dependencies [19f5913]
+- Updated dependencies [0480c21]
+- Updated dependencies [4daaa26]
+- Updated dependencies [fdec6a7]
+- Updated dependencies [c9f75cc]
+- Updated dependencies [1c5f574]
+- Updated dependencies [3213bdd]
+- Updated dependencies [5aae6e3]
+- Updated dependencies [262c31a]
+- Updated dependencies [17c9d0d]
+- Updated dependencies [c85cbd1]
+- Updated dependencies [b156524]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [3c63447]
+- Updated dependencies [a00c82c]
+- Updated dependencies [8a31f1f]
+- Updated dependencies [66ee374]
+- Updated dependencies [c7839f0]
+- Updated dependencies [8dc7b97]
+- Updated dependencies [b213602]
+- Updated dependencies [ff80c02]
+- Updated dependencies [a1b6ff2]
+- Updated dependencies [f99e568]
+- Updated dependencies [c840b5c]
+- Updated dependencies [5debde1]
+- Updated dependencies [cc15f47]
+- Updated dependencies [afc34f6]
+- Updated dependencies [2585f74]
+- Updated dependencies [bfce267]
+- Updated dependencies [1f194da]
+- Updated dependencies [dca9a4d]
+- Updated dependencies [ab7c0ab]
+- Updated dependencies [905e47a]
+- Updated dependencies [3191edd]
+- Updated dependencies [e435502]
+- Updated dependencies [ecc9b4f]
+- Updated dependencies [3d2061e]
+- Updated dependencies [a9f639c]
+- Updated dependencies [16fa46b]
+- Updated dependencies [0879854]
+- Updated dependencies [f8dbcfd]
+- Updated dependencies [c487260]
+- Updated dependencies [1b16b05]
+- Updated dependencies [c941e11]
+- Updated dependencies [663dbca]
+- Updated dependencies [6f6eede]
+- Updated dependencies [db03523]
+- Updated dependencies [1dfc827]
+- Updated dependencies [b056efa]
+- Updated dependencies [700d6a8]
+- Updated dependencies [82e1377]
+- Updated dependencies [874b620]
+- Updated dependencies [fc5b48b]
+- Updated dependencies [49b8efb]
+- Updated dependencies [eb6a1f1]
+- Updated dependencies [9a56ad3]
+- Updated dependencies [fa213c7]
+- Updated dependencies [8b51bd5]
+- Updated dependencies [4169105]
+- Updated dependencies [2aaba36]
+- Updated dependencies [49a9053]
+- Updated dependencies [a0ee361]
+- Updated dependencies [b56916a]
+- Updated dependencies [4836c07]
+- Updated dependencies [ffbecc7]
+- Updated dependencies [9e451e7]
+- Updated dependencies [a4144c0]
+- Updated dependencies [4953aac]
+- Updated dependencies [1a34dfc]
+- Updated dependencies [844d9d5]
+- Updated dependencies [19ceb3b]
+- Updated dependencies [12e6b15]
+- Updated dependencies [524d99e]
+- Updated dependencies [7f32622]
+- Updated dependencies [795f86e]
+- Updated dependencies [db66fab]
+- Updated dependencies [cac5fed]
+- Updated dependencies [c79f946]
+- Updated dependencies [6e13de7]
+- Updated dependencies [de8761b]
+- Updated dependencies [f02985c]
+- Updated dependencies [a51b803]
+- Updated dependencies [8773344]
+- Updated dependencies [e4cf0a2]
+- Updated dependencies [c34b261]
+- Updated dependencies [407c63b]
+- Updated dependencies [407c63b]
+- Updated dependencies [b37e4f0]
+- Updated dependencies [5710c28]
+- Updated dependencies [ffabac8]
+- Updated dependencies [c7c6991]
+- Updated dependencies [3f89b13]
+- Updated dependencies [0429a0e]
+- Updated dependencies [28fd4bc]
+- Updated dependencies [22b109f]
+- Updated dependencies [b30fce9]
+- Updated dependencies [1b8a074]
+- Updated dependencies [3be042f]
+- Updated dependencies [76eb34b]
+- Updated dependencies [9dae52d]
+- Updated dependencies [2d46d62]
+- Updated dependencies [46a0c30]
+- Updated dependencies [b850354]
+- Updated dependencies [7fc83e3]
+- Updated dependencies [2cdd524]
+- Updated dependencies [40cbb80]
+- Updated dependencies [ab1647b]
+- Updated dependencies [cd65755]
+- Updated dependencies [b7eda01]
+- Updated dependencies [3b82bec]
+- Updated dependencies [e5d023b]
+- Updated dependencies [3bc66f3]
+- Updated dependencies [0daa0da]
+- Updated dependencies [8e79fa6]
+- Updated dependencies [48ea299]
+- Updated dependencies [2033e81]
+- Updated dependencies [36e21e0]
+- Updated dependencies [3ec46a4]
+- Updated dependencies [84f4919]
+- Updated dependencies [dee2590]
+- Updated dependencies [dab0d32]
+- Updated dependencies [137d960]
+- Updated dependencies [51a5194]
+- Updated dependencies [5fbc8b4]
+- Updated dependencies [2a6a5c9]
+- Updated dependencies [96a4e1c]
+- Updated dependencies [1ea2643]
+- Updated dependencies [5b90c25]
+- Updated dependencies [7bebda0]
+- Updated dependencies [5b98d88]
+- Updated dependencies [71a3880]
+- Updated dependencies [39f8cd5]
+- Updated dependencies [bcb85af]
+- Updated dependencies [02f5977]
+- Updated dependencies [fcb6ed2]
+- Updated dependencies [1e267a5]
+- Updated dependencies [8b34a70]
+- Updated dependencies [89d1f39]
+- Updated dependencies [fce4479]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [c33f31f]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [644ebcb]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [fa62b8f]
+- Updated dependencies [04a9123]
+- Updated dependencies [32cf777]
+- Updated dependencies [3ddd142]
+- Updated dependencies [da0cf7a]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [df72c1b]
+- Updated dependencies [b1961a3]
+- Updated dependencies [86c6c04]
+- Updated dependencies [f46c1b5]
+- Updated dependencies [073f719]
+- Updated dependencies [bdd12c5]
+- Updated dependencies [63b080e]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [490bf6f]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1a18380]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [648e7c8]
+- Updated dependencies [860630b]
+- Updated dependencies [f6fb0e1]
+- Updated dependencies [6fe2a34]
+- Updated dependencies [275a349]
+- Updated dependencies [6589094]
+- Updated dependencies [73cf270]
+- Updated dependencies [25b50e4]
+- Updated dependencies [8c278d9]
+- Updated dependencies [dc4a308]
+- Updated dependencies [1061c61]
+- Updated dependencies [6f3fac8]
+- Updated dependencies [74ad094]
+- Updated dependencies [ef2d465]
+- Updated dependencies [4a20148]
+- Updated dependencies [bb38bc6]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [190a627]
+- Updated dependencies [0bec31d]
+- Updated dependencies [22f3915]
+- Updated dependencies [99cfd3c]
+- Updated dependencies [10503f0]
+- Updated dependencies [acef5b1]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [89dffad]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [08dd976]
+- Updated dependencies [2cb6b27]
+- Updated dependencies [c99b1c3]
+- Updated dependencies [81e5392]
+- Updated dependencies [b24f51f]
+- Updated dependencies [cb45508]
+- Updated dependencies [c0a96ed]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [3357a24]
+- Updated dependencies [1c13844]
+- Updated dependencies [8f637fe]
+- Updated dependencies [16aa2a1]
+- Updated dependencies [a214433]
+- Updated dependencies [c087a03]
+- Updated dependencies [2a93707]
+- Updated dependencies [c12fbdd]
+- Updated dependencies [35d0ed2]
+- Updated dependencies [ed0c118]
+- Updated dependencies [617d557]
+- Updated dependencies [7e78a4d]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [c880dac]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [edc21c4]
+- Updated dependencies [83f3f17]
+- Updated dependencies [adfbca4]
+- Updated dependencies [6184b14]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [5a53ada]
+- Updated dependencies [7d991ab]
+- Updated dependencies [14f572c]
+- Updated dependencies [ba971d9]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bf6ae59]
+- Updated dependencies [2d181e0]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [35f3285]
+- Updated dependencies [0e91235]
+- Updated dependencies [8d43080]
+- Updated dependencies [a0b1c04]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [654a8cc]
+- Updated dependencies [8365b9f]
+- Updated dependencies [71867f6]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [46ef353]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [7514e6b]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [90bbb78]
+- Updated dependencies [b107824]
+- Updated dependencies [6a318a2]
+- Updated dependencies [726605f]
+- Updated dependencies [c2d62e4]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [640d5f9]
+- Updated dependencies [a9b772d]
+- Updated dependencies [1c01a6f]
+- Updated dependencies [ec40424]
+- Updated dependencies [d25c799]
+- Updated dependencies [161d6d9]
+- Updated dependencies [bf389a8]
+- Updated dependencies [3ac0107]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [e24ed6a]
+- Updated dependencies [d4c984e]
+- Updated dependencies [27342ed]
+- Updated dependencies [e46e723]
+- Updated dependencies [40bbd9b]
+- Updated dependencies [f7eda88]
+- Updated dependencies [f586b7f]
+- Updated dependencies [b26f06f]
+- Updated dependencies [5717183]
+- Updated dependencies [f981e0e]
+- Updated dependencies [0b0e31f]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [1795479]
+- Updated dependencies [c3ba1be]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [a325173]
+- Updated dependencies [a325173]
+- Updated dependencies [e15f44a]
+- Updated dependencies [58cd18d]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [2c126c1]
+- Updated dependencies [ebb175a]
+- Updated dependencies [82d20a8]
+- Updated dependencies [c615eb4]
+- Updated dependencies [12a5f19]
+- Updated dependencies [adcf39b]
+- Updated dependencies [f740ce0]
+- Updated dependencies [89315ce]
+- Updated dependencies [f71b2f0]
+- Updated dependencies [cdaafd2]
+- Updated dependencies [27bd956]
+- Updated dependencies [bc03aef]
+- Updated dependencies [a8c5383]
+- Updated dependencies [c2d62e4]
+- Updated dependencies [acf6297]
+- Updated dependencies [ce32b01]
+- Updated dependencies [55fd362]
+- Updated dependencies [287ce5c]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [55fd362]
+- Updated dependencies [652d06d]
+- Updated dependencies [d7a984c]
+- Updated dependencies [99913b2]
+- Updated dependencies [c868d22]
+- Updated dependencies [c9f9536]
+- Updated dependencies [37370d5]
+- Updated dependencies [29fe7b4]
+- Updated dependencies [ccea750]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [202afe1]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [3924fdf]
+- Updated dependencies [90a72b3]
+- Updated dependencies [4a3693b]
+- Updated dependencies [43e8d62]
+- Updated dependencies [2ea54c2]
+- Updated dependencies [cebcf21]
+- Updated dependencies [7ec651c]
+- Updated dependencies [160f4db]
+- Updated dependencies [68d2158]
+- Updated dependencies [38391a9]
+- Updated dependencies [c46cae2]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [03fdce3]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [8774649]
+- Updated dependencies [1111cec]
+- Updated dependencies [53a5e3e]
+- Updated dependencies [6e512c9]
+- Updated dependencies [27a0c43]
+- Updated dependencies [08128a2]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [8069d8b]
+- Updated dependencies [6f97086]
+- Updated dependencies [764d2c9]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [33bc81f]
+- Updated dependencies [135bf33]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [4f9d413]
+- Updated dependencies [b7a139a]
+- Updated dependencies [e57965c]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [9ee5116]
+- Updated dependencies [ba0d567]
+- Updated dependencies [0021454]
+- Updated dependencies [4d1af26]
+- Updated dependencies [9247715]
+- Updated dependencies [1cc1eb5]
+- Updated dependencies [274f3a2]
+- Updated dependencies [3ab18c8]
+- Updated dependencies [15428bd]
+- Updated dependencies [b4eb83a]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [b1f211c]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [155b1b0]
+- Updated dependencies [67d0139]
+- Updated dependencies [a0a6aea]
+- Updated dependencies [f5917e5]
+- Updated dependencies [b0396a2]
+- Updated dependencies [b0396a2]
+- Updated dependencies [a0b32aa]
+- Updated dependencies [f6e2b2f]
+- Updated dependencies [adbb1ab]
+- Updated dependencies [a534355]
+- Updated dependencies [ffd01e2]
+- Updated dependencies [c2eaa7f]
+- Updated dependencies [23e517e]
+- Updated dependencies [101f479]
+- Updated dependencies [a9b772d]
+- Updated dependencies [a2ed15e]
+- Updated dependencies [23207d2]
+- Updated dependencies [0dbedad]
+- Updated dependencies [4a10dd7]
+- Updated dependencies [ddae5fa]
+- Updated dependencies [5c80183]
+- Updated dependencies [cec24da]
+- Updated dependencies [586a697]
+- Updated dependencies [b1556ca]
+- Updated dependencies [83101be]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [d29f99d]
+- Updated dependencies [fc32f68]
+- Updated dependencies [8f0048d]
+- Updated dependencies [2a09e09]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [808781b]
+- Updated dependencies [b046d89]
+- Updated dependencies [cbf4e83]
+- Updated dependencies [557de0e]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [3eaf46d]
+- Updated dependencies [2231b10]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [c2eaa7f]
+- Updated dependencies [825fd45]
+- Updated dependencies [e506e3a]
+- Updated dependencies [ce00944]
+- Updated dependencies [f6708fb]
+- Updated dependencies [5758d88]
+- Updated dependencies [8b4251f]
+- Updated dependencies [f5218bb]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [4e746b4]
+- Updated dependencies [ac31071]
+- Updated dependencies [e21975f]
+- Updated dependencies [a0b32aa]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/service-automation@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/plugin-audit@19.1.0
+  - @objectstack/runtime@19.1.0
+  - @objectstack/plugin-auth@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/service-datasource@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/plugin-security@19.1.0
+  - @objectstack/service-analytics@19.1.0
+  - @objectstack/service-settings@19.1.0
+  - @objectstack/plugin-approvals@19.1.0
+  - @objectstack/service-messaging@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/mcp@19.1.0
+  - @objectstack/service-knowledge@19.1.0
+  - @objectstack/plugin-sharing@19.1.0
+  - @objectstack/plugin-webhooks@19.1.0
+  - @objectstack/service-print@19.1.0
+  - @objectstack/service-storage@19.1.0
+  - @objectstack/plugin-email@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+  - @objectstack/service-package@19.1.0
+  - @objectstack/trigger-record-change@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/trigger-schedule@19.1.0
+  - @objectstack/trigger-api@19.1.0
+  - @objectstack/service-mailbox@19.1.0
+  - @objectstack/service-realtime@19.1.0
+  - @objectstack/service-job@19.1.0
+  - @objectstack/plugin-pinyin-search@19.1.0
+  - @objectstack/knowledge-pgvector@19.1.0
+  - @objectstack/service-cache@19.1.0
+  - @objectstack/service-push@19.1.0
+  - @objectstack/service-queue@19.1.0
+  - @objectstack/service-record-context@19.1.0
+  - @objectstack/service-segmenter@19.1.0
+  - @objectstack/service-sms@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes
