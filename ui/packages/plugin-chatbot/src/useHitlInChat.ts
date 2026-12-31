@@ -213,8 +213,8 @@ async function getJson(
     if (!response.ok) return null;
     return await parseJson(response);
   } catch {
-    // No answer (offline, no AI service): the card keeps its buttons; a press
-    // still meets the lapse `409` and draws Expired.
+    // No answer (offline, no AI service): the caller decides what the card
+    // draws without the row.
     return null;
   }
 }

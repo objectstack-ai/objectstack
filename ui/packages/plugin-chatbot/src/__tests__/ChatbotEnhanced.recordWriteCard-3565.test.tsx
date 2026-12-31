@@ -12,10 +12,12 @@
  * detector chain runs exactly as it does in the console.
  */
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import * as React from 'react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ChatbotEnhanced, type ToolDecisionState } from '../ChatbotEnhanced';
 import { uiMessagesToChatMessages } from '../mapMessages';
+import { useHitlInChat } from '../useHitlInChat';
 
 const CREATE = {
   status: 'pending_approval',
@@ -192,7 +194,7 @@ describe('ChatbotEnhanced — the record-write card (cloud#3565)', () => {
     const onOpenRecordForm = vi.fn(() => calls.push('open'));
     render(
       <ChatbotEnhanced
-        messages={transcript(CREATE)}
+        messages={transcript({ ...CREATE, pendingActionId: 'pa_to_form' })}
         onSendMessage={vi.fn()}
         onToolApprove={onToolApprove}
         onOpenRecordForm={onOpenRecordForm}
@@ -773,5 +775,66 @@ describe('ChatbotEnhanced — the record-write card header badge follows the dec
     expect(header()).toHaveTextContent('Error');
     expect(header()).not.toHaveTextContent('已写入');
     expect(header()).not.toHaveTextContent('Awaiting approval');
+  });
+});
+
+/**
+ * The card and the real hook, when every press is answered 502 and the row
+ * still reads `pending` (objectstack#46906).
+ */
+describe('ChatbotEnhanced — the record-write card after a failed press (objectstack#46906)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function Harness({ pendingActionId, onOpenRecordForm }: { pendingActionId: string; onOpenRecordForm: () => void }) {
+    const messages = React.useMemo(() => transcript({ ...CREATE, pendingActionId }), [pendingActionId]);
+    const hitl = useHitlInChat({ messages });
+    return (
+      <ChatbotEnhanced
+        messages={messages}
+        onSendMessage={vi.fn()}
+        onToolApprove={hitl.decide}
+        toolDecisions={hitl.decisions}
+        onOpenRecordForm={onOpenRecordForm}
+        {...LABELS}
+      />
+    );
+  }
+
+  /** Mounts the card, presses `button`, and waits until the failed press has settled. */
+  async function press(pendingActionId: string, button: string) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === 'POST'
+          ? new Response('', { status: 502 })
+          : Response.json({ id: pendingActionId, status: 'pending' }),
+      ),
+    );
+    const onOpenRecordForm = vi.fn();
+    const view = render(<Harness pendingActionId={pendingActionId} onOpenRecordForm={onOpenRecordForm} />);
+    fireEvent.click(screen.getByTestId(button));
+    await waitFor(() => expect(screen.getByTestId('record-write-decision')).toHaveAttribute('data-state', 'error'));
+    expect(await screen.findByTestId('record-write-cancel')).toBeEnabled();
+    return { onOpenRecordForm, view };
+  }
+
+  it.each(['record-write-confirm', 'record-write-cancel'])('%s: says why and keeps all three buttons', async (button) => {
+    await press(`pa_${button}`, button);
+    expect(screen.getByTestId('record-write-decision')).toHaveTextContent('HTTP 502');
+    expect(screen.getByTestId('record-write-confirm')).toBeEnabled();
+    expect(screen.getByTestId('record-write-open-form')).toBeEnabled();
+  });
+
+  it('打开完整表单 whose cancel failed offers no Confirm beside the open form, not even once the chat is opened again', async () => {
+    const { onOpenRecordForm, view } = await press('pa_form_502', 'record-write-open-form');
+    expect(onOpenRecordForm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('record-write-confirm')).toBeNull();
+
+    view.unmount();
+    render(<Harness pendingActionId="pa_form_502" onOpenRecordForm={vi.fn()} />);
+    expect(screen.getByTestId('record-write-cancel')).toBeEnabled();
+    expect(screen.queryByTestId('record-write-confirm')).toBeNull();
   });
 });
