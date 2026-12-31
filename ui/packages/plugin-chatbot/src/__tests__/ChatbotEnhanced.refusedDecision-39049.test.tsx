@@ -235,6 +235,7 @@ describe('ChatbotEnhanced — the buttons after a failed press (objectstack#4690
     await pressOnce(sent, 'APPROVE');
 
     await waitFor(() => expect(strip()).toHaveAttribute('data-state', 'error'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- one macrotask, so a wrong second read would have landed: proves the buttons do not come back
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(strip()).toHaveTextContent(body.error.message);
     expect(screen.queryByText('APPROVE')).toBeNull();
@@ -254,6 +255,7 @@ describe('ChatbotEnhanced — the buttons after a failed press (objectstack#4690
 
     await waitFor(() => expect(strip()).toHaveAttribute('data-state', state));
     if (state !== 'expired') await waitFor(() => expect(sent.reads()).toBe(2));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- one macrotask, so a wrong second read would have landed: proves the buttons do not come back
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(strip()).toHaveAttribute('data-state', state);
     expect(screen.queryByText('APPROVE')).toBeNull();
