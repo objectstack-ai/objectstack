@@ -708,7 +708,7 @@ export class KnowledgeServicePlugin implements Plugin {
       this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SOURCE_LABEL_HOOK_PACKAGE));
     }
     // [#38710 step 3] The handlers of `sys_search_term.preview_terms`
-    // (Setup → Apps & AI → Search Terms → Preview Terms) and `add_stop_word`
+    // (Setup → Integrations & Developer → Search Terms → Preview Terms) and `add_stop_word`
     // (one offered stop word, written as the caller), which the segmenter's object declares and the
     // platform action door gates on `manage_platform_settings`: they read
     // through this service's own cut and the stores' counts.
@@ -1657,9 +1657,10 @@ function registerSyncStateObject(ctx: PluginContext, version: string): boolean {
     description: 'Registers sys_knowledge_sync_state (one row per knowledge source: last build, failed syncs) and its Setup entry.',
     objects: [SysKnowledgeSyncState],
     navigationContributions: [
-      // [#39058] After the Knowledge settings entry (priority 250, same group:
-      // Apps & AI, named directly).
-      { app: 'setup', group: 'group_apps_ai', priority: 251, items: [knowledgeSyncStateNavItem()] },
+      // [#47491] In the folded Integrations & Developer group, after Search
+      // Terms (510): a page to read when a source stops answering, not one to
+      // set up. The Knowledge settings page stays in Apps & AI.
+      { app: 'setup', group: 'group_integrations_dev', priority: 511, items: [knowledgeSyncStateNavItem()] },
     ],
   });
   return true;

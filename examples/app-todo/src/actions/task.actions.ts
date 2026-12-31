@@ -144,9 +144,9 @@ export const DeleteCompletedAction = defineAction({
   type: 'script',
   target: 'deleteCompletedTasks',
   locations: ['list'],
-  // Destructive + irreversible — flag as danger so Studio paints it red
-  // and the AI tool runtime routes through the HITL approval queue when
-  // `enableActionApproval` is on.
+  // Destructive + irreversible — `variant: 'danger'` paints it red and
+  // `confirmText` asks in the console; an agent's call is held for a person by
+  // `ai.requiresConfirmation` below, which is the only key that does it.
   variant: 'danger',
   confirmText: 'Permanently delete all completed tasks? This cannot be undone.',
   successMessage: 'Completed tasks deleted!',
@@ -155,8 +155,7 @@ export const DeleteCompletedAction = defineAction({
     exposed: true,
     description:
       'Permanently delete every completed todo task. Destructive and irreversible — only after the user confirms.',
-    // confirmText + variant:'danger' default this to requiring HITL approval;
-    // it registers only when enableActionApproval is on, then routes to the queue.
+    requiresConfirmation: true,
   },
 });
 

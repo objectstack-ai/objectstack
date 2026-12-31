@@ -36,6 +36,7 @@ import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { useDiscardQuestion } from '../../../chrome/DiscardQuestion.js';
 import { useRegisterUnsavedEdits } from '../../../chrome/unsavedEdits.js';
+import { usePublicFormLiveQuestion } from '../../../preview/PublicFormLiveQuestion.js';
 import { t, tFormat, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
@@ -400,6 +401,10 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     }
   };
 
+  // objectstack#47493 — a publish that opens the form to anyone asks first, on
+  // the switches this publish writes: a form Setup switched off stays off, so
+  // it is not asked about.
+  const liveQuestion = usePublicFormLiveQuestion();
   const publish = async () => {
     if (!open?.hasDraft || open.dirty || !open.at) return;
     setBusy('publish');
@@ -408,6 +413,8 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
       // The draft goes live with the sharing as it stands now: a draft that carries another is saved again first.
       const { enabled, allowAnonymous, draft } = await storedNow(open);
       if (!draft) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: open.model.title || open.model.name }));
+      const goingLive = { type: FORM_TYPE, name: open.model.name, packageId: open.at, ...(open.model.public ? { switches: { enabled, allowAnonymous } } : {}) };
+      if (!(await liveQuestion.confirm(client, [goingLive]))) return;
       const draftSharing: FormDoc = isDoc(draft.sharing) ? draft.sharing : {};
       if (open.model.public && ((draftSharing.enabled === true) !== enabled || (draftSharing.allowAnonymous === true) !== allowAnonymous)) {
         const body: FormDoc = { ...authorableForm(draft), sharing: { ...draftSharing, enabled, allowAnonymous } };
@@ -1050,6 +1057,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         )}
       </div>
       {discardQuestion.dialog}
+      {liveQuestion.dialog}
     </div>
   );
 }

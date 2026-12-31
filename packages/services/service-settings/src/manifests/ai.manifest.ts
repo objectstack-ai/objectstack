@@ -75,10 +75,7 @@ const manifest = {
   // No knowledge-base wording: the embedder section that serves the knowledge
   // service is contributed only where that service is mounted
   // (`aiEmbedderSettingsSpecifiers` below).
-  description:
-    'LLM provider, model and credentials used by the platform AI service. ' +
-    'The provider SDK package (e.g. @ai-sdk/openai) must be installed on the ' +
-    'host for the chosen provider to be loadable at runtime.',
+  description: "Which provider, model and key the platform's AI uses. Set it up before you use AI features. It affects the whole system.",
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',
@@ -108,7 +105,9 @@ const manifest = {
     { type: 'group', id: 'provider', label: 'Providers', required: false,
       description: 'Turn on each provider whose models may be used. The default provider is always on.' },
     { type: 'select', key: 'provider', label: 'Default provider', required: false,
-      description: 'Serves every request that names no model.',
+      description:
+        'Serves every request that names no model. The provider SDK package (e.g. @ai-sdk/openai) ' +
+        'must be installed on the server.',
       options: PROVIDER_OPTIONS,
     },
     { type: 'text', key: 'default_model', label: 'Default model', required: false,

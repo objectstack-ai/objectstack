@@ -1,16 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * An action that deletes and is open to AI without
- * `ai.requiresConfirmation: true` (`action-delete-unconfirmed`).
+ * An action that deletes, or that its author marks `variant: 'danger'`, open to
+ * AI without `ai.requiresConfirmation: true` (`action-delete-unconfirmed`).
  *
  * The confirmation gate every action door asks reads that one key, and only
  * its literal `true` (`actionConfirmationRefusal`, `@objectstack/runtime`).
  * `confirmText` is console dialog copy and gates no AI call. `mode: 'delete'`
  * and `variant: 'danger'` make `list_actions` report
  * `requiresConfirmation: true`, which is advice to the client: `run_action` runs
- * the call all the same. So an author who wrote a delete button with a confirm
- * dialog, and opened it to agents, has a delete no person is asked about.
+ * the call all the same. So an author who wrote a delete or a red cancel button
+ * with a confirm dialog, and opened it to agents, has a step no person is asked
+ * about.
  *
  * ## What counts as open to AI
  *
@@ -24,7 +25,7 @@
  * tool-record door runs that target with no `ai.exposed` of its own, and holds
  * the call for a person only when the action declares
  * `ai.requiresConfirmation: true` or the record its own
- * `requiresConfirmation: true`. So a record that binds a deleting action where
+ * `requiresConfirmation: true`. So a record that binds such an action where
  * neither is declared is reported, at the record, unless the action declares
  * `ai.exposed` itself: then the action's own finding stands, and its fix covers
  * the record. Not reported, because the door runs none of them unconfirmed:
@@ -48,15 +49,25 @@
  *   - an `api` action with `method: 'DELETE'`;
  *   - `mode: 'delete'`, the author's own word for it, whatever the type.
  *
- * Not read, so a missed finding and never a false one: a `flow` action whose
- * flow deletes (the delete is the flow's, not the action's), a delete behind a
- * `POST` endpoint or a named handler with no `mode: 'delete'`, and an action
- * that cancels, voids or closes a record by changing a field. Whether a status
- * change can be taken back is the app's to know, not a fact of the metadata.
+ * ## What counts as dangerous
+ *
+ * `variant: 'danger'`, the author's own mark, and the second signal
+ * `actionLooksDestructive` (`@objectstack/runtime`) reads beside
+ * `mode: 'delete'`. It is how a cancel, a void or a close by status change comes
+ * under the rule. An action that also deletes is one finding, worded as a delete.
+ * `confirmText` alone is dialog copy, not a signal.
+ *
+ * Not read, so a missed finding and never a false one, unless the action carries
+ * `variant: 'danger'`: a `flow` action whose flow deletes (the delete is the
+ * flow's, not the action's), a delete behind a `POST` endpoint or a named handler
+ * with no `mode: 'delete'`, and an action that cancels, voids or closes a record
+ * by changing a field. Whether a status change can be taken back is the app's to
+ * know: without the author's mark it is not a fact of the metadata, and an
+ * action's name is never read as one.
  *
  * ## Severity
  *
- * Never an error: an unconfirmed delete works, and may be meant. `warning`
+ * Never an error: an unconfirmed call works, and may be meant. `warning`
  * when the key is absent. `info` when the author wrote
  * `requiresConfirmation: false`: `ActionAiSchema` defines that as the
  * assertion that the action is safe without a person, so the finding states
@@ -118,8 +129,20 @@ function deletesBy(action: AnyRec): string | undefined {
 }
 
 /**
- * Flag each action that deletes and is open to AI, by its own `ai.exposed` or
- * through a tool record that binds it, where nothing declares a confirmation.
+ * Why a person should be asked before the action runs, as the predicate of "the
+ * action …": it deletes, or else its author marks it dangerous. A delete comes
+ * first, so an action that is both keeps the wording that says what it does.
+ */
+function asksForConfirmationBecause(action: AnyRec): string | undefined {
+  const how = deletesBy(action);
+  if (how) return `deletes (${how})`;
+  return action.variant === 'danger' ? "is marked dangerous by its author (`variant: 'danger'`)" : undefined;
+}
+
+/**
+ * Flag each action that deletes or is marked dangerous, and is open to AI, by its
+ * own `ai.exposed` or through a tool record that binds it, where nothing declares
+ * a confirmation.
  * Pure `(stack) => Finding[]`. The runtime `action` and `object` doors run it
  * as the CLI does; a write there carries no `tools`, so a binding is judged by
  * the CLI commands alone. Returns findings (empty = clean).
@@ -135,8 +158,8 @@ export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteCon
     const ai = action.ai;
     if (!isRec(ai) || ai.exposed !== true || ai.requiresConfirmation === true) return;
     if (!hasHeadlessInvocationPath(action)) return;
-    const how = deletesBy(action);
-    if (!how) return;
+    const because = asksForConfirmationBecause(action);
+    if (!because) return;
 
     const name = strName(action.name) ?? `#${index}`;
     const objectName = owner ?? strName(action.objectName);
@@ -151,7 +174,7 @@ export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteCon
       where: `action "${name}"${objectName ? ` on object "${objectName}"` : ''}`,
       path: `${path}.ai${declaredSafe ? '.requiresConfirmation' : ''}`,
       message:
-        `Action "${name}" is open to AI and deletes (${how}), and ` +
+        `Action "${name}" is open to AI and ${because}, and ` +
         (declaredSafe
           ? 'declares `ai.requiresConfirmation: false`'
           : 'does not declare `ai.requiresConfirmation: true`') +
@@ -168,7 +191,7 @@ export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteCon
     const owner = strName(obj.name);
     recordsOf(obj.actions).forEach((action, i) => check(action, `objects[${oi}].actions[${i}]`, i, owner));
   });
-  return [...findings, ...boundDeletes(stack)];
+  return [...findings, ...boundActions(stack)];
 }
 
 /** An action on a system table: no tool record opens one (`systemObjectActionExposureError`, `@objectstack/runtime`). */
@@ -176,11 +199,11 @@ const isOnSystemObject = (objectName: string | undefined): boolean => /^sys_/i.t
 
 /**
  * The tool-record half: each record of the stack's own package that binds a
- * deleting action nothing confirms. The record is the subject, so `tools` is
- * read as a walked collection and the actions are resolved only once a record
- * needs them: `os lint --item` still judges a lone action by the half above.
+ * deleting or dangerous action nothing confirms. The record is the subject, so
+ * `tools` is read as a walked collection and the actions are resolved only once a
+ * record needs them: `os lint --item` still judges a lone action by the half above.
  */
-function boundDeletes(stack: AnyRec): ActionDeleteConfirmationFinding[] {
+function boundActions(stack: AnyRec): ActionDeleteConfirmationFinding[] {
   const findings: ActionDeleteConfirmationFinding[] = [];
   const candidates = recordsOf(subjectCollection(stack, 'tools')).flatMap((tool, index) => {
     const binding = tool.binding;
@@ -203,8 +226,8 @@ function boundDeletes(stack: AnyRec): ActionDeleteConfirmationFinding[] {
     const { action } = target;
     const ai = isRec(action.ai) ? action.ai : {};
     if (ai.exposed === true || ai.requiresConfirmation === true || !hasHeadlessInvocationPath(action)) continue;
-    const how = deletesBy(action);
-    if (!how) continue;
+    const because = asksForConfirmationBecause(action);
+    if (!because) continue;
 
     const declaredSafe = ai.requiresConfirmation === false;
     findings.push({
@@ -214,7 +237,7 @@ function boundDeletes(stack: AnyRec): ActionDeleteConfirmationFinding[] {
       path: `tools[${index}].binding`,
       message:
         `Tool record "${toolName}" opens action "${name}"${objectName ? ` on object "${objectName}"` : ''} to AI, ` +
-        `and the action deletes (${how}). ` +
+        `and the action ${because}. ` +
         (declaredSafe
           ? 'The action declares `ai.requiresConfirmation: false`, and the record does not declare `requiresConfirmation: true`'
           : 'Neither the record declares `requiresConfirmation: true` nor the action `ai.requiresConfirmation: true`') +

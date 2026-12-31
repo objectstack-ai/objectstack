@@ -213,7 +213,7 @@ describe('#39058 — the knowledge entries name their new Setup group', async ()
       // This boot mounts the settings service too, whose Branding entry is its own.
       .filter((c) => (c.items as NavItem[]).some((i) => /knowledge/.test(String(i.id))));
 
-  it('both contributions name group_apps_ai and draw no retired-group-id diagnostic', () => {
+  it('each contribution names its current group and draws no retired-group-id diagnostic', () => {
     const contributions = setupContributions();
     expect(
       contributions
@@ -221,7 +221,8 @@ describe('#39058 — the knowledge entries name their new Setup group', async ()
         .sort((a, b) => (a[1] as number) - (b[1] as number)),
     ).toEqual([
       ['group_apps_ai', 250, ['nav_settings_knowledge']],
-      ['group_apps_ai', 251, ['nav_knowledge_sync_states']],
+      // #47491: Knowledge Sync Status moved to the folded group, after Public Forms (500).
+      ['group_integrations_dev', 511, ['nav_knowledge_sync_states']],
     ]);
     expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions as any)).toEqual([]);
     // Non-vacuity: the retired id these entries used to spell is reported.

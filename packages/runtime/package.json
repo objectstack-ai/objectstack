@@ -76,6 +76,7 @@
     "@libsql/client": "^0.18.0",
     "@objectstack/mcp": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
+    "@objectstack/plugin-audit": "workspace:*",
     "@objectstack/plugin-hono-server": "workspace:*",
     "@objectstack/plugin-sharing": "workspace:*",
     "@objectstack/service-analytics": "workspace:*",

@@ -46,7 +46,8 @@
  * (objectstack#35548): one bar, 48px from 768px up (`PAGE_BAR_HEIGHT`,
  * objectstack#43758), the object's single-colour icon and its name at 14px,
  * and the actions; no accent hairline, no icon tile, no subtitle. Inside the Setup app the Setup posture still wins, so every Setup
- * page keeps one header shape.
+ * page keeps one header shape; an object's description wraps there instead of
+ * being cut (objectstack#47492).
  *   [icon] Name [kind]                             [actions...]
  *
  * Column posture — a metadata column page (`utility`, `home`, `app`) passes
@@ -290,6 +291,9 @@ export function PageHeader({
   // would draw a second `h1` above the column's.
   const column = posture === 'column';
   const setup = inSetup && !column;
+  // objectstack#47492 — an object's list page in Setup: its description says
+  // what the page is for, so it wraps and is never cut.
+  const wrapsDescription = setup && posture === 'list';
   // objectstack#35548 — the list page's bar; Setup's posture outranks it.
   const list = (posture === 'list' && !setup) || column;
   // objectstack#43766 — every other page outside Setup draws that bar too,
@@ -441,7 +445,10 @@ export function PageHeader({
                   every other Setup page's does. */}
               <p
                 ref={descriptionRef}
-                className="min-h-[18px] truncate text-xs leading-[18px] text-muted-foreground"
+                className={cn(
+                  'min-h-[18px] text-xs leading-[18px] text-muted-foreground',
+                  wrapsDescription ? 'wrap-anywhere' : 'truncate',
+                )}
                 data-testid="page-header-description"
               >
                 {breadcrumb}

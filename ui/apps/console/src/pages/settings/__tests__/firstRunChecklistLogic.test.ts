@@ -386,10 +386,12 @@ describe('kept answers: per device, workspace, user and capability set, each wit
   });
 
   it.each([
-    ['sys_invitation', ['assistant']],
-    ['sys_api_key', ['colleagues']],
+    ['sys_invitation', ['assistant', 'positions']],
+    ['sys_user_position', ['assistant', 'colleagues']],
+    ['sys_member', ['assistant']],
+    ['sys_api_key', ['colleagues', 'positions']],
     ['*', []],
-    ['deal', ['assistant', 'colleagues']],
+    ['deal', ['assistant', 'colleagues', 'positions']],
   ])('a write to %s leaves %j, in every record this device holds', (objectName, left) => {
     const data = memory().data;
     const storage: ChecklistStorage = {
@@ -405,6 +407,7 @@ describe('kept answers: per device, workspace, user and capability set, each wit
     for (const key of keys) {
       keepAnswer(storage, key, HELD, 'assistant', { connected: true }, T0);
       keepAnswer(storage, key, HELD, 'colleagues', { invited: true, actions: [] }, T0);
+      keepAnswer(storage, key, HELD, 'positions', { assigned: true }, T0);
     }
     forgetAnswersOfSource(storage, objectName);
     for (const key of keys) expect(Object.keys(keptAnswers(storage, key, HELD, T0)).sort()).toEqual(left);
@@ -533,8 +536,8 @@ describe('completion: the basics are required; mail, invite and both AI rows are
     expect(checklistCompletion(rows)).toEqual({ done: 4, total: 5, complete: false, allDone: false });
   });
 
-  it('exactly the four rows the rulings name are optional on the platform', () => {
-    for (const id of ['mail', 'invite', 'ai_provider', 'connect_assistant']) expect(isOptionalRow(id)).toBe(true);
+  it('exactly these five rows are optional on the platform', () => {
+    for (const id of ['mail', 'invite', 'assign_positions', 'ai_provider', 'connect_assistant']) expect(isOptionalRow(id)).toBe(true);
     for (const id of ['organization_basics', 'first_app', 'first_record']) expect(isOptionalRow(id)).toBe(false);
   });
 

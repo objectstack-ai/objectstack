@@ -32,7 +32,7 @@ export default {
   "apps/console/src/pages/docs-portal.test.tsx": ["200bff66aa","200bff66aa","200bff66aa","200bff66aa","292a011d9c","29d0e2021b","51b220371d","5e21f6e0f0","6ec93aaf56","6ec93aaf56","6ec93aaf56","91c6e7e394","91c6e7e394","91c6e7e394","abdf1d0414","c77b67ac34","c77b67ac34","ec0d5d70d2","edea74882f","edea74882f"],
   "apps/console/src/pages/docs-portal.uncategorizedScope-11340.test.tsx": ["10c1c9c422"],
   "apps/console/src/pages/settings/__tests__/BrandingLogoUpload.test.tsx": ["712dab00be"],
-  "apps/console/src/pages/settings/__tests__/FirstRunChecklist.test.tsx": ["913e633839","913e633839","ac74cdce69","b1c430ecd0","b847ca3640","c780248679"],
+  "apps/console/src/pages/settings/__tests__/FirstRunChecklist.test.tsx": ["ac74cdce69","b1c430ecd0","b847ca3640","c780248679"],
   "apps/console/src/pages/settings/__tests__/SettingsHub.adminManaged-29085.test.tsx": ["197a17f9a0"],
   "apps/console/src/pages/settings/__tests__/SettingsView.confirmOff-30500.test.tsx": ["bf6a9c4fc3"],
   "apps/console/src/pages/settings/__tests__/SettingsView.i18n-4024.test.tsx": ["ad87723597","f46bdb3e22"],

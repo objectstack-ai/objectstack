@@ -190,9 +190,6 @@ const PLATFORM_SETTINGS_ENTRIES = [
   // group_access_sharing: plugin-sharing's entries.
   'Sharing Rules',
   'Sharing Details',
-  // group_audit_data
-  'Data Retention',
-  'File Storage',
   // group_notifications
   'Email Channel',
   'SMS Channel',
@@ -205,6 +202,8 @@ const PLATFORM_SETTINGS_ENTRIES = [
   'OAuth Applications',
   'Datasources',
   'Public Forms',
+  'Data Retention',
+  'File Storage',
 ];
 
 export const ROLES = {
@@ -229,12 +228,12 @@ export const ROLES = {
       'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
       'Routing & Approvals': ['Requests', 'Approval History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
-      'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
+      'Audit & Data': ['Audit Log', 'Recycle Bin'],
       'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
       Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences', 'Delivery Log'],
       'Login & Security': ['Sign-in Methods', 'Access policy', 'Active Sessions'],
-      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms'],
+      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
     },
     exact: ['Access & Sharing'],
     // Retired from Setup by the epic: the All Settings hub (the command palette
