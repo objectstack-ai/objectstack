@@ -59,6 +59,7 @@ import { resolvePageVarTokens } from '../utils/resolvePageVarTokens.js';
 import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/flowLaunch.js';
 import { useScreenFlowQueue } from './useScreenFlowQueue.js';
 import { useDialogRunToasts } from './useDialogRunToasts.js';
+import { raiseWithUndo, toastUndoFailure } from './undoToast.js';
 import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
@@ -243,8 +244,8 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   const refresh = useCallback(() => { onRefresh?.(); }, [onRefresh]);
 
   // Global undo/redo (Ctrl+Z / Ctrl+Shift+Z), backed by the dataSource. The
-  // success toast's "Undo" button calls `undoCtl.undo()` for `undoable` actions
-  // (the ActionRunner has already pushed the operation onto the UndoManager).
+  // success toast's "Undo" button of an `undoable` action undoes that action's
+  // own operation, which the ActionRunner has already pushed onto the UndoManager.
   // The confirmation it raises reads the session's language, as the button's
   // own label does (objectui#11056).
   const undoCtl = useGlobalUndo({
@@ -256,6 +257,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       refresh();
       toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
+    onError: (_op, error) => toastUndoFailure(t, error),
   });
 
   // Promise-based confirm / param / result dialogs.
@@ -457,14 +459,14 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     // Undo the success variant carries. A failed run passes neither, only
     // how long it stays; with nothing to carry the toast is raised bare.
     if (options?.type === 'error') {
-      const errorOptions = {
-        ...(options.duration !== undefined ? { duration: options.duration } : {}),
-        ...(options.description ? { description: options.description } : {}),
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      };
-      const id = Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      const id = raiseWithUndo(options.undo, undoCtl, (button) => {
+        const errorOptions = {
+          ...(options.duration !== undefined ? { duration: options.duration } : {}),
+          ...(options.description ? { description: options.description } : {}),
+          ...button,
+        };
+        return Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      });
       // objectstack#46050 — a refusal stays until it is closed; the runner
       // closes it when the action runs again.
       return () => { toast.dismiss(id); };
@@ -473,37 +475,31 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     // runner's success toast on its warning variant, the warnings under the
     // title, the Undo button kept (the same toast a record save raises).
     if (options?.type === 'warning') {
-      toast.warning(message, {
+      raiseWithUndo(options.undo, undoCtl, (button) => toast.warning(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      });
+        ...button,
+      }));
       return;
     }
     // objectstack#38103 — the notice a hook on the write set, alone, when the
     // runner's success toast is off: the hook's words as an info toast.
     if (options?.type === 'info') {
-      toast.info(message, {
+      // objectstack#40960 — an outcome toned `info` keeps its Undo.
+      raiseWithUndo(options.undo, undoCtl, (button) => toast.info(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
-        // objectstack#40960 — an outcome toned `info` keeps its Undo.
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      });
+        ...button,
+      }));
       return;
     }
     // A success toast carries the write's notice under the title when a hook
     // set one (objectstack#38103), and the Undo button when the action has one.
-    toast.success(message, {
+    raiseWithUndo(options?.undo, undoCtl, (button) => toast.success(message, {
       duration: options?.duration,
       ...(options?.description ? { description: options.description } : {}),
-      ...(options?.undo
-        ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-        : {}),
-    });
+      ...button,
+    }));
   }, [undoCtl]);
 
   // A refusal the open param dialog shows gets no toast (objectstack#43605).

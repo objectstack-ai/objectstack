@@ -21,7 +21,7 @@
  * redirect handling, action chaining, custom handler registration.
  */
 
-import type { ActionContext, ActionResult, RunnableActionType, UIActionSchema } from '@object-ui/types';
+import type { ActionContext, ActionResult, RunnableActionType, UIActionSchema, UndoableOperation } from '@object-ui/types';
 import type { Action as SpecActionInput } from '@objectstack/spec/ui';
 import { ExpressionEvaluator } from '../evaluator/ExpressionEvaluator.js';
 import { actionCopySource, actionCopyText, fillTemplateHoles, fillTransitionalCopy, hasTemplateHoles, type ActionCopyTemplate } from './actionCopyTemplate.js';
@@ -703,8 +703,10 @@ export type ToastHandler = (message: string, options?: {
    *  warnings is a `warning` one; a notice alone keeps it a `success`. */
   description?: string;
   /** When set, the toast offers an "Undo" affordance (the runner has already
-   *  pushed the operation onto the global UndoManager). */
-  undo?: { label?: string };
+   *  pushed the operation onto the global UndoManager). `operation` is that
+   *  operation: a handler that undoes it, and not the newest one on the shared
+   *  stack, undoes this toast's own change (objectstack#47537). */
+  undo?: { label?: string; operation?: UndoableOperation };
 }) => unknown;
 
 /**
@@ -2790,7 +2792,7 @@ export class ActionRunner {
           type: tone,
           duration,
           ...(lines.length > 0 ? { description: lines.join('\n') } : {}),
-          undo: result.undo ? { label: this.runnerText(RUNNER_TEXT.undo) } : undefined,
+          undo: result.undo ? { label: this.runnerText(RUNNER_TEXT.undo), operation: result.undo } : undefined,
         });
       } else if (lines.length > 0 && !result.silent) {
         // The success toast is not shown (the author turned it off, or a

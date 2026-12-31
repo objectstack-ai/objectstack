@@ -336,7 +336,9 @@ export function InspectorComboField({
         align="start"
         className="w-[var(--radix-popover-trigger-width)] min-w-[14rem] p-0"
       >
-        <Command shouldFilter={false}>
+        {/* The list opens with the current choice highlighted, so Enter pressed at
+            once keeps it. A value no row carries highlights nothing. */}
+        <Command shouldFilter={false} defaultValue={value}>
           <CommandInput value={search} onValueChange={setSearch} placeholder={searchPlaceholder} />
           <CommandList>
             {/* Drawn only where no row is: neither the typed text nor the empty value's row below. */}

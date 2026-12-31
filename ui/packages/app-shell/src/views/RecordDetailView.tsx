@@ -121,7 +121,7 @@ import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/Navig
 import { deriveRecordDetailSections } from './recordDetailSections.js';
 import type { FeedItem, RecordPageOperation, RecordPagePayload } from '@object-ui/types';
 import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
-import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler, ResultDialogOutcome } from '@object-ui/core';
+import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler, ResultDialogOutcome, UndoableOperation } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { endedApprovalOutcome } from './endedApprovalOutcome.js';
@@ -161,6 +161,7 @@ import {
 import { nativeShare } from '@object-ui/mobile';
 import { useActionModal } from '../hooks/useActionModal.js';
 import { useDialogRunToasts } from '../hooks/useDialogRunToasts.js';
+import { raiseWithUndo, toastUndoFailure } from '../hooks/undoToast.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
 import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
@@ -1949,22 +1950,23 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
       toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
+    onError: (_op, error) => toastUndoFailure(t, error),
   });
 
-  const raiseToast = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
+  const raiseToast = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string; operation?: UndoableOperation } }) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
     // Undo the success variant carries. A failed run passes neither, only
     // how long it stays; with nothing to carry the toast is raised bare.
     if (options?.type === 'error') {
-      const errorOptions = {
-        ...(options.duration !== undefined ? { duration: options.duration } : {}),
-        ...(options.description ? { description: options.description } : {}),
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      };
-      const id = Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      const id = raiseWithUndo(options.undo, undoCtl, (button) => {
+        const errorOptions = {
+          ...(options.duration !== undefined ? { duration: options.duration } : {}),
+          ...(options.description ? { description: options.description } : {}),
+          ...button,
+        };
+        return Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      });
       // objectstack#46050 — a refusal stays until it is closed; the runner
       // closes it when the action runs again.
       return () => { toast.dismiss(id); };
@@ -1973,37 +1975,31 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // runner's success toast on its warning variant, the warnings under the
     // title, the Undo button kept (the same toast a record save raises).
     if (options?.type === 'warning') {
-      toast.warning(message, {
+      raiseWithUndo(options.undo, undoCtl, (button) => toast.warning(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      });
+        ...button,
+      }));
       return;
     }
     // objectstack#38103 — the notice a hook on the write set, alone, when the
     // runner's success toast is off: the hook's words as an info toast.
     if (options?.type === 'info') {
-      toast.info(message, {
+      // objectstack#40960 — an outcome toned `info` keeps its Undo.
+      raiseWithUndo(options.undo, undoCtl, (button) => toast.info(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
-        // objectstack#40960 — an outcome toned `info` keeps its Undo.
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      });
+        ...button,
+      }));
       return;
     }
     // A success toast carries the write's notice under the title when a hook
     // set one (objectstack#38103), and the Undo button when the action has one.
-    toast.success(message, {
+    raiseWithUndo(options?.undo, undoCtl, (button) => toast.success(message, {
       duration: options?.duration,
       ...(options?.description ? { description: options.description } : {}),
-      ...(options?.undo
-        ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-        : {}),
-    });
+      ...button,
+    }));
   }, [undoCtl]);
   // A refusal the open param dialog shows gets no toast (objectstack#45490).
   const toastHandler = useMemo(() => holdable(raiseToast), [holdable, raiseToast]);
