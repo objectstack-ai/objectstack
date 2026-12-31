@@ -81,7 +81,7 @@ function gatedFactory() {
       if (gates.length >= count) resolve();
       else waiting.push({ count, resolve });
     }),
-    gate: (name: string) => gates.filter((g) => g.spec.name === name).at(-1)!,
+    gate: (name: string) => gates.filter((g) => g.spec.name === name).pop()!,
   };
 }
 
