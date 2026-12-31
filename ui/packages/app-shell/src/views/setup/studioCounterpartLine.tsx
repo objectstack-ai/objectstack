@@ -3,7 +3,7 @@
 /**
  * The line under the title of a Setup list whose other half is designed in
  * Studio (objectstack#47493, ADR-0146): one sentence on what Studio holds, then
- * the way there. A page that Studio opened (`?studio=`) draws the way back in
+ * the way there, which brings the reader back (`setupArrival`). A page that Studio opened (`?studio=`) draws the way back in
  * its place, so the line never holds two.
  *
  * It is a line and not a header button, because a phone draws no header row.
@@ -19,10 +19,11 @@
 
 import * as React from 'react';
 import { Info } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { usePermissions } from '@object-ui/permissions';
 import { useInSetupApp } from '../../console/setupApp.js';
 import { StudioReturnButton, useStudioReturnPath } from '../StudioReturnButton.js';
+import { setupArrival } from '../studio-design/setupCounterpart.js';
 import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -49,6 +50,7 @@ export interface StudioCounterpartLineProps {
 export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: StudioCounterpartLineProps): React.ReactElement {
   const opensStudio = useOpensStudio();
   const back = useStudioReturnPath();
+  const { pathname, search } = useLocation();
   return (
     <div
       className="flex items-start gap-2 border-b bg-muted/30 px-3 sm:px-4 py-2 text-sm text-muted-foreground"
@@ -62,7 +64,8 @@ export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: 
             {' '}
             <Link
               to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, type)}
-              className="font-medium text-primary underline-offset-4 hover:underline"
+              state={setupArrival(`${pathname}${search}`)}
+              className="whitespace-nowrap font-medium text-primary underline-offset-4 hover:underline"
               data-testid={`${testId}-link`}
             >
               {t('topbar.viewInStudio')}

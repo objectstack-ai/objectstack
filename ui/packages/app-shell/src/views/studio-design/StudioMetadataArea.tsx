@@ -43,6 +43,7 @@
 
 import * as React from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { Badge } from '@object-ui/components';
 import { useMetadata } from '@object-ui/react';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
@@ -64,7 +65,7 @@ import {
 } from './metadataArea.js';
 import { holdsSetupAccess, studioAddressAfterSetupMove, studioAllLegSetupRedirect } from '../setup/accessDirectory.js';
 import { useStudioEntryPermissions } from './studioEntryPermissions.js';
-import { isSetupCounterpartType, setupCounterpartObject, setupCounterpartPath, type SetupCounterpartType } from './setupCounterpart.js';
+import { isSetupCounterpartType, readSetupArrival, setupCounterpartObject, setupCounterpartPath, type SetupCounterpartType } from './setupCounterpart.js';
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
@@ -523,25 +524,46 @@ const COUNTERPART_TEXT: Readonly<Record<SetupCounterpartType, string>> = {
 /**
  * objectstack#47493 — above the list of a type that Setup administers: what
  * Setup's page holds, and the link there, which comes back to this list.
- * Nothing for a reader who may not open that page, or where the deployment
+ * No sentence for a reader who may not open that page, or where the deployment
  * does not serve the object it lists (approvals not installed).
+ *
+ * A page that Setup opened, a list or an item, draws the way back to the Setup
+ * page it was opened from, in the link's place.
  */
-function SetupCounterpartStrip({ type, locale }: { type: SetupCounterpartType; locale: string }): React.ReactElement | null {
-  const { pathname, search } = useLocation();
+function SetupCounterpartStrip({ type, list, locale }: { type: SetupCounterpartType; list: boolean; locale: string }): React.ReactElement | null {
+  const { pathname, search, state } = useLocation();
   const { objects } = useMetadata() as { objects?: Array<{ name?: unknown } | null> };
-  const to = setupCounterpartPath(type, useStudioEntryPermissions(), `${pathname}${search}`);
+  const back = readSetupArrival(state);
+  const page = setupCounterpartPath(type, useStudioEntryPermissions(), `${pathname}${search}`);
   const object = setupCounterpartObject(type);
-  if (!to || (object && !objects?.some((o) => o?.name === object))) return null;
+  const to = list && (!object || objects?.some((o) => o?.name === object)) ? page : null;
+  if (!to && !back) return null;
+  const link = 'whitespace-nowrap font-medium text-primary underline-offset-4 hover:underline';
   return (
     <div
       role="note"
       data-testid="studio-area-setup-counterpart"
-      className="shrink-0 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground sm:px-6"
+      className="flex shrink-0 items-start justify-between gap-3 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground sm:px-6"
     >
-      {t(COUNTERPART_TEXT[type], locale)}{' '}
-      <Link to={to} className="font-medium text-primary underline-offset-4 hover:underline" data-testid="studio-area-setup-counterpart-link">
-        {t('engine.studio.area.assignments.open', locale)}
-      </Link>
+      {to && (
+        <p className="min-w-0">
+          {t(COUNTERPART_TEXT[type], locale)}
+          {!back && (
+            <>
+              {' '}
+              <Link to={to} className={link} data-testid="studio-area-setup-counterpart-link">
+                {t('engine.studio.setupCounterpart.open', locale)}
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+      {back && (
+        <Link to={back} className={`${link} inline-flex shrink-0 items-center gap-1`} data-testid="studio-area-setup-return">
+          <ArrowLeft className="h-3 w-3 rtl:-scale-x-100" aria-hidden="true" />
+          {t('engine.studio.setupCounterpart.back', locale)}
+        </Link>
+      )}
     </div>
   );
 }
@@ -596,7 +618,7 @@ export function StudioMetadataArea({
   // pair: Setup is its one write door (rulings 7865852152, 7867516071).
   const routeType = areaRouteType(pathname, basePath);
   const setupWritten = isStudioSetupWrittenType(routeType ?? undefined);
-  const listType = pathname.replace(/\/+$/, '') === `${basePath}/${routeType}` ? routeType : null;
+  const onList = pathname.replace(/\/+$/, '') === `${basePath}/${routeType}`;
   const readOnly = (packageId !== null && writable === false) || setupWritten;
   // objectstack#36897 — the list offers a create exactly where `AreaCreate`
   // opens one in the pair; never on a kernel package, which has none.
@@ -655,7 +677,7 @@ export function StudioMetadataArea({
           {setupWritten && (
             <SetupWrittenStrip setupPath={toSetup ? studioSetupWrittenTypePath(routeType ?? undefined) : null} locale={locale} />
           )}
-          {isSetupCounterpartType(listType) && <SetupCounterpartStrip type={listType} locale={locale} />}
+          {isSetupCounterpartType(routeType) && <SetupCounterpartStrip type={routeType} list={onList} locale={locale} />}
           <div className="min-h-0 flex-1 overflow-hidden">
           <React.Suspense fallback={<AreaLoading locale={locale} />}>
             {/* objectstack#42404 — an AI-service type's address on a deployment with no AI service. */}

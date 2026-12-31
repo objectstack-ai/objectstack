@@ -11,7 +11,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
 
@@ -82,6 +82,7 @@ vi.mock('../studio-design/packageSummaryRead.js', () => ({
 }));
 
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { readSetupArrival } from '../studio-design/setupCounterpart';
 import { AFTER_SUBMIT_RECIPE_URL, PublicFormsSetupPage } from './PublicFormsSetupPage';
 
 const sharing = (enabled?: boolean) => ({
@@ -115,9 +116,16 @@ function served(systemPermissions: string[]): MePermissionsAuthenticatedResponse
   } as MePermissionsAuthenticatedResponse;
 }
 
+/** Where the page is now, and the navigation's state. */
+function Where() {
+  const { pathname, state } = useLocation();
+  return <span data-testid="where">{JSON.stringify({ pathname, state })}</span>;
+}
+
 function host(systemPermissions: string[], address = '/') {
   return ({ children }: { children: ReactNode }) => (
     <MemoryRouter initialEntries={[address]}>
+      <Where />
       <MePermissionsProvider initialPermissions={served(systemPermissions)}>{children}</MePermissionsProvider>
     </MemoryRouter>
   );
@@ -185,6 +193,16 @@ describe('PublicFormsSetupPage', () => {
     expect(screen.getByTestId('public-form-row-loose')).toBeInTheDocument();
     expect(screen.queryByTestId('public-form-design-loose')).toBeNull();
     expect(screen.queryByTestId('studio-return')).toBeNull();
+  });
+
+  it.each(['public-form-design-web_to_lead', 'public-forms-new-in-studio'])('%s tells Studio which page to come back to', async (link) => {
+    fake.items = [form(true)];
+    const page = '/apps/setup/component/forms/public-forms';
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access'], page) });
+    fireEvent.click(await screen.findByTestId(link));
+    const now = JSON.parse(screen.getByTestId('where').textContent!);
+    expect(now.pathname).toMatch(/^\/studio\//);
+    expect(readSetupArrival(now.state)).toBe(page);
   });
 
   it('has no link to Studio for a reader who may not open it', async () => {

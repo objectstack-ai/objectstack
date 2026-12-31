@@ -4554,6 +4554,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.setupCounterpart.form': 'Public forms are switched on and off in Setup.',
   'engine.studio.setupCounterpart.flow': 'The approval requests and history that flows make are in Setup.',
   'engine.studio.setupCounterpart.assignmentRule': 'These rules come with apps. Your organization’s own rules are in Setup.',
+  'engine.studio.setupCounterpart.open': 'Open in Setup',
+  'engine.studio.setupCounterpart.back': 'Back to Setup',
   // objectstack#28569 — the area's form editor of an email template or a translation.
   'engine.studio.area.formEditor.locale': 'Locale {locale}',
   'engine.studio.area.formEditor.oneLocale': 'Only the {locale} version of this template is customized. {package}’s other languages of it stay as they are.',

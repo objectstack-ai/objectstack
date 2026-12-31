@@ -12,8 +12,14 @@
  *   the organization's own.
  *
  * So only a public form's link stands for the same item on both sides; the
- * other two say what the Setup page holds. The way back is the address's
- * (`withStudioReturn`): the Setup page draws 「Back to App Studio」 from it.
+ * other two say what the Setup page holds.
+ *
+ * Each direction carries its way back. To Setup, in the address
+ * (`withStudioReturn`): the Setup page draws 「Back to App Studio」 from it. To
+ * Studio, in the navigation's state ({@link setupArrival}), which a reload
+ * keeps: Studio's own back button leads to the open package's app whatever
+ * page the author came from (objectstack#36890 decision 5), so the area draws
+ * 「Back to Setup」 from this.
  *
  * This module holds no import of the designer's `t()`: the `form` list's
  * columns, which are read at boot, name it.
@@ -21,6 +27,7 @@
  * @module
  */
 
+import { isSetupAppSegment } from '../../console/setupApp.js';
 import { publicFormsPagePath } from '../setup/publicFormsRef.js';
 import { withStudioReturn } from './studioAddress.js';
 
@@ -65,4 +72,17 @@ export function setupCounterpartPath(
 ): string | null {
   if (!SETUP_COUNTERPART_CAPABILITIES.every((c) => systemPermissions?.includes(c))) return null;
   return withStudioReturn(COUNTERPARTS[type].path, from);
+}
+
+/** The state of a link from a Setup page to Studio: the page, to come back to. */
+export function setupArrival(setupAddress: string): { setupReturn: string } {
+  return { setupReturn: setupAddress };
+}
+
+/** The Setup page a navigation's state names, or `null` when it names none: a page of the Setup app and nothing else. */
+export function readSetupArrival(state: unknown): string | null {
+  const value = (state as { setupReturn?: unknown } | null | undefined)?.setupReturn;
+  if (typeof value !== 'string') return null;
+  const app = /^\/apps\/([^/?#]+)(?=[/?#]|$)/.exec(value)?.[1];
+  return isSetupAppSegment(app) ? value : null;
 }

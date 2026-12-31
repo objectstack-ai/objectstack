@@ -596,7 +596,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         </h2>
         {open && <span className="truncate font-mono text-xs text-muted-foreground">{open.model.name}</span>}
         {liveState && (
-          <span className="inline-flex items-center gap-1.5 text-xs" data-testid="public-form-live-state" data-on={liveState === 'on' ? 'true' : 'false'}>
+          <span className="ms-1 inline-flex items-center gap-1.5 text-xs" data-testid="public-form-live-state" data-on={liveState === 'on' ? 'true' : 'false'}>
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${liveState === 'on' ? 'bg-primary' : 'bg-muted-foreground/50'}`} aria-hidden="true" />
             {t(liveState === 'on' ? 'engine.studio.publicForms.liveOn' : 'engine.studio.publicForms.liveOff', locale)}
           </span>

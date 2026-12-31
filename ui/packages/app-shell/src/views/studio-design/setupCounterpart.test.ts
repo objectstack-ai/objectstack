@@ -3,7 +3,7 @@
 /** objectstack#47493 — the Setup page of each type Setup administers, and who is led there. */
 
 import { describe, expect, it } from 'vitest';
-import { isSetupCounterpartType, setupCounterpartObject, setupCounterpartPath } from './setupCounterpart';
+import { isSetupCounterpartType, readSetupArrival, setupArrival, setupCounterpartObject, setupCounterpartPath } from './setupCounterpart';
 import { readStudioReturn } from './studioAddress';
 
 const ADMIN = ['setup.access', 'manage_platform_settings', 'studio.access'];
@@ -35,4 +35,15 @@ describe('the types with a counterpart', () => {
     expect(setupCounterpartObject('flow')).toBe('sys_approval_request');
     expect(setupCounterpartObject('form')).toBeUndefined();
   });
+});
+
+describe('the way back to Setup', () => {
+  it.each(['/apps/setup/sys_assignment_rule', '/apps/com.objectstack.setup/component/forms/public-forms?x=1'])('is the page the link left: %s', (page) => {
+    expect(readSetupArrival(setupArrival(page))).toBe(page);
+  });
+
+  it.each([[null], [undefined], [{}], [{ setupReturn: 3 }], [setupArrival('/apps/crm/lead')], [setupArrival('/apps/setup-x')], [setupArrival('//evil.example/apps/setup')], [setupArrival('/studio')]])(
+    'is none for %j',
+    (state) => expect(readSetupArrival(state)).toBeNull(),
+  );
 });

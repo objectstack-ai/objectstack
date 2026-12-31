@@ -4060,6 +4060,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.setupCounterpart.form': '对外表单在系统设置中开启和停用。',
   'engine.studio.setupCounterpart.flow': '流程产生的审批请求和审批历史在系统设置中查看。',
   'engine.studio.setupCounterpart.assignmentRule': '这里是应用自带的规则。组织自己的规则在系统设置中。',
+  'engine.studio.setupCounterpart.open': '在系统设置中打开',
+  'engine.studio.setupCounterpart.back': '返回系统设置',
   'engine.studio.area.formEditor.locale': '语言 {locale}',
   'engine.studio.area.formEditor.oneLocale': '只定制此模板的 {locale} 版本，{package} 中它的其他语言版本保持不变。',
   'engine.studio.area.formEditor.translationWhole': '定制翻译会替换 {package} 的整个 {locale} 语言包：其中每一条文本都改由你的副本提供，包括未修改的条目。',

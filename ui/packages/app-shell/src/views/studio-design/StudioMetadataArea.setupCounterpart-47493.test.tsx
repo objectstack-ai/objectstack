@@ -87,7 +87,7 @@ import { StudioMetadataArea } from './StudioMetadataArea';
 import { FORM_LIST_COLUMNS } from './publicForm/formListColumns';
 import { registerMetadataResource } from '../metadata-admin/registry';
 import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
-import { setupCounterpartPath } from './setupCounterpart';
+import { setupArrival, setupCounterpartPath } from './setupCounterpart';
 import { t } from '../metadata-admin/i18n';
 import { registerDefaultMetadataSchemas } from '../metadata-admin/default-schemas';
 
@@ -105,10 +105,11 @@ vi.stubGlobal(
   vi.fn(async () => new Response(JSON.stringify({ success: false }), { status: 404, headers: { 'Content-Type': 'application/json' } })),
 );
 
-function mount(url: string, permissions: readonly string[] | undefined = ADMIN) {
+function mount(url: string, permissions: readonly string[] | undefined = ADMIN, state?: unknown) {
+  const [pathname, search] = url.split('?');
   return render(
     <StudioEntryPermissionsProvider value={permissions}>
-      <MemoryRouter initialEntries={[url]}>
+      <MemoryRouter initialEntries={[{ pathname, search: `?${search}`, state }]}>
         <Routes>
           <Route path="/studio/:packageId/metadata/*" element={<StudioMetadataArea packageId={PKG} />} />
         </Routes>
@@ -132,7 +133,7 @@ describe('the link to Setup above a list Setup administers', () => {
     const url = `${base}/${type}?package=${PKG}`;
     mount(url);
     await waitFor(() => expect(row(name)).not.toBeNull(), WAIT);
-    expect(strip()).toHaveTextContent(`${text} ${t('engine.studio.area.assignments.open', 'en-US')}`);
+    expect(strip()).toHaveTextContent(`${text} ${t('engine.studio.setupCounterpart.open', 'en-US')}`);
     expect(screen.getByTestId('studio-area-setup-counterpart-link')).toHaveAttribute('href', setupCounterpartPath(type, ADMIN, url)!);
   });
 
@@ -154,6 +155,33 @@ describe('the link to Setup above a list Setup administers', () => {
   it('CONTROL: the object list has none', async () => {
     mount(`${base}/object?package=${PKG}`);
     await waitFor(() => expect(row('note')).not.toBeNull(), WAIT);
+    expect(strip()).toBeNull();
+  });
+});
+
+describe('a page that Setup opened', () => {
+  const FROM = '/apps/com.objectstack.setup/component/forms/public-forms';
+
+  it.each([
+    ['a list', 'form', 'contact_us'],
+    ['a list in a deployment that holds no Setup page of it', 'flow', 'discount_approval'],
+  ])('%s goes back to that page, in the link’s place', async (_what, type, name) => {
+    if (type === 'flow') served.objects = [];
+    mount(`${base}/${type}?package=${PKG}`, ADMIN, setupArrival(FROM));
+    await waitFor(() => expect(row(name)).not.toBeNull(), WAIT);
+    expect(screen.getByTestId('studio-area-setup-return')).toHaveAttribute('href', FROM);
+    expect(screen.queryByTestId('studio-area-setup-counterpart-link')).toBeNull();
+  });
+
+  it('an item goes back to it too, and says nothing of the list', async () => {
+    mount(`${base}/form/contact_us?package=${PKG}`, ADMIN, setupArrival(FROM));
+    expect(await screen.findByTestId('studio-area-setup-return', {}, WAIT)).toHaveAttribute('href', FROM);
+    expect(strip()?.textContent).toBe(t('engine.studio.setupCounterpart.back', 'en-US'));
+  });
+
+  it('CONTROL: an item opened from elsewhere draws no strip', async () => {
+    mount(`${base}/form/contact_us?package=${PKG}`);
+    await screen.findByTestId('form-item-editor', {}, WAIT);
     expect(strip()).toBeNull();
   });
 });
