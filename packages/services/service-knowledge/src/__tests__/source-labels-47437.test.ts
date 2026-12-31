@@ -15,6 +15,7 @@ import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
 import type { KnowledgeService } from '../knowledge-service.js';
 import { bindSourceLabelHook, indexedSourcesOf } from '../knowledge-source-labels.js';
+import { indexKeyOf } from '../knowledge-source-registry.js';
 import { KNOWLEDGE_SYNC_STATE_OBJECT } from '../knowledge-sync-state.js';
 
 type Row = Record<string, unknown>;
@@ -101,6 +102,24 @@ describe('#47437 — a source is named in the reader\'s language on its sync-sta
     expect(one.source_label).toBe('知识文章');
     // The stored text is the author's, and the service's own reads get it.
     expect(await read({ ...SYSTEM, locale: 'zh-Hans' })).toEqual(['Help articles', 'Policies']);
+  });
+
+  it('keeps the stored labels of two packages\' sources of one name', async () => {
+    const { ql, read, service } = await boot(i18nService());
+    const hold = async (packageId: string, label: string) => {
+      service.registerMetadataSource(source('kb_articles', label), { packageId });
+      const id = indexKeyOf(packageId, 'kb_articles');
+      if (!(await ql.findOne(KNOWLEDGE_SYNC_STATE_OBJECT, { where: { id }, context: SYSTEM } as never))) {
+        await ql.insert(KNOWLEDGE_SYNC_STATE_OBJECT, { id, source: packageId, source_label: label, adapter: 'memory' }, { context: SYSTEM } as never);
+      }
+    };
+    service.unregisterSource('kb_articles');
+    await hold('com.acme.kb', 'Acme articles');
+    expect(await read(reader('zh-Hans'))).toContain('知识文章');
+    await hold('com.globex.kb', 'Globex articles');
+    const both = await read(reader('zh-Hans'));
+    expect(both).toEqual(expect.arrayContaining(['Acme articles', 'Globex articles']));
+    expect(both).not.toContain('知识文章');
   });
 
   it('keeps the stored label with no locale, no i18n service, or one that throws', async () => {

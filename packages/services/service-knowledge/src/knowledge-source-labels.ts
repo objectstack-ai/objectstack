@@ -15,7 +15,10 @@
  * A system read keeps the stored label: the service compares it with the
  * source's own to keep the row up to date. With no locale, no `i18n` service,
  * one that throws, or a source this node does not hold, the stored label
- * stands: a missing translation costs the language, never the read.
+ * stands: a missing translation costs the language, never the read. It stands
+ * too when two packages' sources share one name: the bundles are one per
+ * locale and keyed by the bare name, so the key cannot say whose label it
+ * translates (as for a queue, plugin-approvals' `declaredByOnePackage`).
  */
 
 import type { II18nService } from '@objectstack/spec/contracts';
@@ -46,9 +49,14 @@ export interface SourceLabelHookEngine {
 /** The source held under an index key, the id of its sync-state row. */
 export type IndexedSourceLookup = (key: string) => KnowledgeSourceDescription | undefined;
 
-/** {@link IndexedSourceLookup} over the sources `service` holds. */
+/** {@link IndexedSourceLookup} over the sources `service` holds, a name held twice answering `undefined`. */
 export function indexedSourcesOf(service: KnowledgeService): IndexedSourceLookup {
-  return (key) => describeIndexedSource.call(knowledgeServiceHost.of(service), key);
+  return (key) => {
+    const held = describeIndexedSource.call(knowledgeServiceHost.of(service), key);
+    if (!held) return undefined;
+    const sharesName = service.describeSources().filter((other) => other.source.name === held.source.name).length > 1;
+    return sharesName ? undefined : held;
+  };
 }
 
 type Row = Record<string, unknown>;
