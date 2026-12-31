@@ -503,9 +503,11 @@ Because every reader sees the system fields in their own language, give a field
 of yours a label that is not the platform's name for one of them in any of these
 languages. A visible field labelled `Eigentümer` beside `owner_id` is refused as
 `field-label-duplicate` by `os validate` and `os build`: a German reader would
-see two columns of that name. Relabel either field, in a translation bundle if
-only that language clashes, or set `hidden: true` on the one readers should not
-see.
+see two columns of that name. Relabel either field, or set `hidden: true` on the
+one readers should not see. If only that language clashes, you can relabel in a
+translation bundle; then also list the language in `supportedLocales`. Without
+that the check passes, but the translation is not served and the reader still
+sees both columns under one name.
 
 ### Which locales get checked
 

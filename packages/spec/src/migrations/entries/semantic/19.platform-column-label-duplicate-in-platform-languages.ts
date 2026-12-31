@@ -18,7 +18,9 @@ export const entry: SemanticMigration = {
   replacement:
     'Any one of: give the field another label; give the field a label of its own in that language in a translation '
     + 'bundle; give the platform column another label in that language in a translation bundle '
-    + '(`objects.OBJECT.fields.owner_id.label`); or set `hidden: true` on the field readers should not see. When the '
+    + '(`objects.OBJECT.fields.owner_id.label`); or set `hidden: true` on the field readers should not see. For either '
+    + 'translation, also list the language in `i18n.supportedLocales`: a translation in a language left out passes the '
+    + 'check but is not served, so the reader still sees two columns of one name. When the '
     + 'field only repeats the platform column, drop it and use the column. The refusal is `field-label-duplicate`, and '
     + 'it names both fields, the label and the language.',
   reason:
@@ -26,6 +28,9 @@ export const entry: SemanticMigration = {
     + 'everywhere else. They now read in all eleven platform languages, whether or not the project declares the '
     + 'language, so a German reader of the example sees two columns called Eigentümer and cannot tell which one they '
     + 'edit. The rule already compared every language those columns are translated into; the seven new ones join it. '
+    + 'The save of an object compares in the same eleven languages: a label equal to the translation of its source text '
+    + 'goes back to that source at the next save or in the stored-row migration, so an `owner_id` renamed to '
+    + '`Eigentümer` in Studio reads `Owner` again. A label that is not the translation of its source is kept. '
     + 'Measured at the change: none of the example apps of this repository and no object of HotCRM is newly refused. '
     + 'ADR-0087.',
   acceptanceCriteria:

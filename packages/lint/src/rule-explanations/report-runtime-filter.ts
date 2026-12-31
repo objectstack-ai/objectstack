@@ -208,7 +208,8 @@ export const FIELD_LABEL_DUPLICATE_EXPLANATION: RuleExplanation = {
       'the object already carried, nor for what is left of one after the extension took a field out of it. ' +
       'Nothing on the boot path runs the rule, so an installed app keeps ' +
       'loading. To fix it, give each ' +
-      'visible field its own label (a patched one in the `fieldPatches` entry that sets it; in the translation bundle too, when only a translation clashes; the publish ' +
+      'visible field its own label (a patched one in the `fieldPatches` entry that sets it; in the translation bundle too, when only a translation clashes, with that language listed in ' +
+      '`i18n.supportedLocales`, or the translation is not served; the publish ' +
       'door reads no bundle, the build does), set ' +
       '`hidden: true` on the field readers should not see, or drop the duplicate and use the platform\'s column.',
   ],

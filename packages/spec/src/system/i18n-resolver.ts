@@ -5085,7 +5085,7 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   },
   created_by: {
     en: 'Created By', 'zh-CN': '创建人', 'ja-JP': '作成者', 'es-ES': 'Creado por',
-    'zh-Hant': '建立者', ar: 'المُنشئ', fr: 'Créé par', 'pt-BR': 'Criado por', ru: 'Кем создано', de: 'Angelegt von', ko: '만든 사람',
+    'zh-Hant': '建立者', ar: 'المُنشئ', fr: 'Créé par', 'pt-BR': 'Criado por', ru: 'Кем создано', de: 'Erstellt von', ko: '만든 사람',
   },
   updated_at: {
     en: 'Last Modified At', 'zh-CN': '更新时间', 'ja-JP': '更新日時', 'es-ES': 'Actualizado el',
