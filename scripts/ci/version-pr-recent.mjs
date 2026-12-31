@@ -32,8 +32,9 @@
 //     GitHub starts a schedule minutes late (9 and 13 minutes on 2026-12-31), and
 //     the job waits behind a refresh already running; neither may decide this.
 //
-// The cost: a skipped tick leaves the PR for the next one, so a changeset can
-// wait up to RECENT_HOURS longer than the six hours. A dispatch is the cure, as before.
+// The cost: a skipped tick leaves the PR for the next one, so a changeset can wait
+// about nine hours instead of six: RECENT_HOURS more, and the half hour a refresh
+// takes at each end. A dispatch is the cure, as before.
 //
 // ## When GitHub cannot be read
 //
@@ -67,7 +68,7 @@ export function decide({ commit, now }) {
   const due = dueAt(now);
   const when = `last refreshed ${new Date(at).toISOString()}, this tick was due ${new Date(due).toISOString()}`;
   return at > due - RECENT_HOURS * HOUR_MS
-    ? { skip: true, reason: `${when}: less than ${RECENT_HOURS} hours apart, so its checks are left to finish` }
+    ? { skip: true, reason: `${when}: that is after the tick was due or less than ${RECENT_HOURS} hours before, so the PR's checks are left to finish` }
     : { skip: false, reason: when };
 }
 
@@ -111,6 +112,8 @@ export async function run({ env = process.env, now = Date.now(), fetchImpl = fet
 const RELEASE_WORKFLOW = '.github/workflows/release.yml';
 const CALL = 'node scripts/ci/version-pr-recent.mjs';
 const GUARD = "steps.recent.outputs.skip != 'true'";
+// The only two conditions a guarded step may carry, whole: a part of a longer one could be undone by an `||`.
+const GUARDED = [GUARD, `${GUARD} && steps.post_version.outputs.pending_before != '0'`];
 // Runs under always() and does nothing when no tree was rendered, so it needs no guard.
 const UNGUARDED = 'Restore the pre-version tree';
 
@@ -121,15 +124,15 @@ export function wiring(workflow) {
   const steps = job?.steps ?? [];
   const at = steps.findIndex((step) => String(step.run ?? '').trim() === CALL);
   if (at === -1) return [`version-pr never runs \`${CALL}\``];
+  if (at !== 1 || !String(steps[0].uses).startsWith('actions/checkout@')) findings.push('the step must come right after the checkout: a step before it runs on a skipped tick');
   if (steps[at].id !== 'recent') findings.push('the step is not `id: recent`, so nothing reads its answer');
   if (steps[at].if !== "github.event_name == 'schedule'") findings.push('the step must run on the schedule alone: a dispatch always refreshes');
   if (!steps[at].env?.GITHUB_TOKEN) findings.push('the step has no GITHUB_TOKEN');
   for (const step of steps.slice(at + 1)) {
     if (step.name === UNGUARDED) continue;
-    if (!String(step.if ?? '').split(' && ').includes(GUARD)) findings.push(`step "${step.name}" would run on a skipped tick`);
+    if (!GUARDED.includes(step.if)) findings.push(`step "${step.name}" would run on a skipped tick`);
   }
   if (!String(job.if).includes(`github.event.schedule == '0 */${TICK_HOURS} * * *'`)) findings.push(`version-pr's cron is not every ${TICK_HOURS} hours, so TICK_HOURS is wrong`);
-  if (job.concurrency?.['cancel-in-progress'] !== false || job.concurrency?.queue !== 'max') findings.push('version-pr must queue every run (`queue: max`): a tick that evicted a waiting dispatch and then skipped would lose that refresh');
   return findings;
 }
 
@@ -137,7 +140,7 @@ export function wiring(workflow) {
 // Self-test
 // ---------------------------------------------------------------------------
 
-const SELF_TEST_BATTERIES = Object.freeze({ decision: 9, reading: 5, wiring: 7 });
+const SELF_TEST_BATTERIES = Object.freeze({ decision: 9, reading: 5, wiring: 8 });
 const SELF_TEST_BATTERY_FLOOR = 3;
 let selfTestReachedVerdict = false;
 
@@ -209,7 +212,8 @@ async function selfTest() {
   t(W, 'the PR step without the guard is refused', refuses((job) => { delete job.steps.at(-1).if; }, 'skipped tick'));
   t(W, 'a new step without the guard is refused', refuses((job) => { job.steps.push({ name: 'new', run: 'true' }); }, '"new"'));
   t(W, 'another cron is refused', refuses((job) => { job.if = job.if.replace('*/6', '*/4'); }, 'TICK_HOURS'));
-  t(W, 'a group that evicts a waiting run is refused', refuses((job) => { delete job.concurrency.queue; }, 'queue: max'));
+  t(W, 'a guard undone by an || is refused', refuses((job) => { job.steps.at(-1).if += ' || always()'; }, 'skipped tick'));
+  t(W, 'a step between the checkout and the decision is refused', refuses((job) => { job.steps.splice(1, 0, { name: 'new', run: 'true' }); }, 'right after the checkout'));
 
   const declared = Object.keys(SELF_TEST_BATTERIES);
   if (declared.length < SELF_TEST_BATTERY_FLOOR) failures.push(`${declared.length} batteries declared, below the pinned ${SELF_TEST_BATTERY_FLOOR}`);

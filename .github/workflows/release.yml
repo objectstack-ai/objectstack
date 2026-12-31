@@ -127,7 +127,7 @@ name: Release
 # dispatch with `refresh_version_pr` when you want it current NOW (immediately
 # before a GA cut, say). A tick that comes less than two hours after a refresh is
 # skipped, so it cannot throw away the checks that refresh is waiting for; the
-# window is then up to eight hours (`scripts/ci/version-pr-recent.mjs`). The
+# window is then up to about nine hours (`scripts/ci/version-pr-recent.mjs`). The
 # bookkeeping is not time-critical — the changesets are already committed on main;
 # #4935 is only their rendering.
 #
@@ -250,7 +250,8 @@ on:
   # daily cron starts the snapshot preflight, never a stable publish.
   schedule:
     # 1. Version-PR bookkeeping (#11233): `version-pr` alone. Six-hourly is the
-    #    stale-window budget: #4935 renders changesets that are already
+    #    stale-window budget (about nine hours after a tick that was skipped,
+    #    `scripts/ci/version-pr-recent.mjs`): #4935 renders changesets that are already
     #    committed on main, so lateness costs nothing that cannot be bought back
     #    on demand with `refresh_version_pr` below.
     - cron: '0 */6 * * *'
@@ -392,13 +393,16 @@ jobs:
     # changed with the trigger (#11233) but did not go away: a scheduled tick can
     # still overlap the previous one if a refresh runs long, and an on-demand
     # dispatch is most likely to be fired precisely when someone is impatient
-    # with a tick already in flight. `queue: max` because a tick can now decide to
-    # do nothing (the step after the checkout): by default it would first evict a
-    # waiting dispatch, and that refresh would be lost.
+    # with a tick already in flight. An evicted PENDING run is harmless when the
+    # newest run refreshes: it regenerates the PR from scratch, so its result is the
+    # one that was wanted anyway. One case is not: a tick that evicts a dispatch
+    # waiting behind a running refresh, then skips because of that refresh. The
+    # dispatch shows as cancelled; dispatch again. `queue: max` is not the cure:
+    # it would run every waiting dispatch in turn, and each one throws away the
+    # checks of the one before.
     concurrency:
       group: release-version-pr-${{ github.ref }}
       cancel-in-progress: false
-      queue: max
     permissions:
       contents: write
       pull-requests: write
