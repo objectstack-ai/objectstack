@@ -134,6 +134,14 @@ export interface ScriptOrigin {
   object?: string;
   /** Hook/Action/Job name, used in error messages and traces. */
   name: string;
+  /**
+   * What to do instead of granting `capability`, or `undefined` for one that a
+   * body of this kind may be granted. Set by a caller whose bodies are never
+   * granted some of them (the script of a flow step), and only read where a
+   * call is denied. The runner takes it from here, not from the contract, so
+   * that the worker a job runs in does not load the contract's schemas.
+   */
+  ungrantable?: (capability: string) => string | undefined;
 }
 
 /**

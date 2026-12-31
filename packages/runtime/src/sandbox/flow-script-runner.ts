@@ -14,11 +14,15 @@
  * body that names one still reaches nothing.
  */
 
+import { FLOW_SCRIPT_CAPABILITIES, flowScriptCapabilityRefusal } from '@objectstack/spec/automation';
 import type { FlowScriptCall, FlowScriptRunner } from '@objectstack/spec/contracts';
 
 import { bodyLocalization, buildBodyLogSurface, type FactoryOptions } from './body-runner.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import type { ScriptContext, ScriptRunner } from './script-runner.js';
+
+const ungrantable = (capability: string): string | undefined =>
+  (FLOW_SCRIPT_CAPABILITIES as readonly string[]).includes(capability) ? undefined : flowScriptCapabilityRefusal(capability);
 
 export function flowScriptRunnerFactory(
   runner: ScriptRunner,
@@ -28,7 +32,7 @@ export function flowScriptRunnerFactory(
   return {
     runsAuthoredScripts,
     async run(call: FlowScriptCall): Promise<unknown> {
-      const origin = { kind: 'flow', name: `${call.flow}/${call.nodeId}` } as const;
+      const origin = { kind: 'flow', name: `${call.flow}/${call.nodeId}`, ungrantable } as const;
       const context = {
         timezone: call.timezone,
         ...(call.userId ? { userId: call.userId } : { isSystem: true }),

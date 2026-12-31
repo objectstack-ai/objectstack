@@ -97,4 +97,29 @@ describe('a script step that carries its script (#47329)', () => {
         expect((await engine.execute('count_days', { params: { days: 1 } } as any)).success).toBe(true);
         expect(calls).toHaveLength(1);
     });
+
+    it('judges the script the run executes, not the one armed under the name now', async () => {
+        wire({ runsAuthoredScripts: false });
+        engine.registerNodeExecutor({ type: 'hold', descriptor: { type: 'hold', name: 'Hold', version: '1.0.0', supportsPause: true, resumeAuthority: 'any' }, execute: async () => ({ success: true, suspend: true }) } as any);
+        const held = (source: string) => {
+            const flow = flowOf({ body: { ...body, source } });
+            flow.nodes.splice(1, 0, { id: 'hold', type: 'hold', label: 'Hold' });
+            flow.edges = [{ id: 'e0', source: 'start', target: 'hold' }, { id: 'e1', source: 'hold', target: 'compute' }, flow.edges[1]];
+            return flow;
+        };
+        engine.registerFlow('count_days', held('return 1;'));
+        const waiting = await engine.execute('count_days', { params: {} } as any);
+        expect(waiting.status).toBe('paused');
+
+        // The app's own version of the flow is armed while the run waits.
+        engine.registerFlow('count_days', held('return 2;'));
+        vi.spyOn(engine, 'flowCallerPackage').mockReturnValue('com.acme.leave');
+        const resumed = await engine.resume(waiting.runId!);
+        expect(resumed.error).toContain('OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1');
+        expect(calls).toEqual([]);
+
+        const fresh = await engine.execute('count_days', { params: {} } as any);
+        await engine.resume(fresh.runId!);
+        expect(calls.map((call) => call.body.source)).toEqual(['return 2;']);
+    });
 });

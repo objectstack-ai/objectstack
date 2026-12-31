@@ -10,7 +10,7 @@
  * and `outputVariable` takes what it returns.
  */
 
-import type { ScriptConfigParsed } from '@objectstack/spec/automation';
+import { collectFlowGraphs, type ScriptConfigParsed } from '@objectstack/spec/automation';
 import type { PluginContext } from '@objectstack/core';
 import { FLOW_SCRIPT_RUNNER_SERVICE, type AutomationContext, type FlowScriptRunner } from '@objectstack/spec/contracts';
 
@@ -25,6 +25,22 @@ function runnerOf(ctx: PluginContext): FlowScriptRunner | undefined {
     } catch {
         return undefined;
     }
+}
+
+/**
+ * Is the script this step runs the one an installed app's own code ships?
+ *
+ * Asked of the text, not only of the flow's name: a run that waited goes on
+ * with the version it started with, which may be one written in the
+ * environment although the app's own is armed under the name now. A text the
+ * armed packaged flow does not hold in this step counts as written in the
+ * environment.
+ */
+function shippedByAnApp(engine: AutomationEngine, context: AutomationContext, nodeId: string, source: string): boolean {
+    if (engine.flowCallerPackage(context) === null) return false;
+    const armed = engine.getRunFlow(context);
+    return armed !== null && collectFlowGraphs(armed).some(({ nodes }) => nodes.some((node) =>
+        node.id === nodeId && (node.config as { body?: { source?: unknown } } | undefined)?.body?.source === source));
 }
 
 export async function runScriptBody(
@@ -44,7 +60,7 @@ export async function runScriptBody(
     }
     // The flow an installed app's own code ships keeps its script where the
     // operator switched off the ones that were written in the environment.
-    if (!runner.runsAuthoredScripts && engine.flowCallerPackage(context) === null) {
+    if (!runner.runsAuthoredScripts && !shippedByAnApp(engine, context, nodeId, config.body.source)) {
         return {
             success: false,
             error:

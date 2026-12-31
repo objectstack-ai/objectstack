@@ -47,7 +47,6 @@ import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecor
 import { runWithLockWaitLimit } from '@objectstack/core';
 import type { ErrorCode } from '@objectstack/spec/api';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
-import { FLOW_SCRIPT_CAPABILITIES, flowScriptCapabilityRefusal } from '@objectstack/spec/automation';
 import { TransactionUnsupportedError, isUnlandedWriteRefusal, markHookTimeLimit } from '@objectstack/objectql';
 import { INSTALL_BATCH_RECORDS, batchGlobals, readBatchWrites } from './batch-records.js';
 import { actionBodyFunctionExpression, hookBodyFunctionExpression } from '@objectstack/lint/runtime';
@@ -2930,14 +2929,13 @@ function throwCapabilityDenial(
   capability: HookBodyCapability,
   message: string,
 ): never {
-  // [#47329] A flow step is never granted the ones that reach data, mail or the timeline.
-  const remedy = origin.kind === 'flow' && !(FLOW_SCRIPT_CAPABILITIES as readonly string[]).includes(capability)
-    ? flowScriptCapabilityRefusal(capability)
-    : `Grant it by adding '${capability}' to the ${origin.kind}'s body.capabilities.`;
   const refusal = Object.assign(
-    new Error(`${message.replace(/\.$/, '')}. ${remedy}`),
+    new Error(`${message.replace(/\.$/, '')}. Grant it by adding '${capability}' to the ${origin.kind}'s body.capabilities.`),
     { name: 'SandboxError', code: CAPABILITY_REFUSAL_CODE, status: CAPABILITY_REFUSAL_STATUS },
   );
+  // [#47329] A capability this kind of body is never granted: its owner says what to do instead.
+  const instead = origin.ungrantable?.(capability);
+  if (instead) refusal.message = `${message.replace(/\.$/, '')}. ${instead}`;
   throw hostErrorToVm(vm, refusal);
 }
 
