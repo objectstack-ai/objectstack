@@ -582,8 +582,9 @@ mixed-provenance comparison `record.due == previous.due`, where `previous`
 arrives from the driver as a `Date` while `record` arrives from a JSON payload as
 a `YYYY-MM-DD` string. A date that is known only while the formula runs is compared
 the same way: a date of a row (`record.tasks.exists(t, t.due == today())`) and one the
-formula computes (`coalesce(record.due, record.start) == today()`). `in` is not:
-write `record.dates.exists(d, d == today())`, not `today() in record.dates`.
+formula computes (`coalesce(record.due, record.start) == today()`). So is a date
+in a list, with `in` (`today() in record.dates`), and one inside two lists or two maps
+compared with `==` or `!=`.
 This applies to formulas, defaults, validation
 rules, and hook/flow conditions. Ordering (`< > <= >=`) against any of those
 calls converts the field the same way, so `record.due_date < addDays(today(), 30)`
