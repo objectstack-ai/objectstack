@@ -37,12 +37,20 @@
  *     object set (`nonObjectTables`), which is what keeps `os migrate plan`'s
  *     unmanaged-table sweep from reporting the table this apply created.
  *
+ * [#47325] The drift report both commands print reads the text collation of
+ * this table, which only MySQL has. On a primary that refuses to hand out its
+ * Knex instance, as the Turso REMOTE face does, the report must answer without
+ * asking for one. That face needs a server CI does not have, so its own
+ * refusal is put on the SQLite driver here. That the finding still appears on
+ * MySQL is `schema-migrate.text-collation-drift.integration.test.ts`; the real
+ * remote database is `apply.remote-face.integration.test.ts`.
+ *
  * The flag is SET for every boot here: the documented path must not depend on
  * it. That the boot itself creates nothing under the flag is
  * `@objectstack/service-package`'s `managed-path.test.ts`.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,6 +60,8 @@ import Database from 'better-sqlite3';
 // `import()`s that resolve through `dist/` (`check:test-source-alias`).
 import '@objectstack/runtime';
 import '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { TursoDriver } from '@objectstack/driver-turso';
 import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
 
 const COLUMNS = ['id', 'version', 'manifest', 'metadata', 'hash', 'created_at', 'updated_at'];
@@ -159,5 +169,21 @@ describe('os migrate plan / apply cover sys_packages, flag set (#23022)', () => 
     expect(packageWork(stack)).toEqual([]);
     // …and [#24059] the declaration still names it, from the same service.
     expect(stack.nonObjectTables).toEqual(['sys_packages']);
+  }, 300_000);
+
+  it.each(['plan', 'apply'] as const)('%s: the drift report does not ask a driver that is not MySQL for its Knex instance', async (mode) => {
+    const refuse = () => TursoDriver.prototype.getKnex.call({ isRemote: true } as unknown as TursoDriver);
+    expect(refuse).toThrow(expect.objectContaining({ code: 'NOT_IMPLEMENTED', status: 501 }));
+    const getKnex = vi.spyOn(SqlDriver.prototype, 'getKnex').mockImplementation(refuse);
+    try {
+      stack = await boot(mode);
+      expect(stack.driver).toBeInstanceOf(SqlDriver);
+      // The table whose collation would be read is declared on this boot.
+      expect(stack.nonObjectTables).toEqual(['sys_packages']);
+      expect(await stack.detectManagedDrift()).toEqual([]);
+      expect(getKnex).not.toHaveBeenCalled();
+    } finally {
+      getKnex.mockRestore();
+    }
   }, 300_000);
 });
