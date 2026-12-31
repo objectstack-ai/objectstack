@@ -438,8 +438,8 @@ describe('an ordering, and what is around it', () => {
       const result = celEngine.evaluate({ dialect: 'cel', source }, { now, record: holding('abc') });
       return result.ok ? undefined : result.error;
     };
-    expect(fault('coalesce(record.d) < today()')).toMatchObject({ kind: 'runtime', pos: { start: 0, end: 18 } });
-    expect(fault('coalesce(record.d) < today()')?.message).toContain('no such overload: dyn<string> < google.protobuf.Timestamp');
+    expect(fault('dyn(record.d) < today()')).toMatchObject({ kind: 'runtime', pos: { start: 0, end: 23 } });
+    expect(fault('dyn(record.d) < today()')?.message).toContain('no such overload: dyn<string> < google.protobuf.Timestamp');
     expect(fault('dyn(now()) < string(record.d)')?.message).toContain('no such overload: dyn<google.protobuf.Timestamp> < string');
   });
 
