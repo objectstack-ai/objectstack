@@ -3425,6 +3425,7 @@ const de = {
         openAsList: 'Als Liste öffnen',
         openEntryPage: 'Eintragsseite öffnen',
         openEntryPageHint: 'Die Eintragsseite listet alle Änderungen am selben Datensatz auf, die neueste zuerst.',
+        idNotCopied: 'Der Browser hat die ID nicht kopiert. Markieren Sie sie hier und kopieren Sie sie selbst.',
         openPresetAsList: '{{label}} als Liste öffnen',
         presets: 'Voreinstellungen',
         presetOtherSource: 'Diese Ansicht liest eine andere Datenquelle.',

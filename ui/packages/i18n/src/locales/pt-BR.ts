@@ -3519,6 +3519,7 @@ const pt = {
         openAsList: 'Abrir como lista',
         openEntryPage: 'Abrir a página da entrada',
         openEntryPageHint: 'A página da entrada lista todas as alterações do mesmo registro, da mais recente para a mais antiga.',
+        idNotCopied: 'O navegador não copiou o ID. Selecione-o aqui e copie-o manualmente.',
         openPresetAsList: 'Abrir {{label}} como lista',
         presets: 'Predefinições',
         presetOtherSource: 'Esta visualização lê outra fonte de dados.',

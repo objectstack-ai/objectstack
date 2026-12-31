@@ -53,6 +53,9 @@ import { redactDatasourceConfig, restoreRedactedConfig } from './datasource-conf
 import { planCredentialMigration } from './datasource-credential-migration.js';
 import { borrowedConnectorOf } from './datasource-connector-credential.js';
 import { ROUTE_SHADOWED_DATASOURCE_NAMES } from './datasource-route-reserved-names.js';
+import type { ConnectionFailure } from './connection-failure.js';
+import { connectionTestFailureOf, connectionTestSentence } from './connection-test-copy.js';
+import type { TestConnectionOptions } from './contracts/datasource-admin-service.js';
 import { sqliteDatabaseFilenameIssue } from './sqlite-database-filename.js';
 import type {
   IDatasourceAdminService,
@@ -366,6 +369,9 @@ export interface DatasourceCreateLanding {
   package?: string;
 }
 
+/** What a probe answers: the test's result and, for a failure it recognised, which one (#47393). */
+export type ProbeResult = TestConnectionResult & { failure?: ConnectionFailure };
+
 /**
  * Injected dependencies. The plugin supplies real implementations backed by the
  * driver registry, `IMetadataService` (runtime store), and the secret store;
@@ -373,7 +379,7 @@ export interface DatasourceCreateLanding {
  */
 export interface DatasourceAdminServiceConfig {
   /** Probe a connection live (driver connect + cheap round-trip). */
-  probe: (input: ProbeInput) => Promise<TestConnectionResult>;
+  probe: (input: ProbeInput) => Promise<ProbeResult>;
   /**
    * Why a datasource created here may not open the file its config names, or
    * `undefined` when it may: the judgement the connect makes
@@ -967,7 +973,19 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     };
   }
 
-  async testConnection(input: DatasourceDraft, secret?: SecretInput): Promise<TestConnectionResult> {
+  async testConnection(
+    input: DatasourceDraft,
+    secret?: SecretInput,
+    options?: TestConnectionOptions,
+  ): Promise<TestConnectionResult> {
+    const { failure, ...result } = await this.probeDraft(input, secret);
+    if (result.ok || !options) return result;
+    const settings = { driver: input?.driver, config: input?.config, secret: secret?.value };
+    return { ...result, error: connectionTestSentence({ error: result.error ?? '', failure }, settings, options.locale) };
+  }
+
+  /** The probe behind {@link testConnection}, its failure in the driver's own words. */
+  private async probeDraft(input: DatasourceDraft, secret?: SecretInput): Promise<ProbeResult> {
     // [#28612] First, and as a refusal (a `400` at the route) rather than a
     // failed probe: the probe below is built from the known keys only, so a
     // top-level `password` or any other key the schema refuses would vanish
@@ -1020,7 +1038,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
         ...(typeof queryTimeoutMs === 'number' ? { timeoutMs: queryTimeoutMs } : {}),
       });
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, ...connectionTestFailureOf(err) };
     }
   }
 
