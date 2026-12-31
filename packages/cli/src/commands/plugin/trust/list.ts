@@ -50,7 +50,7 @@ export default class PluginTrustList extends Command {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (json) { await emitJson({ error: 'boot_failed', message }, 1, { compact: true }); return; }
+      if (json) { await emitJson({ error: 'boot_failed', message, ...errorCodeFields(error) }, 1, { compact: true }); return; }
       printError(message);
       this.exit(1);
       return;

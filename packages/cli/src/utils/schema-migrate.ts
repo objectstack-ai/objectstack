@@ -89,6 +89,7 @@ import {
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
 import { platformDataDirectory } from './platform-data-directory.js';
+import { bootOverProjectDatabase, type UnbuiltProjectOption } from './unbuilt-stored-metadata.js';
 import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
 export type { PendingSchemaWork };
@@ -1182,9 +1183,8 @@ export const SKIPPED_SCHEMA_SYNC_NOTE =
   + 'declares and the database lacks is neither listed nor created here; on this transport the serving boot '
   + '(os serve / os start) creates it.';
 
-/** Boot the schema stack. Caller MUST call `shutdown()` when done. */
-export async function bootSchemaStack(
-  opts: {
+/** What {@link bootSchemaStack} takes. */
+export interface SchemaStackBoot extends UnbuiltProjectOption {
     /**
      * `true` when this run's stdout belongs to a machine-readable payload
      * (`--json`) — the boot then sends everything the kernel and its plugins
@@ -1487,8 +1487,21 @@ export async function bootSchemaStack(
      * examined none of its tables.
      */
     composeDeclaredDatasources?: boolean;
-  },
-): Promise<SchemaStack> {
+}
+
+/**
+ * Boot the schema stack. Caller MUST call `shutdown()` when done.
+ *
+ * [#47322] In a project without build output, on a database nobody named, it
+ * first asks which database the project declares: `./unbuilt-stored-metadata.ts`,
+ * for every caller that does not opt out of it by {@link UnbuiltProjectOption.unbuiltProject}.
+ */
+export async function bootSchemaStack(opts: SchemaStackBoot): Promise<SchemaStack> {
+  loadProjectEnvFiles(opts.projectRoot ?? process.cwd(), { dev: opts.serveFlags?.dev === true });
+  return bootOverProjectDatabase(opts, bootStack);
+}
+
+async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
   // Taken BEFORE the first line the boot can print. `createStandaloneStack`
   // announces a missing compiled artifact on `console.log` before any plugin
   // is constructed, so a reservation installed one statement later already

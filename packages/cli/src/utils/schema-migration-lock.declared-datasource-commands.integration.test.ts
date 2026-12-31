@@ -28,6 +28,10 @@
  * [#47291] And what `os migrate meta --stored` answers where the project has no
  * build output, so that the declaration is in the config alone, or nowhere.
  *
+ * [#47322] And what the commands beside it that compose no config read there.
+ * That no mode of any command answers without knowing its database is held for
+ * the whole family by `schema-migrate.one-shot-family.integration.test.ts`.
+ *
  * [#47290] And `os migrate organization-ownership` plans, writes and certifies
  * the declared default, and reads nothing from the local file beside it.
  *
@@ -51,9 +55,16 @@ import { generateEd25519KeyPair } from '@objectstack/core';
 import { RECORDED_BY_SENTINEL } from '@objectstack/metadata-protocol';
 import { ORGANIZATION_OWNERSHIP_MIGRATION_ID } from '@objectstack/spec/system';
 import { isExitSignal } from './format.js';
+import DbOrphans from '../commands/db/orphans.js';
+import MigrateAccountIssuer from '../commands/migrate/account-issuer.js';
+import MigrateActivityChangedFields from '../commands/migrate/activity-changed-fields.js';
 import MigrateApply from '../commands/migrate/apply.js';
+import MigrateCommentParentPair from '../commands/migrate/comment-parent-pair.js';
+import MigrateCommentParticipants from '../commands/migrate/comment-participants.js';
+import MigrateCommentReactions from '../commands/migrate/comment-reactions.js';
 import MigrateDuplicates from '../commands/migrate/duplicates.js';
 import MigrateFilesToReferences from '../commands/migrate/files-to-references.js';
+import MigrateListPreferences from '../commands/migrate/list-preferences.js';
 import MigrateMeta from '../commands/migrate/meta.js';
 import MigrateMultiValueColumns from '../commands/migrate/multi-value-columns.js';
 import MigrateOrganizationOwnership from '../commands/migrate/organization-ownership.js';
@@ -61,9 +72,12 @@ import MigratePackagelessOverlays from '../commands/migrate/packageless-overlays
 import MigratePlan from '../commands/migrate/plan.js';
 import MigrateProtocol from '../commands/migrate/protocol.js';
 import MigrateRecordedBy from '../commands/migrate/recorded-by.js';
+import MigrateResume from '../commands/migrate/resume.js';
 import MigrateSecurityCatalogOverlays from '../commands/migrate/security-catalog-overlays.js';
 import PluginTrustAdd from '../commands/plugin/trust/add.js';
 import PluginTrustList from '../commands/plugin/trust/list.js';
+import StorageOrphans from '../commands/storage/orphans.js';
+import UserSetPassword from '../commands/user/set-password.js';
 
 // [#10126] Pay the first transform of these dist-resolved workspace deps at
 // MODULE LOAD: the commands reach them through dynamic `import()`s inside
@@ -498,6 +512,100 @@ describe('[#47291] `os migrate meta --stored` in a project without build output'
   }, CASE_TIMEOUT_MS);
 });
 
+describe('[#47322] the other commands that compose no config, in a project without build output', () => {
+  const local = (): string => join(dir, '.objectstack', 'data', 'objectstack.db');
+  const MASTER_DETAIL = [
+    { name: 'fx47322_order', sharingModel: 'private', fields: { title: { type: 'text' } } },
+    { name: 'fx47322_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', reference: 'fx47322_order' } } },
+  ];
+  /** One row for each command to find. */
+  const plantWork = async (file: string): Promise<void> => onDatabase(sqlite(file), async (k) => {
+    const now = new Date().toISOString();
+    const org = { organization_id: 'org_a', created_at: now, updated_at: now };
+    await k('sys_metadata_history').insert({
+      id: 'fx1', event_seq: 9_000, name: 'fx47322', type: 'object', version: 1, operation_type: 'create', recorded_by: RECORDED_BY_SENTINEL, recorded_at: now,
+    });
+    await k('sys_migration_journal').insert({ id: 'fx2', run_id: 'fx47322', seq: 1, kind: 'run_started', migration_id: 'fx47322.plan', plan_hash: 'x', attempt: 1, created_at: now });
+    await k('sys_account').insert({ id: 'fx3', provider_id: 'credential', account_id: 'u1', user_id: 'u1', created_at: now, updated_at: now });
+    // `sys_activity` is a view over its shards.
+    const { name: shard } = await k('sqlite_master').where({ type: 'table' }).whereRaw("name GLOB 'sys_activity__r*'").first('name');
+    await k(shard).insert({ id: 'fx4', timestamp: now, type: 'updated', summary: 'x', object_name: THING, record_id: 'r1', metadata: '{"changedFields":["title"]}', ...org });
+    await k('sys_comment').insert({ id: 'fx5', thread_id: `${THING}:r1`, author_id: 'u1', body: 'x', ...org });
+    await k('sys_user_preference').insert({ id: 'fx6', user_id: 'u1', key: 'ui.list.fx', value: '{}', ...org });
+    await k('sys_file').insert({ id: 'fx7', key: 'k', name: 'f', scope: 'attachments', status: 'committed', ...org });
+    await k('sys_trusted_key').insert({ id: 'fx8', key_id: 'fx47322', status: 'active', public_key: 'x', fingerprint: 'x', source: 'operator', added_at: now });
+  });
+  const READINGS: Array<[string, Parameters<typeof run>[0], (report: any) => unknown, unknown]> = [
+    ['migrate recorded-by', MigrateRecordedBy, (r) => r.pending, 1],
+    ['migrate resume', MigrateResume, (r) => r.count, 1],
+    ['migrate account-issuer', MigrateAccountIssuer, (r) => r.scanned, 1],
+    ['migrate activity-changed-fields', MigrateActivityChangedFields, (r) => r.report.scanned, 1],
+    ['migrate comment-parent-pair', MigrateCommentParentPair, (r) => r.report.scanned, 1],
+    ['migrate comment-participants', MigrateCommentParticipants, (r) => r.report.discussions, 1],
+    ['migrate comment-reactions', MigrateCommentReactions, (r) => r.report.scannedComments, 1],
+    ['migrate list-preferences', MigrateListPreferences, (r) => r.plan.counts.rows, 1],
+    ['plugin trust list', PluginTrustList, (r) => r.keys.length, 1],
+    ['storage orphans', StorageOrphans, (r) => r.filesScanned, 1],
+    ['db orphans', DbOrphans, (r) => r.plan.objects, ['fx47322_line']],
+  ];
+
+  it('each reads the database the config declares, and finds the work that is there', async () => {
+    const file = join(dir, 'data', 'home.db');
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } }, { objects: MASTER_DETAIL });
+    await runJson(MigrateApply, ['--yes']);
+    unbuild('with a config');
+    // The tables of the platform's own plugins, which these writing boots create: in the declared database.
+    await runJson(MigrateCommentReactions, ['--apply', '--yes']);
+    const nobody = await run(UserSetPassword, ['nobody@example.com']);
+    expect(nobody.exitCode, nobody.all.slice(-1500)).toBe(1);
+    await plantWork(file);
+    const found: Record<string, unknown> = {};
+    for (const [name, command, read] of READINGS) found[name] = read(await runJson(command, []));
+    expect(found).toEqual(Object.fromEntries(READINGS.map(([name, , , expected]) => [name, expected])));
+    expect(await localTables()).toEqual([]);
+
+    // What they write goes there too, and nowhere else.
+    await runJson(MigrateRecordedBy, ['--apply', '--yes']);
+    expect(await onDatabase(sqlite(file), async (k) => (await k('sys_metadata_history').where({ id: 'fx1' }).first('recorded_by')).recorded_by)).toBeNull();
+    writeFileSync(join(dir, 'publisher.pub.pem'), generateEd25519KeyPair().publicKeyPem);
+    const added = await run(PluginTrustAdd, [join(dir, 'publisher.pub.pem'), '--key-id', 'fx47322b']);
+    expect(added.exitCode, added.all.slice(-1500)).toBe(0);
+    expect((await runJson(PluginTrustList, [])).keys.map((k: { key_id: string }) => k.key_id).sort()).toEqual(['fx47322', 'fx47322b']);
+  }, CASE_TIMEOUT_MS);
+
+  it('a config that declares no datasource: the default file is the project\'s, empty or not there yet', async () => {
+    writeFileSync(join(dir, 'objectstack.config.ts'), `export default ${JSON.stringify({
+      manifest: { id: 'com.example.fx47322', name: 'fx47322', namespace: 'fx47322', version: '0.0.0', type: 'app' }, objects: MASTER_DETAIL,
+    })};\n`);
+    expect(await runJson(MigrateRecordedBy, [])).toMatchObject({ pending: 0 });
+    expect(await runJson(MigrateAccountIssuer, [])).toMatchObject({ database: local(), scanned: 0, ok: true });
+    // The objects are the config's, so the command that reads them says which it looked at.
+    expect((await runJson(DbOrphans, [])).plan.notRead).toEqual(['fx47322_line']);
+    expect(existsSync(local())).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('no config either: a named database is never refused, nor is a local file ObjectStack has run on', async () => {
+    const named = join(dir, 'named.db');
+    writeFileSync(join(dir, '.env'), `OS_DATABASE_URL=file:${named}\n`);
+    expect(await runJson(MigrateAccountIssuer, [])).toMatchObject({ database: named, scanned: 0 });
+    delete process.env.OS_DATABASE_URL;
+    rmSync(join(dir, '.env'));
+    expect(await runJson(MigrateRecordedBy, ['--database-url', `file:${named}`])).toMatchObject({ pending: 0 });
+    expect(existsSync(named)).toBe(false);
+
+    // `--apply` asks before its first write: the refused run leaves no file.
+    expect(await runJson(MigrateRecordedBy, ['--apply', '--yes'], 1)).toMatchObject({ error: 'no_build_output', database: local() });
+    expect(readdirSync(dir)).toEqual([]);
+    mkdirSync(dirname(local()), { recursive: true });
+    await onDatabase(sqlite(local()), (k) => k.raw('CREATE TABLE sys_packages (id text primary key)'));
+    expect(await runJson(MigrateRecordedBy, [], 1)).toMatchObject({ error: 'no_build_output' });
+    rmSync(local());
+    await runJson(MigrateApply, ['--yes', '--database-url', `file:${local()}`]);
+    expect(await runJson(MigrateRecordedBy, [])).toMatchObject({ pending: 0 });
+    expect(await runJson(MigrateRecordedBy, ['--apply', '--yes'])).toMatchObject({ pending: 0, applied: true });
+  }, CASE_TIMEOUT_MS);
+});
+
 /** Kept as a row by an earlier release; the ceremony saves it as metadata, in a transaction (#47276). */
 const SETUP_SET = 'fx47276_setup';
 const CEREMONY = { apply: ['--apply', '--backup-taken', '--plan-file'], id: ORGANIZATION_OWNERSHIP_MIGRATION_ID };
@@ -633,6 +741,8 @@ if (!PG_URL) {
       unbuild('with a config');
       expect(await runJson(MigrateMeta, ['--stored']))
         .toMatchObject({ database: `${server.hostname}:${port}/${LIVE_DATABASE}`, scanned: 2, canonical: 2 });
+      // [#47322] And so for a command that composes no config: the key `runFamily` trusted.
+      expect((await runJson(PluginTrustList, [])).keys.map((k: { key_id: string }) => k.key_id)).toEqual(['fx47247']);
     }, CASE_TIMEOUT_MS);
 
     it('they read and write the server declared by url', async () => {

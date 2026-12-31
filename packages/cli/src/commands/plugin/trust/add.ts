@@ -85,6 +85,8 @@ export default class PluginTrustAdd extends Command {
         jsonOutput: false,
         databaseUrl: flags['database-url'],
         extraPlugins: await trustStorePlugins(true),
+        // The first command of a new deployment of plugins alone: its database is not there yet.
+        unbuiltProject: 'may-be-new',
       });
     } catch (error) {
       printError(error instanceof Error ? error.message : String(error));
