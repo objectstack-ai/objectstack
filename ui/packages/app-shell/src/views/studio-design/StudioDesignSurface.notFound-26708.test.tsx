@@ -40,6 +40,9 @@ import '@objectstack/formula/eval-permissions';
 const PACKAGE_ID = 'app.r34d';
 const KERNEL_ID = 'com.objectstack.platform';
 const PHANTOM = 'com.example.nosuch';
+/** objectstack#46686 — stored by the server and not loaded: one waits for a restart, one was refused at the last. */
+const WAITING_ID = 'com.example.leave';
+const REFUSED_ID = 'com.example.travel';
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn(), dismiss: vi.fn() },
@@ -104,6 +107,8 @@ function servePackages(opts: { fail?: boolean } = {}) {
         packages: [
           { manifest: { id: PACKAGE_ID, name: 'Field Ops' }, writable: true },
           { manifest: { id: KERNEL_ID, name: 'Platform', scope: 'system' }, writable: false },
+          { manifest: { id: WAITING_ID, name: 'Leave Desk' }, status: 'installing', writable: false },
+          { manifest: { id: REFUSED_ID, name: 'Travel Desk' }, status: 'error', writable: false },
         ],
       },
     });
@@ -269,6 +274,38 @@ describe('Studio: a package id no package has renders "package not found" (objec
     await listAnswered(fetchMock);
     expect(screen.queryByTestId('studio-package-not-found')).toBeNull();
     expect(menuLinks().length).toBeGreaterThan(0);
+  });
+});
+
+describe('Studio: a stored package the server has not loaded is said as that (objectstack#46686)', () => {
+  it.each([
+    ['waits for a restart', WAITING_ID, 'Leave Desk', 'waiting'],
+    ['was refused', REFUSED_ID, 'Travel Desk', 'refused'],
+  ])('%s: named, never "not found", and nothing to build in', async (_state, id, name, key) => {
+    const fetchMock = servePackages();
+    renderAt(`/studio/${id}/data`);
+    const page = await screen.findByTestId('studio-package-not-loaded');
+    expect(page).toHaveTextContent(tFormat(`engine.studio.notLoaded.${key}`, 'en', { name, id }));
+    expect(screen.queryByTestId('studio-package-not-found')).toBeNull();
+    expect(screen.queryByTestId('studio-menu')).toBeNull();
+    expect(screen.queryByTestId('studio-right-slot')).toBeNull();
+    expect(packageListReads(fetchMock)).toBe(1);
+  });
+
+  it('its action opens the package on Setup → Installed Apps; a Studio-only author keeps the way out they have', async () => {
+    servePackages();
+    renderAt(`/studio/${REFUSED_ID}/data`);
+    within(await screen.findByTestId('studio-package-not-loaded'))
+      .getByRole('button', { name: t('engine.studio.notLoaded.openInSetup', 'en') })
+      .click();
+    expect(await screen.findByTestId('setup-packages')).toHaveTextContent(`?face=admin&package=${REFUSED_ID}`);
+    cleanup();
+
+    renderAt(`/studio/${REFUSED_ID}/data`, <StudioDesignSurface />, STUDIO_ONLY);
+    const page = within(await screen.findByTestId('studio-package-not-loaded'));
+    expect(page.queryByRole('button', { name: t('engine.studio.notLoaded.openInSetup', 'en') })).toBeNull();
+    page.getByRole('button', { name: t('engine.studio.notFound.allMetadata', 'en') }).click();
+    expect(await screen.findByTestId('cross-package-leg')).toBeInTheDocument();
   });
 });
 

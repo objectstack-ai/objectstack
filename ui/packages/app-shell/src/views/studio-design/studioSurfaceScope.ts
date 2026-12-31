@@ -32,7 +32,12 @@ import {
   type EnsuredCustomizationPackage,
   type PkgEntry,
 } from './packages-io.js';
-import { fetchListedPackageSummaries, fetchPackageSummaries } from './packageSummaryRead.js';
+import {
+  fetchListedPackageSummaries,
+  fetchPackageSummaries,
+  fetchUnloadedPackageSummaries,
+} from './packageSummaryRead.js';
+import type { UnloadedPackage } from './packageNotLoaded.js';
 import { usePackageCustomizations } from './CustomizationMark.js';
 import { useCustomizeDoorWalled } from './StudioCustomizeControls.js';
 
@@ -85,6 +90,10 @@ export function useStudioPackageFacts(packageId: string | null) {
   // (`fetchListedPackageSummaries`, the same request), because the switcher's
   // entries hide the kernel packages that ARE installed.
   const [pkgMissing, setPkgMissing] = React.useState(false);
+  // objectstack#46686 — on a missing package, the stored one of this id the
+  // server has not loaded, when there is one: the page says that in place of
+  // "not found".
+  const [pkgNotLoaded, setPkgNotLoaded] = React.useState<UnloadedPackage | null>(null);
   // objectstack#28562 (ADR-0146 D2, D3) — what customizing a read-only base
   // reads off the same list: the version its manifest declares (an override's
   // `basedOn`) and its paired customization package when one is listed. Held
@@ -101,6 +110,7 @@ export function useStudioPackageFacts(packageId: string | null) {
     let cancelled = false;
     setPkgWritable(undefined);
     setPkgMissing(false);
+    setPkgNotLoaded(null);
     setBaseFacts(null);
     // objectstack#43258 — the list is read again when it is announced changed:
     // the surface outlives the page that made a package (a picklist page's Add
@@ -113,10 +123,12 @@ export function useStudioPackageFacts(packageId: string | null) {
       latest += 1;
       const turn = latest;
       const stale = () => cancelled || turn !== latest;
-      // Asked beside the entries read, so both share its one request. A failure
-      // is reported once, by the entries read below.
+      // Asked beside the entries read, so all three share its one request. A
+      // failure is reported once, by the entries read below.
       const listed = fetchListedPackageSummaries();
       listed.catch(() => {});
+      const unloaded = fetchUnloadedPackageSummaries();
+      unloaded.catch(() => {});
       const settle = (entry: PkgEntry | null) => {
         if (answered && !entry) return;
         answered = true;
@@ -150,11 +162,13 @@ export function useStudioPackageFacts(packageId: string | null) {
           // read-only and offers Customize, as for a code-booted base.
           // `pkgWritable` stays "still asking" until that answer lands.
           const first = !answered;
-          listed.then(
-            (packages) => {
+          Promise.all([listed, unloaded]).then(
+            ([packages, notLoaded]) => {
               if (stale()) return;
               settle(listedPackageEntry(packages, packageId));
-              if (first) setPkgMissing(!packages.has(packageId));
+              if (!first) return;
+              setPkgMissing(!packages.has(packageId));
+              setPkgNotLoaded(notLoaded.get(packageId) ?? null);
             },
             () => {
               if (!stale()) settle(null);
@@ -215,6 +229,7 @@ export function useStudioPackageFacts(packageId: string | null) {
     pkgEntry,
     setPkgEntry,
     pkgMissing,
+    pkgNotLoaded,
     readOnly,
     baseRead,
     pairId,
