@@ -124,7 +124,9 @@ export const SysApprovalDelegation = ObjectSchema.create({
       pagination: { pageSize: 50 },
       emptyState: {
         title: 'No delegations',
-        message: 'Declare an out-of-office delegation so approvals route to a backup while you are away.',
+        message:
+          'Each person sets up their own before they go away; ' +
+          'an administrator cannot do it for them. Come here to see whose approvals go to whom.',
       },
     },
     // The member's own rows: what the Account app's Out of Office entry opens

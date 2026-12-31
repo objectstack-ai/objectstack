@@ -74,8 +74,8 @@ export const SysStandardUnitSetting = ObjectSchema.create({
   // Platform-defined schema, organization-administered data.
   managedBy: 'system-data',
   description:
-    'How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — ' +
-    'one row per standard unit the organization has set.',
+    'How many decimal places standard units such as kilogram show by default in this organization, one row per unit. ' +
+    'Display only: stored values do not change.',
   displayNameField: 'code',
   nameField: 'code', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['code', 'decimal_places'],
