@@ -56,7 +56,7 @@ import { useRecordPageReread } from './recordPageReread.js';
 import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
 import { RecordReadBasisNote } from './RecordReadBasisNote.js';
 import { readsByApprovalStepOnly, withRecordWritesWithheld } from './recordReadBasis.js';
-import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
+import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, withReadOnlyMasterDetails, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -6204,12 +6204,15 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                    record's master-detail lines are closed with it), its
                    master-detail children draw no New, Edit or Delete: the
                    server refuses each RECORD_LOCKED. */
-                serve={approvalLocked || recordClosed || writesWithheld
+                serve={approvalLocked || recordClosed || writesWithheld || recordWriteVerdict === false
                   ? (bridge) => {
                     const served = approvalLocked || recordClosed
                       ? withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
-                      : bridge;
-                    // objectstack#46763 — for a reader who may only read this record.
+                      // objectstack#47355 — not this reader's to edit.
+                      : recordWriteVerdict === false
+                        ? withReadOnlyMasterDetails(bridge, objects, objectName, pureRecordId)
+                        : bridge;
+                    // objectstack#46763 — open to them only while an approval step waits.
                     return writesWithheld ? withRecordWritesWithheld(served, objects, objectName, pureRecordId) : served;
                   }
                   : undefined}
