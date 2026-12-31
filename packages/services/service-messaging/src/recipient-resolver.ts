@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { hasPlatformAdminStanding } from '@objectstack/core';
+import { accountIdsByAddress, hasPlatformAdminStanding } from '@objectstack/core';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { createRecordWallOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { isObjectAbsentError } from '@objectstack/types';
@@ -225,6 +225,7 @@ export class RecipientResolver {
                 if (entry.id) resolved.push(entry);
             }
         }
+        await this.resolveEmail(resolved, data);
         const confirmed = new Set(resolved.filter((r) => r.member).map((r) => r.id));
         const outsiders = await this.outsiders(
             [...new Set(resolved.map((r) => r.id).filter((id) => !confirmed.has(id)))],
@@ -281,8 +282,8 @@ export class RecipientResolver {
             return [];
         }
         if (looksLikeEmail(value)) {
-            const id = await this.resolveEmail(value, data);
-            return [{ id, address: value }];
+            // The user who holds it is read for the whole audience at once ({@link resolveEmail}).
+            return [{ id: value, address: value }];
         }
         // Bare user id.
         return [{ id: value }];
@@ -657,27 +658,38 @@ export class RecipientResolver {
     }
 
     /**
-     * Resolve an email-shaped recipient to its user id. Falls back to the email
+     * Give each email-shaped recipient the id of the user who holds the
+     * address, whatever the letter case it is written in
+     * (`accountIdsByAddress`): one read for the whole audience. Keeps the email
      * verbatim on no match or lookup error (a downstream channel may still key
      * a row by it — never lose the recipient on a directory miss).
      */
-    private async resolveEmail(email: string, data: IDataEngine | undefined): Promise<string> {
-        if (!data) return email;
+    private async resolveEmail(resolved: ResolvedRecipient[], data: IDataEngine | undefined): Promise<void> {
+        const emails = [...new Set(resolved.flatMap((entry) => entry.address ?? []))];
+        if (!data || emails.length === 0) return;
+        let accounts: ReadonlyMap<string, string>;
         try {
             // The explicit system opt-in — see FAN_OUT_SYSTEM_CONTEXT: a
             // directory read on the recipient's behalf whose only use is the id.
-            const user = await data.findOne(
+            accounts = await accountIdsByAddress(emails, (email, limit) => data.find(
                 this.userObject,
-                { where: { email }, fields: ['id'] },
+                { where: { email }, fields: ['id', 'email'], limit },
                 { context: FAN_OUT_SYSTEM_CONTEXT },
-            );
-            const id = user?.id;
-            if (id != null && String(id).length > 0) return String(id);
-            this.opts.logger.warn(`[recipients] no '${this.userObject}' matched email '${email}'; keeping verbatim`);
-            return email;
+            ));
         } catch (err) {
-            this.opts.logger.warn(`[recipients] email '${email}' lookup failed (${msg(err)}); keeping verbatim`);
-            return email;
+            for (const email of emails) {
+                this.opts.logger.warn(`[recipients] email '${email}' lookup failed (${msg(err)}); keeping verbatim`);
+            }
+            return;
+        }
+        for (const [index, entry] of resolved.entries()) {
+            const id = entry.address === undefined ? undefined : accounts.get(entry.address);
+            if (id !== undefined) resolved[index] = { ...entry, id };
+        }
+        for (const email of emails) {
+            if (!accounts.has(email)) {
+                this.opts.logger.warn(`[recipients] no '${this.userObject}' matched email '${email}'; keeping verbatim`);
+            }
         }
     }
 }

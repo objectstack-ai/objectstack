@@ -30,7 +30,7 @@
 // late-bound slots, asked on every read
 // through the getters the host hands in, never kept from construction.
 
-import { resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { accountIdsByAddress, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import type { ApprovalRequestRow, SecurityContext } from '@objectstack/spec/contracts';
 import { canServeApiOperation, referenceTargetOf } from '@objectstack/spec/data';
 import type { EnableLike } from '@objectstack/spec/data';
@@ -511,8 +511,9 @@ export class ApprovalDisplay {
    * only while `vetOrganizationClaim` — the session arm of
    * `resolveAuthzContext` — backs it, under every posture since ADR-0093 D8.1
    * was amended (the posture argument is no longer read). An e-mail
-   * address names the account that carries it; one that no account carries
-   * has no envelope (`undefined`).
+   * address names the account the messaging service delivers it to
+   * (`accountIdsByAddress`); one that names no account has no envelope
+   * (`undefined`).
    */
   async recipientContext(
     recipient: string,
@@ -520,12 +521,11 @@ export class ApprovalDisplay {
   ): Promise<ExecutionContext | undefined> {
     let userId = recipient;
     if (recipient.includes('@')) {
-      const rows = await this.engine.find('sys_user', {
-        where: { email: recipient }, fields: ['id'], limit: 1, context: this.systemContext,
-      });
-      const id = Array.isArray(rows) ? (rows[0] as any)?.id : undefined;
-      if (id == null || String(id) === '') return undefined;
-      userId = String(id);
+      const id = (await accountIdsByAddress([recipient], (email, limit) => this.engine.find('sys_user', {
+        where: { email }, fields: ['id', 'email'], limit, context: this.systemContext,
+      }))).get(recipient);
+      if (id === undefined) return undefined;
+      userId = id;
     }
     let grants = await resolveUserAuthzGrants(this.engine, userId, organizationId ? { tenantId: organizationId } : {});
     const tenantId = vetOrganizationClaim(

@@ -555,6 +555,10 @@ written: on the `email` channel to the address itself, and on any other
 channel to the member of the notification's organization who holds it, the
 node failing when no member does.
 
+Letter case does not matter in an address: `Mail@Example.com` names the user
+whose account has `mail@example.com`. An account stored in mixed case, which
+sign-up never writes, is named by its exact spelling only.
+
 **A CRUD node's filter: each operand computes before the query, and the query
 placeholders stay.** In a `get_record`, `update_record` or `delete_record`
 `filter`, each **operand** — a field's value, an operator's comparand, each
