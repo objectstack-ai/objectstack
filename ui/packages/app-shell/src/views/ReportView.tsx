@@ -35,6 +35,7 @@ import { useRecordListDrillNavigation } from './useOpenRecordList.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
 import { ServedReportTextContext, shownReportTexts } from './studio-design/servedReportText.js';
 import { conditionToGroup, type FilterCondition } from './metadata-admin/inspectors/datasetFilterCondition.js';
+import { ForgetRecentItem } from './ForgetRecentItem.js';
 
 /**
  * The report keys whose text the server translates where it serves the report
@@ -376,6 +377,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     if (!loading && !initialReport) {
       return (
         <RememberedPageFallback>
+          <ForgetRecentItem id={`report:${reportName}`} />
           <div className="h-full flex items-center justify-center p-8">
             <Empty>
               <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

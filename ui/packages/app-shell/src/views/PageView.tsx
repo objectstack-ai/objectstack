@@ -85,6 +85,7 @@ import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
 import { usePageActionAddress } from './pageActionAddress.js';
 import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
+import { ForgetRecentItem } from './ForgetRecentItem.js';
 import { RECORD_DETAIL_TAB_PARAM } from '../urlParams.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
 
@@ -518,6 +519,7 @@ export function PageView() {
     }
     return (
       <RememberedPageFallback>
+        <ForgetRecentItem id={`page:${pageName}`} />
         <div className="h-full flex items-center justify-center p-8">
           <Empty>
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

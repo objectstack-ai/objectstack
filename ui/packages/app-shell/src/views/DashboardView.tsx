@@ -56,6 +56,7 @@ import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js
 import { useInSetupApp } from '../console/setupApp.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
+import { ForgetRecentItem } from './ForgetRecentItem.js';
 import { readDashboardEditArrival, withoutDashboardEditArrival } from '../layout/designModeArrival.js';
 
 /**
@@ -383,6 +384,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     }
     return (
       <RememberedPageFallback stays={dashboardShown}>
+        <ForgetRecentItem id={`dashboard:${dashboardName}`} />
         <div className="h-full flex items-center justify-center p-8">
           <Empty>
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">

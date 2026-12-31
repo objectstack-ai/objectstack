@@ -4803,6 +4803,8 @@ const en = {
     unknown: 'An unexpected error occurred.',
     // objectstack#44828 — What a block that threw while drawing leaves in its place.
     blockFailed: 'Component failed to render',
+    // The script of a lazily loaded part failed to load (objectstack#47411).
+    partNotLoaded: 'Part of this page did not load. The app may have been updated, or the connection dropped. Refresh the page to try again.',
     namedBlockFailed: 'Component "{{type}}" failed to render',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

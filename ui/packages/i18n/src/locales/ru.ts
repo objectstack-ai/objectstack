@@ -4189,6 +4189,7 @@ const ru = {
     forbidden: "Доступ запрещён.",
     unknown: "Произошла непредвиденная ошибка.",
     blockFailed: 'Не удалось отобразить компонент',
+    partNotLoaded: 'Часть страницы не загрузилась. Возможно, приложение обновилось или прервалось соединение. Обновите страницу, чтобы повторить попытку.',
     namedBlockFailed: 'Не удалось отобразить компонент «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

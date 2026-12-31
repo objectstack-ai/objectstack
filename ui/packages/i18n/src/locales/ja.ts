@@ -3988,6 +3988,7 @@ const ja = {
     forbidden: "アクセスが拒否されました。",
     unknown: "予期しないエラーが発生しました。",
     blockFailed: 'コンポーネントを表示できませんでした',
+    partNotLoaded: 'このページの一部を読み込めませんでした。アプリが更新されたか、接続が切れた可能性があります。ページを更新してもう一度お試しください。',
     namedBlockFailed: 'コンポーネント「{{type}}」を表示できませんでした',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

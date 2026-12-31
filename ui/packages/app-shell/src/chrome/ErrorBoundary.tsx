@@ -50,7 +50,12 @@ function DefaultErrorFallback({
           </div>
           <EmptyTitle>{t('console.errors.somethingWentWrong')}</EmptyTitle>
           <EmptyDescription className="mb-4">
-            {error.message || t('console.errors.unexpectedError')}
+            {/* A chunk fetch error's message is the script's address, which
+                says nothing to a reader (objectstack#47411); it stays in the
+                browser console and the error reporter. */}
+            {isChunkFetchError(error)
+              ? t('errors.partNotLoaded')
+              : error.message || t('console.errors.unexpectedError')}
           </EmptyDescription>
           <div className="flex items-center justify-center gap-2">
             {onReload ? (

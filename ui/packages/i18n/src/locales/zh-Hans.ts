@@ -4135,6 +4135,7 @@ const zh = {
     forbidden: '访问被拒绝。',
     unknown: '发生未知错误。',
     blockFailed: '此组件未能显示',
+    partNotLoaded: '页面有一部分没有加载出来，可能是应用刚更新过，或者网络断开了。请刷新页面重试。',
     namedBlockFailed: '组件“{{type}}”未能显示',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

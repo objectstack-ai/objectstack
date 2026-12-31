@@ -3986,6 +3986,7 @@ const ko = {
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
     blockFailed: '구성 요소를 표시하지 못했습니다',
+    partNotLoaded: '이 페이지의 일부를 불러오지 못했습니다. 앱이 업데이트되었거나 연결이 끊겼을 수 있습니다. 페이지를 새로 고쳐 다시 시도하세요.',
     namedBlockFailed: '"{{type}}" 구성 요소를 표시하지 못했습니다',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.

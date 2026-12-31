@@ -4081,6 +4081,7 @@ const fr = {
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
     blockFailed: 'Échec de l’affichage du composant',
+    partNotLoaded: 'Une partie de cette page n’a pas été chargée. L’application a peut-être été mise à jour, ou la connexion a été interrompue. Actualisez la page pour réessayer.',
     namedBlockFailed: 'Échec de l’affichage du composant « {{type}} »',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
