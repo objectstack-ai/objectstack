@@ -15,6 +15,7 @@ import {
 } from './plugin-order.js';
 import { dispatchHookIsolating, dispatchHookPropagating } from './hook-dispatch.js';
 import { registerPluginByName } from './plugin-registration.js';
+import { resolveTeardownOrder } from './teardown-order.js';
 import { raceWithTimeout } from './timeout-guard.js';
 import { isCloudManaged } from './stack-auth.js';
 
@@ -112,7 +113,7 @@ export interface ObjectKernelConfig {
     
     /**
      * Whether a failed boot destroys every plugin whose `init()` ran, in
-     * reverse init order — the same plugins a shutdown would destroy, whether
+     * reverse init order and the database last — the same plugins a shutdown would destroy, whether
      * or not their `start()` ran or succeeded. Default `true`: an `init()` or
      * `start()` that throws or times out, the system-requirement check, and a
      * `kernel:ready`, `kernel:bootstrapped` or `kernel:listening` handler that
@@ -212,7 +213,7 @@ export class ObjectKernel {
     private config: ObjectKernelConfig;
     /**
      * Names of the plugins whose `init()` resolved, in init order: exactly the
-     * plugins a failed boot destroys (reverse order), whether or not their
+     * plugins a failed boot destroys (`resolveTeardownOrder`), whether or not their
      * `start()` ran. Emptied by the rollback, so a second rollback destroys
      * nothing.
      */
@@ -224,6 +225,11 @@ export class ObjectKernel {
      */
     private pluginStartupDurations: Map<string, number> = new Map();
     private shutdownHandlers: Array<() => Promise<void>> = [];
+    /**
+     * The teardown step `performShutdown()` is in, in the words of the
+     * `Shutdown timed out` line: a hung teardown is found by its name.
+     */
+    private teardownStep = '';
     /**
      * The process signal listeners this kernel installed (`gracefulShutdown`),
      * kept so the kernel can take them back (#22286). Filled by
@@ -789,7 +795,7 @@ export class ObjectKernel {
                     // holding whatever the teardown failed to release.
                     // Hard-exit stays — it is the only branch it was ever
                     // right for.
-                    this.logger.error('Shutdown timed out — forcing exit', error as Error);
+                    this.logger.error(`Shutdown timed out waiting for ${this.teardownStep} — forcing exit`, error as Error);
                     // Flush logger then hard-exit; the process would otherwise hang
                     await this.logger.destroy();
                     process.exit(1);
@@ -803,7 +809,7 @@ export class ObjectKernel {
                     // reach the console only, the file stream having been
                     // closed in `finally`.
                     this.logger.error(
-                        `Shutdown timed out after ${this.config.shutdownTimeout}ms — the kernel is stopped but its teardown is still running in the background and may still hold what it has not released; gracefulShutdown is false, so the host owns the process and it is NOT being exited — the host decides whether it exits`,
+                        `Shutdown timed out after ${this.config.shutdownTimeout}ms waiting for ${this.teardownStep} — the kernel is stopped but its teardown is still running in the background and may still hold what it has not released; gracefulShutdown is false, so the host owns the process and it is NOT being exited — the host decides whether it exits`,
                         error as Error,
                     );
                 }
@@ -1096,20 +1102,21 @@ export class ObjectKernel {
     }
 
     /**
-     * Destroy every plugin whose `init()` resolved, in reverse init order —
-     * started or not, as a shutdown would — then forget them, so a second call
+     * Destroy every plugin whose `init()` resolved, in reverse init order with
+     * the database closed last (`resolveTeardownOrder`) — started or not, as a shutdown would — then forget them, so a second call
      * destroys nothing. A plugin with no `destroy()` is skipped; one that
      * throws is logged at `error` and the rest still run. The caller rethrows
      * the boot error, so nothing here replaces it.
      */
     private async rollbackInitializedPlugins(): Promise<void> {
-        const pluginsToRollback = Array.from(this.initializedPlugins).reverse();
+        const pluginsToRollback = resolveTeardownOrder(
+            [...this.initializedPlugins].flatMap((name) => this.plugins.get(name) ?? []),
+        );
         this.initializedPlugins.clear();
 
-
-        for (const pluginName of pluginsToRollback) {
-            const plugin = this.plugins.get(pluginName);
-            if (plugin?.destroy) {
+        for (const plugin of pluginsToRollback) {
+            const pluginName = plugin.name;
+            if (plugin.destroy) {
                 try {
                     this.logger.debug(`Rollback: ${pluginName}`);
                     await plugin.destroy();
@@ -1160,12 +1167,13 @@ export class ObjectKernel {
         // rationale. The two loops below already isolate per plugin and per
         // handler; before #5274 this line was the one teardown step that did
         // not, so a single throwing subscriber skipped BOTH of them.
+        this.teardownStep = 'a kernel:shutdown handler';
         await this.triggerShutdownHookIsolating();
 
-        // Destroy plugins in reverse order
-        const orderedPlugins = Array.from(this.plugins.values()).reverse();
-        for (const plugin of orderedPlugins) {
+        // Destroy plugins in reverse registration order, the database last.
+        for (const plugin of resolveTeardownOrder(this.plugins.values())) {
             if (plugin.destroy) {
+                this.teardownStep = `plugin '${plugin.name}' to stop`;
                 this.logger.debug(`Destroy: ${plugin.name}`, { plugin: plugin.name });
                 try {
                     await plugin.destroy();
@@ -1176,6 +1184,7 @@ export class ObjectKernel {
         }
 
         // Execute custom shutdown handlers
+        this.teardownStep = 'an onShutdown() handler';
         for (const handler of this.shutdownHandlers) {
             try {
                 await handler();

@@ -154,8 +154,8 @@ describe('the invitation question goes out only for a role that may list them (o
     AUTH.isMembershipResolved = true;
     render(tree());
     await flush();
-    // Basics and mail: the invite row is left out, as an unreadable answer leaves it.
-    expect(pillCount()).toBe('0/2');
+    // Basics, mail and the first app: the invite row is left out, as an unreadable answer leaves it.
+    expect(pillCount()).toBe('0/3');
     expect(AUTH.listInvitations).not.toHaveBeenCalled();
   });
 
@@ -166,7 +166,7 @@ describe('the invitation question goes out only for a role that may list them (o
     await flush();
     view.rerender(tree());
     await flush();
-    expect(pillCount()).toBe('0/3');
+    expect(pillCount()).toBe('0/4');
     expect(AUTH.listInvitations).toHaveBeenCalledTimes(1);
     expect(AUTH.listInvitations).toHaveBeenCalledWith('org_1');
   });
@@ -189,8 +189,8 @@ describe('the invitation question goes out only for a role that may list them (o
     }
 
     it.each([
-      ['owner', 1, '0/3'],
-      ['member', 0, '0/2'],
+      ['owner', 1, '0/4'],
+      ['member', 0, '0/3'],
     ])('nothing is asked until it answers %s', async (role, asked, count) => {
       const view = await openUnresolved();
       AUTH.activeMember = member(role);
@@ -208,7 +208,7 @@ describe('the invitation question goes out only for a role that may list them (o
       view.rerender(tree());
       await flush();
       expect(AUTH.listInvitations).not.toHaveBeenCalled();
-      expect(pillCount()).toBe('0/2');
+      expect(pillCount()).toBe('0/3');
     });
   });
 
@@ -220,7 +220,7 @@ describe('the invitation question goes out only for a role that may list them (o
     AUTH.activeMember = null;
     view.rerender(tree());
     await flush();
-    expect(pillCount()).toBe('0/3');
+    expect(pillCount()).toBe('0/4');
     expect(AUTH.listInvitations).toHaveBeenCalledTimes(1);
   });
 });

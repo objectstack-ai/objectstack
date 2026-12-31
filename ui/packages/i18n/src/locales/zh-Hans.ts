@@ -2720,6 +2720,7 @@ const zh = {
     firstRunChecklist: {
       title: '完成初始设置',
       description: '同事开始使用之前，先设置好这几项。除默认货币外，每一项之后都可以在系统设置中修改。',
+      purpose: '系统设置用来管人、权限和全局配置；应用搭建用来做应用。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隐藏清单',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2764,6 +2765,13 @@ const zh = {
         done: '已有同事加入或已发出邀请。',
         action: '邀请',
       },
+      assignPositions: {
+        title: '给同事分配岗位',
+        todo: '岗位决定同事能看到和修改什么。',
+        todoOnUser: '岗位决定同事能看到和修改什么。打开一位同事，在“岗位”标签里分配。',
+        done: '已有同事分配到岗位。',
+        action: '去分配',
+      },
       aiProvider: {
         title: '设置内置 AI',
         todo: '尚未启用 AI 服务商。请选择一个并填写其密钥。',
@@ -2777,7 +2785,7 @@ const zh = {
         done: '你已连接了 AI 助手或 API 密钥。',
         action: '连接',
       },
-      firstApp: { title: '放进第一个应用', todo: '还没有你自己的应用。从应用市场安装一个或自己搭建一个，它会出现在首页。', done: '你自己的应用已在首页。' },
+      firstApp: { title: '装或建第一个应用', todo: '从应用市场安装，或在应用搭建里自己建。', done: '你自己的应用已在首页。', action: '应用市场' },
       firstRecord: { title: '添加第一条记录', todo: '还没有人在你的应用里创建记录。', done: '你的应用里已经有人创建了记录。', action: '打开应用' },
     },
     error: {
@@ -4857,6 +4865,15 @@ const zh = {
     back: '返回',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: '发布「{{name}}」？',
+      title: '发布并对外开放？',
+      opens: '发布后立即上线：任何拿到地址的人，不用登录就能提交。',
+      unread: '无法检查：{{names}}。如果是对外表单，发布后任何拿到地址的人都能提交。',
+      switchOff: '随时可以在“系统设置 → 对外表单”中停用。',
+      publish: '发布并上线',
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: '发布后这里会显示记录',
