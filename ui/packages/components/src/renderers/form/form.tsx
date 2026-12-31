@@ -4386,7 +4386,9 @@ ComponentRegistry.register('form',
       // `pattern`, the one that carries a `messageKey`). The server's reading of
       // it: a blank value is `required`'s business, and on an edit form the
       // stored value is not judged until it is changed, because the save leaves
-      // an unchanged field out. An authored `pattern` stays react-hook-form's.
+      // an unchanged field out (a save with no change at all sends the record
+      // whole, and the server judges it). An authored `pattern` stays
+      // react-hook-form's.
       const format = rules.pattern;
       if (format?.value instanceof RegExp && typeof format.messageKey === 'string') {
         delete rules.pattern;
