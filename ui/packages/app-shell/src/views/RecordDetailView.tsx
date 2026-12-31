@@ -165,7 +165,7 @@ import { raiseWithUndo, toastUndoFailure } from '../hooks/undoToast.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
 import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
-import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
+import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels, resolveDeleteClears } from '../hooks/useObjectActions.js';
 import { useRecycleBinLink } from '../hooks/useRecycleBinLink.js';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 
@@ -5185,10 +5185,14 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
           };
           const deleteTarget =
             (readablePageRecord as Record<string, unknown> | null | undefined) ?? { id: pureRecordId };
-          // objectstack#28472 — and names the objects the delete cascades into.
-          const cascadeLabels = await resolveCascadeDeleteLabels(dataSource, objectName!, (name) =>
-            servedObjectLabel(objects.find((o: any) => o.name === name) ?? { name }, language, objectLabel, name));
-          const copy = recordDelete.confirmCopy({ ...deleteDeps, cascadeLabels }, { record: deleteTarget });
+          // objectstack#28472 — and names the objects the delete cascades into,
+          // and the references it clears on records that stay (objectstack#47369).
+          const [cascadeLabels, clears] = await Promise.all([
+            resolveCascadeDeleteLabels(dataSource, objectName!, (name) =>
+              servedObjectLabel(objects.find((o: any) => o.name === name) ?? { name }, language, objectLabel, name)),
+            resolveDeleteClears(dataSource, objectName!, { language, objectLabel, fieldLabel }, pureRecordId),
+          ]);
+          const copy = recordDelete.confirmCopy({ ...deleteDeps, cascadeLabels, clears }, { record: deleteTarget });
           // objectui#11001 — asked through this page's own confirm runtime,
           // the in-app `ActionConfirmDialog` the list view's delete asks
           // through too, never the browser's native `window.confirm` (which
