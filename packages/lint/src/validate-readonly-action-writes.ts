@@ -39,6 +39,10 @@
 // NOT an exemption there (#9107's LOCK 2, pinned in
 // `engine-readonly-when-derived-writes.test.ts`).
 //
+// One field type is locked whoever writes it: an update of a roll-up `summary`
+// is taken from application code, elevated or not, so it has an id of its own
+// here ({@link ACTION_API_UPDATE_SUMMARY_FIELD}).
+//
 // So a static-`readonly` finding on this surface would state something FALSE -
 // "the write never lands" - about a write that does land, and would gate a build
 // over working code. That is the failure #8141 removed from the engine's own
@@ -108,12 +112,12 @@ import {
   extractHookBodyWriteSet,
   type BodyWritePatternExclusion,
 } from './validate-hook-body-writes.js';
-import { buildReadonlyIndex, buildServedReadonlyIndex, READONLY_WHEN_STRIP_SCOPE } from './validate-readonly-flow-writes.js';
+import { buildReadonlyIndex, buildServedReadonlyIndex, READONLY_WHEN_STRIP_SCOPE, rollUpWriteRemedy, summaryFieldIndex } from './validate-readonly-flow-writes.js';
 
 export type ReadonlyActionWriteSeverity = 'warning';
 
 export interface ReadonlyActionWriteFinding {
-  /** Advisory by contract - the conditional strip is per record state. */
+  /** Advisory by contract - the conditional strip is per record state, and a roll-up's drop is graded as the flow sibling's. */
   severity: ReadonlyActionWriteSeverity;
   rule: string;
   /** Human-readable location, e.g. `action "freeze_invoice" > body`. */
@@ -124,8 +128,14 @@ export interface ReadonlyActionWriteFinding {
   hint: string;
 }
 
-/** Rule id (registry entry). */
+/** Rule ids (registry entries). */
 export const ACTION_API_UPDATE_READONLY_WHEN_FIELD = 'action-api-update-readonly-when-field';
+/**
+ * An update of a roll-up `summary` field: the one static lock an action body's
+ * elevation does not lift (ruling record 8225076449, objectql's
+ * `app-code-roll-up.ts`). The twin of `hook-api-update-summary-field`.
+ */
+export const ACTION_API_UPDATE_SUMMARY_FIELD = 'action-api-update-summary-field';
 
 /**
  * The `HOOK_BODY_WRITE_PATTERNS` shapes THIS rule consumes.
@@ -237,6 +247,7 @@ export function validateReadonlyActionWrites(stack: AnyRec): ReadonlyActionWrite
 
   // Built lazily: a stack whose action bodies never reach `ctx.api` never pays it.
   let roIndex: ReturnType<typeof buildReadonlyIndex> | null = null;
+  let summaryIndex: ReturnType<typeof summaryFieldIndex> | null = null;
 
   for (const site of sites) {
     // Cheap prefilter, narrower than the extractor's own: the single consumed
@@ -266,6 +277,7 @@ export function validateReadonlyActionWrites(stack: AnyRec): ReadonlyActionWrite
     // [#30471] The readonly index reads the objects as served
     // (`buildServedReadonlyIndex`).
     roIndex ??= buildServedReadonlyIndex(stack);
+    summaryIndex ??= summaryFieldIndex(stack);
 
     const where = `action "${site.name}" > body`;
     const reported = new Set<string>();
@@ -292,13 +304,28 @@ export function validateReadonlyActionWrites(stack: AnyRec): ReadonlyActionWrite
       // A static-`readonly` field is deliberately NOT reported: an action body
       // is elevated, so the static strip does not run and the write LANDS. See
       // this file's header for the measurement and the escalation.
-      if (!meta.readonlyWhen) continue;
+      // A roll-up is the exception: its update is dropped, elevated or not.
+      const rollUp = summaryIndex.get(objectName)?.has(w.field) === true;
+      if (!rollUp && !meta.readonlyWhen) continue;
 
       const dedupeKey = `${objectName} ${w.field}`;
       if (reported.has(dedupeKey)) continue;
       reported.add(dedupeKey);
 
       const call = `ctx.api.object('${objectName}').${method}(...)`;
+      if (rollUp) {
+        findings.push({
+          severity: 'warning',
+          rule: ACTION_API_UPDATE_SUMMARY_FIELD,
+          where,
+          path: site.path,
+          message:
+            `body's ${call} writes roll-up summary field '${w.field}', which the engine computes and drops from an ` +
+            `action's update, though an action body runs elevated`,
+          hint: rollUpWriteRemedy(w.field, 'this call'),
+        });
+        continue;
+      }
       findings.push({
         severity: 'warning',
         rule: ACTION_API_UPDATE_READONLY_WHEN_FIELD,

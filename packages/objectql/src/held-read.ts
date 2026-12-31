@@ -66,13 +66,13 @@ export function asksToHold(query: unknown): boolean {
   return (query as { lockRows?: unknown } | null | undefined)?.lockRows != null;
 }
 
-/** A repository query that carries `lockRows`, as the engine's own two arguments: the key is a read option, never a query key. */
+/** A repository query that carries `lockRows`, as the engine's own two arguments: the key is a read option, never a query key. The query is taken by name, as the repository takes every other. */
 export function heldReadArguments(
   query: Record<string, unknown>,
   context: ExecutionContext,
 ): [query: EngineQueryOptions, options: EngineReadOptions] {
   const { lockRows, ...rest } = query;
-  return [{ ...rest, context } as EngineQueryOptions, { lockRows: lockRows as boolean }];
+  return [{ ...Object.fromEntries(Object.entries(rest)), context } as EngineQueryOptions, { lockRows: lockRows as boolean }];
 }
 
 /** Run a read whose options carry `lockRows`. Answers the held records; `findOne`'s one record as the only entry. */

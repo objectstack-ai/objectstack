@@ -35,6 +35,7 @@
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContext, QueryAST } from '@objectstack/spec/data';
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import { appCodeRollUpWarning, rollUpRefusalSentence, takeAppCodeRollUps } from './app-code-roll-up.js';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
 import { asksForUnit, refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
@@ -139,7 +140,7 @@ function rollUpFieldsOf(schema: { fields?: unknown } | null | undefined): string
  * [#47095][#47162] The payload of an update, without what its `beforeUpdate`
  * hooks left on the record's roll-ups. `before` is the payload the hooks were
  * handed: a roll-up it carries (the engine's recompute and the two backfills
- * send one, and so may code that writes as the system) gets that value back,
+ * send one, and so may platform code that writes as the system) gets that value back,
  * also where a hook removed it. One it does not carry keeps its stored value,
  * so nothing is read for it. Every other field a hook wrote stays. A new object
  * where something has to change, since a hook may freeze the payload it got or
@@ -672,7 +673,11 @@ export class UpdateFacet {
      const assertNoStrictDrops = (): void => {
        if (strictDrops.length === 0) return;
        const fields = [...new Set(strictDrops.flatMap((d) => d.fields))];
-       throw new ReadonlyFieldRejectedError(object, fields, strictDrops);
+       const refusal = new ReadonlyFieldRejectedError(object, fields, strictDrops);
+       // [#47162] Its own sentence offers a system context, which is no way for application code to write a roll-up.
+       const refusedRollUps = rollUpFieldsOf(this._registry.getObject(object)).filter((name) => fields.includes(name));
+       if (refusedRollUps.length > 0) refusal.message += rollUpRefusalSentence(refusedRollUps);
+       throw refusal;
      };
 
      await this.executeWithMiddleware(opCtx, inOwnUnit(inPlace(async () => {
@@ -795,6 +800,14 @@ export class UpdateFacet {
          [preComputedPayload],
        );
        if (computedStripUpdate.dropped.length > 0) opCtx.data = computedStripUpdate.rows[0] as any;
+
+       // [#47162] The roll-ups application code sent with a system context, which
+       // the static strip below does not judge. Out here, before the hooks, as a
+       // person's are hidden from them; reported with the computed strip's, below.
+       const rollUps = rollUpFieldsOf(updateSchema);
+       const preRollUpPayload = opCtx.data as Record<string, unknown> | null | undefined;
+       const appCodeRollUps = takeAppCodeRollUps(rollUps, preRollUpPayload, opCtx.context, options);
+       if (appCodeRollUps) opCtx.data = appCodeRollUps.payload as any;
 
        // ── [#16344] HIDE caller-forged read-only values from the hooks ──────
        //
@@ -934,7 +947,6 @@ export class UpdateFacet {
        // [ADR-0153 D4] The payload's `_sync_` keys before the hooks, judged after the seal.
        const syncBeforeHooks = snapshotSyncKeys(opCtx.data);
        // [#47162] The roll-ups the payload carries before the hooks, put back after the seal.
-       const rollUps = rollUpFieldsOf(updateSchema);
        const payloadBeforeHooks = rollUps.length > 0 ? { ...(opCtx.data as Record<string, unknown> | null | undefined) } : {};
 
        const hookContext: HookContext = {
@@ -1479,6 +1491,10 @@ export class UpdateFacet {
        // joins `strictDrops`, which each branch's `assertNoStrictDrops()`
        // refuses before any driver call.
        reportDroppedFields(preComputedPayload, computedStripUpdate.rows[0] as Record<string, unknown> | null | undefined, 'computed');
+       if (appCodeRollUps) {
+         for (const name of appCodeRollUps.fields) this.logger.warn(appCodeRollUpWarning(name, object, appCodeRollUps.writer, strictReadonlyWrites));
+         reportDroppedFields(preRollUpPayload, appCodeRollUps.payload, 'readonly');
+       }
 
        // Every driver call below is handed `driverOptions` — the declared driver
        // options and nothing else; `input.options` is the hooks' additive view.
