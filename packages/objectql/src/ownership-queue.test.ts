@@ -437,6 +437,78 @@ describe('[ADR-0142 D5] the assignment seam', () => {
     expect(warn.mock.calls.filter((c: unknown[]) => /criteria of rule 'ticket_intake' entry 'vip' could not be evaluated/.test(String(c[0])))).toHaveLength(1);
   });
 
+  describe('[#47528] a field the record leaves out reads as `null`', () => {
+    const INTAKE = {
+      name: 'intake_case',
+      label: 'Case',
+      fields: {
+        subject: { type: 'text', label: 'Subject' },
+        priority: { type: 'text', label: 'Priority' },
+        amount: { type: 'number', label: 'Amount' },
+        tags: { type: 'multiselect', label: 'Tags', options: [{ value: 'a', label: 'A' }] },
+        urgent: { type: 'boolean', label: 'Urgent' },
+        channel: { type: 'text', label: 'Channel', defaultValue: 'web' },
+        locked: { type: 'text', label: 'Locked', readonly: true },
+        number: { type: 'autonumber', label: 'Number' },
+        shout: { type: 'formula', label: 'Shout', returnType: 'text', expression: 'record.subject' },
+      },
+    };
+    const CALLER = { userId: 'u_a', tenantId: 'org_a', positions: [], permissions: [] } as any;
+
+    /** Did the rule with this condition take the row? And how many warnings about it. */
+    async function taken(criteria: string, data: Row, context: any = SYS) {
+      await boot([{ name: 'r', label: 'R', object: 'intake_case', active: true, entries: [{ name: 'e', criteria, assignTo: { type: 'queue', value: 'support' } }] }]);
+      engine.registry.registerObject(INTAKE as any, 'pkg');
+      const row = await engine.insert('intake_case', { organization_id: 'org_a', subject: 'A', ...data }, { context });
+      const warned = warn.mock.calls.filter((c: unknown[]) => /criteria of rule 'r' entry 'e' could not be evaluated/.test(String(c[0]))).length;
+      return { taken: row.queue === 'support', warned, row };
+    }
+
+    it.each([
+      ['is empty (text)', "record.priority == null || record.priority == ''", 'priority', true, 0],
+      ['is not empty (text)', "record.priority != null && record.priority != ''", 'priority', false, 0],
+      ['is not', "record.priority != 'high'", 'priority', true, 0],
+      ['is', "record.priority == 'high'", 'priority', false, 0],
+      ['is empty (number)', 'record.amount == null', 'amount', true, 0],
+      ['is more than, guarded', 'record.amount != null && record.amount > 5', 'amount', false, 0],
+      ['is empty (list)', 'record.tags == null || size(record.tags) == 0', 'tags', true, 0],
+      ['does not contain', "record.tags == null || !('a' in record.tags)", 'tags', true, 0],
+      ['is not true (yes/no)', 'record.urgent != true', 'urgent', true, 0],
+      ['equals false (yes/no): nobody answered no', 'record.urgent == false', 'urgent', false, 0],
+      // CEL has no `!null`: an unanswered yes/no field cannot be negated, sent as null or left out.
+      ['is false (yes/no)', '!record.urgent', 'urgent', false, 1],
+    ])('%s answers the same for a field left out and a field sent as null', async (_label, criteria, field, expected, warned) => {
+      expect(await taken(criteria, {})).toMatchObject({ taken: expected, warned });
+      expect(await taken(criteria, { [field]: null })).toMatchObject({ taken: expected, warned });
+    });
+
+    it('a declared default is in the record already', async () => {
+      expect(await taken("record.channel == 'web'", {})).toMatchObject({ taken: true, warned: 0 });
+      expect(await taken('record.channel == null', {})).toMatchObject({ taken: false, warned: 0 });
+    });
+
+    it('a name that is no field is still reported, and does not match', async () => {
+      expect(await taken('record.priorty == null', {})).toMatchObject({ taken: false, warned: 1 });
+    });
+
+    it.each(['number', 'shout', 'created_at', 'id'])('`%s`, whose value comes later, is not read as empty', async (field) => {
+      expect(await taken(`record.${field} == null`, {})).toMatchObject({ taken: false, warned: 1 });
+    });
+
+    it('a value the caller may not set reads as empty, whatever they sent', async () => {
+      expect(await taken('record.locked == null', { locked: 'guess' }, CALLER)).toMatchObject({ taken: true, warned: 0 });
+      expect(await taken("record.locked == 'guess'", { locked: 'guess' }, CALLER)).toMatchObject({ taken: false, warned: 0 });
+    });
+
+    it('writes nothing of it: the stored row carries only what the write gave it', async () => {
+      const { taken: took } = await taken('record.priority == null', {});
+      expect(took).toBe(true);
+      const [stored] = [...d.storeFor('intake_case').values()];
+      expect('priority' in stored).toBe(false);
+      expect('amount' in stored).toBe(false);
+    });
+  });
+
   it('a `load` the compiler cannot lower parks the row in the queue and warns; it never counts every row', async () => {
     await boot([rule([{ name: 'all', assignTo: { type: 'queue', value: 'support' }, strategy: 'least_loaded', load: 'size(record.subject) > 3' }])]);
     const row = await insert({ subject: 'A' });

@@ -88,6 +88,9 @@ import { compileCelToFilter, ExpressionEngine } from '@objectstack/formula';
 import { METADATA_ACTIVATION_TABLE, isUserBanInForce } from '@objectstack/core';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
+import { baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
+import { insertRowBlanks, materializeDeclaredFields } from './declared-fields.js';
+import { homeAmountOutputs, planHomeAmounts } from './home-amount-projection.js';
 
 /**
  * The engine slot where `ObjectQLPlugin` puts the SOURCE of the registered
@@ -269,6 +272,26 @@ export function assignmentExpressionRefusals(entry: { criteria?: unknown; load?:
     }
   }
   return out;
+}
+
+/**
+ * [#47528] The record a rule's `criteria` reads: the row in flight, which is not
+ * stored yet, with `null` for every column it leaves empty. A field the write
+ * left out and a field it sent as `null` then answer alike, as they do once stored.
+ *
+ * Which columns those are is {@link insertRowBlanks}' to say, the reading a
+ * stored `expression` has of the same row. A declared default is on the row by
+ * now. A field whose value comes after this point (an autonumber, a formula)
+ * stays absent, and so does a name the object does not declare: a condition
+ * over one is reported, never answered as "empty".
+ *
+ * A copy, so nothing of it is written.
+ */
+function conditionRecord(schema: unknown, row: Record<string, unknown>): Record<string, unknown> {
+  const object = schema as { fields?: unknown } | null | undefined;
+  return materializeDeclaredFields({ ...row }, insertRowBlanks(object, [
+    ...homeAmountOutputs(planHomeAmounts(object as never)), ...baseQuantityOutputs(planBaseQuantities(object as never)),
+  ]));
 }
 
 /**
@@ -479,19 +502,20 @@ export class AssignmentRuleEvaluator {
       return;
     }
     const ctx = { isSystem: true, tenantId: organizationId, positions: [], permissions: [] };
+    const record = conditionRecord(this.host.getSchema(object), row);
     for (const rule of rules) {
       for (const entry of rule.entries) {
-        if (!this.matches(rule, entry, row, pass.timezone)) continue;
+        if (!this.matches(rule, entry, record, pass.timezone)) continue;
         await this.route(object, rule, entry, row, organizationId, ctx, pass);
         return; // the first matching entry of the first matching rule decides
       }
     }
   }
 
-  /** The entry's `criteria`, interpreted against the row in flight (it is not stored yet). Absent = every row. */
-  private matches(rule: ActiveRule, entry: RuleEntry, row: Record<string, unknown>, timezone: string | undefined): boolean {
+  /** The entry's `criteria`, interpreted against {@link conditionRecord}. Absent = every row. */
+  private matches(rule: ActiveRule, entry: RuleEntry, record: Record<string, unknown>, timezone: string | undefined): boolean {
     if (!entry.criteria) return true;
-    const r = ExpressionEngine.evaluate<boolean>(entry.criteria as any, { record: row, timezone } as any);
+    const r = ExpressionEngine.evaluate<boolean>(entry.criteria as any, { record, timezone } as any);
     if (r.ok) return r.value === true;
     this.warnOnce(`criteria::${rule.name}::${entry.name}`, `[assignment] the criteria of rule '${rule.name}' entry '${entry.name}' could not be evaluated — the entry does not match until it can`, {
       rule: rule.name, entry: entry.name, error: (r as any).error?.message,
