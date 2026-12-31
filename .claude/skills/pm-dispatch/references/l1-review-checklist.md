@@ -10,7 +10,7 @@
 
 ## 修后 delta
 
-- delta 碰代码、测试断言或已发布契约面,或新 head 无下行所指记录(原记录凭 `Regen-provenance:` 续管亦然)⇒ L1 delta 照欠;改安全、权限或租户行为的代码,L1 与达档 L2 恒照旧。
+- delta 碰代码、测试断言或已发布契约面,或新 head 无下行所指记录(原记录凭 `Regen-provenance:` 续管亦然)⇒ L1 delta 照欠;改安全、权限或租户行为的代码,L1 delta 恒欠,L2 按面。
 - 唯一免除(SKILL.md 〈审核两级〉):已有 L2 记录的 PR,新 head 落了写明纯文字与 diff 范围的达档 L2 delta PASS 记录(`contract-review.md`)⇒ ⛔ 不重过判断项;机械项现读后照上块落钉新 head 的 ACCEPT,点名该记录 id。
 
 ## PR 形态与卡片关系
