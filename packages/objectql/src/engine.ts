@@ -2986,6 +2986,34 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /**
+   * [#47369] `IObjectQLEngine.getClearedReferences`: the references a delete of
+   * a record of `object` CLEARS, one `{ object, field }` per relation, so a
+   * delete confirmation can say what the delete unlinks. The other half of
+   * {@link getCascadeDeleteObjects}, read from the same rule
+   * ({@link cascadeRelationBehavior}): every field whose resolved behaviour is
+   * `set_null`, in registry order, then field order.
+   *
+   * What it leaves out is what the delete does not clear: a `cascade`
+   * relation, a `restrict` one, a required single-value field (an empty value
+   * would violate it, so the delete is refused while a row holds the record),
+   * and, for an organization, its rows' own tenant column and the references
+   * kept as history. A required MULTI-value field is named: the delete takes
+   * the record out of the set, and refuses only a row the removal would empty.
+   *
+   * Only the relations into `object` itself, not those into the records its
+   * cascade deletes. Object-level: it reads no row.
+   *
+   * ⛔ It names FIELDS of other objects, which those objects' field permissions
+   * can withhold from a caller (ADR-0106). A door that serves it must filter
+   * it for its caller first.
+   *
+   * `undefined` when the registry does not hold `object`.
+   */
+  getClearedReferences(object: string): Array<{ object: string; field: string }> | undefined {
+    return ReferencesAndMasterDetailFacet.getClearedReferences.call(referencesAndMasterDetailHost.of(this), object);
+  }
+
+  /**
    * Register the crypto provider that backs `secret`-typed fields.
    *
    * When set, the engine encrypts secret fields on write (storing ciphertext in
@@ -6084,6 +6112,7 @@ export class ObjectQL implements IObjectQLEngine {
       set homeLocalizationResolver(v) { engine.homeLocalizationResolver = v; },
       get i18nService() { return engine.i18nService; },
       set i18nService(v) { engine.i18nService = v; },
+      isTenantColumnSetNull: (...a) => engine.isTenantColumnSetNull(...a),
       get logger() { return engine.logger; },
       masterDeclaredFields: (...a) => engine.masterDeclaredFields(...a),
       masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a),

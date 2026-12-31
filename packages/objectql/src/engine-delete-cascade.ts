@@ -52,6 +52,9 @@
  * object-level closure `ObjectQL.getCascadeDeleteObjects` serves to the
  * metadata read) reads relations through it too, never through a copy.
  *
+ * [#47369] `collectClearedReferences` stands beside it: the relations a delete
+ * clears instead of following (`ObjectQL.getClearedReferences`).
+ *
  * [#45044] Also added after the move: `nameRefusedCascadeChild`, which words a
  * cascaded child's access refusal for the person who deleted the parent.
  *
@@ -88,6 +91,7 @@ import {
   resolveBundleLocale,
 } from '@objectstack/spec/system';
 import { messagesFor, objectLabelOf } from './closed-state-lock.js';
+import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { resolveFieldLabel, type ValidationMessageContext } from './validation/record-validator.js';
 import {
   cascadeMemberKey,
@@ -359,6 +363,41 @@ export function collectCascadeDeleteObjects(
     frontier = next;
   }
   return named;
+}
+
+/**
+ * [#47369] The body of `ObjectQL#getClearedReferences`; the method's docblock
+ * there is its contract.
+ *
+ * Each condition is the one `walkReferencingRelations` judges a relation by
+ * before it reads a row, in its order: the resolved behaviour, the
+ * organization's own tenant columns and kept references, and a required
+ * single-value field, which the walk turns into a `restrict`. The agreement is
+ * pinned against a real delete (`engine-cleared-references.test.ts`).
+ */
+export function collectClearedReferences(
+  this: Pick<DeleteCascadeHost, 'cascadeRelationBehavior'> & {
+    isTenantColumnSetNull: ObjectQL['isTenantColumnSetNull'];
+    keepsOrganizationReference: (child: ServiceObject, fieldName: string) => boolean;
+  },
+  object: string,
+  objects: ReadonlyArray<ServiceObject>,
+): Array<{ object: string; field: string }> {
+  const cleared: Array<{ object: string; field: string }> = [];
+  for (const child of objects) {
+    const childName = (child as any)?.name as string | undefined;
+    const fields = (child as any)?.fields as Record<string, any> | undefined;
+    if (!childName || !fields) continue;
+    for (const [fieldName, fdef] of Object.entries(fields)) {
+      const behavior = this.cascadeRelationBehavior(object, child, fieldName, fdef);
+      if (behavior !== 'set_null') continue;
+      if (this.isTenantColumnSetNull(object, child, fieldName, behavior)) continue;
+      if (object === ORGANIZATION_OBJECT && this.keepsOrganizationReference(child, fieldName)) continue;
+      if (fdef.required === true && !declaredMultiValued(fdef)) continue;
+      cleared.push({ object: childName, field: fieldName });
+    }
+  }
+  return cleared;
 }
 
 /**

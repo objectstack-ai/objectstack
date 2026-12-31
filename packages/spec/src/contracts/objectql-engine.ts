@@ -486,6 +486,25 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      */
     getCascadeDeleteObjects?(objectName: string): string[] | undefined;
 
+    /**
+     * [#47369] The references a delete of a record of `objectName` clears, one
+     * `{ object, field }` per relation: every field that points at it and whose
+     * resolved delete behaviour is `set_null` (a `lookup` or `tree` by
+     * default). A required single-value field is not named: the delete is
+     * refused while a row holds the record. Nor is a `cascade` or `restrict`
+     * relation, nor a relation into a record the delete cascades into. `[]`
+     * when it clears nothing; `undefined` when the engine does not hold
+     * `objectName`.
+     *
+     * Read from the rule the delete runs, as {@link getCascadeDeleteObjects}
+     * is, and it reads no row. ⛔ It names fields of OTHER objects, so a door
+     * that serves it filters it by its caller's field permissions first, as
+     * the object read does for its `clearedReferences`.
+     *
+     * Optional: the read serves no key where the engine does not declare it.
+     */
+    getClearedReferences?(objectName: string): Array<{ object: string; field: string }> | undefined;
+
     // ── Hook / middleware seams ──────────────────────────────────────────
     /**
      * Register a code-path hook.

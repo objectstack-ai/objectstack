@@ -4716,6 +4716,10 @@ export class RestServer {
             },
             // [ADR-0106 D1] The `action` item step's masker, the list chain's own.
             resolveObjectMasker: () => this.resolveObjectMasker(environmentId, req, 'object'),
+            // [#47369] The request's environment's engine; filtered by the one reader.
+            resolveClearedReferences: async (objectName) => (
+                await this.objectQLProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+            )?.getClearedReferences?.(objectName),
         };
     }
 
