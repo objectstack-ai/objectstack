@@ -14,7 +14,7 @@
  *   its actions row is an icon-only ⋯ button named "More actions", whose menu
  *   holds the favorites entry.
  * - When the current app's navigation has an entry for this list, the entry
- *   pins THAT navigation entry: one `nav:ID` favorite with `pinned: true`,
+ *   pins THAT navigation entry: one `nav:APP:ID` favorite with `pinned: true`,
  *   which lands in the sidebar's Favorites section, and no `object:` favorite.
  *   It then reads "Remove from favorites", and a second press removes the pin.
  * - When the app does not list the object, it keeps an `object:NAME` favorite,
@@ -204,9 +204,20 @@ describe('ObjectView: the entry pins the app\'s own navigation entry for this li
 
     await waitFor(() => expect(stored()).toHaveLength(1));
     const [pin] = stored();
-    expect([pin.id, pin.type, pin.navId, pin.pinned]).toEqual(['nav:nav_projects', 'nav', 'nav_projects', true]);
+    expect([pin.id, pin.type, pin.navId, pin.pinned]).toEqual(['nav:demo:nav_projects', 'nav', 'nav_projects', true]);
     expect(stored().some((f) => f.id.startsWith('object:'))).toBe(false);
 
+    expect(await openOverflow()).toEqual(['Import', 'Remove from favorites']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from favorites' }));
+    await waitFor(() => expect(stored()).toEqual([]));
+  });
+
+  it('a pin stored as `nav:ID`, before pins named their app, reads Remove here and is removed (objectstack#47342)', async () => {
+    localStorage.setItem(
+      STORE_KEY,
+      JSON.stringify([{ id: 'nav:nav_projects', type: 'nav', navId: 'nav_projects', label: 'Projects', href: '/apps/demo/showcase_project', pinned: true, favoritedAt: '2026-10-01T00:00:00.000Z' }]),
+    );
+    await mountList(LISTED);
     expect(await openOverflow()).toEqual(['Import', 'Remove from favorites']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from favorites' }));
     await waitFor(() => expect(stored()).toEqual([]));

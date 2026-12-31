@@ -344,11 +344,17 @@ describe('a pin belongs to its app (objectstack#47342)', () => {
     const home = await open('workbench');
     expect(labels()).toEqual(['客户订单']);
     expect(localStorage.getItem(STORE)).toBe(before);
+    fireEvent.click(rows()[0]);
+    expect(screen.getByTestId('location')).toHaveTextContent('/apps/com.acme.crm/crm_order');
     home.unmount();
-    // Unstarring it in its app removes the stored one.
-    await open('crm');
-    await star('客户订单', 'Remove from favorites');
-    expect(stored().map((f) => f.id)).toEqual([RECORD.id]);
+    // Unstarring it removes the stored one, in its app and in the workbench alike.
+    for (const app of ['crm', 'workbench']) {
+      localStorage.setItem(STORE, before!);
+      const view = await open(app);
+      await star('客户订单', 'Remove from favorites');
+      expect(stored().map((f) => f.id)).toEqual([RECORD.id]);
+      view.unmount();
+    }
   });
 });
 
