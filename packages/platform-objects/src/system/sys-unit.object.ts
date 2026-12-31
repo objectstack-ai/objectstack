@@ -120,8 +120,8 @@ export const SysUnit = ObjectSchema.create({
   // delete affordance is offered and the data API serves none.
   userActions: { delete: false },
   description:
-    "The organization's own units of measure, beside the standard units every organization has — " +
-    'one row per unit, named by a code in the organization namespace.',
+    "Your organization's own units of measure, beside standard ones such as kilogram and piece. " +
+    'Everyone in the organization can use them.',
   displayNameField: 'label',
   nameField: 'label', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['code', 'label', 'dimension', 'ratio', 'retired'],

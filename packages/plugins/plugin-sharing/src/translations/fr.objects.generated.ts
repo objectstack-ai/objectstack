@@ -18,7 +18,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Détail des partages",
     pluralLabel: "Détail des partages",
-    description: "Enregistrements partagés au-delà de leur propriétaire, une ligne par octroi.",
+    description: "Quels enregistrements sont partagés au-delà de leur propriétaire, et avec qui, une ligne par octroi. En lecture seule : les lignes viennent du partage d’un enregistrement ou d’une règle de partage.",
     fields: {
       id: {
         label: "ID du partage"
@@ -89,7 +89,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "Tout"
+        label: "Tout",
+        emptyState: {
+          title: "Aucun enregistrement partagé pour le moment",
+          message: "Des lignes apparaissent lorsque quelqu’un partage un enregistrement ou qu’une règle de partage s’applique. Consultez cette page pour voir avec qui un enregistrement est partagé, et par quel moyen."
+        }
       },
       granted_to_me: {
         label: "Accordés à moi"

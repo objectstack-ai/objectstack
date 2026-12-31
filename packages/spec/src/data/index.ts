@@ -303,6 +303,8 @@ export * from './autonumber-format';
 // The `url` field's bare-domain rule (`acme.example` → `https://acme.example`),
 // one rule for the server's write doors and the Console's `UrlField`.
 export * from './url-value';
+// The shape of a `phone` field's value, one pattern for the server and the forms.
+export * from './phone-value';
 export * from './validation.zod';
 export * from './hook.zod';
 export * from './hook-body.zod';

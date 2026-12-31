@@ -865,6 +865,10 @@ const READERS: Record<string, Row> = {
     disposition: 'excludes',
     why: 'an object whose queue column is unprovisioned (federated) evaluates no assignment rule',
   },
+  'assignment-rules.ts#emptyColumns :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'names a column a condition may not read as empty, only where `carriesOwningCompany` answers, which is never on a federated object',
+  },
   'assignment-rules.ts#leastLoaded :: organization_id': {
     disposition: 'excludes',
     via: 'carriesQueueColumn',

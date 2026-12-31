@@ -16,9 +16,11 @@
  *  - WHO MAY: before the item starts the row is read once for each supplier of
  *    the run's values (`run-value-suppliers.ts`), in that supplier's own scope
  *    and by the grants they hold at that moment, whatever the flow's `runAs`.
+ *    One who came after the run's start, and none of whose values can be in the
+ *    step's list, names no item of it and is not asked (`value-reach.ts`).
  *    Every one of them must be delivered it. A supplier that is not known, an
  *    account that is closed and grants that cannot be read deliver nothing. A
- *    run whose every supplier is nobody, on a positive mark, asks nobody.
+ *    run whose every such supplier is nobody, on a positive mark, asks nobody.
  *  - WHAT THE RECORD IS: the stored row, in the scope the item's flow runs in.
  *    A `runAs: 'system'` flow gets it as its own `get_record` would; so does
  *    the item of a run nobody supplied values to. Any other flow gets it as
@@ -36,8 +38,9 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { resolveRunDataContext, type SeededRunContext } from './runtime-identity.js';
-import { runValueSuppliers } from './run-value-suppliers.js';
+import { suppliersWhoCanReach } from './run-value-suppliers.js';
 import { readForSuppliers, rowIdOf, type HandedRecordRefusal, type SupplierReadsHost } from './supplier-record-reads.js';
+import { listReads } from './value-reach.js';
 
 const notReadable = (object: string, who: string) =>
     `an item names a record of '${object}' that ${who} cannot read, or that does not exist.`;
@@ -51,13 +54,15 @@ export interface MapItemRecordsStep {
     label: string;
     /** The object the step names for its items (`itemObject`). */
     object: string;
+    /** The step's config, whose `collection` is the list. */
+    config: Readonly<Record<string, unknown>>;
 }
 
 /** The rows of a step's items, for one entry of the step. */
 export interface MapItemRecords {
     /**
      * Load the rows of `ids`, the value under `id` of every item that has the
-     * key: every supplier of the run's values is delivered each of them, or the
+     * key: everybody whose values can be in the list is delivered each of them, or the
      * step is refused. The rows come by {@link rowIdOf}.
      */
     load(ids: readonly unknown[]): Promise<{ rows: ReadonlyMap<string, Record<string, unknown>> } | { refused: HandedRecordRefusal }>;
@@ -71,7 +76,7 @@ export function mapItemRecords(
     context: AutomationContext | undefined,
 ): MapItemRecords {
     const { label, object } = step;
-    const suppliers = runValueSuppliers(context).filter((supplier) => supplier.kind !== 'system');
+    const suppliers = suppliersWhoCanReach(context, listReads(step.config)).filter((supplier) => supplier.kind !== 'system');
     const asSystem = itemRunAs === 'system' || suppliers.length === 0;
     return {
         async load(ids) {

@@ -18,7 +18,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "共用明細",
     pluralLabel: "共用明細",
-    description: "共用給擁有者以外人員的記錄，每筆授權一列。",
+    description: "哪些記錄共用給了擁有者以外的人，每筆授權一列。只能檢視：有人共用記錄，或共用規則生效時自動產生。",
     fields: {
       id: {
         label: "共用 ID"
@@ -89,7 +89,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "還沒有共用出去的記錄",
+          message: "有人共用記錄，或共用規則生效後，這裡會自動出現。想知道一筆記錄共用給了誰、是怎麼共用的，來這裡查。"
+        }
       },
       granted_to_me: {
         label: "授予我的"

@@ -85,10 +85,28 @@ export const SysSearchTerm = ObjectSchema.create({
   systemFields: { tenant: false },
   requiredPermissions: ['manage_platform_settings'],
   description:
-    'Words an administrator adds to search: custom words a question is cut to keep whole, and stop words dropped from it. ' +
-    'One set for the whole deployment, layered over the platform words.',
+    'Your own terms for knowledge search: words to keep whole and words to ignore. ' +
+    "One list for the whole system; it affects everyone's knowledge search and AI answers.",
   nameField: 'term', // [ADR-0079] canonical primary-title pointer
   highlightFields: ['term', 'kind', 'purpose', 'knowledge_source', 'enabled'],
+
+  // [objectstack#47492] Declared so that the page can say when it is needed. The
+  // columns are the ones the list drew before, from `highlightFields`.
+  listViews: {
+    all_terms: {
+      type: 'grid',
+      name: 'all_terms',
+      label: 'All',
+      data: { provider: 'object', object: 'sys_search_term' },
+      columns: ['term', 'kind', 'purpose', 'knowledge_source', 'enabled'],
+      emptyState: {
+        title: 'No search terms yet',
+        message:
+          'Most organizations need none. ' +
+          'Add one when knowledge search splits a term of yours and misses what it should find.',
+      },
+    },
+  },
 
   fields: {
     id: Field.text({ label: 'ID', required: true, readonly: true, group: 'System' }),

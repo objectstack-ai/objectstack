@@ -152,9 +152,9 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       const refused = await engine.childFlowStartRefusal(flowName, childContext);
       if (refused) return childStartRefusedResult(`subflow '${flowName}'`, refused);
 
-      // The ids among the inputs, asked of everybody who supplied values to the
-      // run (`../handed-on-record-ids.ts`).
-      const admitted = await engine.calledFlowRecords({ label: `subflow '${flowName}'`, flowName }, context).inputs.admit([{ params }]);
+      // The ids among the inputs, asked of everybody whose values can be in
+      // them (`../handed-on-record-ids.ts`).
+      const admitted = await engine.calledFlowRecords({ label: `subflow '${flowName}'`, flowName, config: cfg as unknown as Record<string, unknown> }, context).inputs.admit([{ params }]);
       if ('refused' in admitted) return admitted.refused;
       childContext.params = admitted.params[0];
 

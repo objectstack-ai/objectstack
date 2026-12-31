@@ -327,3 +327,49 @@ describe('UndoManager', () => {
     });
   });
 });
+
+describe('UndoManager — one operation taken by itself (objectstack#47537)', () => {
+  it('takes the named operation, not the newest one, and moves it to redo', () => {
+    const manager = new UndoManager();
+    const [a, b] = [makeOp('a'), makeOp('b')];
+    manager.push(a);
+    manager.push(b);
+    expect(manager.takeUndo(a)).toBe(a);
+    expect(manager.getHistory()).toEqual([b]);
+    expect(manager.getRedoHistory()).toEqual([a]);
+  });
+
+  it('answers nothing, and tells no listener, once the operation is off the undo stack', () => {
+    const manager = new UndoManager();
+    const [a, b] = [makeOp('a'), makeOp('b')];
+    manager.push(a);
+    manager.push(b);
+    manager.popUndo();
+    const listener = vi.fn();
+    manager.subscribe(listener);
+    expect(manager.takeUndo(b)).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+    expect(manager.getHistory()).toEqual([a]);
+  });
+
+  it('still finds an operation that a later undo restated', () => {
+    const manager = new UndoManager();
+    const first = { ...makeOp('first'), recordId: 'rec-1', version: 'v1' };
+    const second = { ...makeOp('second'), recordId: 'rec-1', priorVersion: 'v1', version: 'v2' };
+    manager.push(first);
+    manager.push(second);
+    manager.recordVersion(manager.popUndo()!, 'undo', 'v3');
+    expect(manager.takeUndo(first)).toMatchObject({ id: 'first', version: 'v3' });
+  });
+
+  it('knows a newer change of the same record, and no other', () => {
+    const manager = new UndoManager();
+    const a1 = { ...makeOp('a1'), recordId: 'a' };
+    const b = { ...makeOp('b'), recordId: 'b' };
+    const a2 = { ...makeOp('a2'), recordId: 'a' };
+    [a1, b, a2].forEach((op) => manager.push(op));
+    expect([a1, b, a2].map((op) => manager.hasNewerUndo(op))).toEqual([true, false, false]);
+    manager.popUndo();
+    expect(manager.hasNewerUndo(a1)).toBe(false);
+  });
+});

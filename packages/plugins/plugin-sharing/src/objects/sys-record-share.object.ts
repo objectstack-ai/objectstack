@@ -45,7 +45,9 @@ export const SysRecordShare = ObjectSchema.create({
   managedBy: 'engine-owned',
   // Each row widens one record beyond the object's sharing model (its OWD
   // baseline) for one recipient; the sentence below is what Setup shows.
-  description: 'Records shared beyond their owner, one row per grant.',
+  description:
+    'Which records are shared beyond their owner, and with whom, one row per grant. ' +
+    'View only: sharing a record or a sharing rule creates the rows.',
   // [#24611] The record title is the recipient, the principal the grant is
   // for. Declared, because the registry's designate-only pass otherwise
   // derives `object_name` (the first `*_name` text field), and a record share's
@@ -88,6 +90,12 @@ export const SysRecordShare = ObjectSchema.create({
       columns: ['record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 100 },
+      emptyState: {
+        title: 'No shared records yet',
+        message:
+          'Rows appear when someone shares a record or a sharing rule applies. ' +
+          'Come here to see who a record is shared with, and through what.',
+      },
     },
     granted_to_me: {
       type: 'grid',
