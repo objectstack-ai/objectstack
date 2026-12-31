@@ -3305,7 +3305,19 @@ export const CEILINGS = new Map([
   // moved in, with zero headroom, and the sum of ceilings does not rise (this row +194, the
   // entry's row -455). 25729 -> 26505 bytes (+776) -> 6627 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26505 / 4)
-  ['skills/objectstack-automation/references/examples-flows.md', 6627],
+  // 6627 -> 6665 (the three things a `script` step runs): RAISED on the recognised path,
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). Item 2 of `## Value slots
+  // and the other silent traps — the rest` said that `config.function` is required; a step
+  // runs one of `body`, `handler` and `function`, and the item now carries what the entry's
+  // rule 3 has no room for under its 9 KB router target: the refusal of two or none, the two
+  // capabilities a `body` may name, the `handler` form of a syncable package and where
+  // `function` still fits. Deleted from this file as restatement: "A flow `function` does NOT
+  // read/write the database." (rule 3 of the entry says pure compute, and item 2 keeps what a
+  // function with `effect: 'writes'` reports). 26508 -> 26658 bytes (+150) -> 6665 tokens
+  // (26508: this file after the action-button text of the same day, which did not move the row);
+  // the row moves +38, the measured remainder only, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26658 / 4)
+  ['skills/objectstack-automation/references/examples-flows.md', 6665],
   // NEW FILE (card #27223): one recipe per integration archetype — OpenAPI with
   // a static key, remote MCP with a static header, plain REST, the vendor
   // callback, a hand-written document for a spec-less vendor — plus the two

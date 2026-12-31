@@ -263,7 +263,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Ação de aprovação",
-    pluralLabel: "Ações de aprovação",
+    pluralLabel: "Histórico de aprovações",
     description: "Trilha de auditoria somente de inclusão das ações de aprovação",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "Atuando como",
-        help: "A vaga em nome da qual esta ação foi tomada, para exibição: o nome da pessoa que ela indica, ou o endereço dela quando não indica ninguém"
+        help: "Por quem esta ação foi tomada, para exibição: o nome da pessoa que a vaga indica, ou o endereço dela quando não indica ninguém. Vazio quando a pessoa agiu por si mesma."
       },
       comment: {
         label: "Comentário"

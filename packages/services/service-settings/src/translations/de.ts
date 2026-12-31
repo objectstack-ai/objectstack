@@ -167,7 +167,7 @@ export const de: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Standard-Zeitzone',
-          help: 'Bestimmt, was „heute“ in Formeln bedeutet, wie Berichte Datumswerte gruppieren und wie Datum und Uhrzeit angezeigt werden. Akzeptiert jeden IANA-Zeitzonennamen (z. B. Europe/Berlin).',
+          help: 'Bestimmt, was „heute“ in Formeln bedeutet, wie Berichte Datumswerte gruppieren und wie Datum und Uhrzeit angezeigt werden. Suche nach Stadt oder IANA-Zeitzonenname (z. B. Europe/Berlin).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',
@@ -751,33 +751,34 @@ export const de: PlatformTranslationData = {
     },
     lifecycle: {
       title: 'Datenaufbewahrung',
-      description: 'Wie lange Systemdaten aufbewahrt werden: Aufbewahrungsfenster überschreiben, Zeilenanzahl pro Tabelle begrenzen und benachrichtigt werden, wenn eine Tabelle unerwartet wächst. Die Plattform wendet dies bei ihrer periodischen Bereinigung an.',
+      description: 'Wie lange Systemdatensätze aufbewahrt werden und wann eine wachsende Tabelle gemeldet wird. Die Plattform wendet dies bei jeder Bereinigung an.',
       keys: {
         enabled: {
-          label: 'Lebenszyklus-Richtlinien durchsetzen',
-          help: 'Hauptschalter der periodischen Bereinigung. Aus = deklarierte Aufbewahrungs-/TTL-/Rotationsrichtlinien werden nicht mehr durchgesetzt (Daten wachsen wieder unbegrenzt).',
+          label: 'Abgelaufene Datensätze bereinigen',
+          help: 'Ist dies aus, läuft keine Bereinigung: Es wird nichts gelöscht oder archiviert, und die Tabellen wachsen weiter.',
         },
         retention_overrides: {
-          label: 'Aufbewahrungs-Überschreibungen',
-          help: 'Fensterüberschreibungen pro Objekt. Dauern verwenden h/d/w/y. Pro Organisation gesetzt, sodass eine regulierte Organisation Jahre aufbewahren kann, eine Entwicklungsorganisation nur Tage. Eine Überschreibung, die kürzer ist als das Minimum, das eine Plattformfunktion braucht (etwa das Duplikaterkennungsfenster der Job-Warteschlange), wird ignoriert und als Fehler protokolliert; das Standardfenster gilt weiter.',
+          label: 'Eigene Aufbewahrungsdauer',
+          help: 'Wie lange die Datensätze eines Objekts aufbewahrt werden, anstelle seines Standards. Ein Objekt ohne Zeile hier behält seinen Standard. Ältere Datensätze werden endgültig gelöscht oder ins Archiv verschoben, sofern das Objekt eines hat. Pro Organisation gesetzt, sodass eine regulierte Organisation Jahre aufbewahren kann, eine Entwicklungsorganisation nur Tage. Ein Zeitraum unter dem Minimum, das eine Plattformfunktion braucht (etwa die Duplikatprüfung der Job-Warteschlange), wird nicht angewendet; der Standard gilt weiter.',
           keyColumn: { label: 'Objekt' },
-          columns: { maxAge: { label: 'Zeilen aufbewahren für' }, expireAfter: { label: 'Zeilen ablaufen lassen nach' } },
+          columns: { maxAge: { label: 'Aufbewahren ab Erstellung' }, expireAfter: { label: 'Aufbewahren ab anderem Datum' } },
         },
         quotas: {
-          label: 'Zeilenkontingente',
-          help: 'Maximale Zeilenanzahl pro Objekt. Eine Überschreitung löst eine Governance-Warnung aus — Kontingente löschen nie über die deklarierte Richtlinie hinaus.',
+          label: 'Datensatzgrenzen',
+          help: 'Wie viele Datensätze ein Objekt höchstens haben sollte. Darüber wird eine Warnung ins Serverprotokoll geschrieben; gelöscht wird nichts.',
           keyColumn: { label: 'Objekt' },
-          columns: { max_rows: { label: 'Max. Zeilen' } },
+          columns: { max_rows: { label: 'Max. Datensätze' } },
         },
         quota_defaults: {
-          label: 'Standardkontingente pro Klasse',
-          help: 'Ersatzkontingente nach Lebenszyklusklasse (telemetry, transient, event, audit).',
-          keyColumn: { label: 'Lebenszyklusklasse' },
-          columns: { max_rows: { label: 'Max. Zeilen' } },
+          label: 'Standardgrenzen für Datensätze',
+          help: 'Die Grenze für Objekte ohne Zeile oben, nach Art ihrer Daten.',
+          keyColumn: { label: 'Art der Daten' },
+          columns: { max_rows: { label: 'Max. Datensätze' } },
+          options: { audit: 'Prüfdatensätze', telemetry: 'Ausführungs- und Aktivitätsprotokolle', transient: 'Temporäre Datensätze', event: 'Ereignisnachrichten' },
         },
         growth_alert_rows: {
-          label: 'Wachstums-Warnschwelle (Zeilen pro Durchlauf)',
-          help: 'Warnt, wenn eine Tabelle mit deklariertem Lebenszyklus zwischen zwei Durchläufen um mehr als so viele Zeilen wächst. 0 deaktiviert Wachstumswarnungen.',
+          label: 'Wachstumswarnung (neue Datensätze zwischen Bereinigungen)',
+          help: 'Schreibt eine Warnung ins Serverprotokoll, wenn eine Tabelle zwischen zwei Bereinigungen um mehr als so viele Datensätze wächst. 0 schaltet sie aus.',
         },
       },
     },

@@ -573,7 +573,21 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤銷原因",
-        help: "工作階段被提前結束的原因：閒置太久（`idle_timeout`）、達到最長時限（`absolute_max`）、工作階段數過多（`concurrent_cap`）、位址不被允許（`ip_not_allowed`）、由使用者結束（`user_revoked`）、由管理員結束（`admin`）、組織成員身分已終止（`organization_membership_ended`）、使用者重設了密碼（`password_reset`）、管理員重設了密碼（`admin_password_reset`）、開發用初始密碼已停用（`dev_seed_retired`）、單一登入提供者已刪除（`sso_provider_deleted`），或因工作階段沒有記錄登入方式而需要重新登入（`sso_sign_in_renewal`）。"
+        help: "工作階段被提前結束的原因。「需要重新登入」表示工作階段沒有記錄登入方式，使用者需要再登入一次。",
+        options: {
+          idle_timeout: "閒置太久",
+          absolute_max: "達到最長時限",
+          concurrent_cap: "工作階段數過多",
+          ip_not_allowed: "位址不被允許",
+          user_revoked: "由使用者結束",
+          admin: "由管理員結束",
+          organization_membership_ended: "組織成員身分已終止",
+          password_reset: "使用者重設了密碼",
+          admin_password_reset: "管理員重設了密碼",
+          dev_seed_retired: "開發用初始密碼已停用",
+          sso_provider_deleted: "單一登入提供者已刪除",
+          sso_sign_in_renewal: "需要重新登入"
+        }
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -1390,6 +1404,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "全部"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "成員"
+      },
+      sys_business_unit: {
+        label: "下級業務單位"
+      },
+      sys_user: {
+        label: "主屬本單位的使用者"
       }
     }
   },
@@ -3424,8 +3449,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification: {
-    label: "通知",
-    pluralLabel: "通知",
+    label: "通知事件",
+    pluralLabel: "通知事件",
     description: "平台發出的每一條通知，每個事件一列。",
     fields: {
       id: {
@@ -5107,7 +5132,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "匯率",
-        help: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設幣別）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。"
+        help: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設貨幣）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。"
       },
       effective_date: {
         label: "生效日期",
@@ -5115,7 +5140,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "來源",
-        help: "該列的來源：在 Setup 中輸入（手動）、從檔案匯入（匯入），或由應用程式流程寫入（應用程式）。",
+        help: "該列的來源：在系統設定中輸入（手動）、從檔案匯入（匯入），或由應用程式流程寫入（應用程式）。",
         options: {
           manual: "手動",
           import: "匯入",
@@ -5126,7 +5151,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "全部",
-        description: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設幣別）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。",
+        description: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設貨幣）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。",
         emptyState: {
           title: "還沒有匯率",
           message: "每個幣別在匯率變動的每個日期各錄一列，例如每月初為每個幣別錄一列。"
@@ -5208,8 +5233,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "標準單位設定",
-    pluralLabel: "標準單位設定",
+    label: "標準單位小數位數",
+    pluralLabel: "標準單位小數位數",
     description: "本組織中以標準計量單位（KGM、H87 等）表示的數量顯示幾位小數，組織設定過的每個標準單位一列。",
     fields: {
       id: {
@@ -5229,7 +5254,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         description: "本組織中以標準單位表示的數量顯示的小數位數。欄位自身的小數位數仍限制儲存和顯示的位數。",
         emptyState: {
-          title: "還沒有標準單位設定",
+          title: "還沒有標準單位小數位數",
           message: "標準單位依存放數量的欄位的小數位數顯示。新增一項設定，可以為公克、公斤等標準單位指定自己的小數位數。"
         }
       }

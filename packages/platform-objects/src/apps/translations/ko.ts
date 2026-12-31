@@ -107,7 +107,7 @@ export const ko: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: '승인 요청' },
-        nav_approval_actions: { label: '작업 기록' },
+        nav_approval_actions: { label: '승인 기록' },
         // `승인 위임` matches sys_approval_delegation's object plural label;
         // `(부재)` renders the entry's own "(OOO)" qualifier.
         nav_approval_delegations: { label: '승인 위임(부재)' },

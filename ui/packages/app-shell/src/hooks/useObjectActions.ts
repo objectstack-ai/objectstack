@@ -27,6 +27,7 @@ import {
   type RecordDeleteConfirmCopy,
 } from '@object-ui/core';
 import { recycleBinRefusalLabelsOf, recycleBinRestoreOf } from '../utils/recycleBinRestore.js';
+import { useRecycleBinLink } from './useRecycleBinLink.js';
 
 /** The browser's native box — the fallback when the host passes no `onConfirm`. */
 const nativeConfirm: ConfirmationHandler = async (message) => window.confirm(message);
@@ -163,6 +164,8 @@ export function useObjectActions({
     perms: permissions,
     userId: permissions.userId,
   });
+  // objectstack#47369 — the delete toast's way to the object's recycle bin.
+  const openRecycleBin = useRecycleBinLink(objectName);
   const baseUrl = `/apps/${appName}`;
 
   const { execute, loading, error, runner } = useActionRunner({
@@ -202,6 +205,7 @@ export function useObjectActions({
           toast,
           onRefresh,
           restore: recycleBinRestoreOf(dataSource, objectName, effectiveObjects),
+          openRecycleBin,
           refusalLabels: recycleBinRefusalLabelsOf(objectName, objectDef, objectLabelOf),
           deleteOwn: deletesThroughOwnDoor ? ownRowDeleteDoorOf(dataSource, objectName) : undefined,
         },
@@ -223,7 +227,7 @@ export function useObjectActions({
       onRefresh?.();
       return { success: true, reload: true };
     });
-  }, [runner, objectName, dataSource, onEdit, onRefresh, navigate, baseUrl, t, objectLabel, objectDef, effectiveObjects, objectLabelOf, deletesThroughOwnDoor]);
+  }, [runner, objectName, dataSource, onEdit, onRefresh, navigate, baseUrl, t, objectLabel, objectDef, effectiveObjects, openRecycleBin, objectLabelOf, deletesThroughOwnDoor]);
 
   const create = useCallback(() => {
     onEdit?.(null);

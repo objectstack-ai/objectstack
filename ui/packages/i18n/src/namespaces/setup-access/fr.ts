@@ -1186,6 +1186,10 @@ const fr = {
         columnEveryTable: "Chaque table sélectionnée doit avoir cette colonne.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Choisissez d’abord un objet.",
+      fieldsMissing: "Cet objet n’a pas les champs suivants : {{fields}}. Modifiez la condition avant d’enregistrer.",
+    },
     sharingRule: {
       record_unit: "Unité commerciale de l’enregistrement",
       record_unit_and_below: "Unité commerciale de l’enregistrement et subordonnées",

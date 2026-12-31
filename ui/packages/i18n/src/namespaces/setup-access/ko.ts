@@ -1105,6 +1105,10 @@ const ko = {
         columnEveryTable: "선택한 모든 테이블에 이 열이 있어야 합니다.",
       },
     },
+    assignmentRule: {
+      objectFirst: "먼저 개체를 선택하세요.",
+      fieldsMissing: "이 개체에는 다음 필드가 없습니다: {{fields}}. 저장하기 전에 조건을 변경하세요.",
+    },
     sharingRule: {
       record_unit: "레코드의 사업부",
       record_unit_and_below: "레코드의 사업부 및 하위 사업부",

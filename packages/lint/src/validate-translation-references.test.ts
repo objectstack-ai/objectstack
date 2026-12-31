@@ -5516,6 +5516,30 @@ describe('validateTranslationReferences — declared queues', () => {
   });
 });
 
+describe('validateTranslationReferences — knowledge sources', () => {
+  const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    knowledgeSources: [{ name: 'kb_articles', label: 'Help articles' }],
+    ...extra,
+    translations: [{ zh: data }],
+  });
+
+  it('a declared name is clean, in this package or a sibling of the artifact', () => {
+    expect(validateTranslationReferences(stack({ knowledgeSources: { kb_articles: { label: '知识文章' } } }))).toEqual([]);
+    expect(validateTranslationReferences(stack(
+      { knowledgeSources: { kb_policies: { label: '制度' } } },
+      { packages: [{ manifest: { knowledgeSources: [{ name: 'kb_policies', label: 'Policies' }] } }] },
+    ))).toEqual([]);
+  });
+
+  it('a name no package declares answers as a queue does', () => {
+    const findings = validateTranslationReferences(stack({ knowledgeSources: { kb_artilces: { label: 'x' } } }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.knowledgeSources.kb_artilces'],
+    ]);
+    expect(findings[0].message).toContain('Did you mean "kb_articles"?');
+  });
+});
+
 describe('validateTranslationReferences — reports', () => {
   const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
     reports: [{ name: 'opps_by_stage', label: 'Opportunities by Stage', type: 'summary', dataset: 'pipeline', values: ['amount'] }],

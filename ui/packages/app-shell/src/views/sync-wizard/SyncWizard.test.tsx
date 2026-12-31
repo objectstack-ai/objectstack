@@ -104,9 +104,13 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 
 import { suggestFieldTypeForSqlType } from '@objectstack/spec/data';
 import { toast } from 'sonner';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { t, tFormat } from '../metadata-admin/i18n';
 import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
 import { SyncWizard } from './SyncWizard';
+
+// One case reads the wizard in Chinese.
+await loadStudioCatalogue('zh');
 
 const L = 'en-US' as const;
 const s = (key: string) => t(`engine.studio.sync.${key}`, L);
@@ -118,16 +122,16 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-async function open(table: string) {
+async function open(table: string, locale: 'en-US' | 'zh-CN' = L) {
   const onCreated = vi.fn();
   render(
     <SyncWizard
       open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm" namespace="crm"
-      target={async () => ({ packageId: 'com.acme.crm', namespace: 'crm' })} locale={L} onCreated={onCreated}
+      target={async () => ({ packageId: 'com.acme.crm', namespace: 'crm' })} locale={locale} onCreated={onCreated}
     />,
   );
   fireEvent.click(await screen.findByRole('radio', { name: new RegExp(table) }));
-  await waitFor(() => expect(screen.queryByText(s('reading'))).toBeNull());
+  await waitFor(() => expect(screen.queryByText(t('engine.studio.sync.reading', locale))).toBeNull());
   return onCreated;
 }
 const pick = async (picker: string, option: string) => {
@@ -359,6 +363,35 @@ describe('the sync wizard', () => {
     click('next'); click('create');
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ name: 'crm_customers', packageId: 'com.acme.crm', label: 'Customers' }));
     expect(saved()[0].item.external).toEqual({ remoteSchema: 'Sales', remoteName: 'Customers', columnMap: { CustomerId: 'id', UpdatedAt: 'updated_at' } });
+  });
+
+  it('a column named as a system field is marked at that column in the console\'s language, and goes no further', async () => {
+    await open('orders', 'zh-CN');
+    const zh = (key: string) => t(`engine.studio.sync.${key}`, 'zh-CN');
+    const next = () => screen.getByRole('button', { name: zh('next') });
+    fireEvent.click(next());
+    const name = screen.getByLabelText(`${zh('colName')}: updated_at`);
+    fireEvent.change(name, { target: { value: '更新时间' } });
+    expect(name).toHaveAccessibleDescription('系统字段已使用名称“更新时间”，请换一个名称。');
+    expect(name).toBeInvalid();
+    expect(next()).toBeDisabled();
+    fireEvent.change(name, { target: { value: '来源更新时间' } });
+    expect(name).toBeValid();
+    expect(next()).toBeEnabled();
+  });
+
+  it('two columns given one name are both marked, until one is renamed or left out', async () => {
+    await open('orders');
+    click('next');
+    const name = (column: string) => screen.getByLabelText(`${s('colName')}: ${column}`);
+    fireEvent.change(name('customer'), { target: { value: 'Order No ' } });
+    for (const column of ['customer', 'order_no']) {
+      expect(name(column)).toHaveAccessibleDescription(tFormat('engine.studio.sync.nameTwice', L, { label: 'Order No' }));
+    }
+    expect(screen.getByRole('button', { name: s('next') })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'customer' }));
+    expect(name('order_no')).toBeValid();
+    expect(screen.getByRole('button', { name: s('next') })).toBeEnabled();
   });
 
   it('a refused mapping goes back to its step, and creates nothing', async () => {

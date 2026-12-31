@@ -263,7 +263,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Acción de aprobación",
-    pluralLabel: "Acciones de aprobación",
+    pluralLabel: "Historial de aprobaciones",
     description: "Registro de auditoría append-only para acciones de aprobación",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "En nombre de",
-        help: "El turno en calidad del cual se realizó esta acción, para mostrar: el nombre de la persona que designa, o su dirección cuando no designa a ninguna persona"
+        help: "En nombre de quién se realizó esta acción, para mostrar: el nombre de la persona que designa el turno, o su dirección cuando no designa a ninguna. Vacío cuando la persona actuó por sí misma."
       },
       comment: {
         label: "Comentario"

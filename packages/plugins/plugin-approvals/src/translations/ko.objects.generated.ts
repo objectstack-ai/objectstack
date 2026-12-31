@@ -263,7 +263,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "승인 작업",
-    pluralLabel: "승인 작업",
+    pluralLabel: "승인 기록",
     description: "추가만 가능한 승인 작업 감사 기록",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "대리",
-        help: "이 작업이 대리한 슬롯(표시용): 가리키는 사람의 이름, 사람을 가리키지 않으면 슬롯 주소"
+        help: "이 작업을 누구 대신 수행했는지(표시용): 슬롯이 가리키는 사람의 이름, 사람을 가리키지 않으면 슬롯 주소. 본인이 직접 수행한 경우 비어 있습니다."
       },
       comment: {
         label: "댓글"

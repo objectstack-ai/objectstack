@@ -15,11 +15,13 @@
  *
  *  - both fields stay `text` with the `'*'` default the resolver reads as
  *    "all", so no stored row or write changes meaning;
- *  - the channel help names exactly the ids of the channels this package
- *    builds, read from the channel factories themselves, so a channel added
- *    or renamed here fails this file until the help says so (push joined the
- *    four with #29041);
- *  - the topic help names where topics come from and the wildcard;
+ *  - the channel help says in words each channel this package builds, read
+ *    from the channel factories themselves, so a channel added or renamed here
+ *    fails this file until the help says so (push joined the four with #29041);
+ *  - the topic help says where topics come from and how to cover them all;
+ *  - no help on either form asks its reader to know a stored spelling: no
+ *    machine name, placeholder, JSON or boolean literal (#47387). The widgets
+ *    below list the ids and the variables;
  *  - the widget hints name the two inputs the console registers, and only a
  *    hint: the field type and the wildcard default do not move with them; the
  *    template's channel declares the channel input too (#39660), which on
@@ -52,17 +54,35 @@ function builtInChannelIds(): string[] {
     ];
 }
 
-/** Lowercase words of a help text that read as a channel id (`inbox`, `email`, …). */
-function channelIdsNamedIn(help: string, candidates: readonly string[]): string[] {
-    return candidates.filter((id) => new RegExp(`(^|[^a-z_])${id}([^a-z_]|$)`).test(help));
+/** What the channel help calls each channel, by id. */
+const CHANNEL_WORDS: Record<string, RegExp> = {
+    inbox: /inside the app/,
+    email: /by email/,
+    sms: /by SMS/,
+    push: /push notification/,
+    webhook: /webhook/i,
+    slack: /slack/i,
+    teams: /teams/i,
+};
+
+function channelsNamedIn(help: string, candidates: readonly string[]): string[] {
+    return candidates.filter((id) => CHANNEL_WORDS[id]?.test(help));
 }
+
+/** Stored spellings a person filling in a form should never have to read. */
+const STORED_SPELLINGS: ReadonlyArray<readonly [string, RegExp]> = [
+    ['a placeholder', /\{\{|\}\}/],
+    ['JSON', /[{}[\]]|"\w+":/],
+    ['a boolean or null literal', /\b(true|false|null)\b/i],
+    ['a snake_case or dotted machine name', /\b[a-z]+(?:_[a-z]+)+\b|\b[a-z]+\.[a-z_]+\b/],
+    ['code quoting', /`/],
+];
 
 describe('sys_notification_preference topic / channel help (#25346)', () => {
     it('both stay free text defaulting to the * wildcard', () => {
         for (const name of ['topic', 'channel']) {
             expect(fields[name]?.type, name).toBe('text');
             expect(fields[name]?.defaultValue, name).toBe('*');
-            expect(fields[name]?.description, name).toMatch(/Enter \* for all /);
         }
     });
 
@@ -70,17 +90,30 @@ describe('sys_notification_preference topic / channel help (#25346)', () => {
         const help = fields.channel?.description ?? '';
         const ids = builtInChannelIds();
         expect(ids).toEqual(['inbox', 'email', 'sms', 'push']);
-        expect(channelIdsNamedIn(help, ids)).toEqual(ids);
+        expect(channelsNamedIn(help, ids)).toEqual(ids);
         // Ids the spec's channel vocabulary carries that no channel here implements.
-        expect(channelIdsNamedIn(help, ['webhook', 'slack', 'teams', 'in-app'])).toEqual([]);
+        expect(channelsNamedIn(help, ['webhook', 'slack', 'teams'])).toEqual([]);
         // The seam is open: a plugin's own channel id is a valid value too.
-        expect(help).toMatch(/a channel an installed plugin adds/);
+        expect(help).toMatch(/channels that plugins add/);
+        expect(help).toMatch(/Choose All channels/);
     });
 
     it('the topic help says where a topic comes from', () => {
         const help = fields.topic?.description ?? '';
-        expect(help).toMatch(/notify step/);
-        expect(help).toMatch(/approval\.requested/);
+        expect(help).toMatch(/notification step/);
+        expect(help).toMatch(/choose All topics/);
+    });
+
+    it('no help on either form shows a stored spelling (#47387)', () => {
+        for (const [object, all] of [['preference', fields], ['template', templateFields]] as const) {
+            const helped = Object.entries(all).filter(([, f]) => f.description);
+            expect(helped.length, object).toBeGreaterThan(4);
+            for (const [name, f] of helped) {
+                for (const [what, shape] of STORED_SPELLINGS) {
+                    expect(f.description, `${object}.${name} shows ${what}`).not.toMatch(shape);
+                }
+            }
+        }
     });
 
     it('the topic and channel inputs declare the pick-or-type widgets, and nothing else moves', () => {
@@ -98,11 +131,12 @@ describe('sys_notification_preference topic / channel help (#25346)', () => {
 
     it('the template locale declares the pick-or-type locale input, and nothing else moves (#39660)', () => {
         // The console suggests the deployment's languages and still takes any
-        // tag; the field stays `text`, bounded 16, with the declared default.
+        // tag; the field stays `text`, bounded 16. It declares no default: a
+        // write that names no language takes the organization's (#47387).
         expect(templateFields.locale?.widget).toBe('locale-tag');
         expect(templateFields.locale?.type).toBe('text');
         expect(templateFields.locale?.maxLength).toBe(16);
-        expect(templateFields.locale?.defaultValue).toBe('en');
+        expect(templateFields.locale?.defaultValue).toBeUndefined();
     });
 
     it('quiet_hours declares the quiet-hours widget and stays a json field (#31426)', () => {

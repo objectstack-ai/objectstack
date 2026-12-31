@@ -58,7 +58,9 @@ describe('SchemaErrorBoundary — a chunk that failed to load (objectstack#43262
       </SchemaErrorBoundary>,
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent(CHUNK_ERROR);
+    // A sentence, never the script's address (objectstack#47411).
+    expect(screen.getByRole('alert')).toHaveTextContent('Part of this page did not load.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('http');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(reload).not.toHaveBeenCalled();
 
@@ -74,6 +76,7 @@ describe('SchemaErrorBoundary — a chunk that failed to load (objectstack#43262
       </SchemaErrorBoundary>,
     );
 
+    expect(screen.getByRole('alert')).toHaveTextContent('Widget exploded!');
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     thrown = null;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

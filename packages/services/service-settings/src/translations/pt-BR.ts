@@ -163,7 +163,7 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Fuso horário padrão',
-          help: 'Define o que "hoje" significa nas fórmulas, como os relatórios agrupam datas e como datas e horas são exibidas. Aceita qualquer nome de fuso horário IANA (por exemplo, America/Sao_Paulo).',
+          help: 'Define o que "hoje" significa nas fórmulas, como os relatórios agrupam datas e como datas e horas são exibidas. Pesquise por cidade ou pelo nome de fuso horário IANA (por exemplo, America/Sao_Paulo).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',
@@ -747,33 +747,34 @@ export const ptBR: PlatformTranslationData = {
     },
     lifecycle: {
       title: 'Retenção de dados',
-      description: 'Por quanto tempo os dados do sistema são mantidos: substitua as janelas de retenção, limite a quantidade de linhas por tabela e receba alertas quando uma tabela cresce inesperadamente. A plataforma aplica isso na limpeza periódica.',
+      description: 'Por quanto tempo os registros do sistema são mantidos e quando uma tabela que cresce é sinalizada. A plataforma aplica estas configurações a cada limpeza.',
       keys: {
         enabled: {
-          label: 'Aplicar políticas de ciclo de vida',
-          help: 'Chave geral da limpeza periódica. Desativado = as políticas declaradas de retenção/TTL/rotação deixam de ser aplicadas (os dados voltam a crescer sem limite).',
+          label: 'Limpar registros expirados',
+          help: 'Desativado, a limpeza não é executada: nada é apagado nem arquivado, e as tabelas continuam crescendo.',
         },
         retention_overrides: {
-          label: 'Substituições de retenção',
-          help: 'Substituições de janela por objeto. As durações usam h/d/w/y. Definidas por organização, para que uma organização regulada guarde anos e uma de desenvolvimento guarde dias. Uma substituição mais curta que o mínimo exigido por um recurso da plataforma (por exemplo, a janela de detecção de duplicatas da fila de tarefas) é ignorada e registrada como erro, e a janela padrão continua valendo.',
+          label: 'Retenção personalizada',
+          help: 'Por quanto tempo os registros de um objeto são mantidos, no lugar do prazo padrão dele. Um objeto sem linha aqui mantém o padrão. Passado o prazo, os registros são apagados definitivamente ou vão para o arquivo, se o objeto tiver um. Definida por organização, para que uma organização regulada guarde anos e uma de desenvolvimento guarde dias. Um prazo menor que o mínimo exigido por um recurso da plataforma (por exemplo, a verificação de duplicatas da fila de tarefas) não é aplicado, e o padrão continua valendo.',
           keyColumn: { label: 'Objeto' },
-          columns: { maxAge: { label: 'Manter linhas por' }, expireAfter: { label: 'Expirar linhas após' } },
+          columns: { maxAge: { label: 'Manter desde a criação' }, expireAfter: { label: 'Manter desde outra data' } },
         },
         quotas: {
-          label: 'Cotas de linhas',
-          help: 'Quantidade máxima de linhas por objeto. Ultrapassar gera um alerta de governança — as cotas nunca excluem além da política declarada.',
+          label: 'Limites de registros',
+          help: 'Quantos registros um objeto deve ter no máximo. Acima disso, um aviso é gravado no log do servidor e nada é apagado.',
           keyColumn: { label: 'Objeto' },
-          columns: { max_rows: { label: 'Máx. de linhas' } },
+          columns: { max_rows: { label: 'Máx. de registros' } },
         },
         quota_defaults: {
-          label: 'Cotas padrão por classe',
-          help: 'Cotas de reserva por classe de ciclo de vida (telemetry, transient, event, audit).',
-          keyColumn: { label: 'Classe de ciclo de vida' },
-          columns: { max_rows: { label: 'Máx. de linhas' } },
+          label: 'Limites de registros padrão',
+          help: 'O limite dos objetos sem linha acima, conforme o tipo de dados que guardam.',
+          keyColumn: { label: 'Tipo de dados' },
+          columns: { max_rows: { label: 'Máx. de registros' } },
+          options: { audit: 'Registros de auditoria', telemetry: 'Logs de execução e atividade', transient: 'Registros temporários', event: 'Mensagens de eventos' },
         },
         growth_alert_rows: {
-          label: 'Limite de alerta de crescimento (linhas por varredura)',
-          help: 'Alerta quando uma tabela com ciclo de vida declarado cresce mais do que essa quantidade de linhas entre duas varreduras. 0 desativa os alertas de crescimento.',
+          label: 'Aviso de crescimento (novos registros entre limpezas)',
+          help: 'Grava um aviso no log do servidor quando uma tabela ganha mais do que essa quantidade de registros entre duas limpezas. 0 desativa.',
         },
       },
     },

@@ -150,4 +150,7 @@ export const ja: TranslationData = {
     biz_member: { label: '入門アプリのメンバー', description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。' },
     biz_staff: { label: '入門アプリのスタッフ', description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。' },
   },
+  knowledgeSources: {
+    biz_articles: { label: 'ヘルプ記事', description: '公開済みのヘルプ記事。セクションごとに 1 つの文章になります。' },
+  },
 };

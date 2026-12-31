@@ -12,16 +12,24 @@
  * rearranges it. The order is the nav favorites' order in that same store, so
  * it syncs with the pins and never lives in localStorage alone.
  *
+ * A pin belongs to one app (objectstack#47342): handed the app whose menu it
+ * serves, the hook reads and writes that app's pins alone, so an entry another
+ * app keeps under the same id is not pinned by it. A pin stored before pins
+ * recorded their app is read as it is (`navPinOwner`) and never rewritten.
+ *
  * Migration from the old `objectui-nav-pins` localStorage key happens once
  * on `<FavoritesProvider>` mount — see `migrateLegacyNavPins`.
  *
  * @module
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { NavigationItem } from '@object-ui/types';
 import { resolveHref, resolveNavItemLabel } from '@object-ui/layout';
 import { useFavorites } from '../context/FavoritesProvider.js';
+import type { FavoriteItem } from '../context/FavoritesProvider.js';
+import { navPinOwner, type FavoriteOwnerApp } from '../layout/favoriteOwner.js';
+import { appAddressSegment } from '../utils/appRoute.js';
 
 const MAX_PINS = 20;
 
@@ -48,53 +56,91 @@ function deriveHref(item: NavigationItem, basePath = ''): string {
   return href;
 }
 
-function favoriteIdFor(navId: string): string {
-  return `nav:${navId}`;
+/** The id of a nav pin: its app's address segment, then the entry's id. */
+function favoriteIdFor(navId: string, segment: string | undefined): string {
+  return segment === undefined ? `nav:${navId}` : `nav:${segment}:${navId}`;
 }
 
-export function useNavPins() {
+/** The app whose menu the pins are of. */
+export interface NavPinScope {
+  /** The app, as `apps` holds it. */
+  app: FavoriteOwnerApp | null | undefined;
+  /** The metadata app list, the one `/apps/SEGMENT` resolves on. */
+  apps: readonly FavoriteOwnerApp[];
+}
+
+/** The pinned favorites of the app of `scope`, and those naming no app; every pin without an app. */
+function pinsInScope(favorites: readonly FavoriteItem[], scope: NavPinScope | undefined): FavoriteItem[] {
+  return favorites.filter((f) => {
+    if (f.type !== 'nav' || !f.navId) return false;
+    if (!scope?.app) return true;
+    const owner = navPinOwner(f, scope.apps);
+    return owner.segment === undefined || owner.app === scope.app;
+  });
+}
+
+/**
+ * The pins of the app `scope` names. Without a scope (or without its app) every
+ * pin counts, matched by the entry's id alone, and a new pin records no app.
+ */
+export function useNavPins(scope?: NavPinScope) {
   const {
     favorites,
     addFavorite,
     removeFavorite,
     setPinned,
-    pinnedNavIds,
+    pinnedNavIds: allPinnedNavIds,
     reorderNavPins,
   } = useFavorites();
+  const app = scope?.app;
+  const apps = scope?.apps;
+
+  const pinnedNavIds = useMemo(() => {
+    if (!app || !apps) return allPinnedNavIds;
+    return new Set(pinsInScope(favorites, { app, apps }).filter((f) => f.pinned).map((f) => f.navId!));
+  }, [app, apps, favorites, allPinnedNavIds]);
+
+  // The callbacks below read the latest store and app when they are called: a
+  // menu row is memoised on them, so they keep one identity as pins change.
+  const latest = useRef({ favorites, scope });
+  useLayoutEffect(() => {
+    latest.current = { favorites, scope };
+  });
 
   const togglePin = useCallback(
     (itemId: string, pinned: boolean, item?: NavigationItem, basePath?: string) => {
-      const favId = favoriteIdFor(itemId);
-      if (pinned) {
-        // If a NavigationItem is provided, register/refresh the favorite with
-        // proper label/href so backend sync carries portable data. Otherwise
-        // just flip the flag — the existing favorite (if any) keeps its data.
-        // A separator is never pinnable and carries no `label` (objectui#10867).
-        if (item && item.type !== 'separator') {
-          addFavorite({
-            id: favId,
-            // An entry's `label` may be absent (objectui#9868: it inherits its
-            // target's label at render time). A `type: 'nav'` favorite's label
-            // is a placeholder — the sidebar renders the live nav tree's label —
-            // so the machine-name text the renderer falls back to is enough here.
-            label: resolveNavItemLabel(item),
-            href: deriveHref(item, basePath ?? ''),
-            type: 'nav',
-            navId: itemId,
-            pinned: true,
-          });
-          // addFavorite is idempotent by id — for an already-present favorite
-          // that may have been unpinned via setPinned(false), flip the flag
-          // back on explicitly.
-          setPinned(favId, true);
-        } else {
-          setPinned(favId, true);
-        }
-      } else {
+      const { favorites: stored, scope: at } = latest.current;
+      const held = pinsInScope(stored, at).filter((f) => f.navId === itemId);
+      if (!pinned) {
         // Unpinning a nav favorite removes it entirely — nav-pins exist
-        // solely to surface the item in the sidebar Pinned section.
-        removeFavorite(favId);
+        // solely to surface the item in the sidebar Pinned section. Each is
+        // removed by the id it was stored under.
+        for (const favorite of held) removeFavorite(favorite.id);
+        return;
       }
+      // Pinned before, in either id form: only the flag can be off.
+      if (held.length > 0) {
+        setPinned(held[0].id, true);
+        return;
+      }
+      // A NavigationItem gives the favorite its label and href, so backend sync
+      // carries portable data. A separator is never pinnable and carries no
+      // `label` (objectui#10867).
+      if (!item || item.type === 'separator') return;
+      const segment = at?.app ? appAddressSegment(at.apps, at.app) : undefined;
+      addFavorite({
+        id: favoriteIdFor(itemId, segment),
+        // An entry's `label` may be absent (objectui#9868: it inherits its
+        // target's label at render time). A `type: 'nav'` favorite's label
+        // is a placeholder — every list renders the live nav tree's label —
+        // so the machine-name text the renderer falls back to is enough here.
+        label: resolveNavItemLabel(item),
+        href: deriveHref(item, basePath ?? ''),
+        type: 'nav',
+        navId: itemId,
+        ...(segment === undefined ? {} : { app: segment }),
+        pinned: true,
+      });
     },
     [addFavorite, removeFavorite, setPinned],
   );
@@ -151,7 +197,11 @@ export function useNavPins() {
    * them. Pins it does not name (another app's, say) keep their places.
    */
   const reorderPins = useCallback(
-    (orderedIds: string[]) => reorderNavPins(orderedIds),
+    (orderedIds: string[]) => {
+      const { favorites: stored, scope: at } = latest.current;
+      const own = pinsInScope(stored, at);
+      reorderNavPins(orderedIds.map((navId) => own.find((f) => f.navId === navId)?.id ?? navId));
+    },
     [reorderNavPins],
   );
 

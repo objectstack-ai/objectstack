@@ -1,5 +1,46 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { JobScheduleOptions } from '@objectstack/spec/contracts';
+
+/**
+ * What {@link DbJobAdapter} hands the timer adapters beside a job's own
+ * options. `countsFrom` (epoch ms) is the start an interval's due times count
+ * from. Absent, the timer adapter knows no earlier start than its own.
+ */
+export interface TimerOptions extends JobScheduleOptions {
+  readonly countsFrom?: number;
+}
+
+/** The longest delay a Node.js timer holds; a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * [#47454] Tick at `countsFrom` plus one interval, plus two, and so on; answers
+ * the function that stops it. The due times are fixed, so a restart, a run
+ * started by hand and a second server move none of them. One that passed before
+ * this call is not ticked: a start runs nothing by itself.
+ *
+ * A tick is never early. A timer can wake a moment before the clock reads the
+ * due time, and a scheduled flow's dispatch key, taken from the clock, would
+ * then name the window before. It waits out the rest instead.
+ */
+export function armInterval(intervalMs: number, countsFrom: number, tick: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const dueAfter = (ms: number) =>
+    countsFrom + Math.max(1, Math.floor((ms - countsFrom) / intervalMs) + 1) * intervalMs;
+  const wait = (due: number): void => {
+    timer = setTimeout(() => {
+      if (Date.now() < due) return wait(due);
+      // The next one is armed first, so a tick that cancels the job stops it.
+      wait(dueAfter(Math.max(Date.now(), due)));
+      tick();
+    }, Math.min(Math.max(0, due - Date.now()), MAX_TIMER_MS));
+    (timer as { unref?: () => void }).unref?.();
+  };
+  wait(dueAfter(Date.now()));
+  return () => clearTimeout(timer);
+}
+
 /**
  * A scheduled fire still running: when it started, for the skipped-tick
  * warning, and the promise that settles when it ends, for the shutdown drain.

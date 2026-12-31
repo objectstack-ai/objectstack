@@ -399,7 +399,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "Condição",
-        help: "Quais novos registros esta regra pega; deixe vazio para pegar todo novo registro que nenhuma regra anterior pegou. Escrita como uma expressão sobre o registro, por exemplo record.priority == \"high\"."
+        help: "Quais novos registros esta regra pega; deixe vazio para pegar todo novo registro que nenhuma regra anterior pegou. Também pode ser escrita como uma expressão sobre o registro, por exemplo record.priority == \"high\"."
       },
       sort_order: {
         label: "Ordem",
@@ -427,7 +427,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "Trabalho em aberto",
-        help: "Obrigatório com \"Menor carga\": quais registros contam como trabalho em aberto de um membro, escrito como uma expressão sobre o registro, por exemplo record.status != \"closed\"."
+        help: "Obrigatório com \"Menor carga\": quais registros contam como trabalho em aberto de um membro. Também pode ser escrito como uma expressão sobre o registro, por exemplo record.status != \"closed\"."
       },
       active: {
         label: "Ativo",

@@ -57,6 +57,8 @@ import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
 import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
+import { drawnByWidget, nativeRefusal, refusedControl } from './native-refusal';
+import { FormErrorCountContext, FormErrorCounter } from './error-count';
 
 /**
  * A submit refusal as the banner and the toast draw it: one string as itself,
@@ -599,6 +601,11 @@ const useSafeFormTranslation = createSafeTranslation(
     'validation.min': '{{field}} must be at least {{min}}',
     'validation.max': '{{field}} must be at most {{max}}',
     'validation.pattern': '{{field}} format is invalid',
+    'validation.wholeNumber': '{{field}} must be a whole number',
+    'validation.decimalPlaces': 'Decimal places allowed in {{field}}: {{places}}',
+    'validation.step': '{{field}} does not accept {{value}}. The nearest value it accepts is {{nearest}}.',
+    'fields.number.badInput':
+      'Not saved: the text in this box is not a number. Enter a plain decimal (example: {{example}}).',
     'validation.email': 'Please enter a valid email address',
     'validation.url': 'Please enter a valid URL',
     // objectstack#5407 — the joiner between the field names is a LOCALE
@@ -1572,16 +1579,19 @@ const CREATE_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set([
  * The registered widgets that read the record's other values and query
  * nothing: the working calendar's code box derives the code from the name
  * the person is typing (objectstack#40331); a new record's company follows
- * the records it points at (objectstack#44086).
+ * the records it points at (objectstack#44086); an assignment rule's condition
+ * offers the fields of the object the rule names (objectstack#47444).
  */
-const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code', 'record-company']);
+const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code', 'record-company', 'record-condition']);
 
 /**
  * The registered widgets that fire `onInvalidInputChange`: the date picker's two
  * faces, and the location box, whose refused coordinate text is never written
  * (objectstack#32139).
  */
-const INVALID_INPUT_REPORTING_WIDGET_TYPES: ReadonlySet<string> = new Set(['date', 'datetime', 'location']);
+export const INVALID_INPUT_REPORTING_WIDGET_TYPES: ReadonlySet<string> = new Set([
+  'date', 'datetime', 'location', 'number', 'currency', 'percent', 'geolocation',
+]);
 
 /**
  * FullscreenTextarea — `<Textarea>` with a top-right "expand" button that
@@ -2180,8 +2190,9 @@ ComponentRegistry.register('form',
     const formRef = React.useRef<HTMLFormElement>(null);
 
     const [isSubmitting, setIsSubmitting] = React.useState(false);
-    // The server's reasons on fields that draw no input, as [name, message],
-    // held while client validation judges the next attempt (`handleSubmit`).
+    // The server's reasons on fields nobody has changed since, as
+    // [name, message], held while client validation judges the next attempt
+    // (`handleSubmit`).
     // Validation is asynchronous, so the section counts read these too: a count
     // must not drop and come back while the attempt is being refused
     // (objectstack#44660).
@@ -2231,6 +2242,7 @@ ComponentRegistry.register('form',
     const sectionNavSink = React.useContext(FormSectionNavContext);
     const liveValuesSink = React.useContext(FormLiveValuesContext);
     const keepsInput = React.useContext(FormKeepsInputContext);
+    const errorCountSink = React.useContext(FormErrorCountContext);
     const sectionRowsRef = React.useRef<Map<string, { collapsed: boolean; toggle?: () => void }> | undefined>(undefined);
     const sectionRows = (sectionRowsRef.current ??= new Map<string, { collapsed: boolean; toggle?: () => void }>());
     /**
@@ -3656,7 +3668,7 @@ ComponentRegistry.register('form',
         const blankPart = target.querySelector('[data-slot="address-parts"]')
           ? [...target.querySelectorAll<HTMLInputElement>('input[aria-required="true"]')].find((el) => el.value.trim() === '')
           : undefined;
-        const focusable = blankPart ?? target.querySelector<HTMLElement>(
+        const focusable = blankPart ?? refusedControl(target, formRef.current) ?? target.querySelector<HTMLElement>(
           'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
         );
         focusable?.focus?.({ preventScroll: true });
@@ -3933,9 +3945,9 @@ ComponentRegistry.register('form',
       // toast used to do that by superseding the same id.
       setSubmitError(null);
       toast.dismiss(outcomeToastId);
-      // Nothing was sent, so the server's reason on a field that draws no input
-      // still stands: put it back, and its section or tab stays marked. A drawn
-      // field was just judged anew.
+      // Nothing was sent, so the server's reason on a field nobody has changed
+      // still stands: put it back beside the messages of this attempt. A field
+      // this attempt refused shows that newer verdict instead.
       const standing = heldServerErrorsRef.current.filter(([name]) => !hasOwn(validationErrors, name));
       for (const [name, message] of standing) form.setError(name, { type: 'server', message });
       holdServerErrors([]);
@@ -4005,14 +4017,15 @@ ComponentRegistry.register('form',
       // react-hook-form re-judges only mounted controls, so on a row that draws
       // no input (a `hidden` one, a collapsed section's) the error would stay
       // and hold every later submit (objectstack#44660). Held, not dropped: the
-      // section counts keep reading it, and an attempt that client validation
-      // blocks puts it back (above).
+      // counts keep reading it, and an attempt that client validation blocks
+      // puts it back (above). An error still here is on a field nobody changed:
+      // an edit clears it.
       // A second press while the first is still being judged keeps what it held.
-      const held = heldServerErrorsRef.current.filter(([name]) => !fieldWrapper(name));
+      const held = [...heldServerErrorsRef.current];
       for (const f of fields as FormFieldConfig[]) {
         const error = f?.name ? form.getFieldState(f.name).error : undefined;
         if (error?.type !== 'server') continue;
-        if (!fieldWrapper(f.name)) held.push([f.name, error.message]);
+        held.push([f.name, error.message]);
         form.clearErrors(f.name);
       }
       holdServerErrors(held);
@@ -4089,6 +4102,11 @@ ComponentRegistry.register('form',
     // every render like `requiredMessages`, and read at call time likewise.
     const requiredPartsChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
     const requiredPartsChecks = (requiredPartsChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
+
+    // Per field name, what the browser refuses in its drawn control, or `null`.
+    // Republished on every render and read at call time, likewise.
+    const nativeChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
+    const nativeChecks = (nativeChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
 
     // --- Field rendering ---------------------------------------------------
     // Renders ONE field row (or a virtual section divider). Hoisted out of the
@@ -4345,12 +4363,38 @@ ComponentRegistry.register('form',
         requiredPartsChecks.delete(name);
       }
       const authoredValidate = rules.validate;
+      // The decimal places the server refuses past; a currency declares none.
+      const valueField = fieldProps.field as { type?: string; scale?: unknown } | undefined;
+      const declaredScale =
+        valueField?.type !== 'currency' && Number.isInteger(valueField?.scale) && (valueField?.scale as number) >= 0
+          ? (valueField?.scale as number)
+          : undefined;
+      nativeChecks.set(name, (value) =>
+        nativeRefusal(fieldWrapper(name), formRef.current, {
+          t,
+          field: label || name,
+          scale: declaredScale,
+          unchanged: previousRecord !== undefined && valuesEqualForDirty(previousRecord[name], value),
+        }));
       rules.validate = {
         // Text the widget could not parse was never written, so the value
         // cannot speak for it: this verdict comes first, under its own key,
         // and refuses submit the way a missing required value does
         // (objectstack#27483).
-        invalidInput: () => invalidInputMessages.get(name) ?? true,
+        // Read a microtask later: a widget that turns its text readable again
+        // withdraws the message in the render the same edit causes.
+        invalidInput: async () => {
+          await null;
+          return invalidInputMessages.get(name) ?? true;
+        },
+        // What the browser refuses in the control as it is drawn right now.
+        // Before `required`: text a number box cannot read leaves the value
+        // empty.
+        // A microtask later, likewise: a widget marks its own control in a render.
+        native: async (value: unknown) => {
+          await null;
+          return nativeChecks.get(name)?.(value) ?? true;
+        },
         // A field-authored `validate` keeps running, and keeps its own
         // `type: 'validate'` error key.
         ...(typeof authoredValidate === 'function'
@@ -4958,13 +5002,16 @@ ComponentRegistry.register('form',
                 </button>
               )}
               {/* `AddressField` writes these two refusals under the inputs they
-                  name, so the line here is kept for screen readers alone: the
-                  control's `aria-describedby` points at it. */}
+                  name, and a widget that marks its own control draws its own
+                  sentence, so the line here is kept for screen readers alone:
+                  the control's `aria-describedby` points at it. */}
               <FormMessage
                 className={
-                  requiredParts?.length &&
-                  normalizeFieldType(resolvedType) === 'address' &&
-                  (fieldState.error?.type === 'required' || fieldState.error?.type === 'requiredParts')
+                  (requiredParts?.length &&
+                    normalizeFieldType(resolvedType) === 'address' &&
+                    (fieldState.error?.type === 'required' || fieldState.error?.type === 'requiredParts')) ||
+                  (fieldState.error?.type === 'native' &&
+                    drawnByWidget(fieldWrapper(name), formRef.current, fieldState.error.message))
                     ? 'sr-only'
                     : undefined
                 }
@@ -5045,6 +5092,15 @@ ComponentRegistry.register('form',
       }));
     }
 
+    const errorCounter = (lineClass: string) => (
+      <FormErrorCounter
+        control={form.control}
+        held={heldServerErrors.map(([name]) => name)}
+        sink={errorCountSink}
+        className={lineClass}
+      />
+    );
+
     // Extract designer-related props and conflicting handlers
     const { 
         'data-obj-id': dataObjId, 
@@ -5120,6 +5176,7 @@ ComponentRegistry.register('form',
       <FormLiveValuesContext.Provider value={null}>
       <FormKeepsInputContext.Provider value={false}>
       <FormSectionNavContext.Provider value={null}>
+      <FormErrorCountContext.Provider value={null}>
       {liveValuesSink && <LiveValuesReporter sink={liveValuesSink} values={watched} />}
       {sectionNavSink && <SectionNavReporter sink={sectionNavSink} items={sectionNavItems} />}
       <Form {...form}>
@@ -5128,6 +5185,9 @@ ComponentRegistry.register('form',
             onSubmit={handleSubmit}
             onReset={handleReset}
             className={className}
+            // The form says every refusal itself, all at once. Raw `children`
+            // carry no field rules, so there the browser stays the judge.
+            noValidate={!schema.children}
             {...formProps}
             // Apply designer props
             data-obj-id={dataObjId}
@@ -5304,6 +5364,8 @@ ComponentRegistry.register('form',
             stackedFieldBlocks
           )}
 
+          {schema.showActions === false && errorCounter('mt-4')}
+
           {/* Form Actions */}
           {(schema.showActions !== false) && (
             <div
@@ -5314,6 +5376,9 @@ ComponentRegistry.register('form',
               )}
               data-testid={schema.mobileStickyActions ? 'form-mobile-sticky-actions' : undefined}
             >
+              {/* Over the buttons on a phone, beside them from `sm` up: after a
+                  start-aligned row, so an error never moves the button. */}
+              {errorCounter(cn('sm:self-center', layout !== 'horizontal' && 'sm:order-last'))}
               {showCancel && (
                 <Button
                   type="button"
@@ -5352,6 +5417,7 @@ ComponentRegistry.register('form',
           )}
         </form>
       </Form>
+      </FormErrorCountContext.Provider>
       </FormSectionNavContext.Provider>
       </FormKeepsInputContext.Provider>
       </FormLiveValuesContext.Provider>

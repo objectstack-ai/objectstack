@@ -573,7 +573,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Widerrufsgrund",
-        help: "Warum die Sitzung vorzeitig endete: zu lange inaktiv (`idle_timeout`), Höchstdauer erreicht (`absolute_max`), zu viele Sitzungen (`concurrent_cap`), Adresse nicht erlaubt (`ip_not_allowed`), vom Benutzer (`user_revoked`) oder von einem Administrator (`admin`) beendet, Organisationsmitgliedschaft beendet (`organization_membership_ended`), Passwort vom Benutzer (`password_reset`) oder von einem Administrator (`admin_password_reset`) zurückgesetzt, Entwicklungspasswort stillgelegt (`dev_seed_retired`), Single-Sign-On-Anbieter gelöscht (`sso_provider_deleted`) oder neue Anmeldung nötig, weil die Sitzung nicht festhielt, wie sie angemeldet wurde (`sso_sign_in_renewal`)."
+        help: "Warum die Sitzung vorzeitig endete. „Neue Anmeldung nötig“ bedeutet, dass die Sitzung nicht festhielt, wie sie angemeldet wurde; ihr Inhaber meldet sich noch einmal an.",
+        options: {
+          idle_timeout: "Zu lange inaktiv",
+          absolute_max: "Höchstdauer erreicht",
+          concurrent_cap: "Zu viele Sitzungen",
+          ip_not_allowed: "Adresse nicht erlaubt",
+          user_revoked: "Vom Benutzer beendet",
+          admin: "Von einem Administrator beendet",
+          organization_membership_ended: "Organisationsmitgliedschaft beendet",
+          password_reset: "Passwort vom Benutzer zurückgesetzt",
+          admin_password_reset: "Passwort von einem Administrator zurückgesetzt",
+          dev_seed_retired: "Entwicklungspasswort stillgelegt",
+          sso_provider_deleted: "Single-Sign-On-Anbieter gelöscht",
+          sso_sign_in_renewal: "Neue Anmeldung nötig"
+        }
       },
       sso_provider_id: {
         label: "SSO-Anbieter",
@@ -1390,6 +1404,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "Alle"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Mitglieder"
+      },
+      sys_business_unit: {
+        label: "Untergeordnete Einheiten"
+      },
+      sys_user: {
+        label: "Benutzer mit dieser Haupteinheit"
       }
     }
   },
@@ -5208,8 +5233,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Einstellung für Standardeinheit",
-    pluralLabel: "Einstellungen für Standardeinheiten",
+    label: "Dezimalstellen der Standardeinheiten",
+    pluralLabel: "Dezimalstellen der Standardeinheiten",
     description: "Mit wie vielen Dezimalstellen eine Menge in einer Standardmaßeinheit (KGM, H87, …) in dieser Organisation angezeigt wird – eine Zeile pro Standardeinheit, die die Organisation eingestellt hat.",
     fields: {
       id: {

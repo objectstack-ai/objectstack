@@ -84,7 +84,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "جهة الإدارة",
-        help: "مصدر هذا الـ Webhook: المسؤول = أُنشئ في Setup أو عبر الـ API؛ الحزمة = نسخة من Webhook مدمج في تطبيق خلّفها إصدار أقدم (لم تعد تُنشأ)؛ المنصّة = محجوز.",
+        help: "مصدر هذا الـ Webhook: المسؤول = أُنشئ في الإعداد أو عبر الـ API؛ الحزمة = نسخة من Webhook مدمج في تطبيق خلّفها إصدار أقدم (لم تعد تُنشأ)؛ المنصّة = محجوز.",
         options: {
           platform: "المنصّة",
           package: "الحزمة",

@@ -1103,7 +1103,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     ? agentPlanListSentence(locale)
     : (extensionDoor ?? config.emptyStateHint ??
       (canCreate
-        ? tFormat('engine.list.createHint', locale, { type: typeLabel })
+        // The hint names the button as it reads: Studio's says what it makes.
+        ? tFormat(studioList ? 'engine.list.createNamedHint' : 'engine.list.createHint', locale, { type: typeLabel })
         : dashboardNew === 'no-app'
           ? t('engine.list.dashboardNewNoApp', locale)
           : dashboardNew === 'phone'

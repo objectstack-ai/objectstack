@@ -20,12 +20,28 @@ import { objectRefOptionLabel } from './objectRefLabel.js';
  *      (`GET /api/v1/meta/object`), which merges code- and DB-defined objects.
  *   2. Fallback: `dataSource.find('sys_metadata', { type: 'object' })` — the
  *      same source the Setup app's object grid browses.
+ * The list starts with the apps' own objects and ends with the platform's
+ * ({@link isPlatformObject}), each half by label, the order
+ * `shareable-object-ref` shows: an admin picks an app's object, and the platform
+ * registers several times as many.
+ *
  * The stored value is always the object's `name` string. If the catalog can't
  * load, the current value is still shown, so the control degrades safely.
  */
 interface ObjectHeader {
   name: string;
   label?: string;
+  /** The served `isSystem` mark, when the object carries it. */
+  isSystem?: boolean;
+}
+
+/**
+ * The platform's own object: marked `isSystem`, or named `sys_`. Both, as the
+ * sharing plugin's list judges it: a few platform objects (`sys_note`,
+ * `sys_file`) carry no mark.
+ */
+function isPlatformObject(object: ObjectHeader): boolean {
+  return object.isSystem === true || object.name.startsWith('sys_');
 }
 
 export function ObjectRefField({
@@ -81,6 +97,7 @@ export function ObjectRefField({
 
   const options = React.useMemo(() => {
     const opts = (objects ?? []).map((o) => ({
+      platform: isPlatformObject(o),
       value: o.name,
       // The one `Label (name)` spelling, shared with the console's read face
       // for this field (objectui#12613).
@@ -89,9 +106,11 @@ export function ObjectRefField({
     // Keep the current value selectable even if the catalog didn't include it
     // (unknown / not-yet-published object), so editing never drops it.
     if (value && !opts.some((o) => o.value === value)) {
-      opts.unshift({ value, label: value });
+      opts.unshift({ platform: isPlatformObject({ name: value }), value, label: value });
     }
-    return opts.sort((a, b) => a.label.localeCompare(b.label));
+    return opts
+      .sort((a, b) => Number(a.platform) - Number(b.platform) || a.label.localeCompare(b.label))
+      .map(({ value: name, label }) => ({ value: name, label }));
   }, [objects, value]);
 
   if (readonly) {

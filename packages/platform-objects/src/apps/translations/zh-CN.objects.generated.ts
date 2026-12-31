@@ -573,7 +573,21 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤销原因",
-        help: "会话被提前结束的原因：空闲太久（`idle_timeout`）、达到最长时长（`absolute_max`）、会话数过多（`concurrent_cap`）、地址不被允许（`ip_not_allowed`）、由用户结束（`user_revoked`）、由管理员结束（`admin`）、组织成员身份已终止（`organization_membership_ended`）、用户重置了密码（`password_reset`）、管理员重置了密码（`admin_password_reset`）、开发用初始密码已停用（`dev_seed_retired`）、单点登录提供方已删除（`sso_provider_deleted`），或因会话没有记录登录方式而需要重新登录（`sso_sign_in_renewal`）。"
+        help: "会话被提前结束的原因。「需要重新登录」表示会话没有记录登录方式，用户需要再登录一次。",
+        options: {
+          idle_timeout: "空闲太久",
+          absolute_max: "达到最长时长",
+          concurrent_cap: "会话数过多",
+          ip_not_allowed: "地址不被允许",
+          user_revoked: "由用户结束",
+          admin: "由管理员结束",
+          organization_membership_ended: "组织成员身份已终止",
+          password_reset: "用户重置了密码",
+          admin_password_reset: "管理员重置了密码",
+          dev_seed_retired: "开发用初始密码已停用",
+          sso_provider_deleted: "单点登录提供方已删除",
+          sso_sign_in_renewal: "需要重新登录"
+        }
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -1390,6 +1404,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "全部"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "成员"
+      },
+      sys_business_unit: {
+        label: "下级业务单元"
+      },
+      sys_user: {
+        label: "主属本单元的用户"
       }
     }
   },
@@ -3424,8 +3449,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification: {
-    label: "通知",
-    pluralLabel: "通知",
+    label: "通知事件",
+    pluralLabel: "通知事件",
     description: "平台发出的每一条通知，每个事件一行。",
     fields: {
       id: {
@@ -5107,7 +5132,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       rate: {
         label: "汇率",
-        help: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认币种）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。"
+        help: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认货币）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。"
       },
       effective_date: {
         label: "生效日期",
@@ -5115,7 +5140,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "来源",
-        help: "该行的来源：在 Setup 中录入（手工）、从文件导入（导入），或由应用流程写入（应用）。",
+        help: "该行的来源：在系统设置中录入（手工）、从文件导入（导入），或由应用流程写入（应用）。",
         options: {
           manual: "手工",
           import: "导入",
@@ -5126,7 +5151,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_rates: {
         label: "全部",
-        description: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认币种）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。",
+        description: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认货币）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。",
         emptyState: {
           title: "还没有汇率",
           message: "每个币种在汇率变动的每个日期各录一行，例如每月初为每个币种录一行。"
@@ -5208,8 +5233,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "标准单位设置",
-    pluralLabel: "标准单位设置",
+    label: "标准单位小数位",
+    pluralLabel: "标准单位小数位",
     description: "本组织中以标准计量单位（KGM、H87 等）表示的数量显示几位小数，组织设置过的每个标准单位一行。",
     fields: {
       id: {
@@ -5229,7 +5254,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         description: "本组织中以标准单位表示的数量显示的小数位。字段自身的小数位仍限制存储和显示的位数。",
         emptyState: {
-          title: "暂无标准单位设置",
+          title: "暂无标准单位小数位",
           message: "标准单位按存放数量的字段的小数位显示。添加一条设置，可以为克、千克等标准单位指定自己的小数位。"
         }
       }

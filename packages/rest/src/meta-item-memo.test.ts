@@ -491,7 +491,7 @@ describe('[#42127] the item port table is a closed record', () => {
             'isItemOfDisabledPackage', 'listMetaItems', 'maskObjectDocument', 'metaItemAnswerSources', 'metaItemReadGate',
             'metaReadAudienceSources', 'metaTypeSingular', 'navDatasetReads', 'navPruneLogged', 'objectQLProvider',
             'packagelessLayeredReadRefusal', 'requestLocale', 'resolveAudienceSystemPermissions', 'resolveCaller',
-            'resolveExecCtx', 'resolveI18nService', 'resolveMessageTranslator', 'resolveObjectMasker', 'resolveProtocol',
+            'resolveClearedReferences', 'resolveExecCtx', 'resolveI18nService', 'resolveMessageTranslator', 'resolveObjectMasker', 'resolveProtocol',
             'resolveRequestEnvironmentId', 'resolveSecurityService', 'routeManager', 'sendMetaReadRefusal',
             'serveMetaItemLayered', 'serviceProbe', 'translateEnvelope', 'translateMetaEnvelope',
         ]);

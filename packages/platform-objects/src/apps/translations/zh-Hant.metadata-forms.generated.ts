@@ -940,7 +940,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "貨幣模式",
         helpText: "dynamic（預設）：欄位本身沒有貨幣，金額以租用戶預設貨幣顯示（localization.currency 設定）。fixed：欄位只有一種貨幣，即 defaultCurrency。record：每筆記錄有自己的貨幣，儲存在 currencyField 指向的欄位中。",
         options: {
-          dynamic: "動態 — 租戶預設幣別",
+          dynamic: "動態 — 租戶預設貨幣",
           fixed: "固定 — 該欄位使用一種幣別",
           record: "記錄 — 每筆記錄指定自己的幣別"
         }
@@ -4563,11 +4563,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       description: {
         label: "描述",
-        helpText: "在 Setup 中顯示的可讀描述。"
+        helpText: "在系統設定中顯示的可讀描述。"
       },
       isDefault: {
         label: "預設權限集",
-        helpText: "透過內建的 everyone 職位，把這個權限集授予每一位登入使用者。應用程式自身宣告的權限集在啟動時授予；已安裝套件中的權限集則成為一條建議，由管理員在 Setup 中確認。含高權限的權限集不會以這種方式授予。預設 false。"
+        helpText: "透過內建的 everyone 職位，把這個權限集授予每一位登入使用者。應用程式自身宣告的權限集在啟動時授予；已安裝套件中的權限集則成為一條建議，由管理員在系統設定中確認。含高權限的權限集不會以這種方式授予。預設 false。"
       },
       packageId: {
         label: "所屬套件 ID",

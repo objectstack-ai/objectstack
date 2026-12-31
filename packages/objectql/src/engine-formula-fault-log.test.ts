@@ -305,3 +305,59 @@ describe('an unparseable date() input in a formula field is a reported fault, an
     expect(r).toEqual({ ok: true, value: false });
   });
 });
+
+/**
+ * #47410 — a date the formula computes, and a date of a list row, ordered beside
+ * `today()`. Each faulted: the formula field read null with a fault line, and a
+ * validation rule that has it refused every create.
+ */
+describe('a computed date ordered beside today()', () => {
+  const formula = (name: string, source: string) => [name, { name, label: name, type: 'formula' as const, expression: { dialect: 'cel', source } }];
+  const OVERDUE = 'coalesce(record.due, record.start) < today()';
+  const ANY_LATE = 'record.visits.exists(v, v.on < today())';
+
+  async function makeOrderRig(condition?: string) {
+    const { logger, warns } = makeRecordingLogger();
+    const engine = new ObjectQL({ logger });
+    engine.registerDriver(makeStubDriver().driver as never, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'fx_order',
+      label: 'Order Probe',
+      fields: {
+        id: { name: 'id', label: 'ID', type: 'text', primaryKey: true },
+        due: { name: 'due', label: 'Due', type: 'date' },
+        start: { name: 'start', label: 'Start', type: 'date' },
+        visits: { name: 'visits', label: 'Visits', type: 'json' },
+        ...Object.fromEntries([formula('overdue', OVERDUE), formula('any_late', ANY_LATE)]),
+      },
+      ...(condition ? { validations: [{ type: 'script', name: 'not_past', message: 'In the past.', condition }] } : {}),
+    } as never, 'test');
+    return { engine, warns };
+  }
+
+  const PAST = '2000-01-01';
+  const FUTURE = '2999-01-01';
+
+  it('a formula field answers, on the write response and on a read, without a fault line', async () => {
+    const { engine, warns } = await makeOrderRig();
+    for (const [day, late] of [[PAST, true], [FUTURE, false]] as const) {
+      const row = await engine.insert('fx_order', { start: day, visits: [{ on: FUTURE }, { on: day }] }) as Rec;
+      expect(row).toMatchObject({ overdue: late, any_late: late });
+      expect(await engine.findOne('fx_order', { where: { id: row.id } } as never)).toMatchObject({ overdue: late, any_late: late });
+    }
+    expect(warns.filter((w) => w.meta?.object === 'fx_order')).toEqual([]);
+  });
+
+  it.each([OVERDUE, ANY_LATE])('a validation rule on create, %s, refuses what it says and nothing else', async (condition) => {
+    const { engine } = await makeOrderRig(condition);
+    const write = (day: string) => engine.insert('fx_order', { start: day, visits: [{ on: day }] });
+    await expect(write(FUTURE)).resolves.toMatchObject({ start: FUTURE });
+    await expect(write(PAST)).rejects.toMatchObject({ code: 'VALIDATION_FAILED', message: expect.stringContaining('In the past.') });
+  });
+
+  it('a record without the date is still refused by such a rule, as before', async () => {
+    const { engine } = await makeOrderRig(OVERDUE);
+    await expect(engine.insert('fx_order', { visits: [] })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});

@@ -533,3 +533,28 @@ describe('`cascadeDeleteObjects` beside an object: the names, `[]`, or absent (#
     if (!verdict.success) expect(verdict.error.issues[0]?.path).toEqual(['cascadeDeleteObjects', 0]);
   });
 });
+
+/**
+ * [#47369] `clearedReferences` beside an object, on the item read alone: the
+ * protocol's cached method does not declare it, because only a door that
+ * filters it for its caller may serve it.
+ */
+export type ClearedReferencesArePairsOrAbsent = Assert< Eq< GetMetaItemResponse['clearedReferences'], Array<{ object: string; field: string }> | undefined > >;
+export type CachedMethodServesNoClearedReferences = Assert< Eq< Extract<keyof GetMetaItemCachedResponse, 'clearedReferences'>, never > >;
+
+describe('`clearedReferences` beside an object: the pairs, `[]`, or absent (#47369)', () => {
+  const read = (clearedReferences?: unknown) => GetMetaItemResponseSchema.safeParse({
+    type: 'object', name: 'crm_account', item: { name: 'crm_account' }, ...(clearedReferences === undefined ? {} : { clearedReferences }),
+  });
+
+  it('keeps the pairs and `[]` through a parse, and an absent key stays absent', () => {
+    const pairs = [{ object: 'crm_contact', field: 'account' }];
+    expect(read(pairs).data?.clearedReferences).toEqual(pairs);
+    expect(read([]).data?.clearedReferences).toEqual([]);
+    expect('clearedReferences' in read().data!).toBe(false);
+  });
+
+  it('refuses an entry that names no field', () => {
+    expect(read([{ object: 'crm_contact' }]).success).toBe(false);
+  });
+});

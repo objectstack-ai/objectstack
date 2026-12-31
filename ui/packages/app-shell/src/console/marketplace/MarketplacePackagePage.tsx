@@ -105,7 +105,9 @@ import {
 } from './marketplaceApi.js';
 import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
-import { useDependencyMissingText } from './dependencyMissing.js';
+import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
+import { useInstallCheck } from './installCheck.js';
+import { InstallRefusalText, VersionUnfitBadge, VersionUnfitNote } from './InstallRefusalNote.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { OpenAddressesNote } from './OpenAddressesNote.js';
@@ -287,7 +289,7 @@ function MarketplacePackagePageBody() {
   const { packageId, appName } = useParams<{ packageId?: string; appName?: string }>();
   const { isAdmin, isResolved } = useWorkspaceAdminStatus();
   const { t, language } = useObjectTranslation();
-  const dependencyMissingText = useDependencyMissingText();
+  const installRefusal = useInstallRefusal();
   const protocolCheckSkippedText = useProtocolCheckSkippedText();
   // Dates and numbers on this surface read the display locale; a bare
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).
@@ -364,7 +366,7 @@ function MarketplacePackagePageBody() {
   const [namespaceError, setNamespaceError] = useState<string | null>(null);
   const namespaceInputRef = useRef<HTMLInputElement | null>(null);
   // `landed`: the package was installed, whatever `ok` says of what was asked.
-  const [installResult, setInstallResult] = useState<{ ok: boolean; message: string; landed?: boolean } | null>(null);
+  const [installResult, setInstallResult] = useState<{ ok: boolean; message: string; landed?: boolean; refusal?: InstallRefusal } | null>(null);
   const [deploy, setDeploy] = useState<DeployState | null>(null);
   // objectstack#41380 — when the open install request started, for its elapsed-time hint.
   const [installStartedAt, setInstallStartedAt] = useState<number | null>(null);
@@ -423,6 +425,8 @@ function MarketplacePackagePageBody() {
   const [localResult, setLocalResult] = useState<{
     ok: boolean;
     message: string;
+    // objectstack#47392 — a refused install, drawn in place of `message`.
+    refusal?: InstallRefusal;
     unmanaged?: { strippedLocks: LocalInstallStrippedLock[] };
     credentials?: { packageId: string; note?: string };
     // objectstack#30326 — the install answer's `protocolCheckSkipped`, drawn:
@@ -869,35 +873,6 @@ function MarketplacePackagePageBody() {
     setDeploy({ phase: 'served', manifestId, version, updatedTo, app: filterActiveApps(wait.apps)[0] ?? null });
   };
 
-  /**
-   * The text for a refused install, on either install door: the refusal drawn
-   * from its facts, or the console's sentence for a code it explains, else the
-   * envelope's own message. The install-mode refusals
-   * (`INSTALL_MODE_NOT_PERMITTED`, `UNMANAGED_INSTALL_WALLED_POSTURE`,
-   * `RESOURCE_CONFLICT`) take no branch: each message names its own remedy,
-   * and the page has nothing to add to it. Nor does a `MANIFEST_CONFLICT`
-   * carrying `details.heldElsewhere` (#42395): a package another install,
-   * local code, an unrecorded install or an unreadable install record holds,
-   * each named in the message with its own remedy. The local-code tip is for the refusal without it, the
-   * artifact's own id defined by this runtime's code.
-   */
-  const installRefusalText = (e: unknown): string => {
-    // ADR-0141 D2 — an unsatisfied declared dependency, drawn from the
-    // refusal's facts in the reader's locale; without facts the envelope's
-    // message stands.
-    const dependencyMissing = dependencyMissingText(e);
-    if (dependencyMissing) return dependencyMissing;
-    const msg = (e as { message?: string } | null | undefined)?.message ?? String(e);
-    if (errorCodeIs(e, 'MANIFEST_CONFLICT')) {
-      const heldElsewhere = (e as { details?: { heldElsewhere?: unknown } } | null | undefined)?.details?.heldElsewhere;
-      if (Array.isArray(heldElsewhere) && heldElsewhere.length > 0) return msg;
-      return t('marketplace.install.localManifestConflict', { message: msg });
-    }
-    if (errorCodeIs(e, 'UNAUTHENTICATED')) return t('marketplace.install.localUnauthorized');
-    if (errorCodeIs(e, 'MARKETPLACE_UNAVAILABLE')) return t('marketplace.install.localMarketplaceUnavailable');
-    return msg;
-  };
-
   const doInstall = async () => {
     if (!packageId || !selectedEnv) return;
     // ADR-0131 D6 — an install, never an update of the managed copy this
@@ -1041,7 +1016,7 @@ function MarketplacePackagePageBody() {
           setInstallResult({ ok: false, message: t(installConfirmUnreadableKey('accessUpgrade', 'controlPlane')) });
         }
       } else {
-        setInstallResult({ ok: false, message: installRefusalText(e) });
+        setInstallResult({ ok: false, message: '', refusal: installRefusal(e) });
       }
     } finally {
       setInstalling(false);
@@ -1187,7 +1162,7 @@ function MarketplacePackagePageBody() {
           setLocalResult({ ok: false, message: t(installConfirmUnreadableKey(stopped.family)) });
         }
       } else {
-        setLocalResult({ ok: false, message: installRefusalText(e) });
+        setLocalResult({ ok: false, message: '', refusal: installRefusal(e, { installedHere: !!localInstall }) });
       }
     } finally {
       setInstallingLocal(false);
@@ -1417,6 +1392,23 @@ function MarketplacePackagePageBody() {
   const localInstall = (data
     ? localInstalls.find((i) => i.manifestId === data.package.manifest_id)
     : loading ? undefined : localInstalls.find((i) => i.packageId === packageId)) ?? null;
+  const latestVersion = data ? data.package.latest_version?.version ?? data.versions[0]?.version ?? null : null;
+  // objectstack#39472 — a loaded local install at the latest version (or one
+  // of higher precedence) has nothing to install: the page says so as a
+  // status, and Reinstall moves into the local menu. A not-loaded install and
+  // a version that does not compare keep Reinstall as the page's button (the
+  // repair); an older loaded one gets the update (`localUpdate` below).
+  const localUpToDate = !!localInstall && !localInstall.notLoaded && !!latestVersion
+    && (compareVersionPrecedence(localInstall.version, latestVersion) ?? -1) >= 0;
+  // objectstack#47392 — the version the page offers, where this system answers
+  // that it cannot run it: marked beside the version, said under the header,
+  // and its Install held. Not asked for a version already running here.
+  const unfitVersion = useInstallCheck({
+    packageId,
+    version: latestVersion,
+    active: supportsLocal && isAdmin && localRead !== null && !localUpToDate,
+    installedHere: !!localInstall,
+  });
   // objectstack#45302 — where the catalog names no such package, the runtime
   // that loaded it does: its name, its description and whether it is enabled.
   const runningId = data || loading
@@ -1778,8 +1770,8 @@ function MarketplacePackagePageBody() {
       className={`flex items-start gap-2 rounded-md border p-3 text-sm whitespace-pre-wrap ${localResult.ok ? 'border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}
     >
       {localResult.ok ? <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" /> : <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />}
-      <div className="flex-1">
-        {localResult.message}
+      <div className="min-w-0 flex-1">
+        {localResult.refusal ? <InstallRefusalText refusal={localResult.refusal} /> : localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
         <ClosedSetsNote sets={localResult.closedSets} />
         <OpenAddressesNote source={localResult} />
@@ -2054,7 +2046,6 @@ function MarketplacePackagePageBody() {
 
   const pkg = data.package;
   const loc = localizePackage(pkg as any, language);
-  const latestVersion = pkg.latest_version?.version ?? data.versions[0]?.version ?? null;
   // The version that string names: its languages are the ones the page draws.
   const latestServedVersion = pkg.latest_version ?? data.versions[0] ?? null;
   // PD4 (ADR-0025 §3.11): code-bearing packages must disclose + be acknowledged.
@@ -2076,13 +2067,6 @@ function MarketplacePackagePageBody() {
   // The `'installed'` sentinel (version unknown) has no precedence, so it never
   // claims an update either.
   const cloudUpdateAvailable = updateTarget(cloudInstalledVersion, latestVersion) !== null;
-  // objectstack#39472 — a loaded local install at the latest version (or one
-  // of higher precedence) has nothing to install: the page says so as a
-  // status, and Reinstall moves into the local menu. A not-loaded install and
-  // a version that does not compare keep Reinstall as the page's button (the
-  // repair); an older loaded one gets the update (`localUpdate` below).
-  const localUpToDate = !!localInstall && !localInstall.notLoaded && !!latestVersion
-    && (compareVersionPrecedence(localInstall.version, latestVersion) ?? -1) >= 0;
   // objectstack#39472 — a loaded local install at a version that compares
   // OLDER than the latest: installing over it is the update, so the button,
   // the confirm's title, opening line and action name the update, not a
@@ -2100,16 +2084,19 @@ function MarketplacePackagePageBody() {
   const hostedCopy = !supportsLocal && !localInstall && !cloudInstalledVersion ? cloudCopy : null;
   const modeChoiceShown = supportsLocal || (hostedModeDoor && !cloudInstalledVersion && !hostedCopy);
   const installModeUnpicked = modeChoiceShown && !!offeredInstallModes && !chosenMode;
-  const primaryDisabled = !latestVersion || installingLocal || installing || installModeUnpicked || (!supportsLocal && !!cloudInstalledVersion && !cloudUpdateAvailable);
-  // The reason Install is disabled, when the missing pick is what disables it:
+  const primaryDisabled = !latestVersion || unfitVersion !== null || installingLocal || installing || installModeUnpicked || (!supportsLocal && !!cloudInstalledVersion && !cloudUpdateAvailable);
+  // The reason Install is disabled, when the version this system cannot run or
+  // the missing pick is what disables it:
   // the console's convention for a disabled control (`DeclaredActionsBar`'s
   // `actions.notAvailableForRecord`) — a focusable wrapper that opens it on
   // hover and focus, and an accessible description on the button and on the
   // wrapper, so a screen reader hears it with the tooltip closed.
-  const installModeReason = installModeUnpicked && !!latestVersion && !installingLocal && !installing
-    ? t('marketplace.install.mode.required')
-    : undefined;
-  const installModeReasonId = 'install-mode-required-reason';
+  const primaryReason = installingLocal || installing || !latestVersion
+    ? undefined
+    : unfitVersion
+      ? unfitVersion.title
+      : installModeUnpicked ? t('marketplace.install.mode.required') : undefined;
+  const primaryReasonId = 'install-disabled-reason';
   const localPreviewRead = previewRead && previewRead.packageId === packageId ? previewRead : null;
   // objectstack#31542 — the existing objects the install changes: the catalog's
   // `object_extensions` for the version installed (`latest`); on a catalog that
@@ -2211,7 +2198,8 @@ function MarketplacePackagePageBody() {
   // only `unmanaged` draws no choice, but says what its install does before
   // the click, since that install is a copy rather than the registration every
   // install was before the key existed.
-  const installModeChoice = modeChoiceShown && offeredInstallModes ? (
+  // Not offered for a version this system cannot run: no mode installs it.
+  const installModeChoice = unfitVersion ? null : modeChoiceShown && offeredInstallModes ? (
     <div className="mt-4 max-w-2xl space-y-2" data-testid="install-mode-choice">
       <p id="install-mode-label" className="text-sm font-medium">{t('marketplace.install.mode.label')}</p>
       <RadioGroup
@@ -2251,7 +2239,7 @@ function MarketplacePackagePageBody() {
     <Button
       onClick={primaryAction.onClick}
       disabled={primaryDisabled}
-      aria-describedby={installModeReason ? installModeReasonId : undefined}
+      aria-describedby={primaryReason ? primaryReasonId : undefined}
       size="lg"
       className="min-w-[8rem]"
     >
@@ -2261,22 +2249,22 @@ function MarketplacePackagePageBody() {
   );
   // A natively disabled button fires no pointer or focus events, so the
   // wrapping span is the tooltip trigger and the Tab stop.
-  const primaryControl = installModeReason ? (
+  const primaryControl = primaryReason ? (
     <TooltipProvider delayDuration={200}>
       <Tooltip>
         <TooltipTrigger asChild>
           <span
             tabIndex={0}
-            aria-describedby={installModeReasonId}
+            aria-describedby={primaryReasonId}
             data-disabled-reason=""
             className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             {primaryButton}
-            <span id={installModeReasonId} className="sr-only">{installModeReason}</span>
+            <span id={primaryReasonId} className="sr-only">{primaryReason}</span>
           </span>
         </TooltipTrigger>
         <TooltipContent>
-          <p>{installModeReason}</p>
+          <p>{primaryReason}</p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -2342,6 +2330,7 @@ function MarketplacePackagePageBody() {
           <div className="text-sm text-muted-foreground mt-2 flex flex-wrap items-center gap-1.5">
             <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-muted">{pkg.manifest_id}</code>
             {latestVersion && <Badge variant="outline">{t('marketplace.versionBadge', { version: latestVersion })}</Badge>}
+            {unfitVersion?.unfit === 'version' && <VersionUnfitBadge />}
             {pkg.publisher && pkg.publisher !== 'private' && (
               <Badge variant={pkg.publisher === 'objectstack' ? 'default' : 'secondary'}>{pkg.publisher}</Badge>
             )}
@@ -2389,6 +2378,8 @@ function MarketplacePackagePageBody() {
         </div>
       </div>
 
+      {/* Not beside the refusal of an install just tried, which says the same. */}
+      {unfitVersion && !localResult?.refusal && <VersionUnfitNote refusal={unfitVersion} />}
       {notLoadedNotice}
       {openAddressesNow}
       {!installOpen && hostedOpenAddresses}
@@ -2589,12 +2580,14 @@ function MarketplacePackagePageBody() {
             onAcknowledgedChange={setExtensionsAcknowledged}
             idPrefix="install-preview-object-extensions"
           />
+          {/* The check can answer while this dialog is open. */}
+          {unfitVersion && <VersionUnfitNote refusal={unfitVersion} />}
           {localPending && <InstallConfirmFindings refusal={localPending.pending} door="runtime" />}
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               data-testid="install-preview-confirm"
-              disabled={extensionsUnacknowledged}
+              disabled={extensionsUnacknowledged || unfitVersion !== null}
               onClick={() => { void runInstallLocal(); }}
             >
               {localPending
@@ -2831,8 +2824,8 @@ function MarketplacePackagePageBody() {
           <InstallElapsedHint startedAt={installStartedAt} />
 
           {deployNote || (served.state && <ServedInstallNote state={served.state} onCheckAgain={checkServedAgain} />) || (installResult && (
-            <div className={`rounded-md border p-3 text-sm ${installResult.ok ? 'border-green-500/30 bg-green-500/5 text-green-700' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
-              {installResult.message}
+            <div role="status" className={`rounded-md border p-3 text-sm ${installResult.ok ? 'border-green-500/30 bg-green-500/5 text-green-700' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
+              {installResult.refusal ? <InstallRefusalText refusal={installResult.refusal} /> : installResult.message}
             </div>
           ))}
           {(deploy || served.state || installResult?.landed) && hostedOpenAddresses}

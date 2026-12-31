@@ -573,7 +573,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが途中で終了した理由。長時間操作がなかった（`idle_timeout`）、最長時間に達した（`absolute_max`）、セッションが多すぎた（`concurrent_cap`）、許可されていないアドレスだった（`ip_not_allowed`）、ユーザーが終了した（`user_revoked`）、管理者が終了した（`admin`）、組織のメンバーシップが終わった（`organization_membership_ended`）、ユーザーがパスワードを再設定した（`password_reset`）、管理者がパスワードを再設定した（`admin_password_reset`）、開発用の初期パスワードが廃止された（`dev_seed_retired`）、シングルサインオンのプロバイダーが削除された（`sso_provider_deleted`）、サインインの方法が記録されていないため再度のサインインが必要になった（`sso_sign_in_renewal`）のいずれかです。"
+        help: "セッションが途中で終了した理由。「再サインインが必要」は、サインインの方法が記録されていないセッションのため、利用者がもう一度サインインすることを表します。",
+        options: {
+          idle_timeout: "長時間操作なし",
+          absolute_max: "最長時間に到達",
+          concurrent_cap: "セッションが多すぎる",
+          ip_not_allowed: "許可されていないアドレス",
+          user_revoked: "ユーザーが終了",
+          admin: "管理者が終了",
+          organization_membership_ended: "組織のメンバーシップが終了",
+          password_reset: "ユーザーがパスワードを再設定",
+          admin_password_reset: "管理者がパスワードを再設定",
+          dev_seed_retired: "開発用の初期パスワードが廃止",
+          sso_provider_deleted: "シングルサインオンのプロバイダーが削除",
+          sso_sign_in_renewal: "再サインインが必要"
+        }
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -1390,6 +1404,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "すべて"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "メンバー"
+      },
+      sys_business_unit: {
+        label: "下位のビジネスユニット"
+      },
+      sys_user: {
+        label: "主所属のユーザー"
       }
     }
   },
@@ -3424,8 +3449,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification: {
-    label: "通知",
-    pluralLabel: "通知",
+    label: "通知イベント",
+    pluralLabel: "通知イベント",
     description: "プラットフォームが送信したすべての通知。イベントごとに 1 行です。",
     fields: {
       id: {
@@ -5115,7 +5140,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "行の登録方法：Setup で入力（手動）、ファイルから読み込み（インポート）、またはアプリのフローが書き込み（アプリ）。",
+        help: "行の登録方法：セットアップで入力（手動）、ファイルから読み込み（インポート）、またはアプリのフローが書き込み（アプリ）。",
         options: {
           manual: "手動",
           import: "インポート",
@@ -5208,8 +5233,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "標準単位の設定",
-    pluralLabel: "標準単位の設定",
+    label: "標準単位の小数桁数",
+    pluralLabel: "標準単位の小数桁数",
     description: "標準の計量単位（KGM、H87 など）の数量を、この組織で小数点以下何桁まで表示するか。組織が設定した標準単位ごとに 1 行です。",
     fields: {
       id: {
@@ -5229,7 +5254,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "すべて",
         description: "標準単位の数量をこの組織で表示するときの小数点以下の桁数。保存および表示される桁数は、引き続き項目自体の小数点以下の桁数で制限されます。",
         emptyState: {
-          title: "標準単位の設定はまだありません",
+          title: "標準単位の小数桁数はまだ設定されていません",
           message: "標準単位は、数量を保持する項目の小数点以下の桁数で表示されます。グラムやキログラムなどの標準単位に独自の桁数を指定するには、設定を追加してください。"
         }
       }

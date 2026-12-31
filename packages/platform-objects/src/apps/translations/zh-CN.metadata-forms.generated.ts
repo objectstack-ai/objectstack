@@ -940,7 +940,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "货币模式",
         helpText: "dynamic（默认）：字段本身没有货币，金额以租户默认货币显示（localization.currency 设置）。fixed：字段只有一种货币，即 defaultCurrency。record：每条记录有自己的货币，保存在 currencyField 指向的字段中。",
         options: {
-          dynamic: "动态 — 租户默认币种",
+          dynamic: "动态 — 租户默认货币",
           fixed: "固定 — 该字段使用一种币种",
           record: "记录 — 每条记录指定自己的币种"
         }
@@ -4563,11 +4563,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       description: {
         label: "描述",
-        helpText: "在 Setup 中展示的可读描述。"
+        helpText: "在系统设置中展示的可读描述。"
       },
       isDefault: {
         label: "默认权限集",
-        helpText: "通过内置的 everyone 岗位，把这个权限集授予每一位登录用户。应用自身声明的权限集在启动时授予；已安装包中的权限集则成为一条建议，由管理员在 Setup 中确认。含高权限的权限集不会以这种方式授予。默认 false。"
+        helpText: "通过内置的 everyone 岗位，把这个权限集授予每一位登录用户。应用自身声明的权限集在启动时授予；已安装包中的权限集则成为一条建议，由管理员在系统设置中确认。含高权限的权限集不会以这种方式授予。默认 false。"
       },
       packageId: {
         label: "所属包 ID",

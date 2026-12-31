@@ -57,18 +57,27 @@ describe('dueTimesInSilence', () => {
         expect(got.dropped).toBeNull();
     });
 
-    it('interval: each epoch-bucket start inside the silence', () => {
-        const got = dueTimesInSilence(
-            { type: 'interval', intervalMs: 60_000 },
-            new Date('2026-10-22T10:00:30Z'),
-            new Date('2026-10-22T10:03:10Z'),
-            LIMIT,
-        );
-        expect(iso(got.dueTimes)).toEqual([
-            '2026-10-22T10:01:00.000Z',
-            '2026-10-22T10:02:00.000Z',
-            '2026-10-22T10:03:00.000Z',
+    it('[#47412] interval: every interval counted from the last fire, not the clock marks', () => {
+        const schedule = { type: 'interval', intervalMs: 60_000 } as const;
+        const after = new Date('2026-10-22T10:00:30Z');
+        expect(iso(dueTimesInSilence(schedule, after, new Date('2026-10-22T10:03:10Z'), LIMIT).dueTimes)).toEqual([
+            '2026-10-22T10:01:30.000Z',
+            '2026-10-22T10:02:30.000Z',
         ]);
+        // 10:01:00 passed, and nothing was due before 10:01:30, which is itself included.
+        expect(dueTimesInSilence(schedule, after, new Date('2026-10-22T10:01:29.999Z'), LIMIT)).toEqual({ dueTimes: [], dropped: null });
+        expect(iso(dueTimesInSilence(schedule, after, new Date('2026-10-22T10:01:30Z'), LIMIT).dueTimes)).toEqual(['2026-10-22T10:01:30.000Z']);
+    });
+
+    it('[#47454] interval: counted from the start it is given, only those inside the silence', () => {
+        const schedule = { type: 'interval', intervalMs: 60_000 } as const;
+        const start = new Date('2026-10-22T09:00:20Z');
+        const got = dueTimesInSilence(schedule, new Date('2026-10-22T10:00:30Z'), new Date('2026-10-22T10:05:19Z'), 2, start);
+        expect(iso(got.dueTimes)).toEqual(['2026-10-22T10:03:20.000Z', '2026-10-22T10:04:20.000Z']);
+        expect(got.dropped).toEqual({ count: 2, earliest: new Date('2026-10-22T10:01:20.000Z'), atLeast: false });
+        // The start itself is no due time, also where the silence begins before it.
+        expect(iso(dueTimesInSilence(schedule, new Date('2026-10-22T08:59:00Z'), new Date('2026-10-22T09:01:20Z'), LIMIT, start).dueTimes))
+            .toEqual(['2026-10-22T09:01:20.000Z']);
     });
 
     it('once: the instant when it fell inside, nothing when it did not', () => {
@@ -96,7 +105,7 @@ describe('dueTimesInSilence', () => {
 
         const interval = dueTimesInSilence(
             { type: 'interval', intervalMs: 60_000 },
-            new Date('2026-10-22T00:00:30Z'),
+            new Date('2026-10-22T00:00:00Z'),
             new Date('2026-10-22T06:00:00Z'),
             20,
         );
@@ -123,16 +132,17 @@ describe('dueTimesInSilence', () => {
         expect(got.dropped).toEqual({ count: DROPPED_DUE_TIME_COUNT_CEILING, earliest: new Date('2026-10-22T00:00:01.000Z'), atLeast: true });
     });
 
-    it('every due time it answers is the start of its own tick window — the dispatch-ledger key', () => {
+    it('every due time it answers has a tick window of its own — the dispatch-ledger key', () => {
         for (const schedule of [
             { type: 'cron', expression: '*/15 * * * *', timezone: 'Europe/Berlin' },
             { type: 'interval', intervalMs: 300_000 },
         ] as const) {
             const { dueTimes } = dueTimesInSilence(schedule, new Date('2026-10-22T07:01:00Z'), new Date('2026-10-22T09:00:00Z'), LIMIT);
             expect(dueTimes.length).toBeGreaterThan(0);
-            for (const due of dueTimes) {
-                expect(computeTickWindow(schedule, due)?.startedAt).toBe(due.toISOString());
-            }
+            const windows = dueTimes.map((due) => computeTickWindow(schedule, due)!.startedAt);
+            expect(new Set(windows).size).toBe(dueTimes.length);
+            // A cron fires at its window's start; an interval anywhere inside its window.
+            if (schedule.type === 'cron') expect(windows).toEqual(iso(dueTimes));
         }
     });
 

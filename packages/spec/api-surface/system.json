@@ -978,6 +978,7 @@
     "translateDataset (function)",
     "translateFlow (function)",
     "translateForm (function)",
+    "translateKnowledgeSource (function)",
     "translateMapping (function)",
     "translateMetadataDocument (function)",
     "translateObject (function)",

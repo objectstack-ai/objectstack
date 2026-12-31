@@ -367,6 +367,16 @@ const DECLARED: Exemption[] = [
       "the same English-row selector in the import wizard's hand-rolled defaults table (objectui#11445): it picks " +
       'which English string a count family answers with on a provider-less host; no number or date is formatted.',
   },
+  {
+    file: 'packages/fields/src/widgets/timeZones.ts',
+    expression: "new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' })",
+    count: 1,
+    verdict: 'not applicable',
+    reason:
+      "`timeZoneOffset`'s reading of a zone's offset (objectstack#47383): only the `longOffset` part is taken, and it " +
+      'is parsed back to minutes, so the locale is pinned for a parseable spelling; what the reader sees is composed ' +
+      'from those minutes, and no formatted text is shown.',
+  },
 ];
 
 const matches = (e: Exemption, s: Site): boolean => s.file === e.file && s.text.includes(e.expression);

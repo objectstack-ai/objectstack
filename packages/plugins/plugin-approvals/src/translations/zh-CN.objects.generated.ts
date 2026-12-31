@@ -263,7 +263,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "审批动作",
-    pluralLabel: "审批动作",
+    pluralLabel: "审批历史",
     description: "追加写入的审批操作审计记录",
     fields: {
       id: {
@@ -328,7 +328,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "代表",
-        help: "执行此操作时所代表的槽位（用于显示）：指向人员时为其姓名，否则为槽位地址"
+        help: "此操作是代表谁执行的（用于显示）：槽位指向人员时为其姓名，否则为槽位地址。本人为自己执行时为空。"
       },
       comment: {
         label: "评论"

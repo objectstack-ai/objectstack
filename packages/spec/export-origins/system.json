@@ -938,6 +938,7 @@
     "translateDataset": "src/system/i18n-resolver.ts#translateDataset (function)",
     "translateFlow": "src/system/i18n-resolver.ts#translateFlow (function)",
     "translateForm": "src/system/i18n-resolver.ts#translateForm (function)",
+    "translateKnowledgeSource": "src/system/i18n-resolver.ts#translateKnowledgeSource (function)",
     "translateMapping": "src/system/i18n-resolver.ts#translateMapping (function)",
     "translateMetadataDocument": "src/system/i18n-resolver.ts#translateMetadataDocument (function)",
     "translateObject": "src/system/i18n-resolver.ts#translateObject (function)",

@@ -44,6 +44,9 @@ import {
   ConditionalValidationSchema,
 } from '@objectstack/spec/data';
 
+// The source loads these on demand; the first load is paid here, outside any test's clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
 import { t } from '../metadata-admin/i18n';
 
@@ -230,7 +233,7 @@ describe('the "Runs on" row reads the spec\'s events contract (objectui#11923)',
     // Written once it has a field and a message (objectstack#26731).
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Name (name)' }));
-    fireEvent.change(screen.getByPlaceholderText(t('engine.studio.rules.messagePlaceholder', EN)), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad name' },
     });
     const rule = lastRule(onPatch);

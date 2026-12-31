@@ -84,7 +84,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Géré par",
-        help: "Provenance de ce webhook : administrateur = créé dans Setup ou via l’API ; package = copie d’un webhook intégré à une application, laissée par une version antérieure (plus aucune n’est créée) ; plateforme = réservé.",
+        help: "Provenance de ce webhook : administrateur = créé dans Configuration ou via l’API ; package = copie d’un webhook intégré à une application, laissée par une version antérieure (plus aucune n’est créée) ; plateforme = réservé.",
         options: {
           platform: "plateforme",
           package: "package",

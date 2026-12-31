@@ -119,7 +119,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_notification_delivery: {
     label: "Notification Delivery",
-    pluralLabel: "Notification Deliveries",
+    pluralLabel: "Delivery Log",
     description: "Durable per-recipient × channel delivery outbox.",
     fields: {
       id: {
@@ -231,19 +231,19 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "Topic",
-        help: "The topic the notifications are sent under: the topic a flow's notify step names, or one the platform sends, such as approval.requested or collab.mention. Enter * for all topics. A topic nothing sends matches nothing."
+        help: "What the notifications are about. Pick a topic from the list, or choose All topics to cover everything. You can also type the topic that a flow's notification step uses. A topic that nothing sends has no effect."
       },
       channel: {
         label: "Channel",
-        help: "The channel: inbox (notifications shown inside the app, always available), email (once an email service is configured), sms (once an SMS service is configured), push (once a push service is configured, to the user's registered devices), or the id of a channel an installed plugin adds. Enter * for all channels. An id no channel uses matches nothing."
+        help: "How the notifications are delivered: inside the app, by email, by SMS, or as a push notification on the user's devices. The list also shows channels that plugins add, and marks the ones that are not set up yet. Choose All channels to cover every one."
       },
       enabled: {
         label: "Enabled",
-        help: "When false, this (user, topic, channel) is muted."
+        help: "Turn this off to mute the chosen topic on the chosen channel."
       },
       digest: {
         label: "Digest",
-        help: "Collect these notifications into one summary instead of sending each as it arrives: daily sends it at midnight, weekly on Monday at midnight, none sends each one right away. Critical notifications are always sent at once. Takes effect on a preference whose channel is * (all channels). Left empty, the next preference decides: the default for all users, then none.",
+        help: "Collects these notifications into one summary instead of sending each as it arrives. A daily digest is sent at midnight, a weekly one on Monday at midnight. Choose “none” to send each one right away. Critical notifications are always sent at once. Works only when Channel is set to All channels. Left empty, the default for all users applies.",
         options: {
           none: "none",
           daily: "daily",
@@ -252,7 +252,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "Quiet Hours",
-        help: "A daily window when notifications are held and delivered when it ends, for example { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. Times are HH:MM in that time zone (UTC when tz is left out), and the window may run past midnight. Critical notifications are not held. Takes effect on a preference whose channel is * (all channels). { \"off\": true } means no quiet hours; left empty, the next preference decides: the default for all users, then none."
+        help: "A time of day when notifications are held back and delivered when it ends, for example from 10 PM to 7 AM. It may run past midnight. Critical notifications are not held back. Works only when Channel is set to All channels. Left empty, the default for all users applies."
       },
       created_at: {
         label: "Created At"
@@ -284,22 +284,22 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "Channel",
-        help: "Which channel uses this template: email or sms; any other value is refused. The in-app inbox never does; for in-app content, write an email template and name it in a notify step's template."
+        help: "Where this text is sent: by email or by SMS. Notifications inside the app never use it; to word those, use an email template."
       },
       locale: {
         label: "Locale",
-        help: "BCP-47 locale, e.g. 'en' / 'en-US' / 'zh-CN'."
+        help: "The language this text is written in. Each person gets the template in their own language when there is one. A new template starts in your organization's language."
       },
       version: {
         label: "Version"
       },
       subject: {
         label: "Subject / Title",
-        help: "The email subject; an SMS sends it only when the body is empty. Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} (the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} (the notification's own title and text)."
+        help: "The subject line of the email, for example “Your approval is needed”. An SMS uses it only when the body is empty. The values you can insert are listed under the topic."
       },
       body: {
         label: "Body",
-        help: "Template body, interpreted per `format`. Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} (the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} (the notification's own title and text)."
+        help: "The text of the message, written in the format chosen in Body Format. The values you can insert are listed under the topic."
       },
       format: {
         label: "Body Format",
@@ -312,7 +312,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "Active",
-        help: "Only active templates are selected at render time."
+        help: "Turn this off to stop using the template without deleting it."
       },
       created_at: {
         label: "Created At"

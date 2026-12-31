@@ -106,7 +106,7 @@ export const jaJP: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'リクエスト' },
-        nav_approval_actions: { label: 'アクション履歴' },
+        nav_approval_actions: { label: '承認履歴' },
         nav_approval_delegations: { label: '委任 (不在時)' },
         nav_settings_localization: { label: '言語と地域', keywords: ['ローカリゼーション'] },
         nav_exchange_rates: { label: '為替レート' },
@@ -125,7 +125,7 @@ export const jaJP: TranslationData = {
         nav_settings_ai: { label: 'AI モデルサービス', keywords: ['AI と Embedder'] },
         nav_settings_knowledge: { label: 'ナレッジ' },
         nav_knowledge_sync_states: { label: 'ナレッジ同期状況' },
-        nav_search_terms: { label: '検索用語' },
+        nav_search_terms: { label: '検索語' },
         nav_settings_lifecycle: { label: 'データ保持', keywords: ['データライフサイクル'] },
         nav_recycle_bin: { label: 'ごみ箱' },
         nav_job_runs: { label: 'ジョブ実行' },
@@ -141,7 +141,7 @@ export const jaJP: TranslationData = {
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2); gated by `pnpm check:app-nav-i18n` (#5750).
-        nav_webhooks: { label: 'Webhooks' },
+        nav_webhooks: { label: 'ウェブフック' },
         nav_http_deliveries: { label: 'HTTP 配信' },
         nav_datasources: { label: 'データソース' },
         nav_connector_credentials: { label: 'コネクタ認証情報' },
