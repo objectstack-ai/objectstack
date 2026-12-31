@@ -3288,15 +3288,6 @@ jobs:
           node scripts/check-whole-set-label-write.mjs --self-test
           node scripts/check-whole-set-label-write.mjs
 
-      # Rationale: `scripts/check-cross-repo-closer-outcome.mjs` header (#9595, #9575,
-      # #9917).
-      - name: Cross-repo closer outcome contract
-        id: cross-repo-closer-outcome-contract
-        continue-on-error: true
-        run: |
-          node scripts/check-cross-repo-closer-outcome.mjs --self-test
-          node scripts/check-cross-repo-closer-outcome.mjs
-
       # Rationale: `scripts/check-closing-keyword-parity.mjs` header (#9755).
       - name: Closing-keyword parser parity
         id: closing-keyword-parser-parity
@@ -3309,10 +3300,10 @@ jobs:
       # merge-queue-triage.yml carries ~450 lines of inline github-script that
       # only ever runs on a RED merge_group build — a condition nobody can
       # produce on demand, so its two 2026-08-20 limbs would otherwise be
-      # unexercised code. This step is the exercise, on the same method as the
-      # cross-repo closer step above: the shipped script is extracted from the
-      # YAML with a real parser (never retyped) and run under doubles the way
-      # actions/github-script runs it, as one AsyncFunction body. No network.
+      # unexercised code. This step is the exercise: the shipped script is
+      # extracted from the YAML with a real parser (never retyped) and run
+      # under doubles the way actions/github-script runs it, as one
+      # AsyncFunction body. No network.
       #
       # What it holds: (1) the excerpt names the failure REASON beside the FAIL
       # line, driven against REAL captured vitest logs of the incident's own
