@@ -11,8 +11,8 @@ the two commands are the same.
 
 It suits an app that is still being shaped: a few objects, their list views, the
 numbers people read in reports and on dashboards, pages, flows, a menu, who
-may do what, the translations, and the short scripts of its hooks and actions. An app with jobs, with
-flows that call its own functions or with much code is not one. Keep that in `src/`, where
+may do what, the translations, and the short scripts of its hooks, actions and flows. An app with jobs, with
+flows that call functions of its own code or with much code is not one. Keep that in `src/`, where
 [`os dev`](/docs/deployment/cli#os-dev) and
 [`os build`](/docs/deployment/cli#os-compile) work on it.
 
@@ -90,8 +90,8 @@ The definitions are data. Write each value itself: text, a number, `true`,
 `false`, `null`, a list or an object. The calls in the table and the `Field.*`
 helpers are the only calls allowed. A constant, a spread, a template with a value
 in it or an import from another file is refused, because a change made in Studio
-could not be written back to it. One import is allowed: the function that a hook or
-an action names in `handler`, see [Functions in `logic/`](#functions-in-logic).
+could not be written back to it. One import is allowed: the function that a hook,
+an action or a step of a flow names in `handler`, see [Functions in `logic/`](#functions-in-logic).
 Comments are welcome and are kept.
 
 ```ts
@@ -140,7 +140,8 @@ that is this one package, with no `objectstack.config.ts`, needs no `--package`.
 
 ### Scripts
 
-The script of a hook or an action is text in its `body`:
+The script of a hook, an action or a flow's `script` step is text in its `body`. A
+hook looks like this, and [Flows and pages](#flows-and-pages) shows a step:
 
 ```ts
 // packages/com.acme.leave/hooks/check_days.hook.ts
@@ -176,7 +177,7 @@ another object or event, the plan names the old place and the new one. Read thos
 lines before you answer yes: whoever pushes a script decides what runs on that server.
 
 A server can be set to run none of these scripts, with
-[`OS_DISABLE_AUTHORED_HOOKS` or `OS_DISABLE_AUTHORED_ACTIONS`](/docs/deployment/environment-variables).
+[`OS_DISABLE_AUTHORED_HOOKS`, `OS_DISABLE_AUTHORED_ACTIONS` or `OS_DISABLE_AUTHORED_FLOW_SCRIPTS`](/docs/deployment/environment-variables).
 `os push` then lists the items whose script will not run, and stores them all the same.
 
 ### Functions in `logic/`
@@ -233,12 +234,35 @@ finds the line in `logic/` from the log, on the machine that ran `os push`.
 
 ### Flows and pages
 
-A flow is synced with all its steps but one: a `script` step calls a function that the
-server's own code registers, and a synced package has no such code. Both commands
-name the step by file and line, also when it is inside a loop. Use another step, or put
-the script in a hook or an action, or keep the flow in `src/`. When somebody adds such a
-step in Studio, `os pull` leaves the flow out and names the step, and `os push` stops
-until the step is changed there or the flow is moved to another package.
+A flow is synced with all its steps. A `script` step carries its script in
+`config.body`, or names a function of [`logic/`](#functions-in-logic) in
+`config.handler`:
+
+```ts
+{
+  id: 'compute',
+  type: 'script',
+  label: 'Count the hours',
+  config: {
+    body: { language: 'js', source: `return ctx.input.days * 8;`, capabilities: [] },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'hours',
+  },
+},
+```
+
+With a function the step says `handler: countHours, capabilities: []` in the place of
+`body`, and the function takes a `FlowScriptContext` from `@objectstack/spec/automation`.
+The script computes a value and nothing else: see
+[the flow guide, under `script`](/docs/automation/flows#node-examples). `os pull`, `os push` and Studio
+treat it as the script of a hook, and the plan names the step.
+
+One form cannot be synced: a step that names a `function` of the server's own code,
+because a synced package has no such code. Both commands name the step by file and line,
+also when it is inside a loop. Write the script in the step instead, or keep the flow in
+`src/`. When somebody adds such a step in Studio, `os pull` leaves the flow out and names
+the step, and `os push` stops until the step is changed there or the flow is moved to
+another package.
 
 A server runs flows when its config has `requires: ['automation', 'triggers']`. On a
 server without it, `os push` says that the flows it sends will not run, and stores them
