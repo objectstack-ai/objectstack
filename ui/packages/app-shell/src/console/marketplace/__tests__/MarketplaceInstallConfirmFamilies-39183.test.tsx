@@ -198,6 +198,8 @@ async function boot(installLocal: boolean) {
         // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
         // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
         const { progressId: _progressId, ...sent } = JSON.parse(init?.body ?? '{}');
+        // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+        if (sent.dryRun) return answer(200, { success: true, data: {} });
         localPosts.push(sent);
         const next = installs.shift() ?? { status: 200, body: { success: true, data: MANAGED_ANSWER } };
         return answer(next.status, next.body);
@@ -439,13 +441,15 @@ describe('the catalog org card confirms what the door stops its install for', ()
     expect(screen.queryByTestId('org-install-confirm-dialog')).not.toBeInTheDocument();
   });
 
-  it('CONTROL hosted: a unique-scope refusal, which the tenant-runtime door forwards no key for, keeps the door\'s message and opens no confirm', async () => {
+  it('CONTROL hosted: a unique-scope refusal, which the tenant-runtime door forwards no key for, reads as refused with the door\'s message behind the disclosure, and opens no confirm', async () => {
     await boot(false);
     const refusal = uniqueRefusal([UNIQUE_CODE]);
     installs = [refusal];
     await installFromOrgCard();
 
-    expect(await screen.findByText((refusal.body.error as { message: string }).message)).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.refused.other»')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('install-refusal-more'));
+    expect(screen.getByTestId('install-refusal-cause')).toHaveTextContent((refusal.body.error as { message: string }).message);
     expect(screen.queryByTestId('org-install-confirm-dialog')).not.toBeInTheDocument();
     expect(cloudPosts).toHaveLength(1);
   });

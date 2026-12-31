@@ -1446,21 +1446,37 @@ export async function installLocal(input: {
   progressId?: string;
 }): Promise<LocalInstallResult> {
   // objectstack#29119 — an install changes this environment's package list.
+  return (await postInstallLocal({
+    packageId: input.packageId,
+    ...(input.versionId ? { versionId: input.versionId } : {}),
+    ...(input.installMode ? { installMode: input.installMode } : {}),
+    ...(input.confirmSchemaUpgrade ? { confirmSchemaUpgrade: input.confirmSchemaUpgrade } : {}),
+    ...(input.confirmAccessUpgrade ? { confirmAccessUpgrade: input.confirmAccessUpgrade } : {}),
+    ...(input.confirmGlobalUniques && input.confirmGlobalUniques.length > 0 ? { confirmGlobalUniques: input.confirmGlobalUniques } : {}),
+    ...(input.earlierSampleData ? { earlierSampleData: input.earlierSampleData } : {}),
+    ...(input.progressId ? { progressId: input.progressId } : {}),
+  }).finally(forgetPackageListReads)) as LocalInstallResult;
+}
+
+/**
+ * The install door's dry run of a package's latest version (objectstack#47392):
+ * the door fetches and judges the version, answers every refusal that says it
+ * cannot be installed at all, and installs and writes nothing. Resolves when it
+ * raised none; rejects as {@link installLocal} does, `code`, `status` and
+ * `details` on the error. The plan it answers is not read here.
+ */
+export async function dryRunInstallLocal(packageId: string): Promise<void> {
+  await postInstallLocal({ packageId, dryRun: true });
+}
+
+/** `POST /api/v1/marketplace/install-local`: the answer's `data`, or the refusal thrown. */
+async function postInstallLocal(body: Record<string, unknown>): Promise<unknown> {
   const res = await serverFetch(`${API_BASE}/install-local`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      packageId: input.packageId,
-      ...(input.versionId ? { versionId: input.versionId } : {}),
-      ...(input.installMode ? { installMode: input.installMode } : {}),
-      ...(input.confirmSchemaUpgrade ? { confirmSchemaUpgrade: input.confirmSchemaUpgrade } : {}),
-      ...(input.confirmAccessUpgrade ? { confirmAccessUpgrade: input.confirmAccessUpgrade } : {}),
-      ...(input.confirmGlobalUniques && input.confirmGlobalUniques.length > 0 ? { confirmGlobalUniques: input.confirmGlobalUniques } : {}),
-      ...(input.earlierSampleData ? { earlierSampleData: input.earlierSampleData } : {}),
-      ...(input.progressId ? { progressId: input.progressId } : {}),
-    }),
-  }).finally(forgetPackageListReads);
+    body: JSON.stringify(body),
+  });
   let payload: any = null;
   try { payload = await res.json(); } catch { /* empty */ }
   if (!res.ok) {
@@ -1474,7 +1490,7 @@ export async function installLocal(input: {
     if (payload?.error?.details !== undefined) (err as any).details = payload.error.details;
     throw err;
   }
-  return (payload?.data ?? payload) as LocalInstallResult;
+  return payload?.data ?? payload;
 }
 
 /**

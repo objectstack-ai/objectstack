@@ -15,6 +15,9 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// The page reaches `import('@objectstack/formula/eval-permissions')` (ExpressionProvider's loader); its first
+// load is paid here, at module top, never inside a clocked `it`.
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
@@ -136,11 +139,14 @@ describe('the catalog page draws DEPENDENCY_MISSING from its facts (objectstack#
     expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it('CONTROL: another refusal keeps the envelope\'s own message', async () => {
+  it('CONTROL: another refusal reads its own words (objectstack#47392)', async () => {
     await boot({ success: false, error: { code: 'MANIFEST_CONFLICT', httpStatus: 409, message: SERVER_MESSAGE } });
     await installFromOrgCard();
 
-    expect(await screen.findByText(SERVER_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.localManifestConflict»')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('SERVER-ENGLISH');
+    fireEvent.click(screen.getByTestId('install-refusal-more'));
+    expect(screen.getByTestId('install-refusal-cause')).toHaveTextContent(SERVER_MESSAGE);
     expect(screen.queryByText(/dependencyMissing/)).not.toBeInTheDocument();
   });
 });
