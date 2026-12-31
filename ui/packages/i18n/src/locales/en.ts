@@ -3175,6 +3175,23 @@ const en = {
       mapUnitDays: 'days',
       mapUnitWeeks: 'weeks',
       mapUnitYears: 'years',
+      // The Data Retention page (objectstack#47390). `{{period}}` is a duration already
+      // in the reader's language ("90 days"), `{{date}}` the shown name of the date field
+      // it is counted from. `retentionEffect*` say what the next cleanup does.
+      retentionDefault: 'Default: {{period}}',
+      retentionDefaultFromDate: 'Default: {{period}} from “{{date}}”',
+      retentionDefaultAtDate: 'Default: as soon as “{{date}}” passes',
+      retentionNotUsed: 'Not used by this object',
+      retentionNoEffect: 'No effect: this object does not use this period.',
+      retentionRecycleBin: 'The number of days a deleted record stays is set on the server with OS_RECYCLE_BIN_RETENTION_DAYS (30 if it is not set). Here you can only keep records longer.',
+      retentionShortenTitle: 'Shorten how long records are kept?',
+      retentionShortenBody: 'The next cleanup applies the shorter periods, and erased records cannot be restored. A period below a platform minimum is not applied.',
+      retentionChange: '{{before}} → {{after}}',
+      retentionEffectErase: 'Records more than {{period}} past “{{date}}” are erased for good.',
+      retentionEffectArchive: 'Records more than {{period}} past “{{date}}” leave this table for the archive. If no archive is set up, they stay.',
+      retentionEffectUnknown: 'The default for this object could not be read, so this change may erase records.',
+      retentionConditional: 'Only records that meet this object’s cleanup condition are affected.',
+      retentionShortenConfirm: 'Shorten and save',
       // A settings value that misses its type's declared format blocks Save
       // (objectui#13287). `email` and `url` reuse `validation.email` and
       // `validation.url`; these two name what a phone number and a colour take.

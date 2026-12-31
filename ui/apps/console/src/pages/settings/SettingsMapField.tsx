@@ -163,6 +163,23 @@ function splitDuration(cell: unknown): { amount: string; unit: DurationUnit | un
   return { amount: text, unit: undefined };
 }
 
+/**
+ * What the page knows about the keys of one map that its manifest cannot carry
+ * (objectstack#47390): their names, and what each cell stands against. Every
+ * text is already translated by the page.
+ */
+export interface SettingsMapFacts {
+  /** The shown name of a key, in place of its served option's label. */
+  keyLabel: (key: string) => string;
+  /**
+   * The line under one cell. `unused` says the running system never reads this
+   * cell for this key: an empty one then shows the line in place of the inputs.
+   */
+  cell?: (key: string, column: string, value: unknown) => { text: string; unused?: boolean } | undefined;
+  /** A line under the row's key. */
+  rowNote?: (key: string) => string | undefined;
+}
+
 interface CellProps {
   column: SpecifierMapColumn;
   columnLabel: string;
@@ -260,6 +277,8 @@ export interface SettingsMapFieldProps {
    * literal is shown.
    */
   headerText?: (column: string | undefined, leaf: 'label' | 'help', literal: string | undefined) => string | undefined;
+  /** What the page knows about this map's keys; absent, the served options are all there is. */
+  facts?: SettingsMapFacts;
   /** The save door's pointer into the value, from the last refused save. */
   errorAt?: MapRefusalAt;
   /** Set by the row's wrapper: the error line and note this control is described by. */
@@ -275,13 +294,17 @@ export function SettingsMapField({
   labelId,
   optionLabel,
   headerText,
+  facts,
   errorAt,
   'aria-describedby': describedBy,
 }: SettingsMapFieldProps) {
   const { t, language } = useObjectTranslation();
   const columns = spec.columns ?? [];
   const single = columns.length === 1;
-  const served = (spec.options ?? []).map((opt) => ({ value: String(opt.value), label: optionLabel(opt) }));
+  const served = (spec.options ?? []).map((opt) => ({
+    value: String(opt.value),
+    label: facts ? facts.keyLabel(String(opt.value)) : optionLabel(opt),
+  }));
   const servedKeys = new Set(served.map((o) => o.value));
 
   // The local draft, rebuilt from `value` when the page hands back a value
@@ -346,6 +369,7 @@ export function SettingsMapField({
             const ownOption = served.find((o) => o.value === row.key) ?? { value: row.key, label: row.key };
             const keyOptions = [ownOption, ...unused];
             const rowName = ownOption.label;
+            const rowNote = facts?.rowNote?.(row.key);
             return (
               <TableRow
                 key={row.id}
@@ -383,12 +407,15 @@ export function SettingsMapField({
                       </Badge>
                     ) : null}
                   </div>
+                  {rowNote ? <p className="mt-1 w-56 whitespace-normal text-xs text-muted-foreground">{rowNote}</p> : null}
                 </TableCell>
                 {columns.map((column, i) => {
+                  const cellValue = cellOf(row.entry, column, single);
+                  const fact = facts?.cell?.(row.key, column.name, cellValue);
                   const cellProps: CellProps = {
                     column,
                     columnLabel: columnLabels[i],
-                    cell: cellOf(row.entry, column, single),
+                    cell: cellValue,
                     disabled,
                     invalid: markedColumn === column.name,
                     describedBy,
@@ -398,8 +425,15 @@ export function SettingsMapField({
                       ),
                   };
                   return (
-                    <TableCell key={column.name}>
-                      {column.kind === 'duration' ? <DurationCell {...cellProps} /> : <PositiveIntegerCell {...cellProps} />}
+                    <TableCell key={column.name} data-map-column={column.name}>
+                      {fact?.unused ? null : column.kind === 'duration' ? (
+                        <DurationCell {...cellProps} />
+                      ) : (
+                        <PositiveIntegerCell {...cellProps} />
+                      )}
+                      {fact ? (
+                        <p className={cn('whitespace-normal text-xs text-muted-foreground', !fact.unused && 'mt-1')}>{fact.text}</p>
+                      ) : null}
                     </TableCell>
                   );
                 })}
