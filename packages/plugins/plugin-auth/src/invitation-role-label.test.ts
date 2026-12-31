@@ -20,6 +20,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMemoryI18n } from '@objectstack/core';
+// Loaded here so that its first load, which the manager does lazily, is not timed as part of a test.
+import '@objectstack/core/egress';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { AuthManager } from './auth-manager';
 import { AuthPlugin } from './auth-plugin';
