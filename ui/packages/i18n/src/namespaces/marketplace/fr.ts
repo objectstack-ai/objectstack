@@ -222,7 +222,7 @@ const fr = {
         nameTaken: 'Un élément de ce système utilise déjà un nom dont l’application a besoin. Les détails techniques indiquent lequel. Supprimez-le ou renommez-le, puis relancez l’installation.',
         mode: 'L’application n’autorise pas ce mode d’installation. Choisissez un autre mode si un autre est proposé ici. Sinon, contactez l’éditeur de l’application.',
         copyShared: 'Plusieurs organisations partagent ce système : une application ne peut donc pas y être installée comme copie non gérée.',
-        forbidden: 'Votre compte n’est pas autorisé à installer des applications ici. Demandez à la personne qui gère ce système de l’installer.',
+        forbidden: 'Votre compte n’est pas autorisé à installer cette application ici. Demandez à la personne qui gère ce système de l’installer.',
         severalServers: 'Ce système fonctionne sur plusieurs serveurs à la fois, et aucune application ne peut être installée dans cet état. Demandez à la personne qui gère ce système d’installer l’application pendant une maintenance.',
         download: 'L’application n’a pas pu être téléchargée depuis la marketplace. La marketplace est peut-être inaccessible, ou l’application a été retirée. Réessayez plus tard.',
         notNow: 'Ce système n’a pas pu terminer la vérification de l’application. Patientez un instant, puis réessayez.',

@@ -306,7 +306,10 @@ describe('a local install names the phase it has reached (objectstack#40908)', (
         });
       }
       if (path === LOCAL_INSTALL && method === 'POST') {
-        installPosts.push(JSON.parse(init?.body ?? '{}'));
+        const sent = JSON.parse(init?.body ?? '{}');
+        // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+        if (sent.dryRun) return json({ success: true, data: {} });
+        installPosts.push(sent);
         await new Promise<void>((resolve) => { releaseInstall = resolve; });
         return json({ success: true, data: { manifestId: 'com.hotcrm.app', version: '7.0.1', versionId: 'v701', hotLoaded: true, upgradedFrom: null } });
       }

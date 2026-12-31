@@ -26,7 +26,8 @@
  *   only `unmanaged` says what its install does before the click.
  * - An `unmanaged` answer: its success sentence names the base, and each
  *   `strippedLocks` entry is listed with the package's reason.
- * - Each install-mode refusal shows the envelope's own message.
+ * - Each install-mode refusal reads the page's words for its code, the
+ *   envelope's own message behind the disclosure (objectstack#47392).
  * - A runtime that answers a requested copy without `installMode` installed the
  *   package managed, and the page says so.
  * - No choice where install-local is not the page's install door, and none when
@@ -177,6 +178,8 @@ async function boot(installLocal = true, cloudUrl = '') {
           // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
           // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
           const { progressId: _progressId, ...sent } = JSON.parse(init?.body ?? '{}');
+          // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+          if (sent.dryRun) return answer(200, { success: true, data: {} });
           posts.push(sent);
           return answer(wire.install.status, wire.install.body);
         }
@@ -427,10 +430,10 @@ describe('the page reads the install door\'s answer (objectui#12288)', () => {
   });
 
   it.each([
-    [422, 'INSTALL_MODE_NOT_PERMITTED', 'MODE-REFUSAL sentinel: this package permits another mode.'],
-    [409, 'UNMANAGED_INSTALL_WALLED_POSTURE', 'POSTURE-REFUSAL sentinel: this deployment walls organizations.'],
-    [409, 'RESOURCE_CONFLICT', 'CONFLICT-REFUSAL sentinel: an unmanaged copy holds the namespace.'],
-  ])('a %i %s refusal shows the envelope\'s own message', async (status, code, message) => {
+    [422, 'INSTALL_MODE_NOT_PERMITTED', 'MODE-REFUSAL sentinel: this package permits another mode.', '«marketplace.install.refused.mode»'],
+    [409, 'UNMANAGED_INSTALL_WALLED_POSTURE', 'POSTURE-REFUSAL sentinel: this deployment walls organizations.', '«marketplace.install.refused.copyShared»'],
+    [409, 'RESOURCE_CONFLICT', 'CONFLICT-REFUSAL sentinel: an unmanaged copy holds the namespace.', '«marketplace.install.refused.nameTaken»'],
+  ])('a %i %s refusal reads the page\'s words, the envelope\'s own message behind the disclosure', async (status, code, message, words) => {
     serveManifest(flatBody({ installModes: ['managed', 'unmanaged'] }));
     wire.install = { status, body: { success: false, error: { code, message, details: {} } } };
     await boot();
@@ -439,8 +442,11 @@ describe('the page reads the install door\'s answer (objectui#12288)', () => {
     await waitFor(() => expect(installButton()).toBeEnabled());
     await install();
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.queryByText(code)).not.toBeInTheDocument();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('sentinel');
+    expect(document.body.textContent).not.toContain(code);
+    fireEvent.click(screen.getByTestId('install-refusal-more'));
+    expect(screen.getByTestId('install-refusal-cause')).toHaveTextContent(message);
   });
 
   it('a requested copy answered without `installMode` says the runtime installed the package managed', async () => {
@@ -559,9 +565,9 @@ describe('the hosted install path sends the mode the package permits (objectstac
   });
 
   it.each([
-    [422, 'INSTALL_MODE_NOT_PERMITTED', 'MODE-REFUSAL sentinel: this package permits another mode.'],
-    [409, 'UNMANAGED_INSTALL_WALLED_POSTURE', 'POSTURE-REFUSAL sentinel: this deployment walls organizations.'],
-  ])('a %i %s refusal shows the envelope\'s own message, as install-local does', async (status, code, message) => {
+    [422, 'INSTALL_MODE_NOT_PERMITTED', 'MODE-REFUSAL sentinel: this package permits another mode.', '«marketplace.install.refused.mode»'],
+    [409, 'UNMANAGED_INSTALL_WALLED_POSTURE', 'POSTURE-REFUSAL sentinel: this deployment walls organizations.', '«marketplace.install.refused.copyShared»'],
+  ])('a %i %s refusal reads as on install-local', async (status, code, message, words) => {
     serveManifest(flatBody({ installModes: ['managed', 'unmanaged'] }));
     wire.install = { status, body: { success: false, error: { code, message, details: { permitted: ['managed'] } } } };
     await renderHosted();
@@ -569,7 +575,10 @@ describe('the hosted install path sends the mode the package permits (objectstac
     await waitFor(() => expect(installToCloud()).toBeEnabled());
     const dialog = await installHosted();
 
-    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(await within(dialog).findByText(words)).toBeInTheDocument();
+    expect(dialog.textContent).not.toContain('sentinel');
+    fireEvent.click(within(dialog).getByTestId('install-refusal-more'));
+    expect(within(dialog).getByTestId('install-refusal-cause')).toHaveTextContent(message);
   });
 
   it('a `DEPENDENCY_MISSING` refusal is drawn from its facts, through the install-local code-to-text path', async () => {
@@ -774,7 +783,8 @@ describe('the hosted unmanaged install names its target namespace (objectstack#3
     const dialog = await openDialog();
     await pressInstall(dialog, 1);
 
-    expect(await within(dialog).findByText('COPY-SENTINEL: a copy already exists.')).toBeInTheDocument();
+    expect(await within(dialog).findByText(/^«marketplace\.install\.refused\.copyHeld/)).toHaveTextContent(`base=${PKG}-copy`);
+    expect(dialog.textContent).not.toContain('COPY-SENTINEL');
     expect(field(dialog)).toHaveAttribute('data-state', 'ready');
     expect(within(field(dialog)).queryByRole('alert')).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/targetNamespace\.taken/)).not.toBeInTheDocument();

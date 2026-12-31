@@ -88,9 +88,11 @@ let calls: string[] = [];
 async function boot(manifest: { status: number; body?: unknown }, catalog: unknown = CATALOG_PACKAGE, installed: unknown[] = []) {
   calls = [];
   resetRuntimeConfigForTesting();
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string }) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
     const path = new URL(String(input), 'http://console.test').pathname;
     const method = (init?.method ?? 'GET').toUpperCase();
+    // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+    if (init?.body && JSON.parse(init.body).dryRun) return answer(200, { success: true, data: {} });
     calls.push(`${method} ${path}`);
     if (path === '/api/v1/runtime/config') {
       return answer(200, {

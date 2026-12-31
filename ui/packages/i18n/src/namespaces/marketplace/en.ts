@@ -174,7 +174,7 @@ const en = {
           nameTaken: 'Something on this system already uses a name that the app needs. The technical details say which one. Remove it or give it another name, then install again.',
           mode: 'The app does not allow this install mode. Choose another mode if one is offered here. If not, ask the app\'s publisher.',
           copyShared: 'Several organizations share this system, so an app cannot be installed here as an unmanaged copy.',
-          forbidden: 'Your account is not allowed to install apps here. Ask the person who runs this system to install it.',
+          forbidden: 'Your account is not allowed to install this app here. Ask the person who runs this system to install it.',
           severalServers: 'This system runs on several servers at once, and apps cannot be installed in that state. Ask the person who runs this system to install the app during maintenance.',
           download: 'The app could not be downloaded from the marketplace. The marketplace may be out of reach, or the app may have been withdrawn. Try again later.',
           notNow: 'This system could not finish checking the app. Wait a moment, then try again.',

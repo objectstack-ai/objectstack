@@ -112,6 +112,7 @@ vi.mock('../marketplaceApi', () => ({
       upgradedFrom: null,
     };
   },
+  dryRunInstallLocal: async () => undefined,
   uninstallLocal: async () => ({}),
   listCloudEnvironments: async () => [],
   listInstallableOrgIds: async () => new Set<string>(),

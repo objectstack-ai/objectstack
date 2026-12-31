@@ -136,11 +136,14 @@ describe('the catalog page draws DEPENDENCY_MISSING from its facts (objectstack#
     expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it('CONTROL: another refusal keeps the envelope\'s own message', async () => {
+  it('CONTROL: another refusal reads its own words (objectstack#47392)', async () => {
     await boot({ success: false, error: { code: 'MANIFEST_CONFLICT', httpStatus: 409, message: SERVER_MESSAGE } });
     await installFromOrgCard();
 
-    expect(await screen.findByText(SERVER_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.localManifestConflict»')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('SERVER-ENGLISH');
+    fireEvent.click(screen.getByTestId('install-refusal-more'));
+    expect(screen.getByTestId('install-refusal-cause')).toHaveTextContent(SERVER_MESSAGE);
     expect(screen.queryByText(/dependencyMissing/)).not.toBeInTheDocument();
   });
 });

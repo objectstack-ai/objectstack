@@ -222,7 +222,7 @@ const pt = {
         nameTaken: 'Algo neste sistema já usa um nome de que o aplicativo precisa. Os detalhes técnicos informam qual. Remova-o ou dê outro nome a ele e instale novamente.',
         mode: 'O aplicativo não permite este modo de instalação. Escolha outro modo, se houver um disponível aqui. Se não houver, fale com o editor do aplicativo.',
         copyShared: 'Várias organizações compartilham este sistema, por isso um aplicativo não pode ser instalado aqui como cópia não gerenciada.',
-        forbidden: 'Sua conta não pode instalar aplicativos aqui. Peça à pessoa que administra o sistema para instalá-lo.',
+        forbidden: 'Sua conta não pode instalar este aplicativo aqui. Peça à pessoa que administra o sistema para instalá-lo.',
         severalServers: 'Este sistema funciona em vários servidores ao mesmo tempo, e nesse estado não é possível instalar aplicativos. Peça à pessoa que administra o sistema para instalar o aplicativo durante uma manutenção.',
         download: 'Não foi possível baixar o aplicativo do marketplace. O marketplace pode estar inacessível ou o aplicativo pode ter sido retirado. Tente novamente mais tarde.',
         notNow: 'Este sistema não conseguiu concluir a verificação do aplicativo. Aguarde um momento e tente novamente.',

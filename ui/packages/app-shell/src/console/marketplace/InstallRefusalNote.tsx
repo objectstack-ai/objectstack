@@ -20,7 +20,7 @@ export function InstallRefusalText({ refusal, tone = 'destructive' }: { refusal:
   return (
     <div className="min-w-0 space-y-1 whitespace-normal" data-testid="install-refusal">
       <p className="font-medium">{refusal.title}</p>
-      <p className="whitespace-pre-line break-words">{refusal.text}</p>
+      <p className="whitespace-pre-wrap break-words">{refusal.text}</p>
       <ServerTextDisclosure
         text={refusal.detail}
         label={t('marketplace.install.refused.details')}

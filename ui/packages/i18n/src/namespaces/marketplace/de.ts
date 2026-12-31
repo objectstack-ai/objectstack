@@ -209,7 +209,7 @@ const de = {
         nameTaken: 'Etwas auf diesem System verwendet bereits einen Namen, den die App benötigt. Die technischen Details nennen, welcher es ist. Entfernen Sie es oder geben Sie ihm einen anderen Namen und installieren Sie dann erneut.',
         mode: 'Die App lässt diesen Installationsmodus nicht zu. Wählen Sie einen anderen Modus, falls hier einer angeboten wird. Falls nicht, wenden Sie sich an den Herausgeber der App.',
         copyShared: 'Mehrere Organisationen nutzen dieses System gemeinsam. Eine App kann hier daher nicht als nicht verwaltete Kopie installiert werden.',
-        forbidden: 'Ihr Konto darf hier keine Apps installieren. Bitten Sie die für das System zuständige Person, die App zu installieren.',
+        forbidden: 'Ihr Konto darf diese App hier nicht installieren. Bitten Sie die für das System zuständige Person, das zu übernehmen.',
         severalServers: 'Dieses System läuft auf mehreren Servern gleichzeitig, und in diesem Zustand können keine Apps installiert werden. Bitten Sie die für das System zuständige Person, die App während einer Wartung zu installieren.',
         download: 'Die App konnte nicht vom Marktplatz heruntergeladen werden. Der Marktplatz ist möglicherweise nicht erreichbar, oder die App wurde zurückgezogen. Versuchen Sie es später erneut.',
         notNow: 'Dieses System konnte die Prüfung der App nicht abschließen. Warten Sie einen Moment und versuchen Sie es dann erneut.',
