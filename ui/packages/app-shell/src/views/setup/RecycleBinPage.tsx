@@ -20,6 +20,8 @@
  * - Restore is the delete toast's own Undo (`recordDelete.undo`): a restore
  *   under the original ids, never a create, and a refusal says why in the
  *   user's language, naming objects and fields by label.
+ * - On a phone both lists are cards instead of a table, Restore under each
+ *   record (objectstack#47384).
  * - Empty asks first, says it is permanent, and reports how many it removed.
  * - Restore and Empty are each offered only where the server serves the caller
  *   that operation on the object (`apiOperations`).
@@ -219,6 +221,49 @@ function usePeopleLookUp(
 }
 
 /**
+ * One deleted record on a phone, where the table's columns do not fit and its
+ * Restore button sat outside the screen: the record's name, its facts one per
+ * line, and Restore under them. It takes the table's own values and Restore.
+ */
+function EntryCard({
+  name,
+  related,
+  facts,
+  restore,
+}: {
+  name: string;
+  related: number;
+  facts: ReadonlyArray<readonly [label: string, value: string]>;
+  restore: { busy: boolean; disabled: boolean; run: () => void } | null;
+}) {
+  const { t } = useObjectTranslation();
+  return (
+    <li className="space-y-2 py-3 first:pt-0 last:pb-0" data-testid="recycle-bin-card">
+      <div className="min-w-0">
+        <div className="break-words text-sm font-medium">{name}</div>
+        {related > 0 && (
+          <div className="text-xs text-muted-foreground">{t('recycleBin.page.related', { count: related })}</div>
+        )}
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        {facts.map(([label, value]) => (
+          <React.Fragment key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="break-words">{value}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+      {restore && (
+        <Button variant="outline" size="sm" className="gap-1" disabled={restore.disabled} onClick={restore.run}>
+          {restore.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+          {t('recycleBin.page.restore')}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/**
  * A time and a day as a list's `datetime` and `date` columns write them, in the
  * workspace's zone, which can put the day on the next or the previous one
  * (objectstack#43098). An unreadable one as given, none as a dash.
@@ -386,7 +431,7 @@ export function RecycleBinSection({
   } else {
     body = (
       <>
-        <table className="w-full text-sm" data-testid="recycle-bin-entries">
+        <table className="w-full text-sm max-sm:hidden" data-testid="recycle-bin-entries">
           <thead>
             <tr className="border-b text-left rtl:text-right text-xs text-muted-foreground">
               <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colRecord')}</th>
@@ -436,6 +481,21 @@ export function RecycleBinSection({
             })}
           </tbody>
         </table>
+        <ul className="divide-y sm:hidden" data-testid="recycle-bin-cards">
+          {read.entries.map((entry) => (
+            <EntryCard
+              key={entry.id}
+              name={getRecordDisplayName(objectDef, entryRecord(entry))}
+              related={entry.recordCount - 1}
+              facts={[
+                [t('recycleBin.page.colDeletedBy'), entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'],
+                [t('recycleBin.page.colDeletedAt'), when(entry.deletedAt)],
+                [t('recycleBin.page.colKeptUntil'), day(entry.purgeAfter)],
+              ]}
+              restore={restore ? { busy: restoring === entry.id, disabled: restoring !== null || emptying, run: () => void restoreEntry(entry) } : null}
+            />
+          ))}
+        </ul>
         {read.hasMore && (
           <div className="pt-3">
             <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
@@ -643,7 +703,7 @@ export function RecycleBinOverview({
   } else {
     body = (
       <>
-        <table className="w-full text-sm" data-testid="recycle-bin-overview-entries">
+        <table className="w-full text-sm max-sm:hidden" data-testid="recycle-bin-overview-entries">
           <thead>
             <tr className="border-b text-left rtl:text-right text-xs text-muted-foreground">
               <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colRecord')}</th>
@@ -700,6 +760,29 @@ export function RecycleBinOverview({
             })}
           </tbody>
         </table>
+        <ul className="divide-y sm:hidden" data-testid="recycle-bin-overview-cards">
+          {read.entries.map((entry) => {
+            const canRestore = !!recycleBinRestoreOf(
+              adapter as Parameters<typeof recycleBinRestoreOf>[0],
+              entry.object,
+              effectiveObjects,
+            );
+            return (
+              <EntryCard
+                key={entry.id}
+                name={getRecordDisplayName(definitionOf(entry.object), entryRecord(entry))}
+                related={entry.recordCount - 1}
+                facts={[
+                  [t('recycleBin.page.colObject'), labelOf(entry.object)],
+                  [t('recycleBin.page.colDeletedBy'), entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'],
+                  [t('recycleBin.page.colDeletedAt'), when(entry.deletedAt)],
+                  [t('recycleBin.page.colKeptUntil'), day(entry.purgeAfter)],
+                ]}
+                restore={canRestore ? { busy: restoring === entry.id, disabled: restoring !== null, run: () => void restoreEntry(entry) } : null}
+              />
+            );
+          })}
+        </ul>
         {read.hasMore && (
           <div className="pt-3">
             <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>

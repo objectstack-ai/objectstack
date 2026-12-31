@@ -236,7 +236,6 @@ export const SysSession = ObjectSchema.create({
     revoke_reason: Field.select({
       label: 'Revoke Reason',
       required: false,
-      maxLength: 64,
       readonly: true,
       group: 'Session',
       // [#15784] The options ARE the published vocabulary: every value the auth
@@ -244,7 +243,8 @@ export const SysSession = ObjectSchema.create({
       // `plugin-auth/forced-reset-revoke-reason-vocabulary.test.ts`. A readonly
       // select does not refuse a stored value outside the list, so a row an
       // older or newer version wrote stays readable and shows its raw value.
-      // `maxLength` stays, so the column keeps the width it was created with.
+      // An existing text column is left as it is: the schema diff reads a select
+      // over TEXT or varchar as no drift.
       // Every value before `organization_membership_ended` is either a TIMER
       // (idle_timeout, absolute_max, concurrent_cap) or an interactive revoke
       // (user_revoked, admin — `plugin-auth/session-tombstone.ts`); that one is
