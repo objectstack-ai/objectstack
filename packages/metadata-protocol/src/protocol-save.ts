@@ -86,9 +86,11 @@ import { mutationEventMemberOfBody } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import {
-    destructiveChangeRemedy,
+    destructiveRefusalFrame,
     detectDestructiveObjectChanges,
+    extendedObjectChange,
     specValidationFindings,
+    uniqueOverDuplicatesFindings,
 } from './protocol-write-face.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { SaveMetaItemRequest } from './protocol-door-requests.js';
@@ -1331,6 +1333,10 @@ export class ProtocolSaveFacet {
         // live fields it removes or retypes: a field added to an installed
         // app's object is stored there. See {@link objectExtensionLoss}.
         //
+        // A new unique rule the stored rows already break is refused in the
+        // same envelope, and `force` does not lift that one finding, so a
+        // forced save asks for it alone. See {@link uniqueOverDuplicatesFindings}.
+        //
         // [commit 2d8b92ff1] ⛔ Not `field`. This condition used to read
         // `(singularType === 'object' || singularType === 'field')`, and the
         // `field` limb could not produce a finding — two independent reasons,
@@ -1375,14 +1381,14 @@ export class ProtocolSaveFacet {
         // then as a Feature with that change.
         // `protocol.destructive-gate-reachable-types.test.ts` pins the
         // reachable type set and carries the measurements above.
-        if (!request.force && (singularType === 'object' || singularType === OBJECT_EXTENSION_TYPE)) {
+        if (singularType === 'object' || singularType === OBJECT_EXTENSION_TYPE) {
             try {
                 // The extension's row is addressed by the package this save
                 // writes into; a save bound to none is refused below.
                 const extensionPackage = singularType === OBJECT_EXTENSION_TYPE
                     ? await host.saveWriteBinding(singularType, request, mode)
                     : undefined;
-                const extensionLoss = typeof extensionPackage === 'string' && extensionPackage !== ''
+                const extensionLoss = !request.force && typeof extensionPackage === 'string' && extensionPackage !== ''
                     ? await objectExtensionLoss(host, { object: request.name, packageId: extensionPackage, item: request.item })
                     : undefined;
                 // [#23291, ADR-0048] Judged against the row this save
@@ -1405,7 +1411,13 @@ export class ProtocolSaveFacet {
                     name: request.name,
                     ...(request.packageId ? { packageId: request.packageId } : {}),
                 } as any) : undefined;
-                const prev = extensionLoss?.prev ?? (existing as any)?.item;
+                // An extension that loses nothing may still add a unique rule, so
+                // that question is asked of the served object as it is and as
+                // this save would leave it.
+                const extended = singularType === OBJECT_EXTENSION_TYPE
+                    ? extendedObjectChange(host.engine?.registry, request.name, request.item)
+                    : undefined;
+                const prev = extensionLoss?.prev ?? extended?.prev ?? (existing as any)?.item;
                 if (prev) {
                     // [ADR-0029 D9.2] Both sides as the object is SERVED. The
                     // read above folds every enabled extension's `extend`
@@ -1420,15 +1432,15 @@ export class ProtocolSaveFacet {
                     // declared is still a drop. The fold judges nothing and
                     // is not persisted; the body this save writes is the
                     // owner's own.
-                    const next = extensionLoss?.next ?? host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
+                    const next = extensionLoss?.next ?? extended?.next ?? host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
                     // [#28665, ADR-0055 §1] The master of a `controlled_by_parent`
                     // detail made required: its finding names how many stored rows
                     // hold no master, since those stop serving everyone. One count
                     // per such finding, none on any other save; see the module.
-                    const counted = extensionLoss?.findings ?? await withNullMasterRowCounts(
+                    const counted = request.force ? [] : extensionLoss?.findings ?? (extended ? [] : await withNullMasterRowCounts(
                         detectDestructiveObjectChanges(prev, next), next, request.name,
                         (field) => host.engine.count(request.name, { where: { [field]: { $null: true } }, context: { isSystem: true } }),
-                    );
+                    ));
                     // A removed or retyped field names the items that still
                     // show it (`stillShownBy`), read from one served listing per
                     // type; it rides `issues`, which every door relays.
@@ -1448,6 +1460,12 @@ export class ProtocolSaveFacet {
                             + 'the refusal carries no `stillShownBy`.',
                         );
                     }
+                    // First, because it is the one the author has to act on: `force`
+                    // lifts the others.
+                    issues = [
+                        ...await uniqueOverDuplicatesFindings(host.engine, request.name, extended?.prev ?? prev, extended?.next ?? next),
+                        ...issues,
+                    ];
                     if (issues.length > 0) {
                         // [commit 809e61221] Deliberately NOT trimmed to a headline, and
                         // this is a MEASURED verdict rather than an oversight —
@@ -1491,12 +1509,13 @@ export class ProtocolSaveFacet {
                         // `?force=true` names a query parameter only the
                         // single-segment REST `PUT` reads, and prescribing it
                         // to a caller who has no way to set it sends them in a
-                        // circle. See {@link destructiveChangeRemedy}.
+                        // circle. See {@link destructiveRefusalFrame}.
                         const summary = issues.slice(0, 3).map((i) => i.message).join('; ');
+                        const { lead, remedy } = destructiveRefusalFrame(issues, request.writeFace, request.type, request.name);
                         const err = new Error(
-                            `${request.type}/${request.name} would drop or transform existing data: ${summary}`
+                            `${lead}: ${summary}`
                             + (issues.length > 3 ? ` (+${issues.length - 3} more)` : '')
-                            + ` — ${destructiveChangeRemedy(request.writeFace, request.name)}`
+                            + ` — ${remedy}`
                         );
                         (err as any).code = 'DESTRUCTIVE_CHANGE';
                         (err as any).status = 409;

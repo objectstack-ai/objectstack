@@ -11,6 +11,7 @@ import {
     isVirtualSearchField,
     type SearchFieldMeta,
 } from '@objectstack/spec/data';
+import { isFederatedObject } from '@objectstack/core';
 import type { MetadataIssueEntry } from './protocol-metadata-issues.js';
 import { metadataIssueHeadline } from './protocol-client-failures.js';
 
@@ -108,6 +109,10 @@ export function specValidationFindings(
  * issues are surfaced as HTTP 409 `destructive_change` unless the caller
  * sets `force: true`, letting the admin UI render a warning dialog before
  * proceeding.
+ *
+ * A `unique` rule the stored rows already break is judged beside this diff, by
+ * {@link uniqueOverDuplicatesFindings}: it reads the rows, and `force` does not
+ * lift it.
  *
  * Scope is intentionally narrow for MVP: covers the most common
  * data-loss footguns for `object` and `field` types. Subsequent passes
@@ -422,6 +427,154 @@ function detectDestructiveObjectChanges(prev: any, next: any): Array<{
         });
     }
     return issues;
+}
+
+/** The finding code of {@link uniqueOverDuplicatesFindings}. No `force` lifts it. */
+const UNIQUE_OVER_DUPLICATES = 'unique_over_duplicates'; // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
+
+/** One unique rule a save declares that the definition before it did not. */
+interface NewUniqueRule {
+    /** The finding's field: the field itself, or the one column of a declared index. */
+    field?: string;
+    /** The rule as the message names it. */
+    subject: string;
+    /** The declaration carrying this rule alone, as the driver's drift reading takes it. */
+    fields: Record<string, unknown>;
+    indexes: unknown[];
+}
+
+/** What the driver's drift reading says of one unique index the stored rows violate (`ManagedDriftEntry`, read structurally). */
+interface UniqueConflictEntry {
+    op?: { columns?: readonly string[] };
+    uniqueConflict?: { groups: number; rows: number; atLeast: boolean };
+}
+
+const recordOf = (v: any): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+/**
+ * The unique rules `next` declares and `prev` did not: a field's `unique`, and
+ * a declared index with `unique`. Compared by the scope each one means (a
+ * field's `true` is `'organization'`), so a respelling is not a new rule and
+ * a changed scope is.
+ */
+function newlyDeclaredUniqueRules(prev: any, next: any): NewUniqueRule[] {
+    const scopeOf = (unique: unknown, bare: string): string | undefined =>
+        unique === true ? bare : typeof unique === 'string' ? unique : undefined;
+    const rules: NewUniqueRule[] = [];
+
+    const prevFields = recordOf(prev?.fields);
+    for (const [name, field] of Object.entries(recordOf(next?.fields))) {
+        const scope = scopeOf(field?.unique, 'organization');
+        if (scope === undefined || isVirtualSearchField(field)) continue;
+        if (scope === scopeOf(prevFields[name]?.unique, 'organization') && !isVirtualSearchField(prevFields[name])) continue;
+        rules.push({ field: name, subject: `Field '${name}'`, fields: { [name]: field }, indexes: [] });
+    }
+
+    const keyOf = (index: any): string | undefined => {
+        const scope = scopeOf(index?.unique, 'global');
+        return scope === undefined || !Array.isArray(index.fields) ? undefined : JSON.stringify([scope, index.fields]);
+    };
+    const held = new Set((Array.isArray(prev?.indexes) ? prev.indexes : []).map(keyOf));
+    for (const index of Array.isArray(next?.indexes) ? next.indexes : []) {
+        const key = keyOf(index);
+        if (key === undefined || held.has(key)) continue;
+        rules.push({
+            ...(index.fields.length === 1 ? { field: index.fields[0] } : {}),
+            subject: `The index on ${index.fields.map((f: string) => `'${f}'`).join(', ')}`,
+            fields: {},
+            indexes: [index],
+        });
+    }
+    return rules;
+}
+
+/**
+ * The unique rules a save would declare over rows that already break them.
+ *
+ * Saved, such a rule is in the metadata and nowhere else: the schema sync
+ * cannot build the unique index over the rows, logs that, and every later
+ * write is accepted as if there were no rule. So the save is refused, and ⛔
+ * `force` does not lift it: `force` agrees to lose something, and here there
+ * is nothing to agree to, only a rule that would not hold (ADR-0049, ADR-0120:
+ * a declared unique is a real constraint or a loud refusal).
+ *
+ * The rows are read by the driver's own drift reading (`detectManagedDrift`,
+ * ADR-0120 D4), the one the sync's log line and `os migrate plan` report from.
+ * It groups by the key the index will have: the organization or company part
+ * it adds, null left out or folded as the index does, and the database's own
+ * text comparison. ⛔ No second count here, which could disagree with it. The
+ * cost is one grouped query per NEW rule, stopped at a limit, and none on a
+ * save that declares no new one.
+ *
+ * ⛔ The message carries counts, never a value: who may define metadata may
+ * still not be allowed to read the records, or that field.
+ * `field_required_no_default` counts and does not quote for the same reason.
+ *
+ * Nothing is asked for an object whose table another system owns (no index is
+ * built there), nor on a driver without the reading (memory, MongoDB). A table
+ * or a column that is not there yet holds no rows to break the rule. A read
+ * that fails leaves the save as it was, as every other failed read of this
+ * check does, and is logged.
+ */
+async function uniqueOverDuplicatesFindings(
+    engine: unknown,
+    objectName: string,
+    prev: any,
+    next: any,
+): Promise<Array<{ code: string; field?: string; message: string }>> {
+    const rules = newlyDeclaredUniqueRules(prev, next);
+    if (rules.length === 0 || isFederatedObject(next)) return [];
+    const findings: Array<{ code: string; field?: string; message: string }> = [];
+    try {
+        const driver = (engine as { getDriverForObject?: (name: string) => unknown } | undefined)
+            ?.getDriverForObject?.(objectName) as { detectManagedDrift?: (objects: unknown[]) => Promise<UniqueConflictEntry[]> } | undefined;
+        if (typeof driver?.detectManagedDrift !== 'function') return [];
+        for (const { field, subject, fields, indexes } of rules) {
+            const entries = await driver.detectManagedDrift([{ name: objectName, fields, indexes }]);
+            const hit = entries.find((entry) => entry.uniqueConflict !== undefined);
+            if (!hit?.uniqueConflict) continue;
+            findings.push({
+                code: UNIQUE_OVER_DUPLICATES,
+                ...(field !== undefined ? { field } : {}),
+                message: uniqueOverDuplicatesMessage(subject, hit.uniqueConflict, hit.op?.columns ?? []),
+            });
+        }
+    } catch (error) {
+        console.warn(
+            `[Protocol] object '${objectName}': reading whether its rows already break a new unique rule failed `
+            + `(${(error as { message?: string } | null)?.message ?? String(error)}); the save is not checked for it.`,
+        );
+    }
+    return findings;
+}
+
+/**
+ * The served object as it is, and as saving `extension` over it would leave
+ * it: what {@link uniqueOverDuplicatesFindings} compares for an
+ * `object_extension` save. An extension adds fields and indexes and patches
+ * the fields it names, as the registry merges it. `undefined` when no object
+ * of that name is served.
+ */
+function extendedObjectChange(registry: unknown, objectName: string, extension: any): { prev: any; next: any } | undefined {
+    const served = (registry as { getObject?: (name: string) => unknown } | undefined)?.getObject?.(objectName) as any;
+    if (!served || typeof served !== 'object') return undefined;
+    const fields = { ...recordOf(served.fields) };
+    for (const [name, field] of Object.entries(recordOf(extension?.fields))) fields[name] = { ...fields[name], ...field };
+    const indexes = [served.indexes, extension?.indexes].flatMap((list) => (Array.isArray(list) ? list : []));
+    return { prev: served, next: { ...served, fields, indexes } };
+}
+
+/** The prose of one {@link uniqueOverDuplicatesFindings} finding. */
+function uniqueOverDuplicatesMessage(
+    subject: string,
+    { groups, rows, atLeast }: { groups: number; rows: number; atLeast: boolean },
+    columns: readonly string[],
+): string {
+    const floor = atLeast ? 'at least ' : '';
+    return `${subject} is set to unique, but the stored rows already hold ${floor}${groups} `
+        + `${groups === 1 ? 'group' : 'groups'} of duplicates (${floor}${rows} rows), so the rule would not be in force`
+        + (columns.length > 1 ? `. Rows are duplicates when they agree on ${columns.map((c) => `'${c}'`).join(' and ')}` : '')
+        + '. Change or delete the repeated rows first, then save again.';
 }
 
 /** A field's `unitConfig.unitMode`, as written. */
@@ -743,4 +896,27 @@ function destructiveChangeRemedy(
 }
 
 // Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
-export { destructiveChangeRemedy, detectDestructiveObjectChanges, diffShallow };
+/**
+ * The first and the last clause of a `409 DESTRUCTIVE_CHANGE` message over
+ * `issues`. A {@link UNIQUE_OVER_DUPLICATES} finding is not lifted by `force`
+ * on any face, so where there is one the message never prescribes it.
+ */
+function destructiveRefusalFrame(
+    issues: ReadonlyArray<{ code: string }>,
+    face: MetadataWriteFace | undefined,
+    type: string,
+    name: string,
+): { lead: string; remedy: string } {
+    const unenforceable = issues.filter((i) => i.code === UNIQUE_OVER_DUPLICATES).length;
+    const lead = unenforceable === issues.length
+        ? `${type}/${name} was not saved`
+        : `${type}/${name} would drop or transform existing data`;
+    if (unenforceable === 0) return { lead, remedy: destructiveChangeRemedy(face, name) };
+    return {
+        lead,
+        remedy: 'a unique rule over rows that break it cannot be forced: `force` does not lift this refusal. '
+            + 'Resolve the duplicates, or save without the unique rule.',
+    };
+}
+
+export { destructiveChangeRemedy, destructiveRefusalFrame, detectDestructiveObjectChanges, diffShallow, extendedObjectChange, uniqueOverDuplicatesFindings };
