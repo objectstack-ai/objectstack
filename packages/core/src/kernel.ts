@@ -113,7 +113,7 @@ export interface ObjectKernelConfig {
     
     /**
      * Whether a failed boot destroys every plugin whose `init()` ran, in
-     * reverse init order — the same plugins a shutdown would destroy, whether
+     * reverse init order and the database last — the same plugins a shutdown would destroy, whether
      * or not their `start()` ran or succeeded. Default `true`: an `init()` or
      * `start()` that throws or times out, the system-requirement check, and a
      * `kernel:ready`, `kernel:bootstrapped` or `kernel:listening` handler that

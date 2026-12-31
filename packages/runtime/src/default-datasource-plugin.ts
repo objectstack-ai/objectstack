@@ -383,6 +383,10 @@ export class DefaultDatasourcePlugin implements Plugin {
    * closed here; only the retained verdict is cleared. Note the kernel's
    * teardown phase is `destroy()` — `stop()` exists nowhere in the Plugin
    * contract and is never called.
+   *
+   * Every other plugin has stopped by then: the kernel destroys this one last,
+   * by its name (`teardown-order.ts` in `@objectstack/core`), so what another
+   * plugin still writes in its `destroy()` lands.
    */
   destroy = async () => {
     try {

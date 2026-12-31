@@ -46,7 +46,7 @@ After all plugins have successfully initialized, the optional `start(ctx)` hook 
 - HTTP servers start listening.
 - Background jobs are scheduled.
 
-Plugins may also implement an optional `destroy()` hook, which the kernel calls in reverse registration order during `shutdown()` to release resources.
+Plugins may also implement an optional `destroy()` hook, which the kernel calls in reverse registration order during `shutdown()` to release resources. The plugins that connect the datasources are the exception: they are destroyed last, so a `destroy()` can still write to the database.
 
 ## ObjectKernel Public API
 
@@ -69,7 +69,7 @@ class ObjectKernel {
 
     /**
      * Gracefully shut down the kernel, calling each plugin's destroy() hook
-     * in reverse registration order.
+     * in reverse registration order, the plugins that close a database last.
      */
     shutdown(): Promise<void>;
 
