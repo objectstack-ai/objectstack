@@ -184,7 +184,7 @@ const PLATFORM_SETTINGS_ENTRIES = [
   'AI Model Service',
   'Connect an AI Assistant',
   // group_routing_approvals: the group's own gate.
-  'Requests',
+  'Approval Requests',
   'Assignment Rules',
   'Work Queues',
   // group_access_sharing: plugin-sharing's entries.
@@ -228,7 +228,7 @@ export const ROLES = {
       // redirect.
       'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
-      'Routing & Approvals': ['Requests', 'Approval History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
+      'Routing & Approvals': ['Approval Requests', 'Approval History', 'Approval Delegations', 'Assignment Rules', 'Work Queues', 'Queue Members'],
       'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
       'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],

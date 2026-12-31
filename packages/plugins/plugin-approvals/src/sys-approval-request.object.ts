@@ -131,7 +131,7 @@ export const SysApprovalRequest = ObjectSchema.create({
   // a route names no view, the console opens an object's first declared list
   // view (objectui `ObjectView`: URL view id, `?view=`, `isDefault`, then
   // `views[0]`). A caller-scoped view (`my_pending`, `submitted_by_me`) in
-  // first place turned Setup → Approvals → Requests, and every bare-object door
+  // first place turned Setup → Routing & Approvals → Approval Requests, and every bare-object door
   // (the record page's object breadcrumb, the object switcher), into a list of
   // the caller's own rows. A caller-scoped list view is never an object's
   // first; an entry that wants one names it. The order decides which view
