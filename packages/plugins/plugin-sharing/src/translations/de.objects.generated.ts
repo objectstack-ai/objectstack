@@ -399,7 +399,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "Bedingung",
-        help: "Welche neuen Datensätze diese Regel übernimmt; leer lassen, um jeden neuen Datensatz zu übernehmen, den keine frühere Regel übernommen hat. Geschrieben als Ausdruck über den Datensatz, zum Beispiel record.priority == \"high\"."
+        help: "Welche neuen Datensätze diese Regel übernimmt; leer lassen, um jeden neuen Datensatz zu übernehmen, den keine frühere Regel übernommen hat. Kann auch als Ausdruck über den Datensatz geschrieben werden, zum Beispiel record.priority == \"high\"."
       },
       sort_order: {
         label: "Reihenfolge",
@@ -427,7 +427,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "Offene Arbeit",
-        help: "Erforderlich bei „Geringste Auslastung“: welche Datensätze als offene Arbeit eines Mitglieds zählen, geschrieben als Ausdruck über den Datensatz, zum Beispiel record.status != \"closed\"."
+        help: "Erforderlich bei „Geringste Auslastung“: welche Datensätze als offene Arbeit eines Mitglieds zählen. Kann auch als Ausdruck über den Datensatz geschrieben werden, zum Beispiel record.status != \"closed\"."
       },
       active: {
         label: "Aktiv",

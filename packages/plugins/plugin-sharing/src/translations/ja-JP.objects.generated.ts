@@ -399,7 +399,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "条件",
-        help: "このルールが受け取る新しいレコード。空欄にすると、それより前のルールが受け取らなかった新しいレコードをすべて受け取ります。レコードに対する式で記述します（例: record.priority == \"high\"）。"
+        help: "このルールが受け取る新しいレコード。空欄にすると、それより前のルールが受け取らなかった新しいレコードをすべて受け取ります。レコードに対する式で記述することもできます（例: record.priority == \"high\"）。"
       },
       sort_order: {
         label: "順序",
@@ -427,7 +427,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "未完了の作業",
-        help: "「負荷が最も少ない」では必須: どのレコードをメンバーの未完了の作業として数えるか。レコードに対する式で記述します（例: record.status != \"closed\"）。"
+        help: "「負荷が最も少ない」では必須: どのレコードをメンバーの未完了の作業として数えるか。レコードに対する式で記述することもできます（例: record.status != \"closed\"）。"
       },
       active: {
         label: "有効",

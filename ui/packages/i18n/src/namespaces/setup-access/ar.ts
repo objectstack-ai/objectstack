@@ -1270,6 +1270,10 @@ const ar = {
         columnEveryTable: "يجب أن يحتوي كل جدول محدد على هذا العمود.",
       },
     },
+    assignmentRule: {
+      objectFirst: "اختر كائنًا أولًا.",
+      fieldsMissing: "لا يحتوي هذا الكائن على الحقول التالية: {{fields}}. عدّل الشرط قبل الحفظ.",
+    },
     sharingRule: {
       record_unit: "وحدة الأعمال في السجل",
       record_unit_and_below: "وحدة الأعمال في السجل والوحدات التابعة لها",

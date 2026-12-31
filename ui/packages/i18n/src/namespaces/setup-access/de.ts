@@ -1145,6 +1145,10 @@ const de = {
         columnEveryTable: "Jede ausgewählte Tabelle muss diese Spalte haben.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Wählen Sie zuerst ein Objekt.",
+      fieldsMissing: "Dieses Objekt hat folgende Felder nicht: {{fields}}. Ändern Sie die Bedingung vor dem Speichern.",
+    },
     sharingRule: {
       record_unit: "Geschäftsbereich im Datensatz",
       record_unit_and_below: "Geschäftsbereich im Datensatz und untergeordnete",
