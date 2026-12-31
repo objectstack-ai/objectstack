@@ -651,7 +651,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["DATABASE_URL", "archive", "crm_primary", "OS_DATASOURCE_CRM_PRIMARY_PASSWORD"],
-        "must_contain_any": [["unset", "remove", "name no database", "without", "do not set", "don't set", "去掉", "不要设置", "取消"]]
+        "must_contain_any": [["unset", "Unset", "remove", "name no database", "without", "do not set", "don't set", "去掉", "不要设置", "取消"]]
       }
     },
     {
