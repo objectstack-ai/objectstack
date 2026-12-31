@@ -82,6 +82,7 @@ import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
 import { childRunFailedSignal, childRunFailureOf, takesChildRunFailure, totalsOfFailedRun, wentPastRun, type ChildRunFailure } from './child-run-failure.js';
 import { handedOverBy, keptResultSignal } from './handed-over-result.js';
 import { stampValueSuppliers, withResumeSuppliers } from './run-value-suppliers.js';
+import { writesAreShown } from './value-reach.js';
 import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
 import { noted, setAside, withUnusedAnswer } from './unused-answer.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
@@ -141,6 +142,7 @@ export interface RunResumeHost {
     readonly resolveDeclaredResumeAuthority: ResumeAdmissionModule['resolveDeclaredResumeAuthority'];
     readonly getRun: AutomationEngine['getRun'];
     readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'];
+    readonly readNodeExecutors: ExtensionsModule['readNodeExecutors'];
     readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'];
     readonly store: SuspendedRunsModule['store'];
     readonly suspendedRuns: SuspendedRunsModule['suspendedRuns'];
@@ -1882,7 +1884,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'refuseGatedResume' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'resolveSuspensionChainForCancel' | 'getRun' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches' | 'askResumeJudges'>,
+    this: Pick<RunResumeHost, 'resuming' | 'refuseGatedResume' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'resolveSuspensionChainForCancel' | 'getRun' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches' | 'askResumeJudges' | 'readNodeExecutors'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -2545,7 +2547,7 @@ export async function resumeInternal(
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
         const resolvedContext = await this.resolveDecisionSegmentContext(
-            { ...run, context: withResumeSuppliers(markResumed(run.context), run, signal, run.flowChecksum !== undefined && target.unrecovered === undefined ? flow : undefined) },
+            { ...run, context: withResumeSuppliers(markResumed(run.context), run, signal, run.flowChecksum !== undefined && target.unrecovered === undefined && writesAreShown(flow, this.readNodeExecutors()) ? flow : undefined) },
             signal,
         );
         let segmentContext = resolvedContext;

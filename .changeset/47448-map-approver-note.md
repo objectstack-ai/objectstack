@@ -8,7 +8,7 @@ A `map` step that runs an approval for each item stopped at item two when the ap
 
 Somebody who sends values while a run is under way is now asked to be able to read a record only where those values can be in what the step reads: the list of the `map`, or that one `input`. An item that a person's value can name is still read as that person, and the one who started the run is always asked.
 
-An approver is still asked about every item where the list is loaded or set after their answer: load the list before the first approval of the flow. A flow that a step calls still begins with everybody its caller had by then. A run that waits while the server is upgraded asks everybody it had up to then.
+An approver is still asked about every item where the list is loaded or set after their answer: load the list before the first approval of the flow. The same holds where a `connector_action`, a `script` step with a `function` or a step of a plugin can still run after their answer. A flow that a step calls still begins with everybody its caller had by then. A run that waits while the server is upgraded asks everybody it had up to then.
 
 Clause-②: no
 Metadata-protocol: none

@@ -2582,11 +2582,19 @@ who writes a note does not have to be able to read item two. They are asked wher
 the list reads the answered step or what a called flow puts out, and where a step
 that can still run after their answer sets a variable the list reads, whatever it
 sets it to. What cannot be told counts: a list that reads `vars[name]` or
-`current_user`, a `script` step with a `function` or a step a plugin brings that
-can still run, a definition that changed under the run and is gone.
+`current_user`, a `script` step with a `function`, a `connector_action` or a step
+a plugin brings that can still run, a flow with a built-in step type that a plugin
+replaced, a definition that changed under the run and is gone.
 
 - Load the list before the first approval of the flow. A `get_record` that loads
-  it after an approval with a note asks that approver about every item.
+  it after an approval with a note asks that approver about every item. A
+  `connector_action` after the approval does the same, whatever the list reads:
+  its connector is handed the variables of the run. Put it before the approval
+  where you can.
+- An answer that only decides which way the run goes, or how often a step runs on a
+  record that is fixed without it, asks nobody: a `decision` on the answer that
+  leads to one of two steps whose ids are fixed, for example. Which ways a run can
+  go is yours to say.
 - The one who started the run, or whose write started it, is always asked. A flow
   that a step calls begins with everybody its caller had by then: a `map` in it
   asks them all.
@@ -2638,7 +2646,8 @@ each item. The called flow may set it to a variable first (`assignment`).
 - Somebody who sent values while the run was under way is asked about an input only
   where those values can be in it, input by input, as
   [for the list of a `map`](#batch-approval--a-map-node-one-item-at-a-time): a note
-  handed on beside an id asks nobody about the id.
+  handed on beside an id asks nobody about the id. An input of a `map` that reads
+  the item or its position reads what the list does.
 - Where the called flow and every flow it calls in turn run as the user, each
   reads the row as that user itself, so the run's own user is not asked.
   Everybody else who supplied values is. Where one of these flows holds an

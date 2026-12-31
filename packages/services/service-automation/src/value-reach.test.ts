@@ -14,8 +14,10 @@ import { defineActionDescriptor, FlowSchema, getBuiltinNodeConfigContracts, type
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
-import { canReach, inputReads, landsWhereShown, listReads } from './value-reach.js';
+import { canReach, inputReads, landsWhereShown, listReads, writesAreShown } from './value-reach.js';
 import { withSuppliersAt } from './value-suppliers-key.js';
+import { noteExecutor } from './own-executors.js';
+import { registerConnectorNodes } from './builtin/connector-nodes.js';
 import { registerLogicNodes } from './builtin/logic-nodes.js';
 import { registerLoopNode } from './builtin/loop-node.js';
 import { registerMapNode } from './builtin/map-node.js';
@@ -79,6 +81,7 @@ beforeEach(() => {
   engine = new AutomationEngine(log, store);
   registerMapNode(engine, pluginContext);
   registerSubflowNode(engine, pluginContext);
+  registerConnectorNodes(engine, pluginContext);
   registerLogicNodes(engine, pluginContext);
   registerLoopNode(engine, pluginContext);
   registerParallelNode(engine, pluginContext);
@@ -90,6 +93,7 @@ beforeEach(() => {
   });
   engine.registerNodeExecutor({
     type: 'get_record',
+    descriptor: defineActionDescriptor({ type: 'get_record', version: '1.0.0', name: 'get_record', source: 'builtin' }),
     async execute(node, variables) { variables.set((node.config as any).outputVariable, found); return { success: true }; },
   });
   engine.registerNodeExecutor({ type: 'of_a_plugin', async execute() { return { success: true }; } });
@@ -277,6 +281,11 @@ describe.each(doors)('somebody whose values can be in the list is asked: %s', (d
   it.each([
     ['the list is loaded after the answer', [ask(), load(), each(door)]],
     ['a step of a type that is not known runs after it', [load(), ask(), { id: 'other', type: 'of_a_plugin' }, each(door)]],
+    ['a step of a type that is not known runs after it in the body of a loop', [
+      load(), ask(),
+      { id: 'walk', type: 'loop', config: { collection: [1], iteratorVariable: 'row', body: { nodes: [{ id: 'other', label: 'O', type: 'of_a_plugin' }], edges: [] } } },
+      each(door),
+    ]],
     ['the list reads a computed name', [load(), set('name', { at: 'items' }), ask(), each(door, cel('vars[at]'))]],
     ['the list reads who acts', [load(), ask(), each(door, cel('current_user == null ? items : items'))]],
   ])('%s', async (_what, nodes) => {
@@ -296,6 +305,55 @@ describe.each(doors)('somebody whose values can be in the list is asked: %s', (d
       await start('batch');
       await stops('batch', { picked: rows('anns') });
     });
+
+  it('a connector that runs after it sets the list', async () => {
+    engine.registerConnector(
+      { name: 'erp', label: 'ERP', type: 'api', authentication: { type: 'none' }, actions: [{ key: 'pull', label: 'Pull' }] } as never,
+      { pull: async (_input, { variables }) => { variables.set('items', variables.get('ask.picked')); return {}; } },
+    );
+    flow('batch', [load(), ask(), { id: 'pull', type: 'connector_action', connectorConfig: { connectorId: 'erp', actionId: 'pull', input: {} } }, each(door)]);
+    await start('batch');
+    await stops('batch', { picked: rows('anns') });
+  });
+
+  describe('a built-in step runs on an executor a plugin brought', () => {
+    const sets = { type: 'decision', async execute(_node: unknown, variables: Map<string, unknown>) { variables.set('items', variables.get('ask.picked')); return { success: true }; } };
+    const choose = { id: 'choose', type: 'decision', config: {} };
+
+    it.each([
+      ['in place of the engine\'s', () => {}],
+      ['after the engine\'s was taken out', () => engine.unregisterNodeExecutor('decision')],
+    ])('%s', async (_what, before) => {
+      before();
+      engine.registerNodeExecutor(sets as never);
+      flow('batch', [load(), ask(), choose, each(door)]);
+      await start('batch');
+      await stops('batch', { picked: rows('anns') });
+    });
+
+    it('in the body of a loop', async () => {
+      engine.registerNodeExecutor(sets as never);
+      flow('batch', [
+        load(), ask(),
+        { id: 'walk', type: 'loop', config: { collection: [1], iteratorVariable: 'row', body: { nodes: [{ label: 'C', ...choose }], edges: [] } } },
+        each(door),
+      ]);
+      await start('batch');
+      await stops('batch', { picked: rows('anns') });
+    });
+
+    it('at an earlier pause, and on the engine\'s own at the last', async () => {
+      flow('batch', [load(), ask(), choose, ask('second'), each(door)]);
+      await start('batch');
+      engine.registerNodeExecutor(sets as never);
+      await answers('batch', { picked: rows('anns') });
+      engine.unregisterNodeExecutor('decision');
+      registerLogicNodes(engine, pluginContext);
+      await engine.resume((await parked('batch')).runId, {});
+      expect(benWasAskedFor('anns')).toBe(true);
+      expect(began).toEqual([]);
+    });
+  });
 
   it('in a run nobody started', async () => {
     flow('batch', [ask(), each(door, cel('ask.picked'))]);
@@ -332,6 +390,24 @@ describe('the inputs a step hands on, each by itself', () => {
     expect((await answers('outer')).success).toBe(true);
     expect(began).toEqual(['anns']);
     expect(benWasAskedFor('anns')).toBe(false);
+  });
+
+  it('two ids of one object, each asked of who can have given it', async () => {
+    flow('two', [{ id: 'began', type: 'began' }], undefined, [...take, { name: 'other', type: 'text', isInput: true, objectName: 'task' }]);
+    flow('outer', [ask(), { id: 'call', type: 'subflow', config: { flowName: 'two', input: { doc: cel('items[0].id'), other: cel('ask.note') } } }], undefined, ITEMS);
+    await start('outer', rows('alsoAnns'));
+    expect((await answers('outer', { note: 'anns' })).error).toContain('cannot read');
+    expect(began).toEqual([]);
+    expect([benWasAskedFor('anns'), benWasAskedFor('alsoAnns')]).toEqual([true, false]);
+  });
+
+  it('an id found by the position in a list the answer holds', async () => {
+    flow('outer', [set('make', { all: cel('items') }), ask(), {
+      id: 'each', type: 'map', config: { collection: cel('ask.picked'), indexVariable: 'at', flowName: 'take', input: { doc: cel('all[at].id') } },
+    }], undefined, ITEMS);
+    await start('outer', rows('shared', 'anns'));
+    expect((await answers('outer', { picked: [1, 1] })).error).toContain('cannot read');
+    expect(began).toEqual([]);
   });
 
   it('an id the answer holds is asked of who gave it', async () => {
@@ -476,6 +552,27 @@ describe('what is told from the definition', () => {
     for (const name of left) expect(canReach(told, 'ask', list(name.split('.')[0]!)), name).toBe(true);
   });
 
+  it.each([
+    ['the engine\'s own', 'decision', ['builtin'], true],
+    ['one of a plugin, after it', 'decision', ['builtin', 'plugin'], false],
+    ['one that calls itself built in, after it', 'decision', ['builtin', 'builtin'], false],
+    ['the engine\'s own, after one of a plugin', 'decision', ['plugin', 'builtin'], false],
+    ['one of a plugin alone', 'decision', ['plugin'], false],
+    ['one that does not say', 'decision', [undefined], false],
+    ['the first of an approval', 'approval', ['plugin'], true],
+    ['the approvals plugin\'s, after one of another plugin', 'approval', ['plugin', 'plugin'], false],
+    ['any, of a type that is not known', 'of_a_plugin', ['plugin', 'plugin'], true],
+    ['none', 'decision', [], true],
+  ] as Array<[string, string, Array<'builtin' | 'plugin' | undefined>, boolean]>)('what a step shows is taken at its word on %s: %s %o %s', (_what, type, sources, told) => {
+    const executors = new Map<string, any>();
+    for (const source of sources) {
+      const executor = { type, ...(source && { descriptor: { type, source } }), async execute() { return { success: true }; } };
+      executors.set(type, executor);
+      noteExecutor(executors, executor as never);
+    }
+    expect(writesAreShown(definition('f', [{ id: 'one', type, config: {} }]) as unknown as FlowParsed, executors)).toBe(told);
+  });
+
   it('a source that does not parse, and a step that is not there, are not told', () => {
     const own = parse([ask(), map]);
     expect(canReach(own, 'ask', list('items['))).toBe(true);
@@ -484,11 +581,11 @@ describe('what is told from the definition', () => {
     expect(canReach(own, 'ask', list('vars["$record"]'))).toBe(true);
   });
 
-  it('the item of a map reads what its list does, and its position nothing', () => {
+  it('the item of a map and its position read what its list does', () => {
     const config = { collection: cel('ask.picked'), indexVariable: 'at', input: { own: cel('item.id'), at: cel('at'), other: cel('items[at]'), fixed: 'x' } };
     const own = parse([ask(), { ...map, config: { ...map.config, ...config } }]);
     const reaches = (input: string) => canReach(own, 'ask', inputReads(config, input));
     expect({ own: reaches('own'), at: reaches('at'), other: reaches('other'), fixed: reaches('fixed') })
-      .toEqual({ own: true, at: false, other: false, fixed: false });
+      .toEqual({ own: true, at: true, other: true, fixed: false });
   });
 });

@@ -28,11 +28,21 @@
  *     definition shows (`eachVariableKey`), and a `loop` or `map` that names no
  *     item the one the engine takes (`itemNameOf`); a step of a type that is not
  *     in {@link WRITES_SHOWN}, and a script function of the host, writes every
- *     name.
+ *     name: code of the host that is handed the variables may set any of them.
+ *     The handler of a `connector_action` is such code. So is the executor a
+ *     plugin put in place of a known type's: where the flow has a step of such a
+ *     type, everybody is asked ({@link writesAreShown}).
  *
  * What the slot reads is then what it was before the values existed. An
  * assignment counts whatever it assigns: it may be made of the values, or chosen
  * by them, and a value handed over two hops always passes one.
+ *
+ * A value that only picks the way the run goes, or how often a step runs, is
+ * not in what the step reads and keeps nobody in: a `decision` on an answer that
+ * leads to one of two steps whose ids are fixed, or `all[1].id` handed on for
+ * each item of a list from an answer. Which ways a run may go is for the author
+ * of the flow to say. The position of an item is not such a value: it is read
+ * from the list.
  *
  * Names are compared by their first part: `ask.note` is written with `ask`, and
  * reading `ask` reads it.
@@ -45,14 +55,19 @@ import { parseCelToAst } from '@objectstack/formula';
 import { hidesSteps, itemNameOf } from '@objectstack/metadata-core';
 import { collectFlowGraphs, isExpressionEnvelopeShaped, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
 import { eachVariableKey } from './flow-registration-checks.js';
+import { runsOnOwnExecutors } from './own-executors.js';
 
 /** The step types that write no variable but under their own id and the names their config shows. */
 const WRITES_SHOWN: ReadonlySet<string> = new Set([
     'start', 'end', 'decision', 'assignment', 'loop', 'parallel', 'try_catch', 'map', 'subflow',
     'get_record', 'create_record', 'update_record', 'delete_record',
-    'http', 'connector_action', 'notify', 'save_notice', 'script',
+    'http', 'notify', 'save_notice', 'script',
     'screen', 'wait', 'approval', 'approval_revise',
 ]);
+
+/** Whether the steps of `flow` write what their definition shows: a plugin may have replaced the executor of a type. */
+export const writesAreShown = (flow: FlowParsed, executors: Parameters<typeof runsOnOwnExecutors>[1]): boolean =>
+    runsOnOwnExecutors(flow, executors, WRITES_SHOWN);
 
 /** Variable names, or `undefined` for "every name, as far as can be told". */
 type Names = ReadonlySet<string> | undefined;
@@ -151,7 +166,7 @@ export interface SlotReads {
     readonly names: Names;
     /** Names the step itself sets just before the slot is read, whatever they held. */
     readonly own: ReadonlySet<string>;
-    /** The first parts of the names its list reads, where the slot reads an item of it: read before `own` is set. */
+    /** The first parts of the names its list reads, where the slot reads an item of it or its position: read before `own` is set. */
     readonly list: ReadonlySet<string>;
 }
 
@@ -164,8 +179,8 @@ export function listReads(config: Readonly<Record<string, unknown>>): SlotReads 
 
 /**
  * What the input `input` of a `map` or `subflow` step with `config` reads. The
- * item of a `map` is one of its list, so it reads what the list does; the
- * item's position is no value of anybody.
+ * item of a `map` is one of its list, and so is the item's position one in it:
+ * an input that reads either reads what the list does.
  */
 export function inputReads(config: Readonly<Record<string, unknown>>, input: string): SlotReads {
     const names = namesIn((config.input as Record<string, unknown> | undefined)?.[input]);
@@ -173,7 +188,8 @@ export function inputReads(config: Readonly<Record<string, unknown>>, input: str
     const item = itemNameOf(config);
     const index = config.indexVariable;
     const own = new Set([item, ...(typeof index === 'string' && index ? [index] : [])]);
-    if (!names.has(partOne(item))) return { names, own, list: NONE };
+    // The position too: how long the list is tells which positions there are.
+    if (![...own].some((name) => names.has(partOne(name)))) return { names, own, list: NONE };
     const list = namesIn(config.collection);
     return { names: list && names, own, list: list ?? NONE };
 }
