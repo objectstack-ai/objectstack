@@ -18,7 +18,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Record Share",
     pluralLabel: "Sharing Details",
-    description: "Records shared beyond their owner, one row per grant.",
+    description: "Which records are shared beyond their owner, and with whom, one row per grant. View only: sharing a record or a sharing rule creates the rows.",
     fields: {
       id: {
         label: "Share ID"
@@ -89,7 +89,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "No shared records yet",
+          message: "Rows appear when someone shares a record or a sharing rule applies. Come here to see who a record is shared with, and through what."
+        }
       },
       granted_to_me: {
         label: "Granted to Me"

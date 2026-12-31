@@ -18,7 +18,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "공유 내역",
     pluralLabel: "공유 내역",
-    description: "소유자 외의 사람에게 공유된 레코드로, 부여마다 한 행입니다.",
+    description: "소유자 외에 공유된 레코드와 공유 대상으로, 부여마다 한 행입니다. 보기 전용이며, 레코드를 공유하거나 공유 규칙이 적용되면 행이 생깁니다.",
     fields: {
       id: {
         label: "공유 ID"
@@ -89,7 +89,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "전체"
+        label: "전체",
+        emptyState: {
+          title: "아직 공유된 레코드 없음",
+          message: "누군가 레코드를 공유하거나 공유 규칙이 적용되면 여기에 나타납니다. 레코드가 누구에게, 무엇을 통해 공유되었는지 확인할 때 보세요."
+        }
       },
       granted_to_me: {
         label: "나에게 부여됨"

@@ -18,7 +18,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Detalhes de compartilhamento",
     pluralLabel: "Detalhes de compartilhamento",
-    description: "Registros compartilhados além do proprietário, uma linha por concessão.",
+    description: "Quais registros são compartilhados além do proprietário e com quem, uma linha por concessão. Somente leitura: as linhas surgem ao compartilhar um registro ou por uma regra de compartilhamento.",
     fields: {
       id: {
         label: "ID do compartilhamento"
@@ -89,7 +89,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "Todos"
+        label: "Todos",
+        emptyState: {
+          title: "Nenhum registro compartilhado ainda",
+          message: "As linhas aparecem quando alguém compartilha um registro ou uma regra de compartilhamento se aplica. Venha aqui para ver com quem um registro é compartilhado e por qual meio."
+        }
       },
       granted_to_me: {
         label: "Concedidos a mim"

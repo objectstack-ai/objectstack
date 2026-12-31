@@ -42,8 +42,8 @@ export const SysWorkCalendarException = ObjectSchema.create({
   managedBy: 'system-data',
   userActions: { import: true },
   description:
-    'Dated overrides of a working calendar: public holidays, make-up workdays and shutdowns. ' +
-    'A working day carries its full working periods.',
+    'Days that differ from the weekly hours: public holidays, make-up workdays and shutdowns. ' +
+    'They affect due dates counted with their working calendar.',
   displayNameField: 'date',
   nameField: 'date', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['calendar', 'date', 'kind', 'periods'],
