@@ -337,10 +337,11 @@ describe('[#23480] the `--force` flag `os meta register` declares', () => {
     expect(metaRegisterRefusalHint(conflict, { force: false })).toBeUndefined();
     // `--force` does not lift this finding, alone or beside one it lifts.
     const unique = { code: 'unique_over_duplicates' }; // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
-    for (const issues of [[unique], [unique, { code: 'field_removed' }]]) {
+    const removed = { code: 'field_removed' }; // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
+    for (const issues of [[unique], [unique, removed]]) {
       expect(metaRegisterRefusalHint(Object.assign(new Error('x'), { code: 'DESTRUCTIVE_CHANGE', details: { issues } }), {})).toBeUndefined();
     }
-    expect(metaRegisterRefusalHint(Object.assign(new Error('x'), { code: 'DESTRUCTIVE_CHANGE', details: { issues: [{ code: 'field_removed' }] } }), {}))
+    expect(metaRegisterRefusalHint(Object.assign(new Error('x'), { code: 'DESTRUCTIVE_CHANGE', details: { issues: [removed] } }), {}))
       .toBe(DESTRUCTIVE_CHANGE_FORCE_HINT);
     expect(metaRegisterRefusalHint(new Error('local'), { force: false })).toBeUndefined();
     expect(DESTRUCTIVE_CHANGE_FORCE_HINT).toContain('--force');
