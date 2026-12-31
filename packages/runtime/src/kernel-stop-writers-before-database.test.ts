@@ -16,7 +16,7 @@ import { ObjectKernel, type Plugin } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import '@objectstack/metadata';
 import { ObjectQLPlugin } from '@objectstack/objectql';
-import { AuditPlugin, type AuditPluginOptions } from '@objectstack/plugin-audit';
+import { AuditPlugin } from '@objectstack/plugin-audit';
 import { DatasourceAdminServicePlugin, createDefaultDatasourceDriverFactory } from '@objectstack/service-datasource';
 import type { ICryptoProvider, IDataEngine } from '@objectstack/spec/contracts';
 import { AppPlugin } from './app-plugin.js';
@@ -35,6 +35,7 @@ const cryptoProvider: ICryptoProvider = {
   decrypt: async (handle) => Buffer.from(handle.ciphertext, 'base64').toString(),
   rotateKey: async (handle) => handle,
   digest: (plain) => plain,
+  keyedDigest: (plain) => plain,
 };
 
 /** Calls `probe` when the kernel calls the plugin's `destroy()`, and again when it settles. */
@@ -56,7 +57,7 @@ describe('a kernel stop closes the database after the plugins that still write',
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  async function boot(auditOptions: AuditPluginOptions) {
+  async function boot(auditOptions: ConstructorParameters<typeof AuditPlugin>[0]) {
     const audit = new AuditPlugin(auditOptions);
     const database = new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename } });
     const admin = new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory() });
