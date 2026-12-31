@@ -5315,6 +5315,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.translationTable.retry': '重试',
   'engine.studio.translationTable.empty': '该软件包没有声明需要翻译的文本。',
   'engine.studio.translationTable.noneMissing': '全部已翻译。',
+  'engine.studio.translationTable.referenced': '引用的包外对象（{count}）',
+  'engine.studio.translationTable.referencedHint': '该软件包引用了这些属于平台或其他软件包的对象，例如用户。它们不计入上面的条数。在这里填写的译文会替换这些对象在该语言下的原有译文，对所有应用生效，不只是该软件包。',
   'engine.studio.translationTable.groupMissing': '{count} 条未翻译',
   'engine.studio.translationTable.servedUnread': '无法读取 {locale} 当前已生效的翻译，其他翻译包已翻译的文本会显示为未翻译。',
   'engine.studio.translationTable.servedElsewhere': '来自其他翻译包：{text}',
