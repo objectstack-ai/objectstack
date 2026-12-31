@@ -285,3 +285,61 @@ describe('ExternalValidationPlugin — background drift detection (ADR-0015 §5.
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+/**
+ * [#47406] A start does not wait for an outside datasource, so the gate can run
+ * while one is still connecting. Its rows would all read `unreachable` then:
+ * they leave the gate, and are judged once the connect has its verdict.
+ */
+describe('a datasource that is still connecting when the gate runs', () => {
+  function connecting(opts: { onMismatch: string; diffs: SchemaDiffEntry[] | null; verdict?: unknown }) {
+    let settle!: () => void;
+    const pending = new Promise<void>((resolve) => { settle = resolve; });
+    const row = { ok: opts.diffs === null, datasource: 'warehouse', object: 'wh_order', diffs: opts.diffs ?? [] };
+    const validateDatasource = vi.fn(async () => ({ ok: row.ok, results: [row] }));
+    const { ctx, warnings, infos } = makeCtx({
+      'external-datasource': {
+        validateAll: async () => ({ ok: false, results: [{ ...row, ok: false, diffs: unreachableDiffs }] }),
+        validateDatasource,
+      },
+      metadata: { get: async () => ({ schemaMode: 'external', external: { validation: { onMismatch: opts.onMismatch } } }) },
+      'datasource-connection': {
+        pendingConnect: (name: string) => (name === 'warehouse' ? pending : undefined),
+        getConnectionState: () => ('verdict' in opts ? opts.verdict : { availability: 'available' }),
+      },
+    });
+    const errors: string[] = [];
+    let reported!: () => void;
+    const errorReported = new Promise<void>((resolve) => { reported = resolve; });
+    ctx.logger.error = (message: string) => { errors.push(message); reported(); };
+    return { ctx, warnings, infos, errors, errorReported, settle, validateDatasource };
+  }
+
+  it('leaves the gate, is not called unreachable, and refuses no start', async () => {
+    const { ctx, warnings, errors, validateDatasource } = connecting({ onMismatch: 'fail', diffs: sampleDiffs });
+    await expect(new ExternalValidationPlugin().runValidation(ctx)).resolves.toBeUndefined();
+    expect(warnings).toHaveLength(0);
+    expect(errors).toHaveLength(0);
+    expect(validateDatasource).not.toHaveBeenCalled();
+  });
+
+  it('is judged once it connected: a `fail` policy is an error that names the object', async () => {
+    const { ctx, errors, errorReported, settle, validateDatasource } = connecting({ onMismatch: 'fail', diffs: sampleDiffs });
+    await new ExternalValidationPlugin().runValidation(ctx);
+    settle();
+    await errorReported;
+    expect(validateDatasource).toHaveBeenCalledWith('warehouse');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("'wh_order'");
+    expect(errors[0]).toContain("'warehouse'");
+  });
+
+  it('is not judged when the connect ended without a verdict (deleted, or the server stopped)', async () => {
+    const { ctx, errors, settle, validateDatasource } = connecting({ onMismatch: 'fail', diffs: sampleDiffs, verdict: undefined });
+    await new ExternalValidationPlugin().runValidation(ctx);
+    settle();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(validateDatasource).not.toHaveBeenCalled();
+    expect(errors).toHaveLength(0);
+  });
+});

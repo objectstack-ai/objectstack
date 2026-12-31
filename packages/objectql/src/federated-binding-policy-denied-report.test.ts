@@ -213,3 +213,32 @@ describe('#25079 a mixed boot — info for the denied, the ERROR for the rest', 
     expect(errors[0].args[1]).toEqual({ bound: 0, unbound: 2, unsupported: 0, failed: 0 });
   });
 });
+
+describe('[#47406] a datasource that is still connecting when the pass runs', () => {
+  it('is in no report: its connect binds the objects itself; another unbound one keeps the ERROR', async () => {
+    const pending = new Set(['ext_slow']);
+    const rec = recordingLogger();
+    const engine = new ObjectQL({ logger: rec.logger } as any);
+    engine.registerDriver(namedDriver('default', 'ok') as any, true);
+    engine.registerObject(federated('fed_slow', 'ext_slow') as any);
+    engine.registerObject(federated('fed_down', 'ext_down') as any);
+    for (const name of ['ext_slow', 'ext_down']) engine.markDatasourceUnavailable({ name, kind: 'failed' });
+    const plugin = new ObjectQLPlugin();
+    (plugin as any).ql = engine;
+    await (plugin as any).reconcileFederatedBindings({
+      logger: rec.logger,
+      getService: (n: string) => {
+        if (n === 'datasource-connection') {
+          return { pendingConnect: (name: string) => (pending.has(name) ? Promise.resolve() : undefined) };
+        }
+        throw new Error(`[Kernel] Service '${n}' not found`);
+      },
+    });
+
+    const errors = rec.at('error');
+    expect(errors).toHaveLength(1);
+    expect(errors[0].message).toContain('fed_down');
+    expect(errors[0].message).not.toContain('fed_slow');
+    expect(deniedLines(rec, 'fed_slow')).toHaveLength(0);
+  });
+});
