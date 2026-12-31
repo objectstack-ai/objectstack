@@ -241,6 +241,10 @@ export function ZoneLabel() {
   it, for a value that must match what the server stores or computes. It reads
   back `timezone` unless the provider states it, which a host does when it shows
   each viewer their own zone.
+- `organizationLocale` (BCP-47) is the organization's language as the server
+  resolves it, for a language the organization stores, such as the one a new
+  notification template opens on. `locale` is the viewer's language and does not
+  stand in for it: without a stated value it reads back `undefined`.
 
 #### The first day of the week
 

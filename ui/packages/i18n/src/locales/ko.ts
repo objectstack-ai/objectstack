@@ -2805,7 +2805,7 @@ const ko = {
       logoUploadIncomplete: '업로드가 완료되지 않아 로고가 변경되지 않았습니다. 다시 시도하세요.',
     },
     firstRunChecklist: {
-      title: "시스템 준비하기",
+      title: "초기 설정 완료하기",
       description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
@@ -2835,9 +2835,9 @@ const ko = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "시작하기",
+        label: "초기 설정",
         count: "{{done}}/{{total}}",
-        aria: "시작하기: {{total}}개 중 {{done}}개 완료",
+        aria: "초기 설정: {{total}}개 중 {{done}}개 완료",
       },
       mail: {
         title: "이메일 발송",
@@ -3558,6 +3558,11 @@ const ko = {
         invalidPhoneCredentials: "잘못된 전화번호 또는 비밀번호입니다. 여러 번 실패하면 잠시 동안 로그인이 일시 중지됩니다. 비밀번호를 잊으셨나요? 재설정하면 바로 로그인할 수 있습니다.",
         invalidPhoneCredentialsNoMail: '잘못된 전화번호 또는 비밀번호입니다. 여러 번 실패하면 잠시 동안 로그인이 일시 중지됩니다. 비밀번호를 잊으셨나요? 관리자에게 재설정을 요청하세요.',
         phoneNotRegistered: "이 전화번호로 등록된 계정이 없습니다. 번호를 확인하고 다시 시도하세요.",
+        phoneCodeInvalid: "인증 코드가 올바르지 않습니다. 코드를 확인하고 다시 시도하세요.",
+        phoneCodeExpired: "이 인증 코드는 만료되었습니다. 새 코드를 받은 후 다시 시도하세요.",
+        phoneCodeNotFound: "이 전화번호로 사용할 수 있는 인증 코드가 없습니다. 새 코드를 받은 후 다시 시도하세요.",
+        phoneCodeTooManyAttempts: "잘못된 코드를 너무 많이 입력하여 이 인증 코드를 더 이상 사용할 수 없습니다. 새 코드를 받은 후 다시 시도하세요.",
+        phoneNumberInvalid: "이 전화번호는 유효하지 않습니다. 번호를 확인하고 다시 시도하세요.",
         emailNotVerified: "로그인하기 전에 이메일을 확인하세요.",
         accountDeactivated: "소속 조직에서 계정을 비활성화했습니다. 관리자에게 문의하세요.",
       },

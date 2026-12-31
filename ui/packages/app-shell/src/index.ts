@@ -95,7 +95,7 @@ export {
 } from './console/ConsoleShell.js';
 
 // objectstack#36739 — what a host draws at the bottom of an app's sidebar (the
-// console's 「Get started n/m」 pill), and after the app's menu on a phone.
+// console's 「Initial setup n/m」 pill), and after the app's menu on a phone.
 export {
   SidebarFooterSlotProvider,
   type SidebarFooterSlot,

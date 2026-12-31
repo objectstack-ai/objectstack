@@ -2730,9 +2730,9 @@ const zhHant = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: '開始使用',
+        label: '初始設定',
         count: '{{done}}/{{total}}',
-        aria: '開始使用：已完成 {{done}}/{{total}}',
+        aria: '初始設定：已完成 {{done}}/{{total}}',
       },
       mail: {
         title: '郵件傳送',
@@ -3647,6 +3647,11 @@ const zhHant = {
         invalidPhoneCredentials: '手機號或密碼錯誤。多次失敗後，登入將暫停一段時間。忘記密碼？重置密碼後即可立即登入。',
         invalidPhoneCredentialsNoMail: '手機號或密碼錯誤。多次失敗後，登入將暫停一段時間。忘記密碼？請聯絡管理員為你重置。',
         phoneNotRegistered: '這個手機號還沒有註冊賬戶。請檢查號碼後重試。',
+        phoneCodeInvalid: '驗證碼錯誤。請檢查驗證碼後重試。',
+        phoneCodeExpired: '驗證碼已過期。請重新獲取驗證碼後重試。',
+        phoneCodeNotFound: '這個手機號沒有可用的驗證碼。請重新獲取驗證碼後重試。',
+        phoneCodeTooManyAttempts: '驗證碼錯誤次數過多，該驗證碼已失效。請重新獲取驗證碼後重試。',
+        phoneNumberInvalid: '手機號無效。請檢查號碼後重試。',
         emailNotVerified: '請先驗證您的郵箱後再登入。',
         accountDeactivated: "你的賬戶已被所在組織停用。請聯絡管理員。",
         oauthCallbackFailed: '單點登入未能完成——登入連結已過期或已被使用，請重新發起登入。',

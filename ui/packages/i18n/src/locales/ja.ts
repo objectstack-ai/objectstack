@@ -2807,7 +2807,7 @@ const ja = {
       logoUploadIncomplete: 'アップロードが完了しなかったため、ロゴは変更されていません。もう一度お試しください。',
     },
     firstRunChecklist: {
-      title: "システムの準備",
+      title: "初期設定を完了する",
       description: "同僚が使い始める前に設定しておく項目です。既定の通貨を除き、どの項目も後から「セットアップ」で変更できます。",
       progress: "{{total}} 件中 {{done}} 件完了",
       dismiss: "チェックリストを非表示",
@@ -2837,9 +2837,9 @@ const ja = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "はじめに",
+        label: "初期設定",
         count: "{{done}}/{{total}}",
-        aria: "はじめに: {{total}} 件中 {{done}} 件完了",
+        aria: "初期設定: {{total}} 件中 {{done}} 件完了",
       },
       mail: {
         title: "メール配信",
@@ -3560,6 +3560,11 @@ const ja = {
         invalidPhoneCredentials: "電話番号またはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、リセットするとすぐにサインインできます。",
         invalidPhoneCredentialsNoMail: '電話番号またはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、管理者にリセットを依頼してください。',
         phoneNotRegistered: "この電話番号で登録されたアカウントはありません。番号を確認して、もう一度お試しください。",
+        phoneCodeInvalid: "確認コードが正しくありません。コードを確認して、もう一度お試しください。",
+        phoneCodeExpired: "この確認コードは期限切れです。新しいコードを取得して、もう一度お試しください。",
+        phoneCodeNotFound: "この電話番号で使用できる確認コードはありません。新しいコードを取得して、もう一度お試しください。",
+        phoneCodeTooManyAttempts: "誤ったコードの入力が多すぎるため、この確認コードは使用できなくなりました。新しいコードを取得して、もう一度お試しください。",
+        phoneNumberInvalid: "この電話番号は無効です。番号を確認して、もう一度お試しください。",
         emailNotVerified: "サインインする前にメールアドレスを確認してください。",
         accountDeactivated: "あなたのアカウントは所属する組織によって無効にされました。管理者にお問い合わせください。",
       },

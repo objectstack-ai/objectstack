@@ -2805,7 +2805,7 @@ const de = {
       logoUploadIncomplete: 'Der Upload wurde nicht abgeschlossen, daher wurde das Logo nicht geändert. Versuchen Sie es erneut.',
     },
     firstRunChecklist: {
-      title: "System einrichten",
+      title: "Ersteinrichtung abschließen",
       description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt außer der Standardwährung lässt sich später in Setup ändern.",
       progress: "{{done}} von {{total}} erledigt",
       dismiss: "Checkliste ausblenden",
@@ -2835,9 +2835,9 @@ const de = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: "Erste Schritte",
+        label: "Ersteinrichtung",
         count: "{{done}}/{{total}}",
-        aria: "Erste Schritte: {{done}} von {{total}} erledigt",
+        aria: "Ersteinrichtung: {{done}} von {{total}} erledigt",
       },
       mail: {
         title: "E-Mail-Versand",
@@ -3558,6 +3558,11 @@ const de = {
         invalidPhoneCredentials: "Ungültige Telefonnummer oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Setzen Sie es zurück, um sich sofort anzumelden.",
         invalidPhoneCredentialsNoMail: 'Ungültige Telefonnummer oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Bitten Sie Ihre Administration, es zurückzusetzen.',
         phoneNotRegistered: "Für diese Telefonnummer ist kein Konto registriert. Prüfen Sie die Nummer und versuchen Sie es erneut.",
+        phoneCodeInvalid: "Dieser Bestätigungscode ist nicht korrekt. Prüfen Sie den Code und versuchen Sie es erneut.",
+        phoneCodeExpired: "Dieser Bestätigungscode ist abgelaufen. Fordern Sie einen neuen Code an und versuchen Sie es erneut.",
+        phoneCodeNotFound: "Für diese Telefonnummer gibt es keinen gültigen Bestätigungscode. Fordern Sie einen neuen Code an und versuchen Sie es erneut.",
+        phoneCodeTooManyAttempts: "Zu viele falsche Codes, daher ist dieser Bestätigungscode nicht mehr gültig. Fordern Sie einen neuen Code an und versuchen Sie es erneut.",
+        phoneNumberInvalid: "Diese Telefonnummer ist ungültig. Prüfen Sie die Nummer und versuchen Sie es erneut.",
         emailNotVerified: "Bitte bestätigen Sie Ihre E-Mail-Adresse, bevor Sie sich anmelden.",
         accountDeactivated: "Ihr Konto wurde von Ihrer Organisation deaktiviert. Wenden Sie sich an Ihren Administrator.",
       },

@@ -10,7 +10,8 @@
  * `ObjectSchema.create({ … })`, `defineTranslationBundle({ … })`, and a
  * `Field.*` helper inside `fields`, whose result is built by the installed
  * `Field` from the literals it is given. The one name it knows is `handler` of
- * a hook or an action: a function of the package's `logic/` (`logic.ts`).
+ * a hook, an action or a flow's script step: a function of the package's
+ * `logic/` (`logic.ts`).
  */
 
 import type TS from 'typescript';
@@ -64,6 +65,8 @@ interface Allowed {
   Field?: boolean;
   /** The names `handler` may have, each with its value. */
   handlers?: ReadonlyMap<string, string>;
+  /** The `handler` is in the `config` of a flow's step, not on the definition. */
+  steps?: boolean;
 }
 
 class NotData extends Error {
@@ -175,7 +178,7 @@ export class SourceFileReader {
       this.refuse(literal, `Write the definition as ${howToWrite(type)}.`);
       return undefined;
     }
-    const read = this.read(literal, { fields: type === 'object', Field: imports.get('Field') === 'Field', ...(takesHandler(type) ? { handlers } : {}) });
+    const read = this.read(literal, { fields: type === 'object', Field: imports.get('Field') === 'Field', ...(takesHandler(type) ? { handlers, steps: type === 'flow' } : {}) });
     return read && { exportName: declaration.name.text, ...read };
   }
 
@@ -204,7 +207,7 @@ export class SourceFileReader {
   private value(node: TS.Expression, path: Array<string | number>, lines: Map<string, number>, allow: Allowed): unknown {
     const ts = this.ts;
     lines.set(pathKey(path), this.lineOf(node));
-    if (allow.handlers && path.length === 1 && path[0] === 'handler') {
+    if (allow.handlers && path.at(-1) === 'handler' && (path.length === 1 ? !allow.steps : allow.steps && path.at(-2) === 'config' && path.at(-4) === 'nodes')) {
       const named = ts.isIdentifier(node) ? allow.handlers.get(node.text) : undefined;
       if (named === undefined) throw new NotData(node, NO_HANDLER);
       return named;

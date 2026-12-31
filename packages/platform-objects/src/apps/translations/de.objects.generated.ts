@@ -1391,6 +1391,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "Alle"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Mitglieder"
+      },
+      sys_business_unit: {
+        label: "Untergeordnete Einheiten"
+      },
+      sys_user: {
+        label: "Benutzer mit dieser Haupteinheit"
+      }
     }
   },
   sys_business_unit_member: {

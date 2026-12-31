@@ -9,7 +9,7 @@
  *
  * ## Where it is drawn (`placement`)
  *
- * - `popover`: opened in place from the sidebar's 「Get started n/m」 pill
+ * - `popover`: opened in place from the sidebar's 「Initial setup n/m」 pill
  *   (`FirstRunChecklistPill`), in every app, while any row is left, optional
  *   ones included (objectstack#36739, objectstack#39042). Done rows fold away
  *   behind a toggle; its X only closes the popover, and 「Hide on this device」

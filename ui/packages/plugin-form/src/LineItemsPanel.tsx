@@ -318,7 +318,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const recordIsParent = record?.recordId != null
     && String(record.recordId) === String(parentId)
     && record.objectName === parentObject;
-  const { currency: tenantCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: tenantCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const { saveBatchWithOcc, conflictDialog } = useOccSave();
   // objectstack#45230 — a file reaches its line only when its upload settles, so
   // Save waits for every upload in these lines. The scope chains: a page save
@@ -1134,8 +1134,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // the entry form and the record page's body table: a default of a field this
   // panel draws no column for is a value of the line, so a picker reads it.
   const newRowValues = useMemo(
-    () => (childSchema ? schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency: tenantCurrency, homeTimeZone }) : undefined),
-    [childSchema, perms.userId, tenantCurrency, homeTimeZone],
+    () => (childSchema ? schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency: tenantCurrency, homeTimeZone, homeLocale }) : undefined),
+    [childSchema, perms.userId, tenantCurrency, homeTimeZone, homeLocale],
   );
 
   // The header the line pickers' filters read (objectstack#45389): the page's

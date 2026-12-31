@@ -3219,7 +3219,7 @@ const en = {
     // timezone the system uses now. `progress` counts the rows shown. A row
     // that is done shows its value alone, so it has no `done` line here.
     firstRunChecklist: {
-      title: 'Get your system ready',
+      title: 'Finish initial setup',
       description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
@@ -3251,9 +3251,9 @@ const en = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: 'Get started',
+        label: 'Initial setup',
         count: '{{done}}/{{total}}',
-        aria: 'Get started: {{done}} of {{total}} done',
+        aria: 'Initial setup: {{done}} of {{total}} done',
       },
       mail: {
         title: 'Email delivery',
@@ -4323,6 +4323,13 @@ const en = {
         invalidPhoneCredentials: 'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
         invalidPhoneCredentialsNoMail: 'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
         phoneNotRegistered: 'No account is registered for this phone number. Check the number and try again.',
+        // objectstack#47414 — refusals of the texted code itself, on the sign-in page and
+        // (the first four) the reset by text message.
+        phoneCodeInvalid: 'That verification code is not correct. Check the code and try again.',
+        phoneCodeExpired: 'This verification code has expired. Get a new code and try again.',
+        phoneCodeNotFound: 'There is no verification code in use for this phone number. Get a new code and try again.',
+        phoneCodeTooManyAttempts: 'Too many incorrect codes, so this verification code no longer works. Get a new code and try again.',
+        phoneNumberInvalid: 'This phone number is not valid. Check the number and try again.',
         emailNotVerified: 'Please verify your email address before signing in.',
         // objectstack#32432 — `BANNED_USER` with `details.cause: 'scim_deactivated'`:
         // the identity provider deactivated the account. An administrator's ban (no cause) reads `accountDisabled` below.

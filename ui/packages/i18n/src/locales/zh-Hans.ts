@@ -2730,9 +2730,9 @@ const zh = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: '开始使用',
+        label: '初始设置',
         count: '{{done}}/{{total}}',
-        aria: '开始使用：已完成 {{done}}/{{total}}',
+        aria: '初始设置：已完成 {{done}}/{{total}}',
       },
       mail: {
         title: '邮件发送',
@@ -3647,6 +3647,11 @@ const zh = {
         invalidPhoneCredentials: '手机号或密码错误。多次失败后，登录将暂停一段时间。忘记密码？重置密码后即可立即登录。',
         invalidPhoneCredentialsNoMail: '手机号或密码错误。多次失败后，登录将暂停一段时间。忘记密码？请联系管理员为你重置。',
         phoneNotRegistered: '这个手机号还没有注册账户。请检查号码后重试。',
+        phoneCodeInvalid: '验证码错误。请检查验证码后重试。',
+        phoneCodeExpired: '验证码已过期。请重新获取验证码后重试。',
+        phoneCodeNotFound: '这个手机号没有可用的验证码。请重新获取验证码后重试。',
+        phoneCodeTooManyAttempts: '验证码错误次数过多，该验证码已失效。请重新获取验证码后重试。',
+        phoneNumberInvalid: '手机号无效。请检查号码后重试。',
         emailNotVerified: '请先验证您的邮箱后再登录。',
         accountDeactivated: "你的账户已被所在组织停用。请联系管理员。",
         oauthCallbackFailed: '单点登录未能完成——登录链接已过期或已被使用，请重新发起登录。',

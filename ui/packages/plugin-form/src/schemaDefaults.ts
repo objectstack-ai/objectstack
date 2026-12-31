@@ -166,6 +166,7 @@ type SeedFieldLike = NonNullable<NonNullable<FieldDefaultsSchemaLike['fields']>[
   currencyConfig?: unknown;
   required?: unknown;
   valueDomain?: unknown;
+  widget?: unknown;
 };
 
 /**
@@ -222,6 +223,15 @@ export interface SeedContext {
    * (ADR-0157 D7) instead of refusing a blank. Unknown seeds nothing.
    */
   homeTimeZone?: string | null;
+  /**
+   * The organization's language (`localization.locale` when somebody set it,
+   * else the app's `i18n.defaultLocale`, via
+   * `useLocalization().organizationLocale`), or null/undefined when none is
+   * known. A REQUIRED text field drawn as a language tag, with no declared
+   * default, opens pre-filled with it ({@link isOrganizationLocaleSeedField}).
+   * Unknown seeds nothing.
+   */
+  homeLocale?: string | null;
 }
 
 /**
@@ -237,6 +247,21 @@ function isOrganizationZoneSeedField(f: SeedFieldLike | undefined): boolean {
     f?.required === true &&
     (f.type === undefined || f.type === 'text') &&
     f.valueDomain === 'iana_time_zone'
+  );
+}
+
+/**
+ * Whether a field opens on the organization's language: a `required` text field
+ * with the `locale-tag` widget, the one declaration that says a text field holds
+ * a language tag (#47387). Required only, for the reason the zone seed above
+ * gives: on an optional language field a blank means "use the default", which a
+ * pre-filled value would turn into a fixed choice.
+ */
+function isOrganizationLocaleSeedField(f: SeedFieldLike | undefined): boolean {
+  return (
+    f?.required === true &&
+    (f.type === undefined || f.type === 'text') &&
+    f.widget === 'locale-tag'
   );
 }
 
@@ -393,6 +418,9 @@ export function schemaDefaultValues(
       // opens on the organization's zone, the one the server gives a create
       // that leaves it out; the user submits it (or another zone) explicitly.
       else if (ctx?.homeTimeZone && isOrganizationZoneSeedField(f)) defaults[name] = ctx.homeTimeZone;
+      // #47387 — a required language-tag field with no declared default opens
+      // on the organization's language.
+      else if (ctx?.homeLocale && isOrganizationLocaleSeedField(f)) defaults[name] = ctx.homeLocale;
     }
   }
   if (objectSchema?.name === WORK_CALENDAR_OBJECT) {

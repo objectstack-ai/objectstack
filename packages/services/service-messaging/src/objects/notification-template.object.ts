@@ -141,13 +141,19 @@ export const NotificationTemplate = ObjectSchema.create({
             // above are unchanged; an unregistered widget degrades to the
             // text box.
             widget: 'notification-channel',
-            description: 'Which channel uses this template: email or sms; any other value is refused. The in-app inbox never does; for in-app content, write an email template and name it in a notify step\'s template.',
+            description: 'Where this text is sent: by email or by SMS. Notifications inside the app never use it; to word those, '
+                + 'use an email template.',
         }),
 
         locale: Field.text({
             label: 'Locale',
             required: true,
-            defaultValue: 'en',
+            // [#47387] No `defaultValue`: a literal is one language for every
+            // organization, and a template left at `en` where people read
+            // Chinese was rendered for none of them. A write that names no
+            // language is stored in the organization's, by the `beforeInsert`
+            // hook in `notification-template-locale.ts`; the console's create
+            // form opens on the same one. Stored rows keep what they say.
             // [commit e4902d2b9] Sibling-declaration bound (route A, ruling 2026-08-24): the same
             // BCP-47 tag family `sys_email_template.locale` stores, bounded 16
             // there. The BOUND is shared, and so is the declared-fallback rung
@@ -166,11 +172,11 @@ export const NotificationTemplate = ObjectSchema.create({
             // [#39660, ruling E on #30527, analysis 7408971705 (3)] The
             // console's pick-or-type input: it suggests the deployment's
             // languages, the organization's first, and still takes any tag
-            // up to the bound above. The field stays `text`, the declared
-            // default `en` stands, and the console fills in nothing; an
-            // unregistered widget degrades to the text box.
+            // up to the bound above. The field stays `text`; an unregistered
+            // widget degrades to the text box.
             widget: 'locale-tag',
-            description: "BCP-47 locale, e.g. 'en' / 'en-US' / 'zh-CN'.",
+            description: 'The language this text is written in. Each person gets the template in their own language when there is '
+                + 'one. A new template starts in your organization\'s language.',
         }),
 
         version: Field.number({
@@ -184,31 +190,22 @@ export const NotificationTemplate = ObjectSchema.create({
             required: false,
             // The inbox reads no row, so this is the email subject; the SMS
             // channel sends the body, falling back to this only when the
-            // rendered body is empty (`sms-channel.ts`). The help names what
-            // every render fills: `{{ topic }}`, and each value the topic
-            // sends, as `{{ name }}` or `{{ payload.name }}` — the variables a
-            // topic declares in the registry, which the form's topic picker
-            // lists. `{{ title }}` / `{{ body }}` are a notification's own
-            // title and text (`renderNotification`, `template-renderer.ts`);
-            // a topic sent outside the notification path fills neither — the
-            // auth SMS topics render through `interpolatePhoneSms`
-            // (plugin-auth), which puts only the topic's own values and
-            // `topic` in the context — so the help scopes them to topics sent
-            // as notifications rather than promising them on every topic.
-            description: 'The email subject; an SMS sends it only when the body is empty. '
-                + 'Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} '
-                + '(the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} '
-                + '(the notification\'s own title and text).',
+            // rendered body is empty (`sms-channel.ts`). The help sends the
+            // reader to the list the form's topic picker draws under the
+            // topic (`NotificationTopicVariables` in `ui/`) instead of
+            // spelling the placeholders: that list names exactly the values
+            // the chosen topic sends, and only there can it say that `title` /
+            // `body` exist on topics sent as notifications alone.
+            description: 'The subject line of the email, for example “Your approval is needed”. An SMS uses it only when the body '
+                + 'is empty. The values you can insert are listed under the topic.',
         }),
 
         body: Field.markdown({
             label: 'Body',
             required: false,
-            // Same variables as `subject`, and the same scoping of title/body.
-            description: 'Template body, interpreted per `format`. '
-                + 'Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} '
-                + '(the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} '
-                + '(the notification\'s own title and text).',
+            // Same list of values as `subject`.
+            description: 'The text of the message, written in the format chosen in Body Format. The values you can insert are '
+                + 'listed under the topic.',
             // [#39569, ruling 7405856818 on #39412 item 2 = B] The record
             // page draws the body with the saved row's preview under it, as
             // the preview door (`notification-template-preview-routes.ts`)
@@ -226,7 +223,7 @@ export const NotificationTemplate = ObjectSchema.create({
         is_active: Field.boolean({
             label: 'Active',
             defaultValue: true,
-            description: 'Only active templates are selected at render time.',
+            description: 'Turn this off to stop using the template without deleting it.',
         }),
 
         created_at: Field.datetime({ label: 'Created At', readonly: true }),
