@@ -137,6 +137,31 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
     expect(refused.text).not.toContain('?force=true');
   });
 
+  it('is asked beside a declared rename, which is no loss: the unique rule alone refuses the save, and nothing moves', async () => {
+    const object = 'uod_custom_renaming';
+    const [first] = await seeded(object, [{ name: 'A', phone: PHONE }, { name: 'B', phone: PHONE }]);
+    const renamed = definition(object, { title: { type: 'text', label: 'Title', renamedFrom: ['name'] }, phone: UNIQUE_PHONE.phone });
+    const record = async (id: string) => {
+      const { json } = await call('GET', `/data/${object}/${id}`);
+      return json?.data?.record ?? json?.record ?? json?.data ?? json;
+    };
+    for (const query of ['', '&force=true']) {
+      const refused = await save(object, renamed, query);
+      expect(refused.status, `${query}: ${refused.text}`).toBe(409);
+      expect(refused.json?.issues?.map((i: any) => [i.code, i.field])).toEqual([['unique_over_duplicates', 'phone']]);
+    }
+    expect(await record(first!)).toMatchObject({ name: 'A', phone: PHONE });
+
+    const second = await add(object, { name: 'C', phone: '1' });
+    expect((await call('DELETE', `/data/${object}/${first}`)).status).toBeLessThan(300);
+    const saved = await save(object, renamed);
+    expect(saved.status, saved.text).toBe(200);
+    expect(await record(second)).toMatchObject({ title: 'C', phone: '1' });
+    const again = await call('POST', `/data/${object}`, { title: 'D', phone: PHONE });
+    expect(again.status, again.text).toBeGreaterThanOrEqual(400);
+    expect(again.status, again.text).toBeLessThan(500);
+  });
+
   it('refuses a declared unique index over the rows that break its whole key, and takes one they do not', async () => {
     const object = 'uod_custom_indexed';
     await seeded(object, [{ name: 'A', phone: PHONE }, { name: 'A', phone: PHONE }, { name: 'A', phone: '1' }]);
