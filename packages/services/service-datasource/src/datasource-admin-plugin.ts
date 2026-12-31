@@ -891,10 +891,9 @@ export class DatasourceAdminServicePlugin implements Plugin {
    * to rehydrate), or a single failing pool never blocks boot.
    *
    * Only a datasource that holds the app's own data ({@link appDataDatasources})
-   * is connected here, inside this plugin's start limit. Every other one is an
+   * is awaited here, inside this plugin's start limit. Every other one is an
    * outside database, which must not decide whether the server starts: its
-   * connect is announced here and begins once the server listens
-   * ({@link connectOutside}).
+   * connect begins here and nothing waits for it ({@link connectOutside}).
    */
   private async rehydratePools(ctx: PluginContext): Promise<void> {
     const cfg = this.config;
@@ -913,7 +912,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
 
     const appData = appDataDatasources(ctx);
     const own = runtime.filter((r) => appData.has(r.name));
-    this.connectOutside(ctx, runtime.filter((r) => !appData.has(r.name)));
+    this.connectOutside(runtime.filter((r) => !appData.has(r.name)));
 
     let registered = 0;
     for (const record of own) {
@@ -926,31 +925,25 @@ export class DatasourceAdminServicePlugin implements Plugin {
     }
     this.options.logger?.info?.(
       `Rehydrated ${registered}/${own.length} runtime datasource pool(s) on boot; `
-        + `${runtime.length - own.length} more connect after the start`,
+        + `${runtime.length - own.length} more connect beside the start`,
     );
   }
 
   /**
-   * Announce the outside datasources now, and connect them once the server
-   * listens, never awaited by the boot. Until its connect has a verdict each
-   * refuses a request as a failed datasource does; an edit, a delete or a
-   * peer's write in that time takes the name over. On a kernel that withholds
-   * the boot-phase hooks nothing would begin them later, so they begin here.
+   * Begin connecting the outside datasources, never awaited by the boot. One
+   * whose database answers is there, as a rule, by `kernel:ready`, for the passes that
+   * read every object's rows then; one that does not answer holds up nobody.
+   * Until its connect has a verdict it refuses a request as a failed datasource
+   * does, and an edit, a delete or a peer's write takes the name over.
    */
-  private connectOutside(ctx: PluginContext, records: StoredDatasource[]): void {
+  private connectOutside(records: StoredDatasource[]): void {
     const connection = this.connection;
     if (!connection || records.length === 0) return;
     for (const record of records) this.livePoolRecords.set(record.name, record);
-    connection.reserveBackgroundConnects(records.map((r) => r.name));
-    const begin = (): void => {
-      void connection.connectInBackground(records, (record) => ({
-        objects: this.objectsToSync(record as StoredDatasource),
-        context: { origin: 'runtime', trigger: 'runtime-admin' },
-      }));
-    };
-    ctx.hook('kernel:shutdown', () => connection.stopBackgroundConnects());
-    if (ctx.getKernel?.()?.dispatchesBootPhaseHooks?.() === false) begin();
-    else ctx.hook('kernel:listening', begin);
+    void connection.connectInBackground(records, (record) => ({
+      objects: this.objectsToSync(record as StoredDatasource),
+      context: { origin: 'runtime', trigger: 'runtime-admin' },
+    }));
   }
 
   /**

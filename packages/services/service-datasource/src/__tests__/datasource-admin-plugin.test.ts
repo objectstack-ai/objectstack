@@ -38,6 +38,7 @@ import { assertEngineFindOnePredicate, hashSpec } from '@objectstack/metadata-co
 import '@objectstack/spec/kernel';
 import { refusalAccount } from './refusal-account.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 
 /**
  * Minimal PluginContext + in-memory metadata service. Boots the plugin and
@@ -334,7 +335,7 @@ describe('DatasourceAdminServicePlugin: boot rehydration', () => {
       ]),
     );
 
-    await plugin.start(ctx);
+    await startAndConnect(plugin, ctx);
 
     // Only the active runtime datasource is rehydrated — not the code one, not the inactive one.
     expect(engine.drivers.map((d) => d.name)).toEqual(['reporting']);
@@ -349,7 +350,7 @@ describe('DatasourceAdminServicePlugin: boot rehydration', () => {
     const engine = fakeEngine();
     const { factory } = recordingFactory();
     const { plugin, ctx } = await boot({ driverFactory: factory, services: { data: engine } });
-    await expect(plugin.start(ctx)).resolves.toBeUndefined();
+    await expect(startAndConnect(plugin, ctx)).resolves.toBeUndefined();
     expect(engine.drivers).toHaveLength(0);
   });
 });
@@ -437,7 +438,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
     // Before restore, the fresh registry is empty.
     expect(await b2.service.listDatasources()).toHaveLength(0);
     // start() restores runtime rows from sys_metadata into the registry.
-    await b2.plugin.start(b2.ctx);
+    await startAndConnect(b2.plugin, b2.ctx);
     const after = await b2.service.listDatasources();
     expect(after.map((d) => d.name)).toContain('demo_ext');
     expect(after.find((d) => d.name === 'demo_ext')?.origin).toBe('runtime');
@@ -478,7 +479,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
     }
 
     const b = await boot({ services: { data } });
-    await b.plugin.start(b.ctx);
+    await startAndConnect(b.plugin, b.ctx);
     // The list DTO is a summary; `getDatasource` (concrete service) is the
     // config-bearing read the admin routes serve.
     const svc = b.service as unknown as DatasourceAdminService;
@@ -559,7 +560,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       // plugin's start(), or after it — the kernel orders the two by
       // insertion alone, so both must hold.
       if (opts.codeSlotFirst) await b.metadata.register('datasource', CODE.name, CODE);
-      await b.plugin.start(b.ctx);
+      await startAndConnect(b.plugin, b.ctx);
       return { ...b, data, built, optionsWarn, ctxWarn };
     };
 
@@ -670,7 +671,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
         services: { data, protocol, ...(opts.codeNames ? { [CODE_NAMES]: opts.codeNames } : {}) },
       });
       await b.metadata.register('datasource', CODE.name, CODE);
-      await b.plugin.start(b.ctx);
+      await startAndConnect(b.plugin, b.ctx);
       /** The `/meta` door's post-persistence step: the awaited projection, with the event it sends. */
       const metaDoorWrote = (name: string, state: 'active' | 'draft' | 'deleted') =>
         projectors.get('datasource')!({ type: 'datasource', name, state, organizationId: null });
@@ -828,7 +829,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       const protocol = kernelSaveFixture(data as never);
       const projectors = protocol.projectors as Map<string, (evt: unknown) => Promise<void>>;
       const b = await boot({ driverFactory: factory, services: { data, protocol } });
-      await b.plugin.start(b.ctx);
+      await startAndConnect(b.plugin, b.ctx);
       const metaDoorWrote = (name: string) => projectors.get('datasource')!({ type: 'datasource', name, state: 'active' });
       return { ...b, data, built, metaDoorWrote };
     };

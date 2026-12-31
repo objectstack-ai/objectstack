@@ -22,9 +22,10 @@
  *    install created before this fix is in) is created, and the object reads;
  *  - [#27750] on an update that rebuilds the pool (a changed `config`), the
  *    table exists on the NEW database, and the object reads;
- *  - ⛔ an `external` or `validate-only` datasource gets no schema sync at all:
- *    its pool opens (or is rebuilt), and nothing is synced for the objects
- *    bound to it.
+ *  - ⛔ an `external` or `validate-only` datasource never gets DDL: its pool
+ *    opens (or is rebuilt), and of the objects bound to it only a federated one
+ *    is passed to the engine, whose sync of it binds its remote table and
+ *    creates nothing.
  *
  * The composition is the real one: the real `DatasourceAdminServicePlugin`
  * through `init()` and `start()`, a real `ObjectQL` engine on the `'objectql'`
@@ -48,6 +49,7 @@ import type { IDatasourceAdminService } from '../contracts/index.js';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 // Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
 // clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
@@ -123,7 +125,7 @@ async function boot(opts: { objects: Array<Record<string, unknown>>; stored?: Ar
 
   const plugin = new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory({}) });
   await plugin.init(ctx as never);
-  await plugin.start(ctx as never);
+  await startAndConnect(plugin, ctx as never);
   teardowns.push(async () => {
     for (const driver of (ql as any).drivers?.values?.() ?? []) await (driver as IDataDriver).disconnect?.();
   });
@@ -219,7 +221,7 @@ describe('[#27750] an update that rebuilds the pool gives the bound managed obje
 
 describe('⛔ an external or federated datasource never gets DDL', () => {
   it.each(['external', 'validate-only'] as const)(
-    'schemaMode %s: the pool opens, and no object bound to it is synced',
+    'schemaMode %s: the pool opens, and only the federated object is bound, with no table created',
     async (schemaMode) => {
       const dir = scratch();
       const { admin, synced, knexOf } = await boot({
@@ -238,8 +240,10 @@ describe('⛔ an external or federated datasource never gets DDL', () => {
       } as never, undefined, { package: TEST_PACKAGE });
 
       expect(created.status).toBe('ok');
-      expect(synced).not.toHaveBeenCalled();
-      expect(await knexOf('lake').schema.hasTable('lake_note')).toBe(false);
+      expect(synced.mock.calls.map(([name]) => name)).toEqual(['lake_orders']);
+      for (const table of ['lake_note', 'lake_orders', 'orders']) {
+        expect(await knexOf('lake').schema.hasTable(table)).toBe(false);
+      }
     },
   );
 });

@@ -41,6 +41,7 @@ import { registerDatasourceAdminRoutes } from '../admin-routes.js';
 import type { IDatasourceDriverFactory } from '../contracts/index.js';
 import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } from './entitled-caller.fixture.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 // Paid at module load, so the dist-resolved spec subpath's first transform is
 // never inside a clocked case (`check-test-source-alias`, clocked-window rule).
 import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
@@ -154,7 +155,7 @@ async function boot(opts: { protocol?: boolean; start?: boolean; refuseUpdates?:
   };
   const plugin = new DatasourceAdminServicePlugin({ driverFactory: factory, secrets });
   await plugin.init(ctx);
-  if (opts.start) await plugin.start(ctx);
+  if (opts.start) await startAndConnect(plugin, ctx);
 
   const server = new HonoHttpServer(0);
   const authService = createSessionAuthService();

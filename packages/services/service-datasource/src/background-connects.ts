@@ -1,13 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The connects a start leaves for later: outside datasources, connected after
- * the server has started, so one that does not answer never decides whether it
- * starts.
+ * The connects a start does not wait for: outside datasources, so one that does
+ * not answer never decides whether the server starts.
  *
- * `DatasourceConnectionService` holds one of these. It RESERVES a name during
- * the start ({@link BackgroundConnects.reserve}); from then until the connect
- * has a verdict the name reads as pending, and a request that reaches the
+ * `DatasourceConnectionService` holds one of these. A name is RESERVED before
+ * its connect begins ({@link BackgroundConnects.reserve}); from then until the
+ * connect has a verdict it reads as pending, and a request that reaches the
  * datasource is refused with {@link PENDING_CONNECT_REASON}.
  *
  * A reservation can be RELEASED before its connect ended: an edit, a delete or
@@ -29,7 +28,7 @@ export const BACKGROUND_CONNECT_LIMIT_MS = 30_000;
 
 /** What a request, a Test and a schema read are told while the connect is pending. */
 export const PENDING_CONNECT_REASON =
-  'The server connects to this datasource after its start, and that connect has not finished yet. Try again in a moment.';
+  'The server is still connecting to this datasource. Try again in a moment.';
 
 /** One reserved name, until its connect has a verdict or it is released. */
 export class PendingConnect {

@@ -46,7 +46,7 @@ interface ExternalDatasourceServiceLike {
 
 /**
  * Structural subset of the `'datasource-connection'` service: the connects a
- * start leaves for later, so an outside database never decides whether the
+ * start does not wait for, so an outside database never decides whether the
  * server starts.
  */
 interface DatasourceConnectionLike {
@@ -307,7 +307,7 @@ export class ExternalValidationPlugin implements Plugin {
     const gated: SchemaValidationReportLike['results'] = [];
     const skipped = new Set<string>();
     let skippedObjects = 0;
-    // A datasource whose connect the start left for later has nothing to
+    // A datasource whose connect is still under way has nothing to
     // validate yet. Its rows leave the gate, and are judged once it connected.
     const connection = safeGet<DatasourceConnectionLike>(ctx, 'datasource-connection');
     const later = new Map<string, Promise<void>>();
@@ -344,7 +344,7 @@ export class ExternalValidationPlugin implements Plugin {
     if (failures.length === 0) {
       if (later.size > 0) {
         ctx.logger?.info?.(
-          '[external-validation] these datasources connect after the start, and their federated objects are validated then',
+          '[external-validation] these datasources are still connecting; their federated objects are validated once they have',
           { datasources: [...later.keys()].sort(), validatedNow: gated.length },
         );
         return;
@@ -360,9 +360,9 @@ export class ExternalValidationPlugin implements Plugin {
   }
 
   /**
-   * The gate's second half, for a datasource that connected after the start:
-   * the same rows under the same policies, except that there is no start left
-   * to refuse, so `onMismatch: 'fail'` is an `error` line.
+   * The gate's second half, for a datasource that was still connecting when the
+   * gate ran: the same rows under the same policies, except that no start waits
+   * for it, so `onMismatch: 'fail'` is an `error` line.
    */
   private async validateOnceConnected(ctx: PluginContext, datasource: string): Promise<void> {
     // No verdict: the datasource was deleted, or the server is stopping.
@@ -427,7 +427,7 @@ export class ExternalValidationPlugin implements Plugin {
       if (!atBoot) {
         ctx.logger?.error?.(
           `[external-validation] federated object '${r.object}' does not match its remote table in datasource ` +
-            `'${r.datasource}', which connected after the start: reads and writes of it can fail or answer wrongly ` +
+            `'${r.datasource}', which connected after the boot check: reads and writes of it can fail or answer wrongly ` +
             `while the server runs. Import the table again or correct the object: ${JSON.stringify(schemaDiffs)}`,
         );
         continue;

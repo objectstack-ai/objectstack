@@ -232,7 +232,7 @@ export class ExternalDatasourceServicePlugin implements Plugin {
         ctx,
         'datasource-connection',
       );
-      // The start left this connect for later: the schema reads and Test say so.
+      // A start does not wait for this connect: the schema reads and Test say so.
       if (connection?.pendingConnect?.(datasource)) return { availability: 'failed', reason: PENDING_CONNECT_REASON };
       return typeof connection?.getConnectionState === 'function' ? connection.getConnectionState(datasource) : undefined;
     };

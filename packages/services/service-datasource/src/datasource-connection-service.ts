@@ -416,7 +416,7 @@ export class DatasourceConnectionService {
    * for two connections; the second is refused instead.
    */
   private readonly envCredentialOwners = new Map<string, string>();
-  /** The connects a start left for later (`background-connects.ts`). */
+  /** The connects a start does not wait for (`background-connects.ts`). */
   private readonly background = new BackgroundConnects();
 
   constructor(cfg: DatasourceConnectionServiceConfig) {
@@ -656,46 +656,37 @@ export class DatasourceConnectionService {
   }
 
   /**
-   * Announce that `names` are connected after the start, by
-   * {@link connectInBackground}. Until each has a verdict it is pending: no
-   * status is claimed for it, and a request that reaches it is refused as for
-   * a datasource whose connect failed, saying that this one is still to come.
-   */
-  reserveBackgroundConnects(names: readonly string[]): void {
-    for (const name of names) {
-      this.background.reserve(name);
-      this.cfg.engine()?.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: PENDING_CONNECT_REASON });
-    }
-  }
-
-  /**
-   * Connect the reserved ones of `records`, a bounded number at a time. A name
-   * edited, deleted or connected by another door since is left to that door.
+   * Connect `records` a bounded number at a time, for a start that does not
+   * wait for them. Each is pending from this call until its verdict: no status
+   * is claimed for it, and a request that reaches it is refused as for a
+   * datasource whose connect failed, saying that the connect is under way. A
+   * name edited, deleted or connected by another door meanwhile is that door's.
    * `optsFor` is asked when a connect begins, so it sees the objects bound by then.
+   *
+   * Never rejects. ⛔ Not to be awaited by anything the start waits for.
    */
   async connectInBackground(
     records: readonly ConnectableDatasource[],
     optsFor: (record: ConnectableDatasource) => { objects?: readonly string[]; context?: DatasourceConnectContext },
   ): Promise<void> {
     const byName = new Map(records.map((record) => [record.name, record]));
+    for (const name of byName.keys()) {
+      this.background.reserve(name);
+      this.cfg.engine()?.markDatasourceUnavailable?.({ name, kind: 'failed', publicDetail: PENDING_CONNECT_REASON });
+    }
     await this.background.run([...byName.keys()], async (name, slot) => {
       const record = byName.get(name)!;
       try {
         await this.runConnect(record, optsFor(record), slot);
       } catch (err) {
-        if (!slot.released) this.logger?.warn?.(`datasource '${name}': the connect after the start failed: ${errMsg(err)}`);
+        if (!slot.released) this.logger?.warn?.(`datasource '${name}': the connect failed: ${errMsg(err)}`);
       }
     });
   }
 
-  /** Settles when `name`, whose connect the start left for later, has its verdict; `undefined` when none is pending. */
+  /** Settles when the background connect of `name` has its verdict; `undefined` when none is pending. */
   pendingConnect(name: string): Promise<void> | undefined {
     return this.background.get(name)?.settled;
-  }
-
-  /** End every connect of {@link connectInBackground} that has opened nothing yet. The server is stopping. */
-  stopBackgroundConnects(): void {
-    this.background.releaseUnregistered();
   }
 
   /** Whose `name`'s live driver is to close: its verdict says, or the connect still under way. */
