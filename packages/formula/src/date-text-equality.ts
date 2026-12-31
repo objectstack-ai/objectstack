@@ -33,7 +33,6 @@
  * ({@link registerDateTextOrdering}). cel-js has no answer there but a fault.
  */
 
-import { EvaluationError } from '@marcbachmann/cel-js';
 import type { ASTNode, Environment } from '@marcbachmann/cel-js';
 
 // A global of every host this runs on; the package compiles without the DOM's typings.
@@ -97,6 +96,11 @@ interface OperandType {
 
 const TIMESTAMP = 'google.protobuf.Timestamp';
 
+/** The run cel-js 8.0 hands an overload last: what makes its own faults. */
+interface Evaluator {
+  createError(code: string, message: string, node: unknown): Error;
+}
+
 /**
  * [#47410] `<`, `<=`, `>` and `>=` between a date's text and a date, by the rule of
  * {@link registerDateTextEquality}. cel-js has no overload for the pair and faults.
@@ -121,11 +125,12 @@ export function registerDateTextOrdering(
     const timeOf = (side: unknown): number =>
       side instanceof Date ? side.getTime() : isDateText(side as string) ? new Date((side as string).trim()).getTime() : NaN;
     /** `left` and `right` print as cel-js names them in its own fault. */
-    const handlerFor = (left: OperandType, right: OperandType): Compare => (a, b, ast) => {
+    const handlerFor = (left: OperandType, right: OperandType): Compare => (a, b, ast, evaluator) => {
       const [first, second] = [timeOf(a), timeOf(b)];
       if (Number.isNaN(first) || Number.isNaN(second)) {
-        const message = `no such overload: ${String(left)} ${operator} ${String(right)}`;
-        throw new EvaluationError({ code: 'no_such_overload', message, node: ast as ASTNode });
+        throw (evaluator as Evaluator).createError(
+          'no_such_overload', `no such overload: ${String(left)} ${operator} ${String(right)}`, ast,
+        );
       }
       const current = reading();
       if (current) current.decided = true;
