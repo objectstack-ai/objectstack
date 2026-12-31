@@ -62,6 +62,7 @@ const PAIR = `${PKG}.custom`;
 const pkgs = vi.hoisted(() => ({ readOnlyBase: false }));
 
 vi.mock('./packageSummaryRead', () => ({
+  fetchUnloadedPackageSummaries: vi.fn(async () => new Map()),
   fetchListedPackageSummaries: vi.fn(
     async () =>
       new Map(

@@ -2317,6 +2317,16 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.source.filterRepeated': 'The source filter is given more than once ({value}). Give one of code, marketplace or authored.',
   'engine.packages.status.enabled': 'Enabled',
   'engine.packages.status.disabled': 'Disabled',
+  // objectstack#46686 — a package the server stores and has not loaded: its status, the detail
+  // sheet's sentence (the server's reason follows a refused one's), and Studio's page at its address.
+  'engine.packages.notLoaded.waiting': 'Waiting for restart',
+  'engine.packages.notLoaded.refused': 'Load refused',
+  'engine.packages.notLoaded.waitingDetail': 'This package is published but not in use yet. The server loads it the next time it starts.',
+  'engine.packages.notLoaded.refusedDetail': 'The server refused to load this package when it last started, so nothing in it is in use. Publish a corrected version, then restart the server.',
+  'engine.packages.notLoaded.reason': 'The server’s reason',
+  'engine.studio.notLoaded.waiting': 'The package “{name}” ({id}) is published but waits for a restart. It can be opened here once the server has started again.',
+  'engine.studio.notLoaded.refused': 'The server refused to load the package “{name}” ({id}) when it last started. It can be opened here once a corrected version is published and the server has started again.',
+  'engine.studio.notLoaded.openInSetup': 'Show it in Installed Apps',
   'engine.packages.import.invalidJson': 'Selected file is not valid JSON.',
   'engine.packages.import.invalidPackage': 'Invalid package file: missing "id" or "name".',
   'engine.packages.import.success': 'Imported "{id}". Refresh the app switcher to use it.',

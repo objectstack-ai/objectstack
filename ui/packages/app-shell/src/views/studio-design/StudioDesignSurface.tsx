@@ -163,6 +163,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     pkgEntry,
     setPkgEntry,
     pkgMissing,
+    pkgNotLoaded,
     readOnly,
     baseRead,
     pairId,
@@ -361,6 +362,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         packageId={packageId}
         tab={tab}
         pkgMissing={pkgMissing}
+        pkgNotLoaded={pkgNotLoaded}
         pkgEntry={pkgEntry}
         pkgWritable={pkgWritable}
         readOnly={readOnly}
