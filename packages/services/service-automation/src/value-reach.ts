@@ -71,8 +71,11 @@ function writtenBy(nodes: readonly FlowNodeParsed[]): Names {
             if (type === 'loop' || type === 'map') names.add(itemNameOf((config ?? {}) as Record<string, unknown>));
         }
     }
-    eachVariableKey(part, (key) => {
-        if (typeof key === 'string') names.add(key).add(key.trim());
+    eachVariableKey(part, (key, _path, position) => {
+        if (typeof key !== 'string') return;
+        // A step writes places under its id, not the variable of that name, and they stay where a step sets that anew.
+        if (position === 'nodeId') names.add(`${key}.`);
+        else names.add(key).add(key.trim());
     });
     return names;
 }

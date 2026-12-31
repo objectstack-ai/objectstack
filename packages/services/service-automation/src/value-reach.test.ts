@@ -364,6 +364,34 @@ describe('the inputs a step hands on, each by itself', () => {
     await run([{ lines: rows('anns') }], { id: 'each', type: 'map', config: { collection: cel('item.lines'), itemObject: 'task', flowName: 'take' } });
   });
 
+  it.each([
+    ['item', { doc: cel('item.id') }, {}],
+    ['item', { doc: cel('item.id') }, { iteratorVariable: 'item' }],
+    ['at', { doc: cel('at.id') }, { indexVariable: 'at' }],
+  ])('also where the step that was answered has the name the map sets: %s %o %o', async (id, input, named) => {
+    flow('quiet', [set('nothing', { seen: 1 })]);
+    const walk = (own: string, config: Record<string, unknown>) => ({ id: own, type: 'map', config: { collection: cel('items'), ...named, ...config } });
+    flow('outer', [walk('first', { flowName: 'quiet' }), ask(id), walk('second', { flowName: 'take', input })], undefined, ITEMS);
+    await start('outer', rows('shared'));
+    const result = await answers('outer', { id: 'anns' }, { [RESUME_AUTHORITY_SERVICE]: true });
+    expect(began).toEqual([]);
+    expect(benWasAskedFor('anns'), result.error).toBe(true);
+  });
+
+  it('also where a called run that was answered has it', async () => {
+    flow('quiet', [set('nothing', { seen: 1 })]);
+    flow('says', [ask(), set('make', { made: cel('ask.note') })], undefined, [{ name: 'made', type: 'text', isOutput: true }]);
+    flow('outer', [
+      { id: 'first', type: 'map', config: { collection: cel('items'), flowName: 'quiet' } },
+      { id: 'item', type: 'subflow', config: { flowName: 'says' } },
+      { id: 'second', type: 'map', config: { collection: cel('items'), flowName: 'take', input: { doc: cel('item.output.made') } } },
+    ], undefined, ITEMS);
+    await start('outer', rows('shared'));
+    await answers('says', { note: 'anns' });
+    expect(began).toEqual([]);
+    expect(benWasAskedFor('anns')).toBe(true);
+  });
+
   it('also where it names a row of the list, which they were not asked about', async () => {
     flow('outer', [ask(), { id: 'each', type: 'map', config: { collection: cel('items'), itemObject: 'task', flowName: 'take', input: { doc: cel('ask.note') } } }], undefined, ITEMS);
     await start('outer', rows('anns'));
