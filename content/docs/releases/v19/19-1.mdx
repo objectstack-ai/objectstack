@@ -121,6 +121,8 @@ These keys on a `lookup` or `master_detail` field are refused. Their values move
 | `inlineTitle` | `label` on the field group |
 | `relatedList: 'primary'` or `true` | Delete the key. For a table in the page body, add a field group with `relatedList`. `relatedList: false` stays. |
 
+**An installed app that still has these keys loses their values where the parent object is in another package of the app.** The server converts one package at a time when it loads the app, and only the log names what it dropped. A related list then shows its default columns and title. A table placed with `relatedList: 'primary'` becomes a tab, and an inline grid shows its default columns and no total. Nothing stored is lost. The app’s author sets the values on the parent, for example `columns` on its `relatedLists` entry, and publishes a new version. If you run an app someone else makes, wait for that version.
+
 **To keep the total under an inline grid, name its column in `amountField`.** 19.0.0 guessed the column to sum. 19.1.0 draws the total, and the Subtotal / Tax / Total block, only where `amountField` names one. Nothing refuses a grid without it: the total is just missing from the form. The migrate command lists each such grid and the column 19.0.0 summed, and leaves the choice to you.
 
 ```ts
@@ -131,6 +133,7 @@ fieldGroups: [
 
 - `totalField` needs `amountField` beside it, in a `record:line_items` block and in a master-detail form entry.
 - The New form can show child grids it did not show before.
+- Where an object declares no `relatedLists`, its tabs follow the order in which the child objects are declared. 19.0.0 put the `master_detail` children first. Declare `relatedLists` on the parent to fix the order.
 - A related-list title typed in Studio on the child object can be lost. `os migrate meta --stored` names each one. Set it again on the parent.
 
 ### Owner, business unit and company fields
