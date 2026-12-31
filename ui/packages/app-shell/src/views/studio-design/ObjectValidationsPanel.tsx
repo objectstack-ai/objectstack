@@ -604,7 +604,7 @@ function PatternField({
         <input
           value={value}
           disabled={disabled}
-          placeholder="^[A-Z]{2}\\d{4}$"
+          placeholder="^[A-Z]{2}\d{4}$"
           aria-invalid={errors.length > 0 || undefined}
           aria-describedby={errors.length > 0 ? errorsId : undefined}
           onChange={(e) => onChange(e.target.value)}

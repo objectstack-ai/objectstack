@@ -125,6 +125,13 @@ export interface ObjectViewTitleSwitcherProps {
     t: TFn;
 }
 
+/**
+ * The view's name on the trigger. `truncate` clips what leaves the line, so the
+ * line is taller than the trigger's own `leading-none`: in that one the tails of
+ * "g" and "y" are cut (objectstack#47536).
+ */
+const LABEL_CLASS = 'truncate leading-5';
+
 export function ObjectViewTitleSwitcher({
     views,
     activeViewId,
@@ -220,7 +227,7 @@ export function ObjectViewTitleSwitcher({
                 >
                     {/* The view's name and its count, as the card draws it: no type icon, so a
                         name keeps the room the three pills beside it leave. */}
-                    <span className="min-w-0 truncate" data-testid="list-view-switcher-label">{activeLabel}</span>
+                    <span className={cn(LABEL_CLASS, 'min-w-0')} data-testid="list-view-switcher-label">{activeLabel}</span>
                     {count !== null && (
                         <span className="shrink-0 font-normal tabular-nums text-muted-foreground" data-testid="list-view-switcher-count">
                             {count.toLocaleString(displayLocale)}
@@ -283,7 +290,7 @@ export function ObjectViewTitleSwitcher({
                         {/* Hovering a name cut short shows it whole, above the view's
                             description, the trigger's own tooltip (objectstack#42808). */}
                         <span
-                            className="truncate"
+                            className={LABEL_CLASS}
                             title={description ? `${activeLabel}\n${description}` : activeLabel}
                             data-testid="list-view-switcher-label"
                         >

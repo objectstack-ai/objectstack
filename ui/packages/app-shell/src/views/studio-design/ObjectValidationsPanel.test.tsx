@@ -791,3 +791,22 @@ describe('a server refusal shows at the input it names (objectstack#43492)', () 
     expect(screen.queryByText('Valid CEL')).toBeNull();
   });
 });
+
+describe('the example in the Format rule (objectstack#47536)', () => {
+  it('is a pattern that works as shown', () => {
+    render(
+      <ObjectValidationsPanel
+        draft={{
+          name: 'order',
+          fields: { code: { type: 'text', label: 'Code' } },
+          validations: [{ type: 'format', name: 'code_format', message: 'No', severity: 'error', field: 'code' }],
+        }}
+        onPatch={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByText('code_format'));
+    const example = (screen.getByLabelText('Regex pattern') as HTMLInputElement).placeholder;
+    expect(new RegExp(example).test('AB1234')).toBe(true);
+    expect(new RegExp(example).test('AB12')).toBe(false);
+  });
+});

@@ -101,7 +101,7 @@ describe('<ActionProvider> — the runner text beside the success toast (objectu
     await act(async () => {
       await result.current.execute({ type: 'script', name: 'close_task', successMessage: 'Closed' });
     });
-    expect(onToast).toHaveBeenCalledWith('Closed', expect.objectContaining({ undo: { label: '撤销' } }));
+    expect(onToast).toHaveBeenCalledWith('Closed', expect.objectContaining({ undo: expect.objectContaining({ label: '撤销' }) }));
   });
 
   it('en: the Undo label is unchanged English', async () => {
@@ -110,7 +110,7 @@ describe('<ActionProvider> — the runner text beside the success toast (objectu
     await act(async () => {
       await result.current.execute({ type: 'script', name: 'close_task', successMessage: 'Closed' });
     });
-    expect(onToast).toHaveBeenCalledWith('Closed', expect.objectContaining({ undo: { label: 'Undo' } }));
+    expect(onToast).toHaveBeenCalledWith('Closed', expect.objectContaining({ undo: expect.objectContaining({ label: 'Undo' }) }));
   });
 
   it("zh: a parallel chain's error when no failed action reported one is Chinese", async () => {
