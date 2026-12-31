@@ -9,11 +9,17 @@
 // while the author was told the save is live. So the last step of the main
 // case is the one that matters: once the duplicates are gone the same save is
 // taken, and the DATABASE refuses the next duplicate.
+//
+// The refusal is for an author's own save. A write that carries a stored or
+// packaged body over (an install, the default-visibility write, the stored
+// metadata pass) is taken as before, and the rule it leaves off is what the
+// driver's drift reading reports.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
@@ -24,15 +30,19 @@ const BASE = 'com.dogfood.unique-over-duplicates';
 const PKG = `${BASE}.custom`;
 const PHONE = '13900001111';
 
+const ORG_PKG = 'com.objectstack.organization-customization';
+const SYSTEM = { isSystem: true } as const;
+
+const shipped = (name: string) => ObjectSchema.create({
+  name, label: 'Shipped', sharingModel: 'public_read_write', fields: { name: Field.text({ label: 'Name' }) },
+});
+
 const stackDef = defineStack({
   manifest: { id: BASE, namespace: 'uod', version: '0.0.0', type: 'app', name: 'Unique over duplicates' },
   objects: [
-    ObjectSchema.create({
-      name: 'uod_shipped',
-      label: 'Shipped',
-      sharingModel: 'public_read_write',
-      fields: { name: Field.text({ label: 'Name' }) },
-    }),
+    shipped('uod_shipped'),
+    shipped('uod_installed'),
+    shipped('uod_drafted'),
   ],
 });
 
@@ -69,7 +79,10 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'os-unique-'));
-    stack = await bootStack(stackDef, { databaseFile: join(dir, 'app.db') });
+    stack = await bootStack(stackDef, {
+      databaseFile: join(dir, 'app.db'),
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'installed') })],
+    });
     token = await stack.signIn();
     await ensurePair(stack, token, BASE);
   }, 300_000);
@@ -170,5 +183,110 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
     expect((await call('DELETE', `/data/uod_shipped/${first}`)).status).toBeLessThan(300);
     const saved = await put(true);
     expect(saved.status, saved.text).toBe(200);
+  });
+
+  it('answers an invalid body as invalid, forced or not, and no request can say that it carries a body over', async () => {
+    const object = 'uod_custom_invalid';
+    await seeded(object, [{ name: 'A', phone: PHONE }, { name: 'B', phone: PHONE }]);
+    for (const query of ['', '&force=true', '&mode=draft&force=true']) {
+      const refused = await save(object, definition(object, { ...UNIQUE_PHONE, other: { type: 'no_such_type', label: 'Other' } }), query);
+      expect(refused.status, `${query}: ${refused.text}`).toBe(422);
+    }
+    const body = definition(object, UNIQUE_PHONE);
+    for (const [sent, query] of [
+      [{ ...body, carriesDefinitionOver: true }, ''],
+      [body, '&carriesDefinitionOver=true'],
+      [{ item: body, carriesDefinitionOver: true, force: true }, '&force=true'],
+    ] as const) {
+      const refused = await save(object, sent, query);
+      expect(refused.status, refused.text).toBeGreaterThanOrEqual(400);
+      expect(refused.status, refused.text).toBeLessThan(500);
+    }
+    const live = await call('GET', `/meta/object/${object}`);
+    expect(live.json?.item?.fields?.phone?.unique ?? false).toBe(false);
+  });
+
+  describe('a write that carries a stored or packaged body over is taken as before', () => {
+    const extension = (extend: string, unique: boolean, more: Record<string, unknown> = {}) =>
+      ({ extend, fields: { badge__c: { type: 'text', label: 'Badge', ...(unique ? { unique: 'global' } : {}) } }, ...more });
+    const putExtension = (body: { extend: string }, query = '', pkg = PKG) =>
+      call('PUT', `/meta/object_extension/${body.extend}?package=${pkg}${query}`, body);
+    const ql = async () => (await stack.kernel.getServiceAsync('objectql')) as any;
+    /** The groups the drift reading (the boot log line, `os migrate plan`) reports for `object`'s unique rules. */
+    const reported = async (object: string) => {
+      const engine = await ql();
+      const drift = await engine.getDriverForObject(object).detectManagedDrift([engine.registry.getObject(object)]);
+      return drift.filter((entry: any) => entry.uniqueConflict).map((entry: any) => entry.uniqueConflict.groups);
+    };
+    const install = (id: string, body: Record<string, unknown>) => call('POST', '/marketplace/install-local', {
+      manifest: { id, version: '0.1.0', name: 'Customization', ...body },
+    });
+
+    it('an install of the app\'s customization package: its extension and its object', async () => {
+      expect((await putExtension(extension('uod_installed', false))).status).toBe(200);
+      for (const name of ['A', 'B']) await add('uod_installed', { name, badge__c: '7' });
+      const object = 'uod_custom_in_file';
+      await seeded(object, [{ name: 'A', phone: PHONE }, { name: 'B', phone: PHONE }]);
+      // The author of the same bodies is asked, forced or not.
+      expect((await putExtension(extension('uod_installed', true), '&force=true')).status).toBe(409);
+      expect((await save(object, definition(object, UNIQUE_PHONE), '&force=true')).status).toBe(409);
+
+      const installed = await install(PKG, {
+        namespace: 'uod_custom', dependencies: { [BASE]: '^0' },
+        objects: [definition(object, UNIQUE_PHONE)], objectExtensions: [extension('uod_installed', true)],
+      });
+      expect(installed.status, installed.text).toBeLessThan(300);
+      expect(await reported('uod_installed')).toEqual([1]);
+      expect(await reported(object)).toEqual([1]);
+    });
+
+    it('an install of the organization customization package', async () => {
+      await stack.signUp('second-47365@example.com');
+      expect((await call('POST', '/packages/ensure-organization-customization', {})).status).toBeLessThan(300);
+      const constant = { extend: 'sys_user', fields: { badge__c: { type: 'text', label: 'Badge', defaultValue: 'none' } } };
+      const made = await putExtension(constant, '', ORG_PKG);
+      expect(made.status, made.text).toBe(200);
+      const forced = await putExtension(extension('sys_user', true), '&force=true', ORG_PKG);
+      expect(forced.json?.issues?.map((i: any) => i.code), forced.text).toEqual(['unique_over_duplicates']);
+
+      const installed = await install(ORG_PKG, { name: 'Organization customization', namespace: 'org_customization', objectExtensions: [extension('sys_user', true)] });
+      expect(installed.status, installed.text).toBeLessThan(300);
+      expect(await reported('sys_user')).toEqual([1]);
+    });
+
+    it('the default-visibility write over a pending draft that declares one', async () => {
+      const object = 'uod_drafted';
+      expect((await putExtension(extension(object, false))).status).toBe(200);
+      const drafted = await putExtension(extension(object, true), '&mode=draft');
+      expect(drafted.status, drafted.text).toBe(200);
+      for (const name of ['A', 'B']) await add(object, { name, badge__c: '7' });
+      expect((await putExtension(extension(object, true), '&mode=draft&force=true')).status).toBe(409);
+
+      const written = await call('PUT', `/security/object-default-visibility/${object}`, { sharingModel: 'private' });
+      expect(written.status, written.text).toBe(200);
+      const draft = await call('GET', `/meta/object_extension/${object}?package=${PKG}&state=draft`);
+      expect(draft.json?.item, draft.text).toMatchObject({ sharingModel: 'private', fields: { badge__c: { unique: 'global' } } });
+    });
+
+    it('the stored metadata pass over a draft that declares one', async () => {
+      const object = 'uod_custom_stored';
+      await seeded(object, []);
+      const indexed = (unique: unknown) => definition(object, TEXT, { indexes: [{ fields: ['phone'], unique }] });
+      expect((await save(object, indexed('global'), '&mode=draft')).status).toBe(200);
+      for (const name of ['A', 'B']) await add(object, { name, phone: PHONE });
+      expect((await save(object, indexed('global'), '&mode=draft&force=true')).status).toBe(409);
+      // The spelling an earlier release stored, which the pass rewrites to `global`.
+      const engine = await ql();
+      const [row] = await engine.find('sys_metadata', { where: { type: 'object', name: object, state: 'draft' }, context: SYSTEM });
+      const stored = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+      await engine.update('sys_metadata', { id: row.id, metadata: JSON.stringify({ ...stored, indexes: [{ fields: ['phone'], unique: true }] }) }, { context: SYSTEM });
+
+      const passed = await call('POST', '/meta/_migrate-stored', { apply: true });
+      expect(passed.status, passed.text).toBe(200);
+      const rows = passed.json?.data?.rows ?? passed.json?.rows;
+      expect(rows?.find((r: any) => r.name === object && r.state === 'draft'), passed.text).toMatchObject({ outcome: 'rewritten' });
+      const draft = await call('GET', `/meta/object/${object}?package=${PKG}&state=draft`);
+      expect(draft.json?.item?.indexes).toMatchObject([{ fields: ['phone'], unique: 'global' }]);
+    });
   });
 });
