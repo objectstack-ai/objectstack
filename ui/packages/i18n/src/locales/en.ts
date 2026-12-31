@@ -4319,6 +4319,10 @@ const en = {
         invalidCredentials: 'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
         // The same refusal where no mail leaves the deployment (`features.emailDelivery: false`).
         invalidCredentialsNoMail: 'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
+        // objectstack#47402 — the same refusal when the person signed in with a phone number.
+        invalidPhoneCredentials: 'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
+        invalidPhoneCredentialsNoMail: 'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
+        phoneNotRegistered: 'No account is registered for this phone number. Check the number and try again.',
         emailNotVerified: 'Please verify your email address before signing in.',
         // objectstack#32432 — `BANNED_USER` with `details.cause: 'scim_deactivated'`:
         // the identity provider deactivated the account. An administrator's ban (no cause) reads `accountDisabled` below.
