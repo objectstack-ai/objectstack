@@ -89,6 +89,22 @@ export function signInRefusalMessages(
             defaultValue:
               'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
           }),
+    // objectstack#47402 — the phone door's own wrong-password code, refused and
+    // paused by the same rule as the email one.
+    INVALID_PHONE_NUMBER_OR_PASSWORD:
+      context.emailDelivery === false
+        ? t('auth.login.errors.invalidPhoneCredentialsNoMail', {
+            defaultValue:
+              'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
+          })
+        : t('auth.login.errors.invalidPhoneCredentials', {
+            defaultValue:
+              'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
+          }),
+    // A verification code was right, but its number belongs to no account.
+    PHONE_NUMBER_NOT_EXIST: t('auth.login.errors.phoneNotRegistered', {
+      defaultValue: 'No account is registered for this phone number. Check the number and try again.',
+    }),
     EMAIL_NOT_VERIFIED: t('auth.login.errors.emailNotVerified', {
       defaultValue: 'Please verify your email address before signing in.',
     }),

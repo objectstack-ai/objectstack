@@ -12,7 +12,8 @@ import { printErrorToStderr, printWarningToStderr } from './format.js';
 import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
 import { REFUSED_SEED_PRELUDE, SEED_HELPER, documentArgument } from './authored-source-seed-helper.js';
 import { REFUSED_CALL_PRELUDE } from './authored-source-refused.js';
-import { configLoadRefusal, isRawZodError, type EvaluatedConfigBundle } from './config-load-refusal.js';
+import { configLoadRefusal, isRawZodError, missingHelperRefusal, type EvaluatedConfigBundle } from './config-load-refusal.js';
+import { isNotAFunctionError } from './config-load-typo.js';
 
 export interface LoadedConfig {
   config: any;
@@ -814,7 +815,9 @@ function authoredArgumentOf(value: unknown): unknown {
  * A raw `ZodError` thrown while the module evaluates — a `define*` helper's
  * `Schema.parse` refusing its input — is rethrown as the located, formatted
  * refusal of `./config-load-refusal.ts` instead of reaching a catch-all whose
- * `error.message` is the issues as a JSON array. Every other throw (a syntax
+ * `error.message` is the issues as a JSON array. A call of a helper that does
+ * not exist (`Field.txet`) is located and spelled as the author wrote it by the
+ * same file. Every other throw (a syntax
  * error, a missing import, a helper's own prose refusal, `defineStack`'s
  * formatted one) passes through untouched.
  *
@@ -861,7 +864,8 @@ export async function bundleConfigModule(
         .map((file) => path.resolve(cwd, file)),
     };
   } catch (error) {
-    if (isRawZodError(error)) throw configLoadRefusal(error, absolutePath, bundle, cwd);
+    if (isRawZodError(error)) throw await configLoadRefusal(error, absolutePath, bundle, cwd);
+    if (isNotAFunctionError(error)) throw (await missingHelperRefusal(error, bundle, cwd)) ?? error;
     throw error;
   }
 }

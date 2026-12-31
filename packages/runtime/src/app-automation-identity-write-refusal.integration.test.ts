@@ -1047,12 +1047,14 @@ describe('[#47162] a hook and an action store no total of their own in a roll-up
 /**
  * One list of the kinds of body the sandbox runs, and one of the elevations
  * that carry the mark: a kind added to either without the other does not
- * compile, and is red here.
+ * compile, and is red here. The one kind without a mark is the script of a flow
+ * step: it is handed no `ctx.api`, so nothing it does is written under any context.
  */
 describe('every kind of app body runs under a mark of its own', () => {
   type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-  const SAME: Same<ScriptOrigin['kind'], AppAutomationElevation> = true;
-  const KINDS: Record<ScriptOrigin['kind'], true> = { hook: true, action: true, job: true };
+  type WritingKind = Exclude<ScriptOrigin['kind'], 'flow'>;
+  const SAME: Same<WritingKind, AppAutomationElevation> = true;
+  const KINDS: Record<WritingKind, true> = { hook: true, action: true, job: true };
 
   it('the sandbox\'s origin kinds are the mark\'s kinds', () => {
     expect(SAME).toBe(true);

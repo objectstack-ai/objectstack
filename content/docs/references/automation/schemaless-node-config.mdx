@@ -53,7 +53,8 @@ refuses the node as a GUARD — wrong metadata, so a rerun cannot help and no
 `actionType`; #4343 removed that dependence instead of modelling it.
 Converging the node to its one real path — call a registered function — left
 a flat three-key contract a flat parse fits exactly, and the five keys the
-other branches read became `retiredKey` tombstones.
+other branches read became `retiredKey` tombstones. #47329 added a
+fourth key, `body`: the script itself, where there is no code to name.
 
 The two halves reach different audiences, which is why they shipped together:
 
@@ -164,9 +165,20 @@ const result = DecisionConditionSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **function** | `string` | ✅ | Registered function to call (defineStack(`{ functions }`)). Contractually pure — it returns a value a later declarative node persists |
-| **inputs** | `Record<string, any>` | optional | Inputs passed to the function: each value a CEL value envelope `{ dialect: 'cel', source }` evaluated against the live flow variables, or a literal written as it is — a `{…}` template token is refused |
-| **outputVariable** | `string` | optional | Flow variable the function's return value is bound to — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}` |
+| **function** | `string` | optional | Registered function to call (defineStack(`{ functions }`)). Contractually pure — it returns a value a later declarative node persists. A step has either this or `body` |
+| **body** | `{ language: 'js'; source: string; capabilities?: Enum<'log' \| 'crypto.uuid'>[]; timeoutMs?: integer; … }` | optional | The script of the step, as a sandboxed JS body (`{ language: "js", source, capabilities }`), where no code registers a function. It reads the values of `inputs` as `ctx.input` and returns a value; it computes only, so `capabilities` may name `log` and `crypto.uuid`, and the records are read and written by the other steps of the flow. A step has either this or `function` |
+| **inputs** | `Record<string, any>` | optional | Inputs passed to the function, or to the `body` as `ctx.input`: each value a CEL value envelope `{ dialect: 'cel', source }` evaluated against the live flow variables, or a literal written as it is — a `{…}` template token is refused |
+| **outputVariable** | `string` | optional | Flow variable the return value of the function or the `body` is bound to — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}` |
+
+### Nested Shape: `ScriptConfig.body`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **language** | `'js'` | ✅ |  |
+| **source** | `string` | ✅ | Function body source |
+| **capabilities** | `Enum<'log' \| 'crypto.uuid'>[]` | optional (default: `[]`) | Granted capability tokens: `log` and `crypto.uuid` only, because the step computes and does no data I/O |
+| **timeoutMs** | `integer` | optional | Per-invocation timeout (ms) |
+| **memoryMb** | `integer` | optional | Per-invocation memory cap (MB) |
 
 
 ---

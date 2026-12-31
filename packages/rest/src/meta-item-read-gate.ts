@@ -2193,10 +2193,10 @@ export function createMetaItemReadGate(
         };
     }
 
-    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job' || metaType === 'flow') {
         // Handler source is served to authors, by the test a skill's
         // `instructions` use ({@link mayReadSkillInstructions}); anyone else is
-        // served the action, the hook or the job without it
+        // served the action, the hook, the job or the flow without it
         // (`handler-source-read.ts`, `@objectstack/metadata-core`), on every
         // door and under both `arms`: a per-caller projection that refuses
         // nothing. Whether the caller is shown an action at all is the item
@@ -2465,9 +2465,9 @@ export function createMetaListReadGate(
         };
     }
 
-    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job' || metaType === 'flow') {
         // The list face of the item gate's handler source arm: each action,
-        // hook or job without its handler's source for a caller who may not
+        // hook, job or flow without its handlers' source for a caller who may not
         // author metadata.
         return async (items) => {
             if (items.length === 0 || mayReadSkillInstructions(await sources.resolveCaller())) return items;
