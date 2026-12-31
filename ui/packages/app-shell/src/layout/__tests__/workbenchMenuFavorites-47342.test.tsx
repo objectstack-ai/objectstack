@@ -143,6 +143,7 @@ const APPS = [workbench, crm(), hr()];
 async function open(app: string, apps: unknown[] = APPS, more: Partial<typeof metadataState> = {}) {
   metadataState = { apps, objects: [], ...more };
   const view = render(ui(app));
+  // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields one macrotask inside act, so the lazy gates settle; several cases then assert what is NOT drawn
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   return view;
 }

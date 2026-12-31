@@ -177,6 +177,7 @@ describe('objectstack#47342 — a nav pin records its app', () => {
     const old = [navPin('a'), record('r1'), { ...navPin('b'), href: '/apps/crm/b' }];
     localStorage.setItem(STORE, JSON.stringify(old));
     const { store, saved } = await hydrated(old);
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is written: the save is debounced, so its window has to pass
     await new Promise((r) => setTimeout(r, 700));
     expect(store().favorites).toEqual(old);
     expect(JSON.parse(localStorage.getItem(STORE)!)).toEqual(old);
