@@ -135,6 +135,14 @@
  * reaches `packages[i].manifest` from the definition root itself, which runs
  * first; a body has no `manifest` key for it to read again.
  *
+ * One entry reads across packages from the definition root
+ * (`field-related-list-columns-to-parent`: a child's columns move beside a
+ * parent a sister package defines), so it has to find each body as the entries
+ * before it leave it. Where the artifact carries several bodies, the entries
+ * ahead of it therefore run over the bodies first, then the root, then every
+ * body whole. Each body still meets the entries in the registry's order: the
+ * second pass finds what the first converted already done.
+ *
  * The window is the ARTIFACT's — decided once from the definition's own
  * `engines.protocol` — and a body's own `engines.protocol` is not read. The
  * floor stands in for when the artifact was built (see above), and one
@@ -652,15 +660,18 @@ export function applyArtifactForwardConversions<T>(
   }
 
   const notices: ArtifactConversionNotice[] = [];
+  const report = (notice: ArtifactConversionNotice): void => {
+    notices.push(notice);
+    options.onNotice?.(notice);
+  };
+  let sink = report;
   // ONE walk — the registry's whole chain, under the one window decided above —
   // run over every root this definition carries: its own collections first,
   // then each `packages[i].manifest` body (see "Reach" in the module doc). A
   // body's notice is located under its package, so a boot log names the body.
-  const replay = (root: Record<string, unknown>, at: string): Record<string, unknown> => {
+  const replay = (root: Record<string, unknown>, at: string, held: readonly string[] = []): Record<string, unknown> => {
     const surface = (n: ArtifactConversionNotice): void => {
-      const notice = at === '' ? n : locateUnder(n, at);
-      notices.push(notice);
-      options.onNotice?.(notice);
+      sink(at === '' ? n : locateUnder(n, at));
     };
     // What this root's replay of the form move deleted, and which form tails
     // its translation companion left behind: both read off the entries' own
@@ -669,7 +680,7 @@ export function applyArtifactForwardConversions<T>(
     const tailsLeftAt = new Set<string>();
     const converted = applyConversions(root, {
       includeRetired: true,
-      excludeConversionIds: holdsViewForms(root) ? excludeConversionIds : [...excludeConversionIds, FORM_MOVE_ID],
+      excludeConversionIds: [...excludeConversionIds, ...held, ...(holdsViewForms(root) ? [] : [FORM_MOVE_ID])],
       onNotice: (n) => {
         if (n.conversionId === FORM_MOVE_ID && n.to === REMOVED) deletedAt.push(n.path);
         surface(n);
@@ -680,7 +691,17 @@ export function applyArtifactForwardConversions<T>(
     });
     return deleteTailsOfDeletedForms(root, converted, deletedAt, tailsLeftAt, surface);
   };
-  const converted = replayPackageBodies(replay(definition as Record<string, unknown>, ''), replay) as T;
+  const input = definition as Record<string, unknown>;
+  const severalBodies = Array.isArray(input.packages)
+    && input.packages.filter((entry: unknown) => isRecord(entry) && isRecord(entry.manifest)).length > 1;
+  // The bodies' notices still follow the definition's own, whichever ran first.
+  const early: ArtifactConversionNotice[] = [];
+  sink = (notice) => early.push(notice);
+  const prepared = severalBodies ? replayPackageBodies(input, (body, at) => replay(body, at, FROM_CROSS_PACKAGE_ENTRY_ON)) : input;
+  sink = report;
+  const root = replay(prepared, '');
+  early.forEach(report);
+  const converted = replayPackageBodies(root, replay) as T;
 
   return { definition: converted, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements };
 }
@@ -729,6 +750,11 @@ function locateUnder(notice: ArtifactConversionNotice, at: string): ArtifactConv
     message: notice.message.replace(` at ${notice.path}: `, () => ` at ${path}: `),
   };
 }
+
+/** The entry that reads across packages from the definition root, and every entry after it (see "Reach"). */
+const FROM_CROSS_PACKAGE_ENTRY_ON: readonly string[] = ALL_CONVERSIONS
+  .slice(ALL_CONVERSIONS.findIndex((c) => c.id === 'field-related-list-columns-to-parent'))
+  .map((c) => c.id);
 
 /** The major-19 form move and its translation companion (ADR-0159 D7, D8). */
 const FORM_MOVE_ID = 'view-forms-to-form-items';

@@ -238,6 +238,51 @@ describe('a related list whose parent another package of the app defines keeps i
     expect(without.converted.packages[1].manifest.objectExtensions).toEqual([{ extend: 'sales_order', place: [{ list: 'billing_invoice', columns: COLUMNS }] }]);
   });
 
+  describe('a table that a group of the parent places with no tab', () => {
+    const GROUPS = { relatedLists: ['billing_note'], fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'billing_invoice' }] };
+    const ofBilling = (warnings: string[]) => warnings.filter((w) => w.includes("package 'com.acme.billing'") && w.includes(COLUMNS_CONVERSION));
+
+    it('keeps the columns on the group where the parent package converts too, by either door', () => {
+      for (const over of [{}, { engines: { protocol: '^19.0.0' } }]) {
+        const { converted, relatedLists } = served(wrapper([billing('^19.0.0'), sales('^19.0.0', GROUPS)], over));
+        expect(relatedLists).toEqual(['billing_note']);
+        expect(converted.packages[1].manifest.objects[0].fieldGroups).toEqual([{ ...GROUPS.fieldGroups[0], tableColumns: COLUMNS }]);
+      }
+    });
+
+    it('under a parent package that is not rewritten, the child package is told what was removed and what to write', () => {
+      const body = wrapper([billing('^19.0.0'), sales(AUTHORED_TODAY, GROUPS)]);
+      const { converted, warnings } = served(body);
+      expect(converted.packages[1]).toBe(body.packages[1]);
+      expect(relationship({ manifest: { objects: [{ name: 'x_line', fields: converted.packages[0].manifest.objects[1].fields }] } })).not.toHaveProperty('relatedListColumns');
+      const lines = ofBilling(warnings);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('packages[0].manifest.objects[1].fields.order.relatedListColumns');
+      expect(lines[0]).toContain(JSON.stringify(COLUMNS));
+      expect(lines[0]).toContain("tableColumns on the field group 'lines' of 'sales_order'");
+    });
+  });
+
+  it('reads the packages as the earlier conversions leave them, by either door', () => {
+    const child = (name: string, fk: Bag = {}) => ({
+      name, label: name, fields: { name: { type: 'text', label: 'Name' }, order: { type: 'master_detail', label: 'Order', reference: 'sales_order', ...fk } },
+    });
+    const parent = { name: 'sales_order', label: 'Order', fields: { name: { type: 'text', label: 'Name' } } };
+    for (const [own, over] of [['^19.0.0', {}], [undefined, { engines: { protocol: '^19.0.0' } }]] as const) {
+      // 'primary' becomes a field group of the parent, and the page draws a list a group places first.
+      const primary = pkg('sales', own, { objects: [parent, child('sales_note'), child('sales_line', { relatedList: 'primary' })] });
+      const { relatedLists, converted } = served(wrapper([{ manifest: { ...billing('^19.0.0').manifest, ...(own ? {} : { engines: undefined }) } }, primary], over));
+      expect(converted.packages[1].manifest.objects[0].fieldGroups).toMatchObject([{ relatedList: 'sales_line.order' }]);
+      expect(relatedLists).toEqual(['sales_line', 'sales_note', 'billing_note', { list: 'billing_invoice', columns: COLUMNS }, '*']);
+    }
+  });
+
+  it('a column a 17.0 body states as an object is folded to its name before it moves', () => {
+    const old = billing('>=17.0.0');
+    old.manifest.objects[1].fields.order.relatedListColumns = [{ field: 'qty' }, 'name'];
+    expect(served(wrapper([old, sales('>=17.0.0')])).relatedLists).toEqual(['billing_note', { list: 'billing_invoice', columns: COLUMNS }, '*']);
+  });
+
   it('a child package authored after the retirement is still refused beside an older parent', () => {
     const body = wrapper([sales('^19.0.0'), billing(AUTHORED_TODAY)]);
     const converted = engine().convert(body);

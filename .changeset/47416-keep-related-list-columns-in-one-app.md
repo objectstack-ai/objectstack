@@ -1,5 +1,6 @@
 ---
 '@objectstack/spec': patch
+'@objectstack/metadata-core': patch
 '@objectstack/objectql': patch
 ---
 
@@ -16,7 +17,7 @@ The conversion now sees the whole app and keeps the columns:
 - If the parent declares no `relatedLists`, its package gets the names of the lists in the order the page draws them, so no tab moves.
 - A table that a field group of the parent places, and that has no tab, takes the columns as the group's `tableColumns`.
 
-Each package is still converted only inside the range it declares. A parent package built after the retirement that declares no `relatedLists` is not rewritten, and its page shows the default columns. If no package of the app defines the parent, the columns are deleted as before.
+Each package is still converted only inside the range it declares. A parent package built after the retirement is not rewritten. Its page then shows the default columns in two cases: it declares no `relatedLists`, or a field group places the list and it has no tab. The start log names the list and says what to write. If no package of the app defines the parent, the columns are deleted as before.
 
 On a parent that declares its lists, a list it does not name now stands at the end of the named tabs, before the lists of other packages that it does not name either.
 

@@ -618,7 +618,11 @@ describe("field-related-list-columns-to-parent — an app of several packages at
     const { byId, notices } = convertApp(crm({ relatedLists: ['contact'], fieldGroups: [lines] }), billing([invoice]));
     expect(byId.crm!.objects![0]).toMatchObject({ relatedLists: ['contact'], fieldGroups: [{ ...lines, tableColumns: ['status', 'name'] }] });
     expect(byId.billing).toEqual(billing([childOf('invoice', {})]));
-    expect(notices.map((n) => n.path)).toEqual(['packages[0].manifest.objects[0].fieldGroups[0].tableColumns']);
+    // Both packages are told: the caller may keep only one of the two bodies.
+    expect(notices.map((n) => n.path)).toEqual([
+      'packages[1].manifest.objects[0].fields.acct.relatedListColumns',
+      'packages[0].manifest.objects[0].fieldGroups[0].tableColumns',
+    ]);
 
     const own = convertApp(crm({ relatedLists: ['contact'], fieldGroups: [{ ...lines, tableColumns: ['name'] }] }), billing([invoice]));
     expect(own.byId.crm).toBe(own.stack.packages[0]!.manifest);
@@ -626,12 +630,10 @@ describe("field-related-list-columns-to-parent — an app of several packages at
     expect(own.notices[0]!.to).toContain('declares its own tableColumns');
   });
 
-  it('leaves to each body\'s own pass: a parent no package of the app defines, a parent in the same body, and derived columns', () => {
-    const derived = childOf('invoice', { relatedListColumns: ['name', 'status'] }, { highlightFields: ['name', 'status'] });
+  it('leaves to each body\'s own pass: a parent no package of the app defines, and a parent in the same body', () => {
     for (const bodies of [
       [{ id: 'other', objects: [{ name: 'other' }] } as Body, billing([invoice])],
       [billing([account(), invoice])],
-      [crm(), billing([derived])],
     ]) {
       const { out, stack, notices } = convertApp(...bodies);
       expect(out).toBe(stack);
@@ -640,6 +642,18 @@ describe("field-related-list-columns-to-parent — an app of several packages at
     const alone = run(billing([invoice]), { atRest: true });
     expect(alone.out.objectExtensions).toBeUndefined();
     expect(alone.notices[0]!.to).toContain("the parent 'acct' is not in this row");
+  });
+
+  it('columns the list derives anyway are deleted with that reason, also on a lookup added to a sister\'s child', () => {
+    const child = childOf('invoice', { relatedListColumns: ['name', 'status'] }, { highlightFields: ['name', 'status'] });
+    const visits: Body = {
+      id: 'visits', objectExtensions: [{ extend: 'invoice', fields: { payer: { type: 'lookup', reference: 'acct', relatedListColumns: ['name', 'status'] } } }],
+    };
+    const { byId, stack, notices } = convertApp(crm(), billing([child]), visits);
+    expect(JSON.stringify(byId)).not.toContain('relatedListColumns');
+    expect(byId.crm).toBe(stack.packages[0]!.manifest);
+    expect(placeOf(byId.billing!)).toBeUndefined();
+    expect(notices.map((n) => n.to)).toEqual(Array(2).fill("(removed: equal to the highlightFields of 'invoice', which the list derives with no key)"));
   });
 
   it('a second pass changes nothing', () => {
