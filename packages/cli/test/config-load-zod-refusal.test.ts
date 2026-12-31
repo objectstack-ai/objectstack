@@ -30,8 +30,10 @@ import { configLoadRefusal } from '../src/utils/config-load-refusal';
 import { linkSpec } from './helpers/define-stack-fixture.js';
 // Paid at collection, not inside a clocked case: `compile` reaches these through dynamic imports.
 import '@objectstack/objectql/core';
+import '@objectstack/platform-objects/identity';
 import '@objectstack/plugin-security';
 import '@objectstack/runtime';
+import '@objectstack/spec/migrations';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 
@@ -195,13 +197,13 @@ export default defineStack({ manifest: ${MANIFEST}, objects: [T] });
     expect(message).toContain('✗ name:');
   });
 
-  it('a stack the bundle frame is missing from names the config entry, never a guessed module', () => {
+  it('a stack the bundle frame is missing from names the config entry, never a guessed module', async () => {
     const parsed = z.object({ name: z.string() }).safeParse({ name: 1 });
     if (parsed.success) throw new Error('fixture parse unexpectedly succeeded');
     const error = parsed.error as unknown as Error & { issues: unknown[] };
     error.stack = 'ZodError: []\n    at defineView (file:///elsewhere/spec/dist/index.mjs:1:1)';
     const config = join(root, 'mixed', 'objectstack.config.ts');
-    const refusal = configLoadRefusal(error, config, undefined, join(root, 'mixed'));
+    const refusal = await configLoadRefusal(error, config, undefined, join(root, 'mixed'));
     expect(refusal.message).toMatch(
       /^objectstack\.config\.ts \(loading it threw; the stack does not say which module\) · Validation failed \(1 issue\):/,
     );

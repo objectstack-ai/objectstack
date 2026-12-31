@@ -679,6 +679,9 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#34796 — the node panel's header menu and its collapsed section for the node id.
   'engine.inspector.flowNode.moreActions': '更多操作',
   'engine.inspector.flowNode.developerInfo': '开发者信息',
+  'engine.inspector.flowNode.script.withoutSource': '此步骤运行一段脚本。只有能修改应用的人才能看到脚本内容。',
+  'engine.inspector.flowNode.script.capabilitiesHint': '除计算以外,脚本还可以调用什么。调用未授权的内容会让此步骤失败。',
+  'engine.inspector.flowNode.script.capabilityNotForStep': '（流程脚本不能授予此能力；请改用流程步骤）',
   // App nav inspector
   'engine.inspector.appNav.kind': '导航项',
   'engine.inspector.appNav.close': '关闭导航项',
@@ -4877,6 +4880,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.note.loopNotArray': '集合 “{ref}” 不是数组;运行时循环可能不会执行。',
   'engine.flowSim.note.loopCollectionNotList': '集合 “{ref}” 不是列表;运行时该循环在此失败。',
   'engine.flowSim.note.createCollectionNotList': '集合 “{ref}” 不是列表;运行时该步骤在此失败,不创建任何记录。',
+  'engine.flowSim.note.mockedScript': '脚本没有运行;模拟器只是经过这个步骤。',
   'engine.flowSim.note.mockedCall': '已模拟对 “{fn}” 的调用(未执行任何函数)。',
   'engine.flowSim.note.retiredAction':
     '已退役的 “{action}” 动作 —— 它从未投递过任何内容;请改用通知节点(Slack 请用连接器)。',

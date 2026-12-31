@@ -87,6 +87,9 @@ const DEFAULT_ACTION_TIMEOUT_MS = 5000;
 // a floor on a loaded host for the per-request paths, and a job's own
 // `timeoutMs` is already the declared place to state how long it needs.
 const DEFAULT_JOB_TIMEOUT_MS = 5000;
+// [#47329] A flow step's script gets what an action body gets: one step of a
+// run, that nobody's write waits inside of. `ScriptBody.timeoutMs` raises it.
+const DEFAULT_FLOW_TIMEOUT_MS = 5000;
 const DEFAULT_MEMORY_MB = 32;
 // Wall-clock backstop (ADR-0102 D1): the CPU budget bounds VM-active time, but a
 // body parked forever on a host call that never settles burns no CPU — the
@@ -155,6 +158,8 @@ export interface QuickJSScriptRunnerOptions {
    * when the job declares no `timeoutMs`. Default 5000.
    */
   jobTimeoutMs?: number;
+  /** Default per-invocation **CPU-time** budget for the script of a flow step (ms). Default 5000. */
+  flowTimeoutMs?: number;
   /**
    * Wall-clock ceiling (ms) — the backstop for a body stuck on a never-settling
    * host call. Effective ceiling is `max(this, cpuBudget)`, so it can never cut
@@ -318,6 +323,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       hookTimeoutMs: opts.hookTimeoutMs ?? resolveSandboxTimeoutMs('hook', DEFAULT_HOOK_TIMEOUT_MS),
       actionTimeoutMs: opts.actionTimeoutMs ?? resolveSandboxTimeoutMs('action', DEFAULT_ACTION_TIMEOUT_MS),
       jobTimeoutMs: opts.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS,
+      flowTimeoutMs: opts.flowTimeoutMs ?? DEFAULT_FLOW_TIMEOUT_MS,
       wallCeilingMs: opts.wallCeilingMs ?? resolveSandboxTimeoutMs('wallCeiling', DEFAULT_WALL_CEILING_MS),
       memoryMb: opts.memoryMb ?? DEFAULT_MEMORY_MB,
     };
@@ -396,7 +402,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
         ? this.opts.hookTimeoutMs
         : opts.origin.kind === 'job'
           ? this.opts.jobTimeoutMs
-          : this.opts.actionTimeoutMs;
+          : opts.origin.kind === 'flow'
+            ? this.opts.flowTimeoutMs
+            : this.opts.actionTimeoutMs;
     const explicit = [opts.timeoutMs, bodyTimeoutMs].filter((n): n is number => typeof n === 'number');
     return explicit.length > 0 ? Math.min(...explicit) : def;
   }
@@ -2925,6 +2933,9 @@ function throwCapabilityDenial(
     new Error(`${message.replace(/\.$/, '')}. Grant it by adding '${capability}' to the ${origin.kind}'s body.capabilities.`),
     { name: 'SandboxError', code: CAPABILITY_REFUSAL_CODE, status: CAPABILITY_REFUSAL_STATUS },
   );
+  // [#47329] A capability this kind of body is never granted: its owner says what to do instead.
+  const instead = origin.ungrantable?.(capability);
+  if (instead) refusal.message = `${message.replace(/\.$/, '')}. ${instead}`;
   throw hostErrorToVm(vm, refusal);
 }
 

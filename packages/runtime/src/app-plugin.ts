@@ -36,13 +36,14 @@ import { loadDisabledPackageIds } from './package-state-store.js';
 import { ensureDependentRulesUninstallGuard, readServedWithheldFieldReaders, servedWithheldFieldReadersMessage } from './domains/packages.js';
 import { asPackageStateStore, ensurePackageStateUninstallCleanup, PACKAGE_STATE_STORE_PLUGIN_NAME } from './package-state-host-store.js';
 import type { IFieldFileService, IMetadataService, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
-import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
+import { FIELD_FILE_SERVICE, FLOW_SCRIPT_RUNNER_SERVICE } from '@objectstack/spec/contracts';
 import { normalizeFlowFunctionEntry, type NormalizedFlowFunction } from '@objectstack/spec/automation';
 import { readServiceSelfInfo } from '@objectstack/spec/api';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { hookBodyRunnerFactory, actionBodyRunnerFactory } from './sandbox/body-runner.js';
+import { flowScriptRunnerFactory } from './sandbox/flow-script-runner.js';
 import { hookRefusalI18nReader } from './sandbox/hook-refusal-catalogue.js';
 import { bindAppArtifactHandlers, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
 import { installedPluginIdOf } from './installed-plugin-identity.js';
@@ -665,6 +666,8 @@ export class AppPlugin implements Plugin {
         // Same for the action runner — authored actions register in Phase 2's
         // authored-action re-sync and need the sandbox bridge in place (#2605).
         this.installDefaultActionBodyRunner(ctx);
+        // And the runner of the scripts that flow steps carry (#47329).
+        this.installFlowScriptRunner(ctx);
         // Feed per-hook execution time into the request-scoped perf collector
         // so the `Server-Timing` header can split "hook time" from "DB time".
         // Same boot point as the runners so it is in place before Phase 2 binds
@@ -1048,6 +1051,40 @@ export class AppPlugin implements Plugin {
         if (installed !== false) {
             ctx.logger.info('[AppPlugin] Installed default action body runner (runtime-authored actions can execute)');
         }
+    }
+
+    /**
+     * Register the runner of the script a flow's `script` step carries in
+     * `config.body` (#47329) as a kernel service. The automation service has no
+     * sandbox of its own and asks for the runner at each step. The first of
+     * several AppPlugins on one kernel registers it.
+     *
+     * `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` keeps the scripts of flows written in
+     * the environment from running, like the two switches above. The runner is
+     * registered all the same, because it also runs the ones that an app's own
+     * code ships; it carries the switch as `runsAuthoredScripts`.
+     */
+    private installFlowScriptRunner(ctx: PluginContext): void {
+        try {
+            if (ctx.getService(FLOW_SCRIPT_RUNNER_SERVICE)) return;
+        } catch { /* the first AppPlugin of this kernel */ }
+        const runsAuthoredScripts = process.env.OS_DISABLE_AUTHORED_FLOW_SCRIPTS !== '1';
+        if (!runsAuthoredScripts) {
+            ctx.logger.info('[AppPlugin] OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1 — runtime-authored flow scripts will not execute');
+        }
+        let ql: IObjectQLEngine | undefined;
+        try {
+            ql = ctx.getService<IObjectQLEngine>('objectql');
+        } catch {
+            return; // no engine on this kernel — nothing to wire
+        }
+        if (!ql) return;
+        ctx.registerService(FLOW_SCRIPT_RUNNER_SERVICE, flowScriptRunnerFactory(new QuickJSScriptRunner(), {
+            ql,
+            logger: ctx.logger,
+            appId: 'runtime-authored',
+            getService: (name) => ctx.getService(name),
+        }, { runsAuthoredScripts }));
     }
 
     /**

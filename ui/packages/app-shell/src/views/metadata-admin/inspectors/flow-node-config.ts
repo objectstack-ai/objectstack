@@ -56,7 +56,10 @@ export type FlowConfigFieldKind =
   // trigger-record field, a user, a team or an email address — rendered by
   // `FlowRecipientsField`, which writes only the spellings the messaging
   // service's recipient resolver reads.
-  | 'recipients';
+  | 'recipients'
+  // The script a `script` step carries (objectstack#47329): the whole sandboxed
+  // JS body, its text and its capabilities, rendered by `FlowScriptBodyField`.
+  | 'scriptBody';
 
 /**
  * What a `reference` field points at — the picker's data source. Most kinds
@@ -914,15 +917,17 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     // the keys its node's contract declares.
     { id: 'timeoutMs', path: ['timeoutMs'], label: 'Timeout (ms)', kind: 'number', placeholder: '30000' },
   ],
-  // Script — one thing: call a registered function (framework#1870).
-  // `function` + `inputs` + `outputVariable` is the whole authorable surface,
-  // reconciled against the spec-published `ScriptConfigSchema` (framework#4278).
+  // Script — one of two things: the step's own script in `body`, run in the
+  // server's sandbox (objectstack#47329), or a registered function
+  // (framework#1870). `body` + `function` + `inputs` + `outputVariable` is the
+  // whole authorable surface, reconciled against the spec-published
+  // `ScriptConfigSchema` (framework#4278).
   //
   // framework#4343 retired the other dispatch branches, and the form follows.
   // None of them ran: `actionType: 'email' | 'slack'` were logger-backed stubs
   // that reported success and delivered nothing (with `template` / `recipients`
   // / `variables` addressing a message no channel sent), inline `script` was
-  // never executed (the built-in runtime has no server-side JS sandbox), and
+  // never executed, and
   // any other `actionType` was a second spelling of `function`. Real delivery
   // is a `notify` node; Slack is a connector (or an `http` webhook).
   //
@@ -933,18 +938,22 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   // the replacement in its help text; `os migrate meta --from 16` rewrites the
   // stored metadata.
   script: [
+    cfg('body', 'Script', 'scriptBody', {
+      placeholder: 'return ctx.input.amount * 2;',
+      help: 'JavaScript the server runs in its sandbox. It reads the Inputs below as ctx.input and returns the value of this step. It reads and writes no records: use the record steps before and after it.',
+    }),
     cfg('function', 'Function', 'text', {
       placeholder: 'score_lead',
-      help: 'Registered function to call — declared via defineStack({ functions }). Required: it is what this step runs.',
+      help: 'Instead of a script: a function the app\'s code registers via defineStack({ functions }). A step has a script or a function, not both.',
     }),
     cfg('inputs', 'Inputs', 'keyValue', {
       // objectui#12101 — `inputs.*` is a value slot (ADR-0032 §2): a literal, or
       // a CEL value envelope evaluated in the flow's scope.
-      help: 'Values passed to the function. Each is a literal, or a CEL expression evaluated against the flow variables.',
+      help: 'Values the script reads as ctx.input, or the function gets as its input. Each is a literal, or a CEL expression evaluated against the flow variables.',
     }),
     cfg('outputVariable', 'Output variable', 'text', {
       placeholder: 'aiResult',
-      help: "Flow variable the function's return value is bound to, for later steps.",
+      help: 'Flow variable the returned value is bound to, for later steps.',
     }),
     cfg('actionType', 'Action type (retired)', 'text', {
       help: 'Retired in spec 17 — "email"/"slack" never delivered anything, and any other value was just the function name. Use a notify node for messages, a Slack connector for Slack, or move the name into Function.',
@@ -964,7 +973,7 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     }),
     cfg('script', 'Code (not executed, retired)', 'textarea', {
       placeholder: 'return { ok: true };',
-      help: 'Retired in spec 17 — inline scripts were NEVER executed by the built-in runtime (no server-side sandbox). Move the logic into a registered function and name it in Function.',
+      help: 'Retired in spec 17 — inline scripts were NEVER executed by the built-in runtime (no server-side sandbox). Move the logic into Script, or into a registered function named in Function.',
       refMode: 'expression',
       showWhen: { field: '__legacy__', equals: [] },
     }),
