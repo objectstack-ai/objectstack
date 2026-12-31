@@ -38,6 +38,7 @@ import type { CelLintIssue } from '../celAuthoring.js';
 import { useServerHoldAt } from '../draftVerdict.js';
 import { t, tFormat, useMetadataLocale } from '../i18n.js';
 import { OptionLiteralNotice, OptionValueSelect, choiceOptionsOf, optionLiteralVerdict, type ChoiceOption, type OptionLiteralVerdict } from './OptionValueField.js';
+import { InspectorComboField } from './InspectorComboField.js';
 import { listMembershipCel, listSubjectOperators, readListMembership } from './cel-list-membership.js';
 
 type Op = '==' | '!=' | '>' | '<' | '>=' | '<=' | 'truthy' | 'falsy' | 'contains' | 'notContains' | 'becomes' | 'changed';
@@ -1229,7 +1230,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     const visible = fields.filter((f) => !f.hidden);
     // With `labelSubjects`, a field reads by its label, its spelling beside it.
     const named = (spelling: string, label: string | undefined) =>
-      labelSubjects && label ? { value: spelling, label, hint: spelling } : { value: spelling, label: spelling, hint: undefined };
+      ({ value: spelling, label: labelSubjects && label ? label : spelling });
     // A label that only repeats the field's name is no label: the object-field
     // catalog (`useObjectFields`) fills an unlabelled field's label with its
     // name, and such a field reads as its spelling alone.
@@ -1240,7 +1241,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     // reads as the head of the group rather than as one more field.
     const previousOpts = includePrevious
       ? [
-          { value: 'previous', label: 'previous', hint: undefined },
+          { value: 'previous', label: 'previous' },
           ...visible.map((f) => {
             const label = labelOf(f);
             return named(
@@ -1250,7 +1251,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           }),
         ]
       : [];
-    const contextOpts = contextSubjects.map((c) => ({ value: c.value, label: c.label ?? c.value, hint: undefined }));
+    const contextOpts = contextSubjects.map((c) => ({ value: c.value, label: c.label ?? c.value }));
     return [...fieldOpts, ...previousOpts, ...contextOpts];
   }, [fields, fieldPrefix, includePrevious, contextSubjects, locale, labelSubjects]);
   // The raw-expression editor's CEL assists (#1582): field-existence lint +
@@ -1542,20 +1543,26 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
               )}
               <div className="flex items-center gap-1">
                 <div className="min-w-0 flex-1">
-                  <Select value={r.subject} onValueChange={(v) => update(rows.map((x, j) => j === i ? withSubject(x, v) : x))} disabled={disabled}>
-                    <SelectTrigger className="h-7 text-xs"><SelectValue placeholder={tLocal('engine.inspector.condition.subjectPlaceholder')} /></SelectTrigger>
-                    <SelectContent>
-                      {subjectOptions.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                          {o.hint && <span className="ms-1.5 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
-                        </SelectItem>
-                      ))}
-                      {r.subject && !subjectOptions.some((o) => o.value === r.subject) && (
-                        <SelectItem value={r.subject}>{r.subject}</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
+                  {/* The search box takes the focus while the list is open, so
+                      typed text filters the list and never reaches the value
+                      box beside it. Only a listed subject may be picked. */}
+                  <InspectorComboField
+                    ariaLabel={tLocal('engine.inspector.condition.subjectPlaceholder')}
+                    placeholder={tLocal('engine.inspector.condition.subjectPlaceholder')}
+                    searchPlaceholder={tLocal('engine.form.searchFields')}
+                    value={r.subject}
+                    onCommit={(v) => update(rows.map((x, j) => j === i ? withSubject(x, v) : x))}
+                    options={
+                      // A stored subject the mount does not list stays on the list as it is spelled.
+                      r.subject && !subjectOptions.some((o) => o.value === r.subject)
+                        ? [...subjectOptions, { value: r.subject, label: r.subject }]
+                        : subjectOptions
+                    }
+                    allowCustom={false}
+                    valueOnTrigger
+                    disabled={disabled}
+                    className="h-7 text-xs [&_.font-mono]:[unicode-bidi:isolate]"
+                  />
                 </div>
                 <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" disabled={disabled} aria-label={tLocal('engine.inspector.condition.remove')}
                   onClick={() => update(rows.filter((_, j) => j !== i))}>

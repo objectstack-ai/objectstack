@@ -415,7 +415,7 @@ describe('every mount names a field subject by its label (objectstack#34122)', (
   function openSubjects(label: string): void {
     const root = builderLabelled(label);
     fireEvent.click(within(root).getByRole('button', { name: 'Add condition' }));
-    fireEvent.keyDown(within(root).getAllByRole('combobox')[0], { key: 'ArrowDown' });
+    fireEvent.click(within(root).getAllByRole('combobox')[0]);
   }
 
   /** The labelled field reads `Status`, its spelling `record.status` the hint. */
@@ -427,7 +427,8 @@ describe('every mount names a field subject by its label (objectstack#34122)', (
   /** CONTROL — the unlabelled field reads as its spelling alone, with no hint. */
   async function expectSpellingOnly(): Promise<void> {
     const option = await screen.findByRole('option', { name: 'record.code' }, { timeout: 4000 });
-    expect(option.querySelector('.font-mono')).toBeNull();
+    expect(option).toHaveTextContent(/^record\.code$/);
+    expect(option.querySelector('.text-muted-foreground')).toBeNull();
   }
 
   for (const label of ['Visible when', 'Disabled when'] as const) {

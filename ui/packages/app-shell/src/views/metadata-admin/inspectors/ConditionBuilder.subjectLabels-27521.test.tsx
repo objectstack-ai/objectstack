@@ -23,6 +23,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const state = vi.hoisted(() => ({
   metadataClient: { get: vi.fn(async () => undefined), list: vi.fn(async () => [] as unknown[]), withPreviewDrafts() { return this; } },
@@ -59,7 +60,7 @@ function mount(includePrevious = false, labels = true) {
 async function openSubjects() {
   const trigger = screen.getAllByRole('combobox')[0];
   expect(trigger).toHaveTextContent(t('engine.inspector.condition.subjectPlaceholder', 'en-US'));
-  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.click(trigger);
   return within(await screen.findByRole('listbox')).getAllByRole('option');
 }
 
@@ -68,7 +69,7 @@ describe('ConditionBuilder · field subjects read by label (objectstack#27521)',
     mount();
     const options = await openSubjects();
     const texts = options.map((o) => o.textContent);
-    expect(texts).toContain('Estimated Hoursrecord.estimated_hours');
+    expect(texts).toContain('Estimated Hours record.estimated_hours');
     expect(texts).toContain('record.code');
     // The context subjects are unchanged.
     expect(texts).toContain('user.id');
@@ -87,7 +88,7 @@ describe('ConditionBuilder · field subjects read by label (objectstack#27521)',
   it('a previous-value subject names the field and that it is the value before the change', async () => {
     mount(true);
     const texts = (await openSubjects()).map((o) => o.textContent);
-    expect(texts).toContain('Estimated Hours (before the change)previous.estimated_hours');
+    expect(texts).toContain('Estimated Hours (before the change) previous.estimated_hours');
   });
 
   it('a mount that passes no `labelSubjects` reads labels: the default is on (objectstack#34122)', async () => {
@@ -97,7 +98,7 @@ describe('ConditionBuilder · field subjects read by label (objectstack#27521)',
     render(<ConditionBuilder value="" onCommit={vi.fn()} fields={FIELDS} />);
     fireEvent.click(screen.getByRole('button', { name: t('engine.inspector.condition.add', 'en-US') }));
     const texts = (await openSubjects()).map((o) => o.textContent);
-    expect(texts).toContain('Estimated Hoursrecord.estimated_hours');
+    expect(texts).toContain('Estimated Hours record.estimated_hours');
     expect(texts).toContain('record.code');
   });
 
@@ -109,7 +110,7 @@ describe('ConditionBuilder · field subjects read by label (objectstack#27521)',
     fireEvent.click(screen.getByRole('button', { name: t('engine.inspector.condition.add', 'en-US') }));
     const option = (await openSubjects()).find((o) => o.textContent?.includes('record.code'))!;
     expect(option.textContent).toBe('record.code');
-    expect(option.querySelector('.font-mono')).toBeNull();
+    expect(option.querySelector('.text-muted-foreground')).toBeNull();
   });
 
   it('CONTROL — a mount that opts out of labels lists the spellings', async () => {
@@ -117,5 +118,58 @@ describe('ConditionBuilder · field subjects read by label (objectstack#27521)',
     const texts = (await openSubjects()).map((o) => o.textContent);
     expect(texts).toContain('record.estimated_hours');
     expect(texts.some((x) => x?.includes('Estimated Hours'))).toBe(false);
+  });
+});
+
+describe('ConditionBuilder · the subject list is searched by typing (objectstack#47388)', () => {
+  const VISITOR = [
+    { name: 'visitor_name', label: '访客姓名', type: 'text' },
+    { name: 'deposit', label: '押金', type: 'number' },
+    { name: 'company', label: '公司', type: 'text' },
+  ];
+  const valueBox = () => screen.getByPlaceholderText(t('engine.inspector.condition.valuePlaceholder', 'en-US'));
+  const subject = () => screen.getByRole('combobox', { name: t('engine.inspector.condition.subjectPlaceholder', 'en-US') });
+
+  it.each([
+    ['its label', '押金'],
+    ['its machine name', 'depo'],
+  ])('typing %s in the open list leaves that field, Enter picks it, the value box is unchanged', async (_by, typed) => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<ConditionBuilder value={"record.company == 'Acme'"} onCommit={onCommit} fields={VISITOR} />);
+    await user.click(valueBox());
+    await user.click(screen.getAllByRole('combobox')[0]);
+    await user.keyboard(typed);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['押金 record.deposit']);
+    expect(valueBox()).toHaveValue('Acme');
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(subject()).toHaveTextContent('押金 record.deposit');
+    expect(onCommit.mock.calls.at(-1)?.[0]).toContain('record.deposit');
+    // Typed right after the pick: the closed list has given the focus to its trigger.
+    await user.keyboard('公司');
+    expect(valueBox()).toHaveValue('Acme');
+  });
+
+  it('a name no subject has cannot be picked', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<ConditionBuilder value={"record.company == 'Acme'"} onCommit={onCommit} fields={VISITOR} />);
+    await user.click(subject());
+    await user.keyboard('no_such_field{Enter}');
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('a stored subject the list does not have still shows, is listed, and nothing is written by opening it', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<ConditionBuilder value={"record.gone == 'Acme'"} onCommit={onCommit} fields={VISITOR} />);
+    expect(subject()).toHaveTextContent(/^record\.gone$/);
+    await user.click(subject());
+    expect(screen.getAllByRole('option').at(-1)).toHaveTextContent(/^record\.gone$/);
+    await user.keyboard('{Escape}');
+    expect(subject()).toHaveTextContent(/^record\.gone$/);
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });
