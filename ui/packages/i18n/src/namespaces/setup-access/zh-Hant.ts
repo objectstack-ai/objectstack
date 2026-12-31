@@ -1082,6 +1082,10 @@ const zhHant = {
         columnLabel: "存放組織 ID 的列", columnEveryTable: "所選的每張表都必須有這一列。",
       },
     },
+    assignmentRule: {
+      objectFirst: "請先選擇物件。",
+      fieldsMissing: "這個物件沒有以下欄位：{{fields}}。請先修改條件再儲存。",
+    },
     sharingRule: {
       record_unit: "記錄上的業務單位",
       record_unit_and_below: "記錄上的業務單位及下級",

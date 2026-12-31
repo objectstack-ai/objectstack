@@ -399,7 +399,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "Condición",
-        help: "Qué registros nuevos toma esta regla; déjela vacía para tomar todos los registros nuevos que ninguna regla anterior haya tomado. Se escribe como una expresión sobre el registro, por ejemplo record.priority == \"high\"."
+        help: "Qué registros nuevos toma esta regla; déjela vacía para tomar todos los registros nuevos que ninguna regla anterior haya tomado. También se puede escribir como una expresión sobre el registro, por ejemplo record.priority == \"high\"."
       },
       sort_order: {
         label: "Orden",
@@ -427,7 +427,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "Trabajo abierto",
-        help: "Obligatorio con «Menor carga»: qué registros cuentan como trabajo abierto de un miembro, escrito como una expresión sobre el registro, por ejemplo record.status != \"closed\"."
+        help: "Obligatorio con «Menor carga»: qué registros cuentan como trabajo abierto de un miembro. También se puede escribir como una expresión sobre el registro, por ejemplo record.status != \"closed\"."
       },
       active: {
         label: "Activo",

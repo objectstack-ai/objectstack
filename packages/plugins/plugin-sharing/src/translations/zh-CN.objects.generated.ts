@@ -399,7 +399,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "条件",
-        help: "该规则接收哪些新记录；留空则接收所有未被前面规则接收的新记录。写成针对记录的表达式，例如 record.priority == \"high\"。"
+        help: "该规则接收哪些新记录；留空则接收所有未被前面规则接收的新记录。也可以写成针对记录的表达式，例如 record.priority == \"high\"。"
       },
       sort_order: {
         label: "顺序",
@@ -427,7 +427,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "未完成工作",
-        help: "选择“负载最少”时必填：哪些记录算作成员的未完成工作，写成针对记录的表达式，例如 record.status != \"closed\"。"
+        help: "选择“负载最少”时必填：哪些记录算作成员的未完成工作。也可以写成针对记录的表达式，例如 record.status != \"closed\"。"
       },
       active: {
         label: "启用",

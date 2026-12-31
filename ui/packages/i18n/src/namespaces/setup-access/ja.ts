@@ -1108,6 +1108,10 @@ const ja = {
         columnEveryTable: "選択したすべてのテーブルにこの列が必要です。",
       },
     },
+    assignmentRule: {
+      objectFirst: "先にオブジェクトを選択してください。",
+      fieldsMissing: "このオブジェクトには次の項目がありません：{{fields}}。保存する前に条件を変更してください。",
+    },
     sharingRule: {
       record_unit: "レコード上のビジネスユニット",
       record_unit_and_below: "レコード上のビジネスユニットと下位階層",
