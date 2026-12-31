@@ -17,7 +17,9 @@
  *    over while all three connects are open;
  *  - a datasource that holds the app's own data is still waited for;
  *  - what a request, the admin page and a Test are told meanwhile;
- *  - an edit, a delete and a stop while the connect is open;
+ *  - an edit, a delete and a stop while the connect is open, or just opened;
+ *  - a package that registers meanwhile and names it as its default: refused,
+ *    never served by the default database;
  *  - the connects are bounded in number, and one that never ends is given up.
  *
  * No case waits for a clock: each waits for the event it is about. That the
@@ -27,7 +29,7 @@
 
 import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { BACKGROUND_CONNECT_CONCURRENCY, BackgroundConnects, PENDING_CONNECT_REASON } from '../background-connects.js';
 import type { IDatasourceAdminService } from '../contracts/index.js';
 import type { DatasourceConnectionSpec, IDatasourceDriverFactory } from '../contracts/datasource-driver-factory.js';
@@ -52,6 +54,7 @@ interface Gate {
   refuse(err: Error): void;
   disconnect: ReturnType<typeof vi.fn>;
   registerExternalObject: ReturnType<typeof vi.fn>;
+  syncSchema: ReturnType<typeof vi.fn>;
 }
 
 /** Builds only gated drivers and tells the case about each connect that began. */
@@ -63,13 +66,14 @@ function gatedFactory() {
     create: (spec) => {
       const disconnect = vi.fn(async () => {});
       const registerExternalObject = vi.fn(async () => {});
+      const syncSchema = vi.fn(async (_table: string) => {});
       return {
         connect: () => new Promise<void>((resolve, reject) => {
-          gates.push({ spec, open: resolve, refuse: reject, disconnect, registerExternalObject });
+          gates.push({ spec, open: resolve, refuse: reject, disconnect, registerExternalObject, syncSchema });
           for (const w of waiting) if (gates.length >= w.count) w.resolve();
         }),
         disconnect,
-        driver: { name: spec.name, supports: {}, disconnect, registerExternalObject, syncSchema: async () => {}, find: async () => [] },
+        driver: { name: spec.name, supports: {}, disconnect, registerExternalObject, syncSchema, find: async () => [] },
       };
     },
   };
@@ -98,7 +102,9 @@ const TENANT = { _packageId: 'app.ops', _provenance: 'org' };
 /** One boot of the real plugins on a real engine, up to and not including `start()`. */
 async function prepare(factory: IDatasourceDriverFactory, records: Array<Record<string, unknown>>, engineSetup: (ql: ObjectQL) => void = () => {}) {
   const ql = new ObjectQL();
-  ql.registerDriver({ name: 'default', supports: {}, find: async () => [] } as never, true);
+  const defaultInsert = vi.fn(async (_table: string, row: unknown) => row);
+  // `create`: the engine's insert reaches the driver through it.
+  ql.registerDriver({ name: 'default', supports: {}, find: async () => [], create: defaultInsert } as never, true);
   engineSetup(ql);
   const stores = new Map<string, Map<string, unknown>>([['datasource', new Map(records.map((r) => [r.name as string, r]))]]);
   const metadata = {
@@ -129,6 +135,10 @@ async function prepare(factory: IDatasourceDriverFactory, records: Array<Record<
     logger: { info() {}, warn() {}, error() {}, debug() {} },
   };
   const plugin = new DatasourceAdminServicePlugin({ driverFactory: factory });
+  // The engine's own plugin, for what its `init()` gives the engine; the services stay this fixture's.
+  const own = new Map(services);
+  await new ObjectQLPlugin(ql).init(ctx as never);
+  for (const [name, service] of own) services.set(name, service);
   await plugin.init(ctx as never);
   await new ExternalDatasourceServicePlugin().init(ctx as never);
   teardowns.push(() => plugin.destroy());
@@ -139,6 +149,8 @@ async function prepare(factory: IDatasourceDriverFactory, records: Array<Record<
     admin: services.get('datasource-admin') as IDatasourceAdminService,
     connection: services.get('datasource-connection') as DatasourceConnectionService,
     external: services.get('external-datasource') as { testConnection(name: string): Promise<unknown> },
+    defaultInsert,
+    write: (name: string, row: Record<string, unknown>) => ql.insert(name, row, { context: { isSystem: true } } as never),
     read: (name: string) => ql.find(name, { context: { isSystem: true } } as never),
   };
 }
@@ -308,6 +320,74 @@ describe('[#47406] while the connect is open', () => {
 
     expect(ql.getDriverByName('wh')).toBeUndefined();
     expect(unhandled).not.toHaveBeenCalled();
+  });
+});
+
+describe('[#47406] a package that registers while its default datasource is connecting', () => {
+  /** The package's own default, asked of the engine `ObjectQLPlugin` composes, with the real connection service. */
+  async function latePackage() {
+    const gated = gatedFactory();
+    const boot = await prepare(gated.factory, [stored('ledger')]);
+    await boot.start();
+    await gated.begun(1);
+    // Restored after the start (`os package install`), so the start could not count it as the app's own.
+    boot.ql.registerApp({
+      id: 'com.example.led', name: 'Ledger', version: '1.0.0', type: 'app', namespace: 'led', defaultDatasource: 'ledger',
+      objects: [object('led_note')],
+    } as never);
+    return { ...boot, ...gated };
+  }
+  const refused = { code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', message: expect.stringContaining(PENDING_CONNECT_REASON) };
+
+  it('its reads and writes are refused, never served by the default database; then they reach its own', async () => {
+    const { read, write, gate, plugin, ql, defaultInsert } = await latePackage();
+    await expect(write('led_note', { title: 'x' })).rejects.toMatchObject(refused);
+    await expect(read('led_note')).rejects.toMatchObject(refused);
+    expect(defaultInsert).not.toHaveBeenCalled();
+
+    gate('ledger').open();
+    await outsideConnected(plugin);
+    expect(ql.resolveEffectiveDatasource('led_note')).toBe('ledger');
+    // The package's own sync skipped the object, so this connect brings it to its database.
+    expect(gate('ledger').syncSchema.mock.calls.map(([table]) => table)).toEqual(['led_note']);
+    await expect(read('led_note')).resolves.toEqual([]);
+  });
+
+  it('they stay refused while an edit takes the connect over', async () => {
+    const { read, admin, begun, gates, gate } = await latePackage();
+    const edited = admin.updateDatasource('ledger', { config: { host: '127.0.0.2', port: 3306, database: 'x' } });
+    await begun(2);
+    await expect(read('led_note')).rejects.toMatchObject(refused);
+    gates[1].open();
+    await edited;
+    expect(gate('ledger').syncSchema.mock.calls.map(([table]) => table)).toEqual(['led_note']);
+    await expect(read('led_note')).resolves.toEqual([]);
+  });
+
+  it('control: once the connect has FAILED the default database serves them, as before', async () => {
+    const { ql, gate, plugin } = await latePackage();
+    gate('ledger').refuse(new Error('refused'));
+    await outsideConnected(plugin);
+    expect(ql.resolveEffectiveDatasource('led_note')).toBeUndefined();
+    expect(ql.getDriverForObject('led_note')?.name).toBe('default');
+  });
+});
+
+describe('[#47406] a stop or an edit right after the connection opened', () => {
+  // The connect goes on in a few microtasks after the driver opened: a stop at each of them.
+  it.each(Array.from({ length: 12 }, (_, i) => i))('a stop %i microtasks later leaves no driver and closes the connection', async (ticks) => {
+    const { factory, begun, gate } = gatedFactory();
+    const boot = await prepare(factory, [stored('wh')]);
+    await boot.start();
+    await begun(1);
+
+    gate('wh').open();
+    for (let i = 0; i < ticks; i += 1) await Promise.resolve();
+    await boot.plugin.destroy();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(boot.ql.getDriverByName('wh')).toBeUndefined();
+    expect(gate('wh').disconnect).toHaveBeenCalledTimes(1);
   });
 });
 

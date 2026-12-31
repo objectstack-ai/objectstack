@@ -44,6 +44,7 @@ import { equalByValue, objectExtensionContribution } from './engine-registration
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { applyProtection } from '@objectstack/spec/shared';
 import { describeAtRestFinding } from '@objectstack/spec/automation';
+import { DATASOURCE_CONNECTING_SLOT, connectingInKernel } from './connecting-datasources.js';
 // [#21777] The ONE "is this schema the remote's?" predicate, shared with `ObjectQL.syncSchemas`.
 import { isFederatedObject, isStampableColumn } from './federated-object.js';
 import { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
@@ -1065,6 +1066,8 @@ export class ObjectQLPlugin implements Plugin {
     // same way: a source, resolved at use. ⛔ `ownership-queue`, never the job
     // queue's `queue`.
     (this.ql as unknown as Record<symbol, unknown>)[OWNERSHIP_QUEUE_SOURCE_SLOT] = () => ctx.getService(OWNERSHIP_QUEUE_SERVICE);
+    // The routing asks which datasources are still connecting the same way: read per request.
+    (this.ql as unknown as Record<symbol, unknown>)[DATASOURCE_CONNECTING_SLOT] = (datasource: string) => connectingInKernel(ctx, datasource);
 
     // Register as provider for Core Kernel Services
     ctx.registerService('objectql', this.ql);
@@ -2915,19 +2918,12 @@ export class ObjectQLPlugin implements Plugin {
       this.ql.listUnavailableDatasources().filter((d) => d.kind === 'blocked').map((d) => d.name),
     );
 
-    let pendingConnects: { pendingConnect?(name: string): Promise<void> | undefined } | undefined;
-    try {
-      pendingConnects = ctx.getService('datasource-connection');
-    } catch {
-      // No connection service: nothing is still connecting.
-    }
-
     for (const obj of federated) {
       const driver: any = this.ql.getDriverForObject(obj.name);
       if (!driver) {
         const datasource = datasourceOf(obj.name);
         // Its connect is still under way, and binds its objects itself.
-        if (pendingConnects?.pendingConnect?.(datasource)) continue;
+        if (connectingInKernel(ctx, datasource)) continue;
         (blocked.has(datasource) ? denied : unbound).push(`${obj.name} -> datasource '${datasource}'`);
         continue;
       }

@@ -61,8 +61,7 @@ export class PendingConnect {
     try {
       await Promise.race([opening, givenUp]);
     } catch (err) {
-      // An adopted instance is the host's to close (ADR-0062 D5).
-      if (handle.ownership !== 'host') void opening.then(() => handle.disconnect?.()).catch(() => undefined);
+      void opening.then(() => closeUnlessHosts(handle)).catch(() => undefined);
       throw err;
     } finally {
       clearTimeout(timer);
@@ -79,6 +78,11 @@ export class PendingConnect {
   finish(): void {
     this.settle();
   }
+}
+
+/** Close a connection nothing will use; an adopted instance is the host's to close (ADR-0062 D5). */
+export async function closeUnlessHosts(handle: DatasourceDriverHandle): Promise<void> {
+  if (handle.ownership !== 'host') await handle.disconnect?.();
 }
 
 export class BackgroundConnects {
@@ -112,6 +116,21 @@ export class BackgroundConnects {
     return [...this.pending].filter(([, slot]) => slot.registered).map(([name]) => name);
   }
 
+  /** Run the connect that takes `name` over from a pending one: the name stays pending until this one's verdict. */
+  takeOver<T>(name: string, connect: (slot: PendingConnect) => Promise<T>): Promise<T> {
+    const slot = this.reserve(name);
+    return this.settle(name, slot, () => connect(slot));
+  }
+
+  private async settle<T>(name: string, slot: PendingConnect, connect: () => Promise<T>): Promise<T> {
+    try {
+      return await connect();
+    } finally {
+      slot.finish();
+      if (this.pending.get(name) === slot) this.pending.delete(name);
+    }
+  }
+
   /** Run `connect` for each reserved name, a bounded number at a time. Never rejects for a connect that failed. */
   async run(names: readonly string[], connect: (name: string, slot: PendingConnect) => Promise<void>): Promise<void> {
     const queue = names.flatMap((name) => {
@@ -122,14 +141,8 @@ export class BackgroundConnects {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const { name, slot } = next;
         if (slot.released) continue;
-        try {
-          await connect(name, slot);
-        } catch {
-          // `connect` recorded its verdict and reported it; the next one runs.
-        } finally {
-          slot.finish();
-          if (this.pending.get(name) === slot) this.pending.delete(name);
-        }
+        // A failed `connect` recorded its verdict and reported it; the next one runs.
+        await this.settle(name, slot, () => connect(name, slot)).catch(() => undefined);
       }
     };
     await Promise.all(Array.from({ length: Math.min(BACKGROUND_CONNECT_CONCURRENCY, queue.length) }, worker));

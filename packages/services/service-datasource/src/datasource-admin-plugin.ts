@@ -420,8 +420,8 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // with no engine registry serves no objects, so none can be bound.
     //
     // Resolved where it is used, never at `init()` (AGENTS.md, "Startup
-    // registry reads"). Two readers: the judgement of a datasource write
-    // (`listObjectsBoundTo`) and the pool's connect (`registerPool`, #27701).
+    // registry reads"). Its reader is the judgement of a datasource write
+    // (`listObjectsBoundTo`).
     const objectsBoundTo = (datasource: string): Array<{ name: unknown; external: unknown }> => {
       const registry = safeGetService<Partial<Pick<IObjectQLEngine, 'registry'>>>(ctx, 'objectql')?.registry;
       if (typeof registry?.getAllObjects !== 'function') return [];
@@ -440,12 +440,21 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // without it every read of them asks for a table named after the object.
     // The mode is read the way the driver factory reads it, so the gate and the
     // driver agree on what it is. One helper for every pool door.
+    //
+    // The engine says where an object is routed: a mapping rule and a package's
+    // `defaultDatasource` bind as `object.datasource` does, and the sync that ran
+    // when such an object registered skipped it if this pool was not open yet.
     const objectsToSync = (record: StoredDatasource): string[] => {
       const managed = (resolveDatasourceSchemaMode({ ...record, config: record.config ?? {} }) ?? 'managed') === 'managed';
-      return objectsBoundTo(record.name)
-        .filter((o) => managed || isFederatedObject(o))
-        .map((o) => o.name)
-        .filter((n): n is string => typeof n === 'string');
+      const engine = safeGetService<Partial<Pick<IObjectQLEngine, 'registry' | 'resolveEffectiveDatasource'>>>(ctx, 'objectql');
+      const objects = (engine?.registry?.getAllObjects?.() ?? []) as Array<{ name?: unknown; datasource?: unknown; external?: unknown }>;
+      return objects.flatMap((o) => (
+        typeof o?.name === 'string'
+        && (o.datasource === record.name || engine?.resolveEffectiveDatasource?.(o.name) === record.name)
+        && (managed || isFederatedObject(o))
+          ? [o.name]
+          : []
+      ));
     };
     this.objectsToSync = objectsToSync;
 
@@ -940,8 +949,10 @@ export class DatasourceAdminServicePlugin implements Plugin {
     const connection = this.connection;
     if (!connection || records.length === 0) return;
     for (const record of records) this.livePoolRecords.set(record.name, record);
+    const objectsToSync = this.objectsToSync;
     void connection.connectInBackground(records, (record) => ({
-      objects: this.objectsToSync(record as StoredDatasource),
+      // Read once the driver is registered: a package that registered meanwhile is in it.
+      get objects() { return objectsToSync(record as StoredDatasource); },
       context: { origin: 'runtime', trigger: 'runtime-admin' },
     }));
   }

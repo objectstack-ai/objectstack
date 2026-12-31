@@ -52,7 +52,7 @@ import {
   PROJECT_DATA_DIRECTORY,
   type DatasourceProvenance,
 } from './datasource-file-place.js';
-import { BackgroundConnects, PENDING_CONNECT_REASON, type PendingConnect } from './background-connects.js';
+import { BackgroundConnects, closeUnlessHosts, PENDING_CONNECT_REASON, type PendingConnect } from './background-connects.js';
 import type { Logger } from './logger.js';
 import type { IDataDriver, IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { ConnectorCredentialHandle, IConnectorCredentialSource } from '@objectstack/types';
@@ -650,8 +650,11 @@ export class DatasourceConnectionService {
     } = {},
   ): Promise<ConnectResult> {
     // This connect is the one that counts now: a pending one of the same name
-    // ends, unless its driver already serves and this one will only find it.
-    if (this.background.get(record.name)?.registered === false) this.background.release(record.name);
+    // ends, unless its driver already serves and this one will only find it. The
+    // name stays pending, so nothing is routed past it before this verdict.
+    if (this.background.get(record.name)?.registered === false) {
+      return this.background.takeOver(record.name, (slot) => this.runConnect(record, opts, slot));
+    }
     return this.runConnect(record, opts);
   }
 
@@ -661,7 +664,8 @@ export class DatasourceConnectionService {
    * is claimed for it, and a request that reaches it is refused as for a
    * datasource whose connect failed, saying that the connect is under way. A
    * name edited, deleted or connected by another door meanwhile is that door's.
-   * `optsFor` is asked when a connect begins, so it sees the objects bound by then.
+   * `optsFor` is asked when a connect begins; its `objects` is read once the
+   * driver is registered, so a getter there names the objects bound by then.
    *
    * Never rejects. ⛔ Not to be awaited by anything the start waits for.
    */
@@ -1059,8 +1063,15 @@ export class DatasourceConnectionService {
         ...(secret ? { secret } : {}),
         ...(credential ? { credential } : {}),
       });
-      if (slot) await slot.open(handle);
-      else if (typeof handle?.connect === 'function') await handle.connect();
+      if (slot) {
+        await slot.open(handle);
+        // Released after it opened. ⛔ No `await` from here to the registration
+        // below, or a release would fit in between again.
+        if (slot.released) {
+          await closeUnlessHosts(handle).catch(() => undefined);
+          throw new Error('released');
+        }
+      } else if (typeof handle?.connect === 'function') await handle.connect();
 
       // The engine routes a datasource to a driver by `driver.name === <datasource>`.
       // Prefer the factory's underlying engine driver (the `driver` escape hatch);
