@@ -150,4 +150,7 @@ export const zhHant: TranslationData = {
     biz_member: { label: '入門應用成員', description: '查看、新建並編輯公司、聯絡人與知識文章。' },
     biz_staff: { label: '入門應用員工', description: '查看並匯出公司、聯絡人與知識文章。' },
   },
+  knowledgeSources: {
+    biz_articles: { label: '知識文章', description: '已發布的知識文章，每一節是一個段落。' },
+  },
 };

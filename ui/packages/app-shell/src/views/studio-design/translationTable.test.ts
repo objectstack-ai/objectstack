@@ -224,8 +224,8 @@ describe('readDeclaredStack', () => {
     expect(objects.map((o) => o.name).at(-1)).toBe('sys_user');
     expect(referenced).toEqual(['sys_user']);
     expect(own).toEqual({ ...stack, objects: objects.slice(0, -1) });
-    // 16 list reads, 11 item reads, 1 platform object.
-    expect(requests).toBe(16 + 11 + 1);
+    // 17 list reads, 11 item reads, 1 platform object.
+    expect(requests).toBe(17 + 11 + 1);
     expect(fake.calls).toHaveLength(requests);
     expect(fake.calls).toContain('layered object sys_user ');
     expect(fake.peak()).toBeLessThanOrEqual(DECLARED_STACK_READ_CONCURRENCY);

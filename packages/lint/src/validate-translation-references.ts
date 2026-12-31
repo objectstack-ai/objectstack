@@ -181,6 +181,9 @@
  * environment, so a key naming one resolves and is never an orphan. Leaf keys
  * below the name are the schema's (`label` / `description`, strict).
  *
+ * `knowledgeSources.<name>` resolves against `KnowledgeSource.name`, the name
+ * `translateKnowledgeSource` looks a served source up by, with the same verdict.
+ *
  * ── Reports ──────────────────────────────────────────────────────────────
  *
  * `reports.<name>` resolves against `Report.name`, the name `translateReport`
@@ -261,7 +264,7 @@
  * is a key whose `COMPOSE_KEY_DISPOSITIONS` disposition puts it inside an
  * ADR-0130 D4 entry's assembled body: `objects` (#19064) plus `views`,
  * `pages`, `actions`, `apps`, `dashboards` and `flows` (#19349),
- * `positions`, `permissions` and `queues`, `reports`, `books`, and `mappings`.
+ * `positions`, `permissions`, `queues`, `knowledgeSources`, `reports`, `books`, and `mappings`.
  *
  * ⚠️ `apps` reads BOTH that carrier and `navigationContributions`, and they
  * answer different questions — what a sibling DECLARES, and what this package
@@ -308,7 +311,7 @@
  *     there, as nothing reads its key. Without `apps` the family is skipped.
  *     Every other family resolves into a collection the snapshot does not
  *     carry — views, pages, forms, stack-level actions, dashboards, flows,
- *     hooks, picklists, positions, queues, reports, mappings, books (whose implicit
+ *     hooks, picklists, positions, queues, knowledgeSources, reports, mappings, books (whose implicit
  *     per-package book is named by a package id the snapshot never sees) —
  *     and is skipped wholly. Measured on `examples/app-showcase`'s bundle:
  *     the full rule on that snapshot reports 85 orphans the whole stack does
@@ -757,6 +760,8 @@ interface Universe {
   permissionSets: Set<string>;
   /** Declared queue names (`Queue.name`) a `queues.<name>` key may name. */
   queues: Set<string>;
+  /** Knowledge-source names (`KnowledgeSource.name`) a `knowledgeSources.<name>` key may name. */
+  knowledgeSources: Set<string>;
   /** Report names (`Report.name`) a `reports.<name>` key may name. */
   reports: Set<string>;
   /** Import-mapping names (`Mapping.name`) a `mappings.<name>` key may name. */
@@ -1984,6 +1989,8 @@ function buildUniverse(stack: AnyRec): Universe {
   for (const anchor of AUDIENCE_ANCHOR_POSITIONS) positions.add(anchor);
   const permissionSets = namesOf('permissions');
   const queues = namesOf('queues');
+  // `knowledgeSources` carries disposition `concat` too, so a sibling's sources resolve.
+  const knowledgeSources = namesOf('knowledgeSources');
   // `reports` carries disposition `concat` too, so a sibling's reports resolve.
   const reports = namesOf('reports');
   // `mappings` carries disposition `concat` too, so a sibling's mappings resolve.
@@ -2030,6 +2037,7 @@ function buildUniverse(stack: AnyRec): Universe {
     positions,
     permissionSets,
     queues,
+    knowledgeSources,
     reports,
     mappings,
     books,
@@ -2690,11 +2698,12 @@ export function validateTranslationReferences(
         });
       }
 
-      // ── positions.<name> / permissions.<name> / queues.<name> / reports.<name> / mappings.<name> ──
+      // ── positions.<name> / permissions.<name> / queues.<name> / knowledgeSources.<name> / reports.<name> / mappings.<name> ──
       const namedItemGroups = [
         { group: 'positions', noun: 'position', known: universe.positions, hint: "Match the key to a position's `name`, or drop it." },
         { group: 'permissions', noun: 'permission set', known: universe.permissionSets, hint: "Match the key to a permission set's `name`, or drop it." },
         { group: 'queues', noun: 'queue', known: universe.queues, hint: "Match the key to a queue's `name`, or drop it." },
+        { group: 'knowledgeSources', noun: 'knowledge source', known: universe.knowledgeSources, hint: "Match the key to a knowledge source's `name`, or drop it." },
         { group: 'reports', noun: 'report', known: universe.reports, hint: "Match the key to a report's `name`, or drop it." },
         { group: 'mappings', noun: 'import mapping', known: universe.mappings, hint: "Match the key to an import mapping's `name`, or drop it." },
       ] as const;

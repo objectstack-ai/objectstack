@@ -21,6 +21,7 @@ import {
   translatePosition,
   translatePermissionSet,
   translateQueue,
+  translateKnowledgeSource,
   TRANSLATABLE_METADATA_TYPES,
 } from './i18n-resolver';
 // The fixtures are PARSED by the authoring schemas rather than hand-shaped, so
@@ -180,5 +181,41 @@ describe('queues', () => {
     const doc = queue();
     expect(translateQueue(doc, bundle, { locale: 'zh-CN' })).toBe(doc);
     expect(translateQueue(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
+  });
+});
+
+describe('knowledgeSources', () => {
+  const source = () => ({ name: 'kb_articles', label: 'Help articles', description: 'Published ones', source: { kind: 'object', object: 'kb_article' } });
+  const data = { knowledgeSources: { kb_articles: { label: '知识文章', description: '已发布的文章' } } };
+  const zh: TranslationBundle = { 'zh-CN': data };
+
+  it('opens at all three doors — bundle entry, platform bundle and registered item', () => {
+    expect(TranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(PlatformTranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(TranslationItemSchema.safeParse({ locale: 'zh-CN', ...data }).success).toBe(true);
+  });
+
+  it('closes the face at `label` and `description`', () => {
+    const result = TranslationDataSchema.safeParse({ knowledgeSources: { x: { content: 'nope' } } });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => i.code)).toContain('unrecognized_keys');
+  });
+
+  it('renames the singular group, the type name and the `title` spelling', () => {
+    expect(() => TranslationDataSchema.parse({ knowledgeSource: { q: { label: 'x' } } })).toThrow(/knowledgeSources/);
+    expect(() => TranslationDataSchema.parse({ knowledge_source: { q: { label: 'x' } } })).toThrow(/knowledgeSources/);
+    expect(() => TranslationDataSchema.parse({ knowledgeSources: { q: { title: 'x' } } })).toThrow(/label/);
+  });
+
+  it('is registered in the dispatch table, so `GET /meta/knowledge_source` follows', () => {
+    expect(TRANSLATABLE_METADATA_TYPES.has('knowledge_source')).toBe(true);
+    const out = translateMetadataDocument('knowledge_source', source(), zh, { locale: 'zh-Hans' });
+    expect(out).toEqual({ ...source(), label: '知识文章', description: '已发布的文章' });
+  });
+
+  it('returns the same document when its own group has nothing for it', () => {
+    const doc = source();
+    expect(translateKnowledgeSource(doc, { en: { queues: { kb_articles: { label: 'A queue' } } } }, { locale: 'en' })).toBe(doc);
+    expect(translateKnowledgeSource(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
   });
 });

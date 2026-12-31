@@ -165,4 +165,7 @@ export const ar: TranslationData = {
     biz_member: { label: 'أعضاء «البداية»', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها.' },
     biz_staff: { label: 'موظفو «البداية»', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة ويصدّرها.' },
   },
+  knowledgeSources: {
+    biz_articles: { label: 'مقالات المساعدة', description: 'مقالات المساعدة المنشورة، مقطع واحد لكل قسم.' },
+  },
 };
