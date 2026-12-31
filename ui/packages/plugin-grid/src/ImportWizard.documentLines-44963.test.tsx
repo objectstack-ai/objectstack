@@ -154,7 +154,7 @@ describe('a saved mapping that brings documents with their lines', () => {
     expect(screen.getByTestId('import-preview-cell-0-2')).toHaveAccessibleName(expect.stringMatching(/^Order line · Supplier\b/));
     fireEvent.click(screen.getByTestId('import-validate-btn'));
     // The server does not say which of the two a name both objects have is.
-    expect(await screen.findByTestId('import-refused-document-0')).toHaveTextContent('Row 2: Supplier / Order line · Supplier: ');
+    await waitFor(() => expect(screen.getByTestId('import-refused-document-0')).toHaveTextContent('Row 2: Supplier / Order line · Supplier: '));
     expect(screen.getByTestId('import-refused-document-2')).toHaveTextContent('Row 4: Order line · Order No.: "ten"');
   });
 
@@ -176,7 +176,7 @@ describe('a saved mapping that brings documents with their lines', () => {
     const next = await screen.findByTestId('import-next-btn');
     await waitFor(() => expect(screen.getByTestId('import-saved-mapping-summary')).toHaveTextContent('Order line · Amount'));
     fireEvent.click(next);
-    expect(await screen.findByTestId('import-refused-document-0')).toHaveTextContent('Row 2: Amount: "lots"');
+    await waitFor(() => expect(screen.getByTestId('import-refused-document-0')).toHaveTextContent('Row 2: Amount: "lots"'));
   });
 
   it('says nothing of a replacement where the mapping only adds', async () => {
