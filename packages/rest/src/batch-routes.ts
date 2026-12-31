@@ -73,6 +73,7 @@ import { applyDroppedFieldsHeader, handleRouteError, type RouteErrorOptions } fr
 const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: true };
 import { createRunLength, rowsTogetherOf } from './batch-create-runs.js';
 import { lockVersionedRows, lockableVersionedRows } from './batch-version-lock.js';
+import { withMisplacedAtomic } from './misplaced-atomic.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
     apiAccessDenialFromEnable,
@@ -979,7 +980,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     if (this.enforceBatchSize(res, parsedUpdate.data.records.length, maxBatch, req.params?.object)) return;
                     if (refuseRowVersionToken(res, parsedUpdate.data.records)) return;
                     const updateManyRequest: ServerScopedDataRequest<UpdateManyDataRequest> = {
-                        ...parsedUpdate.data,
+                        // [#47239] The parsed body, plus an `atomic` it lost: the protocol refuses that one.
+                        ...withMisplacedAtomic(parsedUpdate.data, updateManyInput),
                         ...(environmentId ? { environmentId } : {}),
                         ...(context ? { context } : {}),
                     };
@@ -1044,7 +1046,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // round-trip count.
                     if (this.enforceBatchSize(res, parsed.data.ids.length, maxBatch, req.params?.object)) return;
                     const deleteManyRequest: ServerScopedDataRequest<DeleteManyDataRequest> = {
-                        ...parsed.data,
+                        // [#47239] As on updateMany: a stripped `atomic` is refused, not lost.
+                        ...withMisplacedAtomic(parsed.data, deleteManyInput),
                         ...(environmentId ? { environmentId } : {}),
                         ...(context ? { context } : {}),
                     };
