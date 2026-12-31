@@ -93,7 +93,7 @@ export function timeZoneIds(): readonly string[] {
 
 /** The city a zone id spells: `America/New_York` → `New York`. */
 function cityInId(zone: string): string {
-  return (zone.split('/').pop() ?? zone).replaceAll('_', ' ');
+  return (zone.split('/').pop() ?? zone).replace(/_/g, ' ');
 }
 
 /** The zone's city in the language of `cities`, or the one its id spells. */
@@ -155,7 +155,7 @@ export function timeZoneLabel(zone: string, cities: TimeZoneCities | undefined):
 
 /** Case, accents and the id's underscores do not matter to a search. */
 function searchable(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('_', ' ');
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/_/g, ' ');
 }
 
 /** The zones a picker lists: the caller's common ones first, then every other. */
