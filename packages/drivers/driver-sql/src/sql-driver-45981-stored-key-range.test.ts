@@ -84,7 +84,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         } as never);
         (driver as unknown as { logger: unknown }).logger = SILENT;
         await drop();
-        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x', several varchar(12), several_json json";
+        const required = "must int not null default 5, must_text varchar(20) not null default 'x', must_uuid binary(16) not null default 'x', several varchar(13), several_json json";
         await run(`create table ${T} (id varchar(20) primary key, title varchar(20), hits int not null default 1, quantity int, ` +
           `${COLUMNS.map(([name, type]) => `${name} ${type}`).join(', ')}, ${required})`);
         await run(`create table ${FILLED} (id varchar(20) primary key, parent int not null)`);
