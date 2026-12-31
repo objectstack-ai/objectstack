@@ -204,6 +204,9 @@ const fr = {
     email: "Veuillez saisir une adresse e-mail valide",
     url: "Veuillez saisir une URL valide",
     pattern: "Le format de {{field}} est invalide",
+    wholeNumber: "{{field}} doit être un nombre entier",
+    decimalPlaces: "Décimales autorisées dans {{field}} : {{places}}",
+    step: "{{field}} n’accepte pas {{value}}. La valeur acceptée la plus proche est {{nearest}}.",
     formInvalidJoiner: ", ",
     unique: "{{field}} doit être unique",
   },
@@ -4099,6 +4102,7 @@ const fr = {
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
     blockFailed: 'Échec de l’affichage du composant',
+    partNotLoaded: 'Une partie de cette page n’a pas été chargée. L’application a peut-être été mise à jour, ou la connexion a été interrompue. Actualisez la page pour réessayer.',
     namedBlockFailed: 'Échec de l’affichage du composant « {{type}} »',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4203,6 +4207,10 @@ const fr = {
     starredWhen: "Ajouté aux favoris {{time}}",
     allFavorites: "Tous les favoris",
     favoritesUnowned: "Autres",
+    favoriteMenuItems: "Entrées de menu",
+    favoriteContent: "Contenus",
+    menuItemGone: "N’est plus dans le menu de l’application",
+    menuItemOwnAppOnly: "Utilisable uniquement depuis le menu de son application",
     otherArea: "Autres",
     favoriteEvicted: "Limite de {{max}} favoris atteinte : « {{name}} » a été retiré des favoris",
     allReports: "Tous les rapports",
@@ -4655,6 +4663,7 @@ const fr = {
         record: "Enregistrement",
         metadata: "Métadonnées",
         conversation: "Conversation",
+        nav: "Entrée de menu",
       },
     },
     starredApps: {
@@ -4887,6 +4896,7 @@ const fr = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" déplacé dans la corbeille',
     movedToRecycleBin: '{{label}} déplacé dans la corbeille',
+    recycleBin: "Corbeille",
   },
   objectViewActions: {
     renameFailed: "Impossible de renommer la vue",

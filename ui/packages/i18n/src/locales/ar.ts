@@ -216,6 +216,9 @@ const ar = {
     email: "يرجى إدخال بريد إلكتروني صالح",
     url: "يرجى إدخال رابط صالح",
     pattern: "صيغة {{field}} غير صالحة",
+    wholeNumber: "يجب أن يكون {{field}} عددًا صحيحًا",
+    decimalPlaces: "عدد المنازل العشرية المسموح بها في {{field}}: {{places}}",
+    step: "لا يقبل {{field}} القيمة {{value}}. أقرب قيمة مقبولة هي {{nearest}}.",
     formInvalidJoiner: "، ",
     unique: "{{field}} يجب أن يكون فريداً",
   },
@@ -4395,6 +4398,7 @@ const ar = {
     forbidden: "تم رفض الوصول.",
     unknown: "حدث خطأ غير متوقع.",
     blockFailed: 'تعذّر عرض المكوّن',
+    partNotLoaded: 'لم يُحمَّل جزء من هذه الصفحة. ربما جرى تحديث التطبيق أو انقطع الاتصال. حدّث الصفحة للمحاولة مرة أخرى.',
     namedBlockFailed: 'تعذّر عرض المكوّن «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4505,6 +4509,10 @@ const ar = {
     starredWhen: "أُضيف إلى المفضلة {{time}}",
     allFavorites: "كل المفضلة",
     favoritesUnowned: "أخرى",
+    favoriteMenuItems: "عناصر القائمة",
+    favoriteContent: "المحتوى",
+    menuItemGone: "لم يعد في قائمة التطبيق",
+    menuItemOwnAppOnly: "يعمل من قائمة تطبيقه فقط",
     otherArea: "أخرى",
     favoriteEvicted: "تم بلوغ الحد الأقصى للمفضلة ({{max}}): أُزيل «{{name}}» من المفضلة",
     allReports: "كل التقارير",
@@ -4981,6 +4989,7 @@ const ar = {
         record: "سجل",
         metadata: "البيانات الوصفية",
         conversation: "محادثة",
+        nav: "عنصر قائمة",
       },
     },
     starredApps: {
@@ -5228,6 +5237,7 @@ const ar = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: 'تم نقل {{label}} "{{name}}" إلى سلة المحذوفات',
     movedToRecycleBin: 'تم نقل {{label}} إلى سلة المحذوفات',
+    recycleBin: "سلة المحذوفات",
   },
   objectViewActions: {
     renameFailed: "تعذر إعادة تسمية العرض",

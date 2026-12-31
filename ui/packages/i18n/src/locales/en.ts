@@ -274,6 +274,9 @@ const en = {
     email: 'Please enter a valid email address',
     url: 'Please enter a valid URL',
     pattern: '{{field}} format is invalid',
+    wholeNumber: '{{field}} must be a whole number',
+    decimalPlaces: 'Decimal places allowed in {{field}}: {{places}}',
+    step: '{{field}} does not accept {{value}}. The nearest value it accepts is {{nearest}}.',
     // Separator between the field labels a form names in one sentence: the
     // record form's clear-on-hide notice (`form.clearedOnHide`) and
     // faulted-`visibleWhen` refusal (`form.visibleWhenFaulted`), and the
@@ -4826,6 +4829,8 @@ const en = {
     unknown: 'An unexpected error occurred.',
     // objectstack#44828 — What a block that threw while drawing leaves in its place.
     blockFailed: 'Component failed to render',
+    // The script of a lazily loaded part failed to load (objectstack#47411).
+    partNotLoaded: 'Part of this page did not load. The app may have been updated, or the connection dropped. Refresh the page to try again.',
     namedBlockFailed: 'Component "{{type}}" failed to render',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4933,6 +4938,10 @@ const en = {
     starredWhen: 'Starred {{time}}',
     allFavorites: 'All favorites',
     favoritesUnowned: 'Other',
+    favoriteMenuItems: 'Menu items',
+    favoriteContent: 'Content',
+    menuItemGone: 'No longer in the app’s menu',
+    menuItemOwnAppOnly: 'Works only from its own app’s menu',
     otherArea: 'Other',
     favoriteEvicted: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
     allReports: 'All reports',
@@ -5397,6 +5406,7 @@ const en = {
         record: 'Record',
         metadata: 'Metadata',
         conversation: 'Conversation',
+        nav: 'Menu item',
       },
     },
     starredApps: {
@@ -5910,6 +5920,8 @@ const en = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" moved to the recycle bin',
     movedToRecycleBin: '{{label}} moved to the recycle bin',
+    // That toast's button that opens the recycle bin (objectstack#47369).
+    recycleBin: 'Recycle bin',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',

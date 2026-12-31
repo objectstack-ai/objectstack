@@ -202,6 +202,9 @@ const ja = {
     email: "有効なメールアドレスを入力してください",
     url: "有効なURLを入力してください",
     pattern: "{{field}}の形式が正しくありません",
+    wholeNumber: "{{field}}は整数で入力してください",
+    decimalPlaces: "{{field}}で使用できる小数点以下の桁数：{{places}}",
+    step: "{{field}}に{{value}}は入力できません。入力できる最も近い値は{{nearest}}です。",
     formInvalidJoiner: "、",
     unique: "{{field}}は一意である必要があります",
   },
@@ -4006,6 +4009,7 @@ const ja = {
     forbidden: "アクセスが拒否されました。",
     unknown: "予期しないエラーが発生しました。",
     blockFailed: 'コンポーネントを表示できませんでした',
+    partNotLoaded: 'このページの一部を読み込めませんでした。アプリが更新されたか、接続が切れた可能性があります。ページを更新してもう一度お試しください。',
     namedBlockFailed: 'コンポーネント「{{type}}」を表示できませんでした',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4108,6 +4112,10 @@ const ja = {
     starredWhen: "{{time}}にお気に入り登録",
     allFavorites: "すべてのお気に入り",
     favoritesUnowned: "その他",
+    favoriteMenuItems: "メニュー項目",
+    favoriteContent: "コンテンツ",
+    menuItemGone: "アプリのメニューにはもうありません",
+    menuItemOwnAppOnly: "所属アプリのメニューからのみ使用できます",
     otherArea: "その他",
     favoriteEvicted: "お気に入りの上限（{{max}} 件）に達したため、「{{name}}」をお気に入りから外しました",
     allReports: "すべてのレポート",
@@ -4552,6 +4560,7 @@ const ja = {
         record: "レコード",
         metadata: "メタデータ",
         conversation: "会話",
+        nav: "メニュー項目",
       },
     },
     starredApps: {
@@ -4780,6 +4789,7 @@ const ja = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: "{{label}}「{{name}}」をごみ箱に移動しました",
     movedToRecycleBin: "{{label}} をごみ箱に移動しました",
+    recycleBin: "ごみ箱",
   },
   objectViewActions: {
     renameFailed: "ビューの名前変更に失敗しました",

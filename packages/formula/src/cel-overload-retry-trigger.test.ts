@@ -145,7 +145,8 @@ describe('ADR-0032 §1c hydration retry — what arms it (#6679)', () => {
 
     it('hydrates a string-serialized date field and re-evaluates (#1530)', () => {
       const { result, reads } = evaluateCountingReads(
-        'record.end_date <= daysFromNow(60)',
+        // An ordering reads the text without a retry (#47410); a subtraction still needs it.
+        'daysFromNow(60) - record.end_date > duration("1h")',
         'end_date',
         '2026-06-20',
       );

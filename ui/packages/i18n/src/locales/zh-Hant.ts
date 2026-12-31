@@ -211,6 +211,9 @@ const zhHant = {
     email: '請輸入有效的郵箱地址',
     url: '請輸入有效的URL',
     pattern: '{{field}}格式不正確',
+    wholeNumber: '{{field}}必須是整數',
+    decimalPlaces: '{{field}}最多可填的小數位數：{{places}}',
+    step: '{{field}}不接受 {{value}}，最接近的可用值是 {{nearest}}。',
     formInvalidJoiner: '、',
     unique: '{{field}}必須唯一',
   },
@@ -4153,6 +4156,7 @@ const zhHant = {
     forbidden: '訪問被拒絕。',
     unknown: '發生未知錯誤。',
     blockFailed: '此元件未能顯示',
+    partNotLoaded: '頁面有一部分沒有加載出來，可能是應用剛更新過，或者網路斷開了。請重新整理頁面重試。',
     namedBlockFailed: '元件“{{type}}”未能顯示',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4255,6 +4259,10 @@ const zhHant = {
     starredWhen: '{{time}}收藏',
     allFavorites: '全部收藏',
     favoritesUnowned: '其他',
+    favoriteMenuItems: '選單項',
+    favoriteContent: '內容',
+    menuItemGone: '已不在該應用的選單中',
+    menuItemOwnAppOnly: '只能在所屬應用的選單中使用',
     otherArea: '其他',
     favoriteEvicted: '已達 {{max}} 個上限，「{{name}}」已移出收藏',
     allReports: '全部報表',
@@ -4695,6 +4703,7 @@ const zhHant = {
         record: '記錄',
         metadata: '中繼資料',
         conversation: '對話',
+        nav: '選單項',
       },
     },
     starredApps: {
@@ -5165,6 +5174,7 @@ const zhHant = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
     movedToRecycleBin: '{{label}}已移入回收站',
+    recycleBin: '回收站',
   },
   objectViewActions: {
     renameFailed: '重新命名檢視失敗',

@@ -209,6 +209,9 @@ const ru = {
     email: "Пожалуйста, введите корректный адрес электронной почты",
     url: "Пожалуйста, введите корректный URL",
     pattern: "Неверный формат поля {{field}}",
+    wholeNumber: "Значение поля «{{field}}» должно быть целым числом",
+    decimalPlaces: "Допустимое число знаков после запятой в поле «{{field}}»: {{places}}",
+    step: "Поле «{{field}}» не принимает значение {{value}}. Ближайшее допустимое значение: {{nearest}}.",
     formInvalidJoiner: ", ",
     unique: "{{field}} должно быть уникальным",
   },
@@ -4207,6 +4210,7 @@ const ru = {
     forbidden: "Доступ запрещён.",
     unknown: "Произошла непредвиденная ошибка.",
     blockFailed: 'Не удалось отобразить компонент',
+    partNotLoaded: 'Часть страницы не загрузилась. Возможно, приложение обновилось или прервалось соединение. Обновите страницу, чтобы повторить попытку.',
     namedBlockFailed: 'Не удалось отобразить компонент «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4313,6 +4317,10 @@ const ru = {
     starredWhen: "Добавлено в избранное {{time}}",
     allFavorites: "Всё избранное",
     favoritesUnowned: "Другое",
+    favoriteMenuItems: "Пункты меню",
+    favoriteContent: "Содержимое",
+    menuItemGone: "Больше нет в меню приложения",
+    menuItemOwnAppOnly: "Работает только из меню своего приложения",
     otherArea: "Другое",
     favoriteEvicted: "Достигнут предел в {{max}} избранных: «{{name}}» удалено из избранного",
     allReports: "Все отчёты",
@@ -4774,6 +4782,7 @@ const ru = {
         record: "Запись",
         metadata: "Метаданные",
         conversation: "Диалог",
+        nav: "Пункт меню",
       },
     },
     starredApps: {
@@ -5013,6 +5022,7 @@ const ru = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" перемещён в корзину',
     movedToRecycleBin: '{{label}} перемещён в корзину',
+    recycleBin: "Корзина",
   },
   objectViewActions: {
     renameFailed: "Не удалось переименовать представление",

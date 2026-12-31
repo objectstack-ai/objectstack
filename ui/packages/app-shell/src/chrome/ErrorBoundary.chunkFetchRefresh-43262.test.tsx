@@ -92,3 +92,29 @@ describe('ErrorBoundary default — a chunk that failed to load (objectstack#432
     expect(screen.queryByRole('button', { name: REFRESH })).toBeNull();
   });
 });
+
+describe('ErrorBoundary default — what it says of a chunk that failed to load (objectstack#47411)', () => {
+  it("says a sentence, never the script's address", () => {
+    thrown = new TypeError(CHUNK_ERROR);
+    const { container } = render(
+      <ErrorBoundary>
+        <Page />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText('errors.partNotLoaded')).toBeTruthy();
+    // The stack in the development-only details still carries it.
+    container.querySelector('details')?.remove();
+    expect(container.textContent).not.toContain('http');
+  });
+
+  it('CONTROL: any other error keeps its own message', () => {
+    thrown = new Error('page exploded');
+    render(
+      <ErrorBoundary>
+        <Page />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText('page exploded')).toBeTruthy();
+    expect(screen.queryByText('errors.partNotLoaded')).toBeNull();
+  });
+});

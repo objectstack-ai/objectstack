@@ -202,6 +202,9 @@ const de = {
     email: "Bitte geben Sie eine gültige E-Mail-Adresse ein",
     url: "Bitte geben Sie eine gültige URL ein",
     pattern: "{{field}} hat ein ungültiges Format",
+    wholeNumber: "{{field}} muss eine ganze Zahl sein",
+    decimalPlaces: "Zulässige Nachkommastellen in {{field}}: {{places}}",
+    step: "{{field}} akzeptiert {{value}} nicht. Der nächste zulässige Wert ist {{nearest}}.",
     formInvalidJoiner: ", ",
     unique: "{{field}} muss eindeutig sein",
   },
@@ -4004,6 +4007,7 @@ const de = {
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
     blockFailed: 'Komponente konnte nicht angezeigt werden',
+    partNotLoaded: 'Ein Teil dieser Seite wurde nicht geladen. Möglicherweise wurde die App aktualisiert oder die Verbindung unterbrochen. Aktualisieren Sie die Seite, um es erneut zu versuchen.',
     namedBlockFailed: 'Komponente „{{type}}“ konnte nicht angezeigt werden',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4106,6 +4110,10 @@ const de = {
     starredWhen: "Als Favorit markiert {{time}}",
     allFavorites: "Alle Favoriten",
     favoritesUnowned: "Sonstige",
+    favoriteMenuItems: "Menüeinträge",
+    favoriteContent: "Inhalte",
+    menuItemGone: "Nicht mehr im Menü der App",
+    menuItemOwnAppOnly: "Nur über das Menü der eigenen App nutzbar",
     otherArea: "Sonstiges",
     favoriteEvicted: "Limit von {{max}} Favoriten erreicht: „{{name}}“ wurde aus den Favoriten entfernt",
     allReports: "Alle Berichte",
@@ -4550,6 +4558,7 @@ const de = {
         record: "Datensatz",
         metadata: "Metadaten",
         conversation: "Unterhaltung",
+        nav: "Menüeintrag",
       },
     },
     starredApps: {
@@ -4778,6 +4787,7 @@ const de = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: "{{label}} „{{name}}“ in den Papierkorb verschoben",
     movedToRecycleBin: "{{label}} in den Papierkorb verschoben",
+    recycleBin: "Papierkorb",
   },
   objectViewActions: {
     renameFailed: "Ansicht konnte nicht umbenannt werden",

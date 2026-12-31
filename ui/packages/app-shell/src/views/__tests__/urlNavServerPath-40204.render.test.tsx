@@ -38,6 +38,8 @@ import { SchemaRenderer, MetadataCtx } from '@object-ui/react';
 import { NavTargetLink } from '@object-ui/layout';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import '../nav-menu-renderer';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
 
 const SERVER_URL = '/api/v1/cloud/environments/production/detail';
 
@@ -154,8 +156,8 @@ describe('objectstack#40204 — every surface that opens a menu target shares th
     ['the `nav:menu` block', '../nav-menu-renderer.tsx', /<NavTargetLink to=\{href\}/],
     ['the design-mode menu', '../../layout/DesignModeMenu.tsx', /<NavTargetLink to=\{href\}/],
     ['the search results page', '../SearchResultsPage.tsx', /<NavTargetLink key=\{item\.id\} to=\{item\.href\}/],
-    ['the compact favourite row', '../../layout/sidebarContentFavorites.tsx', /<NavTargetLink\s+to=\{favorite\.href\}\s+\{\.\.\.\(drag/],
-    ['the All favourites row', '../../layout/sidebarContentFavorites.tsx', /<NavTargetLink\s+to=\{favorite\.href\}\s+title=/],
+    ['the workbench favourite row', '../../layout/workbenchMenuFavorites.tsx', /<NavTargetLink\s+to=\{face\.href\}\s+data-testid="workbench-favorite-row"\s+\{\.\.\.\(drag/],
+    ['the All favourites row', '../../layout/sidebarContentFavorites.tsx', /<NavTargetLink\s+to=\{href\}\s+title=/],
     // Its Recent and Starred rows keep router links: their hrefs are console
     // routes (records, objects, dashboards, pages), never a menu entry's url.
     ['the sidebar favourite row', '../../layout/UnifiedSidebar.tsx', /<NavTargetLink\s+to=\{item\.href\}\s+\{\.\.\.\(drag/, false],
@@ -163,7 +165,7 @@ describe('objectstack#40204 — every surface that opens a menu target shares th
     const src = read(file);
     expect(src).toMatch(pattern);
     // No router link of its own takes a menu target's href.
-    if (onlyLink) expect(src).not.toMatch(/<Link\s+(key=\{item\.id\}\s+)?to=\{(href|item\.href|favorite\.href)\}/);
+    if (onlyLink) expect(src).not.toMatch(/<Link\s+(key=\{item\.id\}\s+)?to=\{(href|item\.href|favorite\.href|face\.href)\}/);
   });
 
   // Surfaces that NAVIGATE imperatively: each reads `server` and loads the document.

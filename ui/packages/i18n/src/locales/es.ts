@@ -209,6 +209,9 @@ const es = {
     email: "Por favor, introduzca un correo electrónico válido",
     url: "Por favor, introduzca una URL válida",
     pattern: "El formato de {{field}} no es válido",
+    wholeNumber: "{{field}} debe ser un número entero",
+    decimalPlaces: "Decimales permitidos en {{field}}: {{places}}",
+    step: "{{field}} no admite {{value}}. El valor admitido más cercano es {{nearest}}.",
     formInvalidJoiner: ", ",
     unique: "El campo {{field}} debe ser único",
   },
@@ -4103,6 +4106,7 @@ const es = {
     forbidden: "Acceso denegado.",
     unknown: "Ha ocurrido un error inesperado.",
     blockFailed: 'No se pudo mostrar el componente',
+    partNotLoaded: 'Una parte de esta página no se ha cargado. Puede que la aplicación se haya actualizado o que se haya perdido la conexión. Actualice la página para volver a intentarlo.',
     namedBlockFailed: 'No se pudo mostrar el componente «{{type}}»',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4207,6 +4211,10 @@ const es = {
     starredWhen: "Añadido a favoritos {{time}}",
     allFavorites: "Todos los favoritos",
     favoritesUnowned: "Otros",
+    favoriteMenuItems: "Elementos de menú",
+    favoriteContent: "Contenido",
+    menuItemGone: "Ya no está en el menú de la aplicación",
+    menuItemOwnAppOnly: "Solo funciona desde el menú de su aplicación",
     otherArea: "Otros",
     favoriteEvicted: "Se alcanzó el límite de {{max}} favoritos: «{{name}}» se quitó de favoritos",
     allReports: "Todos los informes",
@@ -4659,6 +4667,7 @@ const es = {
         record: "Registro",
         metadata: "Metadatos",
         conversation: "Conversación",
+        nav: "Elemento de menú",
       },
     },
     starredApps: {
@@ -4891,6 +4900,7 @@ const es = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" movido a la papelera',
     movedToRecycleBin: '{{label}} movido a la papelera',
+    recycleBin: "Papelera",
   },
   objectViewActions: {
     renameFailed: "No se pudo renombrar la vista",

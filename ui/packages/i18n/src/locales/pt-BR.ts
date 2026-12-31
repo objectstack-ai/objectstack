@@ -204,6 +204,9 @@ const pt = {
     email: "Por favor, insira um endereço de e-mail válido",
     url: "Por favor, insira uma URL válida",
     pattern: "O formato de {{field}} é inválido",
+    wholeNumber: "{{field}} deve ser um número inteiro",
+    decimalPlaces: "Casas decimais permitidas em {{field}}: {{places}}",
+    step: "{{field}} não aceita {{value}}. O valor aceito mais próximo é {{nearest}}.",
     formInvalidJoiner: ", ",
     unique: "{{field}} deve ser único",
   },
@@ -4098,6 +4101,7 @@ const pt = {
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
     blockFailed: 'Falha ao exibir o componente',
+    partNotLoaded: 'Parte desta página não foi carregada. O aplicativo pode ter sido atualizado ou a conexão caiu. Atualize a página para tentar novamente.',
     namedBlockFailed: 'Falha ao exibir o componente "{{type}}"',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4202,6 +4206,10 @@ const pt = {
     starredWhen: "Favoritado {{time}}",
     allFavorites: "Todos os favoritos",
     favoritesUnowned: "Outros",
+    favoriteMenuItems: "Itens de menu",
+    favoriteContent: "Conteúdo",
+    menuItemGone: "Não está mais no menu do aplicativo",
+    menuItemOwnAppOnly: "Funciona apenas pelo menu do próprio aplicativo",
     otherArea: "Outros",
     favoriteEvicted: "Limite de {{max}} favoritos atingido: “{{name}}” foi removido dos favoritos",
     allReports: "Todos os relatórios",
@@ -4654,6 +4662,7 @@ const pt = {
         record: "Registro",
         metadata: "Metadados",
         conversation: "Conversa",
+        nav: "Item de menu",
       },
     },
     starredApps: {
@@ -4886,6 +4895,7 @@ const pt = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" movido para a lixeira',
     movedToRecycleBin: '{{label}} movido para a lixeira',
+    recycleBin: "Lixeira",
   },
   objectViewActions: {
     renameFailed: "Não foi possível renomear a exibição",

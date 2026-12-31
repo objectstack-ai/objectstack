@@ -202,6 +202,9 @@ const ko = {
     email: "유효한 이메일 주소를 입력해주세요",
     url: "유효한 URL을 입력해주세요",
     pattern: "{{field}} 형식이 올바르지 않습니다",
+    wholeNumber: "{{field}}은(는) 정수여야 합니다",
+    decimalPlaces: "{{field}}에 허용되는 소수 자릿수: {{places}}",
+    step: "{{field}}에는 {{value}}을(를) 입력할 수 없습니다. 허용되는 가장 가까운 값은 {{nearest}}입니다.",
     formInvalidJoiner: ", ",
     unique: "{{field}}은(는) 고유해야 합니다",
   },
@@ -4004,6 +4007,7 @@ const ko = {
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
     blockFailed: '구성 요소를 표시하지 못했습니다',
+    partNotLoaded: '이 페이지의 일부를 불러오지 못했습니다. 앱이 업데이트되었거나 연결이 끊겼을 수 있습니다. 페이지를 새로 고쳐 다시 시도하세요.',
     namedBlockFailed: '"{{type}}" 구성 요소를 표시하지 못했습니다',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4106,6 +4110,10 @@ const ko = {
     starredWhen: "{{time}} 즐겨찾기함",
     allFavorites: "전체 즐겨찾기",
     favoritesUnowned: "기타",
+    favoriteMenuItems: "메뉴 항목",
+    favoriteContent: "콘텐츠",
+    menuItemGone: "더 이상 앱 메뉴에 없음",
+    menuItemOwnAppOnly: "해당 앱의 메뉴에서만 사용할 수 있음",
     otherArea: "기타",
     favoriteEvicted: "즐겨찾기 한도({{max}}개)에 도달하여 “{{name}}”이(가) 즐겨찾기에서 제거되었습니다",
     allReports: "모든 보고서",
@@ -4549,6 +4557,7 @@ const ko = {
         record: "레코드",
         metadata: "메타데이터",
         conversation: "대화",
+        nav: "메뉴 항목",
       },
     },
     starredApps: {
@@ -4777,6 +4786,7 @@ const ko = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}"을(를) 휴지통으로 이동됨',
     movedToRecycleBin: '{{label}}을(를) 휴지통으로 이동됨',
+    recycleBin: "휴지통",
   },
   objectViewActions: {
     renameFailed: "보기 이름 변경 실패",

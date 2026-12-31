@@ -22,6 +22,8 @@ import {
   SheetTitle,
   SheetDescription,
   Button,
+  FormErrorCount,
+  FormErrorCountContext,
   cn,
   Skeleton,
   toast,
@@ -272,6 +274,9 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // EXPLAINED while a file/image widget below is still uploading.
   const uploadGate = useUploadGate();
   const previewMode = usePreviewMode();
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = useState(0);
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
@@ -1034,6 +1039,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
     );
   }
 
+  const hasFooter = !error && !loading && !(subforms?.length && schema.mode !== 'view') && (showSubmit || showCancel || showReset);
+
   return (
     <Sheet
       open={isOpen}
@@ -1070,18 +1077,21 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
           <UploadGateProvider gate={uploadGate}>
             {/* The drawer owns its body's wait (objectui#13238) — see
                 `DrawerFormBodyPending`. */}
-            <Suspense fallback={<DrawerFormBodyPending />}>{drawerBody}</Suspense>
+            <FormErrorCountContext.Provider value={hasFooter ? setErrorCount : null}>
+              <Suspense fallback={<DrawerFormBodyPending />}>{drawerBody}</Suspense>
+            </FormErrorCountContext.Provider>
           </UploadGateProvider>
         </div>
 
         {/* Sticky footer — own action buttons. Cancel calls the discard guard
             directly (no form.reset), so unsaved input survives "Keep editing".
             Suppressed for the master-detail path, which owns its own action bar. */}
-        {!error && !loading && !(subforms?.length && schema.mode !== 'view') && (showSubmit || showCancel || showReset) && (
+        {hasFooter && (
           <div className="shrink-0 border-t px-4 py-3 bg-background" data-testid="drawer-form-footer">
             {/* The REASON the Save below is disabled (objectui#10166). */}
             <UploadInFlightNotice gate={uploadGate} />
-            <div className="flex flex-col sm:flex-row gap-2 sm:justify-end">
+            <div className="flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-end">
+              <FormErrorCount count={errorCount} className="sm:me-2" />
               {showCancel && (
                 <Button
                   type="button"

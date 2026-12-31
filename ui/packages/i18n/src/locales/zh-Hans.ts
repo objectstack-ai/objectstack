@@ -211,6 +211,9 @@ const zh = {
     email: '请输入有效的邮箱地址',
     url: '请输入有效的URL',
     pattern: '{{field}}格式不正确',
+    wholeNumber: '{{field}}必须是整数',
+    decimalPlaces: '{{field}}最多可填的小数位数：{{places}}',
+    step: '{{field}}不接受 {{value}}，最接近的可用值是 {{nearest}}。',
     formInvalidJoiner: '、',
     unique: '{{field}}必须唯一',
   },
@@ -4153,6 +4156,7 @@ const zh = {
     forbidden: '访问被拒绝。',
     unknown: '发生未知错误。',
     blockFailed: '此组件未能显示',
+    partNotLoaded: '页面有一部分没有加载出来，可能是应用刚更新过，或者网络断开了。请刷新页面重试。',
     namedBlockFailed: '组件“{{type}}”未能显示',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4255,6 +4259,10 @@ const zh = {
     starredWhen: '{{time}}收藏',
     allFavorites: '全部收藏',
     favoritesUnowned: '其他',
+    favoriteMenuItems: '菜单项',
+    favoriteContent: '内容',
+    menuItemGone: '已不在该应用的菜单中',
+    menuItemOwnAppOnly: '只能在所属应用的菜单中使用',
     otherArea: '其他',
     favoriteEvicted: '已达 {{max}} 个上限，「{{name}}」已移出收藏',
     allReports: '全部报表',
@@ -4695,6 +4703,7 @@ const zh = {
         record: '记录',
         metadata: '元数据',
         conversation: '对话',
+        nav: '菜单项',
       },
     },
     starredApps: {
@@ -5165,6 +5174,7 @@ const zh = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
     movedToRecycleBin: '{{label}}已移入回收站',
+    recycleBin: '回收站',
   },
   objectViewActions: {
     renameFailed: '重命名视图失败',
