@@ -56,6 +56,14 @@ export interface FlowStringListFieldProps {
   itemLabel: string;
   removeLabel: string;
   emptyLabel: string;
+  /**
+   * The words for an entry the list knows, shown while its box is not being
+   * edited (objectstack#47367); the box always edits, and stores, the entry
+   * itself. Return the entry to show it as it is.
+   */
+  itemText?: (value: string) => string;
+  /** Entries suggested in the box, each under its {@link itemText}. */
+  suggestions?: readonly string[];
   /** The spec requires this list (objectui#10948): the label carries {@link RequiredMarker}. */
   required?: boolean;
 }
@@ -69,8 +77,12 @@ export function FlowStringListField({
   itemLabel,
   removeLabel,
   emptyLabel,
+  itemText,
+  suggestions,
   required,
 }: FlowStringListFieldProps) {
+  const listId = React.useId();
+  const [editing, setEditing] = React.useState<string | null>(null);
   const external = React.useMemo(() => toList(value), [value]);
   const [rows, setRows] = React.useState<Row[]>(() => toRows(external, []));
   const lastCommitted = React.useRef(JSON.stringify(external));
@@ -115,12 +127,20 @@ export function FlowStringListField({
         {rows.length === 0 && (
           <p className="text-[11px] italic text-muted-foreground">{emptyLabel}</p>
         )}
-        {rows.map((row) => (
+        {rows.map((row) => {
+          const text = itemText && row.value !== '' ? itemText(row.value) : row.value;
+          return (
           <div key={row.id} className="flex items-center gap-1.5">
             <Input
-              value={row.value}
+              list={suggestions ? listId : undefined}
+              title={text !== row.value ? row.value : undefined}
+              value={editing === row.id ? row.value : text}
+              onFocus={() => setEditing(row.id)}
               onChange={(e) => setRowValue(row.id, e.target.value)}
-              onBlur={() => flush(rows)}
+              onBlur={() => {
+                setEditing(null);
+                flush(rows);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               }}
@@ -141,8 +161,18 @@ export function FlowStringListField({
               <X className="h-3.5 w-3.5" />
             </Button>
           </div>
-        ))}
+          );
+        })}
       </div>
+      {suggestions && (
+        <datalist id={listId}>
+          {suggestions.map((s) => (
+            <option key={s} value={s}>
+              {itemText ? itemText(s) : s}
+            </option>
+          ))}
+        </datalist>
+      )}
       <Button
         type="button"
         variant="outline"

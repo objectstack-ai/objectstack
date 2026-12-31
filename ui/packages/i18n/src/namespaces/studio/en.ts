@@ -1592,6 +1592,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.op.contains': 'contains',
   // objectstack#36167 — membership's complement on a list subject.
   'engine.inspector.condition.op.notContains': 'does not contain',
+  'engine.inspector.condition.op.becomes': 'becomes',
+  'engine.inspector.condition.op.changed': 'changed',
   'engine.inspector.condition.op.inAnyOf': 'in (any of)',
   'engine.inspector.condition.op.notIn': 'not in',
   // The layout templates of a page.

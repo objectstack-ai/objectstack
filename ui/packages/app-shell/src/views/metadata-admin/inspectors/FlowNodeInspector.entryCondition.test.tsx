@@ -22,6 +22,10 @@
  * a different trigger, a different control.
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -112,7 +116,8 @@ describe('#6226 the flow inspector hands the entry condition its trigger vocabul
     const m = modeOf(container);
     expect(m.expressionToggle).toBe(true);
     expect(m.builderToggle).toBe(false);
-    expect(m.rows).toBe(2);
+    // The whole text is one "becomes" row (objectstack#47367).
+    expect(m.rows).toBe(1);
   });
 
   it('its subject dropdown offers the FLATTENED vocabulary the inspector resolved', async () => {

@@ -1408,6 +1408,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.condition.op.atMost': '至多',
   'engine.inspector.condition.op.contains': '包含',
   'engine.inspector.condition.op.notContains': '不包含',
+  'engine.inspector.condition.op.becomes': '变为',
+  'engine.inspector.condition.op.changed': '有变化',
   'engine.inspector.condition.op.inAnyOf': '属于（任一）',
   'engine.inspector.condition.op.notIn': '不属于',
   // The layout templates of a page.
