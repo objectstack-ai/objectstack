@@ -1,5 +1,6 @@
 ---
 '@object-ui/app-shell': patch
+'@object-ui/console': patch
 ---
 
 Letters typed on a page that is still loading stay in their field.
