@@ -1391,6 +1391,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "全部"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "成員"
+      },
+      sys_business_unit: {
+        label: "下級業務單位"
+      }
     }
   },
   sys_business_unit_member: {

@@ -1391,6 +1391,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "전체"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "구성원"
+      },
+      sys_business_unit: {
+        label: "하위 사업부"
+      }
     }
   },
   sys_business_unit_member: {

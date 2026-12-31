@@ -1391,6 +1391,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "Toutes"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Membres"
+      },
+      sys_business_unit: {
+        label: "Sous-unités"
+      }
     }
   },
   sys_business_unit_member: {

@@ -1391,6 +1391,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "الكل"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "الأعضاء"
+      },
+      sys_business_unit: {
+        label: "الوحدات الفرعية"
+      }
     }
   },
   sys_business_unit_member: {

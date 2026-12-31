@@ -1391,6 +1391,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       all_departments: {
         label: "Todas"
       }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Membros"
+      },
+      sys_business_unit: {
+        label: "Subunidades"
+      }
     }
   },
   sys_business_unit_member: {
