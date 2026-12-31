@@ -25,6 +25,9 @@
  * multi-value-columns`, `duplicates` and the column step of
  * `files-to-references`, take it to the database that holds the rows.
  *
+ * [#47291] And what `os migrate meta --stored` answers where the project has no
+ * build output, so that the declaration is in the config alone, or nowhere.
+ *
  * [#47290] And `os migrate organization-ownership` plans, writes and certifies
  * the declared default, and reads nothing from the local file beside it.
  *
@@ -390,6 +393,111 @@ describe('[#47191] the commands with SQL of their own, on a deployment with two 
   }, CASE_TIMEOUT_MS);
 });
 
+/** The project loses its build output; its config, where it has one, says what the artifact said. */
+function unbuild(config: 'with a config' | 'without a config'): void {
+  const artifact = join(dir, 'dist', 'objectstack.json');
+  if (config === 'with a config') writeFileSync(join(dir, 'objectstack.config.ts'), `export default ${readFileSync(artifact, 'utf8')};\n`);
+  rmSync(artifact, { force: true });
+}
+
+const storedFlow = () => {
+  const now = new Date().toISOString();
+  return {
+    id: 'fx47291', type: 'flow', name: LEGACY_FLOW.name, state: 'active', version: 1, checksum: 'sha256:fx47291',
+    created_at: now, updated_at: now, metadata: JSON.stringify(LEGACY_FLOW),
+  };
+};
+
+describe('[#47291] `os migrate meta --stored` in a project without build output', () => {
+  const local = (): string => join(dir, '.objectstack', 'data', 'objectstack.db');
+
+  it.each([
+    ['the preview', []],
+    ['--apply', ['--apply', '--yes']],
+  ])('%s: a database with no stored metadata table is refused, and no file is created', async (_mode, argv) => {
+    const refused = await runJson(MigrateMeta, ['--stored', ...argv], 1);
+    expect(refused).toMatchObject({
+      error: 'no_build_output', artifact: join(dir, 'dist', 'objectstack.json'), database: local(),
+    });
+    expect(refused.message).toEqual(expect.any(String));
+    expect(refused).not.toHaveProperty('clean');
+    expect(readdirSync(dir)).toEqual([]);
+
+    const human = await run(MigrateMeta, ['--stored', ...argv]);
+    expect(human.exitCode).toBe(1);
+    expect(human.stdout + human.all).toContain(join(dir, 'dist', 'objectstack.json'));
+    expect(readdirSync(dir)).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it.each([
+    ['--database-url', (url: string): string[] => ['--database-url', url]],
+    ['OS_DATABASE_URL', (url: string): string[] => { process.env.OS_DATABASE_URL = url; return []; }],
+  ])('a database the operator names in %s is never refused, with build output or without', async (_by, name) => {
+    const file = join(dir, 'named.db');
+    const named = name(`file:${file}`);
+    const empty = { database: file, scanned: 0, clean: true };
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject(empty);
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    unbuild('with a config');
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject(empty);
+    expect(existsSync(file)).toBe(false);
+    // The writing boot brings the named database into existence, as it does with build output.
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes', ...named])).toMatchObject({ ...empty, apply: true });
+    expect(await onDatabase(sqlite(file), (k) => k.schema.hasTable('sys_metadata'))).toBe(true);
+    // The control, with build output: the same two answers.
+    rmSync(file);
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject({ scanned: 0, clean: true });
+    expect(existsSync(file)).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('a database nobody named that has the table and no row in it is clean', async () => {
+    await runJson(MigrateMeta, ['--stored', '--apply', '--yes', '--database-url', `file:${local()}`]);
+    expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ database: local(), scanned: 0, clean: true });
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ database: local(), scanned: 0, clean: true });
+  }, CASE_TIMEOUT_MS);
+
+  it('the default that the config declares is the database that is read', async () => {
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    unbuild('with a config');
+    // Declared, and not there yet: refused by the declared name, and not created.
+    const refused = await runJson(MigrateMeta, ['--stored'], 1);
+    expect(refused).toMatchObject({ error: 'no_build_output' });
+    expect(refused.database).toContain('home.db');
+    expect(existsSync(join(dir, 'data'))).toBe(false);
+
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    unbuild('with a config');
+    await onDatabase(sqlite(join(dir, 'data', 'home.db')), (k) => k('sys_metadata').insert(storedFlow()));
+    const found = await runJson(MigrateMeta, ['--stored'], 1);
+    expect(found).toMatchObject({ scanned: 1, pending: 1 });
+    expect(found.database).toContain('home.db');
+    // `--apply` finds the row there too, and rewrites it there, as it does with build output (`runFamily`).
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes']))
+      .toMatchObject({ database: found.database, scanned: 1, rewritten: 1, failed: 0 });
+  }, CASE_TIMEOUT_MS);
+
+  it('a local file that holds the package registry alone is refused', async () => {
+    mkdirSync(dirname(local()), { recursive: true });
+    await onDatabase(sqlite(local()), (k) => k.raw('CREATE TABLE sys_packages (id text primary key)'));
+    expect(await runJson(MigrateMeta, ['--stored'], 1)).toMatchObject({ error: 'no_build_output', database: local() });
+    expect(await localTables()).toEqual(['sys_packages']);
+  }, CASE_TIMEOUT_MS);
+
+  it('a config that does not load is refused, unless the operator names the database', async () => {
+    const file = join(dir, 'data', 'home.db');
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    unbuild('without a config');
+    writeFileSync(join(dir, 'objectstack.config.ts'), "throw new Error('fx47291 needs its environment');\n");
+    const refused = await runJson(MigrateMeta, ['--stored'], 1);
+    expect(refused).toMatchObject({ error: 'host_config_unloadable' });
+    expect(refused.message).toContain('fx47291 needs its environment');
+    expect(await runJson(MigrateMeta, ['--stored', '--database-url', `file:${file}`])).toMatchObject({ scanned: 0, clean: true });
+  }, CASE_TIMEOUT_MS);
+});
+
 /** Kept as a row by an earlier release; the ceremony saves it as metadata, in a transaction (#47276). */
 const SETUP_SET = 'fx47276_setup';
 const CEREMONY = { apply: ['--apply', '--backup-taken', '--plan-file'], id: ORGANIZATION_OWNERSHIP_MIGRATION_ID };
@@ -519,6 +627,12 @@ if (!PG_URL) {
       await runFamily(reached(LIVE_DATABASE), `${server.hostname}:${port}/${LIVE_DATABASE}`);
       // The primary, the local file, was never the place of any of it.
       expect(await localTables()).toEqual(['sys_packages']);
+
+      // [#47291] The same server, read off the config where the build output is gone: the flow and
+      // the overlay that `runFamily` leaves stored there, both canonical.
+      unbuild('with a config');
+      expect(await runJson(MigrateMeta, ['--stored']))
+        .toMatchObject({ database: `${server.hostname}:${port}/${LIVE_DATABASE}`, scanned: 2, canonical: 2 });
     }, CASE_TIMEOUT_MS);
 
     it('they read and write the server declared by url', async () => {
