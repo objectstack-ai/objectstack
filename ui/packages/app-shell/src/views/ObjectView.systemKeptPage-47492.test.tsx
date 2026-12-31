@@ -173,6 +173,9 @@ describe('a system-kept page in Setup shows its description (objectstack#47492)'
   it.each(['system-data', 'engine-owned'])('%s: in the page header, and not again in ⋮ More', async (bucket) => {
     await open('setup', object('sys_thing', bucket));
     expect(lines()).toEqual({ header: DESCRIPTION, phone: DESCRIPTION });
+    // The two are elements of the page column, with no loose text beside them.
+    const column = screen.getByTestId('object-view-phone-description').parentElement!;
+    expect([...column.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)).toEqual([]);
     // The phone's line is drawn only where the header is not: never both.
     expect(screen.getByTestId('object-view-phone-description').className).toMatch(/\bmd:hidden\b/);
     expect(screen.getByTestId('page-header').parentElement!.className).toMatch(/\bhidden md:block\b/);

@@ -634,10 +634,10 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
     const residentDescription = useDescriptionResident(objectDef) ? objectDesc(objectDef) : undefined;
     return (
              <>
-             // The phone's page bar names the page up to 767 px, so this row, when
-             // the view bar carries the page's buttons, starts above it
-             // (objectstack#46632). Below, the managed-by chip an app builder
-             // sees goes with the row.
+             {/* The phone's page bar names the page up to 767 px, so this row, when
+                 the view bar carries the page's buttons, starts above it
+                 (objectstack#46632). Below, the managed-by chip an app builder
+                 sees goes with the row. */}
              <div className={hosted ? 'hidden md:block' : 'hidden sm:block'} ref={headerRootRef}>
              <PageHeader
                  posture="list"
