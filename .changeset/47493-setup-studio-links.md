@@ -17,7 +17,7 @@ App Studio designs these three and Setup administers them, but each side only na
 - **Assignment rules.** Setup's list holds the organization's own rules, App Studio's the rules that come with apps. Each says so and links to the other.
 - **The way back** leads to the page the person came from: Setup draws “Back to App Studio”, App Studio draws “Back to Setup”. Someone who may not open the other side sees no link to it.
 
-**Widening.** The language bundles gain keys; none is removed. `DraftReviewPublishResult` (`@object-ui/plugin-chatbot`) gains `{ kind: 'cancelled' }`, which a host may report and need not.
+**Widening.** The language bundles that load with their page gain keys: five in 11 languages (`settings-pages`, `setup-access`) and the App Studio bundle its own in English and Chinese. None is removed, and the first load carries none of the five. `DraftReviewPublishResult` (`@object-ui/plugin-chatbot`) gains `{ kind: 'cancelled' }`, which a host may report and need not.
 
 **A form switched off while the publish question is open stays off.** App Studio's form editor read the switches before it asked and wrote them after the answer. It reads them again once the question is answered.
 
