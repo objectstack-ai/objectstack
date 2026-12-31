@@ -25,8 +25,10 @@
  *     step that leads to the one that was answered and that no way leads back
  *     to. So a step on another branch counts, a step on a way back counts, and
  *     with a step count all steps of its regions. A step writes the names its
- *     definition shows (`eachVariableKey`); a step of a type that is not in
- *     {@link WRITES_SHOWN}, and a script function of the host, writes every name.
+ *     definition shows (`eachVariableKey`), and a `loop` or `map` that names no
+ *     item the one the engine takes (`itemNameOf`); a step of a type that is not
+ *     in {@link WRITES_SHOWN}, and a script function of the host, writes every
+ *     name.
  *
  * What the slot reads is then what it was before the values existed. An
  * assignment counts whatever it assigns: it may be made of the values, or chosen
@@ -65,6 +67,8 @@ function writtenBy(nodes: readonly FlowNodeParsed[]): Names {
         for (const { type, config } of own) {
             // A function of the host is handed the variables themselves; a script the step carries is not.
             if (!WRITES_SHOWN.has(type) || (type === 'script' && !(config as { body?: unknown } | undefined)?.body)) return undefined;
+            // The item has a name also where the config, which is kept as it was written, gives none.
+            if (type === 'loop' || type === 'map') names.add(itemNameOf((config ?? {}) as Record<string, unknown>));
         }
     }
     eachVariableKey(part, (key) => {
@@ -144,11 +148,15 @@ export interface SlotReads {
     readonly names: Names;
     /** Names the step itself sets just before the slot is read, whatever they held. */
     readonly own: ReadonlySet<string>;
+    /** The first parts of the names its list reads, where the slot reads an item of it: read before `own` is set. */
+    readonly list: ReadonlySet<string>;
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 /** What the list of a `map` step with `config` reads. */
 export function listReads(config: Readonly<Record<string, unknown>>): SlotReads {
-    return { names: namesIn(config.collection), own: new Set() };
+    return { names: namesIn(config.collection), own: NONE, list: NONE };
 }
 
 /**
@@ -158,21 +166,21 @@ export function listReads(config: Readonly<Record<string, unknown>>): SlotReads 
  */
 export function inputReads(config: Readonly<Record<string, unknown>>, input: string): SlotReads {
     const names = namesIn((config.input as Record<string, unknown> | undefined)?.[input]);
-    if (names === undefined || config.collection === undefined) return { names, own: new Set() };
+    if (names === undefined || config.collection === undefined) return { names, own: NONE, list: NONE };
     const item = itemNameOf(config);
     const index = config.indexVariable;
     const own = new Set([item, ...(typeof index === 'string' && index ? [index] : [])]);
-    if (!names.has(partOne(item))) return { names, own };
+    if (!names.has(partOne(item))) return { names, own, list: NONE };
     const list = namesIn(config.collection);
-    return { names: list && new Set([...names, ...list]), own };
+    return { names: list && names, own, list: list ?? NONE };
 }
 
 /** Whether values that came in at the step `stepId` of `flow` can be in what a slot reads. */
-export function canReach(flow: FlowParsed, stepId: string, { names, own }: SlotReads): boolean {
+export function canReach(flow: FlowParsed, stepId: string, { names, own, list }: SlotReads): boolean {
     if (names === undefined) return true;
     if (names.size === 0) return false;
     const written = writtenSinceOnce(flow, stepId);
-    return written === undefined || [...written].some((name) => !own.has(name) && names.has(partOne(name)));
+    return written === undefined || [...written].some((name) => (!own.has(name) && names.has(partOne(name))) || list.has(partOne(name)));
 }
 
 /**

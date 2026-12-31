@@ -10,15 +10,18 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { suppliedBy, type ValueSupplier } from '@objectstack/core';
-import { defineActionDescriptor, FlowSchema, type FlowParsed } from '@objectstack/spec/automation';
+import { defineActionDescriptor, FlowSchema, getBuiltinNodeConfigContracts, type FlowParsed } from '@objectstack/spec/automation';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import { canReach, inputReads, landsWhereShown, listReads } from './value-reach.js';
 import { withSuppliersAt } from './value-suppliers-key.js';
 import { registerLogicNodes } from './builtin/logic-nodes.js';
+import { registerLoopNode } from './builtin/loop-node.js';
 import { registerMapNode } from './builtin/map-node.js';
+import { registerParallelNode } from './builtin/parallel-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
+import { registerTryCatchNode } from './builtin/try-catch-node.js';
 
 const log = { info() {}, warn() {}, error() {}, debug() {}, child() { return log; } } as never;
 const pluginContext = { logger: log, getService() { throw new Error('none'); } } as never;
@@ -77,6 +80,9 @@ beforeEach(() => {
   registerMapNode(engine, pluginContext);
   registerSubflowNode(engine, pluginContext);
   registerLogicNodes(engine, pluginContext);
+  registerLoopNode(engine, pluginContext);
+  registerParallelNode(engine, pluginContext);
+  registerTryCatchNode(engine, pluginContext);
   engine.registerNodeExecutor({
     type: 'approval',
     descriptor: defineActionDescriptor({ type: 'approval', version: '1.0.0', name: 'approval', supportsPause: true, resumeAuthority: 'any' }),
@@ -279,6 +285,18 @@ describe.each(doors)('somebody whose values can be in the list is asked: %s', (d
     await stops('batch');
   });
 
+  it.each(['map', 'loop'].flatMap((type) => [{}, { iteratorVariable: 'item' }].map((named) => ({ type, named }))))(
+    'the list reads the item of an earlier step: $type $named', async ({ type, named }) => {
+      const body = { nodes: [{ label: 'S', ...set('inner', { seen: 1 }) }], edges: [] };
+      flow('quiet', [set('nothing', { seen: 1 })]);
+      flow('batch', [
+        ask(), { id: 'walk', type, config: { collection: cel('ask.picked'), ...named, ...(type === 'map' ? { flowName: 'quiet' } : { body }) } },
+        each(door, cel('[item]')),
+      ]);
+      await start('batch');
+      await stops('batch', { picked: rows('anns') });
+    });
+
   it('in a run nobody started', async () => {
     flow('batch', [ask(), each(door, cel('ask.picked'))]);
     await start('batch', [], { startedBySystem: true });
@@ -321,6 +339,29 @@ describe('the inputs a step hands on, each by itself', () => {
     await start('outer');
     expect((await answers('outer', { note: 'anns' })).error).toContain('cannot read');
     expect(began).toEqual([]);
+  });
+
+  it.each(['map', 'loop'])('also as the item of an earlier %s that names none', async (type) => {
+    const body = { nodes: [{ label: 'S', ...set('inner', { seen: 1 }) }], edges: [] };
+    flow('quiet', [set('nothing', { seen: 1 })]);
+    flow('outer', [
+      ask(), { id: 'walk', type, config: { collection: cel('ask.picked'), ...(type === 'map' ? { flowName: 'quiet' } : { body }) } },
+      { id: 'call', type: 'subflow', config: { flowName: 'take', input: { doc: cel('item.id') } } },
+    ]);
+    await start('outer');
+    expect((await answers('outer', { picked: rows('anns') })).error).toContain('cannot read');
+    expect(began).toEqual([]);
+  });
+
+  it.each([{}, { iteratorVariable: 'item' }])('also inside the body of a loop: %o', async (named) => {
+    const run = async (picked: unknown[], step: Record<string, unknown>) => {
+      flow('outer', [ask(), { id: 'walk', type: 'loop', config: { collection: cel('ask.picked'), ...named, body: { nodes: [{ label: 'S', ...step }], edges: [] } } }]);
+      await start('outer');
+      expect((await answers('outer', { picked })).error).toContain('cannot read');
+      expect(began).toEqual([]);
+    };
+    await run(rows('anns'), { id: 'call', type: 'subflow', config: { flowName: 'take', input: { doc: cel('item.id') } } });
+    await run([{ lines: rows('anns') }], { id: 'each', type: 'map', config: { collection: cel('item.lines'), itemObject: 'task', flowName: 'take' } });
   });
 
   it('also where it names a row of the list, which they were not asked about', async () => {
@@ -368,6 +409,43 @@ describe('what is told from the definition', () => {
     expect(canReach(parse([ask(), loop, map]), 'ask', list('items'))).toBe(true);
     expect(canReach(parse([ask(), loop, map]), 'ask', list('row'))).toBe(true);
     expect(canReach(parse([loop, ask(), map]), 'ask', list('items'))).toBe(false);
+  });
+
+  // A name the engine takes where the config writes none is a name the step writes.
+  it('a variable name that a step type takes by default counts as written', () => {
+    const taken: Record<string, string[]> = {};
+    for (const [type, { schema }] of getBuiltinNodeConfigContracts()) {
+      for (const [key, slot] of Object.entries((schema as any).shape as Record<string, any>)) {
+        const name = key.endsWith('Variable') ? slot.safeParse(undefined).data : undefined;
+        if (typeof name !== 'string') continue;
+        (taken[type] ??= []).push(name);
+        const own = definition('f', [ask(), { id: 'other', type, config: {} }]) as unknown as FlowParsed;
+        expect(canReach(own, 'ask', list(name)), `${type}.${key}`).toBe(true);
+      }
+    }
+    expect(taken).toEqual({ map: ['item'], loop: ['item'], try_catch: ['$error'] });
+  });
+
+  const inner = { nodes: [{ label: 'S', ...set('inner', { seen: 1 }) }], edges: [] };
+  it.each([
+    ['loop', { collection: [1], body: inner }, ['item']],
+    ['map', { collection: [1], flowName: 'quiet' }, ['item']],
+    ['subflow', { flowName: 'quiet' }, []],
+    ['parallel', { branches: [inner, { ...inner, nodes: [{ label: 'T', ...set('inner2', { more: 1 }) }] }] }, []],
+    ['try_catch', { try: { nodes: [{ id: 'bad', label: 'B', type: 'subflow', config: { flowName: 'gone' } }], edges: [] }, catch: inner }, ['$error']],
+    ['assignment', { assignments: { sum: 1 } }, ['sum']],
+    ['decision', {}, []],
+  ])('every name a step that names none leaves in the run counts as written: %s', async (type, config, some) => {
+    const held: string[][] = [];
+    engine.registerNodeExecutor({ type: 'look', async execute(_node, variables) { held.push([...variables.keys()]); return { success: true }; } });
+    flow('quiet', [set('nothing', { seen: 1 })]);
+    const step = { id: 'other', type, config };
+    flow('run', [{ id: 'one', type: 'look' }, step, { id: 'two', type: 'look' }]);
+    expect((await start('run')).success).toBe(true);
+    const left = held[1]!.filter((name) => !held[0]!.includes(name) && !name.startsWith('one.'));
+    expect(left).toEqual(expect.arrayContaining(some));
+    const told = parse([ask(), step]);
+    for (const name of left) expect(canReach(told, 'ask', list(name.split('.')[0]!)), name).toBe(true);
   });
 
   it('a source that does not parse, and a step that is not there, are not told', () => {
