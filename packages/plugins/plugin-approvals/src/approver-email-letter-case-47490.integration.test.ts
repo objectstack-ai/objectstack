@@ -49,7 +49,7 @@ const text = (name: string, extra = {}) => ({ name, label: name, type: 'text' as
 const sysUser = { name: 'sys_user', label: 'User', fields: { id: text('id', { primaryKey: true }), name: text('name'), email: text('email') } };
 const deal = {
   name: 'crm_deal', label: 'Deal',
-  fields: { id: text('id', { primaryKey: true }), title: text('title'), reviewer: text('reviewer') },
+  fields: { id: text('id', { primaryKey: true }), title: text('title'), reviewer: text('reviewer'), guests: { name: 'guests', label: 'guests', type: 'tags' as const } },
 };
 const FLOW = { name: 'deal_review', label: 'Deal Review', nodes: [{ id: 'review', type: 'approval', label: 'Review' }], edges: [] };
 
@@ -257,6 +257,21 @@ describe('#47490 — a person named by email is found in any letter case', () =>
       expect(await slateOf(own)).toBe('jos\u00e9@example.com');
     } finally {
       engine.find = original;
+    }
+  });
+
+  it('an address with spaces around it keeps out whom it would ask', async () => {
+    // A list field holds each value as written; only a text of several is split and trimmed.
+    for (const [key, value] of Object.entries({ asstored: ` ${STORED} `, othercase: ` ${WRITTEN} ` })) {
+      const data = { id: `D_out_${key}`, title: key, reviewer: 'x', guests: [value] };
+      await engine.insert('crm_deal', data, { context: SYSTEM } as any);
+      const asked = { type: 'field', value: 'guests' };
+      const row: any = await svc.openNodeRequest({
+        object: 'crm_deal', recordId: data.id, runId: `run_out_${key}`, nodeId: 'review', flowName: FLOW.name,
+        config: { approvers: [asked, { type: 'user', value: value }, { type: 'user', value: 'u_alice' }], behavior: 'first_response', excludeUsersInFields: ['guests'] } as any,
+        submitterId: 'u_sub', record: data,
+      }, asUser('u_sub'));
+      expect(await slateOf(row.id), key).toBe('u_alice');
     }
   });
 

@@ -88,12 +88,12 @@ async function accountsWhere(
 
 /**
  * The `sys_user` ids holding each of `addresses`, keyed by the address as
- * given; an address no user holds has no entry. Read as written and in the
- * lower case accounts are stored in, in one read for all of them; an address
- * no account spells as written is then read in any letter case, as
- * {@link accountsOfAddress} reads it, so whoever an address makes an approver
- * is also whom the same address keeps out. A store without `sys_user` holds no
- * user; any other failed read throws.
+ * given; an address no user holds has no entry. Spaces around it aside, an
+ * address is read as written and in the lower case accounts are stored in, in
+ * one read for all of them; one no account spells as written is then read in
+ * any letter case. That is at least as wide as {@link accountsOfAddress}, so
+ * whoever an address makes an approver is also whom the same address keeps
+ * out. A store without `sys_user` holds no user; any other failed read throws.
  */
 export async function holdersOfAddresses(
   deps: CurrentMembersDeps,
@@ -102,15 +102,16 @@ export async function holdersOfAddresses(
   const asked = [...new Set([...addresses].filter(isEmailAddress))];
   const out = new Map<string, readonly string[]>();
   if (!asked.length) return out;
-  const spellings = [...new Set(asked.flatMap((a) => [a, a.toLowerCase()]))];
+  const texts = [...new Set(asked.map((address) => address.trim()))];
+  const spellings = [...new Set(texts.flatMap((text) => [text, text.toLowerCase()]))];
   const accounts: AddressedAccount[] = [];
   try {
     accounts.push(...await accountsWhere(
       deps, spellings.length === 1 ? spellings[0] : { $in: spellings }, MEMBER_SCREEN_READ_LIMIT,
     ));
     const spelled = new Set(accounts.map((account) => account.email));
-    for (const address of asked) {
-      if (!spelled.has(address)) accounts.push(...await accountsAlike(deps, address));
+    for (const text of texts) {
+      if (!spelled.has(text)) accounts.push(...await accountsAlike(deps, text));
     }
   } catch (err) {
     if (isObjectAbsentError(err, 'sys_user')) return out;
@@ -123,7 +124,7 @@ export async function holdersOfAddresses(
     holders.set(key, (holders.get(key) ?? new Set()).add(id));
   }
   for (const address of asked) {
-    const held = holders.get(address.toLowerCase());
+    const held = holders.get(address.trim().toLowerCase());
     if (held) out.set(address, [...held]);
   }
   return out;
