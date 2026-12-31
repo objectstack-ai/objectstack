@@ -5815,6 +5815,103 @@
           "ref": "#44256"
         }
       ]
+    },
+    {
+      "id": "platform-core.marketplace-multi-package-app-install-upgrade",
+      "title": "A marketplace app of several packages installs whole, survives a restart and survives an upgrade from the previous release: every package, object, sample record, share, file and right is still there; an app with one package this release cannot run is refused as a whole and the package is named",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P0",
+      "surface": "mixed",
+      "personas": [
+        "operator (local shell): the pins, the `os` commands, the restarts",
+        "the first administrator of each deployment, who installs the app",
+        "an app member (for HotCRM a sales representative) with one of the app's permission sets, created by the administrator; its password is changed before any leg, because a created user answers 403 PASSWORD_RESET_REQUIRED until then. On 19.1.0 and later the grant needs a valid_until"
+      ],
+      "fixtures": {
+        "app": "any",
+        "requires": [
+          "`@objectstack/*` from npm, never a workspace build: the release under test and the release before it, each in a `create-objectstack@VERSION` scaffold outside the repository",
+          "a boot whose process reaches the marketplace (packages/cloud-connection/src/cloud-url.ts#DEFAULT_CLOUD_URL, or an OS_CLOUD_URL that answers), and an app there with 2 or more packages[] entries: HotCRM (app.objectstack.hotcrm), or the largest such app at the time of the run. Use one app version on both releases, and record it",
+          "every leg twice: on SQLite, and on one server database the run owns (PostgreSQL 16 or MySQL). Each deployment has its own OS_HOME, database, auth secret and port",
+          "OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false on every boot, so no scheduled flow adds or changes a record between two readings"
+        ],
+        "knownGaps": [
+          "no egress to the marketplace: the install and upgrade legs score blocked(environment), never a pass. An inline copy of an app does not replace them: the served wrapper is what #47398 broke on. The negative leg needs no marketplace and still runs",
+          "NOT a loss, from the two recorded runs (#47415, #47435), 19.0.0 to 19.1.0 with HotCRM 7.1.0: related lists that lose the columns the app chose, or change order (#47416); 19.1.0 refusing a new grant without valid_until (400), while older grants stay; the log line and answer that say the app declares no engines.protocol range; `openAddresses` added to the ledger file; owning_business_unit_id no longer sent and an empty owning_company_id sent; charts that show an empty period as 0. For another pair of releases, a difference counts as expected only when the release notes announce it",
+          "a package whose engines.protocol alone excludes this release is NOT refused inside a wrapper that declares no range: the handshake reads the wrapper (#47400, 'Noted, not changed here'; #47415 item 5, the `^17.7.0` row). So the negative leg uses content the release refuses, not a range",
+          "scheduled flows, several organizations and the Console pages are not covered here"
+        ]
+      },
+      "steps": [
+        "EXPECTED SET: as the administrator, GET /api/v1/marketplace/packages/PACKAGE_ID/versions/VERSION/manifest and save the body. From it list the package ids (packages[].manifest.id), the object names (packages[].manifest.objects), the apps and flows, and for each packages[].manifest.data dataset its object and its records' externalId values. Every count below is compared with this list, never with a number from an older run. Example, read 2026-12-31 for HotCRM 7.1.0 only: 7 packages, 38 objects, 6 apps, 52 flows",
+        "NEW APP: scaffold the release under test, `os build`, `os migrate apply --yes`, `os start`, sign up the administrator, then POST /api/v1/marketplace/install-local with { packageId, versionId } (or `os package install PACKAGE_ID --version VERSION`). Keep the answer, then read GET /api/v1/packages, GET /api/v1/meta/object, GET /api/v1/meta/app, GET /api/v1/meta/flow and every record of every app object over GET /api/v1/data/OBJECT. Create, read, update and search one record of a main object. Restart and read all of it again",
+        "OLD APP: the same scaffold and install on the previous release. Then, over HTTP: add records as the administrator and as the member, attach a file to one record and keep its hash, share one record with the member for read. Record a STATE: every record with its values, the member's visible records and permission body (GET /api/v1/auth/me/permissions), a list of calls the member may and may not make with their answers, the share and the downloaded file's hash. Stop the server and copy the project, OS_HOME and database; keep the original",
+        "UPGRADE the copy by the steps of the target release's own page in content/docs/releases (its Upgrade checklist) and content/docs/upgrading.mdx; those pages win over this line. For 19.0.0 to 19.1.0: move every pin and install; `os migrate meta --from 19.0 --write`; `os validate`; `os build`; `os migrate record-depth`; `os migrate plan`; `os migrate apply --yes`, repeated until the plan is in sync; `os migrate meta --stored`, then `--stored --apply --yes`; `os start`. Record each exit code. Do NOT reinstall the app",
+        "read the STATE again after the first start, create one record, then restart and read once more",
+        "NEGATIVE, with a small app of your own: POST { manifest } to /api/v1/marketplace/install-local, where manifest is a wrapper { id, name, version, type: 'app', packages: [A, B] } with no engines, and A and B are { manifest: … } with one object or more each and engines.protocol starting at the running release (on 19.1.0, '^19.1.0'). B's lookup carries a key retired in that release or earlier: `relatedListColumns` for 19.1.0 (packages/objectql/src/engine-package-registration-packages.test.ts#pkg has the shape). Second case: B without that key but with dependencies { 'com.example.qa-absent': '^1.0.0' }. After each, read GET /api/v1/packages, GET /api/v1/marketplace/install-local and A's object. CONTROL: B with neither fault"
+      ],
+      "acceptance": [
+        {
+          "clause": "a new app installs whole: every package, object, app and flow of the served manifest is there, and every sample record",
+          "oracle": "api",
+          "verify": "the install answers 200 with hotLoaded true; the four lists hold every name of the expected set, 0 missing; every externalId value of every dataset is found in its object, counted once when two datasets repeat it. A dataset scoped to another language or environment is left out, and named in the record. The main object's create, read, update and search answer 2xx. hotLoaded alone proves nothing about the records",
+          "evidence": "the app version, the install answer, expected against found for each kind and each dataset, per database"
+        },
+        {
+          "clause": "a restart of the new app changes nothing",
+          "oracle": "api",
+          "verify": "the same reads after the restart: 0 names and 0 records missing, 0 stored values different apart from the run's own edit",
+          "evidence": "the diff summary, per database"
+        },
+        {
+          "clause": "the documented upgrade completes, and the installed app loads on the first start without a reinstall",
+          "oracle": "log",
+          "verify": "every documented command exits 0 and the last plan is in sync; the start log has no `rehydrate failed` line and the plan output no 'installed package(s) could not be read' (both appeared in the control of #47415); GET /api/v1/packages lists every package recorded before the upgrade",
+          "evidence": "the commands with exit codes, the log search, both package lists, per database"
+        },
+        {
+          "clause": "the upgrade loses no record, share, file or right",
+          "oracle": "api",
+          "verify": "compare the STATE with the one from the previous release: every record is there with its stored values, the share still opens the record for the member, the file's hash is equal, every allowed call is still allowed and every refused one still refused. A difference is a FAIL unless knownGaps or the release notes name it; cite which",
+          "evidence": "counts and value diff, the member's call table before and after, both hashes, per database"
+        },
+        {
+          "clause": "a second start after the upgrade changes nothing",
+          "oracle": "api",
+          "verify": "the STATE after the restart equals the one after the first start, with the record created in between",
+          "evidence": "the diff summary, per database"
+        },
+        {
+          "clause": "an app with one package this release cannot run is refused as a whole and names that package: 422 INVALID_ARTIFACT_PACKAGE_ENTRY for the retired key, 422 DEPENDENCY_MISSING for the missing dependency",
+          "oracle": "api",
+          "verify": "case 1: the message names packages[1], B's place in the list (the resolver gives the place, not the id), and the retired key. Case 2: details.unmet[0].packageId is B's id. After each, neither A nor B is in GET /api/v1/packages, the installed list has no entry for the wrapper and A's object answers 404. The control installs both packages, which shows the refusals were about B",
+          "evidence": "both refusals, the reads after each, the control's answer"
+        }
+      ],
+      "negative": [
+        "a 200 install or a clean start that leaves out one package or one dataset is a FAIL, whatever the answer says",
+        "a refusal that leaves A registered, or that names only the app, is a FAIL",
+        "an app that comes back only after a reinstall is a FAIL of the upgrade: the installed copy must load as stored"
+      ],
+      "traps": ["destructive-in-place", "first-boot-cold-start", "seed-data-thin", "auth-state-leak"],
+      "source": [
+        "packages/objectql/src/engine-package-registration.ts#convertPackageBodyForward and #convertEachPackageForward (each package converts under its own range)",
+        "packages/core/src/artifact-packages.ts#resolveArtifactPackageEntries (INVALID_ARTIFACT_PACKAGE_ENTRY, by place in packages[])",
+        "packages/metadata-core/src/protocol-handshake.ts#dependencyMissingAnswer (DEPENDENCY_MISSING and details.unmet)",
+        "packages/cloud-connection/src/marketplace-install-local-plugin.ts#declaredRefusalAnswer (the install door's sentence) and its `rehydrate failed` log line",
+        "content/docs/releases/v19/19-1.mdx (Upgrade checklist) and content/docs/upgrading.mdx (Moving the dependency pins)",
+        "#47398 (the defect no item caught), #47400 (its repair), #47415 and #47435 cell H (the two hand-made runs)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-31",
+          "change": "initial: no item installed a marketplace app of several packages or took one through an upgrade. Written from two recorded runs (#47415 on SQLite and PostgreSQL 16, #47435 cell H on npm 19.1.0) and from source at aeebc97e; not run as an item. Neither run drove the missing-dependency case, which is read from source",
+          "ref": "#47442"
+        }
+      ]
     }
   ]
 }
