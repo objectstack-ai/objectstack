@@ -50,7 +50,8 @@
  * `actionType`; #4343 removed that dependence instead of modelling it.
  * Converging the node to its one real path — call a registered function — left
  * a flat three-key contract a flat parse fits exactly, and the five keys the
- * other branches read became {@link retiredKey} tombstones.
+ * other branches read became {@link retiredKey} tombstones. #47329 added a
+ * fourth key, `body`: the script itself, where there is no code to name.
  *
  * The two halves reach different audiences, which is why they shipped together:
  *
@@ -113,6 +114,7 @@ import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { retiredKey } from '../shared/retired-key';
 import { strictObject } from '../shared/strict-object';
+import { HookBodyCapability, ScriptBodySchema } from '../data/hook-body.zod';
 // [#22502] The `$` names are the flow engine's at the binding keys too — the
 // one rule, composed into both `outputVariable` keys below.
 import { flowBoundVariableNameSchema } from './flow-bound-variable-name';
@@ -171,6 +173,38 @@ const SCRIPT_KEY_GUIDANCE: Readonly<Record<string, string>> = {
     + 'reconcile them onto `inputs`. '
     + 'Run `os migrate meta --from 16` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
 };
+
+/**
+ * The capabilities a `script` step's `body` may name (#47329). The step
+ * computes and returns a value, like the function it may name instead
+ * (`handlerContract: 'pure'`): the flow's own steps read, write and send, so a
+ * run counts every effect and the step needs no identity of its own.
+ */
+export const FLOW_SCRIPT_CAPABILITIES = ['log', 'crypto.uuid'] as const satisfies readonly HookBodyCapability[];
+
+/** Which step of the flow does what a refused capability would have done. */
+const FLOW_STEP_INSTEAD: Readonly<Record<string, string>> = {
+  'api.read': 'Read the record with a `get_record` step before this one and pass its value in `inputs`.',
+  'api.write':
+    'Return the value, name it in `outputVariable`, and write it with a `create_record` or `update_record` step.',
+  'api.transaction': 'Return the values, and write them with `create_record` or `update_record` steps.',
+  'email.send': 'Send the message with a `notify` step.',
+  'activity.append': 'Return the text, and store or send it with a step of the flow.',
+};
+
+/** The refusal for a capability that a `script` step's `body` may not name. */
+export function flowScriptCapabilityRefusal(capability: string): string {
+  return `A flow's script step computes a value and cannot use \`${capability}\`. `
+    + (FLOW_STEP_INSTEAD[capability] ?? `It may use ${FLOW_SCRIPT_CAPABILITIES.map((c) => `\`${c}\``).join(' and ')}.`);
+}
+
+const SCRIPT_RUNS_NOTHING =
+  'A script step needs something to run: write the script in `body` (`{ language: "js", source: "…" }`), or name '
+  + 'a function that the app\'s own code registers in `function` (`defineStack({ functions })`).';
+
+const SCRIPT_RUNS_TWO_THINGS =
+  'A script step runs either its own `body` or the registered `function` it names, not both. Delete the one that '
+  + 'should not run.';
 
 /** `subflow` prescriptions — one retired spelling, one wrong layer. */
 const SUBFLOW_KEY_GUIDANCE: Readonly<Record<string, string>> = {
@@ -263,11 +297,13 @@ function decisionModeWithConditionsRefusal(mode: unknown): string {
 /**
  * `script` node config — what the executor reads (screen-nodes.ts).
  *
- * **One shape, one path (#4343):** a `script` node names a registered function
- * (`defineStack({ functions })`), passes it `inputs`, and binds its return
- * value to `outputVariable`. `function` is required — a script node that names
- * no callable has nothing to run, and the execute-time parse refuses it rather
- * than letting the run discover that halfway through.
+ * A `script` node names a registered function (`defineStack({ functions })`),
+ * passes it `inputs`, and binds its return value to `outputVariable` (#4343).
+ * Where there is no code to name — a flow made in Studio, a package that is
+ * only data — it carries the script itself in `body` (#47329), and `inputs`
+ * and `outputVariable` mean the same. Exactly one of the two is there: a
+ * script node with neither has nothing to run, and the execute-time parse
+ * refuses it rather than letting the run discover that halfway through.
  *
  * The invoked function is contractually PURE — it returns its result and the
  * flow graph persists it (`FlowFunctionEffectSchema`, #4396). The descriptor
@@ -288,7 +324,9 @@ function decisionModeWithConditionsRefusal(mode: unknown): string {
  *    channel ever sent. `notify` (real delivery, via the messaging service) and
  *    `connector_action` were already the live mechanisms.
  *  - `script` (inline JS) was **recognized but never executed**: the built-in
- *    runtime has no server-side JS sandbox, so the node warned and no-op'd.
+ *    runtime had no server-side JS sandbox, so the node warned and no-op'd.
+ *    What runs now is `body`, the shape hooks, actions and jobs carry; the old
+ *    key stays refused.
  *  - any other `actionType` was **shorthand for a function name** — a second
  *    spelling of `function`, and the `invoke_function` marker named nothing on
  *    its own.
@@ -307,16 +345,32 @@ export const ScriptConfigSchema = lazySchema(() => strictObject({
   guidance: SCRIPT_KEY_GUIDANCE,
 }, {
   /**
-   * Registered function to call (`defineStack({ functions })`) — required: it
-   * is the whole of what a `script` node does.
+   * Registered function to call (`defineStack({ functions })`). Required
+   * unless the step carries its script in `body`.
    *
    * Contractually pure: it takes `inputs`, RETURNS a value, and does no data
    * I/O of its own. A function that legitimately writes declares
    * `effect: 'writes'` where it is registered, so the run reports an effect it
    * cannot count instead of reporting none (#4396).
    */
-  function: z.string().min(1)
-    .describe('Registered function to call (defineStack({ functions })). Contractually pure — it returns a value a later declarative node persists'),
+  function: z.string().min(1).optional()
+    .describe('Registered function to call (defineStack({ functions })). Contractually pure — it returns a value a later declarative node persists. A step has either this or `body`'),
+  /**
+   * The script itself, where no code registers a function: the body shape of
+   * hooks, actions and jobs, run in the same sandbox (#47329). It reads the
+   * values of `inputs` as `ctx.input`, returns a value, and may use the
+   * capabilities in {@link FLOW_SCRIPT_CAPABILITIES} only.
+   */
+  body: ScriptBodySchema.extend({
+    capabilities: z.array(HookBodyCapability.extract([...FLOW_SCRIPT_CAPABILITIES], {
+      error: (issue) => (typeof issue.input === 'string' ? flowScriptCapabilityRefusal(issue.input) : undefined),
+    })).default([]).describe('Granted capability tokens: `log` and `crypto.uuid` only, because the step computes and does no data I/O'),
+  }).optional()
+    .describe(
+      'The script of the step, as a sandboxed JS body (`{ language: "js", source, capabilities }`), where no code registers a function. '
+      + 'It reads the values of `inputs` as `ctx.input` and returns a value; it computes only, so `capabilities` may name `log` and `crypto.uuid`, '
+      + 'and the records are read and written by the other steps of the flow. A step has either this or `function`',
+    ),
   /**
    * Inputs passed to the function as its `input` — a `value` slot per key
    * (#19939): a CEL value envelope evaluated against the live flow variables
@@ -325,7 +379,7 @@ export const ScriptConfigSchema = lazySchema(() => strictObject({
    */
   inputs: z.record(z.string(), FlowValueSlotSchema).optional()
     .describe(
-      'Inputs passed to the function: each value a CEL value envelope `{ dialect: \'cel\', source }` evaluated '
+      'Inputs passed to the function, or to the `body` as `ctx.input`: each value a CEL value envelope `{ dialect: \'cel\', source }` evaluated '
       + 'against the live flow variables, or a literal written as it is — a `{…}` template token is refused',
     ),
   /**
@@ -334,9 +388,15 @@ export const ScriptConfigSchema = lazySchema(() => strictObject({
    * engine's (#22502).
    */
   outputVariable: flowBoundVariableNameSchema('outputVariable').optional()
-    .describe("Flow variable the function's return value is bound to — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}`"),
-
-}));
+    .describe("Flow variable the return value of the function or the `body` is bound to — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}`"),
+}).superRefine((config, ctx) => {
+  const message = config.body === undefined
+    ? (config.function === undefined ? SCRIPT_RUNS_NOTHING : undefined)
+    : (config.function === undefined ? undefined : SCRIPT_RUNS_TWO_THINGS);
+  if (message) ctx.addIssue({ code: 'custom', path: ['function'], message });
+  // Also beside a key's own refusal: it reads presence alone. Not `requiredOneOf`,
+  // whose `anyOf` the walkers of this contract's JSON Schema do not read.
+}, { when: () => true }));
 
 export type ScriptConfig = z.input<typeof ScriptConfigSchema>;
 export type ScriptConfigParsed = z.infer<typeof ScriptConfigSchema>;

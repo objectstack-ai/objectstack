@@ -86,7 +86,9 @@ const STARTS: ReadonlyArray<{ seam: string; pattern: RegExp; prefilter: readonly
     prefilter: ['runner.'],
     rows: {
       'packages/runtime/src/sandbox/body-runner.ts': [3, "a hook, an action and a job body; the hook's api is the engine's, the other two build theirs through the constructor"],
+      'packages/runtime/src/sandbox/flow-script-runner.ts': [1, 'the script of a flow step: it is handed no `ctx.api`, so it has no context to write under'],
       'packages/runtime/src/sandbox/quickjs-job-worker.ts': [2, "the worker's half of a job body's run; `ctx.api` stays on the server's thread"],
+      'packages/services/service-automation/src/builtin/script-body.ts': [1, "the `script` step's call of the runner above, through the service that holds it"],
     },
   },
   {
@@ -95,7 +97,7 @@ const STARTS: ReadonlyArray<{ seam: string; pattern: RegExp; prefilter: readonly
     prefilter: ['new QuickJSScriptRunner('],
     rows: {
       'packages/runtime/src/app-artifact-handlers.ts': [3, 'the hook, action and job halves of the binder; each hands it to a body runner factory'],
-      'packages/runtime/src/app-plugin.ts': [2, "the engine's default hook and action body runners; the same factories"],
+      'packages/runtime/src/app-plugin.ts': [3, "the engine's default hook and action body runners, the same factories; and the runner of the scripts of flow steps, which get no `ctx.api`"],
       'packages/runtime/src/sandbox/quickjs-job-worker.ts': [1, 'the runner inside the job worker'],
     },
   },
@@ -180,6 +182,7 @@ const HAND_WRITTEN: Rows = {
   'packages/runtime/src/plugin-trusted-keys.ts': [1, "the trusted-key store's own rows"],
   'packages/runtime/src/sandbox/body-doors.ts': [2, "the mail and timeline doors' own reads: the record's existence, the mail log's count"],
   'packages/runtime/src/sandbox/body-runner.ts': [4, "the timeline door's one read of the record it names, and the time zone the body reads, each for an action with no envelope and for a job"],
+  'packages/runtime/src/sandbox/flow-script-runner.ts': [1, "the time zone and currency the script of a flow step reads in a run that no user started"],
   'packages/runtime/src/security/actor-user.ts': [1, "a read of the actor's user row"],
   'packages/runtime/src/security/oauth-subject-ban.ts': [1, "a read of the subject's ban"],
   'packages/runtime/src/seed-locale.ts': [1, "a read of the organization's locale"],
