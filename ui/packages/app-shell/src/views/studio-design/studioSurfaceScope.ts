@@ -134,7 +134,10 @@ export function useStudioPackageFacts(packageId: string | null) {
         answered = true;
         setPkgWritable(entry?.writable ?? null);
         setPkgEntry(entry);
-        if (entry) setPkgMissing(false);
+        if (entry) {
+          setPkgMissing(false);
+          setPkgNotLoaded(null);
+        }
         if (!entry || entry.writable) return;
         listed.then(
           (packages) => {

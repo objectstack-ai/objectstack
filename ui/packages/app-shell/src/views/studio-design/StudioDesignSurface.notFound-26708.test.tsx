@@ -97,7 +97,7 @@ import '@object-ui/plugin-detail';
 const answer = (body: unknown) => ({ headers: new Headers(), ok: true, status: 200, json: async () => body });
 
 /** The package list as the server serves it: one app package and one kernel package. */
-function servePackages(opts: { fail?: boolean } = {}) {
+function servePackages(opts: { fail?: boolean; waitingLoaded?: boolean } = {}) {
   const fetchMock = vi.fn(async (input: unknown) => {
     if (String(input) !== '/api/v1/packages/summary') return answer([]);
     if (opts.fail) return { headers: new Headers(), ok: false, status: 502, json: async () => null };
@@ -107,7 +107,9 @@ function servePackages(opts: { fail?: boolean } = {}) {
         packages: [
           { manifest: { id: PACKAGE_ID, name: 'Field Ops' }, writable: true },
           { manifest: { id: KERNEL_ID, name: 'Platform', scope: 'system' }, writable: false },
-          { manifest: { id: WAITING_ID, name: 'Leave Desk' }, status: 'installing', writable: false },
+          opts.waitingLoaded
+            ? { manifest: { id: WAITING_ID, name: 'Leave Desk' }, writable: true }
+            : { manifest: { id: WAITING_ID, name: 'Leave Desk' }, status: 'installing', writable: false },
           { manifest: { id: REFUSED_ID, name: 'Travel Desk' }, status: 'error', writable: false },
         ],
       },
@@ -311,6 +313,26 @@ describe('Studio: a stored package the server has not loaded is said as that (ob
     expect(page.queryByRole('button', { name: t('engine.studio.notLoaded.openInSetup', 'en') })).toBeNull();
     page.getByRole('button', { name: t('engine.studio.notFound.allMetadata', 'en') }).click();
     expect(await screen.findByTestId('cross-package-leg')).toBeInTheDocument();
+  });
+
+  it('a later list that serves the package loaded opens it, without a reopen', async () => {
+    servePackages();
+    renderAt(`/studio/${WAITING_ID}/data`);
+    await waitFor(() =>
+      expect(screen.getByTestId('studio-package-not-loaded')).toHaveTextContent(
+        tFormat('engine.studio.notLoaded.waiting', 'en', { name: 'Leave Desk', id: WAITING_ID }),
+      ),
+    );
+
+    // The server restarted and loaded it; the change is announced.
+    const reread = servePackages({ waitingLoaded: true });
+    act(() => {
+      window.dispatchEvent(new Event('objectui:packages-changed'));
+    });
+    await listAnswered(reread);
+    await waitFor(() => expect(screen.queryByTestId('studio-package-not-loaded')).toBeNull());
+    expect(screen.queryByTestId('studio-package-not-found')).toBeNull();
+    expect(menuLinks().length).toBeGreaterThan(0);
   });
 });
 
