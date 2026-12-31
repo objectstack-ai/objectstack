@@ -175,6 +175,11 @@ export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/se
 // The form's error-count slot (objectstack#47368): a host that draws the Save
 // bar outside the form shows there how many fields a refused submit left to fix.
 export { FormErrorCount, FormErrorCountContext } from './renderers/form/error-count';
+// For a form that draws its own rows (objectstack#47471, the public form page):
+// what the browser refuses in a drawn control, in the form's words, and which
+// widgets report text they cannot read through `onInvalidInputChange`.
+export { readControlRefusal, type ControlRefusal } from './renderers/form/native-refusal';
+export { INVALID_INPUT_REPORTING_WIDGET_TYPES } from './renderers/form/form';
 // The form's live values slot (objectstack#45389): the master-detail form reads
 // its header as the user has it, for the line grids below it.
 export { FormKeepsInputContext, FormLiveValuesContext } from './renderers/form/live-values-context';

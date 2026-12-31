@@ -1,10 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack-ai/objectstack#27496 — an `email` row renders `type="email"`, so
- * the browser blocks a malformed address before the page's submit handler
- * runs. The banner used to keep "Required: Name, Email, Message" after all
- * three were filled; it now describes that blocked attempt, a fixed address
+ * objectstack-ai/objectstack#27496 — an `email` row renders `type="email"`,
+ * which the browser refuses when malformed. A refused attempt says only what is
+ * wrong now, not what an earlier attempt was refused for; a fixed address
  * submits, and a server refusal still shows its banner.
  */
 
@@ -58,7 +57,9 @@ const submit = () => userEvent.click(screen.getByRole('button', { name: /Submit/
 async function refuseThenSubmitBadEmail() {
   await screen.findByLabelText(/^Name/);
   await submit();
-  expect(await screen.findByText('Required: Name, Email, Message')).toBeInTheDocument();
+  for (const label of ['Name', 'Email', 'Message']) {
+    expect(await screen.findByText(`${label} is required`)).toBeInTheDocument();
+  }
   await userEvent.type(screen.getByLabelText(/^Name/), 'Ada Lovelace');
   await userEvent.type(screen.getByLabelText(/^Email/), 'not-an-email');
   await userEvent.type(screen.getByLabelText(/^Message/), 'Hello');
@@ -79,13 +80,14 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('#27496 — a submit the browser blocks replaces the stale banner', () => {
-  it('clears "Required: …" and marks only the email row', async () => {
+describe('#27496 — a malformed address replaces the earlier refusal', () => {
+  it('clears the required messages and marks only the email row', async () => {
     stubPublic(true, 201, { id: 'r1' });
     await refuseThenSubmitBadEmail();
     const email = screen.getByLabelText(/^Email/) as HTMLInputElement;
     expect(email.validity.valid).toBe(false);
-    await waitFor(() => expect(screen.queryByText(/^Required:/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/is required$/)).toBeNull());
+    expect(screen.getByText('Please enter a valid email address')).toBeInTheDocument();
     expect(posts).toHaveLength(0);
     expect(email).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText(/^Name/)).not.toHaveAttribute('aria-invalid', 'true');

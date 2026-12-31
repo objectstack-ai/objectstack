@@ -2,9 +2,10 @@
 
 /**
  * objectstack-ai/objectstack#44753 — answering a refused row used to clear its
- * own mark and leave the banner naming it until the next submit. The banner now
- * follows the marks still standing, on every form type; a refusal that names no
- * row keeps its banner until the next submit.
+ * own mark and leave the page naming it until the next submit. What the page
+ * says beside the rows — the count for its own refusals, the banner for the
+ * server's — follows the marks still standing, on every form type; a refusal
+ * that names no row keeps its banner until the next submit.
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -44,6 +45,7 @@ const name = () => screen.findByLabelText(/^Name/);
 const email = () => screen.findByLabelText(/^Email/);
 const press = (label: string) => userEvent.click(screen.getByRole('button', { name: label }));
 /** The banner: its id is the one the page mints for it. */
+const count = () => screen.queryByTestId('form-error-count')?.textContent ?? null;
 const banner = () => document.querySelector('[id^="form-error:"]')?.textContent ?? null;
 
 /** A filled form the server refuses with `body`. */
@@ -65,22 +67,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('#44753 — the required-fields banner follows the fields still empty', () => {
-  it('names only the other field after one is filled, and goes when both are, with no new submit', async () => {
+describe('#44753 — the count of a required refusal follows the fields still empty', () => {
+  it('counts only the other field after one is filled, and goes when both are, with no new submit', async () => {
     renderForm(simple(BOTH_REQUIRED), NOT_REACHED);
     await name();
     await press('Submit');
-    expect(banner()).toBe('Required: Name, Email');
-    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(count()).toBe('Fields to fix: 2');
+    expect(banner()).toBeNull();
 
     await userEvent.type(await name(), 'Ada');
-    expect(banner()).toBe('Required: Email');
-    // The toast that still says "Name, Email" goes with the first answer.
-    expect(toast.dismiss).toHaveBeenCalledWith(vi.mocked(toast.error).mock.calls[0][1]!.id);
+    expect(count()).toBe('Fields to fix: 1');
+    expect(screen.queryByText('Name is required')).toBeNull();
+    expect(screen.getByText('Email is required')).toBeInTheDocument();
 
     await userEvent.type(await email(), 'ada@example.com');
-    expect(banner()).toBeNull();
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(count()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('follows the fields across the tabs of a tabbed form', async () => {
@@ -89,10 +91,10 @@ describe('#44753 — the required-fields banner follows the fields still empty',
     await name();
     await press('Submit');
     await userEvent.type(await name(), 'Ada');
-    expect(banner()).toBe('Required: Email');
+    expect(count()).toBe('Fields to fix: 1');
     await userEvent.click(screen.getByRole('tab', { name: 'email tab' }));
     await userEvent.type(await email(), 'ada@example.com');
-    expect(banner()).toBeNull();
+    expect(count()).toBeNull();
   });
 
   it('a wizard step stops reading as refused once its last marked field is filled', async () => {

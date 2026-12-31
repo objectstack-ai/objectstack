@@ -5723,5 +5723,9 @@ export function loadDrawnMarkdownHeadings(): Promise<typeof import('./widgets/ma
 }
 export type { DrawnMarkdownHeading } from './widgets/markdownHeadings.js';
 
+// The rules of `buildValidationRules` applied to one value, for a host that
+// holds its own values: the inline grid and the public form page.
+export { fieldRuleRefusals, type FieldRuleRefusal } from './fieldRuleRefusals.js';
+
 // Initialize registry
 registerAllFields();
