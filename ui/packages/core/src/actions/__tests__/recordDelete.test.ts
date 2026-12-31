@@ -548,7 +548,7 @@ describe('the one-record delete toast says the record went to the recycle bin (o
       const openRecycleBin = vi.fn();
       await recordDelete.run({ ...deps, openRecycleBin }, NAMED);
       const [, data] = toast.success.mock.calls[0];
-      expect(data.cancel.label).toBe('objectActions.recycleBin {"defaultValue":"Recycle bin"}');
+      expect(data.cancel.label).toBe('objectActions.recycleBin');
       expect(data.action?.label).toBe(withRestore ? 'actions.undo' : undefined);
       data.cancel.onClick();
       expect(openRecycleBin).toHaveBeenCalledTimes(1);

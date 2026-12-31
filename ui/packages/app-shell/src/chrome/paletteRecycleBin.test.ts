@@ -10,7 +10,7 @@ const PAGE = '/apps/setup/component/data/recycle-bin';
 const LABEL = (builtInLocales['zh-Hans'] as unknown as { objectActions: { recycleBin: string } }).objectActions.recycleBin;
 const MANAGER = {
   systemPermissions: ['setup.access'],
-  effectiveObjects: { crm_lead: { manageRecycleBin: true }, crm_note: { allowRead: true } },
+  effectiveObjects: { crm_lead: { allowRead: true, manageRecycleBin: true }, crm_note: { allowRead: true } },
 };
 const row = (query: string, perms: Parameters<typeof paletteRecycleBinRow>[2] = MANAGER, current?: string) =>
   paletteRecycleBinRow(query, LABEL, perms, current);
