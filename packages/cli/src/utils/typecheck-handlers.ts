@@ -10,7 +10,8 @@
  *      does not have is the bundler's to refuse: it reads the bundle, and not
  *      the functions of a file that no body holds;
  *   2. each function against the slot that names it: a hook hands its function
- *      a hook context, an action an `(input, ctx)`, a job a job context.
+ *      a hook context, an action an `(input, ctx)`, a job a job context, a step
+ *      of a flow a script context.
  *
  * An error in any other file of the app is not reported: that file is not in a
  * body, and `tsc` is the app's own check for it.
@@ -75,6 +76,7 @@ const CALLED_WITH: Readonly<Record<BundledHandler['slot'], string>> = {
   hook: 'a hook calls it as `(ctx)`',
   action: 'an action calls it as `(input, ctx)`',
   job: 'a job calls it as `(ctx)`',
+  flow: 'a step of a flow calls it as `(ctx)`',
 };
 
 /** Check the bundled functions of the app of `configPath`. Nothing bundled, nothing read. */
@@ -89,6 +91,8 @@ export function checkHandlerTypes(configPath: string, bundled: readonly BundledH
     "import type { BatchHookContext, HookContext } from '@objectstack/spec/data';",
     "import type { ActionContext } from '@objectstack/spec/ui';",
     "import type { JobContext } from '@objectstack/spec/system';",
+    // Only then: an app may still install a `spec` without it.
+    ...(bundled.some(({ slot }) => slot === 'flow') ? ["import type { FlowScriptContext } from '@objectstack/spec/automation';"] : []),
     'export declare const anyHook: HookContext;',
     ...bundled.map(({ context }, i) => `export declare const context${i}: ${context};`),
   ].join('\n');
@@ -170,12 +174,12 @@ export function checkHandlerTypes(configPath: string, bundled: readonly BundledH
       // The untyped context of an in-process handler is a fair way to write a hook too, but not one with `batch: true`.
       .filter((member) => !given.getProperty(member) && !(slot === 'hook' && !batch && anyHook.getProperty(member)));
     if (missing.length > 0) {
-      return `needs ${missing.map((member) => `\`ctx.${member}\``).join(', ')}, which ${slot === 'action' ? 'an' : 'a'} ${slot}${batch ? ' with `batch: true`' : ''} does not have.`;
+      return `needs ${missing.map((member) => `\`ctx.${member}\``).join(', ')}, which ${slot === 'action' ? 'an action' : slot === 'flow' ? 'a script step' : `a ${slot}`}${batch ? ' with `batch: true`' : ''} does not have.`;
     }
     // A context type of the app's own is held to its members alone: how it
     // spells `api` is its own affair. The platform's type names the object.
     if (!sameContext(wanted, given) || checker.isTypeAssignableTo(given, wanted)) return undefined;
-    return `takes \`${checker.typeToString(wanted).replace(/^HookBodyContext/, 'HookContext')}\`, and this ${slot} gives it \`${context}\`.`;
+    return `takes \`${checker.typeToString(wanted).replace(/^HookBodyContext/, 'HookContext')}\`, and this ${slot === 'flow' ? 'script step' : slot} gives it \`${context}\`.`;
   }
 
   /** Are both the same context type of `@objectstack/spec`, for any object and event? */

@@ -529,7 +529,7 @@ const FORBIDDEN_PATTERNS: Array<{ id: SandboxRefusalId; rx: RegExp; reason: stri
  * back to: the remedy "leave this handler bundled" is left out, and off a hook
  * what a hook's `onError` makes of the failure.
  */
-export function sandboxRefusalReason(id: SandboxRefusalId, face: 'hook' | 'action' | 'job' = 'hook'): string {
+export function sandboxRefusalReason(id: SandboxRefusalId, face: 'hook' | 'action' | 'job' | 'flow' = 'hook'): string {
   const reason = (FORBIDDEN_PATTERNS.find((p) => p.id === id)?.reason ?? id)
     .replace(/(?:, or|\. Alternatively) leave this handler bundled[\s\S]*$/, '');
   return face === 'hook' ? reason : reason.replace(/ \(and under a hook's default[^)]*\)/, '');
