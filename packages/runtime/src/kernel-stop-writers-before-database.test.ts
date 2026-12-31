@@ -35,7 +35,7 @@ const cryptoProvider: ICryptoProvider = {
   decrypt: async (handle) => Buffer.from(handle.ciphertext, 'base64').toString(),
   rotateKey: async (handle) => handle,
   digest: (plain) => plain,
-  keyedDigest: (plain) => plain,
+  keyedDigest: async (plain) => plain,
 };
 
 /** Calls `probe` when the kernel calls the plugin's `destroy()`, and again when it settles. */
