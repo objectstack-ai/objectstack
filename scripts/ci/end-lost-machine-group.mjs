@@ -91,7 +91,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 
 import { REQUIRED_CONTEXTS } from '../check-required-contexts.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
-import { DEQUEUE_REQUEST_MS, DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
+import { DEQUEUE_POLL_MS, DEQUEUE_REQUEST_MS, DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
 import { dequeueAuditBody, MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, STOPPED_JOB_CAUSE, STOPPED_STEP_FLOOR_MS, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
 import { makeApi } from './cancel-stale-queue-runs.mjs';
 import { get, getAll, NotMeasured, plain, QUEUE_REF, QUEUE_REFS, readQueue, REQUESTS_KEPT, SHA, SHARD } from './eject-own-failure.mjs';
@@ -132,7 +132,8 @@ function jobsOf(text) {
     if (id) { job = { name: id, needs: [], minutes: null, steps: [] }; key = null; jobs.set(id, job); continue; }
     const at = JOB_KEY.exec(line);
     if (at) key = at[1];
-    const rest = (at ? at[2] : line).replace(/\s#.*$/, '');
+    // `[^]`, never `.`: a line end that `.` stops at would make every ` #` of a long line scan the rest of it again.
+    const rest = (at ? at[2] : line).replace(/\s#[^]*$/, '');
     if (key === 'name' && at) job.name = unquoted(rest);
     if (key === 'needs') job.needs.push(...(rest.match(/[\w][\w-]*/g) ?? []));
     if (key === 'timeout-minutes' && at) job.minutes = Number(rest) || null;
@@ -431,7 +432,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'which jobs feed a required check': 10,
   'the rule: a step past its usual time': 9,
   'the rule: a step that only fetches': 12,
-  "the group's own workflow file": 21,
+  "the group's own workflow file": 24,
   'the usual time': 5,
   'recorded jobs': 15,
   'the look': 21,
@@ -448,7 +449,7 @@ const WORKFLOWS_DIR = new URL('../../.github/workflows/', import.meta.url);
 const SCRIPTS_DIR = new URL('../', import.meta.url);
 const REPO = 'objectstack-ai/objectstack';
 /** What the workflow must leave the removal: `eject-own-failure.mjs` has the measured time of one. */
-const REMOVAL_MINUTES = 3;
+const REMOVAL_MINUTES = 4;
 /** `makeApi`'s three attempts at the judged branch, 20 s each, and their two waits. */
 const BRANCH_READ_MS = 63_000;
 /** Then `dequeueAction`: the pull request, the queue, the job, the comment, the removal. */
@@ -613,6 +614,11 @@ async function selfTest() {
       const began = Date.now();
       const r = await takeLook({ on: front });
       t(B, `${label}: that group is left alone, and the one behind it is judged at once`, r.code === 0 && r.removal?.pull === 2 && r.lines.some((l) => l.startsWith('#1 ') && l.includes('own workflow file')) && Date.now() - began < 5000);
+    }
+    for (const [label, line] of Object.entries({ 'thousands of comment marks before a line separator': `${' #'.repeat(200_000)}\u2028`, 'thousands of spaces': `${' '.repeat(400_000)}x`, 'thousands of words under `needs:`': `\n    needs: [${'lint-eslint, '.repeat(60_000)}]` })) {
+      const began = Date.now();
+      const text = inJob((job) => job.replace(/^ {4}name: .*$/m, (m) => `${m}${line}`));
+      t(B, `a line with ${label} is read in linear time`, text(mainText).length > mainText.length + line.length - 1 && (await takeLook({ own: text })).code === 0 && Date.now() - began < 5000);
     }
     const asked = await checkout(28);
     t(B, 'the file is asked for at the group\'s head, once, and only for a step that stands still', same(asked.calls.filter((c) => c.includes('/contents/')), [`GET repos/${REPO}/contents/.github/workflows/lint.yml?ref=${sha(2)}`]) && (await checkout(27)).calls.every((c) => !c.includes('/contents/')));
@@ -802,8 +808,8 @@ async function selfTest() {
     const before = steps.filter((s) => !s.includes('end-lost-machine-group.mjs remove'));
     const spent = before.reduce((sum, s) => sum + minutes(s), 0);
     t(B, 'every step before the removal has its own limit, and the removal is the last step', before.length === steps.length - 1 && !before.includes(steps.at(-1)) && before.every((s) => minutes(s) >= 1) && Number.isNaN(minutes(steps.at(-1))));
-    t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}, six times its read-back`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES && REMOVAL_MINUTES * MIN >= 6 * DEQUEUE_WINDOW_MS);
-    t(B, 'and each request up to the removal ends inside that, all of them hanging', REMOVAL_MINUTES * MIN - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS);
+    t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES);
+    t(B, 'and each request up to the removal, and the read-back after it, end inside that, all of them hanging', (minutes(head) - spent) * MIN - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS + DEQUEUE_WINDOW_MS + DEQUEUE_POLL_MS + DEQUEUE_REQUEST_MS);
     t(B, 'no event text reaches a shell line', !/run:.*\$\{\{/.test(text));
     const names = new Map([...texts].map(([f, body]) => [f, /^name: (.+)$/m.exec(body)[1]]));
     t(B, 'it wakes on the workflows that hold the required checks\' long jobs, by their names', text.includes(`workflows: [${names.get('ci.yml')}, ${names.get('lint.yml')}]`));

@@ -1346,7 +1346,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 36 → 42 (#39766): a workflow row beside the split, its diff read: PASS, BREACH, Tier H, cleared, the facts that win, no parent.
   '⚖️ #35612: the sweep lists a `.claude/**` declaration-split landing APART and judges it on the record that verifies it': 42,
   'the weekly audit also checks the record of a workflow-only seat landing': 9,
-  'the weekly audit reads a pull request from a fork the way the queue guard reads it': 19,
+  'the weekly audit reads a pull request from a fork the way the queue guard reads it': 23,
   '⚖️ #33539: the ADR leg of the low-risk arm — an add-only note lands Tier S, any other ADR change stays H': 52,
   // 40 → 44 (#35612, N1 of #35610): a record the queue's record leg refuses — a FAIL, below its tier, or a leg not
   // read — keeps the split at Tier H however its `Rule-change-verified:` line reads; one case pins the words.
@@ -6269,13 +6269,13 @@ export function forkLegBound(runGit, sha) {
 }
 
 /** Stands where the head repository's name was, for one deleted since. */
-const FORK_REPO_GONE = '(a repository deleted since)';
+const FORK_REPO_GONE = 'a repository deleted since';
 
 /**
  * The weekly audit reads a pull request from a fork the way the queue guard reads it: the guard's own `runForkGuard`,
  * on the landed commit's paths and on the reviews and the queue events as they stood at the landing (`reviewsAsLanded`,
  * `timelineAsQueued`), for a pull that landed as this commit (`landingTie`). It answers in place of the other legs.
- * States: `cleared` (what the guard clears), `breach` (what it refuses), `not-measured` (a read failed). Null where
+ * States: `cleared` (what the guard clears), `breach` (what it refuses, or, `untied`, a pull that did not land as this commit), `not-measured` (a read failed). Null where
  * the pull is no fork's, or the landed tree has no fork leg (`forkLegBound`): the other legs then read the entry.
  * A head repository that is gone NOW may have been there at the landing: the rest is judged, and `repoGone` says so.
  * Never throws.
@@ -6301,7 +6301,7 @@ export async function readForkLanding(entry, { paths, repo, readers, fetchers, r
     return unmeasured(`${pull ? 'its timeline' : 'its pull request'} could not be read (${why(error)})`);
   }
   const tie = landingTie({ entry, headSha, attribution });
-  if (tie.settled) return tie.settled;
+  if (tie.settled) return tie.settled.state === 'breach' ? { ...tie.settled, untied: true } : tie.settled;
   const { landed } = tie;
   const repoGone = pull.fork?.measured === true && pull.fork.headRepo === null;
   const verdict = await guard.runForkGuard({
@@ -6556,12 +6556,18 @@ export function workflowCell(entry) {
   return `\n      workflow-only landing: Tier H${head} — ${reasons.slice(0, 2).join('; ') || 'no reason recorded'}${reasons.length > 2 ? ` (+${reasons.length - 2} more)` : ''}`;
 }
 
+/** The sweep's entries less those made for the fork reading alone (`forkAlone`) whose reading came back empty. Pure. */
+export function withoutEmptyForkEntries(entries, forkAlone) {
+  return entries.filter((e) => e.fork || !forkAlone.has(e));
+}
+
 /** A landing from a fork's cell under a sweep row (`readForkLanding`), or ''. Pure. */
 export function forkCell(entry) {
   const f = entry?.fork;
   if (!f) return '';
   const head = `${f.headRepo ? ` (${f.headRepo})` : ''}${f.headSha ? ` on head ${String(f.headSha).slice(0, 12)}` : ''}`;
   const gone = f.repoGone ? '; whether the repository was there at the landing is not known' : '';
+  if (f.state === 'breach' && f.untied) return `\n      ⛔ BREACH — landing from a fork${head}: ${f.reason}`;
   if (f.state === 'breach') return `\n      ⛔ BREACH — landing from a fork${head} that the queue guard's fork leg refuses: ${f.reason}${gone}`;
   if (f.state === 'cleared') return `\n      landing from a fork${head}: cleared by an authorized ${f.by === 'review' ? 'approval on that head' : 'enqueue of this entry'} (${(f.who ?? []).join(', ')}) — the maintainer's merge${gone}`;
   return `\n      ⚠️  landing from a fork NOT MEASURED${head} — ${f.reason}; listed here, unjudged`;
@@ -6581,7 +6587,7 @@ export function seatLegName(entry) {
  * What the audit's BREACH list holds, as both of its headings print it (the run summary and the card): seat landings on
  * ANY seat leg, each row naming its own (S1 of record 7238665187) — never the arm alone, since #35612 files the split's too.
  */
-export const AUDIT_BREACH_WHAT = "seat landing(s) whose record does not clear the leg it landed on — each row names its leg: the low-risk skills arm, the `.claude/**` declaration split, a workflow-only landing, or a landing from a fork";
+export const AUDIT_BREACH_WHAT = 'landing(s) the audit refuses — each row names its leg: a seat landing whose record does not clear the low-risk skills arm, the `.claude/**` declaration split or a workflow-only landing, or a landing from a fork that the queue guard refuses';
 
 /**
  * The per-run NAMED fallback lines (#9619): one line per repo+reason group
@@ -6854,7 +6860,7 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
     (armLandings.length > 0 ? `  of which ${armLandings.length} landed through the low-risk skills arm, ${breaches} of them ⛔ BREACH (no same-head at-tier PASS record, or a record stage at Tier H)\n` : '') +
     (splitLandings.length > 0 ? `  of which ${splitLandings.length} landed through the \`.claude/**\` declaration split, ${splitBreaches} of them ⛔ BREACH (no same-head at-tier PASS record that verifies the declaration)\n` : '') +
     (workflowLandings.length > 0 ? `  of which ${workflowLandings.length} are workflow-only seat landings, ${workflowBreaches} of them ⛔ BREACH (no same-head at-tier PASS record)\n` : '') +
-    (forkBreaches.length > 0 ? `  of which ${forkBreaches.length} landed from a fork ⛔ BREACH (the queue guard's fork leg refuses it)\n` : '') +
+    (forkBreaches.length > 0 ? `  of which ${forkBreaches.length} landed from a fork ⛔ BREACH (the queue guard's fork leg refuses it, or it did not land as this commit)\n` : '') +
     `  scanned ${scanned} mainline commit(s); ${lookups} API lookup(s).\n` +
     (sweepCode ? `${describeSweepCode(sweepCode)}\n` : '') +
     describeWindow(window);
@@ -6928,8 +6934,8 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
   }
   if (forkBreaches.length > 0) {
     lines.push(
-      "  Landings from a fork that the queue guard's fork leg refuses: a ⛔ BREACH row is the violation signal — file it as an",
-      '  incident.',
+      "  Landings from a fork that the queue guard's fork leg refuses, or that did not land as the commit listed: a ⛔ BREACH",
+      '  row is the violation signal — file it as an incident.',
       ...forkBreaches.map(row),
     );
   }
@@ -8091,7 +8097,7 @@ async function main() {
   const rearmed = rearmProxyOrNull(args, 'Attribution', 'attribution');
   if (rearmed !== null) return rearmed;
 
-  const entries = [];
+  let entries = [];
   const pathsBySha = new Map(); // every path of each listed landing, for the arm leg's allowlist (#33603)
   let selfCommits = []; // this repository's window, `{ commit, paths, size }`: the queue guard runs here, so its fork leg is asked here
   let scanned = 0;
@@ -8197,6 +8203,7 @@ async function main() {
   // window, each an entry whatever its paths where its landed tree has the guard's fork leg.
   const self = repoById.get(SELF_REPO_ID);
   const forkEntries = new Set();
+  const forkAlone = new Set(); // the entries among them made for the fork reading alone
   if (self?.status === 'audited') {
     const named = selfCommits.filter((c) => c.pr != null);
     const listed = await listForkPulls({ ...ctx, slug: self.slug, channels, pulls: named.map((c) => c.pr), since: Math.min(...named.map((c) => Date.parse(c.commit.date))) });
@@ -8208,6 +8215,7 @@ async function main() {
       if (!entry) {
         entry = classifyCommit(commit, paths, self, size, GOVERNED_SURFACES, { measured: true, isFork: true, headRepo: null, baseRepo: self.slug });
         entries.push(entry);
+        forkAlone.add(entry);
         pathsBySha.set(entry.sha, paths);
       }
       forkEntries.add(entry);
@@ -8262,6 +8270,7 @@ async function main() {
     if (entry.ruleChange?.state === 'not-measured') splitUnmeasured += 1;
     if (entry.workflow?.state === 'not-measured') workflowUnmeasured += 1;
   }
+  entries = withoutEmptyForkEntries(entries, forkAlone);
 
   const unaudited = repos.filter((r) => r.status !== 'audited');
   const edged = repos.filter((r) => r.status === 'audited' && r.windowIncomplete);
@@ -13044,11 +13053,16 @@ async function selfTest() {
       await forkState({ reviews: [{ ...APPROVED('os-zhuang'), id: 5, state: 'DISMISSED' }], events: [{ event: 'review_dismissed', created_at: '2026-11-25T06:00:00Z', dismissed_review: { review_id: 5, state: 'approved' } }] }, 'cleared') === true &&
       await forkState({ reviews: [{ ...APPROVED('os-zhuang'), id: 5, state: 'DISMISSED' }], events: [{ event: 'review_dismissed', created_at: '2026-11-25T01:00:00Z', dismissed_review: { review_id: 5, state: 'approved' } }] }, 'breach') === true);
     assert('⭐ the-maintainers-own-enqueue-clears-it-a-seats-does-not', await forkState({ events: QUEUED('os-zhuang') }, 'cleared') === true && await forkState({ events: QUEUED('objectstack-fleet[bot]') }, 'breach') === true);
+    // As a real landing has them: the queue's own removal, one second before the merge. And a click after the landing.
+    const removed = { event: 'removed_from_merge_queue', actor: { login: MERGE_QUEUE_BOT }, created_at: '2026-11-25T04:59:59Z' };
+    const afterwards = { event: 'added_to_merge_queue', actor: { login: 'os-zhuang' }, created_at: '2026-11-25T06:00:00Z' };
+    assert('⭐ the-queues-own-removal-one-second-before-the-merge-does-not-hide-the-maintainers-enqueue', await forkState({ events: [QUEUED('os-zhuang')[0], removed, QUEUED('os-zhuang')[1]] }, 'cleared') === true, JSON.stringify(await runFork({ events: [QUEUED('os-zhuang')[0], removed] })));
+    assert('⛔ an-enqueue-by-the-maintainer-after-the-landing-clears-nothing', await forkState({ events: [...QUEUED('objectstack-fleet[bot]'), afterwards] }, 'breach') === true && await forkState({ events: [afterwards] }, 'breach') === true);
     assert('⛔ a-path-a-fork-never-lands-itself-is-a-BREACH-whoever-approved',
       await forkState({ paths: [WF], reviews: [APPROVED('os-zhuang')] }, 'breach', /a fork never lands itself: \.github/) === true && await forkState({ paths: ['packages/core/package.json'], reviews: [APPROVED('os-zhuang')] }, 'breach', /a fork never lands itself/) === true);
     const deleted = await runFork({ fork: { ...FORK, headRepo: null }, reviews: [APPROVED('os-zhuang')] });
     assert('⭐ a-head-repository-deleted-since-does-not-turn-a-cleared-landing-into-a-BREACH-and-the-row-says-what-is-not-known',
-      deleted?.state === 'cleared' && deleted.repoGone === true && forkCell({ fork: deleted }).includes('whether the repository was there at the landing is not known') && await forkState({ fork: { ...FORK, headRepo: null } }, 'breach', /no authorized APPROVED/) === true, JSON.stringify(deleted));
+      deleted?.state === 'cleared' && deleted.repoGone === true && forkCell({ fork: deleted }).includes('landing from a fork (a repository deleted since) on head') && forkCell({ fork: deleted }).includes('whether the repository was there at the landing is not known') && await forkState({ fork: { ...FORK, headRepo: null } }, 'breach', /no authorized APPROVED/) === true, JSON.stringify(deleted));
     assert('⭐ a-landed-tree-with-no-fork-leg-or-a-pull-from-this-repository-gives-no-reading-and-reads-nothing-more',
       (await runFork({ tree: 'export function other() {}\n', throws: 'pull' })) === null && (await runFork({ fork: { ...FORK, isFork: false, headRepo: 'o/r' }, throws: 'timeline' })) === null && (await runFork({ entry: { ...forkEntry(), pr: null } })) === null);
     assert('⛔ every-read-that-fails-is-NOT-MEASURED',
@@ -13056,6 +13070,8 @@ async function selfTest() {
       await forkState({ throws: 'timeline' }, 'not-measured', /its timeline could not be read/) === true && await forkState({ throws: 'reviews' }, 'not-measured', /its review list could not be read/) === true &&
       await forkState({ attribution: null }, 'not-measured', /its merge could not be read/) === true && await forkState({ rd: { available: false, reason: 'no guard' } }, 'not-measured', /no guard/) === true &&
       await forkState({ fork: { measured: false, isFork: false, headRepo: null, baseRepo: null } }, 'not-measured', /names no base repository/) === true && await forkState({ paths: [], entry: forkEntry() }, 'not-measured', /its paths could not be read/) === true);
+    const untied = await runFork({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) }, reviews: [APPROVED('os-zhuang')] });
+    assert('⭐ a-BREACH-by-the-landings-own-tie-says-so-and-not-that-the-guard-refuses-it', forkCell({ fork: untied }).includes('⛔ BREACH — landing from a fork on head 222222222222: #71 landed as 777777777777') && !forkCell({ fork: untied }).includes('refuses') && forkCell({ fork: await runFork() }).includes("the queue guard's fork leg refuses"), forkCell({ fork: untied }));
     assert('⛔ a-pull-that-landed-as-another-commit-or-not-at-all-is-a-BREACH', await forkState({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) }, reviews: [APPROVED('os-zhuang')] }, 'breach', /landed as 777777777777/) === true && await forkState({ attribution: { mergedAt: null } }, 'breach', /is not merged/) === true);
     assert('the-leg-is-read-off-the-real-guard-in-this-tree', FORK_LEG_DECLARED.test(readFileSync(join(scriptDir, 'check-governed-queue-guard.mjs'), 'utf8')));
 
@@ -13086,14 +13102,18 @@ async function selfTest() {
       'a later page': await listFrom([[[1]], [[2]]], [1, 2], { fail: (at) => at.includes('page=2') }),
       'a page that is no list': await listFrom([{ message: 'x' }], [1]),
       'the page cap': await listFrom([[[1]], [[2]], [[3]]], [3], { pageCap: 2 }),
-      'the single-read cap': await listFrom([[[1]]], [2, 3], { singleCap: 1 }),
+      'the single-read cap': await listFrom([[[1]]], [2, 3], { singleCap: 1, singles: { 2: rowOf([2]), 3: rowOf([3]) } }),
       'a single read': await listFrom([[[1]]], [2]),
       'another object': await listFrom([[[1]]], [2], { singles: { 2: rowOf([3]) } }),
     };
-    assert('⛔ a-list-cut-short-or-unread-is-NOT-MEASURED-with-its-reason-never-no-forks', Object.values(unread).every((r) => r.ok === false && r.forks === null && r.reason.length > 0 && r.reads > 0), JSON.stringify(unread));
+    assert('⛔ a-list-cut-short-or-unread-is-NOT-MEASURED-with-its-reason-never-no-forks', Object.values(unread).every((r) => r.ok === false && r.forks === null && r.reason.length > 0 && r.reads > 0) && /more than the 1 read one by one/.test(unread['the single-read cap'].reason), JSON.stringify(unread));
     const second = await listFrom([[[1]], [[2]]], [1, 2], { fail: (at, init) => init.headers.x !== '1' });
     assert('⭐ one-channel-reads-the-whole-list-the-one-that-answered-page-1', second.ok === true && second.reads === 3, JSON.stringify(second));
 
+    const [alone, emptied, listed] = [{ ...forkEntry(), fork: { state: 'cleared' } }, forkEntry(), wfEntry()];
+    assert('⭐ an-entry-made-for-the-fork-reading-alone-does-not-stay-without-one-every-other-entry-does',
+      withoutEmptyForkEntries([alone, emptied, listed], new Set([alone, emptied])).length === 2 && !withoutEmptyForkEntries([alone, emptied, listed], new Set([alone, emptied])).includes(emptied) && withoutEmptyForkEntries([emptied], new Set()).length === 1 &&
+      /\n  entries = withoutEmptyForkEntries\(entries, forkAlone\);/.test(own) && /entries\.push\(entry\);\n        forkAlone\.add\(entry\);/.test(own));
     const forkAt = (pr, fork, over = {}) => ({ ...forkEntry(), pr, subject: `fix: y (#${pr})`, attribution: { mergedBy: 'os-steve', mergedAt: MERGED_AT, title: 't', size: null }, attributionChannel: 'env-token', fork, ...over });
     const forkBad = forkAt(92, await runFork());
     const forkUnread = forkAt(93, { state: 'not-measured', reason: 'x', headSha: null });

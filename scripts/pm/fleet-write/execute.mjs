@@ -1330,7 +1330,7 @@ export async function dequeueAction(req, { payload, api, t: transport, sleep, no
         if (after.ok) {
           await sleep(pollMs);
           after = await readPull();
-          if (after.ok) return { ok: true, call: mutation, status: r.status, result: `${dequeueLandedText({ pull, total: q.queue.entries.length, auditId })}${cut ? ` · ${answer}, and the read-back confirms the removal` : ''}` };
+          if (after.ok) return { ok: true, call: mutation, status: r.status, result: `${dequeueLandedText({ pull, total: q.queue.entries.length, auditId })}${cut ? ` · ${answer}, and the read-back shows it out of the queue, by this removal or another's` : ''}` };
         }
         if (!after.pending) return merged(after);
         last = after.why;
@@ -3327,7 +3327,7 @@ export async function selfTest() {
         return out;
       };
       const worked = await cutRuns([after]);
-      t('⭐ a removal whose answer was cut — none, a 5xx, or a 200 whose body did not read — and that WORKED lands on the read-back: exit 0, one mutation, the row naming both', [worked.map((r) => r.slice(0, 5)), worked.every((r) => r[5].includes(`#${PULL} out of the merge queue and still open, unmerged`))], [CUTS.map(() => [EXIT_OK, 1, 1, true, DEQUEUE_POLL_MS]), true]);
+      t('⭐ a removal whose answer was cut — none, a 5xx, or a 200 whose body did not read — and that WORKED lands on the read-back: exit 0, one mutation, the row naming both', [worked.map((r) => r.slice(0, 5)), worked.every((r) => r[5].includes(`#${PULL} out of the merge queue and still open, unmerged`) && r[5].endsWith("and the read-back shows it out of the queue, by this removal or another's"))], [CUTS.map(() => [EXIT_OK, 1, 1, true, DEQUEUE_POLL_MS]), true]);
       const didNot = await cutRuns([before]);
       t('⛔ …and one that did NOT work stays FAILED: the queue lists the pull to the end of the window, the mutation is not sent again, the comment is named', [didNot.map((r) => r.slice(0, 5)), didNot.every((r) => /^FAILED: .*still lists.*UNCONFIRMED.*audit comment 6899 stands/.test(r[5]))], [CUTS.map(() => [EXIT_ACTION_FAILED, 1, 1, true, DEQUEUE_WINDOW_MS]), true]);
       const cutMerged = await cutRuns([after], [pullAt(), pullAt({ state: 'closed', merged: true, merged_at: '2026-11-15T08:40:12Z' })]);

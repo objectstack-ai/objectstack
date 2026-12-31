@@ -80,11 +80,11 @@ jobs:
     name: Remove a pull request whose merge group stands still
     if: github.event_name == 'schedule' || github.event.workflow_run.event == 'merge_group'
     runs-on: ubuntu-latest
-    # 8 minutes: at most 5 for the four steps before the removal, each with its own
-    # limit, so the removal keeps 3, less the seconds the runner takes to set the job
-    # up. ⛔ Without those limits a slow look could leave the audit comment standing and
+    # 9 minutes: at most 5 for the four steps before the removal, each with its own
+    # limit, so the removal keeps 4 for its requests and its read-back, less the seconds
+    # the runner takes to set the job up. ⛔ Without those limits a slow look could leave the audit comment standing and
     # nothing removed. The self-test pins the sum.
-    timeout-minutes: 8
+    timeout-minutes: 9
     permissions:
       actions: read # the runs, their jobs and the steps
       contents: read # the checkout, and the queue branches
