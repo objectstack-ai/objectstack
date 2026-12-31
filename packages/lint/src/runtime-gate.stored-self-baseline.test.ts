@@ -28,7 +28,7 @@
  * with the 422 envelope's `code` and `status` — is the #22118 block of
  * `packages/metadata-protocol/src/protocol.runtime-authoring-gate.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthoringFinding } from './authoring-rules.js';
 import {
   buildRuntimeWriteSnapshotSet,
@@ -345,4 +345,52 @@ describe('#22118 — `isLocatedOnAnotherEntry` reads the location off the path s
       expect(isLocatedOnAnotherEntry(path, located)).toBe(another);
     });
   }
+});
+
+describe('which snapshots an entry is asked about', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** One write over a stored master, with every entry's judgement counted; `judge` replaces the first entry's. */
+  const passes = (judge?: (stack: Record<string, unknown>) => AuthoringFinding[]) => {
+    const rules = runtimeAuthoringRulesFor('object');
+    const [first] = rules;
+    if (judge) vi.spyOn(first!, 'run').mockImplementation(judge);
+    const others = rules.filter((rule) => !judge || rule !== first).map((rule) => vi.spyOn(rule, 'run'));
+    const stored = master();
+    const result = runRuntimeAuthoringRules({
+      type: 'object',
+      item: relabelled(stored),
+      context: { objects: [stored, account] },
+    });
+    return { result, first: vi.mocked(first!.run).mock.calls.length, others: others.map((run) => run.mock.calls.length) };
+  };
+  const finding = (path: string): AuthoringFinding => ({ severity: 'warning', rule: 'fx', where: 'fx', path, message: 'm', hint: 'h' });
+  const labelOf = (stack: Record<string, unknown>) => (
+    (stack.objects as { name: string; label: string }[]).find((o) => o.name === 'fx_master')?.label
+  );
+
+  it('judges a clean write once for each entry: the candidate', () => {
+    const { result, others } = passes();
+    expect(result.errors).toEqual([]);
+    expect(others.length).toBeGreaterThan(1);
+    expect(new Set(others)).toEqual(new Set([1]));
+  });
+
+  it('stops at the baseline where it already holds the finding', () => {
+    const { result, first } = passes(() => [finding('objects.fx_account.fields.x')]);
+    expect(first).toBe(2);
+    expect(result.advisories).toEqual([]);
+  });
+
+  it('asks the stored universe about what is left, and charges only what is new', () => {
+    // On another entry, present whenever the master is, stored or written.
+    const held = passes((stack) => (labelOf(stack) ? [finding('objects.fx_account.fields.x')] : []));
+    expect(held.first).toBe(3);
+    expect(held.result.advisories).toEqual([]);
+    vi.restoreAllMocks();
+
+    const added = passes((stack) => (labelOf(stack) === 'Master (renamed)' ? [finding('objects.fx_account.fields.x')] : []));
+    expect(added.first).toBe(3);
+    expect(added.result.advisories).toHaveLength(1);
+  });
 });
