@@ -42,6 +42,7 @@ import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-
 import { RecordDuplicateContext, useRecordDuplicateNotice, type OpenRecordDuplicate } from '../views/recordDuplicateHost.js';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
+import { toastUndoFailure } from '../hooks/undoToast.js';
 import { isWorkbenchApp } from './workbenchApp.js';
 import { WORKBENCH_HOME_ROUTE } from './workbench/workbenchApp.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
@@ -1044,6 +1045,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
       toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
+    onError: (_op, error) => toastUndoFailure(t, error),
   });
 
   useEffect(() => {

@@ -21,7 +21,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { FilterScopeProvider } from '@object-ui/react';
-import { attachCascadeDeleteObjects } from '@object-ui/core';
+import { attachCascadeDeleteObjects, attachClearedReferences } from '@object-ui/core';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { RelatedList } from '../RelatedList';
 import {
@@ -309,6 +309,26 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
         view.unmount();
         h.byType = {};
       }
+    });
+
+    it.each([
+      ['one row', 'This also clears the link to it in: Quote Note (Quote): 5. Counts include only the records you can see.'],
+      ['the selected rows', 'This also clears the links to them in: Quote Note.'],
+    ] as const)('%s: and the references the delete clears (objectstack#47369)', async (what, sentence) => {
+      const base = servedDataSource([]);
+      const find = base.find as unknown as (name: string, ...rest: unknown[]) => Promise<unknown>;
+      const ds = {
+        ...base,
+        find: vi.fn(async (name: string, ...rest: unknown[]) =>
+          name === 'quote_note' ? { data: [{ id: 'n1' }], total: 5, hasMore: true } : find(name, ...rest)),
+        getObjectSchema: vi.fn(async (name: string) =>
+          name === 'quote_note'
+            ? { name, label: 'Quote Note', fields: { quote: { type: 'lookup', label: 'Quote' } } }
+            : attachClearedReferences(await base.getObjectSchema(name), [{ object: 'quote_note', field: 'quote' }])),
+      };
+      await mount(ds as never);
+      act(ask[what].run);
+      expect(await question()).toEqual({ title: ask[what].title, body: `${ask[what].body} ${sentence}` });
     });
 
     it('is not asked on another record when the reader moved on while the labels were read', async () => {

@@ -18,7 +18,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "Solicitação de aprovação",
     pluralLabel: "Solicitações de aprovação",
-    description: "Instância de aprovação em andamento acompanhada por envio",
+    description: "Todas as aprovações enviadas: quem enviou, em que etapa estão e por quem esperam. Criadas pelos fluxos de aprovação.",
     fields: {
       id: {
         label: "ID da solicitação"
@@ -145,7 +145,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "Todos"
+        label: "Todos",
+        emptyState: {
+          title: "Nenhuma solicitação de aprovação ainda",
+          message: "As solicitações aparecem quando alguém envia um registro que precisa de aprovação. Venha aqui quando uma aprovação estiver parada e você precisar saber por quem ela espera."
+        }
       },
       my_pending: {
         label: "Minhas aprovações pendentes",
@@ -421,7 +425,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Ativas",
         emptyState: {
           title: "Nenhuma delegação",
-          message: "Declare uma delegação de ausência para que as aprovações sigam para um substituto enquanto você estiver fora."
+          message: "Cada pessoa configura a sua antes de se ausentar; um administrador não pode fazer isso por ela. Venha aqui para ver para quem vão as aprovações de cada pessoa."
         }
       },
       mine: {

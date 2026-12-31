@@ -120,7 +120,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_notification_delivery: {
     label: "Journal des envois",
     pluralLabel: "Journal des envois",
-    description: "Boîte d’envoi durable des livraisons par destinataire × canal.",
+    description: "À qui chaque notification a été envoyée, par quel canal, et si l’envoi a réussi. Écrit par le système, en lecture seule.",
     fields: {
       id: {
         label: "ID de livraison"
@@ -208,7 +208,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Récents",
         emptyState: {
           title: "Aucun envoi",
-          message: "Rien n’a encore été envoyé à personne."
+          message: "Chaque notification ajoute une ligne par personne et par canal. Consultez cette page lorsque quelqu’un dit ne pas avoir reçu une notification."
         }
       }
     }
@@ -339,7 +339,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "Livraison HTTP",
     pluralLabel: "Livraisons HTTP",
-    description: "Appels HTTP sortants effectués par les webhooks et les flux, une ligne par appel, avec son statut de livraison.",
+    description: "Appels à des systèmes externes par les webhooks et par les étapes de flux envoyées en arrière-plan, et leur réussite ou non. Écrit par le système, en lecture seule.",
     fields: {
       id: {
         label: "ID de livraison",
@@ -453,7 +453,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Récents"
+        label: "Récents",
+        emptyState: {
+          title: "Aucun appel sortant pour le moment",
+          message: "Des lignes apparaissent lorsqu’un webhook, ou une étape de flux envoyée en arrière-plan, appelle un système externe. Consultez cette page lorsque ce système dit n’avoir rien reçu."
+        }
       },
       failures: {
         label: "Échecs"

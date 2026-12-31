@@ -120,7 +120,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_notification_delivery: {
     label: "送信履歴",
     pluralLabel: "送信履歴",
-    description: "受信者 × チャネルごとの永続的な配信アウトボックス。",
+    description: "各通知を誰に、どのチャネルで送り、送信できたかどうか。システムが書き込み、ここでは表示のみです。",
     fields: {
       id: {
         label: "配信 ID"
@@ -208,7 +208,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "送信履歴はありません",
-          message: "まだ誰にも通知を送信していません。"
+          message: "通知を送ると、送信先の人とチャネルごとに 1 行追加されます。通知が届かないと言われたときは、ここで確認します。"
         }
       }
     }
@@ -339,7 +339,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP 配信",
     pluralLabel: "HTTP 配信",
-    description: "Webhook とフローが行う外部への HTTP 呼び出し。呼び出しごとに 1 行で、配信ステータスを記録します。",
+    description: "Webhook と、バックグラウンドで送信するフローのステップが外部システムに行った呼び出しと、その成否。システムが書き込み、ここでは表示のみです。",
     fields: {
       id: {
         label: "配信 ID",
@@ -453,7 +453,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近"
+        label: "最近",
+        emptyState: {
+          title: "外部への呼び出しはまだありません",
+          message: "Webhook、またはバックグラウンドで送信するフローのステップが外部システムを呼び出すと、ここに表示されます。相手のシステムにデータが届いていないときは、ここで確認します。"
+        }
       },
       failures: {
         label: "失敗"
