@@ -42,9 +42,12 @@ const KIND_BY_CODE: Readonly<Record<string, ConnectionFailureKind>> = {
   // mysql2.
   ER_ACCESS_DENIED_ERROR: 'sign_in',
   ER_BAD_DB_ERROR: 'database_missing',
-  // SQL Server (tedious).
+  // SQL Server (tedious). Its `ELOGIN` covers a refused login and a missing
+  // database alike, so it is left to the server's own text.
   ETIMEOUT: 'timeout',
-  ELOGIN: 'sign_in',
+  // Oracle (oracledb). `NJS-503` says only that the connection was not made.
+  'NJS-510': 'timeout',
+  'ORA-01017': 'sign_in',
 };
 
 /** MongoDB's `AuthenticationFailed`. */
@@ -166,7 +169,8 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 
 /**
  * `text`, a driver's own words, without the secrets of `settings` and without
- * the login or the secret options of any connection string it quotes.
+ * the password (and the user it belongs to) or the secret options of any
+ * connection string it quotes.
  */
 export function withoutConnectionSecrets(text: string, settings: ConnectionSettings): string {
   let safe = text;
@@ -178,7 +182,7 @@ export function withoutConnectionSecrets(text: string, settings: ConnectionSetti
     );
   }
   return safe
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)\S*@/gi, `$1${MASK}@`)
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s:/?#@]*:\S*@/gi, `$1${MASK}@`)
     .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"`]+/gi, (url) => redactUrlCredentials(url))
     .replace(/\b(password|passwd|pwd)=[^\s;,&]+/gi, `$1=${MASK}`);
 }

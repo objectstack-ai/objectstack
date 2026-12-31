@@ -12,7 +12,7 @@ import { ExternalDatasourceService, type ExternalDatasourceServiceConfig } from 
 /**
  * [#47393] Setup's Test connection answered `timeout expired`. It answers a
  * sentence in the reader's language with the host and port, and no answer
- * carries a user name's password, or a connection string's login.
+ * carries a password or a connection string's login.
  */
 
 const coded = (message: string, code: string | number, extra: object = {}) => Object.assign(new Error(message), { code, ...extra });
@@ -35,6 +35,7 @@ describe('which failure an error is', () => {
     ['mysql2 timeout', coded('connect ETIMEDOUT', 'ETIMEDOUT'), 'timeout'],
     ['mysql2 sign-in', coded("Access denied for user 'u'@'h' (using password: YES)", 'ER_ACCESS_DENIED_ERROR'), 'sign_in'],
     ['mysql2 database', coded("Unknown database 'crm'", 'ER_BAD_DB_ERROR'), 'database_missing'],
+    ['oracledb sign-in', coded('ORA-01017: invalid credential or not authorized; logon denied', 'ORA-01017'), 'sign_in'],
     ['mongodb sign-in', coded('Authentication failed.', 18, { name: 'MongoServerError' }), 'sign_in'],
     ['a wrapped cause', Object.assign(new Error('could not connect'), { cause: FAILURES.refused }), 'refused'],
     ['both addresses of a name refused', Object.assign(new Error(''), { errors: [FAILURES.refused] }), 'refused'],
@@ -98,7 +99,7 @@ describe('a driver text shown to a person', () => {
   });
 
   it('CONTROL: leaves a text with no secret in it as it is, and a short secret blanks only itself', () => {
-    expect(withoutConnectionSecrets('self-signed certificate', settings)).toBe('self-signed certificate');
+    for (const text of ['self-signed certificate', 'write it as mongodb://user@host/db']) expect(withoutConnectionSecrets(text, settings)).toBe(text);
     expect(withoutConnectionSecrets('a bad value a=1', { secret: 'a' })).toBe('*** bad value ***=1');
   });
 });
