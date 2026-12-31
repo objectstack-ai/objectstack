@@ -406,6 +406,9 @@ jobs:
       # under a minute.
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           fetch-depth: 0
 
@@ -1182,6 +1185,9 @@ jobs:
       # refuses a shallow clone rather than answer from one.
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           fetch-depth: 0
 
@@ -1641,6 +1647,9 @@ jobs:
       # first-parent history; it refuses a shallow clone.
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           fetch-depth: 0
 
@@ -1703,6 +1712,9 @@ jobs:
       # window that stops at the graft.
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           fetch-depth: 0
 
@@ -1828,6 +1840,9 @@ jobs:
       # evidence of anything.
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           ref: ${{ needs.release-integrity.outputs.version-commit }}
           fetch-depth: 0
@@ -2462,6 +2477,9 @@ jobs:
       # and the reader refuses a shallow clone.
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2744,6 +2762,9 @@ jobs:
     steps:
       - name: Checkout the selected commit
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           ref: ${{ needs.snapshot-next-preflight.outputs.commit }}
           fetch-depth: 0
@@ -3018,6 +3039,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           persist-credentials: false
 
@@ -3093,6 +3117,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+          GIT_HTTP_LOW_SPEED_TIME: '120'
         with:
           persist-credentials: false
 

@@ -264,6 +264,15 @@ jobs:
       contents: read # the checkout, and `git show HEAD:` of the committed dataset
       actions: read # list runs, read jobs, download run-summary artifacts
     steps:
+      # `shard-timings-refresh.yml` runs by hand from `main` only, like its twin.
+      - name: Refuse a dispatch on any ref but main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error title=Shard timings refresh::workflow_dispatch runs only on refs/heads/main, not '$REF'. Nothing was regenerated or pushed."
+          exit 1
+
       # No persisted credential: the one push goes out on the fleet token
       # (`gh auth setup-git` in the write step), never on `GITHUB_TOKEN`.
       - name: Checkout repository

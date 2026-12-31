@@ -238,13 +238,17 @@ concurrency:
 #
 # THE PRICE: a slow transfer that would have ended is now cut too.
 #   - A full-ref fetch (`fetch-depth: 0`) is about 1.30 GiB, so it needs 930 KB/s
-#     to end in 25 minutes and 1,160 KB/s to end in 20. Under 500 KB/s it takes
-#     47 minutes or more: nothing that could have ended is lost.
-#   - A depth-1 checkout (`lint-eslint` here, all of ci.yml's) is about 153 MiB:
-#     5 minutes just under the floor. ci.yml's history fetch is about 123 MiB:
-#     4 minutes. Those could end inside their budgets, and are now cut and tried
-#     again. In 20 green runs sampled before the floor rose, that is 2 of 621
-#     steps (704 s and 861 s), against losses of 5 to 30 minutes each.
+#     to end in 25 minutes and 1,160 KB/s to end in 20.
+#     Under 500 KB/s it takes 47 minutes or more: in the workflows that set the
+#     values at the top, nothing that could have ended is lost. release.yml's
+#     `publish` and `snapshot-next` have 120 minutes: there a fetch at 200 to
+#     500 KB/s could have ended, and is now cut and tried again.
+#   - A depth-1 checkout (`lint-eslint` here, every `Checkout repository` of
+#     ci.yml) is about 153 MiB: 5 minutes just under the floor. ci.yml's history
+#     fetch is about 123 MiB: 4 minutes. Those could end inside their budgets,
+#     and are now cut and tried again. In 20 green runs sampled before the
+#     floor rose, that is 2 of 621 steps (704 s and 861 s), against losses of 5
+#     to 30 minutes each.
 # Healthy transfers run at tens of MiB/s. Three cut attempts with their waits
 # take about 430 s, inside every checkout and job budget but two: ci.yml's
 # `queue-verdict` and video-library.yml's `sign` have 5 minutes, so a third cut
@@ -254,8 +258,9 @@ concurrency:
 # step says whether that is a red.
 # ci.yml, governed-surface-guard.yml, fleet-write.yml, docs-drift-check.yml,
 # pr-automation.yml, validate-deps.yml and video-library.yml set the same two
-# values; scripts/ci/fetch-history.selftest.sh compares them. ⛔ release.yml does
-# not: it pushes, and a push cut on the way has no retry.
+# values; scripts/ci/fetch-history.selftest.sh compares them. ⛔ release.yml sets
+# them on its checkout steps alone: it pushes, and a push cut on the way has no
+# retry.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'
