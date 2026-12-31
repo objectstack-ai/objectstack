@@ -49,6 +49,7 @@ vi.mock('sonner', () => ({
 }));
 
 import { useObjectActions } from '../useObjectActions';
+import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../../views/ActionConfirmDialog';
 import { toast } from 'sonner';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
@@ -381,6 +382,26 @@ describe.each(['en', 'zh'] as const)('the list delete toast opens the recycle bi
     expect(data.action.label).toBe(pack.actions.undo);
     act(() => data.cancel.onClick());
     expect(screen.getByTestId('address')).toHaveTextContent('/apps/setup/component/data/recycle-bin?object=crm_product');
+  });
+
+  it('pressed on a page with unsaved edits it asks first, and staying leaves the reader there', async () => {
+    mountBin(language, grants(MANAGES, ['setup.access']), { entryId: 'rb1' });
+    const data = await toastData();
+    // The toast outlives its page: by now another one, half edited, is on screen.
+    const release = registerUnsavedEdits('Unsaved edits. Leave?');
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    try {
+      act(() => data.cancel.onClick());
+      expect(confirm).toHaveBeenCalledExactlyOnceWith('Unsaved edits. Leave?');
+      expect(screen.getByTestId('address')).toHaveTextContent('/apps/crm/crm_product');
+      confirm.mockReturnValue(true);
+      act(() => data.cancel.onClick());
+      expect(screen.getByTestId('address')).toHaveTextContent('/apps/setup/component/data/recycle-bin?object=crm_product');
+    } finally {
+      vi.unstubAllGlobals();
+      release();
+    }
   });
 
   it('someone who cannot open Setup, or does not manage this bin, is offered no button that leads nowhere', async () => {

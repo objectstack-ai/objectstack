@@ -8,9 +8,12 @@
 
 import * as React from 'react';
 import {
+  describeDeleteClears,
   readCascadeDeleteObjects,
+  readClearedReferences,
   recordDelete,
   servedObjectLabel,
+  type DeleteClears,
   type RecordDeleteConfirmCopy,
   type RecordDeleteConfirmTarget,
 } from '@object-ui/core';
@@ -36,6 +39,12 @@ const RELATED_DELETE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'console.objectView.bulkDeleteQuestion_one': 'Delete {{count}} selected record?',
   'console.objectView.bulkDeleteQuestion_other': 'Delete {{count}} selected records?',
   'objectActions.deleteCascade': 'This also deletes their related records in: {{objects}}.',
+  'objectActions.deleteClears': 'This also clears the link to it in: {{references}}.',
+  'objectActions.deleteClearsEntry': '{{object}} ({{field}})',
+  'objectActions.deleteClearsEntryCounted': '{{object}} ({{field}}): {{total}}',
+  'objectActions.deleteClearsCountNote': 'Counts include only the records you can see.',
+  'objectActions.deleteClearsMany': 'Links to what you delete are also cleared on other records.',
+  'objectActions.bulkDeleteClears': 'This also clears the links to them in: {{objects}}.',
 };
 
 const useDeleteCopyTranslation = createSafeTranslation(
@@ -43,8 +52,11 @@ const useDeleteCopyTranslation = createSafeTranslation(
   'objectActions.deleteConfirmButton',
 );
 
-/** The one read this needs of the list's data source. */
-type SchemaSource = { getObjectSchema?: (objectName: string) => Promise<unknown> } | null | undefined;
+/** The reads this needs of the list's data source. */
+type SchemaSource = {
+  getObjectSchema?: (objectName: string) => Promise<unknown>;
+  find?: (objectName: string, params: any) => Promise<unknown>;
+} | null | undefined;
 
 async function readSchema(dataSource: SchemaSource, objectName: string): Promise<unknown> {
   if (typeof dataSource?.getObjectSchema !== 'function') return undefined;
@@ -68,7 +80,8 @@ export interface RelatedDeleteCopyInput {
 /**
  * The question a related list asks before it deletes one row or the selected
  * ones: the object list's own (`recordDelete.confirmCopy`), the objects the
- * delete cascades into included (objectstack#28472, objectstack#42846).
+ * delete cascades into included (objectstack#28472, objectstack#42846), and
+ * the references it clears on records that stay (objectstack#47369).
  *
  * `ask` writes the question for its target, then runs `open`. It waits for the
  * labels of the objects it names, so the question is whole when it is first
@@ -85,9 +98,9 @@ export function useRelatedDeleteCopy(input: RelatedDeleteCopyInput): {
   copy: RecordDeleteConfirmCopy | null;
 } {
   const { t, language } = useDeleteCopyTranslation();
-  const { objectLabel } = useObjectLabel();
+  const { objectLabel, fieldLabel } = useObjectLabel();
   const [copy, setCopy] = React.useState<RecordDeleteConfirmCopy | null>(null);
-  const latest = { ...input, t, language, objectLabel };
+  const latest = { ...input, t, language, objectLabel, fieldLabel };
   const latestRef = React.useRef(latest);
   React.useLayoutEffect(() => {
     latestRef.current = latest;
@@ -104,20 +117,33 @@ export function useRelatedDeleteCopy(input: RelatedDeleteCopyInput): {
         latestRef.current.objectLabel,
         name,
       );
-    const openWith = (objectDef: unknown, cascadeLabels: readonly string[]) => {
+    const openWith = (objectDef: unknown, cascadeLabels: readonly string[], clears?: DeleteClears) => {
       const label = objectName ? labelOf(objectName, objectDef) : '';
-      setCopy(recordDelete.confirmCopy({ objectName: objectName ?? '', t: latestRef.current.t, label, objectDef, cascadeLabels }, target));
+      setCopy(recordDelete.confirmCopy({ objectName: objectName ?? '', t: latestRef.current.t, label, objectDef, cascadeLabels, clears }, target));
       open();
     };
-    if (schemaReady && !readCascadeDeleteObjects(latestRef.current.objectSchema)?.length) {
+    if (
+      schemaReady
+      && !readCascadeDeleteObjects(latestRef.current.objectSchema)?.length
+      && !readClearedReferences(latestRef.current.objectSchema)?.length
+    ) {
       openWith(latestRef.current.objectSchema, []);
       return;
     }
     void (async () => {
       const objectDef = schemaReady || !objectName ? latestRef.current.objectSchema : await readSchema(dataSource, objectName);
       const names = readCascadeDeleteObjects(objectDef) ?? [];
-      const labels = await Promise.all(names.map(async (name) => labelOf(name, await readSchema(dataSource, name))));
-      if (askCountRef.current === turn && latestRef.current.listKey === listKey) openWith(objectDef, labels);
+      const [labels, clears] = await Promise.all([
+        Promise.all(names.map(async (name) => labelOf(name, await readSchema(dataSource, name)))),
+        describeDeleteClears({
+          dataSource,
+          objectSchema: objectDef,
+          recordId: 'record' in target ? target.record?.id : undefined,
+          objectLabelOf: labelOf,
+          fieldLabelOf: (...field) => latestRef.current.fieldLabel(...field),
+        }),
+      ]);
+      if (askCountRef.current === turn && latestRef.current.listKey === listKey) openWith(objectDef, labels, clears);
     })();
   }, []);
 
