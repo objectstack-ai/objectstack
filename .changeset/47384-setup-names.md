@@ -1,5 +1,5 @@
 ---
-"@objectstack/platform-objects": minor
+"@objectstack/platform-objects": patch
 "@objectstack/service-messaging": patch
 "@objectstack/plugin-webhooks": patch
 "@object-ui/app-shell": patch
