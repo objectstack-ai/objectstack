@@ -3886,7 +3886,20 @@ export const CEILINGS = new Map([
   // 6513306068, letter B). NO DELETION PAYS FOR IT. 20119 -> 20132 bytes (+13, all added),
   // the measured +3, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20132 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5027],
+  // 5027 -> 5167 (#47292, flows, pages, permission sets, positions and script steps): the
+  // row stood at 5027, the measurement of 20108 bytes. § Syncable packages said that flows and
+  // pages stay in `src/` and that a permission set goes in a second package, both false now.
+  // It names the four types with their files and typed constants, what a page and a
+  // permission set may name, that an `html` page leaves `requires` out, the two forms of a
+  // flow's `script` step with the one that is refused (`config.function`), and
+  // `os generate TYPE NAME --package ID`. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the
+  // two false clauses ("Flows, pages, ... stay in `src/`", "where a permission set gives
+  // rights on this package's objects"); the file was read whole and no sentence restates
+  // another. 20108 -> 20666 bytes (+558 net), the measured remainder, +140, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20666 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5167],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
