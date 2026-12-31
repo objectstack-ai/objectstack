@@ -1089,6 +1089,35 @@ const ENUM_LIST_NAME_KEY: ReadonlyArray<Record<string, string>> = [
     destructive: 'engine.inspector.appNav.badgeVariant.destructive',
     outline: 'engine.inspector.appNav.badgeVariant.outline',
   },
+  // Where an action opens its link, and where it goes after it succeeds.
+  {
+    self: 'engine.inspector.appNav.urlTargetSelf',
+    'new-tab': 'engine.inspector.appNav.urlTargetBlank',
+  },
+  {
+    self: 'engine.inspector.appNav.urlTargetSelf',
+    newTab: 'engine.inspector.appNav.urlTargetBlank',
+  },
+  // A page's layout template.
+  {
+    default: 'engine.inspector.page.template.default',
+    'header-sidebar-main': 'engine.inspector.page.template.headerSidebarMain',
+    'three-column': 'engine.inspector.page.template.threeColumn',
+    dashboard: 'engine.inspector.page.template.dashboard',
+  },
+  // A list's row height and row selection.
+  {
+    compact: 'engine.inspector.view.rowHeight.compact',
+    short: 'engine.inspector.view.rowHeight.short',
+    medium: 'engine.inspector.view.rowHeight.medium',
+    tall: 'engine.inspector.view.rowHeight.tall',
+    extra_tall: 'engine.inspector.view.rowHeight.extraTall',
+  },
+  {
+    none: 'engine.inspector.view.selection.none',
+    single: 'engine.inspector.view.selection.single',
+    multiple: 'engine.inspector.view.selection.multiple',
+  },
   // How a menu entry opens its record.
   {
     view: 'engine.inspector.appNav.recordModeView',
@@ -1141,6 +1170,21 @@ export function translateEnumOption(
   return value;
 }
 
+
+/**
+ * The name of a sort row's column (`{ by, direction }`, a joined report block's
+ * sort), or `undefined` for any other table's. Known by the direction's own list,
+ * as `by` and `direction` can mean something else in another row.
+ */
+export function translateSortRowColumn(
+  column: string,
+  directions: unknown,
+  locale?: SupportedLocale | string,
+): string | undefined {
+  if (column !== 'by' && column !== 'direction') return undefined;
+  if (!Array.isArray(directions) || enumListNameKey('asc', directions) === undefined) return undefined;
+  return lookupString(`engine.inspector.report.order.${column}`, locale);
+}
 
 export function t(key: string, locale?: SupportedLocale | string): string {
   return lookupString(key, locale) ?? key;

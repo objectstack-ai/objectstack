@@ -55,7 +55,7 @@ import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useBundledScript } from './BundledScriptNote.js';
 import { ChoicePrompt } from './ChoicePrompt.js';
-import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateEnumOption, translateSortRowColumn } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
 import { defaultOnOptions, fieldHistoryChoiceOf, fieldHistoryOptions, fieldHistoryValueOf } from './fieldHistoryChoice.js';
 import { isKnownViewType, viewTypeLabel } from './viewTypeLabels.js';
@@ -1839,7 +1839,8 @@ function MasterDetailWidget({
                       the renderer has to choose something. The real fix for the
                       LOCALIZED column name is upstream and tracked there; see
                       the PR body. */}
-                  {(itemProps[c]?.title as string) ?? humanizeKey(c)}
+                  {translateSortRowColumn(c, itemProps.direction?.enum, locale)
+                    ?? (itemProps[c]?.title as string) ?? humanizeKey(c)}
                   {required.has(c) && (
                     <span className="text-destructive ms-0.5">*</span>
                   )}
