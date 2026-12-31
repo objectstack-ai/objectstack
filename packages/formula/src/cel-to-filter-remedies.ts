@@ -43,7 +43,10 @@ export function bareFieldRefusal(node: ASTNode, read: BareRead): string {
   }
   const plain = node.op === '.?' ? written.replace('.?', '.') : written;
   const alone = read.negation ? sourceOf(read.negation) : written;
-  const comparison = `write \`${plain} == ${read.negation ? 'false' : 'true'}\` for a yes/no field`;
+  // An empty value answers neither `== true` nor `== false`, so a negation has two readings to choose from.
+  const comparison = read.negation
+    ? `for a yes/no field write \`${plain} != true\` ("not yes, or not answered") or \`${plain} == false\` ("answered no")`
+    : `write \`${plain} == true\` for a yes/no field`;
   if (node.op === '.?') return `\`${alone}\` is an optional read standing alone as a condition — ${comparison}`;
   if (!read.judged) return `\`${alone}\` stands alone as a condition, without a comparison — ${comparison}`;
   if (read.type === undefined) {

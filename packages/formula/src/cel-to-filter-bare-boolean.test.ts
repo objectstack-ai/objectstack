@@ -93,6 +93,8 @@ describe('[#47507] the filter takes the records the expression takes, and no oth
   it.each([
     ['record.f', [true]],
     ['!record.f', [false]],
+    ['record.f != true', [false, null]],
+    ['record.f == false', [false]],
     ['record.f == null || !record.f', [false, null]],
   ])('%s, by value', (source, taken) => {
     const filter = lower(source);
@@ -172,9 +174,15 @@ describe('[#47507] a field that is not declared yes/no does not stand alone', ()
     expect(refusal(source, {})).toContain(rewrite);
   });
 
-  it('the comparison it names lowers, and takes what the bare field would', () => {
+  it('the comparisons it names lower: one takes what the bare field would, the other the empty value too', () => {
     expect(lower('record.f == true', {})).toEqual(lower('record.f'));
     expect(lower('record.f == false', {})).toEqual(lower('!record.f'));
+    expect(lower('record.f != true', {})).toEqual({ f: { $ne: true } });
+  });
+
+  it.each(['!record.f', 'record.n == 1 && !record.f', '!record.?f'])('%s names both readings of "not"', (source) => {
+    expect(refusal(source, {})).toContain('`record.f != true` ("not yes, or not answered")');
+    expect(refusal(source, {})).toContain('`record.f == false` ("answered no")');
   });
 
   it('refuses a caller variable and the whole record standing alone', () => {
