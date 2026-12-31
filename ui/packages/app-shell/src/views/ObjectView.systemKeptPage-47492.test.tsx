@@ -78,6 +78,8 @@ import { ObjectView } from './ObjectView';
 import { PhonePageBarEnd, PhonePageBarProvider } from '../layout/PhonePageBar';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 // Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 
