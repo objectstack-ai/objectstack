@@ -7,6 +7,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -202,7 +203,7 @@ describe("Setup's assignment-rule form: the condition", () => {
   });
 
   it('is kept by the Console build, which drops an import this package does not list', () => {
-    const manifest = fileURLToPath(new URL('../../../../../package.json', import.meta.url));
+    const manifest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../package.json');
     expect(JSON.parse(readFileSync(manifest, 'utf8')).sideEffects).toEqual(expect.arrayContaining([
       './dist/views/setup/assignment-rule-form/register.js',
       './src/views/setup/assignment-rule-form/register.tsx',
