@@ -140,7 +140,7 @@ export const ko: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '기본 시간대',
-          help: '수식에서 "오늘"이 언제인지, 보고서가 날짜를 어떻게 묶는지, 날짜와 시간을 어떻게 표시하는지를 정합니다. 모든 IANA 시간대 이름(예: Asia/Seoul)을 사용할 수 있습니다.',
+          help: '수식에서 "오늘"이 언제인지, 보고서가 날짜를 어떻게 묶는지, 날짜와 시간을 어떻게 표시하는지를 정합니다. 도시 이름이나 IANA 시간대 이름(예: Asia/Seoul)으로 검색할 수 있습니다.',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 로스앤젤레스',

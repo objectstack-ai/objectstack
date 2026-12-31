@@ -173,7 +173,7 @@ export const fr: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Fuseau horaire par défaut',
-          help: 'Détermine ce que « aujourd’hui » signifie dans les formules, comment les rapports regroupent les dates et comment les dates et heures s’affichent. Accepte tout nom de fuseau IANA (par ex. Europe/Paris).',
+          help: 'Détermine ce que « aujourd’hui » signifie dans les formules, comment les rapports regroupent les dates et comment les dates et heures s’affichent. Recherchez par ville ou par nom de fuseau IANA (par ex. Europe/Paris).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',

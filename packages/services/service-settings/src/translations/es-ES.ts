@@ -348,7 +348,7 @@ export const esES: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Zona horaria predeterminada',
-          help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid).',
+          help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Busque por ciudad o por nombre de zona horaria IANA (p. ej. Europe/Madrid).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Ángeles',

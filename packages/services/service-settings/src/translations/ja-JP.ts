@@ -348,7 +348,7 @@ export const jaJP: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '既定のタイムゾーン',
-          help: '数式での「今日」がどの日か、レポートでの日付のまとめ方、日付と時刻の表示方法を決めます。任意の IANA タイムゾーン名（例:Asia/Tokyo）を指定できます。',
+          help: '数式での「今日」がどの日か、レポートでの日付のまとめ方、日付と時刻の表示方法を決めます。都市名または IANA タイムゾーン名（例:Asia/Tokyo）で検索できます。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) ロサンゼルス',
