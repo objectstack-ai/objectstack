@@ -7,7 +7,7 @@
 
 fix(console): the Data Retention page asks before a shorter period erases records
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - Saving a shorter retention in Setup, under Data Retention, now asks first. The question names each object, the period before and after, and whether its older records are erased for good or moved to the archive. Removing a row, or restoring the default, asks too when that makes the period shorter.
