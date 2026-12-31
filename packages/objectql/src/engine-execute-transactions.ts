@@ -137,18 +137,22 @@ export interface ExecuteTransactionsHost {
   isSystemLedgerObject: ObjectQL['isSystemLedgerObject'];
   isClosedUnitHandle: ObjectQL['isClosedUnitHandle'];
   readonly summaryBatchStore: ObjectQL['summaryBatchStore'];
+  openUnitOwner: ObjectQL['openUnitOwner'];
 }
 
 /** The body of `ObjectQL#execute`; the method's docblock there is its contract. */
 export async function execute(
-  this: Pick<ExecuteTransactionsHost, 'getDriver' | 'drivers' | 'defaultDriver' | 'summaryBatchStore'>,
+  this: Pick<ExecuteTransactionsHost, 'getDriver' | 'drivers' | 'defaultDriver' | 'openUnitOwner' | 'summaryBatchStore'>,
   command: any,
   options?: Record<string, any>,
 ): Promise<any> {
     // Driver selection priority:
     //   1. options.object  → route via getDriver(objectName)
     //   2. options.datasource → explicit driver name
-    //   3. default driver (set via datasourceMapping or defaultDriver)
+    //   3. options.transaction → the driver that opened that unit (#47276): the
+    //      statement rides that connection whatever driver sends it, and a unit
+    //      need not be on the primary
+    //   4. the primary driver
     // This lets system services (e.g. PackageService, AuditService) issue raw
     // SQL against the control-plane / default DB without having to know the
     // object name behind every CREATE TABLE / SELECT statement.
@@ -157,6 +161,8 @@ export async function execute(
         driver = this.getDriver(options.object);
     } else if (options?.datasource && this.drivers.has(options.datasource)) {
         driver = this.drivers.get(options.datasource);
+    } else if ((driver = this.openUnitOwner(options?.transaction)) !== undefined) {
+        // Chosen by the handle.
     } else if (this.defaultDriver && this.drivers.has(this.defaultDriver)) {
         driver = this.drivers.get(this.defaultDriver);
     } else if (this.drivers.size === 1) {

@@ -126,12 +126,13 @@ import { SummaryRecomputeError } from './summary-errors.js';
 import { collectPredicateRelationships, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen } from './validation/rule-validator.js';
 import { StandingRollUps, type RollUpsAsked } from './update-each-roll-ups.js';
 import { writesInTransaction } from './write-epoch.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 type Row = Record<string, unknown>;
 
 /** The engine members beyond {@link UpdateHost} this module reads. */
 export interface UpdateEachUnit
-  extends Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'isClosedUnitHandle' | 'txStore'> {}
+  extends Pick<HooksAndFunctionsHost, 'facade' | 'isClosedUnitHandle' | 'txStore'> {}
 
 /** The engine's index of its roll-ups. */
 type RollUps = RollUpsAsked;
@@ -333,8 +334,7 @@ export async function updateEach(
     if (refused) throw refused.error;
     return outcome;
   };
-  const defaultDriver = unit.defaultDriver ? unit.drivers.get(unit.defaultDriver) : undefined;
-  const opens = !open && driver === defaultDriver && driverSupportsTransactions(defaultDriver);
+  const opens = !open && driver === unitDatasourceOf(unit.facade).driver && driverSupportsTransactions(driver);
   // Undone as a whole on a refusal, so an entry needs no unit of its own.
   const entryHost = opens || inSavepoint ? inTheUnitOfTheCall(host, (error) => { refused ??= { error }; }) : host;
   // The open transaction may be another datasource's: then none holds these rows.
