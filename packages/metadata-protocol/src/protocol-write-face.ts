@@ -429,9 +429,6 @@ function detectDestructiveObjectChanges(prev: any, next: any): Array<{
     return issues;
 }
 
-/** The finding code of {@link uniqueOverDuplicatesFindings}. No `force` lifts it. */
-const UNIQUE_OVER_DUPLICATES = 'unique_over_duplicates'; // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
-
 /** One unique rule a save declares that the definition before it did not. */
 interface NewUniqueRule {
     /** The finding's field: the field itself, or the one column of a declared index. */
@@ -534,7 +531,7 @@ async function uniqueOverDuplicatesFindings(
             const hit = entries.find((entry) => entry.uniqueConflict !== undefined);
             if (!hit?.uniqueConflict) continue;
             findings.push({
-                code: UNIQUE_OVER_DUPLICATES,
+                code: 'unique_over_duplicates',
                 ...(field !== undefined ? { field } : {}),
                 message: uniqueOverDuplicatesMessage(subject, hit.uniqueConflict, hit.op?.columns ?? []),
             });
@@ -571,10 +568,10 @@ function uniqueOverDuplicatesMessage(
     columns: readonly string[],
 ): string {
     const floor = atLeast ? 'at least ' : '';
-    return `${subject} is set to unique, but the stored rows already hold ${floor}${groups} `
-        + `${groups === 1 ? 'group' : 'groups'} of duplicates (${floor}${rows} rows), so the rule would not be in force`
-        + (columns.length > 1 ? `. Rows are duplicates when they agree on ${columns.map((c) => `'${c}'`).join(' and ')}` : '')
-        + '. Change or delete the repeated rows first, then save again.';
+    return `${subject} cannot be unique yet: the stored rows already hold ${floor}${groups} `
+        + `${groups === 1 ? 'group' : 'groups'} of duplicates (${floor}${rows} rows)`
+        + (columns.length > 1 ? `, counted by ${columns.map((c) => `'${c}'`).join(' and ')} together` : '')
+        + ', so the rule would not be in force.';
 }
 
 /** A field's `unitConfig.unitMode`, as written. */
@@ -898,7 +895,7 @@ function destructiveChangeRemedy(
 // Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
 /**
  * The first and the last clause of a `409 DESTRUCTIVE_CHANGE` message over
- * `issues`. A {@link UNIQUE_OVER_DUPLICATES} finding is not lifted by `force`
+ * `issues`. A `unique_over_duplicates` finding is not lifted by `force`
  * on any face, so where there is one the message never prescribes it.
  */
 function destructiveRefusalFrame(
@@ -907,7 +904,7 @@ function destructiveRefusalFrame(
     type: string,
     name: string,
 ): { lead: string; remedy: string } {
-    const unenforceable = issues.filter((i) => i.code === UNIQUE_OVER_DUPLICATES).length;
+    const unenforceable = issues.filter((i) => i.code === 'unique_over_duplicates').length;
     const lead = unenforceable === issues.length
         ? `${type}/${name} was not saved`
         : `${type}/${name} would drop or transform existing data`;
@@ -915,7 +912,7 @@ function destructiveRefusalFrame(
     return {
         lead,
         remedy: 'a unique rule over rows that break it cannot be forced: `force` does not lift this refusal. '
-            + 'Resolve the duplicates, or save without the unique rule.',
+            + 'Change or delete the repeated rows, then save again, or save without the unique rule.',
     };
 }
 
