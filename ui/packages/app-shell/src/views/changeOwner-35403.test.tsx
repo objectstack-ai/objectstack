@@ -58,24 +58,23 @@ import { AdapterCtx, MetadataCtx, SchemaRendererContext } from '@object-ui/react
 import { seedRecordVerdict } from '@object-ui/plugin-detail';
 import { FormOwnerLine } from '@object-ui/plugin-form';
 import { OWNER_FIELD_DEF } from '@objectstack/spec/data';
+import { translateObject } from '@objectstack/spec/system';
 import { FormOwnerChangeAction } from './FormOwnerChangeAction';
 import { ConsoleFormOwnerLine } from './consoleFormOwnerLine';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog';
-import { readChangeOwnerReport, useListChangeOwnerOffered, __clearObjectTransferVerdicts } from './changeOwner';
+import { changeOwnerObjectOffer, PLATFORM_OWNER_COLUMN, readChangeOwnerReport, useListChangeOwnerOffered, __clearObjectTransferVerdicts } from './changeOwner';
 import { seedRecordPageReaders } from './recordPagePayload';
 
 const ALLOW = { allowed: true, record: { recordId: 'x', visible: true } };
 const DENY = { allowed: false, record: { recordId: 'x', visible: true } };
 
-/** A linked external table as `/meta` serves it to a zh-CN reader: the injected owner_id, its words translated. */
-const EXTERNAL_ZH = {
+/** A linked external table as `/meta` serves it to a zh-CN reader: the platform's owner_id, its words translated. */
+const EXTERNAL_ZH = translateObject({
   name: 'purchase_supplier',
   datasource: 'purchasing',
   external: { remoteName: 'supplier' },
-  fields: {
-    owner_id: { ...OWNER_FIELD_DEF, label: '负责人', description: '记录的负责人。' },
-  },
-};
+  fields: { owner_id: { ...OWNER_FIELD_DEF } },
+} as never, undefined, { locale: 'zh-CN' }) as unknown as { name: string; fields: Record<string, Record<string, unknown>> };
 
 let seq = 0;
 /** A fresh record id per case, so each case reads only the verdict it seeds. */
@@ -160,6 +159,25 @@ describe('Change Owner is offered only where the object offers it (objectstack#3
     cleanup();
     await mountAction({ ...EXTERNAL_ZH, external: { remoteName: 'supplier', columnMap: { buyer: 'owner_id' } } });
     await waitFor(() => expect(action()).not.toBeNull());
+  });
+
+  it("knows the platform's owner_id by everything but its two texts, in either fields shape, and leaves an author's own to the author", () => {
+    const { label, description, ...rest } = OWNER_FIELD_DEF;
+    expect([typeof label, typeof description]).toEqual(['string', 'string']);
+    expect(PLATFORM_OWNER_COLUMN).toEqual(rest);
+
+    const served = EXTERNAL_ZH.fields.owner_id;
+    expect(served.label).toBe('负责人');
+    expect(served.description).not.toBe(OWNER_FIELD_DEF.description);
+    expect(changeOwnerObjectOffer(EXTERNAL_ZH).enabled).toBe(false);
+    expect(changeOwnerObjectOffer({ ...EXTERNAL_ZH, fields: [{ name: 'owner_id', ...served }] }).enabled).toBe(false);
+
+    const own = { type: 'lookup', reference: 'sys_user', label: '负责人' };
+    expect(changeOwnerObjectOffer({ ...EXTERNAL_ZH, fields: { owner_id: own } }).enabled).toBe(true);
+    expect(changeOwnerObjectOffer({ ...EXTERNAL_ZH, fields: { owner_id: { ...served, required: true } } }).enabled).toBe(true);
+    // An object the platform stores: the same served column, a real one.
+    expect(changeOwnerObjectOffer({ name: 'crm_deal', fields: { owner_id: served } }).enabled).toBe(true);
+    expect(changeOwnerObjectOffer({ name: 'crm_deal', fields: { owner_id: { ...served, readonly: true } } }).enabled).toBe(false);
   });
 
   it('a caller the explain engine refuses transfer (edit without transfer) is offered nothing', async () => {
