@@ -390,11 +390,13 @@ overrides:
   #     WorkbookWriter-written sheet read back through WorkbookReader).
   #   archiver-utils 2.1.0 (archiver 5) and 3.0.4 (zip-stream 4) call glob
   #     in one place, `glob.sync(pattern, options)` in `file.expand`, which
-  #     neither archiver, zip-stream nor exceljs calls; glob 14 still exports
-  #     `sync`. The target dedupes onto the 14.x copy the tree already holds.
+  #     neither archiver, zip-stream nor exceljs calls; glob 15 still exports
+  #     `sync`. The target dedupes onto the 15.x copy the tree already holds,
+  #     and moves with it: GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3 are
+  #     fixed in 15.0.5 and 15.0.14 only, not in 14.x.
   # DELETE both once an exceljs release leaves archiver 5 and unzipper 0.10.
   'exceljs>unzipper': '^0.12.3'
-  'archiver-utils>glob': '^14.0.7'
+  'archiver-utils>glob': '^15.0.14'
   'tar@>=2.0.0 <8.0.0': '^7.5.11'
   'form-data@<5.0.0': '>=4.0.6'
   'undici@>=7.23.0 <8.0.0': '^7.30.2'
