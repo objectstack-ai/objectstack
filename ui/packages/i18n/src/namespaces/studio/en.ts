@@ -4193,6 +4193,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.refused': 'Not saved: {items}',
   'engine.studio.save.refusedLine': '{item}: {reason}',
   'engine.studio.save.savedLine': 'Saved and live: {items}',
+  // objectstack#47388 — a Save of a flow that is switched off: saved, and nothing runs yet.
+  'engine.studio.save.savedOff': 'Saved: {items} (switched off; it runs once you switch it on)',
   'engine.studio.save.itemSeparator': ', ',
   'engine.studio.save.held': 'Not saved: {clause}. Your changes are kept on the page.',
   'engine.studio.save.publishFirst': 'Save or cancel the changes on this page before you publish.',

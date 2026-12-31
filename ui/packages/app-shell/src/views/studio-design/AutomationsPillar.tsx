@@ -682,6 +682,10 @@ export function AutomationsPillar({
   React.useLayoutEffect(() => {
     flowDraftRef.current = draft;
   });
+  // ADR-0146 D4 — the engine's row for a read-only package's open flow, whose
+  // switch is the activation ledger's (`toggleLedger` below).
+  const ledgerRow =
+    readOnly && current && flowStatusRead ? flowStatus[current.name] : undefined;
   // objectstack#36511 — the top bar's Save for the open flow (canvas and
   // properties): its draft, then that flow's own publish, so it is live at
   // once. A refused publish keeps the edits on the page with the reason.
@@ -779,7 +783,8 @@ export function AutomationsPillar({
       // objectstack#36511 — clean once nothing was edited since; the top bar's
       // toast says the flow is saved (the header's 已保存 badge retired with it).
       if (JSON.stringify(flowDraftRef.current) === JSON.stringify(body)) setAutoDirty(false);
-      return { kind: 'saved' };
+      // objectstack#47388 — a switched-off flow is saved, not running: decided as the header's switch is.
+      return { kind: 'saved', off: !isFlowSwitchedOn(body.status, ledgerRow) };
     } catch (e) {
       // objectui#11785 — read against `body`, the body this save sent.
       const refusal = flowSaveRefusal(e, body, locale);
@@ -788,7 +793,7 @@ export function AutomationsPillar({
     } finally {
       setSaving(false);
     }
-  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, hasDraft, draftPackageId, locale, rereadFlowVerdict, readOnly, pairForFlow, recordFlowRead, recordFlowPublished]);
+  }, [saveFlowDraft, publishFlow, heldFlowDraftVersion, client, current, draft, hasDraft, draftPackageId, locale, rereadFlowVerdict, readOnly, pairForFlow, recordFlowRead, recordFlowPublished, ledgerRow]);
   // objectui#11786 — an edit that leaves a step's required input out (a step
   // just added, before it is filled in) is held, not sent: the server would
   // refuse the flow with a 422 naming that input. The step's inspector hints the
@@ -1062,8 +1067,6 @@ export function AutomationsPillar({
   // nothing to bind and the read-only definition switch stays as it was. The
   // door is pre-judged from the served posture facts; after any attempt the
   // server's refusal is shown as sent.
-  const ledgerRow =
-    readOnly && current && flowStatusRead ? flowStatus[current.name] : undefined;
   const ledgerOn = ledgerRow?.enabled;
   // The list's mark decides with the same function (`FlowOffMark`, objectstack#44357).
   const flowEnabled = isFlowSwitchedOn(draft.status, ledgerRow);
