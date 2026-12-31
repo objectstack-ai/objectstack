@@ -322,8 +322,14 @@ os validate
 
 [`os validate`](/docs/deployment/cli#os-validate) checks every syncable package of the
 project as `os push` does before it looks at a server, and names what is wrong by file
-and line. It needs no server and no key, so it also runs in CI. What only the server
-can tell, such as a change that would lose data, is said by the push.
+and line. It also runs the rules that a server's publish runs, so it finds a lookup to an
+object that does not exist, a list column that is no field, a script or a condition that
+does not parse, or a report row that its dataset lacks. It needs no server and no key, so
+it also runs in CI.
+
+What only the server can tell is said by the push, such as a change that would lose data.
+An object of another package counts as missing until the manifest names that package in
+`dependencies`; from then on, whether the object exists is for the server to say.
 
 ## Push the files to a server
 

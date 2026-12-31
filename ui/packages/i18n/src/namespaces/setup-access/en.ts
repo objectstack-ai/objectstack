@@ -1135,6 +1135,11 @@ const en = {
         columnEveryTable: "Every selected table must have this column.",
       },
     },
+    // The assignment-rule form: the condition over the records of the object the rule names.
+    assignmentRule: {
+      objectFirst: "Choose an object first.",
+      fieldsMissing: "This object does not have these fields: {{fields}}. Change the condition before you save.",
+    },
     // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.
     sharingRule: {
       record_unit: "Business unit on the record",

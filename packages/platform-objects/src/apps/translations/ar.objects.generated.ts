@@ -573,7 +573,21 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "سبب الإلغاء",
-        help: "سبب انتهاء الجلسة قبل موعدها: خمول طويل (`idle_timeout`)، أو بلوغ المدة القصوى (`absolute_max`)، أو كثرة الجلسات (`concurrent_cap`)، أو عنوان غير مسموح به (`ip_not_allowed`)، أو إنهاء من المستخدم (`user_revoked`) أو من مسؤول (`admin`)، أو انتهاء العضوية في المؤسسة (`organization_membership_ended`)، أو إعادة تعيين كلمة المرور من المستخدم (`password_reset`) أو من مسؤول (`admin_password_reset`)، أو إيقاف كلمة مرور التطوير (`dev_seed_retired`)، أو حذف موفر تسجيل الدخول الموحّد (`sso_provider_deleted`)، أو الحاجة إلى تسجيل دخول جديد لأن الجلسة لم تسجّل طريقة تسجيل الدخول (`sso_sign_in_renewal`)."
+        help: "سبب انتهاء الجلسة قبل موعدها. «يلزم تسجيل دخول جديد» تعني أن الجلسة لم تسجّل طريقة تسجيل الدخول، فيسجّل صاحبها الدخول مرة أخرى.",
+        options: {
+          idle_timeout: "خمول طويل",
+          absolute_max: "بلوغ المدة القصوى",
+          concurrent_cap: "جلسات كثيرة جدًا",
+          ip_not_allowed: "عنوان غير مسموح به",
+          user_revoked: "أنهاها المستخدم",
+          admin: "أنهاها مسؤول",
+          organization_membership_ended: "انتهاء العضوية في المؤسسة",
+          password_reset: "أعاد المستخدم تعيين كلمة المرور",
+          admin_password_reset: "أعاد مسؤول تعيين كلمة المرور",
+          dev_seed_retired: "إيقاف كلمة مرور التطوير",
+          sso_provider_deleted: "حذف موفر تسجيل الدخول الموحّد",
+          sso_sign_in_renewal: "يلزم تسجيل دخول جديد"
+        }
       },
       sso_provider_id: {
         label: "مزوّد SSO",
@@ -5219,8 +5233,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "إعداد وحدة قياسية",
-    pluralLabel: "إعدادات الوحدات القياسية",
+    label: "المنازل العشرية للوحدات القياسية",
+    pluralLabel: "المنازل العشرية للوحدات القياسية",
     description: "عدد المنازل العشرية التي تُعرض بها الكمية بوحدة قياس قياسية (KGM، H87، …) في هذه المؤسسة — صف واحد لكل وحدة قياسية ضبطتها المؤسسة.",
     fields: {
       id: {

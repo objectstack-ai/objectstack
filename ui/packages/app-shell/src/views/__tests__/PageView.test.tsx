@@ -14,7 +14,7 @@
  * and assert the api action reaches the authenticated fetch.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 
@@ -55,8 +55,14 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     }),
 }));
 
-vi.mock('../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ pages: [{ name: 'home', type: 'page', label: 'Home' }], objects: [] }),
+const SERVED = { pages: [{ name: 'home', type: 'page', label: 'Home' }], objects: [] };
+const metadata = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
+vi.mock('../../providers/MetadataProvider', () => ({ useMetadata: () => metadata.current ?? SERVED }));
+
+const recents = vi.hoisted(() => ({ items: [] as unknown[], remove: vi.fn() }));
+vi.mock('../../context/RecentItemsProvider', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useRecentItems: () => ({ recentItems: recents.items, removeRecentItem: recents.remove }),
 }));
 
 vi.mock('../MetadataInspector', () => ({
@@ -87,6 +93,9 @@ vi.mock('@object-ui/react', async (orig) => {
 });
 
 import { PageView } from '../PageView';
+// Loaded on demand by the source under test; paid here, at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { BUNDLE_PENDING, BundledReadsCtx, type BundledReads } from '../../providers/bundledReads';
 import { RouteMetadataSkeleton } from '../../console/ConsoleBootShell';
 import { skeletonKindForPath } from '../../console/skeletonKindForPath';
@@ -135,5 +144,48 @@ describe('PageView — the page still on the wire draws the route slot skeleton 
     const slotSkeleton = slot.getByTestId('route-metadata-skeleton');
     expect(hold.getAttribute('data-skeleton-kind')).toBe(slotSkeleton.getAttribute('data-skeleton-kind'));
     expect(hold.innerHTML).toBe(slotSkeleton.innerHTML);
+  });
+});
+
+/**
+ * objectstack#47411: the shell records an address in Recent before anything
+ * knows whether it exists. The view takes it out again once the list has
+ * loaded without it, and only then.
+ */
+describe('PageView: a page that does not exist leaves Recent (objectstack#47411)', () => {
+  const opened = { id: 'page:home', type: 'page', name: 'home' };
+  const kept = { id: 'page:other', type: 'page', name: 'other' };
+
+  beforeEach(() => {
+    recents.items = [opened, kept];
+    recents.remove.mockClear();
+  });
+  afterEach(() => {
+    recents.items = [];
+    metadata.current = null;
+  });
+
+  const arrive = (status: string) => {
+    metadata.current = {
+      ...SERVED,
+      pages: [],
+      getTypeStatus: () => status,
+      ensureType: async () => [],
+      getItemsByType: () => [],
+      getItem: async () => null,
+    };
+    return render(<PageView />);
+  };
+
+  it('the list has loaded without it: the entry is taken out', async () => {
+    arrive('ready');
+    await waitFor(() => expect(recents.remove).toHaveBeenCalledWith('page:home'));
+    expect(recents.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['error', 'loading'])('a list whose status is "%s" keeps the entry', async (status) => {
+    const { container } = arrive(status);
+    await waitFor(() => expect(container).not.toBeEmptyDOMElement());
+    expect(recents.remove).not.toHaveBeenCalled();
   });
 });

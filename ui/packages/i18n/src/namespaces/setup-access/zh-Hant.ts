@@ -251,7 +251,7 @@ const zhHant = {
         failed: "儲存沒有成功：{{reason}}",
         conflict: "這個職位剛被別人改過，已重新讀取。請再操作一次。",
         draftUnreadable: "儲存沒有成功：這個職位有一份你無法讀取的待發布修改，沒有覆蓋它。",
-        pendingDraft: "這個職位有一份還沒釋出的修改（比如來自 Studio 或 AI 助手）。請先在 Studio 的「更改」裡釋出或放棄它；這裡沒有做任何改動。",
+        pendingDraft: "這個職位有一份還沒釋出的修改（比如來自應用搭建或 AI 助手）。請先在應用搭建的「更改」裡釋出或放棄它；這裡沒有做任何改動。",
         working: "正在儲存…",
       },
       adjust: {
@@ -328,7 +328,7 @@ const zhHant = {
         whereReadOnly: "沒有新增：「組織定製」在這個部署裡是只讀的，不能在其中新增權限。",
         whereRefused: "沒有新增：「組織定製」沒能準備好。{{reason}}",
         required: "請選擇物件，並至少選一項操作。",
-        pendingDraft: "補充權限集有一份還沒釋出的修改（比如來自 Studio 或 AI 助手）。請先發布或放棄它；這裡沒有做任何改動。",
+        pendingDraft: "補充權限集有一份還沒釋出的修改（比如來自應用搭建或 AI 助手）。請先發布或放棄它；這裡沒有做任何改動。",
         scopeNotEnforced: "儲存沒有成功：當前系統不支援「{{scopeOwnAndReports}}」「{{scopeUnit}}」「{{scopeUnitAndBelow}}」這幾檔記錄範圍。請把記錄範圍改為「{{scopeOwn}}」或「{{scopeOrg}}」；如果權限集「{{set}}」裡已有物件用了這幾檔，也要一併改掉。",
         section: "本組織新增的單項權限",
         remove: "移除",
@@ -949,7 +949,7 @@ const zhHant = {
         blockedGuest: "不能儲存：{{reason}}。去掉它，或先把這個權限集從訪客中移除。", discard: "放棄修改", save: "儲存", saved: "已儲存",
         scopeNotEnforced: "儲存沒有成功：這裡有物件用了「{{scopeOwnAndReports}}」「{{scopeUnit}}」或「{{scopeUnitAndBelow}}」這幾檔記錄範圍，當前系統不支援。請在「物件權限」裡把它們改為「{{scopeOwn}}」或「{{scopeOrg}}」，再儲存。",
         conflict: "這個權限集剛被別人改過，已重新讀取。請再修改一次。",
-        pendingDraft: "這個權限集有一份還沒釋出的修改（比如來自 Studio 或 AI 助手）。請先在 Studio 的「更改」裡釋出或放棄它；這裡沒有儲存任何內容。",
+        pendingDraft: "這個權限集有一份還沒釋出的修改（比如來自應用搭建或 AI 助手）。請先在應用搭建的「更改」裡釋出或放棄它；這裡沒有儲存任何內容。",
         leave: "有未儲存的修改。離開並放棄這些修改？",
       },
       guard: {
@@ -1081,6 +1081,10 @@ const zhHant = {
         sharedOwnColumn: "這些表自帶組織列：{{tables}}。選“共享”後，所有組織都能看到它們的全部資料。", byColumn: "分開：每一行只屬於一個組織",
         columnLabel: "存放組織 ID 的列", columnEveryTable: "所選的每張表都必須有這一列。",
       },
+    },
+    assignmentRule: {
+      objectFirst: "請先選擇物件。",
+      fieldsMissing: "這個物件沒有以下欄位：{{fields}}。請先修改條件再儲存。",
     },
     sharingRule: {
       record_unit: "記錄上的業務單位",

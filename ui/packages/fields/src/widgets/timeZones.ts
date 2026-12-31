@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { useEffect, useState } from 'react';
 import { isValueDomainMember } from '@objectstack/spec/browser-safe';
 import { resolveBuiltInLanguage } from '@object-ui/i18n';
 import renamedZones from './timeZoneCities/renamed.js';
@@ -63,6 +64,23 @@ export async function loadTimeZoneCities(language: string): Promise<TimeZoneCiti
   const cities = readPairs((await CITY_LOADERS[tag]()).default);
   loadedCities.set(tag, cities);
   return cities;
+}
+
+/** The city names of `language`; `undefined` until they are loaded. */
+export function useTimeZoneCities(language: string) {
+  const [, setLoads] = useState(0);
+  useEffect(() => {
+    let live = true;
+    // English is loaded beside the reader's language: a city is found by either.
+    // A table that cannot be fetched leaves the names the zone ids spell.
+    void Promise.allSettled([loadTimeZoneCities(language), loadTimeZoneCities('en')]).then(() => {
+      if (live) setLoads((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [language]);
+  return loadedTimeZoneCities(language);
 }
 
 const cldrIdOf = readPairs(renamedZones);

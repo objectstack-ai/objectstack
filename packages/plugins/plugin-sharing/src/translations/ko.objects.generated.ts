@@ -399,7 +399,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "조건",
-        help: "이 규칙이 가져갈 새 레코드입니다. 비워 두면 앞선 규칙이 가져가지 않은 모든 새 레코드를 가져갑니다. 레코드에 대한 식으로 작성합니다(예: record.priority == \"high\")."
+        help: "이 규칙이 가져갈 새 레코드입니다. 비워 두면 앞선 규칙이 가져가지 않은 모든 새 레코드를 가져갑니다. 레코드에 대한 식으로 작성할 수도 있습니다(예: record.priority == \"high\")."
       },
       sort_order: {
         label: "순서",
@@ -427,7 +427,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "미완료 작업",
-        help: "\"최소 부하\"에서 필수: 어떤 레코드를 구성원의 미완료 작업으로 셀지 레코드에 대한 식으로 작성합니다(예: record.status != \"closed\")."
+        help: "\"최소 부하\"에서 필수: 어떤 레코드를 구성원의 미완료 작업으로 셀지 정합니다. 레코드에 대한 식으로 작성할 수도 있습니다(예: record.status != \"closed\")."
       },
       active: {
         label: "활성",

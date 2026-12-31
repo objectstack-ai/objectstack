@@ -118,8 +118,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "通知投递",
-    pluralLabel: "通知投递",
+    label: "发送记录",
+    pluralLabel: "发送记录",
     description: "持久化的按接收人 × 通道投递发件箱。",
     fields: {
       id: {

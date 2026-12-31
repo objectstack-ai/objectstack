@@ -399,7 +399,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "Condition",
-        help: "Which new records this rule takes; leave it empty to take every new record that no earlier rule took. Written as an expression over the record — for example record.priority == \"high\"."
+        help: "Which new records this rule takes; leave it empty to take every new record that no earlier rule took. It can also be written as an expression over the record — for example record.priority == \"high\"."
       },
       sort_order: {
         label: "Order",
@@ -427,7 +427,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "Open Work",
-        help: "Required for \"Least loaded\": which records count as a member's open work, written as an expression over the record — for example record.status != \"closed\"."
+        help: "Required for \"Least loaded\": which records count as a member's open work. It can also be written as an expression over the record — for example record.status != \"closed\"."
       },
       active: {
         label: "Active",

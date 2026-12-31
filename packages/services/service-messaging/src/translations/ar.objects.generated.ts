@@ -118,8 +118,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "تسليم الإشعار",
-    pluralLabel: "عمليات تسليم الإشعارات",
+    label: "سجل الإرسال",
+    pluralLabel: "سجل الإرسال",
     description: "صندوق صادر دائم للتسليم لكل مستلِم × قناة.",
     fields: {
       id: {

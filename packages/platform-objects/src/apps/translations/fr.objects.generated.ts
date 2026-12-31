@@ -573,7 +573,21 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motif de la révocation",
-        help: "Pourquoi la session a pris fin plus tôt : inactivité trop longue (`idle_timeout`), durée maximale atteinte (`absolute_max`), trop de sessions (`concurrent_cap`), adresse non autorisée (`ip_not_allowed`), fin décidée par l’utilisateur (`user_revoked`) ou par un administrateur (`admin`), fin de l’appartenance à l’organisation (`organization_membership_ended`), mot de passe réinitialisé par l’utilisateur (`password_reset`) ou par un administrateur (`admin_password_reset`), mot de passe de développement retiré (`dev_seed_retired`), fournisseur d’authentification unique supprimé (`sso_provider_deleted`) ou nouvelle connexion nécessaire car la session n’a pas enregistré son mode de connexion (`sso_sign_in_renewal`)."
+        help: "Pourquoi la session a pris fin plus tôt. « Nouvelle connexion nécessaire » signifie que la session n’a pas enregistré son mode de connexion ; son titulaire se connecte donc une fois de plus.",
+        options: {
+          idle_timeout: "Inactivité trop longue",
+          absolute_max: "Durée maximale atteinte",
+          concurrent_cap: "Trop de sessions",
+          ip_not_allowed: "Adresse non autorisée",
+          user_revoked: "Terminée par l’utilisateur",
+          admin: "Terminée par un administrateur",
+          organization_membership_ended: "Fin de l’appartenance à l’organisation",
+          password_reset: "Mot de passe réinitialisé par l’utilisateur",
+          admin_password_reset: "Mot de passe réinitialisé par un administrateur",
+          dev_seed_retired: "Mot de passe de développement retiré",
+          sso_provider_deleted: "Fournisseur d’authentification unique supprimé",
+          sso_sign_in_renewal: "Nouvelle connexion nécessaire"
+        }
       },
       sso_provider_id: {
         label: "Fournisseur SSO",
@@ -5219,8 +5233,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Paramètre d’unité standard",
-    pluralLabel: "Paramètres d’unités standard",
+    label: "Décimales des unités standard",
+    pluralLabel: "Décimales des unités standard",
     description: "Nombre de décimales affichées dans cette organisation pour une quantité dans une unité de mesure standard (KGM, H87, …) — une ligne par unité standard que l’organisation a paramétrée.",
     fields: {
       id: {

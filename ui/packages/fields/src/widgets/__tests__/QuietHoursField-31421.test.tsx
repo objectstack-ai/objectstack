@@ -22,15 +22,15 @@
  */
 import { describe, it, expect, vi, afterEach, beforeAll, type Mock } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ComponentRegistry } from '@object-ui/core';
-import { LocalizationProvider } from '@object-ui/i18n';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import type { FieldMetadata } from '@object-ui/types';
 // Module scope: pulls in the form renderer's registration side effect.
 import '@object-ui/components';
 import { QuietHoursField } from '../QuietHoursField';
-import { quietHoursZones, readQuietHours } from '../quietHours';
+import { readQuietHours } from '../quietHours';
 // Module scope: the package entry registers every `field:<widget>` key the
 // record form resolves a field's `widget:` hint through.
 import { registerAllFields } from '../../index';
@@ -51,11 +51,12 @@ function mount({
   return { onChange, ...view };
 }
 
-function pickZone(zone: string) {
+/** Search the zone list for `text` and take the row of `zone`. */
+function pickZone(zone: string, text = zone) {
   fireEvent.click(screen.getByTestId('quiet-hours-zone'));
-  fireEvent.change(screen.getByTestId('quiet-hours-zone-search'), { target: { value: zone } });
-  const listbox = screen.getByRole('listbox');
-  fireEvent.click(within(listbox).getByText(zone, { selector: '[cmdk-item]' }));
+  fireEvent.change(screen.getByPlaceholderText(/./), { target: { value: text } });
+  const row = screen.getAllByRole('option').find((option) => option.getAttribute('data-value') === zone);
+  fireEvent.click(row!);
 }
 
 afterEach(() => cleanup());
@@ -89,13 +90,64 @@ describe('reading a stored value (objectstack#31421)', () => {
   });
 });
 
-describe('the time-zone list (objectstack#31421)', () => {
-  it('offers UTC first, once, then the ICU zones', () => {
-    const zones = quietHoursZones();
-    expect(zones[0]).toBe('UTC');
-    expect(zones.filter((zone) => zone === 'UTC')).toHaveLength(1);
-    expect(zones).toContain('Europe/Berlin');
-    expect(zones).toContain('Asia/Shanghai');
+describe('the time-zone list is the shared picker (objectstack#47518)', () => {
+  const zone = () => screen.getByTestId('quiet-hours-zone');
+  const stored = (tz?: string) => ({ ...(tz === undefined ? {} : { tz }), start: '22:00', end: '07:00' });
+  const written = (onChange: Mock<(val: unknown) => void>) => onChange.mock.calls.map(([value]) => value);
+
+  it('finds a city by its name in the reader language and writes its zone id', async () => {
+    const onChange = vi.fn<(val: unknown) => void>();
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh-CN', detectBrowserLanguage: false }}>
+        <QuietHoursField value={stored('Asia/Shanghai')} onChange={onChange} field={FIELD} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(zone()).toHaveTextContent('(UTC+08) 上海'));
+    pickZone('Asia/Tokyo', '东京');
+    expect(written(onChange)).toStrictEqual([stored('Asia/Tokyo')]);
+    expect(zone()).toHaveTextContent('(UTC+09) 东京');
+  });
+
+  // A window with no `tz` runs in UTC, so picking the UTC it shows has nothing to say.
+  it.each([
+    [undefined, 'UTC'],
+    ['Europe/Berlin', 'Europe/Berlin'],
+  ])('a window stored with tz %s: picking the %s it shows writes nothing, another zone is written', (tz, shown) => {
+    const { onChange } = mount({ value: stored(tz) });
+    pickZone(shown);
+    expect(onChange).not.toHaveBeenCalled();
+    pickZone('Asia/Tokyo');
+    expect(written(onChange)).toStrictEqual([stored('Asia/Tokyo')]);
+  });
+
+  it('the readonly face names the city in the reader language, and an unlisted zone as stored', async () => {
+    const face = (tz: string) => (
+      <I18nProvider config={{ defaultLanguage: 'zh-CN', detectBrowserLanguage: false }}>
+        <QuietHoursField value={stored(tz)} onChange={vi.fn()} readonly field={FIELD} />
+      </I18nProvider>
+    );
+    render(face('Asia/Shanghai'));
+    await waitFor(() => expect(screen.getByTestId('quiet-hours-range')).toHaveTextContent('上海'));
+    expect(screen.getByTestId('quiet-hours-range')).not.toHaveTextContent('Asia/Shanghai');
+    cleanup();
+    render(face('Mars/Olympus'));
+    expect(screen.getByTestId('quiet-hours-range')).toHaveTextContent('Mars/Olympus');
+  });
+
+  it('a stored zone the list does not hold is its first row, marked, and is kept', () => {
+    const { onChange } = mount({ value: stored('Mars/Olympus') });
+    fireEvent.click(zone());
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Mars/Olympus (not in the list)');
+    fireEvent.click(screen.getAllByRole('option')[0]);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(zone()).toHaveTextContent('Mars/Olympus (not in the list)');
+  });
+
+  it.each(['Asia/Calcutta', 'Asia/Kolkata'])('%s, either name of one zone, is in the list and kept as stored', (tz) => {
+    const { onChange } = mount({ value: stored(tz) });
+    expect(zone()).not.toHaveTextContent('not in the list');
+    fireEvent.change(screen.getByTestId('quiet-hours-end'), { target: { value: '08:00' } });
+    expect(written(onChange)).toStrictEqual([{ tz, start: '22:00', end: '08:00' }]);
   });
 });
 
@@ -111,7 +163,7 @@ describe('an empty value writes nothing (objectstack#31421)', () => {
   it('choosing a zone alone writes nothing', () => {
     const { onChange } = mount({ value: null });
     pickZone('Europe/Berlin');
-    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('Europe/Berlin');
+    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('(UTC+01/+02) Berlin');
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -149,7 +201,7 @@ describe('a 22:00 to 07:00 window round-trips (objectstack#31421)', () => {
   it('reads the stored window back into the control and writes it back unchanged on an edit that restores it', () => {
     const stored = { tz: 'Europe/Berlin', start: '22:00', end: '07:00' };
     const { onChange } = mount({ value: stored });
-    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('Europe/Berlin');
+    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('(UTC+01/+02) Berlin');
     expect(screen.getByTestId('quiet-hours-start')).toHaveValue('22:00');
     expect(screen.getByTestId('quiet-hours-end')).toHaveValue('07:00');
     expect(onChange).not.toHaveBeenCalled();
@@ -162,7 +214,7 @@ describe('a 22:00 to 07:00 window round-trips (objectstack#31421)', () => {
 
   it('draws the readonly face as the range in its zone', () => {
     mount({ value: { tz: 'Europe/Berlin', start: '22:00', end: '07:00' }, readonly: true });
-    expect(screen.getByTestId('quiet-hours-range')).toHaveTextContent('22:00 to 07:00 (Europe/Berlin)');
+    expect(screen.getByTestId('quiet-hours-range')).toHaveTextContent('22:00 to 07:00 (Berlin)');
   });
 });
 
@@ -298,17 +350,17 @@ describe('a new window opens on the organization zone (objectstack#47387)', () =
 
   it('shows the organization zone, writes nothing on opening, and writes the zone with the two times', () => {
     const onChange = open(null);
-    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('Asia/Shanghai');
+    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('(UTC+08) Shanghai');
     type('start', '22:00');
     expect(onChange).not.toHaveBeenCalled();
     type('end', '07:00');
     expect(onChange.mock.calls).toEqual([[{ tz: 'Asia/Shanghai', start: '22:00', end: '07:00' }]]);
-    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('Asia/Shanghai');
+    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('(UTC+08) Shanghai');
   });
 
   it("takes the organization's zone, not the one a host shows the viewer", () => {
     open(undefined, { timezone: 'America/New_York', organizationTimezone: 'Asia/Shanghai' });
-    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('Asia/Shanghai');
+    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('(UTC+08) Shanghai');
   });
 
   it('a zone the person picks wins, UTC included', () => {
@@ -330,7 +382,7 @@ describe('a new window opens on the organization zone (objectstack#47387)', () =
   it('replacing an unreadable stored value is a new window', () => {
     open({ off: true });
     fireEvent.click(screen.getByTestId('quiet-hours-replace'));
-    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('Asia/Shanghai');
+    expect(screen.getByTestId('quiet-hours-zone')).toHaveTextContent('(UTC+08) Shanghai');
   });
 
   it('with no organization zone known it opens on UTC and writes no zone', () => {

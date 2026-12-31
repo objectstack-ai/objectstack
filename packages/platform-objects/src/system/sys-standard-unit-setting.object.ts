@@ -67,7 +67,7 @@ export const STANDARD_UNIT_SETTING_CODE_PATTERN = `^(?:${STANDARD_UNIT_SETTING_C
 export const SysStandardUnitSetting = ObjectSchema.create({
   name: 'sys_standard_unit_setting',
   label: 'Standard Unit Setting',
-  pluralLabel: 'Standard Unit Settings',
+  pluralLabel: 'Standard Unit Decimals',
   icon: 'ruler',
   color: 'green',
   isSystem: true,
