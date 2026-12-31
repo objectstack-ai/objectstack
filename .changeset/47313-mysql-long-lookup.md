@@ -14,7 +14,7 @@ Skills-docs: none — no published skill says what an external MySQL table does 
 
 FROM a column shorter than the ids it holds TO one that is long enough: widen the column (`ALTER TABLE … MODIFY … VARCHAR(…)`), or send an id that fits. The driver sees a widened column within ten seconds, without a reconnect. An id that the platform fills in, such as the one of the user in a declared `created_by` lookup, is judged too.
 
-- The length is counted as MySQL counts it: characters in a `char` or `varchar` column, bytes in a `varbinary` or a UTF-8 `text` one. Spaces at the end of a text are not counted.
+- The length is counted as MySQL counts it: characters in a `char` or `varchar` column, bytes in a binary column (`varbinary`, `binary`, `blob`) and in a `text` one. The bytes are those of the connection's character set in a binary column, and of the column's own in a `text` one. They are counted for UTF-8; for another character set the characters are counted, so nothing that fits is refused. Spaces at the end of a text are not counted, but in a binary column they are.
 - A lookup that holds several ids is stored as one text of JSON, and that text is judged.
 - The same count now applies to a record's own `id`, so a number, or a text in a binary column, is judged as well.
 

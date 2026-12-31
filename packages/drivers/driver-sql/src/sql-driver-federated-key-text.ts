@@ -468,17 +468,17 @@ async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<
   const [rows] = (await runner.raw(
     'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.CHARACTER_SET_NAME AS charset, c.NUMERIC_SCALE AS scale, ' +
       'c.COLUMN_TYPE AS declared, c.IS_NULLABLE AS nullable, c.COLUMN_DEFAULT AS preset, c.EXTRA AS extra, ' +
-      't.ENGINE AS engine, @@SESSION.sql_mode AS mode ' +
+      't.ENGINE AS engine, @@SESSION.sql_mode AS mode, @@SESSION.character_set_connection AS spoken ' +
       'FROM information_schema.COLUMNS c LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME ' +
       'WHERE c.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND c.TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
   )) as unknown as [Array<{
     name: string; type: string; length: number | string | null; charset?: string | null; scale: number | string | null;
-    declared: string; nullable: string; preset: string | null; extra: string; engine: string | null; mode: string;
+    declared: string; nullable: string; preset: string | null; extra: string; engine: string | null; mode: string; spoken?: string | null;
   }>];
-  return rows.map(({ name, type, length, charset, scale, declared, nullable, preset, extra, engine, mode }) => [
+  return rows.map(({ name, type, length, charset, scale, declared, nullable, preset, extra, engine, mode, spoken }) => [
     name, withRange(mysqlKind(type, Number(length), scale), mysqlStoredRange(declared)), nullable === 'NO' ? storesNullAsZero(mode, engine) : undefined,
-    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), mysqlTextLength(type, length, charset),
+    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), mysqlTextLength(type, length, charset, spoken),
   ]);
 }
 
