@@ -203,6 +203,7 @@ const fr = {
     max: "{{field}} doit être au plus {{max}}",
     email: "Veuillez saisir une adresse e-mail valide",
     url: "Veuillez saisir une URL valide",
+    phone: "Saisissez un numéro de téléphone d’au moins 5 caractères, composé uniquement de chiffres, d’espaces et de + ( ) - .",
     pattern: "Le format de {{field}} est invalide",
     wholeNumber: "{{field}} doit être un nombre entier",
     decimalPlaces: "Décimales autorisées dans {{field}} : {{places}}",

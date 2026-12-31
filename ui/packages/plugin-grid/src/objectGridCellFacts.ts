@@ -181,7 +181,7 @@ export function clearRefusalText(
  * Why a value committed into a cell is refused before it is saved, by the
  * field's declared rules, or `null` (objectstack#36023). The rules are the
  * record form's own (`buildValidationRules`): required, length, range and
- * the email / URL shape, each said with the form's sentence. A rule other
+ * the email / URL / phone shape, each said with the form's sentence. A rule other
  * than `required` does not judge an empty value.
  */
 export function cellValueRefusal(
