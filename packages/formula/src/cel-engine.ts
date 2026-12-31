@@ -3108,7 +3108,8 @@ function isNumericOverloadError(err: unknown): boolean {
  * number-valued field, a `today()` Timestamp and a Date-valued field:
  *
  *  - `<` `<=` `>` `>=` `+` `-` `*` `/` `%` — **fault**, every shape:
- *    `no such overload: dyn<string> >= int`. Listed.
+ *    `no such overload: dyn<string> >= int`. Listed. A date's text ordered beside
+ *    a Timestamp no longer comes here: {@link registerDateTextOrdering} answers it.
  *  - `==` `!=` — **answer**, `false` / `true`. CEL equality is defined across
  *    types, so `record.s == 5` over `{ s: "5" }` is a clean `false`, not a
  *    fault. DELIBERATELY ABSENT: coercing an equality is exactly the defect
@@ -3612,10 +3613,10 @@ interface EvaluationPass {
  * String-serialized fields make CEL raise `no such overload`: numeric fields
  * (`rating` → `"5.0"`, `amount` → `"250000.00"`) on `record.rating >= 4`
  * (#1534), and date/datetime fields (`end_date` → `"2026-06-20"`) on
- * `record.end_date <= daysFromNow(60)` (#1530), since cel-js compares the raw
- * string against the `google.protobuf.Timestamp` from `today()` etc. Coerce
- * those operands — and ONLY those — and retry ONCE. #7098: the coercion is per
- * operand POSITION, not scope-wide, so a comparison that already evaluated
+ * `now() - record.end_date` (#1530), since cel-js reads the raw string beside the
+ * `google.protobuf.Timestamp` from `now()` etc. (An ordering of the two answers
+ * without this retry: {@link registerDateTextOrdering}.) Coerce those operands —
+ * and ONLY those — and retry ONCE. #7098: the coercion is per operand POSITION, not scope-wide, so a comparison that already evaluated
  * cleanly is never re-interpreted; the scope itself is never rewritten, so a
  * numeric-looking string RETURNED by the expression keeps its type too. When no
  * operand provably faulted, or the retry still cannot type-check, the original
