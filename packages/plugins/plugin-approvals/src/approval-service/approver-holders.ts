@@ -36,6 +36,7 @@ import {
 } from './approver-directory.js';
 import { peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
 import { teamOrganizationOf } from './ids.js';
+import { accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
 
 /** What `ApprovalService` hands its one {@link ApproverHolders}. */
 export interface ApproverHoldersDeps {
@@ -871,6 +872,23 @@ export class ApproverHolders {
   }
 
   /**
+   * The one account the email `address` names, in any letter case
+   * (`accountOfAddress`, `person-address.ts`). A failed read throws.
+   */
+  accountOfAddress(address: string): Promise<AddressedAccount | undefined> {
+    return accountOfAddress(this.membershipDeps, address);
+  }
+
+  /**
+   * `target` as a slot stores it: an email in the spelling of the account it
+   * names, and everything else (an id, a `kind:value` address, an email that
+   * names no account) as written. A failed read throws.
+   */
+  async storedSlotAddress(target: string): Promise<string> {
+    return (await this.accountOfAddress(target))?.email ?? target;
+  }
+
+  /**
    * Why `to` resolves to no one in `organizationId` — the sentence a refusal
    * carries — or `undefined` when someone can take a slot under it. The ONE
    * predicate behind `ApprovalService.assertReassignTargetResolves` (the door),
@@ -895,11 +913,26 @@ export class ApproverHolders {
       return 'it is a slot literal no approver acts under, so no one could ever decide the request.';
     }
     const noUser = 'it names no user in this request\'s organization.';
-    const rows = await this.engine.find('sys_user', {
-      where: to.includes('@') ? { email: to } : { id: to },
-      fields: ['id'], limit: 1, context: this.systemContext,
-    });
-    const userId = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
+    let userId: string;
+    if (to.includes('@')) {
+      const accounts = await accountsOfAddress(this.membershipDeps, to);
+      // The caller is told what every target naming no user is told; which
+      // accounts there are is for the log.
+      if (accounts.length > 1) {
+        this.logger?.warn?.(
+          `[approvals] '${to}' is carried by ${accounts.length} accounts whose addresses differ only in letter case, and `
+          + 'none is spelled this way, so it names none of them and no one is asked through it. Write the address exactly '
+          + 'as the account meant spells it, or name the person by user id.',
+          { address: to, accounts: accounts.map((account) => account.id) },
+        );
+      }
+      userId = accounts.length === 1 ? accounts[0].id : '';
+    } else {
+      const rows = await this.engine.find('sys_user', {
+        where: { id: to }, fields: ['id'], limit: 1, context: this.systemContext,
+      } satisfies EngineQueryOptions);
+      userId = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
+    }
     if (!userId) return noUser;
     if (!organizationId) return undefined;
     const outside = await peopleOutsideOrganization(this.membershipDeps, [userId], organizationId);

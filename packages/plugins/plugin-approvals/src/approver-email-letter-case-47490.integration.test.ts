@@ -1,0 +1,266 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#47490] A person named by email is the person whose account carries that
+ * address, whatever its letter case.
+ *
+ * Every place a slot is written from an authored or typed address asks one
+ * look-up (`accountOfAddress`, `approval-service/person-address.ts`) and keeps
+ * the ACCOUNT's own spelling, so whatever compares a slot by exact text (the
+ * inbox, a decision, the excluded submitter) finds it:
+ *
+ *  - an approver (`user`, `field`, `expression`), a fallback approver, a
+ *    reassign target, an SLA escalation's `escalateTo`;
+ *  - an address no account carries is answered as before;
+ *  - where the accounts an address could mean differ only in letter case and
+ *    none is spelled as written, it names nobody, and the log says so.
+ *
+ * On a real `ObjectQL` over `SqlDriver` (better-sqlite3, in-memory), whose
+ * text comparison is exact.
+ */
+
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
+import { ApprovalService } from './approval-service.js';
+import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { installDefaultOrganization, installMemberships, DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
+
+const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
+const asUser = (userId: string) =>
+  ({ userId, positions: [], permissions: [], tenantId: DEFAULT_ORGANIZATION_ID }) as any;
+
+const USERS = [
+  { id: 'u_sub', name: 'Sam Submitter', email: 'sam@example.com' },
+  { id: 'u_mail', name: 'Mia Mail', email: 'mail@example.com' },
+  { id: 'u_alice', name: 'Alice', email: 'alice@example.com' },
+  { id: 'u_stand', name: 'Stan Stand-in', email: 'stan@example.com' },
+  // Accounts the platform's own sign-up never writes: it stores lower case.
+  { id: 'u_mixed', name: 'Max Mixed', email: 'Max.Mixed@Example.com' },
+  { id: 'u_twin_1', name: 'Twin One', email: 'twin@example.com' },
+  { id: 'u_twin_2', name: 'Twin Two', email: 'Twin@example.com' },
+];
+const STORED = 'mail@example.com';
+const WRITTEN = 'Mail@Example.com';
+
+const text = (name: string, extra = {}) => ({ name, label: name, type: 'text' as const, ...extra });
+const sysUser = { name: 'sys_user', label: 'User', fields: { id: text('id', { primaryKey: true }), name: text('name'), email: text('email') } };
+const deal = {
+  name: 'crm_deal', label: 'Deal',
+  fields: { id: text('id', { primaryKey: true }), title: text('title'), reviewer: text('reviewer') },
+};
+const FLOW = { name: 'deal_review', label: 'Deal Review', nodes: [{ id: 'review', type: 'approval', label: 'Review' }], edges: [] };
+
+async function packageObjects(): Promise<any[]> {
+  let manifest: any;
+  await new ApprovalsServicePlugin().init({
+    getService: (name: string) => {
+      if (name === 'manifest') return { register: (m: any) => { manifest = m; } };
+      throw new Error(`no service '${name}'`);
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+  } as any);
+  return manifest.objects;
+}
+
+describe('#47490 — a person named by email is found in any letter case', () => {
+  let engine: ObjectQL;
+  let svc: ApprovalService;
+  let now = Date.parse('2026-10-01T09:00:00.000Z');
+  let warnings: string[] = [];
+
+  const rowOf = async (id: string) =>
+    ((await engine.find('sys_approval_request', { where: { id }, limit: 1, context: SYSTEM } satisfies EngineQueryOptions)) as any[])[0];
+  const actionsOf = async (id: string) =>
+    (await engine.find('sys_approval_action', { where: { request_id: id }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
+  const slateOf = async (id: string) => String((await rowOf(id)).pending_approvers ?? '');
+  const inboxOf = async (userId: string) =>
+    ((await svc.listRequests({ approverId: userId, status: 'pending' } as any, asUser(userId))) as any[]).map((r) => r.id);
+  const open = async (key: string, approvers: any[], config: Record<string, unknown> = {}, record: Record<string, unknown> = {}) => {
+    const data = { id: `D_${key}`, title: key, ...record };
+    await engine.insert('crm_deal', data, { context: SYSTEM } as any);
+    const row: any = await svc.openNodeRequest({
+      object: 'crm_deal', recordId: data.id, runId: `run_${key}`, nodeId: 'review',
+      flowName: FLOW.name, flowLabel: FLOW.label, nodeLabel: 'Review',
+      config: { approvers, behavior: 'first_response', ...config } as any,
+      submitterId: 'u_sub', record: data,
+    }, asUser('u_sub'));
+    return row.id as string;
+  };
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    for (const def of [sysUser, deal, ...(await packageObjects())]) {
+      engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine as any);
+    for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
+    await installMemberships(engine as any, USERS.map((u) => u.id));
+
+    svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(now += 1000) },
+      automation: {
+        resume: async () => ({ status: 'completed' }),
+        cancelRun: async () => undefined,
+        getRun: async (runId: string) => ({ id: runId, status: 'paused' }),
+        getFlow: async () => FLOW,
+      } as any,
+      logger: { warn: (m: string) => { warnings.push(m); }, info: () => {}, error: () => {}, debug: () => {} } as any,
+    });
+  });
+  beforeEach(() => { warnings = []; });
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  it('opening: the slot holds the account\'s own spelling, the request is in the inbox, and the person decides it', async () => {
+    const id = await open('open', [{ type: 'user', value: WRITTEN }]);
+    expect(await slateOf(id)).toBe(STORED);
+    expect((await rowOf(id)).pending_approver_labels).toBe('Mia Mail');
+    expect(warnings).toEqual([]);
+    expect(await inboxOf('u_mail')).toContain(id);
+
+    await svc.decideNode(id, { decision: 'approve', actorId: 'u_mail' }, asUser('u_mail'));
+    expect((await rowOf(id)).status).toBe('approved');
+    // Their own slot, so the history names no other person's (#47389).
+    expect((await actionsOf(id)).find((a) => a.action === 'approve')).toMatchObject({
+      actor_id: 'u_mail', acted_as: STORED, acted_as_label: '',
+    });
+  });
+
+  it('an account stored in mixed case is found by any spelling, and keeps its own on the slot', async () => {
+    for (const [n, value] of ['max.mixed@example.com', 'MAX.MIXED@EXAMPLE.COM', 'Max.Mixed@Example.com'].entries()) {
+      const id = await open(`mixed${n}`, [{ type: 'user', value }]);
+      expect(await slateOf(id)).toBe('Max.Mixed@Example.com');
+      expect(await inboxOf('u_mixed')).toContain(id);
+    }
+  });
+
+  it('`field` and `expression` approvers: each address is the account\'s, and two spellings of one are one slot', async () => {
+    const field = await open('field', [{ type: 'field', value: 'reviewer' }], {}, { reviewer: `${WRITTEN},u_alice,${STORED}` });
+    expect(await slateOf(field)).toBe(`${STORED},u_alice`);
+    const expression = await open('expr', [{ type: 'expression', value: `'${WRITTEN}'` }]);
+    expect(await slateOf(expression)).toBe(STORED);
+    expect(warnings).toEqual([]);
+  });
+
+  it('a fallback approver', async () => {
+    const id = await open('fallback', [{ type: 'user', value: 'nobody@example.com' }], {
+      onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: WRITTEN }],
+    });
+    expect(await slateOf(id)).toBe(STORED);
+    expect(await inboxOf('u_mail')).toContain(id);
+  });
+
+  it('a reassign target: stored in the account\'s spelling on the slate and on the trail, and decided by the person', async () => {
+    const id = await open('reassign', [{ type: 'user', value: 'u_alice' }]);
+    await svc.reassign(id, { actorId: 'u_alice', to: WRITTEN }, asUser('u_alice'));
+    expect(await slateOf(id)).toBe(STORED);
+    expect((await actionsOf(id)).find((a) => a.action === 'reassign')).toMatchObject({ reassign_from: 'u_alice', reassign_to: STORED });
+    expect(await inboxOf('u_mail')).toContain(id);
+    await svc.decideNode(id, { decision: 'approve', actorId: 'u_mail' }, asUser('u_mail'));
+    expect((await rowOf(id)).status).toBe('approved');
+  });
+
+  it('a reassign to an address already on the slate in another spelling is refused as already pending', async () => {
+    const id = await open('again', [{ type: 'user', value: 'u_alice' }, { type: 'user', value: STORED }]);
+    await expect(svc.reassign(id, { actorId: 'u_alice', to: WRITTEN }, asUser('u_alice')))
+      .rejects.toThrow(/already a pending approver/);
+    expect(await slateOf(id)).toBe(`u_alice,${STORED}`);
+  });
+
+  it('an SLA escalation\'s `escalateTo`', async () => {
+    const id = await open('escalate', [{ type: 'user', value: 'u_alice' }], {
+      escalation: { timeoutHours: 1, action: 'reassign', escalateTo: WRITTEN, notifySubmitter: false },
+    });
+    now += 2 * 3_600_000;
+    await svc.runEscalations();
+    expect(await slateOf(id)).toBe(STORED);
+    expect(await inboxOf('u_mail')).toContain(id);
+  });
+
+  it('a delegation of that person moves the slot, and one that routes back leaves their own spelling', async () => {
+    const delegation = (delegate_id: string) => engine.insert('sys_approval_delegation', {
+      id: `del_${delegate_id}`, delegator_id: 'u_mail', delegate_id, organization_id: DEFAULT_ORGANIZATION_ID,
+      valid_from: '2026-01-01T00:00:00.000Z', valid_until: '2027-01-01T00:00:00.000Z',
+    }, { context: SYSTEM } as any);
+    const drop = (delegate_id: string) => engine.delete('sys_approval_delegation', { where: { id: `del_${delegate_id}` }, context: SYSTEM } as any);
+
+    await delegation('u_stand');
+    const moved = await open('ooo', [{ type: 'user', value: WRITTEN }]);
+    await drop('u_stand');
+    expect(await slateOf(moved)).toBe('u_stand');
+    expect(await inboxOf('u_stand')).toContain(moved);
+
+    await delegation('u_gone');
+    const back = await open('oooback', [{ type: 'user', value: WRITTEN }]);
+    await drop('u_gone');
+    expect(await slateOf(back)).toBe(STORED);
+
+    await delegation('STAN@example.com');
+    const byAddress = await open('oooaddr', [{ type: 'user', value: WRITTEN }]);
+    await drop('STAN@example.com');
+    expect(await slateOf(byAddress)).toBe('stan@example.com');
+    expect(await inboxOf('u_stand')).toContain(byAddress);
+  });
+
+  it('a step that keeps its submitter out keeps them out under every spelling of their address', async () => {
+    const id = await open('submitter', [{ type: 'user', value: 'Sam@Example.com' }, { type: 'user', value: 'u_alice' }], { excludeSubmitter: true });
+    expect(await slateOf(id)).toBe('u_alice');
+    await expect(svc.reassign(id, { actorId: 'u_alice', to: 'SAM@example.com' }, asUser('u_alice'))).rejects.toThrow(/VALIDATION_FAILED/);
+    expect(await slateOf(id)).toBe('u_alice');
+  });
+
+  it('a person the record keeps from approving is kept out by any spelling, as they are asked by any', async () => {
+    const id = await open('excluded', [{ type: 'user', value: 'MAX.mixed@example.com' }, { type: 'user', value: 'u_alice' }],
+      { excludeUsersInFields: ['reviewer'] }, { reviewer: 'max.mixed@example.com' });
+    expect(await slateOf(id)).toBe('u_alice');
+    await expect(svc.reassign(id, { actorId: 'u_alice', to: 'max.mixed@EXAMPLE.com' }, asUser('u_alice'))).rejects.toThrow(/VALIDATION_FAILED/);
+    expect(await slateOf(id)).toBe('u_alice');
+  });
+
+  it('an address no account carries is answered as before: no slot, a warning, and the empty slate\'s own route', async () => {
+    const id = await open('none', [{ type: 'user', value: 'nobody@example.com' }]);
+    expect(await slateOf(id)).toBe('');
+    expect(warnings.some((w) => w.includes("'user:nobody@example.com' expanded to nobody"))).toBe(true);
+    const held = await open('noneheld', [{ type: 'user', value: 'u_alice' }]);
+    await expect(svc.reassign(held, { actorId: 'u_alice', to: 'Nobody@example.com' }, asUser('u_alice')))
+      .rejects.toThrow("cannot reassign to 'Nobody@example.com'");
+    // Contained in another account's address is not carried by it.
+    const part = await open('part', [{ type: 'user', value: 'IL@example.com' }]);
+    expect(await slateOf(part)).toBe('');
+  });
+
+  describe('two accounts whose addresses differ only in letter case', () => {
+    it('an address spelled as one of them names that one', async () => {
+      const id = await open('twin', [{ type: 'user', value: 'Twin@example.com' }]);
+      expect(await slateOf(id)).toBe('Twin@example.com');
+      expect(warnings).toEqual([]);
+      expect(await inboxOf('u_twin_2')).toContain(id);
+      expect(await inboxOf('u_twin_1')).not.toContain(id);
+    });
+
+    it('any other spelling names neither: no slot is opened, and the log says why', async () => {
+      const id = await open('twinopen', [{ type: 'user', value: 'TWIN@example.com' }, { type: 'user', value: 'u_alice' }]);
+      expect(await slateOf(id)).toBe('u_alice');
+      expect(warnings.some((w) => w.includes("'TWIN@example.com' is carried by 2 accounts"))).toBe(true);
+      expect(await inboxOf('u_twin_1')).not.toContain(id);
+      expect(await inboxOf('u_twin_2')).not.toContain(id);
+    });
+
+    it('nor does a reassign: it is refused in the words every unresolved target gets, and nothing moves', async () => {
+      const id = await open('twinre', [{ type: 'user', value: 'u_alice' }]);
+      await expect(svc.reassign(id, { actorId: 'u_alice', to: 'TWIN@example.com' }, asUser('u_alice')))
+        .rejects.toThrow("cannot reassign to 'TWIN@example.com' — it names no user in this request's organization.");
+      expect(await slateOf(id)).toBe('u_alice');
+      expect(warnings.some((w) => w.includes("'TWIN@example.com' is carried by 2 accounts"))).toBe(true);
+    });
+  });
+});

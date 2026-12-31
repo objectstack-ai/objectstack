@@ -17,11 +17,73 @@ export function isEmailAddress(value: string): boolean {
   return value.includes('@') && !value.includes(':');
 }
 
+/** The account an address names: its id, and its address in the account's own spelling. */
+export interface AddressedAccount {
+  readonly id: string;
+  readonly email: string;
+}
+
+/**
+ * The accounts `address` can mean. The one look-up behind every slot written
+ * from an address: a `user`, `field` or `expression` approver, a fallback
+ * approver, an out-of-office delegate, a reassign target and an escalation's
+ * `escalateTo`.
+ *
+ *  - The account spelled exactly as written is the one meant: that one alone.
+ *  - Otherwise letter case is ignored (ASCII letters, the fold every driver
+ *    answers `$icontains` with): every account carrying the address so read.
+ *    More than one, and the address names NONE of them: nobody is picked
+ *    ({@link accountOfAddress}).
+ *
+ * A failed read throws.
+ */
+export async function accountsOfAddress(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount[]> {
+  if (!isEmailAddress(address)) return [];
+  const [exact] = await accountsWhere(deps, address, 1);
+  if (exact) return [{ id: exact.id, email: exact.email || address }];
+  return accountsAlike(deps, address);
+}
+
+/** Every account carrying `address` in some letter case. */
+async function accountsAlike(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount[]> {
+  const wanted = address.toLowerCase();
+  return (await accountsWhere(deps, { $icontains: address }, MEMBER_SCREEN_READ_LIMIT))
+    .filter((account) => account.email.toLowerCase() === wanted);
+}
+
+/**
+ * The ONE account `address` names, or `undefined` when it names none
+ * ({@link accountsOfAddress}). Whoever stores the slot stores the answer's
+ * `email`: the inbox, a decision and every other reader compare a slot by
+ * exact text (`actingAddresses`, `approver-address.ts`).
+ */
+export async function accountOfAddress(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount | undefined> {
+  const accounts = await accountsOfAddress(deps, address);
+  return accounts.length === 1 ? accounts[0] : undefined;
+}
+
+/** The accounts whose `email` answers `email`, an exact value or an operator. */
+async function accountsWhere(
+  deps: CurrentMembersDeps,
+  email: string | { $in: string[] } | { $icontains: string },
+  limit: number,
+): Promise<AddressedAccount[]> {
+  const rows = await deps.engine.find('sys_user', {
+    where: { email }, fields: ['id', 'email'], limit, context: deps.systemContext,
+  } satisfies EngineQueryOptions);
+  return ((Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>)
+    .filter((row) => row?.id != null && String(row.id) !== '')
+    .map((row) => ({ id: String(row.id), email: String(row.email ?? '') }));
+}
+
 /**
  * The `sys_user` ids holding each of `addresses`, keyed by the address as
  * given; an address no user holds has no entry. Read as written and in the
- * lower case accounts are stored in, in one read for all of them. A store
- * without `sys_user` holds no user; any other failed read throws.
+ * lower case accounts are stored in, in one read for all of them; an address
+ * no account spells as written is then read in any letter case, as
+ * {@link accountsOfAddress} reads it, so whoever an address makes an approver
+ * is also whom the same address keeps out. A store without `sys_user` holds no
+ * user; any other failed read throws.
  */
 export async function holdersOfAddresses(
   deps: CurrentMembersDeps,
@@ -31,28 +93,28 @@ export async function holdersOfAddresses(
   const out = new Map<string, readonly string[]>();
   if (!asked.length) return out;
   const spellings = [...new Set(asked.flatMap((a) => [a, a.toLowerCase()]))];
-  let rows: unknown;
+  const accounts: AddressedAccount[] = [];
   try {
-    rows = await deps.engine.find('sys_user', {
-      where: { email: spellings.length === 1 ? spellings[0] : { $in: spellings } },
-      fields: ['id', 'email'],
-      limit: MEMBER_SCREEN_READ_LIMIT,
-      context: deps.systemContext,
-    } satisfies EngineQueryOptions);
+    accounts.push(...await accountsWhere(
+      deps, spellings.length === 1 ? spellings[0] : { $in: spellings }, MEMBER_SCREEN_READ_LIMIT,
+    ));
+    const spelled = new Set(accounts.map((account) => account.email));
+    for (const address of asked) {
+      if (!spelled.has(address)) accounts.push(...await accountsAlike(deps, address));
+    }
   } catch (err) {
     if (isObjectAbsentError(err, 'sys_user')) return out;
     throw err;
   }
-  const holders = new Map<string, string[]>();
-  for (const row of (Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>) {
-    const id = String(row?.id ?? '');
-    const email = String(row?.email ?? '').toLowerCase();
-    if (!id || !email) continue;
-    holders.set(email, [...(holders.get(email) ?? []), id]);
+  const holders = new Map<string, Set<string>>();
+  for (const { id, email } of accounts) {
+    if (!email) continue;
+    const key = email.toLowerCase();
+    holders.set(key, (holders.get(key) ?? new Set()).add(id));
   }
   for (const address of asked) {
     const held = holders.get(address.toLowerCase());
-    if (held) out.set(address, held);
+    if (held) out.set(address, [...held]);
   }
   return out;
 }

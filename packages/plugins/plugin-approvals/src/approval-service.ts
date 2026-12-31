@@ -6610,27 +6610,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
     const actorId = await this.actors.resolveActor(input?.actorId, context);
-    const to = String(input?.to ?? '').trim();
+    // Replaced by the account's own spelling once the target is admitted; a
+    // refusal names it as the caller wrote it.
+    let to = String(input?.to ?? '').trim();
     if (!to) throw new Error('VALIDATION_FAILED: `to` (new approver) is required');
     const raw = await this.loadPendingRow(requestId, context);
 
     const pending = pendingSlateOf(raw);
     // The people this refuses are served to the picker beforehand, as
     // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
-    if (pending.includes(to)) {
-      // Beside the English `message` (unchanged byte for byte), the
-      // administrator's half in their language as the error's `userMessage`:
-      // the person by display name, never an id or an address, a position by
-      // its label.
-      const reader = this.display.readerLabels(context);
-      const position = addressedPosition(to);
-      const target = position !== undefined
-        ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
-        : { person: to.includes(':') ? undefined : (await this.display.resolveUserNames([to])).get(to) };
-      const err = new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`) as Error & { userMessage?: string };
-      err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
-      throw err;
-    }
+    const refuseAlreadyPending = async (): Promise<void> => {
+      if (pending.includes(to)) throw await this.alreadyPendingRefusal(to, context);
+    };
+    await refuseAlreadyPending();
     const bySystem = context.isSystem === true;
     const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pending);
     // The caller, resolved once: the slot test below and the own-slot test in
@@ -6653,8 +6645,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
     /** [#46497] The whole request changes hands, so the places nobody holds go with it. */
     let wholeRequest = replaced !== undefined;
-    let next: string[];
-    if (pending.includes(from)) {
+    const movesSlot = pending.includes(from);
+    if (movesSlot) {
       // Normal hand-off: the actor holds the slot being moved (or is a
       // system/admin caller acting on a real holder's slot).
       if (!bySystem && !isOverride && slot === undefined) {
@@ -6681,12 +6673,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           + `that slot moves only for its holder, an administrator, or the system`,
         );
       }
-      next = pending.map(a => (a === from ? to : a));
     } else if (isOverride) {
       // Admin rescue (#3424): the caller holds no slot — the slate is an
       // unstaffed-position literal or a set of departed approvers. Reassign the
       // whole request to a real approver so the normal decision flow can resume.
-      next = [to];
       wholeRequest = true;
     } else {
       throw new Error(`FORBIDDEN: '${from}' is not a pending approver on this request`);
@@ -6697,6 +6687,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertReassignTargetResolves(to, raw);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
     await this.assertReassignTargetIsNotExcluded(raw, to, context);
+    // An email is stored in the spelling of the account it names, which every
+    // reader of the slot compares by exact text, and the slate may hold that
+    // account already.
+    to = await this.holders.storedSlotAddress(to);
+    await refuseAlreadyPending();
+    const next = movesSlot ? pending.map(a => (a === from ? to : a)) : [to];
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
@@ -6757,15 +6753,33 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * The refusal of a reassign to somebody already on the slate. Beside the
+   * English `message`, the administrator's half in their language as the
+   * error's `userMessage`: the person by display name, never an id or an
+   * address, a position by its label.
+   */
+  private async alreadyPendingRefusal(to: string, context: ExecutionContext): Promise<Error> {
+    const reader = this.display.readerLabels(context);
+    const position = addressedPosition(to);
+    const target = position !== undefined
+      ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
+      : { person: to.includes(':') ? undefined : (await this.display.resolveUserNames([to])).get(to) };
+    const err = new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`) as Error & { userMessage?: string };
+    err.userMessage = reassignAlreadyPendingUserMessage(target, reader?.sentence);
+    return err;
+  }
+
+  /**
    * Refuse a reassign target that resolves to no one (#25485): a slot nobody
    * can take strands the request, waiting on no one until an override actor
    * moves it again. `to` is a slot address in the spellings a slate holds, and
    * it resolves when:
    *
    *   - a user id or an email — a `sys_user` row carries it (`id`, or `email`
-   *     as stored: the spelling a default actor takes the slot under,
-   *     {@link actingAddresses}), and that user is a current member of the
-   *     request's organization: the screen every slate is built through
+   *     in any letter case; the slot then stores the account's own spelling,
+   *     the one a default actor takes it under, {@link actingAddresses}), and
+   *     that user is a current member of the request's organization: the
+   *     screen every slate is built through
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
    *     which judges nobody for a request with no organization or in a
    *     deployment that keeps no memberships;
@@ -9012,6 +9026,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null, subjectOfRequest(raw))
       : undefined;
     if (unresolved !== undefined) escalatees = [];
+    // An email names its account in any letter case, and the slot stores the
+    // account's own spelling, as a reassign's does.
+    else if (action === 'reassign' && literalTarget) escalatees = [await this.holders.storedSlotAddress(escalateTo!)];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
     // onto its submitter: they are left off the new slate (a position they
     // hold with others hands the slot to the others), and a target that is
