@@ -798,6 +798,9 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#34796 — the node panel's header menu and its collapsed section for the node id.
   'engine.inspector.flowNode.moreActions': 'More actions',
   'engine.inspector.flowNode.developerInfo': 'Developer info',
+  'engine.inspector.flowNode.script.withoutSource': 'This step runs a script. Only people who may change the app see its text.',
+  'engine.inspector.flowNode.script.capabilitiesHint': 'What the script may call besides computing. A call it is not granted fails the step.',
+  'engine.inspector.flowNode.script.capabilityNotForStep': '(a flow script cannot be granted this; use a step of the flow)',
   // App nav inspector
   'engine.inspector.appNav.kind': 'Nav Item',
   'engine.inspector.appNav.close': 'Close nav item',
@@ -5383,6 +5386,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.note.loopNotArray': 'Collection "{ref}" is not an array; loop may not run at runtime.',
   'engine.flowSim.note.loopCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails the loop here.',
   'engine.flowSim.note.createCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails this step here and creates nothing.',
+  'engine.flowSim.note.mockedScript': 'The script was not run; the simulator only passes through this step.',
   'engine.flowSim.note.mockedCall': "Mocked call to '{fn}' (no function executed).",
   'engine.flowSim.note.retiredAction':
     "Retired '{action}' action — it never delivered anything; use a notify node (or a connector for Slack).",

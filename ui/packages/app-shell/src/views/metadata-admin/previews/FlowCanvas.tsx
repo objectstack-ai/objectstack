@@ -1694,14 +1694,14 @@ function nodeSummary(
     return pick('condition');
   }
   if (node.type === 'script') {
-    // The function IS the step (framework#4343). The rest are retired keys a
-    // stored node may still carry — kept as fallbacks so its subtitle is never
-    // blank before someone migrates it.
+    // The function or the script IS the step (framework#4343, objectstack#47329).
+    // The rest are retired keys a stored node may still carry — kept as
+    // fallbacks so its subtitle is never blank before someone migrates it.
     return (
       pick('function') ||
       pick('actionType') ||
       pick('template') ||
-      (c && c.script ? tr('engine.flowCanvas.summary.code', locale) : undefined)
+      (c && (c.body || c.script) ? tr('engine.flowCanvas.summary.code', locale) : undefined)
     );
   }
   if (node.type === 'approval') {

@@ -170,8 +170,8 @@ function reconcile(type: string, zod: unknown, renderOnly: Record<string, string
  * The `script` panel spans a spec bump, so it asserts what is true on EITHER
  * side of it (framework#4343).
  *
- * The form has converged to the one thing the node does — call a registered
- * function — and the five dispatch keys it used to offer are legacy render-only
+ * The form has converged to what the node does — run its own script, or call a
+ * registered function — and the five dispatch keys it used to offer are legacy render-only
  * here. On the spec that retires them those keys leave the contract too
  * (`zodKeys` drops `[REMOVED]` tombstones), so the full bidirectional ledger
  * applies. On the spec still installed today they are live contract keys the
@@ -200,10 +200,10 @@ describe.skipIf(!ScriptConfigSchema)('script form ↔ ScriptConfigSchema (framew
     },
   );
 
-  it('offers the function path and nothing else', () => {
+  it('offers the script, the function path and nothing else', () => {
     // The whole authorable surface, on either spec. `timeoutMs` is node-level,
     // so `offeredConfigKeys` (config-rooted only) does not carry it.
-    expect(offeredConfigKeys('script')).toEqual(['function', 'inputs', 'outputVariable']);
+    expect(offeredConfigKeys('script')).toEqual(['body', 'function', 'inputs', 'outputVariable']);
   });
 
   it('keeps every retired key rendering for stored nodes, without offering it', () => {

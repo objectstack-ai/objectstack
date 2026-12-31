@@ -663,6 +663,34 @@ export const JOB_BODY_DOES_NOT_COMPILE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const FLOW_SCRIPT_BODY_DOES_NOT_COMPILE_EXPLANATION: RuleExplanation = {
+  rule: 'flow-script-body-does-not-compile',
+  covers: 'the wrapper the script of a flow step is compiled in',
+  paragraphs: [
+    'The `body` of a flow\'s `script` step runs in the hook\'s wrapper, `(async (ctx) => { … })`, and reads the ' +
+      'values of the step\'s `inputs` as `ctx.input`. A source that is valid on its own can fail to compile ' +
+      'there, and then every run that reaches the step fails before any statement runs.',
+    'The common cases are declaring the parameter again (`const ctx = …`, `let ctx`), declaring any name ' +
+      'twice with `let` / `const`, and grammar errors. Use `ctx` as it is, or give the local another name ' +
+      '(`const input = ctx.input`).',
+    ...CTX_BODY_COMPILE,
+  ],
+};
+
+export const FLOW_SCRIPT_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'flow-script-capability-undeclared',
+  covers: 'what the script of a flow step may call',
+  paragraphs: [
+    'A `script` step computes a value and returns it. Its `body` may write to the log (`log`) and make an id ' +
+      '(`crypto.uuid`), each named in `body.capabilities`; the sandbox refuses a call that is not named there, ' +
+      'at every run that reaches it, and the step fails.',
+    'The step has no access to records, mail or activity, so naming `api.read`, `api.write`, `email.send` or ' +
+      '`activity.append` is refused as well. The other steps of the flow do that work: read a record with ' +
+      '`get_record` before the script and pass its value in `inputs`, write the returned value with ' +
+      '`create_record` or `update_record`, and send a message with `notify`.',
+  ],
+};
+
 export const ACTION_BODY_WRITE_UNPROVISIONED_ANCHOR_EXPLANATION: RuleExplanation = {
   rule: 'action-body-write-unprovisioned-anchor',
   covers: 'why a write to an unprovisioned anchor never lands',

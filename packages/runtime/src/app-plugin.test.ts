@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AppPlugin } from './app-plugin';
 import { PluginContext } from '@objectstack/core';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
+import { FLOW_SCRIPT_RUNNER_SERVICE } from '@objectstack/spec/contracts';
 import { ProtocolIncompatibleError, isProtocolIncompatibleError } from '@objectstack/metadata-core';
 // Paid at collection, not inside a clocked case: app-plugin.ts loads it lazily
 // (check-test-source-alias).
@@ -685,6 +686,34 @@ describe('AppPlugin', () => {
             }
             expect(mockQL.setDefaultActionRunner).toHaveBeenCalledTimes(1);
             expect(mockQL.setDefaultBodyRunner).toHaveBeenCalledTimes(2);
+        });
+
+        it('registers the flow script runner either way, once per kernel, and OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1 is what it carries (#47329)', async () => {
+            const services: Record<string, any> = {};
+            vi.mocked(mockContext.getService).mockImplementation(((name: string) => {
+                if (name === 'manifest') return mockManifest;
+                if (name === 'objectql') return mockQL;
+                if (services[name]) return services[name];
+                throw new Error(`service '${name}' not found`);
+            }) as any);
+            const registered: boolean[] = [];
+            vi.mocked(mockContext.registerService).mockImplementation(((name: string, service: any) => {
+                if (name !== FLOW_SCRIPT_RUNNER_SERVICE) return;
+                services[name] = service;
+                registered.push(service.runsAuthoredScripts);
+            }) as any);
+            await new AppPlugin({ id: 'com.test.app' }).init(mockContext);
+            await new AppPlugin({ id: 'com.test.app' }).init(mockContext);
+            await new AppPlugin({ id: 'com.test.other' }).init(mockContext);
+            expect(registered).toEqual([true]);
+            delete services[FLOW_SCRIPT_RUNNER_SERVICE];
+            process.env.OS_DISABLE_AUTHORED_FLOW_SCRIPTS = '1';
+            try {
+                await new AppPlugin({ id: 'com.test.app' }).init(mockContext);
+            } finally {
+                delete process.env.OS_DISABLE_AUTHORED_FLOW_SCRIPTS;
+            }
+            expect(registered).toEqual([true, false]);
         });
 
         it('init survives a kernel without an objectql service', async () => {

@@ -175,6 +175,7 @@ import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
+import { validateFlowScriptBodies } from './validate-flow-script-bodies.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
 import { validateRuleSchemaFormats } from './validate-rule-schema-formats.js';
 import { validateValidationRuleOptionLabels } from './validate-validation-rule-option-labels.js';
@@ -4074,6 +4075,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['hook'],
     run: (stack, ctx) => validateHookAndJobBodyCompiles(stack, ctx),
+  },
+  // [#47329] The script a flow's `script` step carries in `config.body`: the
+  // compile check above, in the same wrapper, and the capability check of an
+  // action body (`flow-script-body-does-not-compile`,
+  // `flow-script-capability-undeclared`). Gating for their reasons: such a step
+  // fails at every run. Read, never parsed, so it crosses the runtime publish
+  // gate for `flow` writes.
+  {
+    name: 'validateFlowScriptBodies',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-flow-script-bodies.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack) => validateFlowScriptBodies(stack),
   },
   // An `async: true` hook on an `after*` event whose L2 body changes
   // `ctx.result` (`hook-async-result-write`): the caller does not wait for the

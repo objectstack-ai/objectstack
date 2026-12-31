@@ -287,7 +287,7 @@ describe('execute-time config parse (#4277)', () => {
   // always flat — it just carried a hand-written guard instead of the contract.
 
   it('script refuses a node that names no callable', async () => {
-    expect(doorRefusal('script', {})).toContain("config leaves out `function`");
+    expect(doorRefusal('script', {})).toContain('A script step needs something to run');
     const engine = engineWith();
     const result = await runStripped(engine, 'script', { function: 'recalc' }, ['function']);
     expect(result.success).toBe(false);
