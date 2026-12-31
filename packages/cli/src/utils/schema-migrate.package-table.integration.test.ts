@@ -60,6 +60,13 @@ import Database from 'better-sqlite3';
 // `import()`s that resolve through `dist/` (`check:test-source-alias`).
 import '@objectstack/runtime';
 import '@objectstack/objectql';
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { TursoDriver } from '@objectstack/driver-turso';
 import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
