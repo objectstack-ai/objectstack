@@ -1201,7 +1201,7 @@ function focusAfterHeldKeys(event: Event) {
   const input = (event.currentTarget as HTMLElement).querySelector('input');
   if (!input?.value) return;
   event.preventDefault();
-  input.focus();
+  input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
 }
 

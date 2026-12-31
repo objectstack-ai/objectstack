@@ -134,9 +134,10 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
   React.useEffect(() => {
     if (!lies) return undefined;
     // Heard on the way down, so no field can keep the event from the line, and
-    // answered in a task of its own. ⛔ Never set state inside the listener: the
-    // browser lets React render between two listeners of one event, before
-    // React has read what was typed. A field with an update waiting is then
+    // answered in a task of its own. ⛔ Never set state inside the listener, nor
+    // in a microtask, which runs before React's own listener too: the browser
+    // lets React render between two listeners of one event, before React has
+    // read what was typed. A field with an update waiting is then
     // written back to its old value, and the letter is gone.
     let turn: ReturnType<typeof setTimeout> | undefined;
     const stepAside = (event: Event) => {
