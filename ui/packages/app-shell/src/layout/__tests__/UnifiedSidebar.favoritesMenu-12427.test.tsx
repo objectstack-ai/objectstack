@@ -107,6 +107,8 @@ import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { FavoritesProvider, type FavoriteItem } from '../../context/FavoritesProvider';
 import { DesignModeProvider, useDesignMode, useDesignModeController } from '../designMode';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/spec/kernel';
 
 const entry = (id: string, objectName: string, label: string): NavigationItem =>
   ({ id, type: 'object', objectName, label }) as NavigationItem;

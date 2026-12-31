@@ -10,6 +10,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { favoriteOwner, favoriteStarState, navPinOwner } from '../favoriteOwner';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
 
 const CRM = { name: 'crm', _packageId: 'com.acme.crm', label: 'CRM' };
 const SALES = { name: 'sales', label: 'Sales' };

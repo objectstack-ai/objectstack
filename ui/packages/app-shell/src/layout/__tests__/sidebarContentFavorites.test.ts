@@ -28,6 +28,8 @@ import {
   groupFavoritesByApp,
   sidebarContentFavorites,
 } from '../sidebarContentFavorites';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
 
 const CRM = { name: 'crm', _packageId: 'com.acme.crm' };
 const HR = { name: 'hr' };

@@ -89,6 +89,10 @@ import { MetadataCtx } from '@object-ui/react';
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { FavoritesProvider, type FavoriteItem } from '../context/FavoritesProvider';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const FIELDS = {
   id: { type: 'text', label: 'Id' },

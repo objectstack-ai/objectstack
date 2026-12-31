@@ -38,6 +38,8 @@ import { SchemaRenderer, MetadataCtx } from '@object-ui/react';
 import { NavTargetLink } from '@object-ui/layout';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import '../nav-menu-renderer';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
 
 const SERVER_URL = '/api/v1/cloud/environments/production/detail';
 
