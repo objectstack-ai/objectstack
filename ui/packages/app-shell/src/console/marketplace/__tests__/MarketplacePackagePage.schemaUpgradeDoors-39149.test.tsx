@@ -137,6 +137,8 @@ async function boot(installLocal: boolean) {
         // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
         // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
         const { progressId: _progressId, ...sent } = JSON.parse(init?.body ?? '{}');
+        // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+        if (sent.dryRun) return answer(200, { success: true, data: {} });
         localPosts.push(sent);
         const next = installs.shift() ?? { status: 200, body: { success: true, data: MANAGED_ANSWER } };
         return answer(next.status, next.body);

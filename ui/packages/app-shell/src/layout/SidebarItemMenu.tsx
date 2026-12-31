@@ -349,14 +349,15 @@ export function useObjectListFavorite({
   const { apps } = useMetadata();
   const gates = useNavMemberGates();
   const { isFavorite, toggleFavorite } = useFavorites();
-  const { isPinned, togglePin } = useNavPins();
-  const favoriteElsewhere = useFavoriteElsewhere(appSegment);
-  if (!appSegment || !objectName) return null;
-  const basePath = `/apps/${appSegment}`;
   const app = matchAppBySegment(
     ((apps ?? []) as NavApp[]).filter((a) => a.active !== false),
     appSegment,
   );
+  // The pins of this app alone: another may keep an entry of the same id (objectstack#47342).
+  const { isPinned, togglePin } = useNavPins({ app, apps: (apps ?? []) as NavApp[] });
+  const favoriteElsewhere = useFavoriteElsewhere(appSegment);
+  if (!appSegment || !objectName) return null;
+  const basePath = `/apps/${appSegment}`;
   const entry = objectListNavEntry(app, objectName, gates);
   if (entry) {
     const pinned = isPinned(entry.id);
@@ -388,12 +389,6 @@ export interface SidebarItemMenuProps {
   /** Adds the entry to the Favorites section, or removes it. */
   onToggleFavorite: () => void;
   /**
-   * objectstack#39945 — the entry is a favorite starred in another app: the
-   * menu's first entry reads 「已收藏于 X」 with its two choices as a submenu,
-   * in place of the toggle. The host reads it with `useFavoriteElsewhere`.
-   */
-  favoriteElsewhere?: FavoriteElsewhere | null;
-  /**
    * The router path the entry's Object settings opens
    * ({@link sidebarItemDesignPath}, {@link favoriteDesignPath}). The entry
    * shows only when this is set AND the app bar's gate passes it
@@ -421,7 +416,6 @@ export function SidebarItemMenu({
   external = false,
   isFavorite,
   onToggleFavorite,
-  favoriteElsewhere = null,
   designPath,
 }: SidebarItemMenuProps) {
   const { t } = useObjectTranslation();
@@ -446,13 +440,11 @@ export function SidebarItemMenu({
   // was about 1,700 components in one commit, before first paint. The latest
   // `onToggleFavorite`, `t` and address are kept after every commit and read
   // when used, so a stable callback never acts on a stale one.
-  const latest = React.useRef({ onToggleFavorite, t, documentAddress, favoriteElsewhere });
+  const latest = React.useRef({ onToggleFavorite, t, documentAddress });
   React.useLayoutEffect(() => {
-    latest.current = { onToggleFavorite, t, documentAddress, favoriteElsewhere };
+    latest.current = { onToggleFavorite, t, documentAddress };
   });
   const toggleFavorite = React.useCallback(() => latest.current.onToggleFavorite(), []);
-  // objectstack#39945 — handed down as text and a stable callback, as above.
-  const removeElsewhere = React.useCallback(() => latest.current.favoriteElsewhere?.remove(), []);
   const copyLink = React.useCallback(async () => {
     const { documentAddress: address, t: tr } = latest.current;
     if (!address) return;
@@ -473,9 +465,6 @@ export function SidebarItemMenu({
       copyLinkLabel={t('console.nav.copyLink', { defaultValue: 'Copy link' })}
       isFavorite={isFavorite}
       onToggleFavorite={toggleFavorite}
-      elsewhereAppLabel={favoriteElsewhere?.appLabel ?? null}
-      elsewhereHref={favoriteElsewhere?.href ?? null}
-      onRemoveElsewhere={removeElsewhere}
       documentAddress={documentAddress}
       onCopyLink={copyLink}
       objectSettings={objectSettings}
@@ -492,10 +481,6 @@ interface SidebarItemMenuViewProps {
   copyLinkLabel: string;
   isFavorite: boolean;
   onToggleFavorite: () => void;
-  /** The owning app's name when the entry is starred in another app, else `null`. */
-  elsewhereAppLabel: string | null;
-  elsewhereHref: string | null;
-  onRemoveElsewhere: () => void;
   documentAddress: string | null;
   onCopyLink: () => void;
   objectSettings: string | null;
@@ -509,18 +494,11 @@ const SidebarItemMenuView = React.memo(function SidebarItemMenuView({
   copyLinkLabel,
   isFavorite,
   onToggleFavorite,
-  elsewhereAppLabel,
-  elsewhereHref,
-  onRemoveElsewhere,
   documentAddress,
   onCopyLink,
   objectSettings,
 }: SidebarItemMenuViewProps) {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const favoriteElsewhere: FavoriteElsewhere | null =
-    elsewhereAppLabel !== null && elsewhereHref !== null
-      ? { appLabel: elsewhereAppLabel, href: elsewhereHref, remove: onRemoveElsewhere }
-      : null;
 
   // A right-click on the row opens this menu. The listener sits on the row the
   // trigger is drawn in, and answers only for a click whose own row is that
@@ -554,7 +532,6 @@ const SidebarItemMenuView = React.memo(function SidebarItemMenuView({
         <FavoriteMenuItem
           isFavorite={isFavorite}
           onToggle={onToggleFavorite}
-          elsewhere={favoriteElsewhere}
           testId="sidebar-item-menu-favorite"
         />
         {documentAddress && (

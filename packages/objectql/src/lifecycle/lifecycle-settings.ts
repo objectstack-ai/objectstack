@@ -23,9 +23,8 @@ export const lifecycleSettingsManifest = {
   label: 'Data Lifecycle',
   icon: 'Timer',
   description:
-    'How long system data is kept: override retention windows, cap row counts ' +
-    'per table, and get alerted when a table grows unexpectedly. The platform ' +
-    'applies these on its periodic cleanup sweep.',
+    'How long system records are kept, and when a growing table is reported. The platform ' +
+    'applies these settings each time its cleanup runs.',
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',
@@ -35,60 +34,61 @@ export const lifecycleSettingsManifest = {
     {
       type: 'toggle',
       key: 'enabled',
-      label: 'Enforce lifecycle policies',
+      label: 'Clean up expired records',
       required: false,
       default: true,
       description:
-        'Master switch for the periodic sweep. Off = declared retention/ttl/rotation policies stop being enforced (data grows unbounded again).',
+        'When this is off, the cleanup does not run: no record is erased or archived, and the tables keep growing.',
     },
     {
       type: 'map',
       key: 'retention_overrides',
-      label: 'Retention overrides',
+      label: 'Custom retention',
       required: false,
       scope: 'tenant',
       default: {},
       keyColumn: { label: 'Object' },
       columns: [
-        { name: 'maxAge', label: 'Keep rows for', kind: 'duration' },
-        { name: 'expireAfter', label: 'Expire rows after', kind: 'duration' },
+        { name: 'maxAge', label: 'Keep for, from creation', kind: 'duration' },
+        { name: 'expireAfter', label: 'Keep for, from another date', kind: 'duration' },
       ],
       description:
-        'Per-object windows that replace the declared ones. Durations use h, d, w or y, for example 30d or 7y. ' +
+        'How long the records of one object are kept, in place of its default. An object with no row here keeps its default. ' +
+        'Records past the period are erased for good, or moved to the archive where the object has one. ' +
         'Set per organization, so a regulated organization can keep years while a development one keeps days. ' +
-        'An override shorter than the minimum a platform feature needs (for example the job queue\'s duplicate-detection window) ' +
-        'is ignored and logged as an error, and the default window keeps applying.',
+        'A period shorter than the minimum a platform feature needs (for example, the job queue\'s duplicate check) ' +
+        'is not applied, and the default stays in force.',
     },
     {
       type: 'map',
       key: 'quotas',
-      label: 'Row quotas',
+      label: 'Record limits',
       required: false,
       default: {},
       keyColumn: { label: 'Object' },
-      columns: [{ name: 'max_rows', label: 'Max rows', kind: 'positive_integer' }],
+      columns: [{ name: 'max_rows', label: 'Max records', kind: 'positive_integer' }],
       description:
-        'Per-object maximum row counts. A breach raises a governance alert — quotas never delete beyond the declared policy.',
+        'The most records an object should hold. Going over it writes a warning to the server log and erases nothing.',
     },
     {
       type: 'map',
       key: 'quota_defaults',
-      label: 'Per-class quota defaults',
+      label: 'Default record limits',
       required: false,
       default: {},
-      keyColumn: { label: 'Lifecycle class' },
-      columns: [{ name: 'max_rows', label: 'Max rows', kind: 'positive_integer' }],
+      keyColumn: { label: 'Kind of data' },
+      columns: [{ name: 'max_rows', label: 'Max records', kind: 'positive_integer' }],
       description:
-        'Fallback row quotas by lifecycle class (telemetry, transient, event, audit), for objects with no quota of their own.',
+        'The limit for objects with no row above, by the kind of data they hold.',
     },
     {
       type: 'number',
       key: 'growth_alert_rows',
-      label: 'Growth alert threshold (rows per sweep)',
+      label: 'Growth warning (new records between cleanups)',
       required: false,
       default: 0,
       description:
-        'Alert when a lifecycle-declared table grows by more than this many rows between two sweeps. 0 disables growth alerts.',
+        'Writes a warning to the server log when a table gains more than this many records between two cleanups. 0 turns it off.',
     },
   ],
 } as unknown as SettingsManifest;

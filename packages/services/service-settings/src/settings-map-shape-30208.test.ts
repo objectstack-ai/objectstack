@@ -104,7 +104,7 @@ describe('[#30208] the save door judges a lifecycle map', () => {
       constraint: { type: 'map', entry: 'sys_audit_logs', allowed: 'sys_audit_log, sys_job_run' },
     });
     expect(fields[0].message).toBe(
-      "Row quotas: 'sys_audit_logs' is not a key this setting admits. Allowed: sys_audit_log, sys_job_run.",
+      "Record limits: 'sys_audit_logs' is not a key this setting admits. Allowed: sys_audit_log, sys_job_run.",
     );
     expect(stored('quotas')).toBeUndefined();
   });
@@ -130,7 +130,7 @@ describe('[#30208] the save door judges a lifecycle map', () => {
     // adr0112-ok: D6 — a field-addressed FieldErrorCode in a settings validation answer
     expect((recordClass.body.error.details.fields as Fields)[0]).toMatchObject({ code: 'invalid_option', constraint: { entry: 'record' } });
     expect((misspelt.body.error.details.fields as Fields)[0].message).toBe(
-      "Per-class quota defaults: 'telemtry' is not a key this setting admits. Allowed: audit, telemetry, transient, event.",
+      "Default record limits: 'telemtry' is not a key this setting admits. Allowed: audit, telemetry, transient, event.",
     );
   });
 
@@ -146,7 +146,7 @@ describe('[#30208] the save door judges a lifecycle map', () => {
       constraint: { type: 'map', entry: 'sys_job_run', column: 'maxAge', kind: 'duration' },
     });
     expect(fields[0].message).toBe(
-      "Retention overrides: 'sys_job_run'.maxAge must be a duration such as 7y " +
+      "Custom retention: 'sys_job_run'.maxAge must be a duration such as 7y " +
         '(a whole number followed by h, d, w or y), not a string of 7 characters.',
     );
     expect(stored('retention_overrides')).toBeUndefined();
@@ -160,7 +160,7 @@ describe('[#30208] the save door judges a lifecycle map', () => {
     const fraction = await save({ quota_defaults: { audit: 2.5 } });
 
     expect((text.body.error.details.fields as Fields)[0].message).toBe(
-      "Row quotas: 'sys_audit_log' must be a whole number greater than 0, such as 1000000, not a string of 3 characters.",
+      "Record limits: 'sys_audit_log' must be a whole number greater than 0, such as 1000000, not a string of 3 characters.",
     );
     // adr0112-ok: D6 — a field-addressed FieldErrorCode in a settings validation answer
     expect((zero.body.error.details.fields as Fields)[0]).toMatchObject({ code: 'invalid_shape', constraint: { kind: 'positive_integer' } });
@@ -177,7 +177,7 @@ describe('[#30208] the save door judges a lifecycle map', () => {
       // adr0112-ok: D6 — a field-addressed FieldErrorCode in a settings validation answer
       code: 'unknown_field',
       constraint: { entry: 'sys_job_run', column: 'max_age' },
-      message: "Retention overrides: 'sys_job_run' has a property 'max_age' this setting does not declare. Allowed: maxAge, expireAfter.",
+      message: "Custom retention: 'sys_job_run' has a property 'max_age' this setting does not declare. Allowed: maxAge, expireAfter.",
     });
     // adr0112-ok: D6 — a field-addressed FieldErrorCode in a settings validation answer
     expect((empty.body.error.details.fields as Fields)[0]).toMatchObject({ code: 'invalid_shape', constraint: { entry: 'sys_job_run' } });
@@ -191,7 +191,7 @@ describe('[#30208] the save door judges a lifecycle map', () => {
     expect((st.body.error.details.fields as Fields)[0]).toMatchObject({
       code: 'invalid_type',
       constraint: { type: 'map' },
-      message: 'Row quotas must be an object of keyed rows, such as { "sys_audit_log": 1000000 }, ' +
+      message: 'Record limits must be an object of keyed rows, such as { "sys_audit_log": 1000000 }, ' +
         'not a string of 23 characters. Send the parsed value, not its JSON text.',
     });
   });
@@ -302,7 +302,7 @@ describe('[#31422] a key source that answered an empty list admits no key', () =
     const fields = st.body.error.details.fields as Fields;
     expect(fields).toHaveLength(1);
     expect(fields[0]).toMatchObject({ field: 'quotas', code: 'invalid_option', constraint: { type: 'map', entry: 'sys_audit_log' } });
-    expect(fields[0].message).toBe("Row quotas: 'sys_audit_log' is not a key this setting admits.");
+    expect(fields[0].message).toBe("Record limits: 'sys_audit_log' is not a key this setting admits.");
     expect(stored('quotas')).toBeUndefined();
   });
 
@@ -351,7 +351,7 @@ describe('[#31422] the two shape misses #30208 left unpinned', () => {
     const fields = st.body.error.details.fields as Fields;
     expect(fields).toHaveLength(1);
     expect(fields[0]).toMatchObject({ field: 'quotas', code: 'invalid_type', constraint: { type: 'map' } });
-    expect(String(fields[0].message)).toMatch(/^Row quotas must be an object of keyed rows, such as .*, not an array/);
+    expect(String(fields[0].message)).toMatch(/^Record limits must be an object of keyed rows, such as .*, not an array/);
     expect(stored('quotas')).toBeUndefined();
   });
 
@@ -365,7 +365,7 @@ describe('[#31422] the two shape misses #30208 left unpinned', () => {
     expect(fields).toHaveLength(1);
     expect(fields[0]).toMatchObject({ field: 'retention_overrides', code: 'invalid_shape', constraint: { type: 'map', entry: 'sys_job_run' } });
     expect(String(fields[0].message)).toMatch(
-      /^Retention overrides: 'sys_job_run' must be an object with at least one of maxAge, expireAfter, such as .*, not a string of 2 characters\.$/,
+      /^Custom retention: 'sys_job_run' must be an object with at least one of maxAge, expireAfter, such as .*, not a string of 2 characters\.$/,
     );
     expect(stored('retention_overrides')).toBeUndefined();
   });

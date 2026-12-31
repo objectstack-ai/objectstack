@@ -2062,8 +2062,8 @@ export interface FormField {
   reference?: SpecField['reference'];
   /**
    * Minimum value. The `number` widget and the built-in `input` branch put it
-   * on the native control as `min`, which the browser enforces at submit
-   * (the form sets no `noValidate`). For a react-hook-form rule with its own
+   * on the native control as `min`; the form reads the browser's verdict on
+   * it at submit and writes the refusal under the field. For a react-hook-form rule with its own
    * message, write `validation.min` instead.
    */
   min?: SpecField['min'];

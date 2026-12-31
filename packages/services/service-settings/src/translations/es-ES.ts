@@ -672,36 +672,34 @@ export const esES: PlatformTranslationData = {
 
     lifecycle: {
       title: 'Retención de datos',
-      description: 'Cuánto tiempo se conservan los datos del sistema: sustituye las ventanas de retención, limita el número de filas por tabla y recibe una alerta cuando una tabla crece de forma inesperada. La plataforma los aplica en su barrido de limpieza periódico.',
+      description: 'Cuánto tiempo se conservan los registros del sistema y cuándo se avisa de que una tabla crece. La plataforma aplica estos ajustes en cada limpieza.',
       keys: {
         enabled: {
-          label: 'Aplicar las políticas de ciclo de vida',
-          help: 'Interruptor general del barrido periódico. Desactivado, las políticas de retención, TTL y rotación declaradas dejan de aplicarse (los datos vuelven a crecer sin límite).',
+          label: 'Limpiar los registros caducados',
+          help: 'Si está desactivado, la limpieza no se ejecuta: no se borra ni se archiva nada y las tablas siguen creciendo.',
         },
         retention_overrides: {
-          label: 'Sustituciones de retención',
-          help: 'Sustituciones de la ventana por objeto. Las duraciones usan h/d/w/y. '
-            + 'Se define por organización, de modo que una organización regulada puede conservar años y una de desarrollo, días. '
-            + 'Una sustitución más corta que el mínimo que necesita una función de la plataforma (por ejemplo, la ventana de detección de duplicados de la cola de trabajos) '
-            + 'se ignora y se registra como error, y se sigue aplicando la ventana predeterminada.',
+          label: 'Conservación personalizada',
+          help: 'Cuánto tiempo se conservan los registros de un objeto, en lugar de su plazo predeterminado. Un objeto sin fila aquí mantiene el predeterminado. Pasado el plazo, los registros se borran definitivamente o pasan al archivo si el objeto tiene uno. Se define por organización, de modo que una organización regulada puede conservar años y una de desarrollo, días. Un plazo más corto que el mínimo que necesita una función de la plataforma (por ejemplo, la comprobación de duplicados de la cola de trabajos) no se aplica y sigue en vigor el predeterminado.',
           keyColumn: { label: 'Objeto' },
-          columns: { maxAge: { label: 'Conservar filas durante' }, expireAfter: { label: 'Caducar filas tras' } },
+          columns: { maxAge: { label: 'Conservar desde la creación' }, expireAfter: { label: 'Conservar desde otra fecha' } },
         },
         quotas: {
-          label: 'Cuotas de filas',
-          help: 'Número máximo de filas por objeto. Superarlo genera una alerta de gobernanza: las cuotas nunca eliminan más allá de la política declarada.',
+          label: 'Límites de registros',
+          help: 'Número máximo de registros que debería tener un objeto. Al superarlo se escribe un aviso en el registro del servidor y no se borra nada.',
           keyColumn: { label: 'Objeto' },
-          columns: { max_rows: { label: 'Máx. de filas' } },
+          columns: { max_rows: { label: 'Máx. de registros' } },
         },
         quota_defaults: {
-          label: 'Cuotas predeterminadas por clase',
-          help: 'Cuotas de respaldo por clase de ciclo de vida (telemetry, transient, event, audit).',
-          keyColumn: { label: 'Clase de ciclo de vida' },
-          columns: { max_rows: { label: 'Máx. de filas' } },
+          label: 'Límites de registros predeterminados',
+          help: 'El límite de los objetos sin fila arriba, según el tipo de datos que contienen.',
+          keyColumn: { label: 'Tipo de datos' },
+          columns: { max_rows: { label: 'Máx. de registros' } },
+          options: { audit: 'Registros de auditoría', telemetry: 'Registros de ejecución y actividad', transient: 'Registros temporales', event: 'Mensajes de eventos' },
         },
         growth_alert_rows: {
-          label: 'Umbral de alerta de crecimiento (filas por barrido)',
-          help: 'Avisa cuando una tabla con ciclo de vida declarado crece más de este número de filas entre dos barridos. 0 desactiva las alertas de crecimiento.',
+          label: 'Aviso de crecimiento (registros nuevos entre limpiezas)',
+          help: 'Escribe un aviso en el registro del servidor cuando una tabla gana más de este número de registros entre dos limpiezas. 0 lo desactiva.',
         },
       },
     },

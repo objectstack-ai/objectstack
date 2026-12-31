@@ -31,6 +31,10 @@
  * already use, so the committed column is the spec's `APPROVER_VALUE_SOURCES`
  * binding (`sys_user.id`, `sys_team.id`).
  *
+ * The Record field row suggests only the fields that can name a person
+ * (`namesAPerson`, objectstack#47367). Its box still takes any typed name, and
+ * a stored field of another kind reads and writes back unchanged.
+ *
  * The Email field row (objectstack#25900) mails a person who is not a user: the
  * address in an `email`-typed field of the trigger record. The spec takes it
  * only as the whole `recipients` value, on a node whose one channel is `email`,
@@ -75,6 +79,7 @@ import {
   type FlowReferenceContext,
   type ResolvedRef,
 } from './FlowReferenceField.js';
+import { namesAPerson } from './recipient-fields.js';
 import { VariableTextInput } from './VariableTextInput.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
 import type { ScopeGroup } from './useFlowScope.js';
@@ -256,10 +261,11 @@ export function writeRecipients(
   return storedAsSingle && list.length === 1 ? list[0] : list;
 }
 
-/** The reference each picked type resolves through (`FlowReferenceField`'s combobox). */
+/** `$trigger`: the Start node's object, the record `record.*` names. */
+const FIELD_REF: ResolvedRef = { kind: 'object-field', objectSource: '$trigger' };
+
+/** The reference each other picked type resolves through (`FlowReferenceField`'s combobox). */
 const KIND_REF: Partial<Record<RecipientKind, ResolvedRef>> = {
-  // `$trigger`: the Start node's object, the record `record.*` names.
-  field: { kind: 'object-field', objectSource: '$trigger' },
   emailField: { kind: 'object-field', objectSource: '$trigger', onlyFieldTypes: EMAIL_FIELD_TYPES },
   user: { kind: 'user' },
   team: { kind: 'team' },
@@ -356,8 +362,9 @@ export function FlowRecipientsField({
 
   // The trigger object's field types, for the notes below.
   const triggerObject = context ? resolveObjectName('object-field', '$trigger', context) : undefined;
-  const { fields: triggerFields } = useObjectFields(triggerObject);
+  const { fields: triggerFields, definitions } = useObjectFields(triggerObject);
   const fieldType = (name: string) => triggerFields.find((f) => f.name === name)?.type;
+  const exceptFields = triggerFields.filter((f) => !namesAPerson(f.type, definitions?.[f.name])).map((f) => f.name);
 
   // An EXTERNAL change (another node selected, an undo) resyncs the rows; our
   // own commits do not, so a half-edited row keeps its focus.
@@ -423,7 +430,10 @@ export function FlowRecipientsField({
           <p className="text-[11px] italic text-muted-foreground">{t('engine.inspector.recipients.empty', locale)}</p>
         )}
         {rows.map((row, index) => {
-          const ref = row.kind === 'field' && sendsEmail ? FIELD_REF_ON_EMAIL_NODE : KIND_REF[row.kind];
+          const ref =
+            row.kind === 'field'
+              ? { ...(sendsEmail ? FIELD_REF_ON_EMAIL_NODE : FIELD_REF), exceptFields }
+              : KIND_REF[row.kind];
           const picked = row.value.trim();
           const notEmail = row.kind === 'email' && picked !== '' && !looksLikeEmail(picked);
           // A Record field row over an email-typed field, on a node that sends email.

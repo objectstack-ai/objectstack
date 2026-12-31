@@ -208,36 +208,59 @@ function problemText(
   return translateSchemaIssue({ message: issue.message, detail: missingValueDetail(issue, body, path) }, locale);
 }
 
+/** The producer's own sentence, already in the request's language, when it sent one (`RuntimeAuthoringIssueSchema.userMessage`). */
+function userMessageOf(issue: MetadataValidationIssue): string | null {
+  return typeof issue.userMessage === 'string' && issue.userMessage.trim() !== '' ? issue.userMessage : null;
+}
+
+/**
+ * The issues as their rules wrote them, for the developer reading Details:
+ * the path and the raw `message`, not the author's sentence the strip already
+ * shows.
+ */
+function rawIssues(issues: readonly MetadataValidationIssue[]): string {
+  return issues.map(({ userMessage: _shown, ...raw }) => formatMetadataIssue(raw)).join('\n');
+}
+
+/** `sentence`, and how many of `issueCount` issues it leaves to Details. */
+function withMore(sentence: string, issueCount: number, locale: string): string {
+  const more = issueCount - 1;
+  return more > 0 ? `${sentence} ${tFormat('engine.studio.refusal.more', locale, { count: more })}` : sentence;
+}
+
 /**
  * A server refusal that carries issues: the first issue a locator can place
- * becomes the sentence and the target; every issue stays in Details. With no
+ * becomes the sentence and the target; every issue stays in Details. With none
+ * placed, the first issue that carries its own sentence is shown. With no
  * issues the failure is shown as it was ({@link plainRefusal}).
+ *
+ * An authoring rule's `message` is written for a developer (it quotes engine
+ * source and rule ids), so where the console has no words of its own for one
+ * it stays under Details, and the sentence names the place.
  */
 export function issueRefusal(e: unknown, locale: string, locate?: IssueLocator, sent?: SentBody): StudioRefusal {
-  const detail = formatMetadataError(e);
   const issues = issuesOf(e);
-  if (issues.length === 0) return { message: detail };
+  if (issues.length === 0) return plainRefusal(e);
+  const detail = rawIssues(issues);
   for (const issue of issues) {
     const path = String(issue.path ?? '').split('.').filter((seg) => seg !== '');
     const at = locate?.(path);
     if (!at) continue;
-    // The producer's own sentence, already in the request's language, when it
-    // sent one (`RuntimeAuthoringIssueSchema.userMessage`); only an issue
-    // without one has its English `message` read through the console's table.
-    const problem = typeof issue.userMessage === 'string' && issue.userMessage.trim() !== ''
-      ? issue.userMessage
-      : problemText(issue, sent, path, locale);
-    const sentence = tFormat('engine.studio.refusal.issue', locale, { where: at.where, problem });
+    const own = userMessageOf(issue);
+    const problem = own ?? problemText(issue, sent, path, locale);
+    const sentence = own === null && issue.rule !== undefined && problem === String(issue.message ?? '')
+      ? tFormat('engine.studio.refusal.issueWhere', locale, { where: at.where })
+      : tFormat('engine.studio.refusal.issue', locale, { where: at.where, problem });
     return located(sentence, issues.length, at, detail, locale);
   }
-  return { message: t('engine.studio.refusal.unlocated', locale), detail };
+  const said = issues.map(userMessageOf).find((m) => m !== null);
+  return { message: said ? withMore(said, issues.length, locale) : t('engine.studio.refusal.unlocated', locale), detail };
 }
 
 /** A refusal a locator placed: its sentence, the count left to Details, the target and its input. */
 function located(sentence: string, issueCount: number, at: LocatedInput, detail: string, locale: string): StudioRefusal {
-  const more = issueCount - 1;
   return {
-    message: more > 0 ? `${sentence} ${tFormat('engine.studio.refusal.more', locale, { count: more })}` : sentence,
+    message: withMore(sentence, issueCount, locale),
     target: at.selection,
     ...(at.input !== undefined ? { input: at.input } : {}),
     detail,
@@ -710,9 +733,9 @@ function labelTextOf(label: unknown, locale: string): string {
 // Two differences from a refused save, both because a publish is not a save:
 // - The sentence says the draft was not published, not that changes were not
 //   saved: the draft is saved, and stays so.
-// - The server's problem prose joins the sentence only where the designer has
-//   its own words for it (`problemText` answers something other
-//   than the text it was given). The publish rules' prose is written for the
+// - The problem joins the sentence only where there are author's words for it:
+//   the rule's own sentence (`userMessage`), or the designer's (`problemText`
+//   answers something other than the text it was given). The publish rules' prose is written for the
 //   command line (paths, rule ids, engine source), so it stays under Details,
 //   verbatim: ⛔ server text is never rewritten.
 // ---------------------------------------------------------------------------
@@ -853,7 +876,7 @@ export function publishRefusal(
   // With no issues there is nothing to place or to keep under Details: the
   // failure reads as it was, as a refused save with none does (`plainRefusal`).
   if (issues.length === 0) return { message: tFormat('engine.studio.refusal.publishPlain', locale, { reason: failure.error }) };
-  const detail = formatMetadataError({ message: failure.error, issues });
+  const detail = rawIssues(issues);
   const outside = outsidePackageRefusal(issues, failure.name, body, packageId, detail, locale);
   if (outside) return outside;
   const locate = body ? publishLocator(type, body, locale) : undefined;
@@ -862,14 +885,20 @@ export function publishRefusal(
     const at = locate?.(path);
     if (!at) continue;
     const raw = String(issue.message ?? '').trim();
-    const own = problemText({ code: issue.code, message: raw }, body, path, locale);
+    const own = userMessageOf(issue) ?? problemText({ code: issue.code, message: raw }, body, path, locale);
     const sentence =
       own !== raw
         ? tFormat('engine.studio.refusal.publishIssue', locale, { where: at.where, problem: own })
         : tFormat('engine.studio.refusal.publishWhere', locale, { where: at.where });
     return located(sentence, issues.length, at, detail, locale);
   }
-  return { message: t('engine.studio.refusal.publishUnlocated', locale), detail };
+  const said = issues.map(userMessageOf).find((m) => m !== null);
+  return {
+    message: said
+      ? withMore(tFormat('engine.studio.refusal.publishPlain', locale, { reason: said }), issues.length, locale)
+      : t('engine.studio.refusal.publishUnlocated', locale),
+    detail,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -926,10 +955,13 @@ function guardNeedOf(def: SentBody): 'options' | 'target' | null {
  * is not held: the save is sent, and its refusal shows as it always did.
  * objectstack#26736 — when the guard lets the fields through, an action still
  * waiting for an input is held the same way ({@link actionHeldEdit}); before
- * it, objectstack#27461, a roll-up still being set up ({@link summaryHeldEdit}).
+ * it, objectstack#27461, a roll-up still being set up ({@link summaryHeldEdit}),
+ * and a formula field with no formula yet ({@link formulaHeldEdit}).
  */
 export function objectHeldEdit(body: SentBody, locale: string): StudioHeld | null {
-  if (guardMessageFor(body) === null) return summaryHeldEdit(body, locale) ?? actionHeldEdit(body, locale);
+  if (guardMessageFor(body) === null) {
+    return formulaHeldEdit(body, locale) ?? summaryHeldEdit(body, locale) ?? actionHeldEdit(body, locale);
+  }
   for (const { name, def, named } of guardFieldEntries(body.fields)) {
     if (guardMessageFor({ fields: { [name]: def } }) === null) continue;
     const need = guardNeedOf(def);
@@ -941,6 +973,29 @@ export function objectHeldEdit(body: SentBody, locale: string): StudioHeld | nul
         { field: fieldLabelOf(name, def) },
       ),
       target: { kind: 'field', id: name },
+    };
+  }
+  return null;
+}
+
+/**
+ * A formula field with no formula: the write guard lets it through and the
+ * server refuses it after Save. The judge is the spec's completeness rule
+ * (`field/formula-without-expression`); an expression holding only white space
+ * is one the author has not written either.
+ */
+function formulaHeldEdit(body: SentBody, locale: string): StudioHeld | null {
+  for (const { name, def, named } of guardFieldEntries(body.fields)) {
+    if (!named || def.type !== 'formula') continue;
+    const written = isSentBody(def.expression) ? def.expression.source : def.expression;
+    const { expression: _blank, ...rest } = def;
+    const asked = typeof written === 'string' && written.trim() === '' ? rest : def;
+    if (!checkFieldCompleteness(asked).some((f) => f.path === 'expression')) continue;
+    const input = t('designer.field.formula', locale);
+    return {
+      clause: tFormat('engine.studio.held.fieldNeedsInput', locale, { field: fieldLabelOf(name, def), input }),
+      target: { kind: 'field', id: name },
+      input,
     };
   }
   return null;

@@ -6,12 +6,14 @@
  * on): the greeting line and the line under it, a row of app tiles below the
  * desktop home's 1024 px (from there up the left menu lists the apps), then two
  * list cards side by side from 1280 px (stacked below it), each a title over
- * three rows.
+ * three rows. It places the collapsed sidebar's button before the greeting,
+ * as the home does (objectstack#47411).
  * @module
  */
 
 import { Skeleton } from '@object-ui/components';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
+import { useShellSidebarExpandSlot } from '../layout/shellPageActionsSlot.js';
 
 /** App tiles in the row. */
 const TILES = 4;
@@ -20,14 +22,25 @@ const LIST_ROWS = 3;
 
 export function SkeletonHome() {
   const desktop = useDesktopHome();
+  const renderSidebarExpand = useShellSidebarExpandSlot();
+  const greeting = (
+    <div className="space-y-2">
+      <Skeleton className="h-8 w-72 max-w-full" />
+      <Skeleton className="h-3 w-48" />
+    </div>
+  );
   return (
     <div className="w-full px-4 pt-7 pb-16 sm:px-6 lg:px-8" data-skeleton-shape="home">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
         {/* The greeting, and the line summing up what is waiting. */}
-        <div className="space-y-2">
-          <Skeleton className="h-8 w-72 max-w-full" />
-          <Skeleton className="h-3 w-48" />
-        </div>
+        {renderSidebarExpand ? (
+          <div className="flex items-start gap-2 [&>button]:mt-0.5 [&>div]:flex-1">
+            {renderSidebarExpand()}
+            {greeting}
+          </div>
+        ) : (
+          greeting
+        )}
 
         {/* The app tiles. */}
         {!desktop && (

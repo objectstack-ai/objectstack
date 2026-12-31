@@ -104,6 +104,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { usePermissions } from '@object-ui/permissions';
 import { errorCodeIs } from '@object-ui/types';
+import { useObjectTranslation } from '@object-ui/i18n';
 // The refused-read verdict the record activity panel reads (objectui#11195),
 // so a refused `sys_activity` read means the same thing on Home (objectui#12843).
 import { isRefusedFeedRead } from '@object-ui/plugin-detail/core';
@@ -437,11 +438,20 @@ class SharedFeed<T> {
     if (this.snapshot.status === 'idle') this.publish(this.snapshot.value, 'loading');
     let failed = false;
     let refused = false;
+    // An answer belongs to the key it was asked under. A key that changed while
+    // the read was out (another user, another language) discards it and asks
+    // again below, since `inFlight` turned away the read `attach` asked for.
+    const askedKey = this.key;
+    const superseded = () => this.key !== askedKey;
     try {
       const next = await runner({
         // Already retired ⇒ this WAS a probe, and it came back missing again.
         // Spend it and stay exactly as we were; the status must not move.
-        markUnavailable: () => (probing ? this.spendProbe() : this.retire()),
+        markUnavailable: () => {
+          if (superseded()) return;
+          if (probing) this.spendProbe();
+          else this.retire();
+        },
         markFailed: () => {
           failed = true;
         },
@@ -450,7 +460,9 @@ class SharedFeed<T> {
           refused = true;
         },
       });
-      if (next !== undefined) {
+      if (superseded()) {
+        // Nothing of it is published.
+      } else if (next !== undefined) {
         // An answer with a value: the feed is alive, whatever it was before.
         // This is the ONLY way out of retirement, and it restores the full
         // budget — a feed that has answered once has earned the next lost race.
@@ -477,10 +489,13 @@ class SharedFeed<T> {
     } catch {
       // Not swallowed into "keep the last value and say nothing": the value
       // stays, but consumers are told it is no longer an answer (#4225).
-      if (probing) this.spendProbe();
+      if (superseded()) {
+        // Another key's failure says nothing about this one.
+      } else if (probing) this.spendProbe();
       else this.fail();
     } finally {
       this.inFlight = false;
+      if (superseded() && this.consumers > 0) void this.refresh();
       // Re-arm from one place. `schedule` is a no-op while a timer is pending,
       // so the poll tick's own re-arm below is unaffected; what this adds is
       // the probe timer for a feed that has just retired (and for a
@@ -817,6 +832,17 @@ function useSharedFeed<T>(
   return key ? value : feed.idleSnapshot;
 }
 
+/**
+ * A feed's key with the UI language it is read in (objectstack#47411). The
+ * server writes these rows' texts (a process's name, a notification's title,
+ * an activity's sentence) in the language the request states, so rows read in
+ * one language are not the answer in another. The store outlives the console's
+ * language remount, so the key is what makes a switch read again.
+ */
+function languageKey(key: string, language: string): string {
+  return `${key}@${language}`;
+}
+
 // ── Pending approvals ────────────────────────────────────────────────────────
 
 /**
@@ -974,13 +1000,15 @@ export function useSharedPendingApprovalRequests(options: { enabled?: boolean } 
   total: number;
 }> {
   const { user } = useAuth();
+  const { language } = useObjectTranslation();
   // The sign-in gate and the whole query: the caller's own inbox (objectstack#34302).
   // `enabled: false` asks for nothing and reads `idle`, as the activity feed's does.
-  const key = options.enabled === false ? null : approverInboxId(user);
+  const approver = options.enabled === false ? null : approverInboxId(user);
+  const key = approver ? languageKey(approver, language) : null;
 
   return useSharedFeed(approvalsFeed, key, async ({ markUnavailable, markFailed }) => {
-    if (!key) return undefined;
-    const answer = await fetchPendingApprovalPage(key, APPROVALS_PAGE_ROWS);
+    if (!approver) return undefined;
+    const answer = await fetchPendingApprovalPage(approver, APPROVALS_PAGE_ROWS);
     if (answer.status === 'unavailable') {
       markUnavailable();
       return undefined;
@@ -1340,6 +1368,7 @@ export function useSharedActivityFeed(options: { enabled?: boolean } = {}): Acti
   const enabled = options.enabled !== false;
   const dataSource = useAdapter();
   const { user } = useAuth();
+  const { language } = useObjectTranslation();
   // Not asked for ⇒ not even its presence is asked (objectui#12980): inside an
   // app the presence answer is its own by-name read (`meta/object/NAME`
   // through the app's object scope), which went out in the chrome's render on
@@ -1378,7 +1407,7 @@ export function useSharedActivityFeed(options: { enabled?: boolean } = {}): Acti
     // list gates it the same way, and the roster it yields is part of it.
     // Not asked for yet (objectui#12980) withholds it the same way.
     enabled && activity.settled && appsSettled && readable && adapter
-      ? `${adapter}:${user?.id ?? ''}:${rosterKey}`
+      ? languageKey(`${adapter}:${user?.id ?? ''}:${rosterKey}`, language)
       : null,
     async ({ markUnavailable, markFailed, markRefused }) => {
       if (!dataSource) return undefined;
@@ -1597,11 +1626,13 @@ function idsWithoutReceipt(ids: readonly string[], got: readonly unknown[]): str
 export function useSharedInboxFeed(options: { enabled?: boolean } = {}): SharedFeedSnapshot<InboxNotification[]> {
   const dataSource = useAdapter();
   const { user } = useAuth();
+  const { language } = useObjectTranslation();
   const userId = user?.id;
   // Scoped by adapter AND user: the query is `mine`, so another user's rows
   // must never be served from cache after a session switch.
   const adapter = adapterKey(dataSource);
-  const key = options.enabled !== false && adapter && userId ? `${adapter}:${userId}` : null;
+  const key =
+    options.enabled !== false && adapter && userId ? languageKey(`${adapter}:${userId}`, language) : null;
 
   return useSharedFeed(inboxFeed, key, async ({ markUnavailable, markFailed }) => {
     if (!dataSource || !userId || !key) return undefined;

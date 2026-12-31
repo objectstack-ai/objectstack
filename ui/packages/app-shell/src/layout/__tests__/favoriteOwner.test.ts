@@ -9,7 +9,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { favoriteOwner, favoriteStarState } from '../favoriteOwner';
+import { favoriteOwner, favoriteStarState, navPinOwner } from '../favoriteOwner';
+// The source under test loads these on first use; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
 
 const CRM = { name: 'crm', _packageId: 'com.acme.crm', label: 'CRM' };
 const SALES = { name: 'sales', label: 'Sales' };
@@ -58,5 +60,31 @@ describe('favoriteStarState', () => {
   it('reads here off an app route, where there is no other app to name', () => {
     expect(favoriteStarState(record('/apps/crm/crm_lead/record/1'), APPS, undefined)).toEqual({ state: 'here' });
     expect(favoriteStarState(record('/apps/crm/crm_lead/record/1'), APPS, 'no_such_app')).toEqual({ state: 'here' });
+  });
+});
+
+describe('navPinOwner: the app whose menu a starred menu item is in (objectstack#47342)', () => {
+  const entry = (id: string) => ({ id, type: 'object', objectName: id });
+  const crm = { ...CRM, navigation: [{ id: 'grp', type: 'group', children: [entry('nav_leads')] }] };
+  const sales = { ...SALES, areas: [{ id: 'main', navigation: [entry('nav_quotes'), { id: 'nav_to_crm', type: 'url', url: '/apps/crm/crm_lead' }] }] };
+  const apps = [crm, sales];
+
+  it('is the app the pin records, whatever its address says', () => {
+    expect(navPinOwner({ app: 'sales', navId: 'nav_to_crm', href: '/apps/crm/crm_lead' }, apps)).toEqual({ app: sales, segment: 'sales' });
+  });
+
+  it('is, for a pin stored without one, the app its address names, by package id or name', () => {
+    expect(navPinOwner({ navId: 'nav_leads', href: '/apps/com.acme.crm/crm_lead' }, apps).app).toBe(crm);
+    expect(navPinOwner({ navId: 'nav_quotes', href: '/apps/sales/quote' }, apps).app).toBe(sales);
+  });
+
+  it('is no app when the address names none, or names one whose menu lacks the entry another app has', () => {
+    expect(navPinOwner({ navId: 'nav_leads', href: '' }, apps)).toEqual({ app: undefined, segment: undefined });
+    expect(navPinOwner({ navId: 'nav_to_crm', href: '/apps/crm/crm_lead' }, apps)).toEqual({ app: undefined, segment: undefined });
+  });
+
+  it('CONTROL: an entry no app has any more stays its addressed app’s; an app that is gone keeps its segment', () => {
+    expect(navPinOwner({ navId: 'nav_removed', href: '/apps/crm/old' }, apps).app).toBe(crm);
+    expect(navPinOwner({ navId: 'nav_x', href: '/apps/retired/x' }, apps)).toEqual({ app: undefined, segment: 'retired' });
   });
 });

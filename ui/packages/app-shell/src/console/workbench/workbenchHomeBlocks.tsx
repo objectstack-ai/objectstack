@@ -63,6 +63,8 @@ export interface WorkbenchHomeData {
   tasks: WorkbenchTasksReading;
   /** 「Customize home」, for the greeting's line to end with; absent where the home draws it on a line of its own. */
   customize?: ReactNode;
+  /** The shell's expand-sidebar button, for the greeting's line to start with (objectstack#47411); absent where the home draws it above. */
+  sidebarExpand?: ReactNode;
   /** The launcher's apps (`useLauncherApps`) and the routed app list. */
   launcherApps: readonly any[];
   routeApps: readonly any[];
@@ -145,10 +147,13 @@ function TodayBlock(data: WorkbenchHomeData): ReactNode {
 }
 
 const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
-  'workbench:greeting': ({ summary, customize, t }) =>
-    customize ? (
+  'workbench:greeting': ({ summary, customize, sidebarExpand, t }) =>
+    customize || sidebarExpand ? (
       <div className="flex items-start justify-between gap-4">
-        <HomeGreeting summary={summary} t={t} />
+        <div className="flex min-w-0 items-start gap-2 [&>button]:mt-0.5">
+          {sidebarExpand}
+          <HomeGreeting summary={summary} t={t} />
+        </div>
         {customize}
       </div>
     ) : (

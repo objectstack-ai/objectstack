@@ -101,12 +101,13 @@ A recipient string, written or evaluated, may be an audience selector:
 |:--|:--|
 | 404, rate-limit, rejected write, failed subflow | missing required config key (`objectName`, `url`, `flowName`, `connectorId`/`actionId`); filter operand that evaluated to `null` or a non-value; graph past the nesting ceiling; unscoped run |
 
-> **A `readonly` field** (approval stamps, SLA markers, rollups): the strip from
-> `create_record` / `update_record` is named in the step's warnings;
-> `os validate` / `os build` fail a `runAs:'user'` `update_record` writing one
-> (`readonlyWhen`: a warning). A button, an action, an endpoint or the trigger
-> route does not let a user start an `autolaunched`, `record_change` or
-> `schedule` flow declared `runAs: 'system'` (403 `PERMISSION_DENIED`).
+> **A `readonly` field** (approval stamps, SLA markers): the step's warnings
+> name the strip from `create_record` / `update_record`; `os validate` /
+> `os build` fail a `runAs:'user'` `update_record` writing one (`readonlyWhen`:
+> a warning). No update stores a roll-up, whatever `runAs`: add a field whose
+> `expression` reads it. A user starts no `runAs: 'system'` `autolaunched`,
+> `record_change` or `schedule` flow by button, action, endpoint or trigger
+> route (403 `PERMISSION_DENIED`).
 
 > **Elevate the write, not the flow.** Prefer `SKILL.md`'s `subflow` route:
 > raising a `screen` flow silently elevates every other write in it, and an
@@ -121,9 +122,9 @@ A recipient string, written or evaluated, may be an audience selector:
 
 > **Who starts a flow by name is a member of an organization**: any other
 > signed-in person but a platform administrator is answered
-> `403 PERMISSION_DENIED`; a flow starting on its own trigger is not judged by
-> this. An `authRequired: false` endpoint serves them as a guest, for a
-> `runAs: 'user'` flow only: its data steps are refused before a human decision.
+> `403 PERMISSION_DENIED`; a flow starting on its own trigger is not judged. An
+> `authRequired: false` endpoint serves them as a guest, for a `runAs: 'user'`
+> flow only: its data steps are refused before a human decision.
 
 > **`requiredPermissions`**: the four entrances above refuse a non-system caller
 > missing any named capability (`403 PERMISSION_DENIED`); an action starting
@@ -409,7 +410,7 @@ defineFlow({
         // named hour with its zone: schedule: { type: 'cron', expression: '0 8 * * *', timezone: 'Asia/Shanghai' }
       },
     },
-    // …downstream nodes (notify, update_record, …)
+    // downstream nodes
   ],
   edges: [ /* start → downstream */ ],
 });

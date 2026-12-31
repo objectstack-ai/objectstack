@@ -6,7 +6,8 @@
  *
  * Pinned:
  *  - a row per declared string, grouped by item, with its source text, the
- *    platform object the package points at (`sys_user`) included;
+ *    platform object the package points at (`sys_user`) folded apart, with what
+ *    a translation there does, and left out of the count;
  *  - the count of what is untranslated, and the filter that shows only that;
  *  - what the language serves from another bundle counts as translated, and
  *    an answer in another (fallback) language does not;
@@ -92,15 +93,20 @@ beforeEach(() => {
 });
 
 describe('StudioTranslationTable', () => {
-  it('lists the declared strings by item, the platform object pointed at included, with the untranslated count', async () => {
+  it('lists the declared strings by item with the untranslated count, the platform object pointed at folded apart and not counted', async () => {
     render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN', objects: { crm_account: { label: 'Tài khoản' } } }} />);
     const count = await screen.findByTestId('studio-translation-count');
     const groups = screen.getAllByTestId('studio-translation-group').map((g) => g.getAttribute('data-group'));
     expect(groups).toEqual(expect.arrayContaining(['objects.crm_account', 'objects.sys_user', 'apps.crm']));
     expect(within(rowFor('objects.sys_user.label')).getByText('User')).toBeTruthy();
+    const fold = screen.getByTestId('studio-translation-referenced') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(within(fold).getAllByTestId('studio-translation-group').map((g) => g.getAttribute('data-group'))).toEqual(['objects.sys_user']);
+    expect(fold.textContent).toContain('for every app, not only this package');
     expect(within(rowFor('objects.crm_account.fields.tier.options.gold')).getByText('Gold')).toBeTruthy();
     expect(rowFor('objects.crm_account.label').getAttribute('data-state')).toBe('here');
     const total = Number(count.getAttribute('data-total'));
+    expect(total).toBe(screen.getAllByTestId('studio-translation-row').filter((row) => !fold.contains(row)).length);
     expect(Number(count.getAttribute('data-untranslated'))).toBe(total - 1);
     expect(count.textContent).toBe(`${total - 1} of ${total} untranslated`);
     expect(document.body.textContent).not.toMatch(/custom renderer|JSON editing/i);
@@ -123,6 +129,20 @@ describe('StudioTranslationTable', () => {
     expect(states.length).toBeGreaterThan(0);
     expect(new Set(states)).toEqual(new Set(['missing']));
     expect(rowFor('objects.crm_account.label')).toBeNull();
+  });
+
+  it('says the package is translated while only a referenced object is not', async () => {
+    render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN' }} />);
+    const count = await screen.findByTestId('studio-translation-count');
+    const fold = screen.getByTestId('studio-translation-referenced');
+    const nextInput = () => screen.getAllByTestId('studio-translation-row')
+      .filter((row) => !fold.contains(row) && row.getAttribute('data-state') === 'missing')
+      .map((row) => within(row).getByTestId('studio-translation-input'))[0];
+    for (let input = nextInput(); input; input = nextInput()) fireEvent.change(input, { target: { value: 'x' } });
+    expect(count.getAttribute('data-untranslated')).toBe('0');
+    fireEvent.click(screen.getByTestId('studio-translation-only-missing'));
+    expect(screen.getByTestId('studio-translation-none-missing')).toBeTruthy();
+    expect(rowFor('objects.sys_user.label').getAttribute('data-state')).toBe('missing');
   });
 
   it('counts what the language serves from another bundle as translated, but not a fallback language', async () => {

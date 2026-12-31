@@ -11,7 +11,7 @@ import { OutsidePackageRemedy } from './OutsidePackageRemedy.js';
  * objectui#11785 — the strip a pillar shows for a failed save or load. It
  * shows the refusal's sentence, a "Show me" button that opens the input the
  * sentence names, and the raw text (field paths, codes) inside a closed
- * "Details" disclosure. A failure with nothing rewritten (`plainRefusal`) has
+ * "Developer details" disclosure. A failure with nothing rewritten (`plainRefusal`) has
  * no detail and renders as the single line it always was.
  *
  * objectstack#29139 — the sentence is announced: it is a `role="alert"`, the
@@ -69,7 +69,7 @@ export function StudioRefusalStrip({
       {outside && <OutsidePackageRemedy use={outside} locale={locale} />}
       {detail && (
         <details data-testid="studio-refusal-detail" className="mt-1">
-          <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details', locale)}</summary>
+          <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.developerDetails', locale)}</summary>
           <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{detail}</pre>
         </details>
       )}

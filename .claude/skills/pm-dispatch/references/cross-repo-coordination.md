@@ -1,8 +1,8 @@
 # 多仓协调
 
-- 依赖方向固定:`objectstack`(后端与 `ui/`,`packages/spec` 唯一契约)→ `cloud`、`hotcrm`、`mobile`、`hoterp`。
+- 依赖方向固定:`objectstack`(后端与 `ui/`,`packages/spec` 唯一契约)→ `cloud`、`mobile`、各应用仓。
 - 多车道仓 `objectstack`:唯中央分诊产 `domain:*`;type/级照 filing-gate,例外见 triage-duties 自分诊。
-- 单车道仓 `cloud`、`objectos`、`hotcrm`、`mobile`、`hoterp`、`www.objectos.ai`;未来新仓默认此类。
+- 单车道仓 `cloud`、`objectos`、`hotcrm`、`mobile`、`hoterp`、`helpdesk`、`www.objectos.ai`;新仓默认此类。
 - 单车道仓 `repo:*` 席自理机械三务,⛔ 不产 `domain:*`;决策卡入本仓收件箱,不落 objectstack。
 - 机械三务 = 自扫 sweep、自打 `type`、自做首触(含 `finding`;业务理由归召唤的总监席)。
 - 新仓登记是一张清单:座位贴、标签、类别归属、门禁盘点、写身份锁移植(deny + hooks)。
