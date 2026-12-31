@@ -643,6 +643,17 @@ export interface ListViewProps {
    */
   conditionRowEnd?: React.ReactNode;
   /**
+   * objectstack#47492 — an action the host draws in the empty state, after the
+   * add-record action: the console's Search Terms page offers its Preview Terms
+   * there. Drawn only for a list that is empty without the reader's own search
+   * or filter. The host's node keeps its own gates; one that draws nothing
+   * leaves nothing. Absent ⇒ the empty state is exactly what it was.
+   *
+   * A HOST prop, never a schema key: a React node a host composes. What an
+   * author may write there is the view's `emptyState.link`.
+   */
+  emptyStateAction?: React.ReactNode;
+  /**
    * A host-drawn node beside each row's title in the grid (objectui#13330),
    * handed to `ObjectGrid`'s `rowAdornment`: the cell of the object's declared
    * name field when a column shows it, else the first shown column, and the
@@ -2805,6 +2816,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   fieldCreation,
   fieldEditing,
   conditionRowEnd,
+  emptyStateAction,
   rowAdornment,
   recordLinkAdornment,
   openReferencedRecord,
@@ -9973,6 +9985,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // objectui#12270 — the authored `{ label, url }` link, followed
             // through the action runner by the one shared `EmptyStateLink`.
             link={schema.emptyState?.link}
+            hostAction={emptyStateAction}
             // What the view itself brings: its `filter`, the chips or the tab it
             // turns on, a saved view's own panel rows (objectstack#44879).
             // `hasUserQuery` below wins once the reader changes one of them.

@@ -124,6 +124,8 @@ const en = {
     refresh: "Refresh",
     emptyTitle: "No public forms yet",
     emptyBody: "Public forms are designed in App Studio. Once an app has one, it is listed here.",
+    emptyBodyNoStudio: "Public forms are designed in App Studio, which your account can't open. Ask an administrator who can open it to design one; it is then listed here.",
+    emptyAction: "Open forms in App Studio",
     loadFailed: "Couldn't load the public forms. Refresh to try again.",
     columnName: "Name",
     columnObject: "Creates a record of",

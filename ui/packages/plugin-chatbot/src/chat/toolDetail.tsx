@@ -150,6 +150,15 @@ function decisionText(decision: ToolDecisionState, sessionRequiredLabel: string)
   );
 }
 
+/**
+ * Pending actions whose record was handed to the full form ("Open the full
+ * form"), by pending-action id. The form saves the record itself, so when the
+ * cancel sent with that press fails and the action still waits, the card offers
+ * no Confirm: it would write the record a second time. Module state on purpose:
+ * it outlives a collapsed card and a closed chat, where the form may still be open.
+ */
+const handedToForm = new Set<string>();
+
 export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolDetailContext) => {
   const {
     toolDecisions,
@@ -209,8 +218,12 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
         : 'input-available');
   const partType = `tool-${tool.toolName}` as `tool-${string}`;
   const decision = toolDecisions?.[tool.toolCallId];
+  // A failed press leaves the buttons when the action still waits
+  // (`stillPending`, objectstack#46906); every other decision takes them.
   const isAwaitingApproval =
-    state === 'approval-requested' && Boolean(onToolApprove) && !decision;
+    state === 'approval-requested' &&
+    Boolean(onToolApprove) &&
+    (!decision || (decision.state === 'error' && decision.stillPending === true));
   // cloud#3565 — a record-write card draws the record itself and its own
   // three buttons; the generic Approve / Deny strip, its decision line and
   // the raw payload stay out of the way.
@@ -653,17 +666,20 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
             ) : null}
             {isAwaitingApproval ? (
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => onToolApprove?.(tool.toolCallId, true)}
-                  data-testid="record-write-confirm"
-                  className="inline-flex h-7 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-                >
-                  {recordWriteConfirmLabel}
-                </button>
+                {tool.pendingActionId && handedToForm.has(tool.pendingActionId) ? null : (
+                  <button
+                    type="button"
+                    onClick={() => onToolApprove?.(tool.toolCallId, true)}
+                    data-testid="record-write-confirm"
+                    className="inline-flex h-7 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                  >
+                    {recordWriteConfirmLabel}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
+                    if (tool.pendingActionId) handedToForm.add(tool.pendingActionId);
                     onToolApprove?.(tool.toolCallId, false, recordWriteOpenFormReason);
                     onOpenRecordForm?.(tool.recordWrite!);
                   }}

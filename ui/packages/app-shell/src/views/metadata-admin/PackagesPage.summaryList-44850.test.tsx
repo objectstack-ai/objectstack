@@ -9,6 +9,9 @@
  *    each fixture row below holds those and no other.
  *  - The detail sheet reads its one package's manifest whole as it opens:
  *    Description and the View info form are drawn from it.
+ *  - objectstack#46686 — a package the server stores and has not loaded is a
+ *    row of that list too: its status says that it waits for a restart, or
+ *    was refused, in the list and on its sheet.
  */
 
 import * as React from 'react';
@@ -67,7 +70,23 @@ const OTHER: PackageSummary = {
   disableable: true,
   uninstallable: true,
 };
-const ROWS = [APP, MODULE, OTHER];
+/** As `POST /packages/publish` leaves a package until the next start: the three verdicts are the server's for one it has not loaded. */
+const WAITING: PackageSummary = {
+  manifest: { id: 'com.acme.leave', name: 'Acme Leave', version: '1.0.0', type: 'app' },
+  source: 'authored',
+  status: 'installing',
+  enabled: true,
+  writable: false,
+  disableable: false,
+  uninstallable: true,
+};
+const REFUSED: PackageSummary = {
+  ...WAITING,
+  manifest: { id: 'com.acme.travel', name: 'Acme Travel', version: '1.0.0', type: 'app' },
+  status: 'error',
+};
+const REFUSAL = 'Package com.acme.travel needs engine 99 or later.';
+const ROWS = [APP, MODULE, OTHER, WAITING, REFUSED];
 const describeOf = (id: string) => `The whole manifest of ${id}.`;
 
 const reply = (status: number, body: unknown) =>
@@ -96,7 +115,8 @@ async function serve(one?: (id: string) => Response | Promise<Response>) {
       if (row && method === 'GET') {
         const id = row.manifest.id;
         if (one) return one(id);
-        return reply(200, { success: true, data: { ...row, manifest: { ...row.manifest, description: describeOf(id) } } });
+        const errorMessage = row.status === 'error' ? { errorMessage: REFUSAL } : {};
+        return reply(200, { success: true, data: { ...row, ...errorMessage, manifest: { ...row.manifest, description: describeOf(id) } } });
       }
       return reply(404, { success: false, error: { code: 'NOT_FOUND', message: `no route ${method} ${path}` } });
     }),
@@ -284,5 +304,56 @@ describe('the detail sheet reads its package\'s manifest whole (objectstack#4485
     render(sheetOf(OTHER, false));
     await act(async () => {});
     expect(manifestReads('com.acme.desk')).toEqual([]);
+  });
+});
+
+describe('a package the server stores and has not loaded (objectstack#46686)', () => {
+  const openSheet = async (row: PackageSummary) => {
+    await serve();
+    renderPage();
+    fireEvent.click(await screen.findByTestId(`pkg-row-${row.manifest.id}`));
+    const sheet = await screen.findByRole('dialog', { name: row.manifest.name });
+    await within(sheet).findByText(describeOf(row.manifest.id));
+    return within(sheet);
+  };
+
+  it('each row says that it waits for a restart, or was refused; a loaded one says what it did', async () => {
+    await serve();
+    renderPage();
+    const waiting = within(await screen.findByTestId('pkg-row-com.acme.leave'));
+    const refused = within(screen.getByTestId('pkg-row-com.acme.travel'));
+    expect(waiting.getByTestId('pkg-status-waiting')).toHaveTextContent(label('notLoaded.waiting'));
+    expect(refused.getByTestId('pkg-status-refused')).toHaveTextContent(label('notLoaded.refused'));
+    for (const row of [waiting, refused]) expect(row.queryByText(label('status.enabled'))).toBeNull();
+    const loaded = within(screen.getByTestId('pkg-row-com.acme.desk'));
+    expect(loaded.getByText(label('status.enabled'))).toBeInTheDocument();
+    expect(loaded.queryByTestId(/^pkg-status-/)).toBeNull();
+  });
+
+  it('the sheet of a waiting one says what loads it, and offers what the server accepts for it alone', async () => {
+    const sheet = await openSheet(WAITING);
+    expect(sheet.getByTestId('pkg-status-waiting')).toBeInTheDocument();
+    expect(sheet.getByTestId('pkg-detail-not-loaded')).toHaveTextContent(label('notLoaded.waitingDetail'));
+    expect(sheet.queryByTestId('pkg-detail-load-refusal')).toBeNull();
+    // Nothing of it can be opened or read yet, and it is not a read-only package.
+    for (const id of ['pkg-detail-open-in-studio', 'pkg-scope', 'pkg-detail-readonly-reason', 'pkg-detail-customizations']) {
+      expect(sheet.queryByTestId(id)).toBeNull();
+    }
+    expect(sheet.queryByRole('button', { name: label('detail.disable') })).toBeNull();
+    expect(sheet.getByRole('button', { name: label('detail.deletePackage') })).toBeInTheDocument();
+  });
+
+  it('the sheet of a refused one says so with the server\'s reason', async () => {
+    const sheet = await openSheet(REFUSED);
+    expect(sheet.getByTestId('pkg-status-refused')).toBeInTheDocument();
+    expect(sheet.getByTestId('pkg-detail-not-loaded')).toHaveTextContent(label('notLoaded.refusedDetail'));
+    expect(sheet.getByTestId('pkg-detail-load-refusal')).toHaveTextContent(REFUSAL);
+  });
+
+  it('CONTROL — the sheet of a loaded authored package has neither, and opens in Studio', async () => {
+    const sheet = await openSheet(OTHER);
+    expect(sheet.queryByTestId('pkg-detail-not-loaded')).toBeNull();
+    expect(sheet.getByTestId('pkg-detail-open-in-studio')).toBeInTheDocument();
+    expect(sheet.getByTestId('pkg-scope')).toBeInTheDocument();
   });
 });

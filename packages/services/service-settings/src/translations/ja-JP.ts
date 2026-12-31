@@ -19,7 +19,7 @@ export const jaJP: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'メールチャネル',
-      description: 'SMTP およびトランザクションメールプロバイダー設定。',
+      description: 'このシステムのメールを送信するサーバーまたはプロバイダー。招待、パスワードの再設定、通知のメールを届けるには、まずここを設定します。システム全体に影響します。',
       groups: {
         provider: { title: 'プロバイダー', description: 'このシステムの送信方法を選択します。' },
         smtp: { title: 'SMTP' },
@@ -98,7 +98,7 @@ export const jaJP: PlatformTranslationData = {
 
     auth: {
       title: 'サインイン方法',
-      description: 'サインイン、登録、組み込み認証機能の制御。',
+      description: '登録とサインインの方法、およびパスワードとセッションのルール。サインインを広げる、または厳しくするときに変更します。システム全体の全員に影響します。',
       groups: {
         email_password: {
           title: 'メールとパスワード',
@@ -275,7 +275,7 @@ export const jaJP: PlatformTranslationData = {
 
     sms: {
       title: 'SMS チャネル',
-      description: 'OTP サインイン、招待、通知に使う SMS プロバイダー設定。',
+      description: 'このシステムの SMS を送信するプロバイダー。サインイン用コード、招待、通知を SMS で送る場合に設定します。システム全体に影響します。',
       groups: {
         provider: { title: 'プロバイダー', description: 'このシステムが送信 SMS をどう送るかを選択します。' },
         aliyun: { title: 'Aliyun SMS' },
@@ -311,7 +311,7 @@ export const jaJP: PlatformTranslationData = {
 
     company: {
       title: '会社情報',
-      description: '法人としてのアイデンティティ — 登記名、住所、税務 ID、主担当者。',
+      description: '会社の登記名、住所、税務 ID、主担当者。システムの利用開始時に入力し、変更があれば更新します。この組織だけに影響します。',
       groups: {
         identity: { title: 'アイデンティティ' },
         address: { title: '登記住所' },
@@ -340,7 +340,7 @@ export const jaJP: PlatformTranslationData = {
 
     localization: {
       title: '言語と地域',
-      description: '既定のタイムゾーン、言語、国、通貨、会計年度。',
+      description: 'この組織の既定のタイムゾーン、言語、国、通貨、会計年度。日付と金額はここに従うため、利用開始時に確認してください。この組織だけに影響します。',
       groups: {
         region: { title: '地域' },
         finance: { title: '財務' },
@@ -457,7 +457,7 @@ export const jaJP: PlatformTranslationData = {
 
     storage: {
       title: 'ファイルストレージ',
-      description: '添付ファイル・エクスポート・ユーザーアップロードに使用するバックエンド。',
+      description: '添付ファイルなど、アップロードしたファイルの保存先。このサーバーのディスクか、オブジェクトストレージを選びます。ファイルのアップロードが始まる前に決めてください。システム全体に影響します。',
       groups: {
         adapter: { title: 'バックエンド', description: 'アップロードファイルの保存先を選択します。' },
         local: { title: 'ローカル' },
@@ -496,8 +496,7 @@ export const jaJP: PlatformTranslationData = {
 
     ai: {
       title: 'AI モデルサービス',
-      description:
-        'プラットフォームの AI サービスが使用する LLM プロバイダー、モデル、認証情報。',
+      description: 'プラットフォームの AI が使うプロバイダー、モデル、キー。AI 機能を使う前に設定します。システム全体に影響します。',
       groups: {
         provider: { title: 'プロバイダー',
           description: 'モデルを使用できるプロバイダーをそれぞれオンにします。既定のプロバイダーは常にオンです。' },

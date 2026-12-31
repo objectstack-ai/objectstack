@@ -2828,6 +2828,7 @@ const ja = {
     firstRunChecklist: {
       title: "初期設定を完了する",
       description: "同僚が使い始める前に設定しておく項目です。既定の通貨を除き、どの項目も後から「セットアップ」で変更できます。",
+      purpose: '「セットアップ」では、ユーザー、権限、組織全体の設定を管理します。アプリの作成は App Studio で行います。',
       progress: "{{total}} 件中 {{done}} 件完了",
       dismiss: "チェックリストを非表示",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2872,6 +2873,13 @@ const ja = {
         done: "同僚が参加済みか、招待済みです。",
         action: "招待",
       },
+      assignPositions: {
+        title: '同僚に役職を割り当てる',
+        todo: '役職によって、同僚が閲覧・変更できる範囲が決まります。',
+        todoOnUser: '役職によって、同僚が閲覧・変更できる範囲が決まります。同僚を開き、「ポジション」タブで割り当ててください。',
+        done: '役職を割り当てられた同僚がいます。',
+        action: '割り当てる',
+      },
       aiProvider: {
         title: '内蔵 AI を設定',
         todo: '使用中の AI プロバイダーはまだありません。プロバイダーを選び、キーを追加してください。',
@@ -2885,7 +2893,7 @@ const ja = {
         done: 'あなたの AI アシスタントまたは API キーが接続されています。',
         action: '接続',
       },
-      firstApp: { title: '最初のアプリを追加', todo: 'まだ独自のアプリがありません。マーケットプレイスからインストールするか作成すると、ホームに表示されます。', done: '独自のアプリがホームにあります。' },
+      firstApp: { title: '最初のアプリをインストールまたは作成', todo: 'マーケットプレイスからインストールするか、App Studio で作成します。', done: '独自のアプリがホームにあります。', action: 'マーケットプレイス' },
       firstRecord: { title: '最初のレコードを追加', todo: 'アプリでまだ誰もレコードを作成していません。', done: 'アプリでレコードが作成されました。', action: 'アプリを開く' },
     },
     error: {
@@ -3428,6 +3436,7 @@ const ja = {
         openAsList: 'リストで開く',
         openEntryPage: 'エントリページを開く',
         openEntryPageHint: 'エントリページには、同じレコードへのすべての変更が新しい順に表示されます。',
+        idNotCopied: 'ブラウザーで ID をコピーできませんでした。ここで選択して手動でコピーしてください。',
         openPresetAsList: '{{label}} をリストで開く',
         presets: 'プリセット',
         presetOtherSource: 'このビューは別のデータソースを読み取ります。',
@@ -5880,6 +5889,15 @@ const ja = {
     daysAgo_other: '{{count}} 日前',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "「{{name}}」を公開しますか？",
+      title: "公開して誰でも使えるようにしますか？",
+      opens: "公開するとすぐに有効になります。アドレスを知っている人は誰でも、サインインせずに送信できます。",
+      unread: "確認できませんでした：{{names}}。公開フォームの場合、公開するとアドレスを知っている人は誰でも送信できます。",
+      switchOff: "フォームは「セットアップ → 公開フォーム」でいつでもオフにできます。",
+      publish: "公開して有効にする",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "公開するとここにレコードが表示されます",

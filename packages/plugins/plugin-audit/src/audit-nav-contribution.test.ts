@@ -164,6 +164,6 @@ describe('#39058 — the Audit Log names its new Setup group', () => {
     const group = (await renderedSetup()).find((item) => item.id === 'group_audit_data');
     const ids = (group?.children ?? []).map((child) => child.id);
     expect(ids[0]).toBe('nav_audit_logs');
-    expect(ids).toEqual(expect.arrayContaining(['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage']));
+    expect(ids).toEqual(expect.arrayContaining(['nav_recycle_bin', 'nav_job_runs']));
   });
 });

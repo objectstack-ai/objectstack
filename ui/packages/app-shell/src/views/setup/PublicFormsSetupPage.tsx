@@ -12,7 +12,9 @@
  * answering every flip with the server's refusal.
  *
  * Operations only: a form is designed (created, deleted, its fields and title
- * changed) in Studio. Which forms are listed and where a switch is saved are
+ * changed) in Studio, and with no form listed the page links there, for a
+ * reader who may open Studio; anyone else is told whom to ask
+ * (objectstack#47393). Which forms are listed and where a switch is saved are
  * `publicForms.ts`'s.
  *
  * A switch-on the server refuses because another form holds the address
@@ -33,7 +35,7 @@
  */
 
 import * as React from 'react';
-import { useHref } from 'react-router-dom';
+import { Link, useHref } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AlertCircle, ExternalLink, FormInput, Link2, Loader2, RefreshCw } from 'lucide-react';
 import {
@@ -78,6 +80,7 @@ import {
 import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
 import type { ListedPackageSummary } from '../studio-design/packages-io.js';
 import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
+import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
 
 /**
  * The recipe that routes a submission to an owner and tells them: an assignment
@@ -88,6 +91,9 @@ export const AFTER_SUBMIT_RECIPE_URL =
 
 /** The anonymous form route, as the console's router declares it (`/f/:slug`). */
 const PUBLIC_FORM_ROUTE = '/f';
+
+/** The capability the console's `/studio` route admits its reader by (`studioEntry.ts`). */
+const STUDIO_ENTRY_CAPABILITY = 'studio.access';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -249,6 +255,7 @@ function PublicFormsSetupBody() {
   const metadataClient = useMetadataClient();
   const { hasCapabilities } = usePermissions();
   const canSwitch = hasCapabilities([AUTHORING_CAPABILITY]);
+  const opensStudio = hasCapabilities([STUDIO_ENTRY_CAPABILITY]);
   const [read, setRead] = React.useState<Read>({ kind: 'loading' });
   const [busy, setBusy] = React.useState<string | null>(null);
   const [nonce, setNonce] = React.useState(0);
@@ -412,7 +419,14 @@ function PublicFormsSetupBody() {
       {read.rows.length === 0 ? (
         <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground" data-testid="public-forms-empty">
           <p className="font-medium text-foreground">{t('publicFormsSetup.emptyTitle')}</p>
-          <p className="mt-1">{t('publicFormsSetup.emptyBody')}</p>
+          <p className="mt-1">{t(opensStudio ? 'publicFormsSetup.emptyBody' : 'publicFormsSetup.emptyBodyNoStudio')}</p>
+          {opensStudio && (
+            <Button asChild variant="outline" size="sm" className="mt-3">
+              <Link to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, 'form')} data-testid="public-forms-empty-studio">
+                {t('publicFormsSetup.emptyAction')}
+              </Link>
+            </Button>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-md border">

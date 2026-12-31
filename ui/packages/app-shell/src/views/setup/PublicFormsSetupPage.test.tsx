@@ -159,6 +159,21 @@ describe('PublicFormsSetupPage', () => {
     expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
   });
 
+  // objectstack#47393 — an empty list leads on: to Studio's forms for whoever may open Studio.
+  it('with no form: links to the forms in Studio for a reader who may open Studio', async () => {
+    render(<PublicFormsSetupPage />, { wrapper: host([...ADMIN, 'studio.access']) });
+    const empty = await screen.findByTestId('public-forms-empty');
+    expect(empty).toHaveTextContent('«publicFormsSetup.emptyBody»');
+    expect(within(empty).getByRole('link', { name: '«publicFormsSetup.emptyAction»' })).toHaveAttribute('href', '/studio/~all/metadata/form');
+  });
+
+  it('with no form: a reader who may not open Studio is told whom to ask, and gets no link', async () => {
+    render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+    const empty = await screen.findByTestId('public-forms-empty');
+    expect(empty).toHaveTextContent('«publicFormsSetup.emptyBodyNoStudio»');
+    expect(within(empty).queryByRole('link')).toBeNull();
+  });
+
   // objectstack#40303 — a form with no label or title is listed by its object's
   // label, never by its first section's heading.
   it('names a form with no label or title by its object, not its first section', async () => {

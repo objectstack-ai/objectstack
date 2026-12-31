@@ -26,6 +26,8 @@ import type {
   IDataDriver,
 } from '@objectstack/spec/contracts';
 import type { SchemaDiffEntry } from '@objectstack/spec/shared';
+import { connectionTestFailureOf, connectionTestSentence, type ConnectionTestFailure } from './connection-test-copy.js';
+import type { TestConnectionOptions } from './contracts/datasource-admin-service.js';
 import { DEFAULT_DATASOURCE_NAME, type DatasourceConnectionState } from './datasource-connection-service.js';
 // [#27618] The package's one "no such datasource" refusal, shared with the
 // admin service so every by-name door answers an unknown name alike.
@@ -59,6 +61,9 @@ export interface DatasourceLike {
     allowedSchemas?: string[];
     validation?: { onMismatch?: 'fail' | 'warn' | 'ignore' };
   };
+  /** Read by the Test only, for the host and port of a failure's sentence. */
+  driver?: string;
+  config?: Record<string, unknown>;
 }
 
 /** Minimal object shape the service reads (subset of `ServiceObject`). */
@@ -110,7 +115,7 @@ export interface ExternalDatasourceServiceConfig {
    */
   connectionState?: (
     datasource: string,
-  ) => Pick<DatasourceConnectionState, 'availability' | 'reason'> | undefined;
+  ) => Pick<DatasourceConnectionState, 'availability' | 'reason' | 'failure'> | undefined;
   /**
    * [#46597] Told what {@link ExternalDatasourceService.testConnection} found on
    * a datasource with a live driver: `error` when the Test failed, nothing when
@@ -1355,13 +1360,17 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
    * sibling `:name` doors make (both plugins wire it to
    * `metadata.get('datasource', name)`). The primary datasource is not looked
    * up: it may have no stored record, and its live driver answers for it.
+   *
+   * [#47393] With `options`, a failure's `error` is a sentence for the person
+   * testing, in their language; without, it is the driver's own text.
+   * `recordTest` is always told the latter.
    */
   async testConnection(
     datasource: string,
+    options?: TestConnectionOptions,
   ): Promise<{ ok: boolean; latencyMs?: number; tableCount?: number; error?: string }> {
-    if (datasource !== DEFAULT_DATASOURCE_NAME && !(await this.config.getDatasource(datasource))) {
-      throw datasourceNotFoundError(datasource);
-    }
+    const stored = datasource === DEFAULT_DATASOURCE_NAME ? undefined : await this.config.getDatasource(datasource);
+    if (datasource !== DEFAULT_DATASOURCE_NAME && !stored) throw datasourceNotFoundError(datasource);
     const driver = this.config.liveDriver?.(datasource);
     const answer = await this.probeSaved(datasource, driver);
     // [#46597] Only a live driver was really asked: with none, the held connect
@@ -1371,18 +1380,24 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     if (driver && this.config.liveDriver?.(datasource) === driver) {
       this.config.recordTest?.(datasource, answer.ok ? undefined : answer.error);
     }
-    return answer;
+    if (answer.ok) return answer;
+    return {
+      ok: false,
+      error: options
+        ? connectionTestSentence(answer, { driver: stored?.driver, config: stored?.config }, options.locale)
+        : answer.error,
+    };
   }
 
   /** The probe of {@link testConnection}: the driver's health check or an introspection round trip. */
   private async probeSaved(
     datasource: string,
     driver: ReturnType<NonNullable<ExternalDatasourceServiceConfig['liveDriver']>>,
-  ): Promise<{ ok: true; latencyMs: number; tableCount?: number } | { ok: false; error: string }> {
+  ): Promise<{ ok: true; latencyMs: number; tableCount?: number } | ({ ok: false } & ConnectionTestFailure)> {
     const started = Date.now();
     try {
-      const failed = this.failedConnectReason(datasource);
-      if (failed) return { ok: false, error: failed };
+      const held = this.failedConnect(datasource);
+      if (held) return { ok: false, ...held };
       const canIntrospect = typeof driver?.introspectSchema === 'function';
       if (driver && (datasource === DEFAULT_DATASOURCE_NAME || !canIntrospect)) {
         if (!(await driver.checkHealth())) {
@@ -1397,15 +1412,16 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         tableCount: Object.keys(schema.tables).length,
       };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, ...connectionTestFailureOf(err) };
     }
   }
 
   /** Why `datasource` has no live driver, when a failed connect is the cause on record. */
-  private failedConnectReason(datasource: string): string | undefined {
+  private failedConnect(datasource: string): ConnectionTestFailure | undefined {
     if (!this.config.liveDriver || this.config.liveDriver(datasource)) return undefined;
     const verdict = this.config.connectionState?.(datasource);
-    return verdict?.availability === 'failed' ? verdict.reason : undefined;
+    if (verdict?.availability !== 'failed' || !verdict.reason) return undefined;
+    return { error: verdict.reason, ...(verdict.failure ? { failure: verdict.failure } : {}) };
   }
 
   /**
@@ -1414,8 +1430,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
    * held reason is what the administrator needs.
    */
   private async introspect(datasource: string): Promise<IntrospectedSchema> {
-    const failed = this.failedConnectReason(datasource);
-    if (failed) throw new Error(`Datasource '${datasource}' is not connected: ${failed}`);
+    const failed = this.failedConnect(datasource);
+    if (failed) throw new Error(`Datasource '${datasource}' is not connected: ${failed.error}`);
     return this.config.introspect(datasource);
   }
 

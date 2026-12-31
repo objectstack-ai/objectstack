@@ -56,6 +56,10 @@ export const ITEM_MEMO_PORTS: {
     metaItemAnswerSources: { kinds: ['not-read'], by: 'constructs the ports below; read by nothing itself' },
     sendMetaReadRefusal: { kinds: ['not-read'], by: 'answers a refusal, which is never remembered' },
     // The item answer ports.
+    resolveClearedReferences: {
+        kinds: ['stamp'],
+        by: 'the engine identity and the registry objectRevision its list is computed from; the filter asks resolveObjectMasker, whose row covers the caller',
+    },
     resolveCaller: { kinds: ['key'], by: 'callerMemoKey: the whole resolved context, the user always in it' },
     resolveSecurityService: { kinds: ['stamp'], by: 'the service identity and the engine write epoch its permission memo keys on; a security service with no epoch to read declines' },
     resolveAudienceSystemPermissions: { kinds: ['declines'], by: 'no counter; RestServer provides none, and a source that does declines' },

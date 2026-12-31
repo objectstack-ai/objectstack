@@ -576,7 +576,7 @@ describe('[#42127] the port table is a closed record', () => {
         expect(Object.keys(BUNDLE_MEMO_PORTS).sort()).toEqual([
             'getObjectItem', 'isItemOfDisabledPackage', 'listMetaItems', 'metaItemAnswerSources', 'metaListSource',
             'navDatasetReads', 'navPruneLogged', 'packagelessLayeredReadRefusal', 'requestLocale', 'resolveAudienceSystemPermissions',
-            'resolveCaller', 'resolveMessageTranslator', 'resolveObjectMasker', 'resolveProtocol', 'resolveSecurityService',
+            'resolveCaller', 'resolveClearedReferences', 'resolveMessageTranslator', 'resolveObjectMasker', 'resolveProtocol', 'resolveSecurityService',
             'sendMetaReadRefusal', 'serviceProbe', 'translateEnvelope',
         ]);
         for (const port of Object.values(BUNDLE_MEMO_PORTS) as BundleMemoPort[]) {

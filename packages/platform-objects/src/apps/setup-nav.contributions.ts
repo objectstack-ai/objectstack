@@ -40,7 +40,10 @@
  *                                 400: Delivery Log, then Notification Events
  *   group_login_security     100
  *   group_integrations_dev   100: API Keys, OAuth Applications; 101–499 the
- *                                 plugins' integrations; 500: Public Forms last
+ *                                 plugins' integrations; 500: Public Forms;
+ *                                 510 and 511: Search Terms and Knowledge Sync
+ *                                 Status of the knowledge packages; 520: Data
+ *                                 Retention, File Storage (#47491)
  *
  * `setup-platform-items-39057.test.ts` pins the groups, the order and the
  * labels against the epic's table, and the aliases below.
@@ -222,14 +225,6 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // per object (`manageRecycleBin`), and the page lists only the objects
       // whose bin the caller manages.
       { id: 'nav_recycle_bin', type: 'component', label: 'Recycle Bin', componentRef: 'data:recycle-bin', icon: 'trash-2' },
-      // `lifecycle` is `@objectstack/objectql`'s manifest (ADR-0057), offered
-      // wherever a settings service is mounted, like the entries below.
-      { id: 'nav_settings_lifecycle', type: 'url', label: 'Data Retention', url: '/apps/setup/system/settings/lifecycle', icon: 'timer', requiredPermissions: ['manage_platform_settings'], keywords: ['Data Lifecycle'] },
-      // [#33891] A cloud-managed environment's file storage is the hosting
-      // platform's: the settings doors refuse the page there
-      // (`@objectstack/service-settings` `cloud-managed-settings.ts`), so the
-      // entry is not drawn. `features` is a root every nav entry binds.
-      { id: 'nav_settings_storage', type: 'url', label: 'File Storage', url: '/apps/setup/system/settings/storage', icon: 'hard-drive', requiredPermissions: ['manage_platform_settings'], visible: 'features.cloudManaged != true' },
       // The runs of the background jobs (#45484): where the notice about a job
       // that keeps failing sends the administrators. `requiresObject` hides it
       // where the job service, which registers the object, is not mounted; the
@@ -407,7 +402,8 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
   {
     app: 'setup',
     group: 'group_integrations_dev',
-    // Last in the group, after the integrations other packages contribute.
+    // After the integrations other packages contribute, before the pages that
+    // are rarely opened (510 and up).
     priority: 500,
     items: [
       // objectstack#36444 — every public form of the environment (a form anyone
@@ -415,6 +411,24 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // open it. Operations only; Studio designs the forms. For system
       // administrators: the page asks the same capability.
       { id: 'nav_public_forms', type: 'component', label: 'Public Forms', componentRef: 'forms:public-forms', icon: 'file-text', requiredPermissions: ['manage_platform_settings'] },
+    ],
+  },
+  {
+    app: 'setup',
+    group: 'group_integrations_dev',
+    // The pages an administrator opens once the system runs, and rarely then
+    // (#47491): last in the folded group, after the knowledge packages' own two
+    // (Search Terms at 510, Knowledge Sync Status at 511).
+    priority: 520,
+    items: [
+      // `lifecycle` is `@objectstack/objectql`'s manifest (ADR-0057), offered
+      // wherever a settings service is mounted, like File Storage below.
+      { id: 'nav_settings_lifecycle', type: 'url', label: 'Data Retention', url: '/apps/setup/system/settings/lifecycle', icon: 'timer', requiredPermissions: ['manage_platform_settings'], keywords: ['Data Lifecycle'] },
+      // [#33891] A cloud-managed environment's file storage is the hosting
+      // platform's: the settings doors refuse the page there
+      // (`@objectstack/service-settings` `cloud-managed-settings.ts`), so the
+      // entry is not drawn. `features` is a root every nav entry binds.
+      { id: 'nav_settings_storage', type: 'url', label: 'File Storage', url: '/apps/setup/system/settings/storage', icon: 'hard-drive', requiredPermissions: ['manage_platform_settings'], visible: 'features.cloudManaged != true' },
     ],
   },
 ];
