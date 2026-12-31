@@ -301,6 +301,14 @@ const RULE_TYPES: ReadonlyArray<{ value: RuleType; labelKey: string }> = [
   { value: 'conditional', labelKey: 'engine.studio.rules.typeConditional' },
 ];
 
+/** The example the empty message box shows, one per rule type that has its own. */
+const MESSAGE_EXAMPLE: Readonly<Partial<Record<RuleType, string>>> = {
+  cross_field: 'engine.studio.rules.messageExample.crossField',
+  state_machine: 'engine.studio.rules.messageExample.stateMachine',
+  format: 'engine.studio.rules.messageExample.format',
+  json_schema: 'engine.studio.rules.messageExample.jsonSchema',
+};
+
 /** An event a validation rule may run on: the spec's enum, not a local list. */
 type RuleEvent = ScriptValidationParsed['events'][number];
 
@@ -400,24 +408,30 @@ function nextRuleName(existing: string[], suffix = ''): string {
   return name;
 }
 
-/** The longest rule name {@link ruleNameFromMessage} derives, before a suffix. */
+/** The longest rule name {@link ruleNameFrom} derives, before a suffix. */
 const DERIVED_RULE_NAME_MAX = 48;
 
 /**
- * A rule name read off its message (`Hours over 40` → `hours_over_40`), made
- * unique against `taken`; `null` when the message yields no machine name, so
- * the minted name stays. A Chinese message derives through its pinyin
+ * A rule name read off its words, the display name or, while that is empty, the
+ * message (`Hours over 40` → `hours_over_40`), made unique against `taken`;
+ * `null` when they yield no machine name, so the minted name stays. Chinese
+ * words derive through its pinyin
  * (`工时超过四十` → `gongshi_chaoguo_sishi`), as every other Studio door that
  * names an item from its words does (`romanizeHan`); only a script with no
- * romanisation, or a Chinese message typed before the dictionary landed,
+ * romanisation, or Chinese words typed before the dictionary landed,
  * keeps the minted name here.
  */
-function ruleNameFromMessage(message: string, taken: ReadonlySet<string>, suffix = ''): string | null {
-  const base = toFieldNameOrEmpty(romanizeHan(message)).slice(0, DERIVED_RULE_NAME_MAX).replace(/_+$/, '');
+function ruleNameFrom(words: string, taken: ReadonlySet<string>, suffix = ''): string | null {
+  const base = toFieldNameOrEmpty(romanizeHan(words)).slice(0, DERIVED_RULE_NAME_MAX).replace(/_+$/, '');
   if (!base) return null;
   let name = `${base}${suffix}`;
   for (let i = 2; taken.has(name); i++) name = `${base}_${i}${suffix}`;
   return name;
+}
+
+/** The words a rule is named from: its display name, else its message. */
+function wordsOf(rule: Pick<ValidationRuleDraft, 'label' | 'message'>): string {
+  return (typeof rule.label === 'string' && rule.label.trim() ? rule.label : rule.message) ?? '';
 }
 
 /**
@@ -1109,7 +1123,7 @@ export function ObjectValidationsPanel({
   // objectstack#27482 — a rename moves the rule's verdict to its new name. The
   // guard's editor reports only when its count CHANGES, so a verdict left under
   // the old name is pruned below and never reported again: a rule whose name
-  // follows its message would autosave a guard the server refuses. A report
+  // follows its words would autosave a guard the server refuses. A report
   // still in flight under the old name (the editor's effect ran on the render
   // before the rename) follows the rename too.
   const renamedTo = React.useRef(new Map<string, string>());
@@ -1132,7 +1146,7 @@ export function ObjectValidationsPanel({
     });
   }, []);
   // Which rule the editor has open, by a key a rename keeps: a name that follows
-  // the rule's message must not drop what the author is part-way through
+  // the rule's words must not drop what the author is part-way through
   // (an unfinished transition row). A new rule never takes a key a rename left.
   const [editorKeys, setEditorKeys] = React.useState<ReadonlyMap<string, string>>(() => new Map());
   const newEditorKeys = React.useRef(0);
@@ -1194,19 +1208,20 @@ export function ObjectValidationsPanel({
   };
 
   // The names this panel minted for rules it added: such a name follows the
-  // rule's message until the author edits the name, never an authored one.
+  // rule's words until the author edits the name, never an authored one.
   const derivedNames = React.useRef(new Set<string>());
-  const patchMessage = (name: string, message: string) => {
+  const patchWords = (rule: ValidationRuleDraft, patch: Pick<ValidationRuleDraft, 'label' | 'message'>) => {
+    const name = rule.name!;
     const next = derivedNames.current.has(name)
-      ? ruleNameFromMessage(message, new Set(listed.map((r) => r.name ?? '').filter((n) => n !== name)), suffix)
+      ? ruleNameFrom(wordsOf({ ...rule, ...patch }), new Set(listed.map((r) => r.name ?? '').filter((n) => n !== name)), suffix)
       : null;
     if (!next || next === name) {
-      patchRule(name, { message });
+      patchRule(name, patch);
       return;
     }
     derivedNames.current.delete(name);
     derivedNames.current.add(next);
-    patchRule(name, { message, name: next });
+    patchRule(name, { ...patch, name: next });
     setSelected(next);
   };
 
@@ -1266,7 +1281,7 @@ export function ObjectValidationsPanel({
   const addPreset = (preset: ValidationPreset, plan: Extract<PresetPlan, { ready: true }>) => {
     const taken = listed.map((r) => r.name ?? '');
     const rule: ValidationRuleDraft = {
-      ...newRule(preset.type, ruleNameFromMessage(plan.message, new Set(taken), suffix) ?? nextRuleName(taken, suffix), firstField),
+      ...newRule(preset.type, ruleNameFrom(plan.message, new Set(taken), suffix) ?? nextRuleName(taken, suffix), firstField),
       message: plan.message,
     };
     if (plan.fields) rule.fields = plan.fields;
@@ -1292,16 +1307,16 @@ export function ObjectValidationsPanel({
   const selType = (typeof sel?.type === 'string' ? sel.type : 'script') as RuleType;
   const selMissing = sel ? waitsOn(sel) : null;
 
-  // The pinyin dictionary is a lazy chunk: a Chinese message typed before it
+  // The pinyin dictionary is a lazy chunk: Chinese words typed before it
   // landed left the minted name in place. When it lands, a name this panel
-  // still owns takes the one its message derives — once, as the object,
+  // still owns takes the one its words derive — once, as the object,
   // report and dataset designers do; a name the author typed never moves.
   useWhenRomanizerLands(() => {
-    if (disabled || !sel?.name || !sel.message || !derivedNames.current.has(sel.name)) return;
+    if (disabled || !sel?.name || !derivedNames.current.has(sel.name)) return;
     const taken = new Set(listed.map((r) => r.name ?? '').filter((n) => n !== sel.name));
-    const next = ruleNameFromMessage(sel.message, taken, suffix);
-    if (next && next !== sel.name) patchMessage(sel.name, sel.message);
-  }, sel?.message ?? '');
+    const next = ruleNameFrom(wordsOf(sel), taken, suffix);
+    if (next && next !== sel.name) patchWords(sel, {});
+  }, sel ? wordsOf(sel) : '');
 
   // Switching a rule's type REPLACES it with a fresh valid skeleton (so stale
   // type-specific keys — a state_machine's `transitions`, a format's `regex` —
@@ -1597,7 +1612,7 @@ export function ObjectValidationsPanel({
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.nameLabel', locale)}</span>
+              <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.nameLabelFromWords', locale)}</span>
               <input
                 value={sel.name ?? ''}
                 disabled={editorDisabled}
@@ -1626,7 +1641,7 @@ export function ObjectValidationsPanel({
               <input
                 value={sel.label ?? ''}
                 disabled={editorDisabled}
-                onChange={(e) => patchRule(sel.name!, { label: e.target.value || undefined })}
+                onChange={(e) => patchWords(sel, { label: e.target.value || undefined })}
                 className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
               />
             </label>
@@ -1636,8 +1651,8 @@ export function ObjectValidationsPanel({
                 <input
                   value={sel.message ?? ''}
                   disabled={editorDisabled}
-                  onChange={(e) => patchMessage(sel.name!, e.target.value)}
-                  placeholder={t('engine.studio.rules.messagePlaceholder', locale)}
+                  onChange={(e) => patchWords(sel, { message: e.target.value })}
+                  placeholder={t(MESSAGE_EXAMPLE[selType] ?? 'engine.studio.rules.messagePlaceholder', locale)}
                   className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
                 />
               </label>

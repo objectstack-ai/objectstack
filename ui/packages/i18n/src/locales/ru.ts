@@ -310,6 +310,8 @@ const ru = {
     conflictTitle: "Конфликт сохранения",
     conflictMessage: "Пока вы редактировали, эту запись изменил другой пользователь. Перезапись заменит его изменения вашими.",
     conflictLatestVersion: "Его сохранение: {{time}}",
+    conflictTheirChanges: 'Изменено другим пользователем: {{fields}}',
+    conflictLoadTheirs: 'Загрузить его версию',
     conflictOverwrite: "Перезаписать",
     fieldRequired: "Это поле обязательно",
     saveError: "Ошибка сохранения",

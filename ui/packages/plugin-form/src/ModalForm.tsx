@@ -734,7 +734,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // this record, to its object or to `'*'` re-reads the record IN PLACE through
   // the effect below while the form is pristine, and is held while it is dirty.
   // `isDirty` stays this modal's close guard; the bus hears the same channel.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setIsDirty(dirty);
@@ -1013,6 +1013,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
           recordId: schema.recordId,
           payload: writePayload,
           baseRecord: formData,
+          onLoadTheirs: loadStoredRecord,
         });
         if (outcome.status === 'cancelled') return;
         result = outcome.result;
@@ -1045,7 +1046,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, createMoreOn, startNextRecord]);
+  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, createMoreOn, startNextRecord]);
 
   // Actually close the modal, firing onCancel only when the close originated
   // from the explicit Cancel button.

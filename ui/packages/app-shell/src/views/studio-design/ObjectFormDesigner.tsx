@@ -604,6 +604,7 @@ function SortableField({
   });
   const type = String(entry.def.type ?? 'text');
   const required = !!entry.def.required;
+  const hidden = entry.def.hidden === true;
   // Mirror the real form: wide widgets (textarea/markdown/html/…) and a
   // repeater take the whole row. `col-span-full` (grid-column: 1/-1) spans every
   // column at ANY container width, so it stays correct as the responsive grid
@@ -665,6 +666,8 @@ function SortableField({
         locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         spanFull && 'col-span-full',
         contributed && 'text-muted-foreground opacity-70',
+        // The form this canvas draws leaves a hidden field out; its card stays, dimmed, so it can be found.
+        hidden && !contributed && 'opacity-60',
         selected ? 'border-primary bg-background ring-[3px] ring-primary/10' : 'border-transparent hover:border-border',
         isDragging && 'opacity-40',
       )}
@@ -675,6 +678,15 @@ function SortableField({
           {required && <span className="text-destructive">*</span>}
         </span>
         {isTitle && <RecordTitleBadge locale={locale} onShow={recordTitle.onShow} />}
+        {hidden && (
+          <span
+            data-testid="field-hidden-badge"
+            title={t('engine.studio.designer.hiddenFieldHint', locale)}
+            className="inline-flex h-[18px] shrink-0 items-center rounded-[5px] bg-muted px-1.5 text-2xs font-medium text-muted-foreground"
+          >
+            {t('engine.studio.designer.hiddenField', locale)}
+          </span>
+        )}
         {draftMarked && <DraftChip locale={locale} of={entry.name} testId="studio-form-field-draft-chip" />}
         {contributed && (
           <ContributionMark packageName={contributed.packageName} packageId={contributed.packageId} locale={locale} />

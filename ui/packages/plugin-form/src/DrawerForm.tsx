@@ -409,7 +409,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // this record, to its object or to `'*'` re-reads the record IN PLACE through
   // the effect below while the form is pristine, and is held while it is dirty.
   // `isDirty` stays this drawer's close guard; the bus hears the same channel.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setIsDirty(dirty);
@@ -685,6 +685,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
           recordId: schema.recordId,
           payload: writePayload,
           baseRecord: formData,
+          onLoadTheirs: loadStoredRecord,
         });
         if (outcome.status === 'cancelled') return;
         result = outcome.result;
@@ -710,7 +711,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [schema, dataSource, objectSchema, saveWithOcc, formData, perms, uploadGate.uploading, uploadGate.reason, recordSaved]);
+  }, [schema, dataSource, objectSchema, saveWithOcc, formData, perms, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord]);
 
   // Actually close the drawer, firing onCancel only when the close originated
   // from the explicit Cancel button.

@@ -34,8 +34,8 @@ describe('ObjectGroupInspector — columns (#39711)', () => {
       />,
     );
     const block = screen.getByTestId('group-columns');
-    expect(within(block).getByText(t('engine.studio.designer.group.columnsLabel', 'en-US'))).toBeTruthy();
-    expect(within(block).getByText(t('engine.studio.designer.group.columnsHint', 'en-US'))).toBeTruthy();
+    expect(within(block).getByText(t('engine.studio.designer.group.columnsOnRecordPage', 'en-US'))).toBeTruthy();
+    expect(within(block).getByText(t('engine.studio.designer.group.columnsOnRecordPageHint', 'en-US'))).toBeTruthy();
     expect(within(block).getByText(t('engine.studio.designer.group.columnsTwo', 'en-US'))).toBeTruthy();
   });
 

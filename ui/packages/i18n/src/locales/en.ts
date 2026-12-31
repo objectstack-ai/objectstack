@@ -465,6 +465,8 @@ const en = {
     conflictTitle: 'Save conflict',
     conflictMessage: 'This record was changed by someone else while you were editing. Overwriting will replace their changes with yours.',
     conflictLatestVersion: 'Their save: {{time}}',
+    conflictTheirChanges: 'They changed: {{fields}}',
+    conflictLoadTheirs: 'Load their version',
     conflictOverwrite: 'Overwrite',
     stepOf: 'Step {{current}} of {{total}}',
     createTitle: 'Create {{object}}',

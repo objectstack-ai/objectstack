@@ -6396,6 +6396,16 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.loses.otherObject': 'The object changes in a way that affects data already stored.',
   'engine.studio.save.loses.stillUsedBy': 'Still used by {items}. Saving does not change them.',
   'engine.list.createNamedHint': 'Click “New {type}” above to create the first one.',
+  'engine.studio.rules.messageExample.crossField': 'e.g. The end date can’t be before the start date',
+  'engine.studio.rules.messageExample.stateMachine': 'e.g. A closed ticket can’t go back to New',
+  'engine.studio.rules.nameLabelFromWords': 'API name (filled in from the display name, or the message, until you edit it)',
+  'engine.studio.rules.messageExample.format': 'e.g. Enter a phone number of 11 digits',
+  'engine.studio.rules.messageExample.jsonSchema': 'e.g. The settings are missing a required part',
+  'engine.studio.designer.hiddenField': 'Hidden',
+  'engine.studio.designer.hiddenFieldHint': 'This field does not show on forms or the record page. Turn off Hidden in its properties to show it.',
+  'engine.studio.designer.group.columnsOnRecordPage': 'Columns on the record page',
+  'engine.studio.designer.group.columnsOnRecordPageHint': 'How many columns this group’s fields take on the record page. The create and edit forms choose their own columns by width. Auto keeps the page’s own layout. A drawer or a phone always shows one column, and long text takes the whole row.',
+  'engine.inspector.dataset.vocabularyTip': 'Optional: with synonyms or a description, an AI can match people’s questions to this.',
 };
 
 export default STUDIO_EN;

@@ -301,6 +301,8 @@ const ja = {
     conflictTitle: "保存の競合",
     conflictMessage: "編集中にこのレコードが他のユーザーによって変更されました。上書きすると、相手の変更はあなたの内容で置き換えられます。",
     conflictLatestVersion: "相手の保存時刻: {{time}}",
+    conflictTheirChanges: '相手が変更した項目：{{fields}}',
+    conflictLoadTheirs: '相手の版を読み込む',
     conflictOverwrite: "上書き",
     fieldRequired: "この項目は必須です",
     saveError: "保存に失敗しました",

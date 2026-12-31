@@ -319,6 +319,8 @@ const ar = {
     conflictTitle: "تعارض في الحفظ",
     conflictMessage: "قام شخص آخر بتغيير هذا السجل أثناء تحريرك. الكتابة فوقه ستستبدل تغييراته بتغييراتك.",
     conflictLatestVersion: "وقت حفظه: {{time}}",
+    conflictTheirChanges: 'الحقول التي غيّرها الشخص الآخر: {{fields}}',
+    conflictLoadTheirs: 'تحميل نسخته',
     conflictOverwrite: "الكتابة فوقه",
     fieldRequired: "هذا الحقل مطلوب",
     saveError: "فشل في الحفظ",

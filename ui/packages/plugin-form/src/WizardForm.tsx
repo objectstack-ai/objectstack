@@ -36,7 +36,7 @@ import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { useFormCompanyField } from './formCompanyField';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
-import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
+import { snapshotLoadedRecord, advanceLoadedRecord, loadedRecordFor, type LoadedRecordSnapshot } from './sanitize';
 import { formWritePayload } from './writePayload';
 import { sectionedGridLayout } from './autoLayout';
 import { resolveSuccessNavigate, type SubmitBehavior } from './successBehavior';
@@ -609,7 +609,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // step boundary and so reports as pristine. Refs, not state: only the bus
   // gate reads them. A re-read replaces `formData` wholesale, so it is taken
   // only when both are clear; it never touches `currentStep`.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   const stepDirtyRef = React.useRef(false);
   const unsavedStepValuesRef = React.useRef(false);
@@ -1245,7 +1245,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             objectName: schema.objectName,
             recordId: schema.recordId,
             payload: writePayload,
-            baseRecord: formData,
+            // The record as read, not `formData`, which holds the steps' answers.
+            baseRecord: loadedRecordFor(loadedRecordRef.current, schema) ?? formData,
+            onLoadTheirs: loadStoredRecord,
           });
           if (outcome.status === 'cancelled') return;
           result = outcome.result;
@@ -1373,7 +1375,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(currentStep + 1);
     }
-  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
+  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, loadStoredRecord, startNextEntry, pageCreate, recordCreated]);
 
   // On a page's create wizard, one write per entry however often the button is
   // pressed (`usePageCreate`). Next writes nothing and is never held.

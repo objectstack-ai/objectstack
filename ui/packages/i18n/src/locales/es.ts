@@ -309,6 +309,8 @@ const es = {
     conflictTitle: "Conflicto al guardar",
     conflictMessage: "Otra persona modificó este registro mientras lo editaba. Sobrescribir reemplazará sus cambios por los suyos.",
     conflictLatestVersion: "Su guardado: {{time}}",
+    conflictTheirChanges: 'La otra persona cambió: {{fields}}',
+    conflictLoadTheirs: 'Cargar su versión',
     conflictOverwrite: "Sobrescribir",
     fieldRequired: "Este campo es obligatorio",
     saveError: "Error al guardar",
