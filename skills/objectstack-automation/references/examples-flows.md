@@ -190,8 +190,8 @@ A recipient string, written or evaluated, may be an audience selector:
 
 2. **`script`** (item 3). Two of `body` / `handler` / `function`, or none:
    refused. `body` `capabilities`: `log`, `crypto.uuid` only. `handler: fn,
-   capabilities: []` names a function of a syncable package's `logic/`;
-   `os push` refuses `function`, which suits an npm package or app code.
+   capabilities: []` names a function of a syncable package's `logic/`.
+   `function` suits an npm package or app code; `os push` refuses it.
    An unregistered name fails loudly. The node persisting the entry's
    `outputVariable: 'ai'`:
 
