@@ -2825,6 +2825,7 @@ const ko = {
     firstRunChecklist: {
       title: "초기 설정 완료하기",
       description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
+      purpose: '설정에서는 사용자, 권한, 조직 전체 설정을 관리하고, 앱은 App Studio에서 만듭니다.',
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2869,6 +2870,13 @@ const ko = {
         done: "동료가 참여했거나 초대되었습니다.",
         action: "초대",
       },
+      assignPositions: {
+        title: '동료에게 직위 할당',
+        todo: '직위에 따라 동료가 보고 변경할 수 있는 범위가 정해집니다.',
+        todoOnUser: '직위에 따라 동료가 보고 변경할 수 있는 범위가 정해집니다. 동료를 열고 ‘직위’ 탭에서 할당하세요.',
+        done: '직위가 할당된 동료가 있습니다.',
+        action: '할당',
+      },
       aiProvider: {
         title: '내장 AI 설정',
         todo: '아직 사용 중인 AI 제공자가 없습니다. 제공자를 선택하고 키를 추가하세요.',
@@ -2882,7 +2890,7 @@ const ko = {
         done: 'AI 어시스턴트 또는 API 키가 연결되어 있습니다.',
         action: '연결',
       },
-      firstApp: { title: '첫 번째 앱 추가', todo: '아직 자체 앱이 없습니다. 마켓플레이스에서 설치하거나 직접 만들면 홈에 표시됩니다.', done: '자체 앱이 홈에 있습니다.' },
+      firstApp: { title: '첫 번째 앱 설치 또는 만들기', todo: '마켓플레이스에서 설치하거나 App Studio에서 직접 만드세요.', done: '자체 앱이 홈에 있습니다.', action: '마켓플레이스' },
       firstRecord: { title: '첫 번째 레코드 추가', todo: '아직 앱에서 레코드를 만든 사람이 없습니다.', done: '앱에서 레코드가 만들어졌습니다.', action: '앱 열기' },
     },
     error: {
@@ -3425,6 +3433,7 @@ const ko = {
         openAsList: '목록으로 열기',
         openEntryPage: '항목 페이지 열기',
         openEntryPageHint: '항목 페이지에는 같은 레코드의 모든 변경 사항이 최신순으로 표시됩니다.',
+        idNotCopied: '브라우저에서 ID를 복사하지 못했습니다. 여기에서 선택하여 직접 복사하세요.',
         openPresetAsList: '{{label}}을(를) 목록으로 열기',
         presets: '프리셋',
         presetOtherSource: '이 뷰는 다른 데이터 소스를 읽습니다.',

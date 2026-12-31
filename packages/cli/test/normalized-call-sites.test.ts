@@ -588,6 +588,11 @@ const READS: Readonly<Record<string, ReadRow>> = {
     ],
     why: '`checkedPageKeys` is called only over `jsxGateStacks(stack)`: the union, then each package body.',
   },
+  // ── os validate, on a syncable package ─────────────────────────────────
+  'sync/publish-rules.ts :: stack.objects': {
+    reads: 'top-level',
+    why: 'the stack is built here from the files of ONE syncable package (`builtStack` in `sync/package-source.ts`, one `defineStack` call), so it has no `packages` and its objects are at the top level. Read to find the file of an action that `defineStack` put under its object.',
+  },
 };
 
 /** A receiver whose name says it holds a stack (see the header above). */

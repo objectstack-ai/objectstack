@@ -2889,6 +2889,7 @@ const fr = {
     firstRunChecklist: {
       title: "Terminez la configuration initiale",
       description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément, sauf la devise par défaut, peut être modifié plus tard dans Configuration.",
+      purpose: 'Configuration gère les personnes, les autorisations et les réglages de toute l’organisation. App Studio sert à créer les applications.',
       progress: "{{done}} sur {{total}} terminés",
       dismiss: "Masquer la liste",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2933,6 +2934,13 @@ const fr = {
         done: "Des collègues ont rejoint l’organisation ou ont été invités.",
         action: "Inviter",
       },
+      assignPositions: {
+        title: 'Attribuer des postes aux collègues',
+        todo: 'Le poste détermine ce qu’un collègue peut voir et modifier.',
+        todoOnUser: 'Le poste détermine ce qu’un collègue peut voir et modifier. Ouvrez un collègue et attribuez-le dans l’onglet « Postes ».',
+        done: 'Un collègue occupe un poste.',
+        action: 'Attribuer',
+      },
       aiProvider: {
         title: 'Configurer l’IA intégrée',
         todo: 'Aucun fournisseur d’IA n’est encore utilisé. Choisissez-en un et ajoutez sa clé.',
@@ -2946,7 +2954,7 @@ const fr = {
         done: "Un assistant IA ou une clé d'API à vous est connecté.",
         action: 'Connecter',
       },
-      firstApp: { title: 'Ajouter votre première application', todo: 'Aucune application à vous pour l’instant. Installez-en une depuis la place de marché ou créez-la : elle apparaîtra sur l’accueil.', done: 'Une application à vous figure sur l’accueil.' },
+      firstApp: { title: 'Installer ou créer votre première application', todo: 'Installez-en une depuis la place de marché, ou créez la vôtre dans App Studio.', done: 'Une application à vous figure sur l’accueil.', action: 'Place de marché' },
       firstRecord: { title: 'Ajouter votre premier enregistrement', todo: 'Personne n’a encore créé d’enregistrement dans vos applications.', done: 'Un enregistrement a été créé dans vos applications.', action: 'Ouvrir l’application' },
     },
     error: {
@@ -3520,6 +3528,7 @@ const fr = {
         openAsList: 'Ouvrir en liste',
         openEntryPage: 'Ouvrir la page de l’entrée',
         openEntryPageHint: 'La page de l’entrée liste toutes les modifications du même enregistrement, de la plus récente à la plus ancienne.',
+        idNotCopied: 'Le navigateur n’a pas copié l’ID. Sélectionnez-le ici et copiez-le vous-même.',
         openPresetAsList: 'Ouvrir {{label}} en liste',
         presets: 'Préréglages',
         presetOtherSource: 'Cette vue lit une autre source de données.',

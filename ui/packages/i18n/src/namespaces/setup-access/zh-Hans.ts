@@ -1085,6 +1085,10 @@ const zh = {
         columnLabel: "存放组织 ID 的列", columnEveryTable: "所选的每张表都必须有这一列。",
       },
     },
+    assignmentRule: {
+      objectFirst: "请先选择对象。",
+      fieldsMissing: "这个对象没有以下字段：{{fields}}。请先修改条件再保存。",
+    },
     sharingRule: {
       record_unit: "记录上的业务单元",
       record_unit_and_below: "记录上的业务单元及下级",

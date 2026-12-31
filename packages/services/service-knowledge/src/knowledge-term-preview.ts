@@ -2,7 +2,7 @@
 
 /**
  * The administrator's term preview (objectstack#38710, step 3; the card
- * body's item 5): Setup → Apps & AI → Search Terms → Preview Terms. An
+ * body's item 5): Setup → Integrations & Developer → Search Terms → Preview Terms. An
  * administrator types a question, optionally names one knowledge source, and reads:
  *
  * - its keyword terms, cut by the ONE cut search makes

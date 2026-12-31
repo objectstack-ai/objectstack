@@ -2825,6 +2825,7 @@ const de = {
     firstRunChecklist: {
       title: "Ersteinrichtung abschließen",
       description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt außer der Standardwährung lässt sich später in Setup ändern.",
+      purpose: 'In Setup verwalten Sie Personen, Berechtigungen und organisationsweite Einstellungen. In App Studio erstellen Sie Apps.',
       progress: "{{done}} von {{total}} erledigt",
       dismiss: "Checkliste ausblenden",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2869,6 +2870,13 @@ const de = {
         done: "Kollegen sind beigetreten oder wurden eingeladen.",
         action: "Einladen",
       },
+      assignPositions: {
+        title: 'Kollegen Positionen zuweisen',
+        todo: 'Eine Position bestimmt, was ein Kollege sehen und ändern kann.',
+        todoOnUser: 'Eine Position bestimmt, was ein Kollege sehen und ändern kann. Öffnen Sie einen Kollegen und weisen Sie sie auf der Registerkarte „Positionen“ zu.',
+        done: 'Ein Kollege hat eine Position.',
+        action: 'Zuweisen',
+      },
       aiProvider: {
         title: 'Eingebaute KI einrichten',
         todo: 'Noch kein KI-Anbieter in Gebrauch. Wählen Sie einen aus und hinterlegen Sie seinen Schlüssel.',
@@ -2882,7 +2890,7 @@ const de = {
         done: 'Ein KI-Assistent oder API-Schlüssel von Ihnen ist verbunden.',
         action: 'Verbinden',
       },
-      firstApp: { title: 'Erste App hinzufügen', todo: 'Noch keine eigene App. Installieren Sie eine aus dem Marktplatz oder erstellen Sie eine; sie erscheint auf der Startseite.', done: 'Eine eigene App ist auf der Startseite.' },
+      firstApp: { title: 'Erste App installieren oder erstellen', todo: 'Installieren Sie eine aus dem Marktplatz oder erstellen Sie Ihre eigene in App Studio.', done: 'Eine eigene App ist auf der Startseite.', action: 'Marktplatz' },
       firstRecord: { title: 'Ersten Datensatz anlegen', todo: 'In Ihren Apps hat noch niemand einen Datensatz angelegt.', done: 'In Ihren Apps wurde ein Datensatz angelegt.', action: 'App öffnen' },
     },
     error: {
@@ -3425,6 +3433,7 @@ const de = {
         openAsList: 'Als Liste öffnen',
         openEntryPage: 'Eintragsseite öffnen',
         openEntryPageHint: 'Die Eintragsseite listet alle Änderungen am selben Datensatz auf, die neueste zuerst.',
+        idNotCopied: 'Der Browser hat die ID nicht kopiert. Markieren Sie sie hier und kopieren Sie sie selbst.',
         openPresetAsList: '{{label}} als Liste öffnen',
         presets: 'Voreinstellungen',
         presetOtherSource: 'Diese Ansicht liest eine andere Datenquelle.',

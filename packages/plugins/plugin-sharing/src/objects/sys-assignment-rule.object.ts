@@ -169,8 +169,12 @@ export const SysAssignmentRule = ObjectSchema.create({
     criteria: Field.textarea({
       label: 'Condition',
       required: false,
+      // The console builds the condition from the fields of the object in
+      // `object_name` and stores the same CEL text; a console without the
+      // widget draws the text box.
+      widget: 'record-condition',
       description: 'Which new records this rule takes; leave it empty to take every new record that no earlier rule took. ' +
-        'Written as an expression over the record — for example record.priority == "high".',
+        'It can also be written as an expression over the record — for example record.priority == "high".',
       group: 'Condition',
     }),
 
@@ -220,9 +224,10 @@ export const SysAssignmentRule = ObjectSchema.create({
     load: Field.textarea({
       label: 'Open Work',
       required: false,
+      widget: 'record-condition',
       description:
-        'Required for "Least loaded": which records count as a member\'s open work, written as an expression over ' +
-        'the record — for example record.status != "closed".',
+        'Required for "Least loaded": which records count as a member\'s open work. It can also be written as an ' +
+        'expression over the record — for example record.status != "closed".',
       group: 'Assignment',
     }),
 

@@ -1180,6 +1180,10 @@ const es = {
         columnEveryTable: "Cada tabla seleccionada debe tener esta columna.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Elija primero un objeto.",
+      fieldsMissing: "Este objeto no tiene estos campos: {{fields}}. Cambie la condición antes de guardar.",
+    },
     sharingRule: {
       record_unit: "Unidad de negocio del registro",
       record_unit_and_below: "Unidad de negocio del registro y subordinadas",

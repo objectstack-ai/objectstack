@@ -2888,6 +2888,7 @@ const pt = {
     firstRunChecklist: {
       title: "Conclua a configuração inicial",
       description: "O que configurar antes de seus colegas começarem. Cada item, exceto a moeda padrão, pode ser alterado depois em Configuração.",
+      purpose: 'Configuração gerencia pessoas, permissões e as configurações de toda a organização. No App Studio você cria os aplicativos.',
       progress: "{{done}} de {{total}} concluídos",
       dismiss: "Ocultar lista",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2932,6 +2933,13 @@ const pt = {
         done: "Há colegas que entraram ou foram convidados.",
         action: "Convidar",
       },
+      assignPositions: {
+        title: 'Atribuir cargos aos colegas',
+        todo: 'O cargo define o que um colega pode ver e alterar.',
+        todoOnUser: 'O cargo define o que um colega pode ver e alterar. Abra um colega e atribua o cargo na aba “Cargos”.',
+        done: 'Um colega tem um cargo.',
+        action: 'Atribuir',
+      },
       aiProvider: {
         title: 'Configurar a IA integrada',
         todo: 'Nenhum provedor de IA está em uso ainda. Escolha um e adicione a chave dele.',
@@ -2945,7 +2953,7 @@ const pt = {
         done: 'Um assistente de IA ou uma chave de API sua está conectada.',
         action: 'Conectar',
       },
-      firstApp: { title: 'Adicione seu primeiro aplicativo', todo: 'Ainda não há um aplicativo seu. Instale um pelo marketplace ou crie um, e ele aparecerá no Início.', done: 'Um aplicativo seu está no Início.' },
+      firstApp: { title: 'Instale ou crie seu primeiro aplicativo', todo: 'Instale um pelo marketplace ou crie o seu no App Studio.', done: 'Um aplicativo seu está no Início.', action: 'Marketplace' },
       firstRecord: { title: 'Adicione seu primeiro registro', todo: 'Ninguém criou um registro nos seus aplicativos ainda.', done: 'Um registro foi criado nos seus aplicativos.', action: 'Abrir aplicativo' },
     },
     error: {
@@ -3519,6 +3527,7 @@ const pt = {
         openAsList: 'Abrir como lista',
         openEntryPage: 'Abrir a página da entrada',
         openEntryPageHint: 'A página da entrada lista todas as alterações do mesmo registro, da mais recente para a mais antiga.',
+        idNotCopied: 'O navegador não copiou o ID. Selecione-o aqui e copie-o manualmente.',
         openPresetAsList: 'Abrir {{label}} como lista',
         presets: 'Predefinições',
         presetOtherSource: 'Esta visualização lê outra fonte de dados.',

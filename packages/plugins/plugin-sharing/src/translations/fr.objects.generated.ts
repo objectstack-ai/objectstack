@@ -399,7 +399,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "Condition",
-        help: "Les nouveaux enregistrements que prend cette règle ; laissez vide pour prendre chaque nouvel enregistrement qu’aucune règle précédente n’a pris. S’écrit comme une expression sur l’enregistrement, par exemple record.priority == \"high\"."
+        help: "Les nouveaux enregistrements que prend cette règle ; laissez vide pour prendre chaque nouvel enregistrement qu’aucune règle précédente n’a pris. Peut aussi s’écrire comme une expression sur l’enregistrement, par exemple record.priority == \"high\"."
       },
       sort_order: {
         label: "Ordre",
@@ -427,7 +427,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "Travail en cours",
-        help: "Obligatoire avec « Moins chargé » : les enregistrements qui comptent comme travail en cours d’un membre, écrits comme une expression sur l’enregistrement, par exemple record.status != \"closed\"."
+        help: "Obligatoire avec « Moins chargé » : les enregistrements qui comptent comme travail en cours d’un membre. Peut aussi s’écrire comme une expression sur l’enregistrement, par exemple record.status != \"closed\"."
       },
       active: {
         label: "Actif",

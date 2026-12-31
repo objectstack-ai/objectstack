@@ -69,6 +69,17 @@ describe('dueTimesInSilence', () => {
         expect(iso(dueTimesInSilence(schedule, after, new Date('2026-10-22T10:01:30Z'), LIMIT).dueTimes)).toEqual(['2026-10-22T10:01:30.000Z']);
     });
 
+    it('[#47454] interval: counted from the start it is given, only those inside the silence', () => {
+        const schedule = { type: 'interval', intervalMs: 60_000 } as const;
+        const start = new Date('2026-10-22T09:00:20Z');
+        const got = dueTimesInSilence(schedule, new Date('2026-10-22T10:00:30Z'), new Date('2026-10-22T10:05:19Z'), 2, start);
+        expect(iso(got.dueTimes)).toEqual(['2026-10-22T10:03:20.000Z', '2026-10-22T10:04:20.000Z']);
+        expect(got.dropped).toEqual({ count: 2, earliest: new Date('2026-10-22T10:01:20.000Z'), atLeast: false });
+        // The start itself is no due time, also where the silence begins before it.
+        expect(iso(dueTimesInSilence(schedule, new Date('2026-10-22T08:59:00Z'), new Date('2026-10-22T09:01:20Z'), LIMIT, start).dueTimes))
+            .toEqual(['2026-10-22T09:01:20.000Z']);
+    });
+
     it('once: the instant when it fell inside, nothing when it did not', () => {
         const at = '2026-10-22T12:00:00.000Z';
         expect(iso(dueTimesInSilence({ type: 'once', at }, new Date('2026-10-22T11:00:00Z'), new Date('2026-10-22T13:00:00Z'), LIMIT).dueTimes))

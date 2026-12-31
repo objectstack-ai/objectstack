@@ -537,6 +537,8 @@ import './views/record-preview/record-pointer-card-renderer.js';
 import './views/widget-ref-cells/widget-ref-cell-renderers.js';
 // The controls of Setup's sharing-rule form, loaded on the first form that draws one.
 import './views/setup/sharing-rule-form/register.js';
+// The condition builder of Setup's assignment-rule form, loaded on the first form that draws one.
+import './views/setup/assignment-rule-form/register.js';
 // `global:search` / `global:notifications` — the two spec `PageComponentType`
 // members the 2026-08-26 ruling on objectstack#12183 kept declared because both
 // data sources shipped (`f99932a42`). Registered here, not in

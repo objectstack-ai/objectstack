@@ -399,7 +399,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "الشرط",
-        help: "السجلات الجديدة التي تأخذها هذه القاعدة؛ اتركه فارغًا لتأخذ كل سجل جديد لم تأخذه قاعدة سابقة. يُكتب تعبيرًا على السجل، مثل record.priority == \"high\"."
+        help: "السجلات الجديدة التي تأخذها هذه القاعدة؛ اتركه فارغًا لتأخذ كل سجل جديد لم تأخذه قاعدة سابقة. ويمكن أيضًا كتابته تعبيرًا على السجل، مثل record.priority == \"high\"."
       },
       sort_order: {
         label: "الترتيب",
@@ -427,7 +427,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "العمل المفتوح",
-        help: "مطلوب مع «الأقل عبئًا»: السجلات التي تُحتسب عملًا مفتوحًا للعضو، ويُكتب تعبيرًا على السجل، مثل record.status != \"closed\"."
+        help: "مطلوب مع «الأقل عبئًا»: السجلات التي تُحتسب عملًا مفتوحًا للعضو. ويمكن أيضًا كتابته تعبيرًا على السجل، مثل record.status != \"closed\"."
       },
       active: {
         label: "نشِط",

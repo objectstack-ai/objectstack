@@ -14,6 +14,8 @@
  *  - a member the summary does not serve is a compile error on its entry;
  *  - a read asked after a package write is never answered by a request sent
  *    before it, whatever is still on the wire;
+ *  - a package the server stores and has not loaded (objectstack#46686) is
+ *    answered by `fetchUnloadedPackageSummaries` alone;
  *  - a refusal reaches the caller as the server's sentence.
  *
  * The server's half (the `ETag`, the `304`) is pinned in
@@ -21,8 +23,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchListedPackageSummaries, fetchPackageSummaries } from './packageSummaryRead';
-import { forgetPackageListReads } from './packages-io';
+import { fetchListedPackageSummaries, fetchPackageSummaries, fetchUnloadedPackageSummaries } from './packageSummaryRead';
+import { forgetPackageListReads, parseListedPackageIds } from './packages-io';
 
 const answer = (packages: unknown[]) =>
   new Response(JSON.stringify({ success: true, data: { packages } }), { status: 200 });
@@ -106,6 +108,30 @@ describe('fetchPackageSummaries (objectstack#42688)', () => {
     expect(entry?.manifest.dependencies).toEqual({ 'com.acme.base': '^1.0.0' });
     expect(entry?.source).toBe('marketplace');
     expect(entry?.enabled).toBe(false);
+  });
+
+  it('a stored package the server has not loaded is in the third answer, and in neither of the other two (objectstack#46686)', async () => {
+    const stored = [
+      { manifest: { id: 'com.acme.leave', name: 'Leave Desk' }, status: 'installing', writable: false },
+      { manifest: { id: 'com.acme.travel' }, status: 'error', writable: false },
+    ];
+    // A loaded package is `installed` or `disabled`, and neither is one the server has not loaded.
+    const loaded = [{ ...CRM, status: 'installed' }, { ...BASE, status: 'disabled' }];
+    fetchMock.mockImplementationOnce(async () => answer([...loaded, ...stored]));
+    const [entries, listed, unloaded] = await Promise.all([
+      fetchPackageSummaries(),
+      fetchListedPackageSummaries(),
+      fetchUnloadedPackageSummaries(),
+    ]);
+    expect(reads()).toHaveLength(1);
+    expect(entries.map((p) => p.id)).toEqual(['app.acme.crm', 'com.acme.base']);
+    expect([...listed.keys()]).toEqual(['app.acme.crm', 'com.acme.base']);
+    expect([...unloaded.values()]).toEqual([
+      { id: 'com.acme.leave', name: 'Leave Desk', notLoaded: 'waiting' },
+      { id: 'com.acme.travel', name: 'com.acme.travel', notLoaded: 'refused' },
+    ]);
+    // Asked again on a miss (`fetchSessionPackages`): a waiting id must miss, or its loaded row is never read.
+    expect([...parseListedPackageIds({ data: { packages: [...loaded, ...stored] } })]).toEqual(['app.acme.crm', 'com.acme.base']);
   });
 
   it('a member only the full list serves does not compile on a summary entry', async () => {

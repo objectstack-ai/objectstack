@@ -98,6 +98,12 @@ export class SyncServer {
     return !(isRecord(automation) && automation.enabled === false);
   }
 
+  /** The names of every permission set the server holds, whoever made it. */
+  async permissionSets(): Promise<Set<string>> {
+    const { items } = await this.request('GET', '/meta/permission');
+    return new Set((Array.isArray(items) ? items : []).filter(isRecord).map((item) => String(item.name)));
+  }
+
   /** The package as the server records it, or null when it holds none of that id. */
   async package(id: string): Promise<{ manifest: Record<string, unknown>; writable: boolean } | null> {
     try {

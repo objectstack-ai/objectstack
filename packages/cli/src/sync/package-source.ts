@@ -177,6 +177,16 @@ export function stackOf(manifest: Record<string, unknown>, docs: Iterable<Docume
   return stack;
 }
 
+/** The documents as `defineStack` builds them, each type in the order it is given in; throws what it refuses. */
+export async function builtStack(manifest: Record<string, unknown>, docs: readonly Document[]): Promise<Record<string, unknown>> {
+  const { defineStack } = await import('@objectstack/spec');
+  return defineStack({
+    ...stackOf(manifest, docs),
+    // What starts a flow is a service of the server, which its own config turns on.
+    ...(docs.some((doc) => doc.type === 'flow') ? { requires: ['automation', 'triggers'] } : {}),
+  } as unknown as ObjectStackDefinitionInput) as unknown as Record<string, unknown>;
+}
+
 /**
  * Everything a set of documents is held to beyond the shape of its files: the
  * rules of ADR-0171 D2 on what a package may refer to, then the whole of
@@ -209,14 +219,9 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   }
   if (out.length > 0) return out;
 
-  const { defineStack } = await import('@objectstack/spec');
   const ordered = SYNCED_TYPES.flatMap(({ type, folder }) => docs.filter((d) => d.type === type).map((doc, index) => ({ doc, folder, index })));
   try {
-    defineStack({
-      ...stackOf(manifest, ordered.map((o) => o.doc)),
-      // What starts a flow is a service of the server, which its own config turns on.
-      ...(ordered.some((o) => o.doc.type === 'flow') ? { requires: ['automation', 'triggers'] } : {}),
-    } as unknown as ObjectStackDefinitionInput);
+    await builtStack(manifest, docs);
   } catch (error) {
     const issues = (error as { issues?: unknown }).issues;
     for (const issue of Array.isArray(issues) && issues.length > 0 ? issues as unknown[] : [(error as Error).message]) {
