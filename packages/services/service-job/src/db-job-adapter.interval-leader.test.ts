@@ -341,7 +341,7 @@ describe('DbJobAdapter — a scheduled fire never starts while the same job is s
     engine.rows('sys_job_run').filter((r) => r.job_name === job && r.status === 'running');
 
   it('one node, a run that outlasts the cluster lease: later ticks skip, logged, instead of starting a second run', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-10-22T10:00:00Z') });
     const engine = makeFakeEngine();
     const logger = makeLogger();
     const fence = leasedLock();

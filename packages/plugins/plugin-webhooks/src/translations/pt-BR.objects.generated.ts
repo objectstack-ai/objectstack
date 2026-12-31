@@ -84,7 +84,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Gerenciado por",
-        help: "De onde veio este webhook: administrador = criado no Setup ou pela API; pacote = cópia de um webhook incluído em um app, deixada por uma versão anterior (não são mais criadas); plataforma = reservado.",
+        help: "De onde veio este webhook: administrador = criado na Configuração ou pela API; pacote = cópia de um webhook incluído em um app, deixada por uma versão anterior (não são mais criadas); plataforma = reservado.",
         options: {
           platform: "plataforma",
           package: "pacote",

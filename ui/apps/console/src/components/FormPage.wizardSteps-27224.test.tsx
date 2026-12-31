@@ -169,7 +169,7 @@ describe('FormPage draws a wizard form view as steps (#27224)', () => {
     await userEvent.click(button('Next')!);
     expect(isCurrent('main')).toBe(true);
     expect(step('main')!.getAttribute('data-state')).toBe('invalid');
-    expect(screen.getByText(/Title/, { selector: 'div' })).toBeTruthy();
+    expect(screen.getByText('Title is required')).toBeTruthy();
     await userEvent.type(input('title')!, 'Printer jam');
     await userEvent.click(button('Next')!);
     expect(isCurrent('more')).toBe(true);

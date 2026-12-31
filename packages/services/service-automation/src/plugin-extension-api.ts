@@ -35,6 +35,7 @@ import type { Connector, ConnectorOrigin } from '@objectstack/spec/integration';
 import { ConnectorSchema, isConnectorUpstreamChanged } from '@objectstack/spec/integration';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { AutomationEngine, ConnectorActionHandler, ConnectorHold, FlowTrigger, FlowTriggerBinding, NodeExecutor, RegisteredConnector } from './engine.js';
+import { noteExecutor } from './own-executors.js';
 import type { ConnectorInstances } from './connector-instances.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
 import type { ExtensionsModule } from './engine-extensions.js';
@@ -90,6 +91,7 @@ export function registerNodeExecutor(this: Pick<PluginExtensionHost, 'nodeExecut
         this.logger.warn(`Node executor '${executor.type}' replaced`);
     }
     this.nodeExecutors.set(executor.type, executor);
+    noteExecutor(this.nodeExecutors, executor);
 
     // Publish the ADR-0018 action descriptor into the registry, so the
     // type validates as a legal flow node and appears in the designer

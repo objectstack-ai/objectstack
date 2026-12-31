@@ -44,6 +44,7 @@ import {
   Inbox,
   LayoutDashboard,
   Languages,
+  LibraryBig,
   ListChecks,
   MessageCircle,
   Package,
@@ -121,6 +122,8 @@ const CATEGORY_DEFS = {
   permissions: { label: 'engine.translationPreview.category.permissions', icon: ShieldCheck, flat: false },
   // A declared ownership queue's label and description, headed by the type's own name.
   queues: { type: 'queue', icon: Inbox, flat: false },
+  // A knowledge source's label and description, headed the same way (objectstack#47437).
+  knowledgeSources: { type: 'knowledge_source', icon: LibraryBig, flat: false },
   books: { label: 'engine.translationPreview.category.books', icon: BookOpen, flat: false },
   mappings: { label: 'engine.translationPreview.category.mappings', icon: FileInput, flat: false },
   // A package's own name and description, keyed by its manifest id (objectstack#35513).

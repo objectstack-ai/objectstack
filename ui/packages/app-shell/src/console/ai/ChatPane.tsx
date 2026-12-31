@@ -358,7 +358,7 @@ export function ChatPane({
     [navigate, openLinksInNewTab, openInNewTab],
   );
   const reviewLinkHref = useCallback((path: string) => documentHref(routerRootHref, path), [routerRootHref]);
-  const publishReviewedDraft = useDraftReviewPublish();
+  const draftPublish = useDraftReviewPublish();
 
   // The pane's root, measured by the composer-draft handoff below.
   const paneRef = useRef<HTMLDivElement | null>(null);
@@ -951,7 +951,7 @@ export function ChatPane({
         onOpenList={openList}
         onOpenReviewLink={openReviewLink}
         reviewLinkHref={reviewLinkHref}
-        onPublishDraft={publishReviewedDraft}
+        onPublishDraft={draftPublish.publish}
         // cloud#3565 — the record-write card's three buttons and its states.
         onOpenRecordForm={openRecordForm}
         recordWriteCreateTitle={(objectLabel) => t('console.ai.recordWriteCreateTitle', { object: objectLabel })}
@@ -1098,6 +1098,7 @@ export function ChatPane({
         data-testid="ai-chat-panel"
       />
       </div>
+      {draftPublish.dialog}
     </div>
   );
 }

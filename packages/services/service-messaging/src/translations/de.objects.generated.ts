@@ -118,9 +118,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Benachrichtigungszustellung",
-    pluralLabel: "Benachrichtigungszustellungen",
-    description: "Dauerhafter Zustellungs-Postausgang je Empfänger × Kanal.",
+    label: "Versandprotokoll",
+    pluralLabel: "Versandprotokoll",
+    description: "An wen jede Benachrichtigung ging, über welchen Kanal und ob der Versand gelang. Vom System geschrieben, nur zur Ansicht.",
     fields: {
       id: {
         label: "Zustellungs-ID"
@@ -208,7 +208,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Neueste",
         emptyState: {
           title: "Keine Zustellungen",
-          message: "Bisher wurde an niemanden etwas gesendet."
+          message: "Jede Benachrichtigung ergibt eine Zeile pro Person und Kanal. Schauen Sie hier nach, wenn jemand sagt, eine Benachrichtigung sei nicht angekommen."
         }
       }
     }
@@ -339,7 +339,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP-Zustellung",
     pluralLabel: "HTTP-Zustellungen",
-    description: "Ausgehende HTTP-Aufrufe von Webhooks und Flows, eine Zeile pro Aufruf, mit ihrem Zustellstatus.",
+    description: "Aufrufe an externe Systeme durch Webhooks und durch Flow-Schritte, die im Hintergrund senden, und ob sie gelangen. Vom System geschrieben, nur zur Ansicht.",
     fields: {
       id: {
         label: "Zustellungs-ID",
@@ -453,7 +453,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Neueste"
+        label: "Neueste",
+        emptyState: {
+          title: "Noch keine ausgehenden Aufrufe",
+          message: "Zeilen erscheinen, wenn ein Webhook oder ein im Hintergrund sendender Flow-Schritt ein externes System aufruft. Schauen Sie hier nach, wenn dort nichts angekommen ist."
+        }
       },
       failures: {
         label: "Fehlschläge"

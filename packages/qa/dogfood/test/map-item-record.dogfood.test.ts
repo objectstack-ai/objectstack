@@ -114,6 +114,15 @@ const FLOWS = [
     { id: 'mark', type: 'update_record', label: 'Mark', config: { objectName: BATCH, filter: { id: cel('record.id') }, fields: { name: 'decided' } } },
     each('vars.lead.items'),
   ], { variables: [], runAs: 'system' }),
+  // Each item is signed by one person, who may add a note; the item's id is handed on beside it.
+  flow('mir_sign', [approval('ask', [{ type: 'expression', value: 'vars.who' }], { decisionOutputs: [{ key: 'note' }] })], {
+    type: 'autolaunched',
+    variables: [{ name: 'who', type: 'text', isInput: true }, { name: 'claim', type: 'text', isInput: true, objectName: CLAIM }],
+  }),
+  flow('mir_sign_each', [
+    each('items', { flowName: 'mir_sign', input: { who: cel('item.who'), claim: cel('item.id') } }),
+    { id: 'mark', type: 'update_record', label: 'Mark', config: { objectName: CLAIM, filter: { id: cel('items[0].id') }, fields: { name: 'signed' } } },
+  ]),
   { ...flow('mir_saved', [each('record.lines')], { type: 'record_change', variables: [] }), nodes: [
     { ...START, config: { objectName: BATCH, triggerType: 'record-after-create', condition: cel('record.name == "lines"') } }, each('record.lines'), END,
   ] },
@@ -287,6 +296,24 @@ describe('the items of a map step that name records', () => {
       await resume(await runOf(await start('ann', 'mir_told', {})), { output: { items: [item(id)] } });
       expect(await requestsOn(id)).toHaveLength(opened);
     }
+  });
+
+  it('go on after an approver who writes a note and may not read the next one', async () => {
+    const [first, second] = [await claim('ann'), await claim('ann')];
+    const read = async (id: string) => (await stack.apiAs(token.ben!, 'GET', `/data/${CLAIM}/${id}`)).status;
+    expect((await start('ann', 'mir_sign_each', { items: [item(first, { who: userId.ben }), item(second)] })).status).toBe(200);
+    const decide = async (by: string, id: string) => {
+      const [request] = await requestsOn(id);
+      const res = await stack.apiAs(token[by]!, 'POST', `/approvals/requests/${request.id}/approve`, { outputs: { note: 'ok' } });
+      const text = await res.text();
+      expect(res.status, text).toBe(200);
+      expect(text).not.toContain('resumeError');
+    };
+    await decide('ben', first);
+    expect((await requestsOn(second)).map(({ status }) => status)).toEqual(['pending']);
+    expect(await read(second), 'the next one stays closed to them').toBe(404);
+    await decide('ann', second);
+    expect((await ql.findOne(CLAIM, { where: { id: first }, ...SYSTEM })).name).toBe('signed');
   });
 
   it.each([

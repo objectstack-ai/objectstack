@@ -201,6 +201,7 @@ const ko = {
     max: "{{field}}은(는) {{max}} 이하여야 합니다",
     email: "유효한 이메일 주소를 입력해주세요",
     url: "유효한 URL을 입력해주세요",
+    phone: "숫자, 공백, + ( ) - . 만 사용하여 5자 이상의 전화번호를 입력해주세요",
     pattern: "{{field}} 형식이 올바르지 않습니다",
     wholeNumber: "{{field}}은(는) 정수여야 합니다",
     decimalPlaces: "{{field}}에 허용되는 소수 자릿수: {{places}}",
@@ -301,6 +302,8 @@ const ko = {
     conflictTitle: "저장 충돌",
     conflictMessage: "편집하는 동안 다른 사용자가 이 레코드를 변경했습니다. 덮어쓰면 상대방의 변경 내용이 내 내용으로 대체됩니다.",
     conflictLatestVersion: "상대방 저장 시각: {{time}}",
+    conflictTheirChanges: '상대방이 변경한 항목: {{fields}}',
+    conflictLoadTheirs: '상대방 버전 불러오기',
     conflictOverwrite: "덮어쓰기",
     fieldRequired: "이 필드는 필수입니다",
     saveError: "저장에 실패했습니다",
@@ -2823,6 +2826,7 @@ const ko = {
     firstRunChecklist: {
       title: "초기 설정 완료하기",
       description: "동료가 사용을 시작하기 전에 설정해 둘 항목입니다. 기본 통화를 제외한 모든 항목은 나중에 설정에서 변경할 수 있습니다.",
+      purpose: '설정에서는 사용자, 권한, 조직 전체 설정을 관리하고, 앱은 App Studio에서 만듭니다.',
       progress: "{{total}}개 중 {{done}}개 완료",
       dismiss: "체크리스트 숨기기",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2867,6 +2871,13 @@ const ko = {
         done: "동료가 참여했거나 초대되었습니다.",
         action: "초대",
       },
+      assignPositions: {
+        title: '동료에게 직위 할당',
+        todo: '직위에 따라 동료가 보고 변경할 수 있는 범위가 정해집니다.',
+        todoOnUser: '직위에 따라 동료가 보고 변경할 수 있는 범위가 정해집니다. 동료를 열고 ‘직위’ 탭에서 할당하세요.',
+        done: '직위가 할당된 동료가 있습니다.',
+        action: '할당',
+      },
       aiProvider: {
         title: '내장 AI 설정',
         todo: '아직 사용 중인 AI 제공자가 없습니다. 제공자를 선택하고 키를 추가하세요.',
@@ -2880,7 +2891,7 @@ const ko = {
         done: 'AI 어시스턴트 또는 API 키가 연결되어 있습니다.',
         action: '연결',
       },
-      firstApp: { title: '첫 번째 앱 추가', todo: '아직 자체 앱이 없습니다. 마켓플레이스에서 설치하거나 직접 만들면 홈에 표시됩니다.', done: '자체 앱이 홈에 있습니다.' },
+      firstApp: { title: '첫 번째 앱 설치 또는 만들기', todo: '마켓플레이스에서 설치하거나 App Studio에서 직접 만드세요.', done: '자체 앱이 홈에 있습니다.', action: '마켓플레이스' },
       firstRecord: { title: '첫 번째 레코드 추가', todo: '아직 앱에서 레코드를 만든 사람이 없습니다.', done: '앱에서 레코드가 만들어졌습니다.', action: '앱 열기' },
     },
     error: {
@@ -3423,6 +3434,7 @@ const ko = {
         openAsList: '목록으로 열기',
         openEntryPage: '항목 페이지 열기',
         openEntryPageHint: '항목 페이지에는 같은 레코드의 모든 변경 사항이 최신순으로 표시됩니다.',
+        idNotCopied: '브라우저에서 ID를 복사하지 못했습니다. 여기에서 선택하여 직접 복사하세요.',
         openPresetAsList: '{{label}}을(를) 목록으로 열기',
         presets: '프리셋',
         presetOtherSource: '이 뷰는 다른 데이터 소스를 읽습니다.',
@@ -4775,6 +4787,12 @@ const ko = {
     bulkDeleteConfirmTitle_other: "{{count}}개의 {{label}} 레코드를 삭제하시겠습니까?",
     deleteConfirmButton: "삭제",
     deleteCascade: "다음의 관련 레코드도 함께 삭제됩니다: {{objects}}.",
+    deleteClears: "다음 레코드에서 이 레코드에 대한 참조도 지워집니다: {{references}}.",
+    deleteClearsEntry: "{{object}}({{field}})",
+    deleteClearsEntryCounted: "{{object}}({{field}}) {{total}}개",
+    deleteClearsCountNote: "개수에는 볼 수 있는 레코드만 포함됩니다.",
+    deleteClearsMany: "다른 레코드에서 삭제 대상에 대한 참조도 지워집니다.",
+    bulkDeleteClears: "다음 개체의 레코드에서 이 레코드들에 대한 참조도 지워집니다: {{objects}}.",
     bulkDeleteSuccess: "{{count}}개의 {{label}} 레코드 삭제됨",
     bulkDeleteSuccess_one: "{{count}}개의 {{label}} 레코드 삭제됨",
     bulkDeleteSuccess_other: "{{count}}개의 {{label}} 레코드 삭제됨",
@@ -5874,6 +5892,15 @@ const ko = {
     daysAgo_other: '{{count}}일 전',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "‘{{name}}’을(를) 게시할까요?",
+      title: "게시하고 누구나 사용할 수 있게 할까요?",
+      opens: "게시하면 바로 활성화됩니다. 주소를 가진 사람은 누구나 로그인하지 않고 제출할 수 있습니다.",
+      unread: "확인할 수 없음: {{names}}. 공개 양식이라면 게시 후 주소를 가진 사람은 누구나 제출할 수 있습니다.",
+      switchOff: "양식은 '설정 → 공개 양식'에서 언제든지 끌 수 있습니다.",
+      publish: "게시하고 활성화",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "게시하면 여기에 레코드가 표시됩니다",

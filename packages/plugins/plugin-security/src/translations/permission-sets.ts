@@ -28,7 +28,7 @@ type PermissionSetTranslations = NonNullable<TranslationData['permissions']>;
 export const zhCNPermissionSets: PermissionSetTranslations = {
   admin_full_access: {
     label: '管理员 — 完全访问',
-    description: '平台运维人员：可读取和修改所有组织中的每条记录，管理全部用户与设置，并在 Studio 中构建应用。',
+    description: '平台运维人员：可读取和修改所有组织中的每条记录，管理全部用户与设置，并在应用搭建中构建应用。',
   },
   organization_admin: {
     label: '组织管理员',
@@ -145,7 +145,7 @@ export const esESPermissionSets: PermissionSetTranslations = {
 export const zhHantPermissionSets: PermissionSetTranslations = {
   admin_full_access: {
     label: '管理員 — 完整存取',
-    description: '平台維運人員：可讀取並變更所有組織的每一筆記錄、管理全部使用者與設定，並在 Studio 中建置應用程式。',
+    description: '平台維運人員：可讀取並變更所有組織的每一筆記錄、管理全部使用者與設定，並在應用搭建中建置應用程式。',
   },
   organization_admin: {
     label: '組織管理員',

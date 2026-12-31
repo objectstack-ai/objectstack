@@ -109,7 +109,7 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.subtitle.set': '权限集',
   'perm.field.systemCapabilities': '系统功能',
   'perm.field.systemCapabilitiesHelp':
-    '授予此权限集持有者的平台/组织能力(如应用搭建访问、用户管理)。在此设计,Setup 中只读展示。',
+    '授予此权限集持有者的平台/组织能力(如应用搭建访问、用户管理)。在此设计,系统设置中只读展示。',
   'perm.rls.title': '数据范围规则',
   'perm.rls.help': 'CEL 行过滤条件,限定持有者可读取/修改的记录范围。',
   'perm.rls.name': '策略名称',
@@ -180,15 +180,15 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.admin.noSets': '未加载权限集。',
   'perm.admin.companions.title': '委派管理员还需要的授权',
   'perm.admin.companions.help':
-    '范围只规定持有者可以管理什么，并不能让其进入。委派管理员还需要：进入 Setup，读取人员与业务单元（供查找字段选择），以及对岗位分配的创建、读取、编辑和删除。这些授权可以放在本权限集上，也可以放在委派管理员持有的其他权限集上。',
-  'perm.admin.companions.setupAccess': '进入 Setup',
+    '范围只规定持有者可以管理什么，并不能让其进入。委派管理员还需要：进入系统设置，读取人员与业务单元（供查找字段选择），以及对岗位分配的创建、读取、编辑和删除。这些授权可以放在本权限集上，也可以放在委派管理员持有的其他权限集上。',
+  'perm.admin.companions.setupAccess': '进入系统设置',
   'perm.admin.companions.read': '读取',
   'perm.admin.companions.crud': '创建、读取、编辑和删除',
   'perm.admin.companions.granted': '本权限集已授予',
   'perm.admin.companions.missing': '本权限集未授予',
   'perm.admin.companions.grant': '授予缺少的项',
   'perm.admin.companions.packageNote':
-    '在包中时，请在 Setup 中把这些授权放到委派管理员持有的环境权限集上：此编辑器只保存本包自己的对象。',
+    '在包中时，请在系统设置中把这些授权放到委派管理员持有的环境权限集上：此编辑器只保存本包自己的对象。',
   'perm.loading': '加载权限集 {name}…',
   // objectui#9420 — 见 EN 表同键注释。
   'perm.save.rereadFailed':
@@ -453,7 +453,7 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.valueDomainNone': '— 无 —',
   // ADR-0144 D2 — the currency section (`CurrencyConfigField`).
   'designer.field.currency.mode': '币种模式',
-  'designer.field.currency.modeDynamic': '动态 — 组织币种',
+  'designer.field.currency.modeDynamic': '动态 — 组织默认货币',
   'designer.field.currency.modeFixed': '固定 — 本字段一种币种',
   'designer.field.currency.modeRecord': '按记录 — 每条记录自带币种',
   'designer.field.currency.defaultCurrency': '币种（ISO 4217 代码）',
@@ -1212,7 +1212,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.dataset.displayFormat': '显示格式',
   'engine.inspector.dataset.decimals': '小数位数',
   'engine.inspector.dataset.currency': '货币',
-  'engine.inspector.dataset.currencyInherit': '继承 —— 字段或组织的默认币种',
+  'engine.inspector.dataset.currencyInherit': '继承 —— 字段或组织的默认货币',
   'engine.inspector.dataset.currencyChoose': '选择币种',
   'engine.inspector.dataset.sample': '示例：{sample}',
   'engine.inspector.dataset.relWarning': '关联 {rel} 不在「包含的关联」中。',
@@ -2070,6 +2070,15 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.source.filterRepeated': '来源筛选给出了不止一次（{value}）。请只给出 code、marketplace 或 authored 之一。',
   'engine.packages.status.enabled': '已启用',
   'engine.packages.status.disabled': '已禁用',
+  // objectstack#46686 — 服务器已保存、但尚未加载的软件包：状态、详情说明、应用搭建里的页面。
+  'engine.packages.notLoaded.waiting': '等待重启',
+  'engine.packages.notLoaded.refused': '加载被拒绝',
+  'engine.packages.notLoaded.waitingDetail': '此软件包已发布，但还没有生效。服务器下次启动时会加载它。',
+  'engine.packages.notLoaded.refusedDetail': '服务器上次启动时拒绝加载此软件包，其中的内容都没有生效。请发布修正后的版本，再重启服务器。',
+  'engine.packages.notLoaded.reason': '服务器给出的原因',
+  'engine.studio.notLoaded.waiting': '软件包“{name}”（{id}）已发布，正在等待服务器重启。重启后即可在这里打开。',
+  'engine.studio.notLoaded.refused': '服务器上次启动时拒绝加载软件包“{name}”（{id}）。发布修正后的版本并重启服务器后，即可在这里打开。',
+  'engine.studio.notLoaded.openInSetup': '在“已安装应用”中查看',
   'engine.packages.import.invalidJson': '所选文件不是有效 JSON。',
   'engine.packages.import.invalidPackage': '无效的软件包文件：缺少 "id" 或 "name"。',
   'engine.packages.import.success': '已导入 "{id}"。刷新应用切换器后即可使用。',
@@ -5599,7 +5608,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBatch.outcomeNeverRun': '完成 {done} · 失败 {failed} · 跳过 {skipped} · 没有运行 {remaining}',
   // objectstack#42404 — an address of an agent, tool record or skill on a deployment with no AI service.
   'engine.aiService.absent.title': '这个部署没有 AI 服务',
-  'engine.aiService.absent.body': 'AI 智能体、AI 工具和 AI 技能只给 AI 服务使用，所以 Studio 在这里不显示它们。带它们的软件包照常安装，你连接的 AI 助手照常能用这些技能。',
+  'engine.aiService.absent.body': 'AI 智能体、AI 工具和 AI 技能只给 AI 服务使用，所以应用搭建在这里不显示它们。带它们的软件包照常安装，你连接的 AI 助手照常能用这些技能。',
   // objectstack#32064 — the sync wizard and a synced object's Sync tab.
   'engine.studio.sync.kindLabel': '用哪种方式新建？',
   'engine.studio.sync.kindBlank': '空白对象',
@@ -5862,6 +5871,16 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.loses.otherObject': '这个对象的改动会影响已有的数据。',
   'engine.studio.save.loses.stillUsedBy': '{items}还在使用它，保存不会修改这些内容。',
   'engine.list.createNamedHint': '点击上方「新建{type}」创建第一个。',
+  'engine.studio.rules.messageExample.crossField': '例如：结束日期不能早于开始日期',
+  'engine.studio.rules.messageExample.stateMachine': '例如：已关闭的工单不能改回新建',
+  'engine.studio.rules.nameLabelFromWords': 'API 名称（编辑前随显示名自动生成，没有显示名时随错误消息）',
+  'engine.studio.rules.messageExample.format': '例如：请填写 11 位手机号',
+  'engine.studio.rules.messageExample.jsonSchema': '例如：配置内容缺少必填的部分',
+  'engine.studio.designer.hiddenField': '已隐藏',
+  'engine.studio.designer.hiddenFieldHint': '这个字段不会出现在表单和记录页上。在它的属性里取消「隐藏」即可显示。',
+  'engine.studio.designer.group.columnsOnRecordPage': '记录页列数',
+  'engine.studio.designer.group.columnsOnRecordPageHint': '该分组的字段在记录页上排几列。新建和编辑表单按宽度自己决定列数，不受此项影响。「自动」沿用页面自身的排法；抽屉和手机上始终单列，长文本独占一整行。',
+  'engine.inspector.dataset.vocabularyTip': '可选：填写同义词或描述后，AI 能把用户的提问对应到它。',
 };
 
 export default STUDIO_ZH;

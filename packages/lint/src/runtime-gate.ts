@@ -1620,6 +1620,14 @@ function withServedPositions(
  * The differential over one snapshot set: the findings the candidate holds
  * that neither the baseline nor (#22118) the stored universe answers for,
  * name-keyed for the wire.
+ *
+ * The candidate is judged first, and an entry is asked about the baseline only
+ * where it found something in the candidate, about the stored universe only
+ * where some of that is left: most entries find nothing in a clean stack, and a
+ * pass over the snapshot costs the same whatever it finds. A package publish
+ * runs this once for each item over the whole collection. A finding is
+ * therefore cancelled by the entry that made it, which is what a fingerprint
+ * compares anyway: it opens with the rule id.
  */
 function addedFindings(
   rules: readonly AuthoringRule[],
@@ -1628,7 +1636,6 @@ function addedFindings(
   type: string,
   item: unknown,
 ): AuthoringFinding[] {
-  const before = new Set(runRules(rules, snapshots.baseline, ctx).map(fingerprint));
   const stackKey = stackKeyForType(type)!;
   const located = {
     stackKey,
@@ -1642,13 +1649,22 @@ function addedFindings(
   // self's own condition cancels nothing — so they are judged as before,
   // against the baseline alone. Positional paths compare across the passes
   // because `stored` puts the stored self at the item's slot.
-  if (snapshots.stored) {
-    for (const f of runRules(rules, snapshots.stored, ctx)) {
-      if (isLocatedOnAnotherEntry(f.path, { ...located, snapshot: snapshots.stored })) before.add(fingerprint(f));
-    }
-  }
-  return runRules(rules, snapshots.candidate, ctx)
-    .filter((f) => !before.has(fingerprint(f)))
+  const notStored = (left: AuthoringFinding[], entry: readonly AuthoringRule[]): AuthoringFinding[] => {
+    const { stored } = snapshots;
+    if (!stored || left.length === 0) return left;
+    const held = new Set(runRules(entry, stored, ctx)
+      .filter((f) => isLocatedOnAnotherEntry(f.path, { ...located, snapshot: stored }))
+      .map(fingerprint));
+    return left.filter((f) => !held.has(fingerprint(f)));
+  };
+  return rules
+    .flatMap((rule) => {
+      const entry = [rule];
+      const found = runRules(entry, snapshots.candidate, ctx);
+      if (found.length === 0) return found;
+      const before = new Set(runRules(entry, snapshots.baseline, ctx).map(fingerprint));
+      return notStored(found.filter((f) => !before.has(fingerprint(f))), entry);
+    })
     // [#39764] A transfer cascade this write stops on another entry is worded
     // for this write's author. After the differential, which compares the
     // rule's own sentences.

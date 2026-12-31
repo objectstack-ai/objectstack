@@ -70,8 +70,8 @@ export function GroupColumnsControl({
   return (
     <div
       role="group"
-      aria-label={t('engine.studio.designer.group.columnsLabel', locale)}
-      title={t('engine.studio.designer.group.columnsHint', locale)}
+      aria-label={t('engine.studio.designer.group.columnsOnRecordPage', locale)}
+      title={t('engine.studio.designer.group.columnsOnRecordPageHint', locale)}
       data-testid={testId}
       className="mx-1 inline-flex h-7 items-center rounded-md border p-0.5"
     >

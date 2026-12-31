@@ -133,6 +133,7 @@ import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collecti
 import * as metaReadGate from './meta-item-read-gate.js';
 import { metaMemberSelector, type MetaReadGatePolicy } from './meta-item-read-gate.js';
 import { itemMemoDeclines } from './meta-item-memo.js';
+import { clearedReferencesFingerprint, clearedReferencesForCaller } from './meta-cleared-references.js';
 import { measureMetaRead } from './meta-read-timing.js';
 import { sendMetaRepresentation } from './meta-representation-validator.js';
 import { MetaValidatorMemo } from './meta-validator-memo.js';
@@ -964,7 +965,17 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         const cachedCascadeDeleteObjects = metaType === 'object' && result.cascadeDeleteObjects !== undefined
                             ? { cascadeDeleteObjects: result.cascadeDeleteObjects }
                             : {};
-                        const cachedBeside = { ...cachedRegistration, ...cachedDisabledActions, ...cachedCascadeDeleteObjects };
+                        // [#47369] …and the references that delete clears,
+                        // filtered for THIS caller: read from the engine and
+                        // filtered on every request, never taken from the
+                        // shared cache, and folded into the validator below.
+                        const cachedClearedReferences = cachedCascadeDeleteObjects.cascadeDeleteObjects !== undefined
+                            ? await clearedReferencesForCaller(recordedAnswerSources({ arms: 'all', app: 'gate' }), req.params.name)
+                            : undefined;
+                        const cachedBeside = {
+                            ...cachedRegistration, ...cachedDisabledActions, ...cachedCascadeDeleteObjects,
+                            ...(cachedClearedReferences !== undefined ? { clearedReferences: cachedClearedReferences } : {}),
+                        };
                         // Only what is beside the document and in NO
                         // validator stands the 304 down — `registration`.
                         const besideJudged = Object.keys(cachedRegistration).length > 0;
@@ -1178,6 +1189,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                                 audienceFingerprint,
                                 disabledActionsFingerprint,
                                 cascadeDeleteObjectsFingerprint,
+                                clearedReferencesFingerprint(cachedClearedReferences),
                                 translationFingerprint,
                             ].reduce(
                                 (folded: string, fingerprint: string) => foldVisibilityFingerprintIntoEtag(folded, fingerprint),

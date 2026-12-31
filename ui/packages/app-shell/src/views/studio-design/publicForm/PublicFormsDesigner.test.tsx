@@ -39,6 +39,7 @@ import '@objectstack/spec/kernel';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
 
@@ -183,10 +184,12 @@ function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<Re
   const onDraftSaved = vi.fn();
   const onCreated = vi.fn();
   const onDeleted = vi.fn();
+  // The router: the publish question reads the public form route from it.
   // The console's provider is the editor's host: the preview's button and the
   // after-submit hint read the live page's own texts from it.
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <MemoryRouter>
       <FormItemEditor
       name="crm_lead.web_to_lead"
       client={client as never}
@@ -203,6 +206,7 @@ function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<Re
       formRoute="/f"
       {...extra}
     />
+      </MemoryRouter>
     </I18nProvider>,
   );
   return { onDraftSaved, onCreated, onDeleted };
@@ -500,6 +504,35 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     await user.click(screen.getByTestId('public-form-save'));
     expect(await screen.findByTestId('public-form-notice')).toBeInTheDocument();
     expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it('asks before a publish that opens the form to anyone, on the switches it writes (objectstack#47493)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    // A new address on a form already live: the old one was open, this one was not.
+    const address = await screen.findByTestId('public-form-address');
+    await user.clear(address);
+    await user.type(address, 'talk-to-us');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(screen.getByTestId('public-form-live-question-address')).toHaveTextContent('/f/talk-to-us'));
+    await user.click(screen.getByTestId('public-form-live-question-cancel'));
+    await waitFor(() => expect(screen.getByTestId('public-form-publish')).toBeEnabled());
+    expect(client.publish).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('public-form-publish'));
+    await user.click(await screen.findByTestId('public-form-live-question-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(1));
+
+    // Switched off in Setup: this publish keeps it off, so it opens nothing and asks nothing.
+    switchServed(client, false);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('public-form-live-question')).toBeNull();
   });
 
   it('publishes nothing when the draft cannot be read', async () => {

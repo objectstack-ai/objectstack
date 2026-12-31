@@ -573,7 +573,21 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo da revogação",
-        help: "Por que a sessão terminou antes: inativa por muito tempo (`idle_timeout`), duração máxima atingida (`absolute_max`), sessões demais (`concurrent_cap`), endereço não permitido (`ip_not_allowed`), encerrada pelo usuário (`user_revoked`) ou por um administrador (`admin`), fim da associação à organização (`organization_membership_ended`), senha redefinida pelo usuário (`password_reset`) ou por um administrador (`admin_password_reset`), senha de desenvolvimento desativada (`dev_seed_retired`), provedor de login único excluído (`sso_provider_deleted`) ou novo login necessário porque a sessão não registrou como o login foi feito (`sso_sign_in_renewal`)."
+        help: "Por que a sessão terminou antes. “Novo login necessário” significa que a sessão não registrou como o login foi feito, então o titular entra mais uma vez.",
+        options: {
+          idle_timeout: "Inativa por muito tempo",
+          absolute_max: "Duração máxima atingida",
+          concurrent_cap: "Sessões demais",
+          ip_not_allowed: "Endereço não permitido",
+          user_revoked: "Encerrada pelo usuário",
+          admin: "Encerrada por um administrador",
+          organization_membership_ended: "Fim da associação à organização",
+          password_reset: "Senha redefinida pelo usuário",
+          admin_password_reset: "Senha redefinida por um administrador",
+          dev_seed_retired: "Senha de desenvolvimento desativada",
+          sso_provider_deleted: "Provedor de login único excluído",
+          sso_sign_in_renewal: "Novo login necessário"
+        }
       },
       sso_provider_id: {
         label: "Provedor de SSO",
@@ -2900,7 +2914,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "Credencial de conexão SCIM",
     pluralLabel: "Credenciais de conexão SCIM",
-    description: "Credenciais bearer (resumos unidirecionais) que autenticam as conexões de provisionamento SCIM",
+    description: "Credenciais que um provedor de identidade usa para criar e desativar contas aqui automaticamente. O segredo é exibido uma única vez, na emissão.",
     fields: {
       id: {
         label: "ID"
@@ -2954,7 +2968,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "Todas"
+        label: "Todas",
+        emptyState: {
+          title: "Nenhuma credencial SCIM ainda",
+          message: "Necessárias apenas quando um provedor de identidade deve gerenciar as contas aqui. Use “Emitir credencial” e depois informe o segredo no provedor de identidade."
+        }
       }
     },
     _actions: {
@@ -3437,7 +3455,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "Evento de notificação",
     pluralLabel: "Eventos de notificação",
-    description: "Cada notificação que a plataforma enviou, uma linha por evento.",
+    description: "Cada notificação que o sistema enviou, uma linha por evento. Veja em Registro de envios para quem cada uma foi e se o envio deu certo.",
     fields: {
       id: {
         label: "ID da notificação"
@@ -3488,7 +3506,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Recentes",
         emptyState: {
           title: "Nenhum evento",
-          message: "Nenhum evento de notificação foi emitido."
+          message: "Cada notificação que o sistema envia ganha uma linha aqui. Para avisar todos sobre algo, como uma parada programada, use “Enviar mensagem no aplicativo”."
         }
       },
       by_topic: {
@@ -5107,7 +5125,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "Taxa de câmbio",
     pluralLabel: "Taxas de câmbio",
-    description: "Taxas de câmbio da moeda local da organização para uma moeda estrangeira, por data de vigência — as taxas com que os valores em moeda estrangeira são convertidos para a moeda local.",
+    description: "Taxas que convertem valores em moeda estrangeira para a moeda local da sua organização, uma linha por data de vigência. Uma alteração vale para os valores salvos depois dela.",
     fields: {
       id: {
         label: "ID"
@@ -5140,7 +5158,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "1 unidade da moeda local da organização (Configuração → Configurações da empresa → Idioma e região → Moeda padrão) = Taxa unidades desta moeda. Exemplo: moeda local USD, moeda EUR, taxa 0.92 significa 1 USD = 0.92 EUR.",
         emptyState: {
           title: "Nenhuma taxa de câmbio ainda",
-          message: "Adicione uma linha por moeda para cada data em que a taxa dela muda, por exemplo uma linha por moeda no início de cada mês."
+          message: "Necessárias apenas quando você usa moedas estrangeiras. Adicione uma linha por moeda para cada data em que a taxa dela muda, por exemplo no início de cada mês."
         }
       }
     }
@@ -5148,7 +5166,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Unidade de medida",
     pluralLabel: "Unidades de medida",
-    description: "As unidades de medida próprias da organização, além das unidades padrão que toda organização tem — uma linha por unidade, identificada por um código no namespace da organização.",
+    description: "As unidades de medida próprias da sua organização, além das unidades padrão, como quilograma e peça. Todos na organização podem usá-las.",
     fields: {
       id: {
         label: "ID"
@@ -5219,9 +5237,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Configuração de unidade padrão",
-    pluralLabel: "Configurações de unidades padrão",
-    description: "Com quantas casas decimais uma quantidade em uma unidade de medida padrão (KGM, H87, …) é exibida nesta organização — uma linha por unidade padrão que a organização configurou.",
+    label: "Casas decimais das unidades padrão",
+    pluralLabel: "Casas decimais das unidades padrão",
+    description: "Com quantas casas decimais as unidades padrão, como quilograma, são exibidas por padrão nesta organização, uma linha por unidade. Só a exibição muda: os valores salvos continuam iguais.",
     fields: {
       id: {
         label: "ID"
@@ -5257,7 +5275,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "Calendário de trabalho",
     pluralLabel: "Calendários de trabalho",
-    description: "Calendários de trabalho: o horário semanal, o fuso horário em que ele vale e até quando os feriados estão mantidos. Prazos contados em tempo útil os leem.",
+    description: "O horário semanal, seu fuso horário e até quando os feriados estão cadastrados. Prazos contados em tempo útil, como os de aprovação, seguem esses dados.",
     fields: {
       code: {
         label: "Código",
@@ -5319,7 +5337,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Todas",
         emptyState: {
           title: "Nenhum calendário de trabalho ainda",
-          message: "Adicione um calendário com seu horário semanal e marque um como padrão; depois cadastre seus feriados e dias úteis de compensação."
+          message: "Adicione um quando prazos, como os de aprovação, devam contar só o tempo útil. Informe o horário semanal e marque um como padrão; depois cadastre seus feriados e dias úteis de compensação."
         }
       },
       needs_maintenance: {
@@ -5339,7 +5357,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "Feriado ou dia útil compensado",
     pluralLabel: "Feriados e dias úteis compensados",
-    description: "Exceções datadas de um calendário de trabalho: feriados, dias úteis de compensação e paralisações. Um dia útil traz seus períodos de trabalho completos.",
+    description: "Dias que diferem do horário semanal: feriados, dias úteis de compensação e paralisações. Afetam os prazos contados com o calendário de trabalho deles.",
     fields: {
       id: {
         label: "ID"
@@ -5380,7 +5398,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "Estado de sincronização de conhecimento",
     pluralLabel: "Estados de sincronização de conhecimento",
-    description: "Uma linha por fonte de conhecimento: seu último build e suas sincronizações de registros que falharam e ainda não foram reparadas. Gravada apenas pelo serviço de conhecimento.",
+    description: "Se cada fonte de conhecimento está indexada e com os registros sincronizados. Gravado pelo sistema, somente leitura. O que não foi sincronizado pode faltar nas respostas da IA.",
     fields: {
       id: {
         label: "Chave da fonte",
@@ -5496,12 +5514,21 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Atualizado em"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "Todas",
+        emptyState: {
+          title: "Nenhuma fonte de conhecimento indexada ainda",
+          message: "Uma linha aparece quando o sistema indexa uma fonte de conhecimento pela primeira vez. Venha aqui quando as respostas da IA não trouxerem um conteúdo que acabou de mudar."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "Termo de pesquisa",
     pluralLabel: "Termos de pesquisa",
-    description: "Palavras que um administrador adiciona à pesquisa: palavras personalizadas mantidas inteiras ao dividir uma pergunta e palavras vazias removidas dela. Um único conjunto para toda a implantação, sobreposto às palavras da plataforma.",
+    description: "Seus próprios termos para a pesquisa de conhecimento: palavras mantidas inteiras e palavras ignoradas. Uma única lista para todo o sistema; ela afeta a pesquisa e as respostas da IA de todos.",
     fields: {
       id: {
         label: "ID"
@@ -5542,6 +5569,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Observação",
         help: "Por que o termo foi adicionado, para o próximo administrador."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "Todos",
+        emptyState: {
+          title: "Nenhum termo de pesquisa ainda",
+          message: "A maioria das organizações não precisa de nenhum. Adicione um quando a pesquisa de conhecimento dividir um termo seu e não encontrar o que deveria."
+        }
       }
     },
     _actions: {

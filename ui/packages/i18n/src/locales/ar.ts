@@ -215,6 +215,7 @@ const ar = {
     max: "{{field}} يجب ألا يتجاوز {{max}}",
     email: "يرجى إدخال بريد إلكتروني صالح",
     url: "يرجى إدخال رابط صالح",
+    phone: "أدخل رقم هاتف من 5 أحرف على الأقل، يتكون من الأرقام والمسافات و + ( ) - . فقط",
     pattern: "صيغة {{field}} غير صالحة",
     wholeNumber: "يجب أن يكون {{field}} عددًا صحيحًا",
     decimalPlaces: "عدد المنازل العشرية المسموح بها في {{field}}: {{places}}",
@@ -319,6 +320,8 @@ const ar = {
     conflictTitle: "تعارض في الحفظ",
     conflictMessage: "قام شخص آخر بتغيير هذا السجل أثناء تحريرك. الكتابة فوقه ستستبدل تغييراته بتغييراتك.",
     conflictLatestVersion: "وقت حفظه: {{time}}",
+    conflictTheirChanges: 'الحقول التي غيّرها الشخص الآخر: {{fields}}',
+    conflictLoadTheirs: 'تحميل نسخته',
     conflictOverwrite: "الكتابة فوقه",
     fieldRequired: "هذا الحقل مطلوب",
     saveError: "فشل في الحفظ",
@@ -3087,6 +3090,7 @@ const ar = {
     firstRunChecklist: {
       title: "أكمل الإعداد الأولي",
       description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد، ما عدا العملة الافتراضية.",
+      purpose: 'يُستخدم الإعداد لإدارة الأشخاص والأذونات والإعدادات العامة للمؤسسة، بينما تُنشأ التطبيقات في App Studio.',
       progress: "اكتمل {{done}} من {{total}}",
       dismiss: "إخفاء القائمة",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -3131,6 +3135,13 @@ const ar = {
         done: "انضم زملاء أو تمت دعوتهم.",
         action: "دعوة",
       },
+      assignPositions: {
+        title: 'إسناد المناصب إلى الزملاء',
+        todo: 'يحدد المنصب ما يمكن للزميل رؤيته وتغييره.',
+        todoOnUser: 'يحدد المنصب ما يمكن للزميل رؤيته وتغييره. افتح أحد الزملاء وأسند المنصب من علامة التبويب «المناصب».',
+        done: 'لدى أحد الزملاء منصب.',
+        action: 'إسناد',
+      },
       aiProvider: {
         title: 'إعداد الذكاء الاصطناعي المدمج',
         todo: 'لا يوجد مزوّد ذكاء اصطناعي قيد الاستخدام بعد. اختر مزوّدًا وأضف مفتاحه.',
@@ -3144,7 +3155,7 @@ const ar = {
         done: 'تم ربط مساعد ذكاء اصطناعي أو مفتاح API خاص بك.',
         action: 'ربط',
       },
-      firstApp: { title: 'أضف تطبيقك الأول', todo: 'لا يوجد تطبيق خاص بك بعد. ثبّت تطبيقًا من السوق أو أنشئ واحدًا، وسيظهر في الصفحة الرئيسية.', done: 'يوجد تطبيق خاص بك في الصفحة الرئيسية.' },
+      firstApp: { title: 'ثبّت تطبيقك الأول أو أنشئه', todo: 'ثبّت تطبيقًا من السوق، أو أنشئ تطبيقك الخاص في App Studio.', done: 'يوجد تطبيق خاص بك في الصفحة الرئيسية.', action: 'السوق' },
       firstRecord: { title: 'أضف سجلك الأول', todo: 'لم ينشئ أحد سجلًا في تطبيقاتك بعد.', done: 'تم إنشاء سجل في تطبيقاتك.', action: 'فتح التطبيق' },
     },
     error: {
@@ -3814,6 +3825,7 @@ const ar = {
         openAsList: 'فتح كقائمة',
         openEntryPage: 'فتح صفحة الإدخال',
         openEntryPageHint: 'تعرض صفحة الإدخال كل التغييرات على السجل نفسه، الأحدث أولاً.',
+        idNotCopied: 'لم ينسخ المتصفح المعرّف. حدّده هنا وانسخه بنفسك.',
         openPresetAsList: 'فتح {{label}} كقائمة',
         presets: 'إعدادات مسبقة',
         presetOtherSource: 'يقرأ هذا العرض مصدر بيانات آخر.',
@@ -5222,6 +5234,12 @@ const ar = {
     bulkDeleteConfirmTitle_other: "حذف {{count}} من سجلات {{label}}؟",
     deleteConfirmButton: "حذف",
     deleteCascade: "سيؤدي هذا أيضًا إلى حذف السجلات المرتبطة في: {{objects}}.",
+    deleteClears: "سيؤدي هذا أيضًا إلى مسح الإشارة إلى هذا السجل في: {{references}}.",
+    deleteClearsEntry: "{{object}} ({{field}})",
+    deleteClearsEntryCounted: "{{object}} ({{field}}): {{total}}",
+    deleteClearsCountNote: "يشمل العدد السجلات التي يمكنك رؤيتها فقط.",
+    deleteClearsMany: "ستُمسح أيضًا الإشارات إلى ما تحذفه في سجلات أخرى.",
+    bulkDeleteClears: "سيؤدي هذا أيضًا إلى مسح الإشارات إلى هذه السجلات في: {{objects}}.",
     bulkDeleteSuccess: "تم حذف {{count}} سجل(ات) {{label}}",
     bulkDeleteSuccess_zero: "تم حذف {{count}} من سجلات {{label}}",
     bulkDeleteSuccess_one: "تم حذف {{count}} من سجلات {{label}}",
@@ -6417,6 +6435,15 @@ const ar = {
     daysAgo_other: 'قبل {{count}} يوم',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "هل تريد نشر «{{name}}»؟",
+      title: "هل تريد النشر والفتح للجميع؟",
+      opens: "بمجرد النشر يصبح متاحًا فورًا: يمكن لأي شخص لديه العنوان إرساله دون تسجيل الدخول.",
+      unread: "تعذّر التحقق من: {{names}}. إذا كان نموذجًا عامًا، فسيتمكن أي شخص لديه عنوانه من إرساله بعد النشر.",
+      switchOff: "يمكنك إيقاف أي نموذج في أي وقت من الإعداد ← النماذج العامة.",
+      publish: "النشر والتفعيل",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "ستظهر السجلات هنا بعد النشر",

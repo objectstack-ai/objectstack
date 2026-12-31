@@ -248,7 +248,7 @@ export class ApprovalsServicePlugin implements Plugin {
       // #7234 — order inside the slot is ARRAY ORDER: `applyNavContributions`
       // does `group.children.push(...c.items)` per contribution (sorted by
       // `priority`), so the array below IS the rendered order: Requests,
-      // Action History, Delegations, as the epic's table lists them. Do not
+      // Approval History, Delegations, as the epic's table lists them. Do not
       // reorder without meaning to.
       //
       // No Approvals Inbox entry (ruling D2, #39058): `approvals:inbox` is the
@@ -257,7 +257,7 @@ export class ApprovalsServicePlugin implements Plugin {
       // administration page, so Setup does not list it. The three object
       // entries are the administrator's view of the engine's own tables,
       // behind the group's `manage_platform_settings` gate; a request opened
-      // from Requests is its record page, whose decision panel
+      // from Approval Requests is its record page, whose decision panel
       // (`SysApprovalRequestDetailPage`) is the surface a decision is taken on.
       //
       // `nav_approval_requests` names `all_requests` explicitly: an entry that
@@ -287,9 +287,9 @@ export class ApprovalsServicePlugin implements Plugin {
           group: 'group_routing_approvals',
           priority: 100,
           items: [
-            { id: 'nav_approval_requests', type: 'object', label: 'Requests', objectName: 'sys_approval_request', viewName: 'all_requests', icon: 'inbox', requiresObject: 'sys_approval_request' },
-            { id: 'nav_approval_actions', type: 'object', label: 'Action History', objectName: 'sys_approval_action', icon: 'history', requiresObject: 'sys_approval_action' },
-            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', viewName: 'active', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+            { id: 'nav_approval_requests', type: 'object', label: 'Approval Requests', keywords: ['Requests'], objectName: 'sys_approval_request', viewName: 'all_requests', icon: 'inbox', requiresObject: 'sys_approval_request' },
+            { id: 'nav_approval_actions', type: 'object', label: 'Approval History', objectName: 'sys_approval_action', icon: 'history', requiresObject: 'sys_approval_action' },
+            { id: 'nav_approval_delegations', type: 'object', label: 'Approval Delegations', keywords: ['Delegations (OOO)'], objectName: 'sys_approval_delegation', viewName: 'active', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
           ],
         },
         {

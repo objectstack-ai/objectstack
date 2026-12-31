@@ -148,6 +148,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 });
 
 vi.mock('./packageSummaryRead', () => ({
+  fetchUnloadedPackageSummaries: vi.fn(async () => new Map()),
   // objectstack#36903 — a flow opens in the area now, whose courtesy gate reads
   // the listed packages.
   fetchListedPackageSummaries: vi.fn(

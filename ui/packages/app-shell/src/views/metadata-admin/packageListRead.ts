@@ -11,7 +11,8 @@
  *    (`GET /api/v1/packages`) is megabytes on an environment with a large app,
  *    and grows with every app installed. ⛔ This page never reads the full list.
  *  - ONE package's manifest whole: `GET /api/v1/packages/:id`, when its detail
- *    sheet opens. The sheet's Description and its View info form draw it;
+ *    sheet opens. The sheet's Description and its View info form draw it, and
+ *    a refused package's reason (`errorMessage`, objectstack#46686);
  *    everything else on the sheet is on the list's row.
  *
  * A member the list comes to need is added to the summary's declaration first.
@@ -37,7 +38,7 @@ export async function readPackageListRows<Row>(): Promise<Row[]> {
 /** One package's manifest as the detail sheet holds it: on the wire, read, or refused with the server's sentence. */
 export type PackageManifestRead =
   | { state: 'reading'; manifest: null }
-  | { state: 'read'; manifest: PackageManifestRow }
+  | { state: 'read'; manifest: PackageManifestRow; errorMessage?: string }
   | { state: 'failed'; manifest: null; message: string | null };
 
 const READING: PackageManifestRead = { state: 'reading', manifest: null };
@@ -59,11 +60,16 @@ export function usePackageManifest(
     if (!open || id === undefined) return;
     let current = true;
     setHeld({ id, read: READING });
-    packagesApiJson<{ manifest?: PackageManifestRow } | null>(`${PACKAGES_API}/${encodeURIComponent(id)}`).then(
+    packagesApiJson<{ manifest?: PackageManifestRow; errorMessage?: string } | null>(`${PACKAGES_API}/${encodeURIComponent(id)}`).then(
       (row) => {
         if (!current) return;
         const manifest = row?.manifest;
-        setHeld({ id, read: manifest ? { state: 'read', manifest } : { state: 'failed', manifest: null, message: null } });
+        setHeld({
+          id,
+          read: manifest
+            ? { state: 'read', manifest, errorMessage: row.errorMessage }
+            : { state: 'failed', manifest: null, message: null },
+        });
       },
       (err: unknown) => {
         if (!current) return;

@@ -302,6 +302,10 @@ say holds for everybody who has the set, as soon as the push is done. A set with
 accepts it in Setup. A position with `renamedFrom` makes the server move the holders of
 the old position to it.
 
+A position may give a permission set of the platform or of another package. When neither
+the files nor the server hold a set of that name, `os push` says so before it asks: the
+position is published, and that name gives its holders nothing.
+
 A set or a position whose file is gone is deleted on the server only when nobody holds it
 and, for a set, no position gives it. Otherwise the push names it, and the next push tries again.
 
@@ -322,8 +326,14 @@ os validate
 
 [`os validate`](/docs/deployment/cli#os-validate) checks every syncable package of the
 project as `os push` does before it looks at a server, and names what is wrong by file
-and line. It needs no server and no key, so it also runs in CI. What only the server
-can tell, such as a change that would lose data, is said by the push.
+and line. It also runs the rules that a server's publish runs, so it finds a lookup to an
+object that does not exist, a list column that is no field, a script or a condition that
+does not parse, or a report row that its dataset lacks. It needs no server and no key, so
+it also runs in CI.
+
+What only the server can tell is said by the push, such as a change that would lose data.
+An object of another package counts as missing until the manifest names that package in
+`dependencies`; from then on, whether the object exists is for the server to say.
 
 ## Push the files to a server
 
@@ -359,6 +369,12 @@ object, is refused, and no item of the package changes. If it is meant, name it:
 `--allow-data-loss object/leave_request`. The push then lists what changes in that item and
 asks on a terminal, on a local server too, and `--yes` does not answer that question. Deleting an object
 takes it out of the app and leaves its table and records in the database.
+
+A new field name is read as one field dropped and another added, so it is refused too.
+Declare the old name on the field, `deputy: Field.text({ renamedFrom: ['stand_in'] })`, and
+the push goes through: the server renames the column, and every record keeps its value.
+Change the places that name the field, such as a view, in the same push. A rename that
+the database cannot carry out is still refused, with the reason.
 
 A change of the manifest in `index.ts` is sent first and by itself. It stays when
 the items are refused after it.

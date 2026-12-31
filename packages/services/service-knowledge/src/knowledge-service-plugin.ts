@@ -13,7 +13,7 @@ import type {
   QueueMessage,
 } from '@objectstack/spec/contracts';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
-import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE, SEGMENTER_SERVICE, type ISegmenterService } from '@objectstack/spec/contracts';
+import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE, SEGMENTER_SERVICE, type II18nService, type ISegmenterService } from '@objectstack/spec/contracts';
 import {
   createEmbedderFromSettings,
   embedderSettingsHost,
@@ -49,6 +49,7 @@ import { KnowledgeSourceLoader } from './knowledge-source-loader.js';
 import { reconcileRunError, syncAttemptError } from './knowledge-sync-state.js';
 import { flushSyncBacklog } from './knowledge-sync-backlog.js';
 import { SEARCH_TERM_HOOK_PACKAGE, bindSearchTermHooks } from './knowledge-search-terms.js';
+import { SOURCE_LABEL_HOOK_PACKAGE, bindSourceLabelHook, indexedSourcesOf } from './knowledge-source-labels.js';
 import { registerTermPreviewAction } from './knowledge-term-preview.js';
 import { registerStopWordAddAction } from './knowledge-stop-word-add.js';
 import { KNOWLEDGE_SOURCE_TYPE } from './knowledge-source-registry.js';
@@ -695,8 +696,19 @@ export class KnowledgeServicePlugin implements Plugin {
     if (bindSearchTermHooks(hookEngine, this.service)) {
       this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SEARCH_TERM_HOOK_PACKAGE));
     }
+    // [#47437] A source's name on its sync-state row, in the reader's language.
+    const readI18n = (): Partial<II18nService> | undefined => {
+      try {
+        return ctx.getService<Partial<II18nService> | undefined>('i18n') ?? undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    if (bindSourceLabelHook(hookEngine, indexedSourcesOf(this.service), readI18n)) {
+      this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SOURCE_LABEL_HOOK_PACKAGE));
+    }
     // [#38710 step 3] The handlers of `sys_search_term.preview_terms`
-    // (Setup → Apps & AI → Search Terms → Preview Terms) and `add_stop_word`
+    // (Setup → Integrations & Developer → Search Terms → Preview Terms) and `add_stop_word`
     // (one offered stop word, written as the caller), which the segmenter's object declares and the
     // platform action door gates on `manage_platform_settings`: they read
     // through this service's own cut and the stores' counts.
@@ -1645,9 +1657,10 @@ function registerSyncStateObject(ctx: PluginContext, version: string): boolean {
     description: 'Registers sys_knowledge_sync_state (one row per knowledge source: last build, failed syncs) and its Setup entry.',
     objects: [SysKnowledgeSyncState],
     navigationContributions: [
-      // [#39058] After the Knowledge settings entry (priority 250, same group:
-      // Apps & AI, named directly).
-      { app: 'setup', group: 'group_apps_ai', priority: 251, items: [knowledgeSyncStateNavItem()] },
+      // [#47491] In the folded Integrations & Developer group, after Search
+      // Terms (510): a page to read when a source stops answering, not one to
+      // set up. The Knowledge settings page stays in Apps & AI.
+      { app: 'setup', group: 'group_integrations_dev', priority: 511, items: [knowledgeSyncStateNavItem()] },
     ],
   });
   return true;

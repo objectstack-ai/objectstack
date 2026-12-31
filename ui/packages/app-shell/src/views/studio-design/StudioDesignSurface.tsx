@@ -163,6 +163,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     pkgEntry,
     setPkgEntry,
     pkgMissing,
+    pkgNotLoaded,
     readOnly,
     baseRead,
     pairId,
@@ -212,7 +213,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     pillarPendingDrafts,
   } = useStudioDraftLedger({ draftScope, publishNonce, setDraftNonce, locale });
 
-  const { openAccessRef, doPublish } = useStudioPublishAction({
+  const { openAccessRef, doPublish, publicFormQuestion } = useStudioPublishAction({
     shellClient,
     packageId,
     pairId,
@@ -361,6 +362,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         packageId={packageId}
         tab={tab}
         pkgMissing={pkgMissing}
+        pkgNotLoaded={pkgNotLoaded}
         pkgEntry={pkgEntry}
         pkgWritable={pkgWritable}
         readOnly={readOnly}
@@ -390,6 +392,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
         onPackageChanged={onPackageChanged}
         overviewRefresh={overviewRefresh}
       />
+      {publicFormQuestion}
     </StudioSurfaceFrame>
   );
 }

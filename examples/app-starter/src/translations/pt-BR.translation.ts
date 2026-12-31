@@ -185,4 +185,7 @@ export const ptBR: TranslationData = {
       description: 'Consulta e exporta empresas, contatos e artigos de ajuda.',
     },
   },
+  knowledgeSources: {
+    biz_articles: { label: 'Artigos de ajuda', description: 'Os artigos de ajuda publicados, um trecho por seção.' },
+  },
 };

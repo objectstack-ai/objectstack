@@ -349,9 +349,10 @@ export default class Validate extends Command {
       }
 
       // 0b. [ADR-0171 D3] The syncable packages, which no config imports: the
-      //     check `os push` and `os pull` make of their files, with no server and
-      //     no key. Ahead of the config, whose own refusals would hide it, and all
-      //     there is to check in a project that has such packages and no config.
+      //     check `os push` and `os pull` make of their files, and the rules of a
+      //     server's publish, with no server and no key. Ahead of the config, whose
+      //     own refusals would hide it, and all there is to check in a project that
+      //     has such packages and no config.
       const projectRoot = args.config === undefined ? process.cwd() : dirname(resolve(args.config));
       const { ids: syncablePackages, stops } = await judgeSyncablePackages(projectRoot);
       if (stops.length > 0) {

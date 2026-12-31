@@ -753,8 +753,6 @@ describe('objectstack#30220 — FormPage judges requiredWhen on an Edit as a tra
   });
 
   it('CONTROL: clearing the value of a record that complied is still refused', async () => {
-    const { toast } = await import('sonner');
-    vi.mocked(toast.error).mockClear();
     const user = userEvent.setup();
     const { container } = renderEdit({
       priority: 'low',
@@ -769,7 +767,7 @@ describe('objectstack#30220 — FormPage judges requiredWhen on an Edit as a tra
     expect(controlFor(container, 'notes')).toBeRequired();
     expect(labelFor(container, 'notes').textContent).toContain('*');
     await user.click(screen.getByRole('button', { name: /submit/i }));
-    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled());
+    await waitFor(() => expect(document.getElementById('f_notes-error')).toBeInTheDocument());
     expect(writes()).toHaveLength(0);
   });
 });

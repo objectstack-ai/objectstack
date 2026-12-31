@@ -118,9 +118,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "알림 전송",
-    pluralLabel: "알림 전송",
-    description: "수신자 × 채널별 영속 전송 발신함입니다.",
+    label: "발송 기록",
+    pluralLabel: "발송 기록",
+    description: "각 알림을 누구에게, 어떤 채널로 보냈고 발송에 성공했는지 보여 줍니다. 시스템이 기록하며 보기만 할 수 있습니다.",
     fields: {
       id: {
         label: "전송 ID"
@@ -208,7 +208,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "최근",
         emptyState: {
           title: "발송 기록 없음",
-          message: "아직 누구에게도 알림을 보내지 않았습니다."
+          message: "알림을 보내면 받는 사람과 채널마다 한 행이 생깁니다. 누군가 알림을 받지 못했다고 할 때 여기에서 확인하세요."
         }
       }
     }
@@ -339,7 +339,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP 전송",
     pluralLabel: "HTTP 전송",
-    description: "웹훅과 플로가 보내는 아웃바운드 HTTP 호출로, 호출마다 한 행이며 전송 상태를 함께 기록합니다.",
+    description: "웹훅과 백그라운드로 보내는 플로 단계가 외부 시스템을 호출한 내역과 성공 여부입니다. 시스템이 기록하며 보기만 할 수 있습니다.",
     fields: {
       id: {
         label: "전송 ID",
@@ -453,7 +453,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "최근"
+        label: "최근",
+        emptyState: {
+          title: "아직 외부 호출 없음",
+          message: "웹훅이나 백그라운드로 보내는 플로 단계가 외부 시스템을 호출하면 여기에 나타납니다. 외부 시스템이 데이터를 받지 못했다고 할 때 여기에서 확인하세요."
+        }
       },
       failures: {
         label: "실패"

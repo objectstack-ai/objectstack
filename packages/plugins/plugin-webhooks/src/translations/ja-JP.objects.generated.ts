@@ -84,7 +84,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "管理元",
-        help: "この Webhook の出どころ: 管理者 = Setup または API で作成 / パッケージ = 旧バージョンが残した、アプリ組み込み Webhook のコピー（現在は作成されません）/ プラットフォーム = 予約済み。",
+        help: "この Webhook の出どころ: 管理者 = セットアップまたは API で作成 / パッケージ = 旧バージョンが残した、アプリ組み込み Webhook のコピー（現在は作成されません）/ プラットフォーム = 予約済み。",
         options: {
           platform: "プラットフォーム",
           package: "パッケージ",

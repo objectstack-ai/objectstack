@@ -15,7 +15,7 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 // the schema module loads on first need (`./loadSpecDataValueSchemas.js`,
 // #40029). `resolveFieldScale` is the same kind of ask: the width an ABSENT
 // `scale` means is the protocol's answer, not this package's (objectui#9843).
-import { resolveFieldScale } from '@objectstack/spec/browser-safe';
+import { PHONE_FIELD_VALUE_RE, resolveFieldScale } from '@objectstack/spec/browser-safe';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from './loadSpecDataValueSchemas.js';
 import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
@@ -4731,6 +4731,15 @@ export function buildValidationRules(field: any): any {
     };
   }
 
+  // Phone validation: the server's own pattern, read from the spec.
+  if (field.type === 'phone') {
+    rules.pattern = {
+      value: PHONE_FIELD_VALUE_RE,
+      message: undefined,
+      messageKey: 'validation.phone',
+    };
+  }
+
   // Stored-value validation for `location` (objectui#6744). See
   // `buildLocationStoredValueValidator` for what this rule is and what it is
   // deliberately not.
@@ -5580,6 +5589,10 @@ export {
 // face and the flow designer's approver picker all build it here.
 export { mergeQueueCandidates, queueCandidateLabel, type QueueCandidate } from './widgets/queueCandidates.js';
 export * from './widgets/RecordPickerDialog.js';
+// The searchable list of every IANA time zone, named by city in the reader's
+// language (objectstack#47383): the settings page's default time zone.
+export { TimeZonePicker, type TimeZonePickerProps } from './widgets/TimeZonePicker.js';
+export type { TimeZoneOption } from './widgets/timeZones.js';
 // Shared picker-column derivation (ADR-0085 highlightFields → displayFields →
 // schema walk) — consumed by LookupField AND by RelatedList's Add-picker so a
 // lookup picker and a related-list Add dialog of the same object agree on
@@ -5722,6 +5735,10 @@ export function loadDrawnMarkdownHeadings(): Promise<typeof import('./widgets/ma
   return import('./widgets/MarkdownContent.js').then((m) => m.drawnMarkdownHeadings);
 }
 export type { DrawnMarkdownHeading } from './widgets/markdownHeadings.js';
+
+// The rules of `buildValidationRules` applied to one value, for a host that
+// holds its own values: the inline grid and the public form page.
+export { fieldRuleRefusals, type FieldRuleRefusal } from './fieldRuleRefusals.js';
 
 // Initialize registry
 registerAllFields();

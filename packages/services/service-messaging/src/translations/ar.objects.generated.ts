@@ -118,9 +118,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "تسليم الإشعار",
-    pluralLabel: "عمليات تسليم الإشعارات",
-    description: "صندوق صادر دائم للتسليم لكل مستلِم × قناة.",
+    label: "سجل الإرسال",
+    pluralLabel: "سجل الإرسال",
+    description: "إلى من أُرسل كل إشعار، وعبر أي قناة، وهل نجح الإرسال. يكتبه النظام وهو للعرض فقط.",
     fields: {
       id: {
         label: "معرّف التسليم"
@@ -208,7 +208,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الأحدث",
         emptyState: {
           title: "لا توجد عمليات إرسال",
-          message: "لم يُرسَل شيء إلى أي أحد بعد."
+          message: "يضيف كل إشعار صفًا لكل شخص وقناة يُرسل إليهما. راجع هذه الصفحة عندما يقول أحدهم إن إشعارًا لم يصله."
         }
       }
     }
@@ -339,7 +339,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "تسليم HTTP",
     pluralLabel: "عمليات تسليم HTTP",
-    description: "استدعاءات HTTP صادرة تجريها خطافات الويب والتدفقات، صف لكل استدعاء، مع حالة تسليمه.",
+    description: "استدعاءات الأنظمة الخارجية من خطافات الويب ومن خطوات التدفق التي تُرسل في الخلفية، وهل نجح كل منها. يكتبه النظام وهو للعرض فقط.",
     fields: {
       id: {
         label: "معرّف التسليم",
@@ -453,7 +453,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "الأحدث"
+        label: "الأحدث",
+        emptyState: {
+          title: "لا توجد استدعاءات صادرة بعد",
+          message: "تظهر الصفوف عندما يستدعي خطاف ويب، أو خطوة تدفق تُرسل في الخلفية، نظامًا خارجيًا. راجع هذه الصفحة عندما يقول ذلك النظام إنه لم يستلم شيئًا."
+        }
       },
       failures: {
         label: "الإخفاقات"

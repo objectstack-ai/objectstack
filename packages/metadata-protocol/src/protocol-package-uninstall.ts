@@ -460,9 +460,12 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
  */
 const PACKAGE_SEAM_UNREADABLE = Symbol.for('objectstack.service-package.seam-unreadable');
 
+/** [#46686] The key a stored row carries the reason under when this process's boot refused to load it; read the same way. */
+const PACKAGE_LOAD_REFUSAL = Symbol.for('objectstack.service-package.load-refusal');
+
 /** The `package` slot members the uninstall calls (`PackageService`, `@objectstack/service-package`). */
 interface StoredPackages {
-    get?(id: string): Promise<{ version?: unknown; manifest?: unknown } | null>;
+    get?(id: string): Promise<{ version?: unknown; manifest?: unknown; [PACKAGE_LOAD_REFUSAL]?: string } | null>;
     delete?(id: string): Promise<unknown>;
 }
 
@@ -470,6 +473,12 @@ interface StoredPackages {
 interface UnloadedPackage {
     readonly manifest: unknown;
     readonly version?: string;
+    /**
+     * [#46686] The status the `/packages` doors serve it with: `installing`, it
+     * waits for a restart, or `error`, the boot refused it. The uninstall
+     * refusal's advice about a pair turns on which.
+     */
+    readonly status: 'installing' | 'error';
 }
 
 /**
@@ -500,6 +509,7 @@ async function readUnloadedPackages(
         if (!row) continue;
         unloaded.set(id, {
             manifest: row.manifest,
+            status: row[PACKAGE_LOAD_REFUSAL] === undefined ? 'installing' : 'error',
             ...(typeof row.version === 'string' && row.version !== '' ? { version: row.version } : {}),
         });
     }

@@ -155,6 +155,10 @@ describe('findPendingQuestion — the card stays away', () => {
     expect(findPendingQuestion(messages, 'ready', { toolDecisions: { call_w: { state: 'pending' } } })).toBeNull();
     expect(findPendingQuestion(messages, 'ready', { toolDecisions: { call_w: { state: 'success' } } }))
       .not.toBeNull();
+    // A failed press: the approval still comes first only while it still waits (objectstack#46906).
+    const failed = { state: 'error', message: 'Bad gateway' } as const;
+    expect(findPendingQuestion(messages, 'ready', { toolDecisions: { call_w: { ...failed, stillPending: true } } })).toBeNull();
+    expect(findPendingQuestion(messages, 'ready', { toolDecisions: { call_w: failed } })).not.toBeNull();
   });
 
   it('when the user skipped it on this device', () => {

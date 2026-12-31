@@ -118,9 +118,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Entrega de notificación",
-    pluralLabel: "Entregas de notificación",
-    description: "Bandeja de salida persistente de entregas por destinatario × canal.",
+    label: "Registro de envíos",
+    pluralLabel: "Registro de envíos",
+    description: "A quién se envió cada notificación, por qué canal y si el envío se completó. Lo escribe el sistema; solo lectura.",
     fields: {
       id: {
         label: "ID de entrega"
@@ -208,7 +208,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Recientes",
         emptyState: {
           title: "Sin envíos",
-          message: "Todavía no se ha enviado nada a nadie."
+          message: "Cada notificación añade una fila por cada persona y canal al que se envía. Ven aquí cuando alguien diga que no le llegó una notificación."
         }
       }
     }
@@ -339,7 +339,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "Entrega HTTP",
     pluralLabel: "Entregas HTTP",
-    description: "Llamadas HTTP salientes de los webhooks y los flujos, una fila por llamada, con su estado de entrega.",
+    description: "Llamadas a sistemas externos de los webhooks y de los pasos de flujo que envían en segundo plano, y si cada una se completó. Lo escribe el sistema; solo lectura.",
     fields: {
       id: {
         label: "ID de entrega",
@@ -453,7 +453,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recientes"
+        label: "Recientes",
+        emptyState: {
+          title: "Aún no hay llamadas salientes",
+          message: "Aparecen filas cuando un webhook, o un paso de flujo que envía en segundo plano, llama a un sistema externo. Ven aquí cuando ese sistema diga que no recibió nada."
+        }
       },
       failures: {
         label: "Fallidas"

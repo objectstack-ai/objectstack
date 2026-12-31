@@ -180,4 +180,7 @@ export const fr: TranslationData = {
       description: 'Consulte et exporte les entreprises, contacts et articles d\'aide.',
     },
   },
+  knowledgeSources: {
+    biz_articles: { label: 'Articles d\'aide', description: 'Les articles d\'aide publiés, un passage par section.' },
+  },
 };

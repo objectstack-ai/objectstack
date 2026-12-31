@@ -553,12 +553,21 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     let landed = false;
     try {
       const baseRecord = baseRecordRef.current;
+      // The page behind the edit state shows the stored record: leaving it,
+      // with the re-read a conflict owes, loads the other version.
+      let leftForTheirs = false;
+      const onLoadTheirs = () => {
+        leftForTheirs = true;
+        outdatedRef.current = true;
+        cancel();
+      };
       const outcome = tables.length === 0
         // The record alone: a plain update.
-        ? await saveWithOcc({ dataSource, objectName, recordId, payload: draft, baseRecord })
+        ? await saveWithOcc({ dataSource, objectName, recordId, payload: draft, baseRecord, onLoadTheirs })
         : await attemptSave((options) => saveBatchWithOcc({
             dataSource,
             options,
+            onLoadTheirs,
             operations: ops,
             baseRecords: masterDetailBaseRecords(
               ops,
@@ -567,9 +576,10 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
               tables,
             ),
           }));
-      // "Keep editing": nothing was written, and every edit stays.
+      // Nothing was written. "Keep editing": every edit stays, and the page's
+      // copy is behind the stored record until it is read again.
       if (outcome.status === 'cancelled') {
-        outdatedRef.current = true;
+        if (!leftForTheirs) outdatedRef.current = true;
         return;
       }
       landed = true;

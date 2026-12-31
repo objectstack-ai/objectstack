@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { SysApiKey, SysSession } from '@objectstack/platform-objects/identity';
 import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON, SSO_PROVIDER_DELETED_REVOKE_REASON } from './forced-reset-revocation';
@@ -5,30 +7,58 @@ import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session';
 import { ADMINISTRATOR_SUSPENDED_REVOKE_REASON } from './api-key-restore-guard';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation';
 import { INTERACTIVE_REVOKE_REASON } from './session-tombstone';
+import { OPENED_AS_PAST_LIFETIME_REVOKE_REASON } from './opened-as-sessions-end-at-upgrade';
+import { SSO_SIGN_IN_RENEWAL_REVOKE_REASON } from './sso-provider-lifecycle';
 import { managedExtensionEditableFields, managedExtensionFields } from './managed-extension-fields';
 
-// `sys_session.revoke_reason` is free text; its description is the only
-// published vocabulary, so a value this producer writes must be named there.
+// `sys_session.revoke_reason` is a readonly select, and its options are what an
+// administrator reads in place of the stored code. A readonly select does not
+// refuse a value outside its options, so a producer whose value is missing
+// shows its raw code: the options are held equal to what the producers write.
 describe('sys_session.revoke_reason vocabulary', () => {
-  it('names the value a forced reset writes', () => {
-    expect(FORCED_RESET_REVOKE_REASON).toBe('admin_password_reset');
-    const description = String((SysSession.fields as any).revoke_reason.description);
-    expect(description).toContain(FORCED_RESET_REVOKE_REASON);
+  const field = (SysSession.fields as any).revoke_reason;
+  const options = (field.options as Array<{ label: string; value: string }>);
+
+  /** This package's source, tests left out. */
+  const sources = readdirSync(import.meta.dirname)
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    .map((name) => ({ name, text: readFileSync(join(import.meta.dirname, name), 'utf8') }));
+
+  /** Values of `sys_api_key.revoked_reason` alone: no session is ended with them. */
+  const API_KEY_ONLY = [ADMINISTRATOR_SUSPENDED_REVOKE_REASON, SCIM_DEACTIVATION_REVOKE_REASON];
+
+  /** The declared `…_REVOKE_REASON` constants, exported or not. */
+  const declared = sources.flatMap(({ text }) =>
+    [...text.matchAll(/const \w*(?:REVOKE|PROVIDER_DELETED)_REASON\s*(?::\s*string\s*)?= '([^']+)'/g)].map((m) => m[1]!));
+
+  /** Literals assigned on the way to the column in the files that write it. */
+  const literal = sources
+    .filter(({ text }) => /\brevoke_reason: /.test(text))
+    .flatMap(({ text }) => [...text.matchAll(/(?:\brevoke_reason: |^.*\breason = )'([a-z_]+)'/gm)].map((m) => m[1]!));
+
+  it('the source scan reads both kinds of producer', () => {
+    expect(declared).toEqual(expect.arrayContaining([
+      FORCED_RESET_REVOKE_REASON, DEV_SEED_RETIRED_REVOKE_REASON, SSO_PROVIDER_DELETED_REVOKE_REASON,
+      MEMBERSHIP_ENDED_REVOKE_REASON, OPENED_AS_PAST_LIFETIME_REVOKE_REASON, SSO_SIGN_IN_RENEWAL_REVOKE_REASON,
+      ...API_KEY_ONLY,
+    ]));
+    expect([...new Set(literal)].sort()).toEqual(['absolute_max', 'concurrent_cap', 'idle_timeout', 'ip_not_allowed']);
   });
 
-  it('names the value the development-seed retirement writes', () => {
-    expect(DEV_SEED_RETIRED_REVOKE_REASON).toBe('dev_seed_retired');
-    const description = String((SysSession.fields as any).revoke_reason.description);
-    expect(description).toMatch(new RegExp(`\\b${DEV_SEED_RETIRED_REVOKE_REASON}\\b`));
+  it('is a readonly select whose options are exactly the values the producers write', () => {
+    expect(field.type).toBe('select');
+    expect(field.readonly).toBe(true);
+    const written = new Set([...declared, ...literal, ...Object.values(INTERACTIVE_REVOKE_REASON)]);
+    for (const value of API_KEY_ONLY) written.delete(value);
+    expect(options.map((o) => o.value).sort()).toEqual([...written].sort());
   });
 
-  it('names every value the interactive-revoke ledger writes, the password-reset doors\' included', () => {
-    const description = String((SysSession.fields as any).revoke_reason.description);
-    const written = [...new Set(Object.values(INTERACTIVE_REVOKE_REASON))].sort();
-    expect(written).toEqual(['admin', 'password_reset', 'user_revoked']);
-    for (const value of written) {
-      expect({ value, named: new RegExp(`\\b${value}\\b`).test(description) }).toEqual({ value, named: true });
+  it('labels every value in words, and names no code in the description', () => {
+    for (const { label, value } of options) {
+      expect({ value, label }).toEqual({ value, label: expect.stringMatching(/^[A-Z][a-z -]+/) });
+      expect(label).not.toBe(value);
     }
+    expect(String(field.description)).not.toMatch(/`|[a-z]_[a-z]/);
   });
 });
 
@@ -83,8 +113,8 @@ describe('sys_api_key.revoked_reason vocabulary', () => {
 
   it('reuses the session word for a membership ending, which sys_session.revoke_reason already names', () => {
     expect(MEMBERSHIP_ENDED_REVOKE_REASON).toBe('organization_membership_ended');
-    const description = String((SysSession.fields as any).revoke_reason.description);
-    expect(description).toContain(MEMBERSHIP_ENDED_REVOKE_REASON);
+    const values = ((SysSession.fields as any).revoke_reason.options as Array<{ value: string }>).map((o) => o.value);
+    expect(values).toContain(MEMBERSHIP_ENDED_REVOKE_REASON);
   });
 
   it('is declared an extension field of sys_api_key and is NOT on the D2 editable whitelist', () => {

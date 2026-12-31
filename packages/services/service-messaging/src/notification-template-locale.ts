@@ -13,9 +13,14 @@
  * for every organization, and the expression scope carries no language. So the
  * object declares none, and this `beforeInsert` hook supplies it, before the
  * record is validated: a write that leaves the language out still succeeds.
- * The console's create form opens on the same language: it reads
- * `organizationLocale` off `GET /auth/me/localization`, which resolves it
- * through the same ladder (`resolveOrganizationLocale` in `@objectstack/core`).
+ * The console's create form opens on `organizationLocale` from
+ * `GET /auth/me/localization`, which reads the same two rungs (the setting,
+ * then the app's default) but offers no guess to a person who can pick. The two
+ * ends differ where a rung is missing:
+ *  - neither names a language: that answer is `null` and the form opens empty;
+ *    this hook stores `en`;
+ *  - the host registers no `localization.locale` setting: that answer is `null`,
+ *    with a warning on each call; this hook takes the app's default.
  *
  * Insert only. A stored row keeps the language it says, and an update that
  * leaves `locale` out leaves it alone. A blank string is a value somebody

@@ -19,7 +19,7 @@ export const esES: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'Canal de correo',
-      description: 'Configuración de SMTP y del proveedor de correo transaccional.',
+      description: 'El servidor o proveedor que envía el correo de este sistema. Configúrelo para que salgan las invitaciones, los restablecimientos de contraseña y las notificaciones. Afecta a todo el sistema.',
       groups: {
         provider: { title: 'Proveedor', description: 'Elige cómo envía correo saliente este sistema.' },
         smtp: { title: 'SMTP' },
@@ -98,7 +98,7 @@ export const esES: PlatformTranslationData = {
 
     auth: {
       title: 'Métodos de inicio de sesión',
-      description: 'Inicio de sesión, registro y controles de las funciones de autenticación integradas.',
+      description: 'Cómo se registran e inician sesión las personas, y las reglas de contraseñas y sesiones. Cámbielo para abrir o restringir el acceso. Afecta a todas las personas de todo el sistema.',
       groups: {
         email_password: {
           title: 'Correo y contraseña',
@@ -275,7 +275,7 @@ export const esES: PlatformTranslationData = {
 
     sms: {
       title: 'Canal de SMS',
-      description: 'Configuración del proveedor de SMS para inicio de sesión con OTP, invitaciones y notificaciones.',
+      description: 'El proveedor que envía los SMS de este sistema. Configúrelo si quiere enviar por SMS códigos de inicio de sesión, invitaciones o notificaciones. Afecta a todo el sistema.',
       groups: {
         provider: { title: 'Proveedor', description: 'Elige cómo envía este sistema los SMS salientes.' },
         aliyun: { title: 'Aliyun SMS' },
@@ -311,7 +311,7 @@ export const esES: PlatformTranslationData = {
 
     company: {
       title: 'Información de la empresa',
-      description: 'Identidad de la entidad legal: nombre registrado, dirección, identificadores fiscales y contacto principal.',
+      description: 'Nombre legal, domicilio, identificadores fiscales y contacto principal de su empresa. Rellénelo al poner en marcha el sistema y actualícelo cuando cambien. Solo afecta a esta organización.',
       groups: {
         identity: { title: 'Identidad' },
         address: { title: 'Domicilio registrado' },
@@ -340,7 +340,7 @@ export const esES: PlatformTranslationData = {
 
     localization: {
       title: 'Idioma y región',
-      description: 'Zona horaria, idioma, país, moneda y año fiscal predeterminados.',
+      description: 'Zona horaria, idioma, país, moneda y año fiscal predeterminados de esta organización. Revíselos al poner en marcha el sistema: las fechas y los importes dependen de ellos. Solo afecta a esta organización.',
       groups: {
         region: { title: 'Región' },
         finance: { title: 'Finanzas' },
@@ -348,7 +348,7 @@ export const esES: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Zona horaria predeterminada',
-          help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid).',
+          help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Busque por ciudad o por nombre de zona horaria IANA (p. ej. Europe/Madrid).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Ángeles',
@@ -457,7 +457,7 @@ export const esES: PlatformTranslationData = {
 
     storage: {
       title: 'Almacenamiento de archivos',
-      description: 'Backend usado para adjuntos, exportaciones y subidas de usuarios.',
+      description: 'Dónde se guardan los adjuntos y los demás archivos subidos: en el disco de este servidor o en un almacenamiento de objetos. Decídalo antes de las primeras subidas. Afecta a todo el sistema.',
       groups: {
         adapter: { title: 'Backend', description: 'Elige dónde se almacenan los archivos subidos.' },
         local: { title: 'Local' },
@@ -497,8 +497,7 @@ export const esES: PlatformTranslationData = {
 
     ai: {
       title: 'Servicio de modelos de IA',
-      description:
-        'Proveedor de LLM, modelo y credenciales usados por el servicio de IA de la plataforma.',
+      description: 'El proveedor, el modelo y la clave que usa la IA de la plataforma. Configúrelo antes de usar las funciones de IA. Afecta a todo el sistema.',
       groups: {
         provider: { title: 'Proveedores',
           description: 'Activa cada proveedor cuyos modelos se puedan usar. El proveedor predeterminado está siempre activado.' },

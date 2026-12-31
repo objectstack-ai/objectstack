@@ -1179,6 +1179,10 @@ const pt = {
         columnEveryTable: "Cada tabela selecionada precisa ter esta coluna.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Escolha primeiro um objeto.",
+      fieldsMissing: "Este objeto não tem estes campos: {{fields}}. Altere a condição antes de salvar.",
+    },
     sharingRule: {
       record_unit: "Unidade de negócios do registro",
       record_unit_and_below: "Unidade de negócios do registro e subordinadas",

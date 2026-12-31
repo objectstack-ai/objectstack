@@ -1019,6 +1019,16 @@ export default withSharedTestLimits(defineConfig({
         find: /^@objectstack\/service-record-context$/,
         replacement: path.resolve(__dirname, '../services/service-record-context/src/index.ts'),
       },
+      // `setup-integrations-order.pin.test.ts` boots both to read the Setup menu
+      // entries they contribute (#47491): the verdict is about this checkout.
+      {
+        find: /^@objectstack\/service-knowledge$/,
+        replacement: path.resolve(__dirname, '../services/service-knowledge/src/index.ts'),
+      },
+      {
+        find: /^@objectstack\/service-segmenter$/,
+        replacement: path.resolve(__dirname, '../services/service-segmenter/src/index.ts'),
+      },
       // `serve-capability-identity.test.ts` imports the package as the `print`
       // provider and constructs `PrintServicePlugin` to read its registered
       // name. Resolved to source for the reason its neighbours give.

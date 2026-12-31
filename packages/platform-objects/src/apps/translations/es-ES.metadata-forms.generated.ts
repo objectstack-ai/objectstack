@@ -4563,11 +4563,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       description: {
         label: "Descripción",
-        helpText: "Descripción legible que se muestra en Setup."
+        helpText: "Descripción legible que se muestra en Configuración."
       },
       isDefault: {
         label: "Predeterminado",
-        helpText: "Concede este conjunto a todos los que inician sesión, mediante la posición integrada everyone. Un conjunto que declara la propia aplicación se concede al arrancar; uno de un paquete instalado se convierte en una sugerencia que un administrador confirma en Setup. Un conjunto con permisos de alto privilegio nunca se concede así. false por defecto."
+        helpText: "Concede este conjunto a todos los que inician sesión, mediante la posición integrada everyone. Un conjunto que declara la propia aplicación se concede al arrancar; uno de un paquete instalado se convierte en una sugerencia que un administrador confirma en Configuración. Un conjunto con permisos de alto privilegio nunca se concede así. false por defecto."
       },
       packageId: {
         label: "ID de paquete",

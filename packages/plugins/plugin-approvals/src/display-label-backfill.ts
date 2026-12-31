@@ -32,7 +32,10 @@
  *    (filled first), exactly what `actionRow` copies on a new action; an
  *    action whose request no longer exists keeps a null pointer, and its step
  *    label is its own humanized `step_name`;
- *  - action `acted_as_label` — `slotLabels(acted_as)`.
+ *  - action `acted_as_label` — `actedAsLabels`, the live writers' own rule: whom
+ *    the actor stood in for, and the empty string where the slot was their own.
+ *    A row that already holds a label keeps it, also one an earlier release
+ *    labelled with the actor's own name: this pass fills, it corrects nothing.
  *
  * ## Each row keeps its `updated_at`
  *
@@ -64,7 +67,7 @@
  */
 
 import { keysetWalk } from '@objectstack/types';
-import { prettifyMachineName, requestDisplayLabels, slateLabelOf } from './display-labels.js';
+import { prettifyMachineName, requestDisplayLabels, slateLabelOf, type ActedAs } from './display-labels.js';
 
 /**
  * The engine surface the fill needs — a structural subset of
@@ -81,10 +84,12 @@ export interface DisplayLabelBackfillEngine {
  * (`slotLabelSourceOf` in `approval-service.ts`): one label per slot, null for
  * a person slot whose name could not be read. It takes the whole page's slots
  * in one call, so a page costs one `sys_user` read (two when an email slot
- * does not resolve by id), never one per row.
+ * does not resolve by id), never one per row. `actedAsLabels` is the same for
+ * the slots actions took: the empty string where the slot was the actor's own.
  */
 export interface SlotLabelSource {
   slotLabels(slots: readonly string[]): Promise<Array<string | null>>;
+  actedAsLabels(actions: readonly ActedAs[]): Promise<Array<string | null>>;
 }
 
 /** What one run wrote. */
@@ -219,7 +224,7 @@ export async function backfillApprovalDisplayLabels(
   const actions = keysetWalk<Record<string, unknown>>(
     (q) => engine.find('sys_approval_action', {
       ...q,
-      fields: ['id', 'request_id', 'step_name', 'acted_as', 'step_label', 'object_name', 'record_id', 'acted_as_label', 'updated_at'],
+      fields: ['id', 'request_id', 'step_name', 'actor_id', 'acted_as', 'step_label', 'object_name', 'record_id', 'acted_as_label', 'updated_at'],
       context: SYSTEM_CONTEXT,
     }) as Promise<Record<string, unknown>[]>,
     {
@@ -249,10 +254,12 @@ export async function backfillApprovalDisplayLabels(
         if (pid) parents.set(pid, p);
       }
     }
-    const named = await pageLabels(
-      labels,
-      rows.filter((row) => !nonEmpty(row.acted_as_label)).map((row) => nonEmpty(row.acted_as)).filter((v): v is string => v !== null),
-    );
+    // Null, not empty: an empty label is an answer (`ACTED_FOR_THEMSELVES`).
+    const unlabelled = rows.filter((row) => nonEmpty(row.acted_as) && (row.acted_as_label ?? null) === null);
+    const answered = unlabelled.length
+      ? await labels.actedAsLabels(unlabelled.map((row) => ({ actedAs: nonEmpty(row.acted_as), actorId: nonEmpty(row.actor_id) })))
+      : [];
+    const actedAsLabels = new Map(unlabelled.map((row, i) => [row, answered[i] ?? null]));
     for (const row of rows) {
       const id = nonEmpty(row.id);
       if (!id) continue;
@@ -264,11 +271,8 @@ export async function backfillApprovalDisplayLabels(
       }
       if (parent && !nonEmpty(row.object_name) && nonEmpty(parent.object_name)) patch.object_name = parent.object_name;
       if (parent && !nonEmpty(row.record_id) && nonEmpty(parent.record_id)) patch.record_id = parent.record_id;
-      const actedAs = nonEmpty(row.acted_as);
-      if (actedAs && !nonEmpty(row.acted_as_label)) {
-        const actedAsLabel = named.get(actedAs) ?? null;
-        if (actedAsLabel) patch.acted_as_label = actedAsLabel;
-      }
+      const actedAsLabel = actedAsLabels.get(row) ?? null;
+      if (actedAsLabel !== null) patch.acted_as_label = actedAsLabel;
       if (!Object.keys(patch).length) continue;
       await engine.update('sys_approval_action', { id, ...patch, ...keptStamp(row) }, { context: PRESERVING_CONTEXT });
       actionsFilled++;

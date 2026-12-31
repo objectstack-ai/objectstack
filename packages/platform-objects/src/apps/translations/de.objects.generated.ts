@@ -573,7 +573,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Widerrufsgrund",
-        help: "Warum die Sitzung vorzeitig endete: zu lange inaktiv (`idle_timeout`), Höchstdauer erreicht (`absolute_max`), zu viele Sitzungen (`concurrent_cap`), Adresse nicht erlaubt (`ip_not_allowed`), vom Benutzer (`user_revoked`) oder von einem Administrator (`admin`) beendet, Organisationsmitgliedschaft beendet (`organization_membership_ended`), Passwort vom Benutzer (`password_reset`) oder von einem Administrator (`admin_password_reset`) zurückgesetzt, Entwicklungspasswort stillgelegt (`dev_seed_retired`), Single-Sign-On-Anbieter gelöscht (`sso_provider_deleted`) oder neue Anmeldung nötig, weil die Sitzung nicht festhielt, wie sie angemeldet wurde (`sso_sign_in_renewal`)."
+        help: "Warum die Sitzung vorzeitig endete. „Neue Anmeldung nötig“ bedeutet, dass die Sitzung nicht festhielt, wie sie angemeldet wurde; ihr Inhaber meldet sich noch einmal an.",
+        options: {
+          idle_timeout: "Zu lange inaktiv",
+          absolute_max: "Höchstdauer erreicht",
+          concurrent_cap: "Zu viele Sitzungen",
+          ip_not_allowed: "Adresse nicht erlaubt",
+          user_revoked: "Vom Benutzer beendet",
+          admin: "Von einem Administrator beendet",
+          organization_membership_ended: "Organisationsmitgliedschaft beendet",
+          password_reset: "Passwort vom Benutzer zurückgesetzt",
+          admin_password_reset: "Passwort von einem Administrator zurückgesetzt",
+          dev_seed_retired: "Entwicklungspasswort stillgelegt",
+          sso_provider_deleted: "Single-Sign-On-Anbieter gelöscht",
+          sso_sign_in_renewal: "Neue Anmeldung nötig"
+        }
       },
       sso_provider_id: {
         label: "SSO-Anbieter",
@@ -2900,7 +2914,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "SCIM-Verbindungsanmeldedaten",
     pluralLabel: "SCIM-Verbindungsanmeldedaten",
-    description: "Bearer-Anmeldedaten (Einweg-Digests), die SCIM-Bereitstellungsverbindungen authentifizieren",
+    description: "Anmeldedaten, mit denen ein Identitätsanbieter hier automatisch Konten anlegt und deaktiviert. Das Geheimnis wird nur einmal angezeigt, beim Ausstellen.",
     fields: {
       id: {
         label: "ID"
@@ -2954,7 +2968,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "Alle"
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine SCIM-Anmeldedaten",
+          message: "Nur nötig, wenn ein Identitätsanbieter die Konten hier verwalten soll. Verwenden Sie „Anmeldedaten ausstellen“ und tragen Sie das Geheimnis dann beim Identitätsanbieter ein."
+        }
       }
     },
     _actions: {
@@ -3437,7 +3455,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "Benachrichtigungsereignis",
     pluralLabel: "Benachrichtigungsereignisse",
-    description: "Jede Benachrichtigung, die die Plattform gesendet hat, eine Zeile pro Ereignis.",
+    description: "Jede Benachrichtigung, die das System gesendet hat, eine Zeile pro Ereignis. An wen sie ging und ob der Versand gelang, steht im Versandprotokoll.",
     fields: {
       id: {
         label: "Benachrichtigungs-ID"
@@ -3488,7 +3506,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Neueste",
         emptyState: {
           title: "Keine Ereignisse",
-          message: "Es wurden keine Benachrichtigungsereignisse ausgegeben."
+          message: "Für jede Benachrichtigung, die das System sendet, erscheint hier eine Zeile. Um alle zum Beispiel über eine geplante Wartung zu informieren, verwenden Sie „In-App-Nachricht senden“."
         }
       },
       by_topic: {
@@ -5107,7 +5125,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "Wechselkurs",
     pluralLabel: "Wechselkurse",
-    description: "Wechselkurse von der Hauswährung der Organisation zu einer Fremdwährung nach Gültigkeitsdatum – die Kurse, mit denen Fremdwährungsbeträge in die Hauswährung umgerechnet werden.",
+    description: "Kurse, mit denen Fremdwährungsbeträge in die Hauswährung Ihrer Organisation umgerechnet werden, eine Zeile pro Gültigkeitsdatum. Eine Änderung gilt für danach gespeicherte Beträge.",
     fields: {
       id: {
         label: "ID"
@@ -5140,7 +5158,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "1 Einheit der Hauswährung der Organisation (Setup → Unternehmenseinstellungen → Sprache und Region → Standardwährung) = Kurs Einheiten dieser Währung. Beispiel: Hauswährung USD, Währung EUR, Kurs 0,92 bedeutet 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Noch keine Wechselkurse",
-          message: "Fügen Sie pro Währung für jedes Datum, an dem sich ihr Kurs ändert, eine Zeile hinzu, zum Beispiel eine Zeile pro Währung zu Beginn jedes Monats."
+          message: "Nur nötig, wenn Sie Fremdwährungen verwenden. Fügen Sie pro Währung für jedes Datum, an dem sich ihr Kurs ändert, eine Zeile hinzu, zum Beispiel zu Beginn jedes Monats."
         }
       }
     }
@@ -5148,7 +5166,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Maßeinheit",
     pluralLabel: "Maßeinheiten",
-    description: "Die eigenen Maßeinheiten der Organisation, neben den Standardeinheiten, die jede Organisation hat – eine Zeile pro Einheit, benannt durch einen Code im Namespace der Organisation.",
+    description: "Die eigenen Maßeinheiten Ihrer Organisation, neben Standardeinheiten wie Kilogramm und Stück. Alle in der Organisation können sie verwenden.",
     fields: {
       id: {
         label: "ID"
@@ -5219,9 +5237,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Einstellung für Standardeinheit",
-    pluralLabel: "Einstellungen für Standardeinheiten",
-    description: "Mit wie vielen Dezimalstellen eine Menge in einer Standardmaßeinheit (KGM, H87, …) in dieser Organisation angezeigt wird – eine Zeile pro Standardeinheit, die die Organisation eingestellt hat.",
+    label: "Dezimalstellen der Standardeinheiten",
+    pluralLabel: "Dezimalstellen der Standardeinheiten",
+    description: "Mit wie vielen Dezimalstellen Standardeinheiten wie Kilogramm in dieser Organisation standardmäßig angezeigt werden, eine Zeile pro Einheit. Nur Anzeige: Gespeicherte Werte ändern sich nicht.",
     fields: {
       id: {
         label: "ID"
@@ -5257,7 +5275,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "Arbeitskalender",
     pluralLabel: "Arbeitskalender",
-    description: "Arbeitskalender: die wöchentlichen Arbeitszeiten, die Zeitzone, in der sie gelten, und bis wann die Feiertage gepflegt sind. Fälligkeitsdaten, die in Arbeitszeit gezählt werden, lesen sie.",
+    description: "Die wöchentlichen Arbeitszeiten, ihre Zeitzone und bis wann Feiertage erfasst sind. In Arbeitszeit gezählte Fälligkeiten, etwa Genehmigungsfristen, richten sich danach.",
     fields: {
       code: {
         label: "Code",
@@ -5319,7 +5337,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Alle",
         emptyState: {
           title: "Noch keine Arbeitskalender",
-          message: "Fügen Sie einen Kalender mit seinen wöchentlichen Arbeitszeiten hinzu, markieren Sie einen als Standard und erfassen Sie dann seine Feiertage und Ersatzarbeitstage."
+          message: "Fügen Sie einen hinzu, wenn Fälligkeiten wie Genehmigungsfristen nur Arbeitszeit zählen sollen. Erfassen Sie die wöchentlichen Arbeitszeiten, markieren Sie einen als Standard und erfassen Sie dann Feiertage und Ersatzarbeitstage."
         }
       },
       needs_maintenance: {
@@ -5339,7 +5357,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "Feiertag oder verschobener Arbeitstag",
     pluralLabel: "Feiertage und verschobene Arbeitstage",
-    description: "Datierte Abweichungen von einem Arbeitskalender: Feiertage, Ersatzarbeitstage und Betriebsruhen. Ein Arbeitstag trägt seine vollständigen Arbeitszeiten.",
+    description: "Tage, die von den wöchentlichen Arbeitszeiten abweichen: Feiertage, Ersatzarbeitstage und Betriebsruhen. Sie wirken auf Fälligkeiten, die mit ihrem Arbeitskalender gezählt werden.",
     fields: {
       id: {
         label: "ID"
@@ -5380,7 +5398,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "Wissens-Synchronisierungsstatus",
     pluralLabel: "Wissens-Synchronisierungsstatus",
-    description: "Eine Zeile pro Wissensquelle: ihr letzter Aufbau und ihre fehlgeschlagenen, noch nicht behobenen Datensatz-Synchronisierungen. Nur vom Wissensdienst geschrieben.",
+    description: "Ob jede Wissensquelle indiziert ist und ihre Datensätze synchron sind. Vom System geschrieben, nur zur Ansicht. Was nicht synchronisiert wurde, kann in KI-Antworten fehlen.",
     fields: {
       id: {
         label: "Quellenschlüssel",
@@ -5496,12 +5514,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Aktualisiert am"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine Wissensquelle indiziert",
+          message: "Eine Zeile erscheint, sobald das System eine Wissensquelle zum ersten Mal indiziert. Schauen Sie hier nach, wenn in KI-Antworten gerade geänderte Inhalte fehlen."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "Suchbegriff",
     pluralLabel: "Suchbegriffe",
-    description: "Wörter, die ein Administrator der Suche hinzufügt: eigene Wörter, die beim Zerlegen einer Frage ganz bleiben, und Stoppwörter, die daraus entfernt werden. Ein Satz für die gesamte Bereitstellung, über den Plattformwörtern.",
+    description: "Eigene Begriffe für die Wissenssuche: Wörter, die ganz bleiben, und Wörter, die ignoriert werden. Eine Liste für das ganze System; sie wirkt auf die Wissenssuche und die KI-Antworten aller.",
     fields: {
       id: {
         label: "ID"
@@ -5542,6 +5569,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Notiz",
         help: "Warum der Begriff hinzugefügt wurde, für den nächsten Administrator."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine Suchbegriffe",
+          message: "Die meisten Organisationen brauchen keine. Fügen Sie einen hinzu, wenn die Wissenssuche einen Ihrer Begriffe zerlegt und deshalb nicht findet, was sie finden sollte."
+        }
       }
     },
     _actions: {

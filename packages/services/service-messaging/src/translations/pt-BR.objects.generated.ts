@@ -118,9 +118,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Entrega de notificação",
-    pluralLabel: "Entregas de notificações",
-    description: "Caixa de saída durável de entregas por destinatário × canal.",
+    label: "Registro de envios",
+    pluralLabel: "Registro de envios",
+    description: "Para quem cada notificação foi enviada, por qual canal e se o envio deu certo. Gravado pelo sistema, somente leitura.",
     fields: {
       id: {
         label: "ID da entrega"
@@ -208,7 +208,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Recentes",
         emptyState: {
           title: "Nenhum envio",
-          message: "Nada foi enviado a ninguém ainda."
+          message: "Cada notificação ganha uma linha por pessoa e canal. Venha aqui quando alguém disser que uma notificação não chegou."
         }
       }
     }
@@ -339,7 +339,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "Entrega HTTP",
     pluralLabel: "Entregas HTTP",
-    description: "Chamadas HTTP de saída feitas por webhooks e fluxos, uma linha por chamada, com o status de entrega.",
+    description: "Chamadas a sistemas externos feitas por webhooks e por etapas de fluxo que enviam em segundo plano, e se cada uma deu certo. Gravado pelo sistema, somente leitura.",
     fields: {
       id: {
         label: "ID da entrega",
@@ -453,7 +453,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recentes"
+        label: "Recentes",
+        emptyState: {
+          title: "Nenhuma chamada de saída ainda",
+          message: "As linhas aparecem quando um webhook, ou uma etapa de fluxo que envia em segundo plano, chama um sistema externo. Venha aqui quando esse sistema disser que não recebeu nada."
+        }
       },
       failures: {
         label: "Falhas"

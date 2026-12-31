@@ -124,6 +124,8 @@ const zh = {
     refresh: "刷新",
     emptyTitle: "还没有对外表单",
     emptyBody: "对外表单在应用搭建里设计。应用里有了对外表单，就会列在这里。",
+    emptyBodyNoStudio: "对外表单在应用搭建里设计，你的账号打不开应用搭建。请让能打开的管理员设计一个，之后会列在这里。",
+    emptyAction: "去应用搭建里设计表单",
     loadFailed: "无法加载对外表单。请刷新重试。",
     columnName: "名称",
     columnObject: "提交后新增",

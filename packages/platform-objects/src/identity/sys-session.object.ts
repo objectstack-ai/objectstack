@@ -233,15 +233,18 @@ export const SysSession = ObjectSchema.create({
       group: 'Session',
       description: 'When set, this session was revoked (idle / absolute-max / concurrent-cap / admin / organization membership ended). System-managed.',
     }),
-    revoke_reason: Field.text({
+    revoke_reason: Field.select({
       label: 'Revoke Reason',
       required: false,
-      maxLength: 64,
       readonly: true,
       group: 'Session',
-      // [#15784] The accept set widens here, and this description IS the
-      // published vocabulary — there is no Zod enum behind this column (it is
-      // free `text`), so this line is the only contract a consumer can read.
+      // [#15784] The options ARE the published vocabulary: every value the auth
+      // plugin writes here, and nothing else, held equal to its producers by
+      // `plugin-auth/forced-reset-revoke-reason-vocabulary.test.ts`. A readonly
+      // select does not refuse a stored value outside the list, so a row an
+      // older or newer version wrote stays readable and shows its raw value.
+      // An existing text column is left as it is: the schema diff reads a select
+      // over TEXT or varchar as no drift.
       // Every value before `organization_membership_ended` is either a TIMER
       // (idle_timeout, absolute_max, concurrent_cap) or an interactive revoke
       // (user_revoked, admin — `plugin-auth/session-tombstone.ts`); that one is
@@ -274,14 +277,22 @@ export const SysSession = ObjectSchema.create({
       // sessions recorded it, or by an earlier version's node during an
       // upgrade) was ended at a boot or at a provider delete, so its owner
       // signs in once more (`plugin-auth/sso-sign-in-renewal.ts`).
+      options: [
+        { label: 'Idle too long', value: 'idle_timeout' },
+        { label: 'Maximum length reached', value: 'absolute_max' },
+        { label: 'Too many sessions', value: 'concurrent_cap' },
+        { label: 'Address not allowed', value: 'ip_not_allowed' },
+        { label: 'Ended by the user', value: 'user_revoked' },
+        { label: 'Ended by an administrator', value: 'admin' },
+        { label: 'Organization membership ended', value: 'organization_membership_ended' },
+        { label: 'Password reset by the user', value: 'password_reset' },
+        { label: 'Password reset by an administrator', value: 'admin_password_reset' },
+        { label: 'Development password retired', value: 'dev_seed_retired' },
+        { label: 'Single sign-on provider deleted', value: 'sso_provider_deleted' },
+        { label: 'New sign-in needed', value: 'sso_sign_in_renewal' },
+      ],
       description:
-        'Why the session ended early: idle too long (`idle_timeout`), maximum length reached ' +
-        '(`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ' +
-        'ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended ' +
-        '(`organization_membership_ended`), password reset by the user (`password_reset`) or by an ' +
-        'administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single ' +
-        'sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did ' +
-        'not record how it was signed in (`sso_sign_in_renewal`).',
+        'Why the session ended early. “New sign-in needed” means the session did not record how it was signed in, so its owner signs in once more.',
     }),
 
     // ── How the session was obtained ─────────────────────────────

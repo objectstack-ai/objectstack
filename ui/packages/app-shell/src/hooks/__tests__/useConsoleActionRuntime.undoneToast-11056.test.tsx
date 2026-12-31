@@ -51,7 +51,7 @@ vi.mock('../../views/ActionParamDialog', () => ({ ActionParamDialog: () => null 
 vi.mock('../../views/ActionResultDialog', () => ({ ActionResultDialog: () => null }));
 vi.mock('../../views/FlowRunner', () => ({ FlowRunner: () => null }));
 vi.mock('sonner', () => ({
-  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() }),
 }));
 
 import { toast } from 'sonner';
@@ -113,8 +113,10 @@ async function runThenUndo(config: typeof ZH | typeof EN) {
 
 afterEach(() => {
   cleanup();
-  vi.mocked(toast.success).mockClear();
   globalUndoManager.clear();
+  vi.mocked(toast.success).mockReset();
+  vi.mocked(toast.error).mockReset();
+  vi.mocked(toast.dismiss).mockReset();
 });
 
 describe('useConsoleActionRuntime — the undo confirmation toast (objectui#11056)', () => {
@@ -161,5 +163,72 @@ describe('useConsoleActionRuntime — an Undo refused because the record changed
     });
     expect(toast.success).not.toHaveBeenCalledWith('Change undone');
     expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useConsoleActionRuntime — a toast undoes its own change (objectstack#47537)', () => {
+  function Rows() {
+    const { execute } = useAction();
+    return ['A', 'B'].map((id) => (
+      <button
+        key={id}
+        onClick={() => {
+          void execute({ ...CLOSE_TASK, successMessage: `Closed ${id}`, params: { _rowRecord: { id, status: 'open' } } } as never);
+        }}
+      >
+        {`close ${id}`}
+      </button>
+    ));
+  }
+
+  /** Close A, then B; answers the writes made since, and each toast's Undo. */
+  async function closeBoth() {
+    const update = vi.fn(async (_object: string, _id: string, _data: unknown) => ({}));
+    vi.mocked(toast.success).mockImplementation((message) => `toast of ${String(message)}`);
+    render(
+      <I18nProvider config={EN} persistLanguage={false}>
+        <ConsoleActionRuntimeProvider dataSource={{ update }} objects={[]} objectName="task">
+          <Rows />
+        </ConsoleActionRuntimeProvider>
+      </I18nProvider>,
+    );
+    for (const id of ['A', 'B']) {
+      fireEvent.click(await screen.findByText(`close ${id}`));
+      await waitFor(() => expect(successToasts().some(([message]) => message === `Closed ${id}`)).toBe(true));
+    }
+    update.mockClear();
+    const pressToast = (id: string) => act(async () => {
+      const [, options] = successToasts().find(([message]) => message === `Closed ${id}`)!;
+      (options as { action: { label: string; onClick: () => void } }).action.onClick();
+    });
+    return { update, pressToast };
+  }
+
+  it('A, then B: the Undo on A undoes A alone', async () => {
+    const { update, pressToast } = await closeBoth();
+    await pressToast('A');
+    expect(update.mock.calls).toEqual([['task', 'A', { status: 'open' }]]);
+    expect(toast.success).toHaveBeenLastCalledWith('Change undone');
+    expect(toast.dismiss).not.toHaveBeenCalledWith('toast of Closed B');
+  });
+
+  it('B undone with Ctrl+Z: its toast leaves, and its Undo sends nothing', async () => {
+    const { update, pressToast } = await closeBoth();
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', ctrlKey: true }); });
+    expect(update.mock.calls).toEqual([['task', 'B', { status: 'open' }]]);
+    expect(vi.mocked(toast.dismiss).mock.calls).toEqual([['toast of Closed B']]);
+
+    const raised = successToasts().length;
+    await pressToast('B');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(successToasts()).toHaveLength(raised);
+  });
+
+  it('a refused undo says why, in the server\'s words, and confirms nothing (objectstack#47536)', async () => {
+    const { update, pressToast } = await closeBoth();
+    update.mockRejectedValueOnce(Object.assign(new Error('You may not edit this record'), { status: 403, code: 'PERMISSION_DENIED' }));
+    await pressToast('A');
+    expect(vi.mocked(toast.error).mock.calls).toEqual([['Action failed', { description: 'You may not edit this record' }]]);
+    expect(toast.success).not.toHaveBeenCalledWith('Change undone');
   });
 });

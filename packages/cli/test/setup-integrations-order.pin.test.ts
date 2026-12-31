@@ -7,9 +7,9 @@
 // ---------------------------------------------------------------------------
 // `SETUP_APP` declares `group_integrations_dev` as an empty anchor (ADR-0029 D7),
 // answering for the retired `group_integrations` through `renamedFrom` (#39053).
-// The platform contributes its own entries at the group's edges (API Keys and
-// OAuth Applications at 100, Public Forms at 500, `setup-nav.contributions.ts`);
-// every entry between them is contributed at runtime by the package that owns
+// The platform contributes its own entries (API Keys and OAuth Applications at
+// 100, Public Forms at 500, Data Retention and File Storage at 520,
+// `setup-nav.contributions.ts`); every other entry is contributed at runtime by the package that owns
 // the capability, and `SchemaRegistry.applyNavContributions` orders the
 // contributions by their `priority`, lowest first. Since #39058 placed each
 // contributor in the regrouped Setup, the capability entries read:
@@ -20,6 +20,12 @@
 //   Connector Credentials        `@objectstack/service-automation`
 //   Connector Connections        `@objectstack/service-automation` (same contribution)
 //   Slack                        `@objectstack/service-messaging` (with connector-slack composed)
+//   Search Terms                 `@objectstack/service-segmenter` (#47491)
+//   Knowledge Sync Status        `@objectstack/service-knowledge` (#47491)
+//
+// The last two moved here from Apps & AI with the platform's Data Retention and
+// File Storage: pages rarely opened, so they close the folded group, after
+// Public Forms. The second test below holds that whole tail.
 //
 // Each contributor states the group's other priorities in its own header so
 // that its number sorts where it means to — and nothing held those headers to
@@ -47,13 +53,13 @@
 // Why it lives in `packages/cli/test/`
 // ---------------------------------------------------------------------------
 // The same reason as `connect-agent-both-halves-wire.pin.test.ts` beside it:
-// this is a COMPOSED fact across six packages and the registry fold, and
+// this is a COMPOSED fact across eight packages and the registry fold, and
 // `packages/cli` is the only workspace package that depends on all of them.
 //
-// Two of the six register their contribution from inside `init()` through
+// Four of the eight register their contribution from inside `init()` through
 // the `manifest` service rather than exporting it, so they are booted here on
 // a context that serves exactly that service — the shape
-// `packages/cli/scripts/check-app-nav-i18n.mjs` boots the same two with.
+// `packages/cli/scripts/check-app-nav-i18n.mjs` boots plugins with.
 // `@objectstack/service-automation` registers its bundle at `kernel:ready`,
 // which this context never fires, so its exported bundle is read directly, as
 // that gate does too. `@objectstack/service-messaging` registers its Slack
@@ -68,7 +74,9 @@ import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-object
 import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from '@objectstack/service-automation';
 import { DatasourceAdminServicePlugin } from '@objectstack/service-datasource';
+import { KnowledgeServicePlugin } from '@objectstack/service-knowledge';
 import { SLACK_SETUP_UI_BUNDLE } from '@objectstack/service-messaging';
+import { SegmenterServicePlugin } from '@objectstack/service-segmenter';
 
 type AnyRec = Record<string, any>;
 
@@ -93,6 +101,8 @@ const EXPECTED_TIERS: readonly (readonly string[])[] = [
     // One contribution carries both, in this order (ADR-0143 D5 added the second).
     ['nav_connector_credentials', 'nav_connector_connections'],
     ['nav_slack'],
+    ['nav_search_terms'],
+    ['nav_knowledge_sync_states'],
 ];
 
 /**
@@ -132,6 +142,8 @@ async function setupContributions(): Promise<Array<{ packageId: string; contribu
         ['@objectstack/service-automation', [CONNECTOR_CREDENTIALS_UI_BUNDLE as AnyRec]],
         ['@objectstack/service-messaging', [SLACK_SETUP_UI_BUNDLE as AnyRec]],
         ['@objectstack/cloud-connection', [CLOUD_CONNECTION_UI_BUNDLE as AnyRec]],
+        ['@objectstack/service-segmenter', await manifestsRegisteredBy(new SegmenterServicePlugin())],
+        ['@objectstack/service-knowledge', await manifestsRegisteredBy(new KnowledgeServicePlugin() as any)],
     ];
     const out: Array<{ packageId: string; contribution: AnyRec }> = SETUP_NAV_CONTRIBUTIONS.map((contribution) => ({
         packageId: PLATFORM,
@@ -154,7 +166,7 @@ function groupChildren(app: AnyRec | undefined, groupId: string): string[] {
 }
 
 describe('Setup → Integrations: the merged order follows each contributor\'s priority', () => {
-    it('serves the five capability contributors in priority order, read from the contributions themselves', async () => {
+    it('serves the capability contributors in priority order, read from the contributions themselves', async () => {
         const contributions = await setupContributions();
 
         // `structuredClone`: `registerApp` writes the `_lock` envelope onto
@@ -217,6 +229,27 @@ describe('Setup → Integrations: the merged order follows each contributor\'s p
                 `${before.tier[0]} (${owner(before.tier[0])}, ${before.priority}) sorts before ` +
                     `${after.tier[0]} (${owner(after.tier[0])}, ${after.priority})`,
             ).toBe(true);
+        }
+    });
+
+    it('closes with the rarely opened pages, after Public Forms (#47491)', async () => {
+        const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
+        (registry as AnyRec).logLevel = 'silent';
+        registry.registerApp(structuredClone(SETUP_APP), PLATFORM);
+        for (const { packageId, contribution } of await setupContributions()) {
+            registry.registerAppNavContribution(contribution as any, packageId);
+        }
+        const app = registry.getApp('setup');
+        expect(groupChildren(app, SERVED_GROUP).slice(-5)).toEqual([
+            'nav_public_forms',
+            'nav_search_terms',
+            'nav_knowledge_sync_states',
+            'nav_settings_lifecycle',
+            'nav_settings_storage',
+        ]);
+        // The Knowledge settings page is set up once and stays where AI is set up.
+        for (const id of ['nav_search_terms', 'nav_knowledge_sync_states']) {
+            expect(groupChildren(app, 'group_apps_ai')).not.toContain(id);
         }
     });
 });

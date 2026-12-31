@@ -123,6 +123,7 @@ export type ChecklistRowId =
   | 'organization_basics'
   | 'mail'
   | 'invite'
+  | 'assign_positions'
   | 'ai_provider'
   | 'connect_assistant';
 
@@ -140,10 +141,14 @@ export type ChecklistRowId =
  * on objectstack#36739: a lone administrator trying the product, or a customer
  * who uses no AI, could otherwise never finish. Each still reads done from the
  * real records, by the rules it always had.
+ *
+ * `assign_positions` (objectstack#47491) for the same reason: a lone
+ * administrator has nobody to give a position to.
  */
 export const OPTIONAL_ROWS: ReadonlySet<string> = new Set<ChecklistRowId>([
   'mail',
   'invite',
+  'assign_positions',
   'ai_provider',
   'connect_assistant',
 ]);
@@ -458,6 +463,7 @@ export const KEPT_ANSWER_TTL_MS = 10 * 60 * 1000;
 export interface ChecklistAnswers {
   settings: ChecklistSettingsState;
   colleagues: { invited: boolean; actions: ColleagueAction[] };
+  positions: { assigned: boolean };
   assistant: { connected: boolean };
   /** `objects`: the own apps' objects it was asked about. */
   firstRecord: { objects: string; created: boolean };
@@ -474,6 +480,9 @@ export const CHECKLIST_SETTINGS_NAMESPACES: ReadonlySet<string> = new Set([
 
 /** The objects whose records decide the invite row; its actions are run on the first. */
 export const COLLEAGUE_SOURCE_OBJECTS = ['sys_user', 'sys_member', 'sys_invitation'] as const;
+
+/** The objects whose records decide the assign-positions row ({@link readPositionsAssigned}). */
+export const POSITION_SOURCE_OBJECTS = ['sys_user_position', 'sys_member'] as const;
 
 /** The objects whose records decide the Connect an AI Assistant row (`useConnectedAccess`). */
 export const ASSISTANT_SOURCE_OBJECTS = ['sys_oauth_consent', 'sys_api_key'] as const;
@@ -512,6 +521,7 @@ export function keptAnswers(
     return {
       ...(stands('settings') ? { settings: parts.settings?.answer } : {}),
       ...(stands('colleagues') ? { colleagues: parts.colleagues?.answer } : {}),
+      ...(stands('positions') ? { positions: parts.positions?.answer } : {}),
       ...(stands('assistant') ? { assistant: parts.assistant?.answer } : {}),
       ...(stands('firstRecord') ? { firstRecord: parts.firstRecord?.answer } : {}),
     };
@@ -574,6 +584,7 @@ export function forgetAnswersOfSource(storage: ChecklistStorage | undefined, obj
   const written = (objects: readonly string[]) => objectName === '*' || objects.includes(objectName);
   const parts: ChecklistAnswerPart[] = [
     ...(written(COLLEAGUE_SOURCE_OBJECTS) ? (['colleagues'] as const) : []),
+    ...(written(POSITION_SOURCE_OBJECTS) ? (['positions'] as const) : []),
     ...(written(ASSISTANT_SOURCE_OBJECTS) ? (['assistant'] as const) : []),
   ];
   if (parts.length === 0 || !storage?.key) return;
@@ -996,6 +1007,84 @@ export function hasInvitedColleagues(
   invitations: ReadonlyArray<{ status?: unknown }>,
 ): boolean {
   return members.length > 1 || invitations.some((invitation) => invitation?.status === 'pending');
+}
+
+/** The slice of the data source {@link readPositionsAssigned} uses. */
+export interface PositionsSource {
+  find(object: string, query: Record<string, unknown>): Promise<{ data?: unknown } | unknown[] | null | undefined>;
+}
+
+/**
+ * The most assignments {@link readPositionsAssigned} looks at. It bounds both
+ * of its requests: the second names at most this many people.
+ */
+export const POSITION_ROWS_READ = 100;
+
+/** The membership roles that administer the organization; every other one is a colleague's. */
+const ADMINISTRATOR_ROLES: ReadonlySet<string> = new Set(['owner', 'admin']);
+
+function rowsOf(res: { data?: unknown } | unknown[] | null | undefined): Array<Record<string, unknown>> {
+  const rows = Array.isArray(res) ? res : res?.data;
+  if (!Array.isArray(rows)) throw new Error('the answer carries no rows');
+  return rows as Array<Record<string, unknown>>;
+}
+
+/**
+ * Does a colleague hold a position in this organization now (objectstack#47491)?
+ * A colleague is a member other than the viewer whose role is neither owner nor
+ * administrator: the administrators reach everything already, so a position on
+ * one of them says nothing about what the others can do.
+ *
+ * Two bounded requests, however large the organization is, and one while
+ * nobody holds a position:
+ *
+ * 1. the assignments in force ({@link POSITION_ROWS_READ} at most). The window
+ *    is the resolver's own: `valid_from` starts a grant at that instant,
+ *    `valid_until` ends it at that instant;
+ * 2. those people's memberships. An assignment can outlive the membership it
+ *    was made for, so a person who left does not make the row read done.
+ *
+ * A read that fails rejects, and so does a full first page with no colleague
+ * on it, which leaves the question open: the row is then left out, never
+ * shown as not done.
+ */
+export async function readPositionsAssigned(
+  source: PositionsSource,
+  orgId: string,
+  viewerId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const at = now.toISOString();
+  const held = rowsOf(
+    await source.find('sys_user_position', {
+      $filter: {
+        organization_id: orgId,
+        user_id: { $ne: viewerId },
+        $and: [
+          // `$null`, not `null`: the adapter drops a key whose value is null, and the whole group with it.
+          { $or: [{ valid_from: { $null: true } }, { valid_from: { $lte: at } }] },
+          { $or: [{ valid_until: { $null: true } }, { valid_until: { $gt: at } }] },
+        ],
+      },
+      $select: ['user_id'],
+      $top: POSITION_ROWS_READ,
+    }),
+  );
+  const holders = [...new Set(held.map((row) => row.user_id).filter((id): id is string => typeof id === 'string'))];
+  if (holders.length === 0) return false;
+  const members = rowsOf(
+    await source.find('sys_member', {
+      $filter: { organization_id: orgId, user_id: { $in: holders } },
+      $select: ['user_id', 'role'],
+      $top: POSITION_ROWS_READ,
+    }),
+  );
+  // A membership can carry several roles, comma-separated.
+  const isColleague = (member: Record<string, unknown>) =>
+    !String(member.role ?? '').split(',').some((role) => ADMINISTRATOR_ROLES.has(role.trim()));
+  if (members.some(isColleague)) return true;
+  if (held.length >= POSITION_ROWS_READ) throw new Error('more assignments than one page, and no colleague on it');
+  return false;
 }
 
 /** The object whose list (Setup → Users) the invite row opens. */

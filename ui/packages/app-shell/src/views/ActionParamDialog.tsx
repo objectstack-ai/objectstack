@@ -466,7 +466,7 @@ export function serializeParamValues(
 /**
  * The i18n key of the format rule a typed value breaks, or `null`. The rule is
  * the one the object form checks the same field type with
- * (`buildValidationRules`: email and url), so a param and a form field of one
+ * (`buildValidationRules`: email, url and phone), so a param and a form field of one
  * type accept the same values. An empty value is the required check's; a
  * carried-over value is not the user's to fix.
  */

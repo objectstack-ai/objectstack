@@ -40,7 +40,7 @@ import { adminRescueNoteOf, adminRescueNoteText, adminRescuePositions } from '..
 import { noteRequestOfActionRow } from '../approval-activity-feed.js';
 import { approvalMessageKey } from '../approval-notification-text.js';
 import { isPlatformAdminAddress } from '../approver-address.js';
-import { requestDisplayLabels, slateLabelOf } from '../display-labels.js';
+import { ACTED_FOR_THEMSELVES, requestDisplayLabels, slateLabelOf, type ActedAs } from '../display-labels.js';
 import { noApproverNotesOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
 import {
   HELD_READING_KEYS,
@@ -296,7 +296,7 @@ export class ApprovalDisplay {
    *
    * [#23889] ⚠️ STORED COPIES: this answer is also written into rows, not only
    * served per read — `sys_approval_request.pending_approver_labels` and
-   * `sys_approval_action.acted_as_label` (via {@link slotLabels}). A later
+   * `sys_approval_action.acted_as_label` (via {@link actedAsLabels}). A later
    * narrowing of these names by the reader's `sys_user` field-level security,
    * here or in `enrichRows` / `listActions`, does not reach those stored values:
    * they must be narrowed (or rewritten) too.
@@ -312,11 +312,13 @@ export class ApprovalDisplay {
    */
   async readUserNames(
     identifiers: Array<string | null | undefined>,
-  ): Promise<{ names: Map<string, string>; failed: boolean }> {
+  ): Promise<{ names: Map<string, string>; accounts: Map<string, string>; failed: boolean }> {
     const names = new Map<string, string>();
+    /** The account id each email that an account carries belongs to. */
+    const accounts = new Map<string, string>();
     let failed = false;
     const targets = Array.from(new Set(identifiers.filter(Boolean))) as string[];
-    if (!targets.length) return { names, failed };
+    if (!targets.length) return { names, accounts, failed };
     try {
       const users = await this.engine.find('sys_user', {
         where: { id: { $in: targets } }, fields: ['id', 'name', 'email'],
@@ -330,15 +332,16 @@ export class ApprovalDisplay {
     if (unresolvedEmails.length) {
       try {
         const users = await this.engine.find('sys_user', {
-          where: { email: { $in: unresolvedEmails } }, fields: ['email', 'name'],
+          where: { email: { $in: unresolvedEmails } }, fields: ['id', 'email', 'name'],
           limit: unresolvedEmails.length, context: this.systemContext,
         });
         for (const u of (users ?? []) as any[]) {
           if (u?.email && u.name) names.set(String(u.email), String(u.name));
+          if (u?.email && u.id) accounts.set(String(u.email), String(u.id));
         }
       } catch { failed = true; }
     }
-    return { names, failed };
+    return { names, accounts, failed };
   }
 
   /**
@@ -359,8 +362,15 @@ export class ApprovalDisplay {
    * (`request-read-gate.ts`).
    */
   async slotLabels(slots: readonly string[]): Promise<Array<string | null>> {
+    return (await this.labelSlots(slots)).labels;
+  }
+
+  /** {@link slotLabels}, with the account each email slot belongs to. */
+  private async labelSlots(
+    slots: readonly string[],
+  ): Promise<{ labels: Array<string | null>; accounts: Map<string, string> }> {
     const persons = slots.filter((slot) => !!slot && !slot.includes(':'));
-    const { names, failed } = await this.readUserNames(persons);
+    const { names, accounts, failed } = await this.readUserNames(persons);
     if (failed) {
       // A failed read is not an answer: a person slot gets no label (null) rather
       // than its raw address frozen into a stored row, and the boot backfill
@@ -371,13 +381,33 @@ export class ApprovalDisplay {
         { slots: persons.length },
       );
     }
-    return slots.map((slot) => {
+    const labels = slots.map((slot) => {
       const name = names.get(slot);
       if (name) return name;
       // The platform administrators' slot names no person, so it reads by what it is.
       if (isPlatformAdminAddress(slot)) return enMessages.approvalPlatformAdminSlotLabel;
       const isPerson = !!slot && !slot.includes(':');
       return failed && isPerson ? null : slot;
+    });
+    return { labels, accounts };
+  }
+
+  /**
+   * `sys_approval_action.acted_as_label` for each action, in order: whom its
+   * actor stood in for. That is {@link slotLabels}' label of the slot, except
+   * where the slot is the actor's own, by their id or by their email: nobody
+   * stood in for anyone, so the label is {@link ACTED_FOR_THEMSELVES}. An
+   * action with no slot has no label (null), and one whose name could not be
+   * read has none yet.
+   */
+  async actedAsLabels(actions: readonly ActedAs[]): Promise<Array<string | null>> {
+    const others = [...new Set(actions.filter((a) => a.actedAs && a.actedAs !== a.actorId).map((a) => a.actedAs as string))];
+    const { labels, accounts } = await this.labelSlots(others);
+    const labelOf = new Map(others.map((slot, i) => [slot, labels[i] ?? null]));
+    return actions.map(({ actedAs, actorId }) => {
+      if (!actedAs) return null;
+      if (actorId && (actedAs === actorId || accounts.get(actedAs) === actorId)) return ACTED_FOR_THEMSELVES;
+      return labelOf.get(actedAs) ?? null;
     });
   }
 
@@ -403,8 +433,9 @@ export class ApprovalDisplay {
    *    `current_step_label`, else (a row opened before that column) the same
    *    chain the approvals door serves;
    *  - `object_name` + `record_id` — the request's pointer pair;
-   *  - `acted_as_label` — `acted_as` labelled by {@link slotLabels}; null when
-   *    `acted_as` is, or when the slot's name could not be read.
+   *  - `acted_as_label` — {@link actedAsLabels}: whom the actor stood in for,
+   *    empty when the slot is their own; null when `acted_as` is, or when the
+   *    slot's name could not be read.
    *
    * Every value is a column of the request the row's readers already read
    * (the decision log is served only where its request is,
@@ -416,7 +447,7 @@ export class ApprovalDisplay {
    */
   async actionRow(request: any, action: Record<string, unknown>): Promise<Record<string, unknown>> {
     noteRequestOfActionRow(this.engine, request);
-    const actedAs = typeof action.acted_as === 'string' && action.acted_as ? action.acted_as : null;
+    const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
     const stepLabel = request ? requestDisplayLabels(request).current_step_label ?? null : null;
     return {
       ...action,
@@ -424,7 +455,7 @@ export class ApprovalDisplay {
       object_name: request?.object_name ?? null,
       record_id: request?.record_id ?? null,
       // Null when the slot's name could not be read: the boot backfill retries.
-      acted_as_label: actedAs ? (await this.slotLabels([actedAs]))[0] : null,
+      acted_as_label: (await this.actedAsLabels([{ actedAs: text(action.acted_as), actorId: text(action.actor_id) }]))[0],
     };
   }
 

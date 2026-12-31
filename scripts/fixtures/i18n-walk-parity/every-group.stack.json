@@ -210,6 +210,14 @@
   "queues": [
     { "name": "parity_intake", "label": "Parity Intake", "members": [{ "type": "position", "value": "parity_reviewer" }] }
   ],
+  "knowledgeSources": [
+    {
+      "name": "parity_notes",
+      "label": "Parity Notes",
+      "description": "What parity runs found",
+      "source": { "kind": "object", "object": "parity_object", "content": ["name"] }
+    }
+  ],
   "books": [
     {
       "name": "parity_handbook",

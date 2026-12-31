@@ -119,8 +119,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_notification_delivery: {
     label: "Notification Delivery",
-    pluralLabel: "Notification Deliveries",
-    description: "Durable per-recipient × channel delivery outbox.",
+    pluralLabel: "Delivery Log",
+    description: "Who each notification was sent to, through which channel, and whether sending succeeded. Written by the system, view only.",
     fields: {
       id: {
         label: "Delivery ID"
@@ -208,7 +208,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recent",
         emptyState: {
           title: "No deliveries",
-          message: "Nothing has been sent to anyone yet."
+          message: "Each notification adds a row for every person and channel it is sent to. Come here when someone says a notification did not arrive."
         }
       }
     }
@@ -339,7 +339,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP Delivery",
     pluralLabel: "HTTP Deliveries",
-    description: "Outgoing HTTP calls made by webhooks and flows, one row per call, with its delivery status.",
+    description: "Calls to outside systems from webhooks, and from flow steps that send in the background, and whether each succeeded. Written by the system, view only.",
     fields: {
       id: {
         label: "Delivery ID",
@@ -453,7 +453,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recent"
+        label: "Recent",
+        emptyState: {
+          title: "No outgoing calls yet",
+          message: "Rows appear when a webhook, or a flow step that sends in the background, calls an outside system. Come here when that system says it received nothing."
+        }
       },
       failures: {
         label: "Failures"

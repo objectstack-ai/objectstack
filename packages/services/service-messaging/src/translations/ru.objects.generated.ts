@@ -118,9 +118,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Доставка уведомления",
-    pluralLabel: "Доставки уведомлений",
-    description: "Надёжная исходящая очередь доставок по получателю × каналу.",
+    label: "Журнал отправки",
+    pluralLabel: "Журнал отправки",
+    description: "Кому отправлено каждое уведомление, по какому каналу и удалась ли отправка. Заполняет система, только просмотр.",
     fields: {
       id: {
         label: "ID доставки"
@@ -208,7 +208,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Недавние",
         emptyState: {
           title: "Отправок нет",
-          message: "Пока никому ничего не отправлено."
+          message: "Каждое уведомление даёт по строке на каждого получателя и канал. Загляните сюда, если кто-то говорит, что уведомление не пришло."
         }
       }
     }
@@ -339,7 +339,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP-доставка",
     pluralLabel: "HTTP-доставки",
-    description: "Исходящие HTTP-вызовы веб-хуков и потоков: одна строка на вызов, со статусом доставки.",
+    description: "Вызовы внешних систем веб-хуками и шагами потоков, отправляющими в фоне, и их результат. Заполняет система, только просмотр.",
     fields: {
       id: {
         label: "ID доставки",
@@ -453,7 +453,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Недавние"
+        label: "Недавние",
+        emptyState: {
+          title: "Исходящих вызовов пока нет",
+          message: "Строки появляются, когда веб-хук или шаг потока, отправляющий в фоне, вызывает внешнюю систему. Загляните сюда, если та система ничего не получила."
+        }
       },
       failures: {
         label: "Сбои"

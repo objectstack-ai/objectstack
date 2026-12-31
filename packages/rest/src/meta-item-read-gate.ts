@@ -109,6 +109,7 @@ import type { PackageAnswerForm } from './package-answer.js';
 import { listUnopenedBookDocs, meantForBook, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
+import { withClearedReferences, type ClearedReferencesSources } from './meta-cleared-references.js';
 import { resolveNavDatasetAdmission, type NavDatasetAdmissionGate, type NavDatasetReads } from './meta-app-nav-dataset-admission.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
@@ -5826,6 +5827,8 @@ export interface MetaItemAnswerSources extends MetaItemReadGateSources {
      * serves it ({@link projectMetaActionForCaller}).
      */
     resolveObjectMasker(): Promise<(objectName: string) => Promise<ObjectSchemaMaskPosture>>;
+    /** [#47369] The engine's own list of references a delete clears, UNFILTERED: only {@link withClearedReferences} reads it. Optional: a transport that supplies none serves no list. */
+    resolveClearedReferences?: ClearedReferencesSources['resolveClearedReferences'];
 }
 
 /** The request facts the item chain reads — no transport shape. */
@@ -5965,7 +5968,8 @@ export function createMetaItemAnswer(
         // 5. The body — translation, and `sortability` beside an object schema,
         //    over [#22250] the caller's runtime view of what step 4 serves.
         const runtime = await resolveObjectSchemaRuntimeView(visible, maskPosture);
-        const served = await sources.translateEnvelope(envelope ?? {}, visible, runtime.document);
+        const served = await withClearedReferences(sources, request, envelope,
+            await sources.translateEnvelope(envelope ?? {}, visible, runtime.document));
         // 6. [#27627] The validator of what is served — over `served`, never an earlier stage of it.
         return { kind: 'serve', envelope: served, ...metaRepresentationCaching(served, cacheControl) };
     };

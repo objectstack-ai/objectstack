@@ -1153,7 +1153,8 @@ os validate path/to/config   # Validate specific file
    a dangling binding fails here instead of rendering an empty chart.
 4. **Syncable packages** — the files of every
    [syncable package](/docs/deployment/syncable-packages) in `packages/`, checked as
-   `os push` checks them, with no server and no key. This gate is not one of `os build`,
+   `os push` checks them, and by the rules that a server's publish runs, with no server
+   and no key. This gate is not one of `os build`,
    which leaves such packages out. It runs first, and a finding in it ends the run
    before the config is loaded. In a project that has such packages and no
    `objectstack.config.ts`, it is the whole run.

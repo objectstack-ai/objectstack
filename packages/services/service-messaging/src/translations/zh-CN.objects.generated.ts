@@ -118,9 +118,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "通知投递",
-    pluralLabel: "通知投递",
-    description: "持久化的按接收人 × 通道投递发件箱。",
+    label: "发送记录",
+    pluralLabel: "发送记录",
+    description: "每条通知发给了谁、走哪个通道、有没有发成功。由系统自动写入，只能查看。",
     fields: {
       id: {
         label: "投递 ID"
@@ -208,7 +208,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "暂无发送记录",
-          message: "还没有向任何人发送过通知。"
+          message: "每条通知发给每个人、走每个通道，各有一行。有人说没收到通知时，来这里查。"
         }
       }
     }
@@ -339,7 +339,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP 投递",
     pluralLabel: "HTTP 投递",
-    description: "由 Webhook 和流程发出的 HTTP 调用,每次调用一行,并记录其投递状态。",
+    description: "Webhook 和在后台（异步）发送的流程步骤对外部系统的每次调用，以及是否成功。由系统自动写入，只能查看。",
     fields: {
       id: {
         label: "投递 ID",
@@ -453,7 +453,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近"
+        label: "最近",
+        emptyState: {
+          title: "还没有对外调用",
+          message: "Webhook 或在后台（异步）发送的流程步骤调用外部系统后，这里会自动出现。外部系统说没收到数据时，来这里查。"
+        }
       },
       failures: {
         label: "失败"
