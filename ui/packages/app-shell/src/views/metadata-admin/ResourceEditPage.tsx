@@ -4576,6 +4576,7 @@ function MetadataResourceEditPageImpl({
                             name={name}
                             draft={draft}
                             shipped={shippedLayerOf(layered)}
+                            savedItem={() => draftSnapshotRef.current}
                             selection={selection}
                             onPatch={(patch) =>
                               handleDraftChange((d) => ({

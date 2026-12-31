@@ -871,6 +871,7 @@ type CelSite = 'formula' | 'storedExpression' | 'visibleWhen' | 'readonlyWhen' |
 export function ObjectFieldInspector({
   selection,
   draft,
+  savedItem,
   onPatch,
   onClearSelection,
   onSelectionChange,
@@ -974,13 +975,14 @@ export function ObjectFieldInspector({
    *              string test can decide — a hand-typed `field_9` is the
    *              author's value, not `nextFieldName()`'s output.
    *
-   * A name that arrived from the store (a saved field, e.g. `priority`) is in
-   * NEITHER state: it matches no placeholder shape and carries no record, so
-   * it is locked — #2260's "lock it on first save" boundary. The record is
-   * per mounted inspector, so a reload always falls back to that check; what
-   * it buys is the one session in which the author is still creating the
-   * field. A tighter signal would need the host to say "this field is
-   * persisted", which is a prop this inspector does not have.
+   * A name that arrived from the store (a saved field) is in NEITHER state: it
+   * is locked — #2260's "lock it on first save" boundary. The host says which
+   * names are saved (`savedItem`, objectstack#47288), and that answer comes
+   * before the record and before any shape: a saved select named `status` is
+   * spelled exactly like the placeholder of a new one, and relabelling it
+   * renamed it, which on Save drops the column with its data. The record is
+   * per mounted inspector; what it buys is the one session in which the author
+   * is still creating the field, up to its first save.
    *
    * Stamped with the OBJECT as well as the field name so it can only ever
    * speak for the field it was written for: one inspector instance serves
@@ -1407,6 +1409,9 @@ export function ObjectFieldInspector({
   // would have the second clobber the first.
   const deriveNameFor = (label: string): string | null => {
     if (ddlLocked) return null;
+    // objectstack#47288 — a saved name never follows the label, whatever it
+    // looks like and whoever wrote it before the save.
+    if (indexOfField(readFields(savedItem?.()?.fields), entry.name) >= 0) return null;
     const owner = recordedOwner();
     // The author's own value wins outright — including one that happens to be
     // SHAPED like a placeholder (objectui#7615).

@@ -77,7 +77,7 @@ import { listShareableObjects, type ShareableObjects, type ShareableObjectsEngin
 import { canonicalHash } from './declared-rule-backfill.js';
 import { RulePassProgress, withoutPlace, type RulePass, type RulePassPlace } from './rule-pass-progress.js';
 import { DeclaredRuleGate, DeclaredRuleOvertaken } from './declared-rule-gate.js';
-import { againOnLockConflict } from './lock-conflict-retry.js';
+import { mayTryAgain } from './lock-conflict-retry.js';
 import {
   DeclaredRuleReconcileStopped,
   RECONCILE_GROUP_PAIRS,
@@ -2394,6 +2394,7 @@ export class SharingRuleService implements ISharingRuleService {
       unconfirmed: async () => (kept ? kept.unconfirmed() : this.oweWholePass([rule.id])),
       nothing: () => noCounts(rule),
       standsFor: async () => standsFor([await this.ruleNow(rule)]),
+      mayTryAgain: (error: unknown, tried: number) => mayTryAgain(this.engine, error, tried),
     };
   }
 
@@ -2458,7 +2459,11 @@ export class SharingRuleService implements ISharingRuleService {
       grant: (rule, recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId, run),
       lower: (grantIds, level) => this.lowerGrants(grantIds, level),
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
-      warn: (message, meta) => this.logger?.warn?.(message, meta),
+      warn: (message, meta) => {
+        const line = () => this.logger?.warn?.(message, meta);
+        if (run.first) line();
+        else run.held.push(line);
+      },
       reportCriteriaRefused: (rule, err) => this.reportCriteriaRefusedOnce(rule, (err ?? {}) as { code?: unknown; message?: unknown }),
       shouldStop: () => shouldStop?.() === true || this.stopRequested?.() === true,
       place: placeFor(projections[0], place),
@@ -2901,7 +2906,7 @@ export class SharingRuleService implements ISharingRuleService {
           // One that shares with a business unit now gives no row that names a person, and the
           // row that names the unit is not this pass's (`unit-rule-record-write.ts`).
           if (this.storesUnitRows(now)) {
-            return againOnLockConflict(this.engine, () => this.evaluateRuleForRecord({ ...now, active: false }, recordId, again, run));
+            return this.evaluateRuleForRecord({ ...now, active: false }, recordId, again, run);
           }
           // A rule moved onto another object gives nothing on this one.
           return this.evaluateRuleForRecord(now.object_name === object ? now : { ...now, active: false }, recordId, again, run);
@@ -3505,7 +3510,7 @@ export class SharingRuleService implements ISharingRuleService {
       run.as = standsFor([now]);
       // One that shares with a business unit now gives this user no row of their own.
       if (this.storesUnitRows(now)) {
-        return againOnLockConflict(this.engine, () => this.evaluateRuleForUser({ ...now, active: false }, userId, { onFailedLedgerRead: 'refuse' }, run));
+        return this.evaluateRuleForUser({ ...now, active: false }, userId, { onFailedLedgerRead: 'refuse' }, run);
       }
       // A rule that names its people on each record now has no one user to check: its whole pass answers.
       if (now.active && now.recipient_type === 'field') return this.evaluateWholeRule(now, run, 'refuse');

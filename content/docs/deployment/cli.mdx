@@ -1331,7 +1331,8 @@ The commands over the platform's own tables connect to the declared default too,
 it is declared: by `host` and `port`, by `url` or by a SQLite `filename`. These are the
 other [data migrations](#data-migrations), such as `os migrate comment-participants` and
 `os migrate meta --stored`, and `os plugin trust`, `os storage orphans`, `os db orphans`,
-`os secret orphans`, `os secret rewrap` and `os user set-password`. If that datasource does not connect,
+`os secret orphans`, `os secret rewrap` and `os user set-password`. So does
+`os migrate organization-ownership`. If that datasource does not connect,
 the command stops, and its error names the datasource. Another declared datasource is
 opened only where a rule keeps a platform table in it. If that one is down, the command
 prints a warning and goes on.
@@ -3127,6 +3128,15 @@ os migrate organization-ownership --dev …                    # boot as `os ser
   2026-08-15 stored as `managed_by: 'admin'` are adopted as platform seeds and
   deleted, and the shipped definitions apply. A Setup edit to one of those
   sets is not carried over.
+- **It works on the database your objects are in.** Where the project declares its
+  default datasource, by `host` and `port`, by `url` or by a SQLite `filename`,
+  that is the one the plan reads, `--apply` writes and the marker certifies. The
+  local SQLite file beside it is not read in its place. If the declared
+  datasource does not connect, both runs exit `1` and nothing is written. On a
+  default declared by `host` and `port`, a `datasourceMapping` rule that keeps a
+  table of the ceremony in another database refuses the run, naming the table.
+  The plan reads the declaration from `dist/objectstack.json`, so run
+  `os build` first.
 - **Every database the deployment uses.** A boot with `OS_TELEMETRY_DB=<path>`
   keeps the audit, job-run and notification objects in a `telemetry` sibling
   database. The ceremony plans and applies each object in
