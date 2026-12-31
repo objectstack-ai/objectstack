@@ -108,7 +108,7 @@ describe('text a number box cannot read', () => {
       const box = boxes()[0];
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, '7');
       box.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await waitFor(() => expect(screen.queryByTestId('form-error-count')).toBeNull());
     } finally {
       env.IS_REACT_ACT_ENVIRONMENT = before;
     }

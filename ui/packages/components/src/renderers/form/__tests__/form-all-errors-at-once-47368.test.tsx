@@ -111,6 +111,37 @@ describe('a refused submit shows every error at once', () => {
   });
 });
 
+it('an object’s own rules are the server’s: they all show on the next submit, in the same style', async () => {
+  const onSubmit = vi.fn().mockRejectedValueOnce(refusedByServer(
+    { field: 'phone', message: 'Phone must be 11 digits' },
+    { field: 'code', message: 'Code must start with a letter' },
+  ));
+  const style = (name: string) => row(name).querySelector('p')!.className;
+  render(formNode([NAME, PHONE, EMAIL, { name: 'code', label: 'Code', type: 'input' }], onSubmit));
+  type('phone', '12345');
+  type('email', 'abc@');
+  type('code', '1');
+
+  create();
+  await waitFor(() => expect(row('name').textContent).toContain('Name is required'));
+  expect(row('email').textContent).toContain('Please enter a valid email address');
+  const clientStyle = style('name');
+  // The count says what is shown: nothing here knows of the two rules yet.
+  expect(count()).toBe('Fields to fix: 2');
+  expect(row('phone').textContent).toBe('Phone');
+  expect(onSubmit).not.toHaveBeenCalled();
+
+  type('name', 'Acme');
+  type('email', 'abc@example.com');
+  create();
+  await waitFor(() => expect(row('phone').textContent).toContain('Phone must be 11 digits'));
+  expect(row('code').textContent).toContain('Code must start with a letter');
+  expect([style('phone'), style('code')]).toEqual([clientStyle, clientStyle]);
+  expect(count()).toBe('Fields to fix: 2');
+  await waitFor(() => expect(document.activeElement).toBe(box('phone')));
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
 describe('the server’s reasons beside the client’s', () => {
   const both = async (onSubmit: Submit) => {
     render(formNode([NAME, PHONE], onSubmit, { defaultValues: { name: 'Acme', phone: '12345' } }));

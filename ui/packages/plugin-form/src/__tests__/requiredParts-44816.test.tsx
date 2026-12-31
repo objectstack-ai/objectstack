@@ -47,7 +47,7 @@ const submit = (container: HTMLElement) => fireEvent.submit(container.querySelec
 const partErrors = () => [...document.querySelectorAll('[data-address-part-error]')].map((el) => el.textContent);
 /** Error text a sighted reader sees, one entry per line. */
 const visibleErrors = (container: HTMLElement) =>
-  [...container.querySelectorAll('p.text-destructive:not(.sr-only)')].map((el) => el.textContent);
+  [...container.querySelectorAll('[data-field] p.text-destructive:not(.sr-only)')].map((el) => el.textContent);
 
 describe('ObjectForm: an address with a listed part missing', () => {
   it.each([[true], [false]])('is refused on create and saved once the part is filled (field required: %s)', async (required) => {
