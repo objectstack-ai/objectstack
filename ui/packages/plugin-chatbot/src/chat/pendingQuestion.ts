@@ -131,6 +131,8 @@ function hasPendingApproval(
       if (tool.state !== 'approval-requested') continue;
       const decision = decisions?.[tool.toolCallId];
       if (!decision || decision.state === 'pending') return true;
+      // A failed press on an action that still waits: the card has its buttons.
+      if (decision.state === 'error' && decision.stillPending) return true;
     }
   }
   return false;
