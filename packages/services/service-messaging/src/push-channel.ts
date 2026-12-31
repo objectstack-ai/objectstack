@@ -3,7 +3,7 @@
 import { PushDeliveryDataSchema, PushRouteSchema } from '@objectstack/spec/api';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import type { UserDevice } from '@objectstack/spec/system';
-import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
+import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveDeliveryLocale, type DeploymentDefaultLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import type {
     ChannelAvailability,
@@ -62,8 +62,8 @@ export interface PushChannelOptions {
      * fails: the deployment default, then English. Never costs the delivery.
      */
     getData?(): IDataEngine | undefined;
-    /** The deployment default locale (`II18nService.getDefaultLocale()`), probed per delivery. */
-    getDefaultTemplateLocale?(): string | undefined;
+    /** The deployment default locale of the delivery's organization (`recipient-locale.ts`, rung 2), probed per delivery. */
+    getDefaultTemplateLocale?(organizationId?: string): DeploymentDefaultLocale;
 }
 
 /**
@@ -71,7 +71,7 @@ export interface PushChannelOptions {
  * relay is a third party to the notification, so its payload carries this
  * line instead of the title and body (`PushRelayPayloadSchema.text`), in the
  * recipient's language: the same chain every channel reads
- * (`resolveRecipientLocale`, ruling on #29920 Q4 C). A locale with no line
+ * (`resolveDeliveryLocale`, ruling on #29920 Q4 C). A locale with no line
  * here takes its language's line, else English.
  */
 export const PUSH_NOTICE_LINES: Readonly<Record<string, string>> = {
@@ -160,8 +160,12 @@ export function createPushChannel(opts: PushChannelOptions): MessagingChannel {
      * deployment default), read once per delivery for the notice line. A
      * failed read falls to the deployment default: it never costs the push.
      */
-    async function recipientLocale(ctx: MessagingChannelContext, recipient: string): Promise<string | undefined> {
-        const deploymentLocale = () => opts.getDefaultTemplateLocale?.();
+    async function recipientLocale(
+        ctx: MessagingChannelContext,
+        recipient: string,
+        organizationId: string | undefined,
+    ): Promise<string | undefined> {
+        const deploymentLocale = () => opts.getDefaultTemplateLocale?.(organizationId);
         const data = opts.getData?.();
         let own: unknown;
         if (data) {
@@ -180,7 +184,7 @@ export function createPushChannel(opts: PushChannelOptions): MessagingChannel {
                 );
             }
         }
-        return resolveRecipientLocale(own, deploymentLocale);
+        return resolveDeliveryLocale(own, deploymentLocale);
     }
 
     return {
@@ -227,7 +231,7 @@ export function createPushChannel(opts: PushChannelOptions): MessagingChannel {
             const title = truncateUtf8(plain(n.title), TITLE_MAX_BYTES);
             const body = truncateUtf8(plain(n.body), BODY_MAX_BYTES);
             const data = deliveryData(n.notificationId, n.actionUrl);
-            const notice = pushNoticeLine(await recipientLocale(ctx, delivery.recipient));
+            const notice = pushNoticeLine(await recipientLocale(ctx, delivery.recipient, n.organizationId));
 
             const sent: string[] = [];
             const dead: string[] = [];

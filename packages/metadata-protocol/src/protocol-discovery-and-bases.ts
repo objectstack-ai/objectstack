@@ -40,7 +40,7 @@ import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { unrecognisedMetaTypeRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { TranslationBundle } from '@objectstack/spec/system';
-import { deepMerge, engineCanSaveWhole, engineStoresSaveOnce, readAuthoredTranslationLayer } from '@objectstack/core';
+import { deepMerge, engineCanSaveWhole, engineStoresSaveOnce, readAuthoredTranslationLayer, readOrganizationTextLocale, resolveOfferedLocale } from '@objectstack/core';
 import { restoreTranslatedEchoes } from './protocol-translated-echo.js';
 import type { RestoredTranslatedSlot } from './protocol-translated-echo.js';
 import {
@@ -579,10 +579,23 @@ export class ProtocolDiscoveryAndBasesFacet {
         const i18nSvc = registeredServices.get('i18n');
         let locale = { default: 'en', supported: ['en'], timezone: 'UTC' };
         if (i18nSvc) {
-            const defaultLocale = typeof i18nSvc.getDefaultLocale === 'function'
-                ? i18nSvc.getDefaultLocale() : 'en';
-            const locales = typeof i18nSvc.getLocales === 'function'
+            const locales: string[] = typeof i18nSvc.getLocales === 'function'
                 ? i18nSvc.getLocales() : [];
+            // [#47341] The deployment's default: Setup → Company Settings → Language &
+            // Region → Default language (or `OS_LOCALIZATION_LOCALE`) when somebody set it, else
+            // the app's declared default, through the platform's one reader of
+            // that ladder, asked for no organization because discovery is
+            // public. Spelled as `supported` spells it. A settings read that
+            // fails never costs the discovery answer: the app's default stands.
+            let defaultLocale = typeof i18nSvc.getDefaultLocale === 'function'
+                ? i18nSvc.getDefaultLocale() : 'en';
+            try {
+                const chosen = await readOrganizationTextLocale((slot) => registeredServices.get(slot), undefined);
+                if (chosen) defaultLocale = resolveOfferedLocale(chosen, locales) ?? chosen;
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                console.warn(`[metadata] The default language setting could not be read (${reason}), so discovery answers the app's declared default.`);
+            }
             locale = {
                 default: defaultLocale,
                 supported: locales.length > 0 ? locales : [defaultLocale],

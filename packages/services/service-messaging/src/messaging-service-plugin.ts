@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
-import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, readOrganizationTextLocale, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
@@ -350,24 +350,32 @@ export class MessagingServicePlugin implements Plugin {
                 return undefined;
             }
         };
-        // #9205 / #13881 — the DEPLOYMENT DEFAULT locale for template
-        // resolution: the second rung of the per-recipient chain
-        // (`recipient-locale.ts`: the recipient's own `sys_user.locale`, else
-        // this). Probed lazily at delivery time (not captured at boot) so it
-        // tracks live `localization.locale` / stack-config changes; same
-        // ruled source as the auth emails' deployment rung (#8195:
-        // `II18nService.getDefaultLocale()`). No request exists at async
-        // delivery time, so `Accept-Language` is not a rung. Both hops
-        // probed: `getService` throws for an unregistered service, and
-        // `getDefaultLocale` is optional on the contract — either missing
-        // leaves the locale unset, which lands the documented en-US default.
-        const getDefaultTemplateLocale = (): string | undefined => {
+        // #9205 / #13881 — the DEPLOYMENT DEFAULT locale: the second rung of
+        // the per-recipient chain (`recipient-locale.ts`: the recipient's own
+        // `sys_user.locale`, else this). [#47335] Setup → Company
+        // Settings → Language & Region → Default language when somebody set it, else the app's declared
+        // `i18n.defaultLocale`: `readOrganizationTextLocale`, the platform's
+        // one reader of that ladder. The i18n service alone knows only the
+        // app's declaration, so asking it first left the setting without
+        // effect. Read at delivery time, never captured at boot, so a changed
+        // setting answers the next delivery. No request exists at async
+        // delivery time, so `Accept-Language` is not a rung.
+        //
+        // A settings read that FAILED must not cost the delivery: it is said,
+        // and the app's declared default answers. Nothing named at all leaves
+        // the locale unset, which lands the documented en-US default.
+        const getDefaultTemplateLocale = async (organizationId?: string): Promise<string | undefined> => {
             try {
-                const i18n = ctx.getService<{ getDefaultLocale?: () => string }>('i18n');
-                const locale = typeof i18n?.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-                return typeof locale === 'string' && locale.trim() ? locale : undefined;
-            } catch {
-                return undefined;
+                return await readOrganizationTextLocale((name) => ctx.getService(name), organizationId);
+            } catch (err) {
+                ctx.logger.warn(
+                    `[messaging] the default language setting could not be read (${(err as Error)?.message ?? String(err)}); ` +
+                    "using the app's declared default for recipients with no language of their own",
+                );
+                return readOrganizationTextLocale(
+                    (name) => (name === 'settings' ? undefined : ctx.getService(name)),
+                    organizationId,
+                );
             }
         };
 
