@@ -26,9 +26,11 @@ import { CurrencyField } from '../widgets/CurrencyField';
 import { PercentField } from '../widgets/PercentField';
 import { GeolocationField } from '../widgets/GeolocationField';
 import { ColorField } from '../widgets/ColorField';
+import { ObjectField } from '../widgets/ObjectField';
+import { QuietHoursField } from '../widgets/QuietHoursField';
 
 beforeAll(() => {
-  const widgets = { number: NumberField, currency: CurrencyField, percent: PercentField, geolocation: GeolocationField, color: ColorField };
+  const widgets = { number: NumberField, currency: CurrencyField, percent: PercentField, geolocation: GeolocationField, color: ColorField, json: ObjectField, 'quiet-hours': QuietHoursField };
   for (const [type, Widget] of Object.entries(widgets)) {
     ComponentRegistry.register(type, withFieldCarrier(Widget as never), { namespace: 'field', skipFallback: true });
   }
@@ -158,4 +160,32 @@ it('a colour that is no hex code is refused under the field', async () => {
   await waitFor(() => expect(row().textContent).toContain('Amount format is invalid'));
   expect(boxes()[0].value).toBe('red');
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+describe('a widget that marks its own control', () => {
+  it('JSON that does not parse is not saved, and the stored value is not sent in its place', async () => {
+    const onSubmit = vi.fn();
+    renderForm('json', { stored: { a: 1 }, onSubmit });
+    const text = row().querySelector('textarea')!;
+    fireEvent.change(text, { target: { value: '{"a":' } });
+    save();
+    await waitFor(() => expect(screen.getByTestId('form-error-count')).toHaveTextContent('Fields to fix: 1'));
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(text, { target: { value: '{"a":2}' } });
+    await waitFor(() => expect(screen.queryByTestId('form-error-count')).toBeNull());
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ v: { a: 2 } });
+  });
+
+  it('quiet hours with one time missing are not saved, and focus goes to the missing one', async () => {
+    const onSubmit = vi.fn();
+    renderForm('quiet-hours', { onSubmit });
+    fireEvent.change(screen.getByTestId('quiet-hours-start'), { target: { value: '22:00' } });
+    save();
+    await waitFor(() => expect(screen.getByTestId('form-error-count')).toHaveTextContent('Fields to fix: 1'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('quiet-hours-end')));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

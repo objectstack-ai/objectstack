@@ -57,7 +57,7 @@ import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
 import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
-import { nativeRefusal, unreadableControl } from './native-refusal';
+import { drawnByWidget, nativeRefusal, refusedControl } from './native-refusal';
 import { FormErrorCountContext, FormErrorCounter } from './error-count';
 
 /**
@@ -3667,7 +3667,7 @@ ComponentRegistry.register('form',
         const blankPart = target.querySelector('[data-slot="address-parts"]')
           ? [...target.querySelectorAll<HTMLInputElement>('input[aria-required="true"]')].find((el) => el.value.trim() === '')
           : undefined;
-        const focusable = blankPart ?? unreadableControl(target, formRef.current) ?? target.querySelector<HTMLElement>(
+        const focusable = blankPart ?? refusedControl(target, formRef.current) ?? target.querySelector<HTMLElement>(
           'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
         );
         focusable?.focus?.({ preventScroll: true });
@@ -4384,7 +4384,12 @@ ComponentRegistry.register('form',
         // What the browser refuses in the control as it is drawn right now.
         // Before `required`: text a number box cannot read leaves the value
         // empty.
-        native: (value: unknown) => nativeChecks.get(name)?.(value) ?? true,
+        // Read a microtask later: a widget that marks its own control does so
+        // in the render the same edit causes.
+        native: async (value: unknown) => {
+          await null;
+          return nativeChecks.get(name)?.(value) ?? true;
+        },
         // A field-authored `validate` keeps running, and keeps its own
         // `type: 'validate'` error key.
         ...(typeof authoredValidate === 'function'
@@ -4992,13 +4997,16 @@ ComponentRegistry.register('form',
                 </button>
               )}
               {/* `AddressField` writes these two refusals under the inputs they
-                  name, so the line here is kept for screen readers alone: the
-                  control's `aria-describedby` points at it. */}
+                  name, and a widget that marks its own control draws its own
+                  sentence, so the line here is kept for screen readers alone:
+                  the control's `aria-describedby` points at it. */}
               <FormMessage
                 className={
-                  requiredParts?.length &&
-                  normalizeFieldType(resolvedType) === 'address' &&
-                  (fieldState.error?.type === 'required' || fieldState.error?.type === 'requiredParts')
+                  (requiredParts?.length &&
+                    normalizeFieldType(resolvedType) === 'address' &&
+                    (fieldState.error?.type === 'required' || fieldState.error?.type === 'requiredParts')) ||
+                  (fieldState.error?.type === 'native' &&
+                    drawnByWidget(fieldWrapper(name), formRef.current, fieldState.error.message))
                     ? 'sr-only'
                     : undefined
                 }

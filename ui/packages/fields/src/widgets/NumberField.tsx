@@ -122,7 +122,7 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, i
       onBlur={handleBlur}
       placeholder={numberField?.placeholder}
       disabled={readonly || domProps.disabled}
-      className={cn(PHONE_TOUCH_HEIGHT, refusal ? BAD_INPUT_BORDER : '', domProps.className)}
+      className={cn(PHONE_TOUCH_HEIGHT, notice ? BAD_INPUT_BORDER : '', domProps.className)}
       // Surface the field's declared range so the browser's spinner/keyboard
       // affordances respect it (server-side validation still owns enforcement).
       min={typeof numberField?.min === 'number' ? numberField.min : undefined}

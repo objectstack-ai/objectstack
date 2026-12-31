@@ -69,7 +69,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
    * declared `scale: 0` always has. A stored `12.5%` still shows `12.5` and
    * saves untouched (React re-syncs the input's `value` attribute, the step
    * base, on blur), but TYPING an off-step value and pressing Enter while the
-   * box still has focus is refused by the browser's own step validation.
+   * box still has focus is refused: the form reads the browser's step verdict.
    * objectui#9843's report carries that reading.
    */
   // The objectui#9808 out-of-range clamp retired at its own SUNSET
@@ -91,8 +91,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
   // The list cell reads the same function (`percentCellScale`), so the edit
   // widget, its read-only face and the cell agree — and, crucially, the
   // rendered input stays within its `max` (a whole-number 50 must show "50",
-  // not "5000", or HTML5 constraint validation marks the field `:invalid` and
-  // blocks the whole form's submit).
+  // not "5000", or the form refuses the submit on the browser's range verdict).
   //
   // The type asked about is `percent`, this widget's own, for the reason the
   // width read above gives: a bag without a `type` must still get the percent
@@ -252,7 +251,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
           // empty, and a `0` stand-in beside the `%` reads as a filled-in 0%.
           placeholder={percentField?.placeholder}
           disabled={readonly || props.disabled}
-          className={cn(PHONE_TOUCH_HEIGHT, 'pe-8', refusal ? BAD_INPUT_BORDER : '', className)}
+          className={cn(PHONE_TOUCH_HEIGHT, 'pe-8', notice ? BAD_INPUT_BORDER : '', className)}
           step={Math.pow(10, -scale).toFixed(scale)}
           // `refusal` is this widget's OWN reading, which no host can produce;
           // `error` keeps its single author (objectui#3222 / objectui#6716).

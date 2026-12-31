@@ -142,8 +142,9 @@ export function badInputMessage(t: TranslateFn, example: string): string {
  * each widget reads the box on `onInput` too, which React never suppresses.
  *
  * `value` is what the box is bound to. `report` is the host's `onInvalidInputChange`: the form refuses the submit
- * and writes the sentence under the field itself, so `notice`, the line the
- * widget draws, is then `null`. `refusal` still marks the box.
+ * and writes the sentence under the field itself, so `notice`, the line and the
+ * border the widget draws, is then `null`: every refused field of a form looks
+ * the same. `refusal` still answers `aria-invalid`.
  */
 export function useBadInputRefusal(
   example: string,

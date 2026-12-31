@@ -77,6 +77,8 @@ function controlRefusal(control: NativeControl, context: NativeRefusalContext): 
       ? t('fields.number.badInput', { example: input.step === '1' ? '12' : '12.5' })
       : t('validation.pattern', { field });
   }
+  // Before `unchanged`: a widget sets it for text it refused and never wrote.
+  if (validity.customError) return control.validationMessage;
   if (context.unchanged) return null;
   if (input?.type === 'number') {
     const refusal = numberRefusal(input, context);
@@ -92,7 +94,7 @@ function controlRefusal(control: NativeControl, context: NativeRefusalContext): 
   if (validity.tooLong) return t('validation.maxLength', { field, max: input?.maxLength });
   // `valueMissing` is not read: the form's own `required` rule is the one judge
   // of an empty field, and it accepts an unticked checkbox.
-  return validity.customError ? control.validationMessage : null;
+  return null;
 }
 
 /** The controls in `wrapper` this form submits, not those of a form nested in it. */
@@ -116,7 +118,16 @@ export function nativeRefusal(
   return null;
 }
 
-/** The box whose text the browser cannot read, in a field drawn as several. */
-export function unreadableControl(wrapper: HTMLElement, form: HTMLFormElement | null): HTMLElement | undefined {
-  return ownControls(wrapper, form).find((control) => control.validity.badInput);
+/** The box a refusal is about, in a field drawn as several. */
+export function refusedControl(wrapper: HTMLElement, form: HTMLFormElement | null): HTMLElement | undefined {
+  return ownControls(wrapper, form).find(({ validity }) => validity.badInput || validity.customError);
+}
+
+/**
+ * Whether the widget says `message` itself: one that marks its control with
+ * `setCustomValidity` draws that same sentence beside it.
+ */
+export function drawnByWidget(wrapper: HTMLElement | null, form: HTMLFormElement | null, message: string | undefined): boolean {
+  return Boolean(message) && wrapper !== null
+    && ownControls(wrapper, form).some((control) => control.validity.customError && control.validationMessage === message);
 }
