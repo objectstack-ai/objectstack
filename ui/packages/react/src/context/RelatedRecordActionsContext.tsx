@@ -141,6 +141,17 @@ export interface RelatedRecordHandlers {
    */
   rowWritesWithheld?: boolean;
   /**
+   * The server refuses this reader a new row in this list (objectstack#47355):
+   * the list draws no `add` picker. The host omits {@link onCreate} and
+   * {@link onImport} itself. Authored actions stay, each by its own rule.
+   */
+  addWithheld?: boolean;
+  /**
+   * …and it refuses them an edit of the rows: the list edits no cell in place.
+   * The host omits {@link onEdit} itself.
+   */
+  rowEditWithheld?: boolean;
+  /**
    * Open the child object's full list page, scoped to THIS parent on the
    * relationship `resolve` was handed (objectui#12741) AND by the list's own
    * `filter` (objectstack#25888): the rows the list showed, every one of them
