@@ -1,7 +1,7 @@
 ---
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
-'@objectstack/console': patch
+'@object-ui/console': patch
 ---
 
 feat(studio,setup): public forms, approval flows and assignment rules link between App Studio and Setup, and back
