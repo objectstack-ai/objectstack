@@ -473,6 +473,17 @@ The install answer lists each datasource's verdict under `datasources`. A packag
 declaring a datasource name the runtime already holds is refused `409`.
 </Callout>
 
+<Callout type="info">
+**A datasource created in Setup** never refuses the boot, and the server does not wait for it:
+at every start its connect runs beside the start, a few at a time, so a database that does not
+answer cannot keep the server from coming up. Until its connect has a result the datasource
+shows `unvalidated`, a **Test** says that the server is still connecting to it, and queries
+against its objects answer `503 ERR_DATASOURCE_UNAVAILABLE`. The start does wait for a
+Setup-created datasource that holds the app's own data: one that an object of a code package is
+bound to, by `object.datasource` or by a `datasourceMapping` rule, one that a package names as
+its `defaultDatasource`, or the one named `telemetry`.
+</Callout>
+
 ### Seeing the state of a datasource
 
 Every connect attempt's verdict is retained, so a datasource that is down no
@@ -486,7 +497,7 @@ longer has to be diagnosed by restarting the server and re-reading boot logs.
 | `ok` | A live driver is registered and routable. |
 | `error` | A connect was attempted and failed, or the last **Test** of the datasource failed. `statusReason` carries the cause. |
 | `blocked` | The host's connect policy refused it — a decision, not a fault. It will not clear on its own. |
-| `unvalidated` | No connect attempted: a `managed` datasource left metadata-only by the gate above, or a runtime row nobody has tested. |
+| `unvalidated` | No connect attempted: a `managed` datasource left metadata-only by the gate above, a runtime row nobody has tested, or one the server is still connecting to after a start. |
 
 `statusReason` is **operator-facing** and may name hosts, ports, or internal
 plans — this surface is already admin-gated.
