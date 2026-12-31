@@ -131,7 +131,7 @@ export function TimeZonePicker({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className={cn('w-full min-w-0 justify-between font-normal', className)}
+          className={cn('w-full min-w-0 justify-between px-3 font-normal', className)}
         >
           <span className="truncate">{currentLabel}</span>
           <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
