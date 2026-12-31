@@ -24,7 +24,7 @@ import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@object
 import { loadConfig } from '../../utils/config.js';
 import { printNoneProvenAbsent, printUnansweredRelevance } from '../../utils/migrate-meta-relevance.js';
 import { bareMajorHint, parseFromFlag, FROM_SPELLINGS } from '../../utils/migrate-meta-from-version.js';
-import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
+import { declaredPackageEntries } from '../../utils/stack-collections.js';
 import {
   printHeader,
   printSuccess,
@@ -262,6 +262,24 @@ export interface PendingDataMigration {
 }
 
 /**
+ * The objects a migrated stack declares: its own, or, for a multi-package
+ * `preserve` stack, which has none at its top level, those of each package
+ * body (#22288).
+ *
+ * The bodies are read as they are, never through the package resolver: that
+ * one parses each body and throws on the first the schema refuses, and a
+ * refusal left after the chain is what this command reports, for every
+ * package. Thrown here, it ended the run with no report (objectstack#45276).
+ */
+function declaredObjects(stack: Record<string, any>): any[] {
+  if (Array.isArray(stack.objects)) return stack.objects;
+  return declaredPackageEntries(stack.packages).flatMap((entry: any) => {
+    const objects = entry?.manifest?.objects;
+    return Array.isArray(objects) ? objects : Object.values(objects ?? {});
+  });
+}
+
+/**
  * The DATA migrations a metadata chain crossing into {@link VALUE_SHAPE_GATE_MAJOR}
  * leaves for the operator (ADR-0104's 2026-07-30 addendum, #3438).
  *
@@ -278,12 +296,12 @@ export interface PendingDataMigration {
  * deployment declare is not in this project: {@link dataMigrationsForInstalledApps}
  * names the rest of a crossing's migrations for those.
  */
-function pendingDataMigrations(stack: any, fromMajor: number, toMajor: number): PendingDataMigration[] {
+function pendingDataMigrations(objects: readonly any[], fromMajor: number, toMajor: number): PendingDataMigration[] {
   if (!crossesValueShapeGate(fromMajor, toMajor)) return [];
 
   let media = false;
   let covered = false;
-  for (const obj of (Array.isArray(stack?.objects) ? stack.objects : []) as any[]) {
+  for (const obj of objects) {
     for (const def of Object.values(obj?.fields ?? {}) as any[]) {
       if (!def?.type) continue;
       if (FILE_REFERENCE_TYPES.has(def.type)) media = true;
@@ -1771,13 +1789,8 @@ export default class MigrateMeta extends Command {
       // diff" the consumer agent reviews (ADR-0087 D3/D5).
       const parsed = ObjectStackDefinitionSchema.safeParse(result.stack);
       const specChanges = composeSpecChanges(fromMajor, toMajor);
-      // [#22288] Asked of the folded stack: the advice is about field classes
-      // the author's objects declare, and a multi-package `preserve` stack
-      // carries its objects in its package bodies, none at its top level, so
-      // the advice was never listed for such an app. A stack with no
-      // `packages[]` has nothing to fold.
       const dataMigrations = pendingDataMigrations(
-        authoringRuleUnionStack(result.stack as Record<string, unknown>), result.fromMajor, result.toMajor);
+        declaredObjects(result.stack as Record<string, unknown>), result.fromMajor, result.toMajor);
       // [#45748] And the rest of the crossing's, for a deployment whose installed apps declare those fields.
       const installedAppsDataMigrations = dataMigrationsForInstalledApps(dataMigrations, result.fromMajor, result.toMajor);
 
