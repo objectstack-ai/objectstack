@@ -7,8 +7,9 @@
 
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { registerAllFields } from '@object-ui/fields';
@@ -95,6 +96,16 @@ const condition = async () => {
   return document.querySelector('[data-field="criteria"]') as HTMLElement;
 };
 
+beforeAll(() => {
+  // Radix Select probes pointer-capture APIs the test DOM lacks.
+  for (const m of ['hasPointerCapture', 'setPointerCapture', 'releasePointerCapture'] as const) {
+    if (!Element.prototype[m]) {
+      // @ts-expect-error test shim
+      Element.prototype[m] = m === 'hasPointerCapture' ? () => false : () => {};
+    }
+  }
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+});
 afterEach(cleanup);
 
 async function save(): Promise<void> {
@@ -102,9 +113,9 @@ async function save(): Promise<void> {
 }
 
 async function choose(control: HTMLElement, option: RegExp): Promise<void> {
-  await act(async () => { fireEvent.keyDown(control, { key: 'ArrowDown' }); });
-  const row = await screen.findByRole('option', { name: option });
-  await act(async () => { fireEvent.keyDown(row, { key: 'Enter' }); });
+  const user = userEvent.setup();
+  await user.click(control);
+  await user.click(await screen.findByRole('option', { name: option }));
 }
 
 const criteria = (source: ReturnType<typeof open>) => source.update.mock.calls.at(-1)?.[2]?.criteria;
