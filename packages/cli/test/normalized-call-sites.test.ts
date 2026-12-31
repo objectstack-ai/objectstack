@@ -486,8 +486,12 @@ const READS: Readonly<Record<string, ReadRow>> = {
   },
   'commands/migrate/meta.ts :: stack': {
     reads: 'resolved',
-    evidence: [{ code: 'pendingDataMigrations( authoringRuleUnionStack(result.stack' }],
-    why: '`pendingDataMigrations` is called once, with the migrated stack folded.',
+    evidence: [
+      { code: 'pendingDataMigrations( declaredObjects(result.stack' },
+      { code: 'return declaredPackageEntries(stack.packages).flatMap(' },
+    ],
+    why: '`declaredObjects` reads the top level, else each package body as it is: the resolver throws on the first ' +
+      'body the schema refuses, and what the schema still refuses is what this command reports (#45276).',
   },
   // ── os lint ────────────────────────────────────────────────────────────
   'commands/lint.ts :: stack': {
