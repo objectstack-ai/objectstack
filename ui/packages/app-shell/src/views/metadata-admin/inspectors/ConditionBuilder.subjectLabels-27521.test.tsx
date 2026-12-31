@@ -173,4 +173,25 @@ describe('ConditionBuilder · the subject list is searched by typing (objectstac
     expect(subject()).toHaveTextContent(/^record\.gone$/);
     expect(onCommit).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['a labelled field', "record.company == 'Acme'"],
+    ['a stored field the list does not have', "record.gone == 'Acme'"],
+    ['an ordering comparison stored without a null test', 'record.deposit > 500'],
+  ])('Enter pressed right after the list opens writes nothing: %s', async (_what, stored) => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<ConditionBuilder value={stored} onCommit={onCommit} fields={VISITOR} />);
+    const before = subject().textContent;
+    for (const open of ['click', '{Enter}', ' ']) {
+      if (open === 'click') await user.click(subject());
+      else await user.keyboard(open);
+      expect(screen.getAllByRole('option').length).toBeGreaterThan(1);
+      await user.keyboard('{Enter}');
+      if (screen.queryByRole('option')) await user.keyboard('{Escape}');
+      expect(subject()).toHaveTextContent(before!);
+      expect(subject()).toHaveFocus();
+    }
+    expect(onCommit).not.toHaveBeenCalled();
+  });
 });

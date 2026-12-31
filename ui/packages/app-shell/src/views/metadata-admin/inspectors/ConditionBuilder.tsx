@@ -1551,7 +1551,10 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                     placeholder={tLocal('engine.inspector.condition.subjectPlaceholder')}
                     searchPlaceholder={tLocal('engine.form.searchFields')}
                     value={r.subject}
-                    onCommit={(v) => update(rows.map((x, j) => j === i ? withSubject(x, v) : x))}
+                    onCommit={(v) => {
+                      // The current subject picked again is no edit: an update would re-spell a stored comparison.
+                      if (v !== r.subject) update(rows.map((x, j) => j === i ? withSubject(x, v) : x));
+                    }}
                     options={
                       // A stored subject the mount does not list stays on the list as it is spelled.
                       r.subject && !subjectOptions.some((o) => o.value === r.subject)
