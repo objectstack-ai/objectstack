@@ -2,7 +2,7 @@
 "@objectstack/lint": patch
 ---
 
-perf(lint): publishing the drafts of a large package takes less than half the time
+perf(lint): publishing the objects of a large package takes less than half the time
 
 Clause-②: no
 Metadata-protocol: none
