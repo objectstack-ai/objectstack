@@ -36,6 +36,7 @@ const USERS = [
   { id: 'u_mail', name: 'Mia Mail', email: 'mail@example.com' },
   { id: 'u_alice', name: 'Alice', email: 'alice@example.com' },
   { id: 'u_stand', name: 'Stan Stand-in', email: 'stan@example.com' },
+  { id: 'u_accent', name: 'Jos\u00e9 Accent', email: 'jos\u00e9@example.com' },
   // Accounts the platform's own sign-up never writes: it stores lower case.
   { id: 'u_mixed', name: 'Max Mixed', email: 'Max.Mixed@Example.com' },
   { id: 'u_twin_1', name: 'Twin One', email: 'twin@example.com' },
@@ -224,6 +225,39 @@ describe('#47490 — a person named by email is found in any letter case', () =>
     expect(await slateOf(id)).toBe('u_alice');
     await expect(svc.reassign(id, { actorId: 'u_alice', to: 'max.mixed@EXAMPLE.com' }, asUser('u_alice'))).rejects.toThrow(/VALIDATION_FAILED/);
     expect(await slateOf(id)).toBe('u_alice');
+  });
+
+  it('spaces around an address are not part of it', async () => {
+    const id = await open('spaces', [{ type: 'user', value: ` ${WRITTEN} ` }]);
+    expect(await slateOf(id)).toBe(STORED);
+    expect(await inboxOf('u_mail')).toContain(id);
+  });
+
+  it('which account is meant is judged by its address as text, whatever the store\'s own comparison takes for equal', async () => {
+    // A store may compare text more loosely than letter by letter (accents, case).
+    const loose = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const original = engine.find;
+    const find = original.bind(engine);
+    engine.find = (async (object: string, options?: any) => {
+      const email = options?.where?.email;
+      if (object !== 'sys_user' || typeof email !== 'string') return find(object, options);
+      const all = (await find('sys_user', { fields: ['id', 'email'], context: SYSTEM } satisfies EngineQueryOptions)) as any[];
+      return all.filter((u) => loose(u.email) === loose(email)).slice(0, options.limit);
+    }) as typeof engine.find;
+    try {
+      const id = await open('loose', [
+        { type: 'user', value: 'jose@example.com' }, { type: 'user', value: 'JOS\u00c9@example.com' },
+        { type: 'user', value: 'Twin@example.com' }, { type: 'user', value: 'TWIN@example.com' },
+      ]);
+      // Another account's address is not this one's, and an exact spelling still picks its own of two.
+      expect(await slateOf(id)).toBe('Twin@example.com');
+      await expect(svc.reassign(id, { actorId: 'u_twin_2', to: 'jose@example.com' }, asUser('u_twin_2')))
+        .rejects.toThrow('it names no user in this request\'s organization.');
+      const own = await open('looseown', [{ type: 'user', value: 'Jos\u00e9@Example.com' }]);
+      expect(await slateOf(own)).toBe('jos\u00e9@example.com');
+    } finally {
+      engine.find = original;
+    }
   });
 
   it('an address no account carries is answered as before: no slot, a warning, and the empty slate\'s own route', async () => {

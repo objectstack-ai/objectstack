@@ -7,7 +7,7 @@
 // `../approval-service.ts` and declares no execution context of its own; its
 // reads are the system's, made with the one system context the host hands it.
 
-import type { EngineQueryOptions } from '@objectstack/spec/data';
+import { foldAsciiCase, type EngineQueryOptions } from '@objectstack/spec/data';
 import { isObjectAbsentError } from '@objectstack/types';
 import { MEMBER_SCREEN_READ_LIMIT } from './approver-directory.js';
 import { peopleOutsideOrganization, type CurrentMembersDeps } from './current-members.js';
@@ -24,12 +24,14 @@ export interface AddressedAccount {
 }
 
 /**
- * The accounts `address` can mean. The one look-up behind every slot written
- * from an address: a `user`, `field` or `expression` approver, a fallback
- * approver, an out-of-office delegate, a reassign target and an escalation's
- * `escalateTo`.
+ * The accounts the address `written` can mean, spaces around it aside. The one
+ * look-up behind every slot written from an address: a `user`, `field` or
+ * `expression` approver, a fallback approver, an out-of-office delegate, a
+ * reassign target and an escalation's `escalateTo`.
  *
  *  - The account spelled exactly as written is the one meant: that one alone.
+ *    The text decides, not the store's comparison, which may take other text
+ *    for equal.
  *  - Otherwise letter case is ignored (ASCII letters, the fold every driver
  *    answers `$icontains` with): every account carrying the address so read.
  *    More than one, and the address names NONE of them: nobody is picked
@@ -37,18 +39,26 @@ export interface AddressedAccount {
  *
  * A failed read throws.
  */
-export async function accountsOfAddress(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount[]> {
+export async function accountsOfAddress(deps: CurrentMembersDeps, written: string): Promise<AddressedAccount[]> {
+  const address = written.trim();
   if (!isEmailAddress(address)) return [];
-  const [exact] = await accountsWhere(deps, address, 1);
-  if (exact) return [{ id: exact.id, email: exact.email || address }];
-  return accountsAlike(deps, address);
+  const found = await accountsWhere(deps, address, MEMBER_SCREEN_READ_LIMIT);
+  const exact = found.find((account) => account.email === address);
+  if (exact) return [exact];
+  // A store that compares without regard to case has answered already.
+  const alike = found.filter((account) => sameButForCase(account.email, address));
+  return alike.length ? alike : accountsAlike(deps, address);
 }
 
 /** Every account carrying `address` in some letter case. */
 async function accountsAlike(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount[]> {
-  const wanted = address.toLowerCase();
   return (await accountsWhere(deps, { $icontains: address }, MEMBER_SCREEN_READ_LIMIT))
-    .filter((account) => account.email.toLowerCase() === wanted);
+    .filter((account) => sameButForCase(account.email, address));
+}
+
+/** The same address, letter case aside: the fold `$icontains` has, so every store gives one answer. */
+function sameButForCase(a: string, b: string): boolean {
+  return foldAsciiCase(a) === foldAsciiCase(b);
 }
 
 /**
