@@ -2584,7 +2584,9 @@ that can still run after their answer sets a variable the list reads, whatever i
 sets it to. What cannot be told counts: a list that reads `vars[name]` or
 `current_user`, a `script` step with a `function`, a `connector_action` or a step
 a plugin brings that can still run, a flow with a built-in step type that a plugin
-replaced, a definition that changed under the run and is gone.
+replaced, a definition that changed under the run and is gone. A plugin that brings
+its own `approval` step is taken at its word: that step counts as writing only what
+an approval writes.
 
 - Load the list before the first approval of the flow. A `get_record` that loads
   it after an approval with a note asks that approver about every item. A
