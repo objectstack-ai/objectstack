@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { Plugin, PluginContext } from '@objectstack/core';
-import { readLegacyOrganizationRows } from '@objectstack/metadata-core';
+import { isFederatedObject, type Plugin, type PluginContext } from '@objectstack/core';
+import { isCodeArtifactBody, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import { applyConversionsToStoredItem } from '@objectstack/spec';
 import { registerMetadataTypeActions } from '@objectstack/spec/kernel';
 import { resolveDriverId } from '@objectstack/spec/data';
@@ -15,6 +15,8 @@ import {
 } from './datasource-admin-service.js';
 import {
   DatasourceConnectionService,
+  DEFAULT_DATASOURCE_NAME,
+  TELEMETRY_DATASOURCE_NAME,
   type ConnectableDatasource,
   type ConnectionEngineLike,
 } from './datasource-connection-service.js';
@@ -301,6 +303,8 @@ export class DatasourceAdminServicePlugin implements Plugin {
    */
   private readonly livePoolRecords = new Map<string, StoredDatasource>();
   private readonly options: DatasourceAdminServicePluginOptions;
+  /** The objects a pool's connect brings to its database, set by `init()`. */
+  private objectsToSync: (record: StoredDatasource) => string[] = () => [];
 
   constructor(options: DatasourceAdminServicePluginOptions = {}) {
     this.options = options;
@@ -429,16 +433,21 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // [#27701 · #27750] The objects a pool's connect syncs: the ones bound to
     // a MANAGED datasource, so they get their tables on the database the pool
     // opens. ⛔ A datasource whose schema ObjectStack does not own (`external`,
-    // `validate-only`) gets none: it never gets DDL. Its mode is read the way
-    // the driver factory reads it, so the gate and the driver agree on what it
-    // is. One helper for both pool doors: the open (`registerPool`) and the
-    // rebuild (`reregisterPool`).
-    const managedObjectsBoundTo = (record: StoredDatasource): string[] =>
-      (resolveDatasourceSchemaMode({ ...record, config: record.config ?? {} }) ?? 'managed') === 'managed'
-        ? objectsBoundTo(record.name)
-            .map((o) => o.name)
-            .filter((n): n is string => typeof n === 'string')
-        : [];
+    // `validate-only`) never gets DDL: of the objects bound to it only the
+    // federated ones are passed, whose sync writes nothing and tells the new
+    // driver which remote table each reads. The engine's own boot pass does that
+    // at `kernel:ready` alone, before a pool that opens later exists, and
+    // without it every read of them asks for a table named after the object.
+    // The mode is read the way the driver factory reads it, so the gate and the
+    // driver agree on what it is. One helper for every pool door.
+    const objectsToSync = (record: StoredDatasource): string[] => {
+      const managed = (resolveDatasourceSchemaMode({ ...record, config: record.config ?? {} }) ?? 'managed') === 'managed';
+      return objectsBoundTo(record.name)
+        .filter((o) => managed || isFederatedObject(o))
+        .map((o) => o.name)
+        .filter((n): n is string => typeof n === 'string');
+    };
+    this.objectsToSync = objectsToSync;
 
     const config: DatasourceAdminServiceConfig = {
       probe: (input) => this.probe(factory(), input),
@@ -606,11 +615,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // ran before this driver existed and skipped them; without this a code
       // object bound to a Setup-created datasource had no table, on create and
       // after every restart, and every read of it was a 500. The gate is
-      // `managedObjectsBoundTo`'s: never DDL for an unmanaged datasource.
+      // `objectsToSync`'s: never DDL for an unmanaged datasource.
       registerPool: async (record) => {
         this.livePoolRecords.set(record.name, record);
         await this.connection?.connect(record, {
-          objects: managedObjectsBoundTo(record),
+          objects: objectsToSync(record),
           context: { origin: record.origin ?? 'runtime', trigger: 'runtime-admin' },
         });
       },
@@ -646,7 +655,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
         let failure: { error: unknown } | undefined;
         try {
           await connection.reconnect(next, {
-            objects: managedObjectsBoundTo(next),
+            objects: objectsToSync(next),
             previous,
             context: { origin: next.origin ?? 'runtime', trigger: 'runtime-admin' },
           });
@@ -748,7 +757,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // and a stored row under one of their names is skipped, never registered
     // over it (#21922, see restoreRuntimeDatasources).
     await this.restoreRuntimeDatasources(ctx);
-    await this.rehydratePools();
+    await this.rehydratePools(ctx);
     this.projectMetadataDoorWrites(ctx);
     if (this.service) await ctx.trigger('datasource-admin:ready', this.service);
   }
@@ -876,13 +885,18 @@ export class DatasourceAdminServicePlugin implements Plugin {
   /**
    * Boot-time rehydration: list persisted runtime datasources and re-register
    * each one's connection pool (driver build → connect → registerDriver),
-   * decrypting its `sys_secret` credential on the way via the configured
-   * `registerPool` (which resolves `credentialsRef`). Code-defined datasources
+   * decrypting its `sys_secret` credential on the way. Code-defined datasources
    * are owned by the host stack's own boot path and skipped here. Entirely
    * best-effort: a missing factory/engine, an unpersisted dev store (nothing
    * to rehydrate), or a single failing pool never blocks boot.
+   *
+   * Only a datasource that holds the app's own data ({@link appDataDatasources})
+   * is connected here, inside this plugin's start limit. Every other one is an
+   * outside database, which must not decide whether the server starts: its
+   * connect is announced here and begins once the server listens
+   * ({@link connectOutside}).
    */
-  private async rehydratePools(): Promise<void> {
+  private async rehydratePools(ctx: PluginContext): Promise<void> {
     const cfg = this.config;
     if (!cfg?.registerPool || !cfg.listDatasourceRecords) return;
 
@@ -897,8 +911,12 @@ export class DatasourceAdminServicePlugin implements Plugin {
     const runtime = records.filter((r) => r.origin === 'runtime' && (r.active ?? true));
     if (runtime.length === 0) return;
 
+    const appData = appDataDatasources(ctx);
+    const own = runtime.filter((r) => appData.has(r.name));
+    this.connectOutside(ctx, runtime.filter((r) => !appData.has(r.name)));
+
     let registered = 0;
-    for (const record of runtime) {
+    for (const record of own) {
       try {
         await cfg.registerPool(record);
         registered++;
@@ -907,8 +925,32 @@ export class DatasourceAdminServicePlugin implements Plugin {
       }
     }
     this.options.logger?.info?.(
-      `Rehydrated ${registered}/${runtime.length} runtime datasource pool(s) on boot`,
+      `Rehydrated ${registered}/${own.length} runtime datasource pool(s) on boot; `
+        + `${runtime.length - own.length} more connect after the start`,
     );
+  }
+
+  /**
+   * Announce the outside datasources now, and connect them once the server
+   * listens, never awaited by the boot. Until its connect has a verdict each
+   * refuses a request as a failed datasource does; an edit, a delete or a
+   * peer's write in that time takes the name over. On a kernel that withholds
+   * the boot-phase hooks nothing would begin them later, so they begin here.
+   */
+  private connectOutside(ctx: PluginContext, records: StoredDatasource[]): void {
+    const connection = this.connection;
+    if (!connection || records.length === 0) return;
+    for (const record of records) this.livePoolRecords.set(record.name, record);
+    connection.reserveBackgroundConnects(records.map((r) => r.name));
+    const begin = (): void => {
+      void connection.connectInBackground(records, (record) => ({
+        objects: this.objectsToSync(record as StoredDatasource),
+        context: { origin: 'runtime', trigger: 'runtime-admin' },
+      }));
+    };
+    ctx.hook('kernel:shutdown', () => connection.stopBackgroundConnects());
+    if (ctx.getKernel?.()?.dispatchesBootPhaseHooks?.() === false) begin();
+    else ctx.hook('kernel:listening', begin);
   }
 
   /**
@@ -1116,6 +1158,44 @@ interface CodeDatasourceSet {
 function codeDatasourceNamesOf(ctx: PluginContext): CodeDatasourceSet | undefined {
   const names = safeGetService<{ has?: unknown }>(ctx, CODE_DATASOURCE_NAMES_SERVICE);
   return typeof names?.has === 'function' ? (names as CodeDatasourceSet) : undefined;
+}
+
+/**
+ * The datasources that hold the app's own data: the start waits for these.
+ *
+ *  - one that an object of a code package is bound to, by name or by a
+ *    `datasourceMapping` rule (the engine's own matcher answers that);
+ *  - one a package names as its `defaultDatasource`, and the platform's log
+ *    datasource. The engine routes to those two only while their driver is
+ *    registered and falls back to the default database otherwise, so a server
+ *    that started without them would write their rows into the wrong one.
+ *
+ * An object made in Studio or imported from a remote table is no code object,
+ * so a datasource only such objects use is an outside one.
+ */
+function appDataDatasources(ctx: PluginContext): Set<string> {
+  const names = new Set<string>([TELEMETRY_DATASOURCE_NAME]);
+  const engine = safeGetService<Partial<Pick<IObjectQLEngine, 'registry'>> & {
+    resolveMappedDatasource?(objectName: string): string | null;
+  }>(ctx, 'objectql');
+  const registry = engine?.registry as (IObjectQLEngine['registry'] & {
+    getPackagedObjectOwner?(name: string): unknown;
+  }) | undefined;
+  for (const entry of registry?.getAllPackages?.() ?? []) {
+    const datasource = (entry as { manifest?: { defaultDatasource?: unknown } })?.manifest?.defaultDatasource;
+    if (typeof datasource === 'string') names.add(datasource);
+  }
+  for (const entry of registry?.getAllObjects?.() ?? []) {
+    const { name, datasource } = entry as { name?: unknown; datasource?: unknown };
+    if (typeof name !== 'string') continue;
+    // A tenant's layer over a packaged object leaves it a code object.
+    if (!isCodeArtifactBody(entry) && registry?.getPackagedObjectOwner?.(name) === undefined) continue;
+    const bound = typeof datasource === 'string' && datasource !== DEFAULT_DATASOURCE_NAME
+      ? datasource
+      : engine?.resolveMappedDatasource?.(name);
+    if (bound) names.add(bound);
+  }
+  return names;
 }
 
 /**

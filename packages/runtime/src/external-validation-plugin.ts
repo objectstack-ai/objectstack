@@ -44,6 +44,17 @@ interface ExternalDatasourceServiceLike {
   validateDatasource?(datasource: string): Promise<SchemaValidationReportLike>;
 }
 
+/**
+ * Structural subset of the `'datasource-connection'` service: the connects a
+ * start leaves for later, so an outside database never decides whether the
+ * server starts.
+ */
+interface DatasourceConnectionLike {
+  /** Settles when the datasource's connect has a verdict; `undefined` when none is pending. */
+  pendingConnect?(name: string): Promise<void> | undefined;
+  getConnectionState?(name: string): unknown;
+}
+
 interface MetadataServiceLike {
   get?: (type: string, name: string) => Promise<unknown>;
   list?: (type: string) => Promise<unknown[]>;
@@ -295,9 +306,25 @@ export class ExternalValidationPlugin implements Plugin {
     // ⭐ Boot step only: `scheduleDriftChecks()` below is untouched by this.
     const gated: SchemaValidationReportLike['results'] = [];
     const skipped = new Set<string>();
+    let skippedObjects = 0;
+    // A datasource whose connect the start left for later has nothing to
+    // validate yet. Its rows leave the gate, and are judged once it connected.
+    const connection = safeGet<DatasourceConnectionLike>(ctx, 'datasource-connection');
+    const later = new Map<string, Promise<void>>();
     for (const r of report.results) {
-      if (await bootCheckEnabled(loadDef, r.datasource)) gated.push(r);
-      else skipped.add(r.datasource);
+      if (!(await bootCheckEnabled(loadDef, r.datasource))) {
+        skipped.add(r.datasource);
+        skippedObjects += 1;
+        continue;
+      }
+      const pending = connection?.pendingConnect?.(r.datasource);
+      if (pending) later.set(r.datasource, pending);
+      else gated.push(r);
+    }
+    for (const [datasource, pending] of later) {
+      void pending.then(() => this.validateOnceConnected(ctx, datasource)).catch((err) => {
+        ctx.logger?.warn?.('[external-validation] validation after the connect failed', { datasource, err });
+      });
     }
     if (skipped.size > 0) {
       ctx.logger?.info?.(
@@ -308,13 +335,20 @@ export class ExternalValidationPlugin implements Plugin {
           + '(`external.validation.checkIntervalMs`) and is unaffected.',
         {
           datasources: [...skipped].sort(),
-          objectsSkipped: report.results.length - gated.length,
+          objectsSkipped: skippedObjects,
         },
       );
     }
 
     const failures = gated.filter((r) => !r.ok);
     if (failures.length === 0) {
+      if (later.size > 0) {
+        ctx.logger?.info?.(
+          '[external-validation] these datasources connect after the start, and their federated objects are validated then',
+          { datasources: [...later.keys()].sort(), validatedNow: gated.length },
+        );
+        return;
+      }
       // [#6504] The all-clear is a UNIVERSAL claim, and this gate has no way to
       // make one when the object set it swept was itself known-partial. See
       // `announceAllClear`.
@@ -322,6 +356,31 @@ export class ExternalValidationPlugin implements Plugin {
       return;
     }
 
+    await this.judge(ctx, loadDef, failures, true);
+  }
+
+  /**
+   * The gate's second half, for a datasource that connected after the start:
+   * the same rows under the same policies, except that there is no start left
+   * to refuse, so `onMismatch: 'fail'` is an `error` line.
+   */
+  private async validateOnceConnected(ctx: PluginContext, datasource: string): Promise<void> {
+    // No verdict: the datasource was deleted, or the server is stopping.
+    if (!safeGet<DatasourceConnectionLike>(ctx, 'datasource-connection')?.getConnectionState?.(datasource)) return;
+    const svc = safeGet<ExternalDatasourceServiceLike>(ctx, 'external-datasource');
+    if (typeof svc?.validateDatasource !== 'function') return;
+    const report = await svc.validateDatasource(datasource);
+    const loadDef = createDatasourceDefLoader(safeGet<MetadataServiceLike>(ctx, 'metadata'));
+    await this.judge(ctx, loadDef, report.results.filter((r) => !r.ok), false);
+  }
+
+  /** Apply each failed row's policy. `atBoot`: a `fail` policy refuses the start. */
+  private async judge(
+    ctx: PluginContext,
+    loadDef: (datasource: string) => Promise<DatasourceDef | undefined>,
+    failures: SchemaValidationReportLike['results'],
+    atBoot: boolean,
+  ): Promise<void> {
     for (const r of failures) {
       // [commit 735f5c709] An `unreachable` row is NOT a schema mismatch — the remote
       // (or the object's own definition) could not be read, so validation was
@@ -365,6 +424,14 @@ export class ExternalValidationPlugin implements Plugin {
         continue;
       }
       // mode === 'fail' (default)
+      if (!atBoot) {
+        ctx.logger?.error?.(
+          `[external-validation] federated object '${r.object}' does not match its remote table in datasource ` +
+            `'${r.datasource}', which connected after the start: reads and writes of it can fail or answer wrongly ` +
+            `while the server runs. Import the table again or correct the object: ${JSON.stringify(schemaDiffs)}`,
+        );
+        continue;
+      }
       throw new ExternalSchemaMismatchError(r.datasource, r.object, schemaDiffs);
     }
   }

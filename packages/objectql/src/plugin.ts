@@ -2915,10 +2915,19 @@ export class ObjectQLPlugin implements Plugin {
       this.ql.listUnavailableDatasources().filter((d) => d.kind === 'blocked').map((d) => d.name),
     );
 
+    let pendingConnects: { pendingConnect?(name: string): Promise<void> | undefined } | undefined;
+    try {
+      pendingConnects = ctx.getService('datasource-connection');
+    } catch {
+      // No connection service: nothing connects later.
+    }
+
     for (const obj of federated) {
       const driver: any = this.ql.getDriverForObject(obj.name);
       if (!driver) {
         const datasource = datasourceOf(obj.name);
+        // Its connect was left for after the start, and binds its objects itself.
+        if (pendingConnects?.pendingConnect?.(datasource)) continue;
         (blocked.has(datasource) ? denied : unbound).push(`${obj.name} -> datasource '${datasource}'`);
         continue;
       }

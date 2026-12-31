@@ -18,6 +18,7 @@ import {
   type ObjectLike,
   type Logger,
 } from './external-datasource-service.js';
+import { PENDING_CONNECT_REASON } from './background-connects.js';
 import { registeredDriverName, type DatasourceConnectionService } from './datasource-connection-service.js';
 
 // The structural `DataEngineLike` re-declaration that used to live here is
@@ -227,10 +228,12 @@ export class ExternalDatasourceServicePlugin implements Plugin {
      * `metadataSaveDoor` is (AGENTS.md, "Startup registry reads").
      */
     const connectionState: ExternalDatasourceServiceConfig['connectionState'] = (datasource) => {
-      const connection = safeGetService<Partial<Pick<DatasourceConnectionService, 'getConnectionState'>>>(
+      const connection = safeGetService<Partial<Pick<DatasourceConnectionService, 'getConnectionState' | 'pendingConnect'>>>(
         ctx,
         'datasource-connection',
       );
+      // The start left this connect for later: the schema reads and Test say so.
+      if (connection?.pendingConnect?.(datasource)) return { availability: 'failed', reason: PENDING_CONNECT_REASON };
       return typeof connection?.getConnectionState === 'function' ? connection.getConnectionState(datasource) : undefined;
     };
 
