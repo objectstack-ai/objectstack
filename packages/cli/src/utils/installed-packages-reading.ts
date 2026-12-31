@@ -786,31 +786,39 @@ export function refuseWithoutAppObjects(composition: ReadComposition, loaded: re
 
 /**
  * The boot options of a data command that rewrites rows, over a composition
- * that reads the installed apps. A dry run boots read-only. An `--apply` run
- * boots with its schema DDL held back and flushes it before it writes
+ * that reads the installed apps. Both modes boot with the schema DDL held
+ * back. A dry run boots read-only besides. An `--apply` run flushes the DDL
+ * before it writes
  * ({@link flushBeforeWriting}), as `os migrate apply` does: an installed app's
  * objects are registered on `kernel:ready`, after a plain boot's sync, and
  * only a boot that holds its DDL back binds them to their driver
  * (`measureComposedCoverage`). Unbound, their JSON columns read back as the
- * stored text, so an empty list stored as `'[]'` was not found. A transport
- * that cannot hold DDL back skips the sync, and each object is still bound, but
- * no table or column is created ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}).
+ * stored text, so an empty list stored as `'[]'` was not found.
+ *
+ * On a transport that cannot hold DDL back both modes skip the sync, and each
+ * object is still bound, but no table or column is created
+ * ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). [#47248] ⛔ Never one mode alone: a
+ * dry run that is refused where `--apply` runs leaves a write whose counts
+ * nobody could read first. The skipped sync sends no DDL and none of the
+ * in-place datetime rewrites of a remote sync, so the dry run writes nothing.
+ * It has no held-back work to read either (`pendingSchemaWork` is empty,
+ * `tableAbsent` measures nothing): a read of a missing table or of a filter on
+ * a missing column fails there as it does under `--apply`.
  */
 export function rewritingBoot(apply: boolean): {
   deferSchemaDdl: true;
   readOnlyProbe?: true;
-  deferredDdlUnsupported?: 'skip-schema-sync';
+  deferredDdlUnsupported: 'skip-schema-sync';
 } {
-  return apply
-    ? { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' }
-    : { deferSchemaDdl: true, readOnlyProbe: true };
+  return { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync', ...(apply ? {} : { readOnlyProbe: true }) };
 }
 
 /**
- * What an `--apply` run booted by {@link rewritingBoot} did NOT do when the
- * primary's transport cannot hold DDL back (the Turso REMOTE transport): its
- * boot skipped schema sync (`SchemaStack.schemaSync` `'skipped'`), so no table
- * or column was created and {@link flushBeforeWriting} had none to run. Printed
+ * What a run booted by {@link rewritingBoot} did NOT do, a dry run and an
+ * `--apply` run alike, when the primary's transport cannot hold DDL back (the
+ * Turso REMOTE transport): its boot skipped schema sync
+ * (`SchemaStack.schemaSync` `'skipped'`), so no table or column was created or
+ * looked for, and {@link flushBeforeWriting} had none to run. Printed
  * right after the boot, before any work, so a run whose walk then fails (a
  * declared column the database lacks) says it too; every `--json` document of
  * such a run, the error included, carries the same fact as
@@ -819,9 +827,10 @@ export function rewritingBoot(apply: boolean): {
  */
 export const REWRITE_SKIPPED_SCHEMA_SYNC_NOTE =
   'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back, '
-  + 'so this run created no table or column. A table or column this release declares and the database lacks is '
-  + 'not created here; on this transport the serving boot (os serve / os start) creates it, so start the '
-  + 'deployment on this release before you run --apply.';
+  + 'so this run neither creates a table or column nor lists one that is missing. If the database lacks one that '
+  + 'this release declares, this run ends with an error, or its answer about that table is not to be relied on. On '
+  + 'this transport the serving boot (os serve / os start) creates it: start the deployment on this release, then '
+  + 'run this command, first without --apply.';
 
 /** `{ schemaSync: 'skipped' }` for a boot that skipped schema sync, else nothing ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). */
 export function skippedSchemaSyncField(stack: { schemaSync?: string }): { schemaSync?: 'skipped' } {
