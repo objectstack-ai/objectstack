@@ -186,8 +186,10 @@ async function askOrFailAtEof(
 async function promptPassword(promptText: string): Promise<string> {
   return new Promise((resolve) => {
     const chars: string[] = [];
-    process.stdout.write(promptText);
+    // Raw mode BEFORE the prompt: until it is on, the terminal itself echoes
+    // what is typed or pasted, so a quick answer to the prompt showed the password.
     process.stdin.setRawMode(true);
+    process.stdout.write(promptText);
     process.stdin.resume();
     process.stdin.setEncoding('utf8');
 
@@ -198,34 +200,101 @@ async function promptPassword(promptText: string): Promise<string> {
       process.stdout.write('\n');
     };
 
-    const handler = (char: string) => {
-      switch (char) {
-        case '\u0003': // Ctrl+C
-          cleanup();
-          process.kill(process.pid, 'SIGINT');
-          break;
-        case '\r':
-        case '\n': // Enter
-          cleanup();
-          resolve(chars.join(''));
-          break;
-        case '\u007f': // Backspace
-          if (chars.length > 0) {
-            chars.pop();
-            process.stdout.clearLine(0);
-            process.stdout.cursorTo(0);
-            process.stdout.write(promptText + '*'.repeat(chars.length));
-          }
-          break;
-        default:
-          chars.push(char);
-          process.stdout.write('*');
-          break;
+    // Pasted text arrives as one chunk, its Enter included, so a chunk is read
+    // character by character: as one "character" its Enter was never seen.
+    const handler = (chunk: string) => {
+      for (const char of chunk) {
+        switch (char) {
+          case '\u0003': // Ctrl+C
+            cleanup();
+            process.kill(process.pid, 'SIGINT');
+            return;
+          case '\r':
+          case '\n': // Enter
+            cleanup();
+            resolve(chars.join(''));
+            return;
+          case '\u007f': // Backspace
+            if (chars.length > 0) {
+              chars.pop();
+              process.stdout.clearLine(0);
+              process.stdout.cursorTo(0);
+              process.stdout.write(promptText + '*'.repeat(chars.length));
+            }
+            break;
+          default:
+            chars.push(char);
+            process.stdout.write('*');
+            break;
+        }
       }
     };
 
     process.stdin.on('data', handler);
   });
+}
+
+/**
+ * Ask for whichever of the two credentials is missing. Callers never reach
+ * this under `--json`, which refuses instead (#6728).
+ */
+async function askCredentials(
+  givenEmail?: string,
+  givenPassword?: string,
+): Promise<{ email: string; password: string }> {
+  let email = givenEmail;
+  let password = givenPassword;
+
+  // ONE interface for both prompts, with `'close'` wired to an abort so a
+  // question can never outlive its input — see {@link askOrFailAtEof} for
+  // the exit-13 teardown that shape replaces.
+  const rl = readline.createInterface({ input, output });
+  const atEof = new AbortController();
+  const abortOnClose = () => atEof.abort();
+  rl.once('close', abortOnClose);
+  try {
+    if (!email) email = await askOrFailAtEof(rl, atEof.signal, 'Email: ');
+    // The masked prompt needs raw mode on `process.stdin`, which cannot
+    // coexist with an open interface, so a TTY takes it below instead.
+    if (!password && !process.stdin.isTTY) {
+      password = await askOrFailAtEof(rl, atEof.signal, 'Password: ');
+    }
+  } finally {
+    rl.off('close', abortOnClose);
+    rl.close();
+  }
+  if (!password && process.stdin.isTTY) password = await promptPassword('Password: ');
+
+  if (!email || !password) throw new Error('Email and password are required');
+  return { email, password };
+}
+
+/** The refusal `--json` gives on a server that has no device flow (objectstack#47293). */
+const NO_DEVICE_FLOW_NON_INTERACTIVE =
+  'This server does not offer sign-in through the browser. Pass --email and --password.';
+
+/** What a server without the device flow leaves to sign in with. */
+const NO_DEVICE_FLOW_NO_PASSWORD =
+  'This server offers the CLI no way to sign in: sign-in through the browser and sign-in with email and password are both off. Ask its administrator.';
+
+/**
+ * What the server says of its own sign-in, asked only after it refused the
+ * device request (objectstack#47293). `null` unless the answer is an
+ * ObjectStack server's own statement that the device flow is off
+ * (`features.deviceAuthorization: false`, off by default): any other answer
+ * leaves the refusal as it was, so an address that is no ObjectStack server
+ * is never handed a password.
+ */
+async function withoutDeviceFlow(url: string): Promise<{ passwordSignIn: boolean } | null> {
+  try {
+    const res = await globalThis.fetch(`${url}/api/v1/auth/config`);
+    if (!res.ok) return null;
+    const config = ((await res.json()) as any)?.data;
+    if (config?.features?.deviceAuthorization !== false) return null;
+    return { passwordSignIn: config?.emailPassword?.enabled !== false };
+  } catch {
+    return null;
+  }
 }
 
 export default class AuthLogin extends Command {
@@ -327,31 +396,7 @@ export default class AuthLogin extends Command {
         return;
       }
 
-      let email = flags.email;
-      let password = flags.password;
-
-      // ONE interface for both prompts, with `'close'` wired to an abort so a
-      // question can never outlive its input — see {@link askOrFailAtEof} for
-      // the exit-13 teardown that shape replaces.
-      const rl = readline.createInterface({ input, output });
-      const atEof = new AbortController();
-      const abortOnClose = () => atEof.abort();
-      rl.once('close', abortOnClose);
-      try {
-        if (!email) email = await askOrFailAtEof(rl, atEof.signal, 'Email: ');
-        // The masked prompt needs raw mode on `process.stdin`, which cannot
-        // coexist with an open interface, so a TTY takes it below instead.
-        if (!password && !process.stdin.isTTY) {
-          password = await askOrFailAtEof(rl, atEof.signal, 'Password: ');
-        }
-      } finally {
-        rl.off('close', abortOnClose);
-        rl.close();
-      }
-      if (!password && process.stdin.isTTY) password = await promptPassword('Password: ');
-
-      if (!email || !password) throw new Error('Email and password are required');
-
+      const { email, password } = await askCredentials(flags.email, flags.password);
       await this.loginWithPassword(client, flags.url, email, password, flags.json);
     } catch (error: any) {
       if (flags.json) {
@@ -406,7 +451,7 @@ export default class AuthLogin extends Command {
   }
 
   private async loginWithBrowser(
-    _client: ObjectStackClient,
+    client: ObjectStackClient,
     url: string,
     noBrowser: boolean,
     jsonOutput?: boolean,
@@ -421,6 +466,16 @@ export default class AuthLogin extends Command {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      const instead = await withoutDeviceFlow(url);
+      if (instead) {
+        if (!instead.passwordSignIn) throw new Error(NO_DEVICE_FLOW_NO_PASSWORD);
+        if (jsonOutput) throw new Error(NO_DEVICE_FLOW_NON_INTERACTIVE);
+        console.log('  This server does not offer sign-in through the browser. Enter your email and password.');
+        console.log('');
+        const { email, password } = await askCredentials();
+        await this.loginWithPassword(client, url, email, password);
+        return;
+      }
       throw new Error(`Device request failed (${terminalText(res.status)}): ${terminalText((err as any)?.error_description || (err as any)?.message || res.statusText)}`);
     }
     const deviceData = await res.json() as any;
