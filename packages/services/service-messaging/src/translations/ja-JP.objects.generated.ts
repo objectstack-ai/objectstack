@@ -118,8 +118,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "通知の配信",
-    pluralLabel: "通知の配信",
+    label: "送信履歴",
+    pluralLabel: "送信履歴",
     description: "受信者 × チャネルごとの永続的な配信アウトボックス。",
     fields: {
       id: {

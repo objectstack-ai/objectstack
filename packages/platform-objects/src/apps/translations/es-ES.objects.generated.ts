@@ -573,7 +573,21 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué terminó antes la sesión: inactiva demasiado tiempo (`idle_timeout`), duración máxima alcanzada (`absolute_max`), demasiadas sesiones (`concurrent_cap`), dirección no permitida (`ip_not_allowed`), terminada por el usuario (`user_revoked`) o por un administrador (`admin`), fin de la pertenencia a la organización (`organization_membership_ended`), contraseña restablecida por el usuario (`password_reset`) o por un administrador (`admin_password_reset`), contraseña de desarrollo retirada (`dev_seed_retired`), proveedor de inicio de sesión único eliminado (`sso_provider_deleted`) o necesidad de iniciar sesión de nuevo porque la sesión no registró cómo se inició (`sso_sign_in_renewal`)."
+        help: "Por qué terminó antes la sesión. «Nuevo inicio de sesión necesario» significa que la sesión no registró cómo se inició, así que su titular inicia sesión una vez más.",
+        options: {
+          idle_timeout: "Inactiva demasiado tiempo",
+          absolute_max: "Duración máxima alcanzada",
+          concurrent_cap: "Demasiadas sesiones",
+          ip_not_allowed: "Dirección no permitida",
+          user_revoked: "Terminada por el usuario",
+          admin: "Terminada por un administrador",
+          organization_membership_ended: "Fin de la pertenencia a la organización",
+          password_reset: "Contraseña restablecida por el usuario",
+          admin_password_reset: "Contraseña restablecida por un administrador",
+          dev_seed_retired: "Contraseña de desarrollo retirada",
+          sso_provider_deleted: "Proveedor de inicio de sesión único eliminado",
+          sso_sign_in_renewal: "Nuevo inicio de sesión necesario"
+        }
       },
       sso_provider_id: {
         label: "Proveedor SSO",
@@ -3435,8 +3449,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification: {
-    label: "Notificación",
-    pluralLabel: "Notificaciones",
+    label: "Evento de notificación",
+    pluralLabel: "Eventos de notificación",
     description: "Todas las notificaciones que envió la plataforma, una fila por evento.",
     fields: {
       id: {
@@ -5126,7 +5140,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origen",
-        help: "Cómo llegó la fila: introducida en Setup (manual), cargada desde un archivo (importación) o escrita por un flujo de una aplicación (aplicación).",
+        help: "Cómo llegó la fila: introducida en Configuración (manual), cargada desde un archivo (importación) o escrita por un flujo de una aplicación (aplicación).",
         options: {
           manual: "Manual",
           import: "Importación",
@@ -5219,8 +5233,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Ajuste de unidad estándar",
-    pluralLabel: "Ajustes de unidades estándar",
+    label: "Decimales de unidades estándar",
+    pluralLabel: "Decimales de unidades estándar",
     description: "Con cuántos decimales se muestra en esta organización una cantidad en una unidad de medida estándar (KGM, H87, …): una fila por cada unidad estándar que la organización ha ajustado.",
     fields: {
       id: {

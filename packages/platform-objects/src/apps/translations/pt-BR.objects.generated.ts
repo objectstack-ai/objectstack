@@ -573,7 +573,21 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo da revogação",
-        help: "Por que a sessão terminou antes: inativa por muito tempo (`idle_timeout`), duração máxima atingida (`absolute_max`), sessões demais (`concurrent_cap`), endereço não permitido (`ip_not_allowed`), encerrada pelo usuário (`user_revoked`) ou por um administrador (`admin`), fim da associação à organização (`organization_membership_ended`), senha redefinida pelo usuário (`password_reset`) ou por um administrador (`admin_password_reset`), senha de desenvolvimento desativada (`dev_seed_retired`), provedor de login único excluído (`sso_provider_deleted`) ou novo login necessário porque a sessão não registrou como o login foi feito (`sso_sign_in_renewal`)."
+        help: "Por que a sessão terminou antes. “Novo login necessário” significa que a sessão não registrou como o login foi feito, então o titular entra mais uma vez.",
+        options: {
+          idle_timeout: "Inativa por muito tempo",
+          absolute_max: "Duração máxima atingida",
+          concurrent_cap: "Sessões demais",
+          ip_not_allowed: "Endereço não permitido",
+          user_revoked: "Encerrada pelo usuário",
+          admin: "Encerrada por um administrador",
+          organization_membership_ended: "Fim da associação à organização",
+          password_reset: "Senha redefinida pelo usuário",
+          admin_password_reset: "Senha redefinida por um administrador",
+          dev_seed_retired: "Senha de desenvolvimento desativada",
+          sso_provider_deleted: "Provedor de login único excluído",
+          sso_sign_in_renewal: "Novo login necessário"
+        }
       },
       sso_provider_id: {
         label: "Provedor de SSO",
@@ -5219,8 +5233,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Configuração de unidade padrão",
-    pluralLabel: "Configurações de unidades padrão",
+    label: "Casas decimais das unidades padrão",
+    pluralLabel: "Casas decimais das unidades padrão",
     description: "Com quantas casas decimais uma quantidade em uma unidade de medida padrão (KGM, H87, …) é exibida nesta organização — uma linha por unidade padrão que a organização configurou.",
     fields: {
       id: {

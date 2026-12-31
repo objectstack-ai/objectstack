@@ -573,7 +573,21 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Причина отзыва",
-        help: "Почему сеанс закончился досрочно: слишком долгое бездействие (`idle_timeout`), достигнута предельная длительность (`absolute_max`), слишком много сеансов (`concurrent_cap`), неразрешённый адрес (`ip_not_allowed`), завершён пользователем (`user_revoked`) или администратором (`admin`), членство в организации прекращено (`organization_membership_ended`), пароль сброшен пользователем (`password_reset`) или администратором (`admin_password_reset`), пароль для разработки отключён (`dev_seed_retired`), поставщик единого входа удалён (`sso_provider_deleted`) или нужен новый вход, потому что в сеансе не записан способ входа (`sso_sign_in_renewal`)."
+        help: "Почему сеанс закончился досрочно. «Нужен новый вход» означает, что в сеансе не записан способ входа, поэтому его владелец входит ещё раз.",
+        options: {
+          idle_timeout: "Слишком долгое бездействие",
+          absolute_max: "Достигнута предельная длительность",
+          concurrent_cap: "Слишком много сеансов",
+          ip_not_allowed: "Неразрешённый адрес",
+          user_revoked: "Завершён пользователем",
+          admin: "Завершён администратором",
+          organization_membership_ended: "Членство в организации прекращено",
+          password_reset: "Пароль сброшен пользователем",
+          admin_password_reset: "Пароль сброшен администратором",
+          dev_seed_retired: "Пароль для разработки отключён",
+          sso_provider_deleted: "Поставщик единого входа удалён",
+          sso_sign_in_renewal: "Нужен новый вход"
+        }
       },
       sso_provider_id: {
         label: "Поставщик SSO",
@@ -5219,8 +5233,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "Настройка стандартной единицы",
-    pluralLabel: "Настройки стандартных единиц",
+    label: "Десятичные знаки стандартных единиц",
+    pluralLabel: "Десятичные знаки стандартных единиц",
     description: "Сколько десятичных знаков показывать в этой организации у количества в стандартной единице измерения (KGM, H87, …) — по одной строке на каждую стандартную единицу, настроенную организацией.",
     fields: {
       id: {

@@ -84,7 +84,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "管理来源",
-        help: "此 Webhook 的来源：管理员 = 在 Setup 中或通过 API 创建；包 = 旧版本留下的应用内置 Webhook 副本（如今不再创建）；平台 = 保留。",
+        help: "此 Webhook 的来源：管理员 = 在系统设置中或通过 API 创建；包 = 旧版本留下的应用内置 Webhook 副本（如今不再创建）；平台 = 保留。",
         options: {
           platform: "平台",
           package: "包",

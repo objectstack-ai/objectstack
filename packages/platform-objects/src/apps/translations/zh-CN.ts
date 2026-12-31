@@ -143,10 +143,11 @@ export const zhCN: TranslationData = {
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.
-        // `Webhooks` stays the loanword deliberately: sys_webhook's own zh-CN
-        // object label is `Webhook` too, and this bundle is where that choice
-        // is now RECORDED rather than reached by falling back (#5750).
-        nav_webhooks: { label: 'Webhooks' },
+        // `Webhook` stays the loanword deliberately, spelled as sys_webhook's own
+        // zh-CN object label so the menu reads as the page it opens; this bundle
+        // is where that choice is RECORDED rather than reached by falling back
+        // (#5750).
+        nav_webhooks: { label: 'Webhook' },
         nav_http_deliveries: { label: 'HTTP 投递' },
         nav_datasources: { label: '数据源' },
         nav_connector_credentials: { label: '连接器凭据' },
