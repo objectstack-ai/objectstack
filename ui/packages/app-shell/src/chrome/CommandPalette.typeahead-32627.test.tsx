@@ -38,6 +38,9 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null }),
 }));
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@object-ui/plugin-detail';
+import '@objectstack/formula/eval-permissions';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
