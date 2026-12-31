@@ -4380,12 +4380,16 @@ ComponentRegistry.register('form',
         // cannot speak for it: this verdict comes first, under its own key,
         // and refuses submit the way a missing required value does
         // (objectstack#27483).
-        invalidInput: () => invalidInputMessages.get(name) ?? true,
+        // Read a microtask later: a widget that turns its text readable again
+        // withdraws the message in the render the same edit causes.
+        invalidInput: async () => {
+          await null;
+          return invalidInputMessages.get(name) ?? true;
+        },
         // What the browser refuses in the control as it is drawn right now.
         // Before `required`: text a number box cannot read leaves the value
         // empty.
-        // Read a microtask later: a widget that marks its own control does so
-        // in the render the same edit causes.
+        // A microtask later, likewise: a widget marks its own control in a render.
         native: async (value: unknown) => {
           await null;
           return nativeChecks.get(name)?.(value) ?? true;

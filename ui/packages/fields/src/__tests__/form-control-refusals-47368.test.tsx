@@ -94,6 +94,28 @@ describe('text a number box cannot read', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
   });
 
+  it('text corrected key by key takes the message away', async () => {
+    renderForm('number', { stored: 5, onSubmit: vi.fn() });
+    type('5e');
+    save();
+    await waitFor(() => expect(screen.getByTestId('form-error-count')).toBeInTheDocument());
+    // As a browser runs it: React commits when the event ends, before the
+    // form's validation of the same edit goes on.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const box = boxes()[0];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, '7');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = before;
+    }
+    expect(said('is not a number')).toBe(0);
+    expect(screen.queryByTestId('form-error-count')).toBeNull();
+  });
+
   it('a reset that puts the stored number back withdraws the refusal', async () => {
     const onSubmit = vi.fn();
     renderForm('number', { stored: 5, onSubmit });
