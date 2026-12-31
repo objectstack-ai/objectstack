@@ -2959,8 +2959,8 @@ export class ObjectQL implements IObjectQLEngine {
    * #28001: the client gets the list from the server, never from a second
    * copy of the engine rule).
    *
-   * Breadth-first through the relations whose resolved behaviour is `cascade`
-   * ({@link cascadeRelationBehavior}, through the same scan
+   * Breadth-first through the relations whose resolved `deleteBehavior` is
+   * `cascade` ({@link cascadeRelationBehavior}, through the same scan
    * {@link collectCascadeDeleteSet} makes at each depth), each object once, in
    * the order the walk first reaches it; `object` itself only when a cascading
    * relation leads back to it. Object-level: it reads the registry and no row
