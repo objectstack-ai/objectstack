@@ -19,7 +19,10 @@ The conversion now sees the whole app and keeps the values:
 - `relatedList: 'primary'` becomes a field group. The package that defines the child places it on the parent. If the parent declares no field groups, its own package gets the group.
 - The translated titles in the language packs of the app follow.
 
-What the parent's own package declares is not changed: a label, a column list or a total that it states stands. One value is therefore still lost. If the parent's own field group places the child, that group always has a label, and `inlineTitle` does not replace it. The start log names it. To show the title, write it as the label of that group.
+What the parent's own package declares is not changed: a label, a column list or a total that it states stands. Two values are still lost:
+
+- `inlineTitle`, if the parent's own field group places the child: that group always has a label, which stands. The start log names the title. To show it, write it as the label of that group.
+- `relatedListTitle` of a table that has no tab, because the parent's `relatedLists` has neither `'*'` nor an entry for it, also inside one package. To keep it, add `{ list, label }` to the parent's `relatedLists`, which also gives the table a tab.
 
 Each package is still converted only inside the range it declares. Where a parent package built after the retirement should have taken a value, the start log names the value and says what to write.
 
