@@ -392,20 +392,18 @@ function holdsBareField(node: ASTNode): boolean {
  *
  * The expression answers `record.f` with the value itself, which for an empty
  * field is not `true`, and `!record.f` over an empty field faults. So `!record.f`
- * is ⛔ never the `$not` of `{ f: true }`, which takes the empty rows in: the
- * two comparisons with a stored `true` / `false` are what every backend answers
- * as the expression does. Under a wider negation the same holds one level up:
- * {@link lowerNegated}.
+ * is the comparison with a stored `false`, ⛔ never the `$not` of `{ f: true }`:
+ * an empty value matches neither comparison on any backend. Under a wider
+ * negation, see {@link lowerNegated}.
  *
  * ## Only a field declared yes/no
  *
- * On a text or number field `!record.f` faults on every value, so no record may
- * pass, while what a stored text or number answers when it is compared with
- * `false` is each database's own coercion. The field is therefore lowered only
- * when its declared type is a yes/no type; a field of another type, an
+ * On a text or number field `!record.f` faults on every value: no record may
+ * pass, and there is no filter to write for it. The field is therefore lowered
+ * only when its declared type is a yes/no type; a field of another type, an
  * undeclared one, and any field where the caller supplied no declarations
- * ({@link CelFilterCompileOptions.fields}) is refused, with the comparison to
- * write instead.
+ * ({@link CelFilterCompileOptions.fields}) is refused, with what to write
+ * instead.
  */
 function lowerBareField(node: ASTNode, expected: boolean, ctx: Ctx, negation?: ASTNode): FilterCondition {
   const leaf = classify(node, ctx);
@@ -430,10 +428,9 @@ function declaredTypeOf(fields: CelFilterFieldTypes, name: string): string | und
  * without one keeps its plain `$not`.
  *
  * The expression engine answers `!e` with `true` exactly where `e` answers
- * `false`; where `e` faults there is no answer and the record does not pass. A
- * `$not` cannot say that, because it takes in every record `e` does not match,
- * a faulting one included. So the negation is carried down to the leaves, where
- * the two are told apart. `&&` and `||` carry it exactly: the engine lets
+ * `false`; where `e` faults there is no answer and the record does not pass. So
+ * the negation is carried down to the leaves, where "false" and "no answer" can
+ * be told apart. `&&` and `||` carry it exactly: the engine lets
  * `false && fault` be `false` and `true || fault` be `true`, on either side,
  * which is what the `$or` / `$and` of the parts answer.
  *
