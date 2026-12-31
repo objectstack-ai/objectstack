@@ -473,8 +473,9 @@ function bodyMode(pathOrDash) {
   const ids = new Set(hits.map((h) => h.id));
   console.log(
     `\ncheck-closing-keyword-parity --body: ${hits.length} closing declaration(s) in ${where}, `
-    + `bound by ${ids.size} of ${parsers.length} registered parser(s). Merging a PR with this body acts on them; `
-    + 'the safe spelling for a reference you do NOT want acted on is zero verbs beside the number.',
+    + `bound by ${ids.size} of ${parsers.length} registered parser(s). Merging a PR with this body closes each issue of THIS repository that it names; `
+    + 'an issue of another repository stays open, and a person closes it by hand with a link to the PR. '
+    + 'The safe spelling for a reference you do NOT want acted on is zero verbs beside the number.',
   );
   return 2;
 }
@@ -688,6 +689,14 @@ function selfTest() {
     const hit = drive(['--body', file]);
     assert(hit.status === 2, `X11: \`--body FILE\` exits 2 on the negation body, got ${hit.status}`);
     assert(hit.out.includes('h7-partof-closing-keyword'), `X11: the exit-2 report names the parser that binds, got: ${hit.out.trim() || 'nothing'}`);
+
+    //    A qualified reference binds in the guard, and nothing closes that issue
+    //    on merge: the report has to say who does.
+    const foreign = drive(['--body', '-'], `${KEYWORDS[4]} ${REFS.qualified}`);
+    assert(
+      foreign.status === 2 && foreign.out.includes('by hand'),
+      `X16: the report on a qualified ref says that a person closes it by hand, got ${foreign.status}: ${foreign.out.trim() || 'nothing'}`,
+    );
 
     const clean = drive(['--body', '-'], `Part of ${REFS.bare}`);
     assert(clean.status === 0, `X12: \`--body -\` exits 0 on a body that declares no close, got ${clean.status}`);
