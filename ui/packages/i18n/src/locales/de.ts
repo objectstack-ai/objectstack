@@ -3228,6 +3228,11 @@ const de = {
         sharingRule_one: 'Aus installierten Apps ist {{count}} Freigaberegel in Kraft, die nicht in dieser Liste steht.',
         sharingRule_other: 'Aus installierten Apps sind {{count}} Freigaberegeln in Kraft, die nicht in dieser Liste stehen.',
       },
+      // objectstack#47493 — a Setup list whose other half is designed in Studio.
+      studioCounterpart: {
+        approvals: 'Genehmigungs-Flows werden im App Studio entworfen.',
+        assignmentRule: 'Zuweisungsregeln, die Apps mitbringen, werden im App Studio entworfen.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Aus der Cloud verwaltet: Fügen Sie Personen hier auf dieser Seite hinzu. Als „Nicht berechtigt“ markierte Benutzer haben nur Basiszugriff; weisen Sie ihnen einen Berechtigungssatz oder eine Position zu.",

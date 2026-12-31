@@ -3318,6 +3318,11 @@ const pt = {
         sharingRule_many: 'Os aplicativos instalados têm {{count}} de regras de compartilhamento em vigor que não aparecem nesta lista.',
         sharingRule_other: 'Os aplicativos instalados têm {{count}} regras de compartilhamento em vigor que não aparecem nesta lista.',
       },
+      // objectstack#47493 — a Setup list whose other half is designed in Studio.
+      studioCounterpart: {
+        approvals: 'Os fluxos de aprovação são criados no App Studio.',
+        assignmentRule: 'As regras de atribuição que vêm com os aplicativos são criadas no App Studio.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Gerenciado pela nuvem: adicione pessoas aqui, nesta página. Usuários marcados como “Não autorizado” têm só acesso básico; atribua um conjunto de permissões ou um cargo.",

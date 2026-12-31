@@ -3228,6 +3228,11 @@ const ko = {
         sharingRule_one: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
         sharingRule_other: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
       },
+      // objectstack#47493 — a Setup list whose other half is designed in Studio.
+      studioCounterpart: {
+        approvals: '승인 플로우는 App Studio에서 설계합니다.',
+        assignmentRule: '앱에 포함된 배정 규칙은 App Studio에서 설계합니다.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "클라우드에서 관리됩니다. 이 페이지에서 멤버를 추가하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",

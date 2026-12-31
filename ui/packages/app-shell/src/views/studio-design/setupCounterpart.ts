@@ -1,0 +1,68 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What Studio designs and Setup administers, and the Setup page that does it
+ * (objectstack#47493, ADR-0146: Studio designs, Setup administers):
+ *
+ * - a public form is one item with two sides: designed here, switched on and
+ *   off in Setup → Public forms;
+ * - an approval flow has no row in Setup, which keeps the requests and the
+ *   history the flows made;
+ * - an assignment rule of a package is not a rule of Setup's list, which holds
+ *   the organization's own.
+ *
+ * So only a public form's link stands for the same item on both sides; the
+ * other two say what the Setup page holds. The way back is the address's
+ * (`withStudioReturn`): the Setup page draws 「Back to App Studio」 from it.
+ *
+ * This module holds no import of the designer's `t()`: the `form` list's
+ * columns, which are read at boot, name it.
+ *
+ * @module
+ */
+
+import { publicFormsPagePath } from '../setup/publicFormsRef.js';
+import { withStudioReturn } from './studioAddress.js';
+
+/** The Studio types with a counterpart page in Setup. */
+export type SetupCounterpartType = 'form' | 'flow' | 'assignment_rule';
+
+/** What every page below asks: Setup's own entry, and its menu entry's `requiredPermissions`. */
+export const SETUP_COUNTERPART_CAPABILITIES: readonly string[] = ['setup.access', 'manage_platform_settings'];
+
+interface SetupCounterpart {
+  path: string;
+  /** The object the page lists; a deployment that does not serve it has no such page. */
+  object?: string;
+}
+
+const COUNTERPARTS: Readonly<Record<SetupCounterpartType, SetupCounterpart>> = {
+  form: { path: publicFormsPagePath() },
+  // The view the menu entry names (`nav_approval_requests`): every request, not the reader's own.
+  flow: { path: '/apps/setup/sys_approval_request/view/all_requests', object: 'sys_approval_request' },
+  assignment_rule: { path: '/apps/setup/sys_assignment_rule', object: 'sys_assignment_rule' },
+};
+
+/** Whether `type` has a counterpart page in Setup. */
+export function isSetupCounterpartType(type: string | null | undefined): type is SetupCounterpartType {
+  return !!type && Object.prototype.hasOwnProperty.call(COUNTERPARTS, type);
+}
+
+/** The object the Setup page of `type` lists, or `undefined` when it lists no object. */
+export function setupCounterpartObject(type: SetupCounterpartType): string | undefined {
+  return COUNTERPARTS[type].object;
+}
+
+/**
+ * The Setup page of `type`, returning to the Studio address `from`; `null` for
+ * a reader who may not open it. `systemPermissions` `undefined` (no answer
+ * reported) holds nothing.
+ */
+export function setupCounterpartPath(
+  type: SetupCounterpartType,
+  systemPermissions: readonly string[] | undefined,
+  from: string,
+): string | null {
+  if (!SETUP_COUNTERPART_CAPABILITIES.every((c) => systemPermissions?.includes(c))) return null;
+  return withStudioReturn(COUNTERPARTS[type].path, from);
+}

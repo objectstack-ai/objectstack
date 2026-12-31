@@ -1,0 +1,19 @@
+---
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
+'@objectstack/console': patch
+---
+
+feat(studio,setup): public forms, approval flows and assignment rules link between App Studio and Setup, and back
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+App Studio designs these three and Setup administers them, but each side only named the other in plain text.
+
+- **Public forms.** Setup → Public forms opens App Studio to make a new form, and each row opens its form there. App Studio's form editor says beside the title whether the published form takes submissions now, with a link to switch it off or on in Setup; so does each row of its form list.
+- **Approval flows.** Setup's Approval Requests and Approval History link to the flows in App Studio, and the flow list links to the requests.
+- **Assignment rules.** Setup's list holds the organization's own rules, App Studio's the rules that come with apps. Each says so and links to the other.
+- **The way back** leads to the page the person came from. Someone who may not open the other side sees no link to it.
+
+**Widening.** The language bundles gain keys; none is removed.

@@ -1,0 +1,91 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The line under the title of a Setup list whose other half is designed in
+ * Studio (objectstack#47493, ADR-0146): one sentence on what Studio holds, then
+ * the way there. A page that Studio opened (`?studio=`) draws the way back in
+ * its place, so the line never holds two.
+ *
+ * It is a line and not a header button, because a phone draws no header row.
+ *
+ * Two kinds of page draw it:
+ * - Assignment Rules, through `installedItemsNote.tsx`, which counts the rules
+ *   installed apps have in force;
+ * - Approval Requests and Approval History, below: the flows that make them are
+ *   designed in Studio. The delegations are left out: they are not a flow's.
+ *
+ * @module
+ */
+
+import * as React from 'react';
+import { Info } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { usePermissions } from '@object-ui/permissions';
+import { useInSetupApp } from '../../console/setupApp.js';
+import { StudioReturnButton, useStudioReturnPath } from '../StudioReturnButton.js';
+import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
+
+type Translate = (key: string, opts?: Record<string, unknown>) => string;
+
+/** The capability the console's `/studio` route admits its reader by. */
+export const STUDIO_ENTRY_CAPABILITY = 'studio.access';
+
+/** Whether the reader's loaded permissions open Studio. No answer, or one still loading, opens nothing. */
+export function useOpensStudio(): boolean {
+  const { isLoaded, systemPermissions } = usePermissions();
+  return isLoaded && systemPermissions?.includes(STUDIO_ENTRY_CAPABILITY) === true;
+}
+
+export interface StudioCounterpartLineProps {
+  /** What Studio holds, in one sentence. */
+  text: string;
+  /** The Studio metadata type whose list the link opens, across packages. */
+  type: string;
+  t: Translate;
+  'data-testid': string;
+}
+
+/** The line itself; a reader who may not open Studio reads the sentence alone. */
+export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: StudioCounterpartLineProps): React.ReactElement {
+  const opensStudio = useOpensStudio();
+  const back = useStudioReturnPath();
+  return (
+    <div
+      className="flex items-start gap-2 border-b bg-muted/30 px-3 sm:px-4 py-2 text-sm text-muted-foreground"
+      data-testid={testId}
+    >
+      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 flex-1">
+        {text}
+        {opensStudio && !back && (
+          <>
+            {' '}
+            <Link
+              to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, type)}
+              className="font-medium text-primary underline-offset-4 hover:underline"
+              data-testid={`${testId}-link`}
+            >
+              {t('topbar.viewInStudio')}
+            </Link>
+          </>
+        )}
+      </p>
+      {opensStudio && back && <div className="-my-1.5 shrink-0"><StudioReturnButton to={back} /></div>}
+    </div>
+  );
+}
+
+/** The Setup lists of what approval flows made. */
+const APPROVAL_RECORD_OBJECTS: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_approval_action']);
+
+/**
+ * The line of Approval Requests and Approval History, in Setup only: the same
+ * objects' lists elsewhere are a member's own. Nothing for a reader who may
+ * not open Studio: the sentence is only there to lead to the link.
+ */
+export function ApprovalFlowsLine({ objectName, t }: { objectName: string; t: Translate }): React.ReactElement | null {
+  const inSetup = useInSetupApp();
+  const opensStudio = useOpensStudio();
+  if (!inSetup || !opensStudio || !APPROVAL_RECORD_OBJECTS.has(objectName)) return null;
+  return <StudioCounterpartLine text={t('console.objectView.studioCounterpart.approvals')} type="flow" t={t} data-testid="approval-flows-line" />;
+}

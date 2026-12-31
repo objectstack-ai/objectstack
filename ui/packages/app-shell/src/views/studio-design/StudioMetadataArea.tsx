@@ -44,6 +44,7 @@
 import * as React from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Badge } from '@object-ui/components';
+import { useMetadata } from '@object-ui/react';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
 import {
   MetadataAreaHostContext,
@@ -63,6 +64,7 @@ import {
 } from './metadataArea.js';
 import { holdsSetupAccess, studioAddressAfterSetupMove, studioAllLegSetupRedirect } from '../setup/accessDirectory.js';
 import { useStudioEntryPermissions } from './studioEntryPermissions.js';
+import { isSetupCounterpartType, setupCounterpartObject, setupCounterpartPath, type SetupCounterpartType } from './setupCounterpart.js';
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
@@ -511,6 +513,39 @@ function SetupWrittenStrip({ setupPath, locale }: { setupPath: string | null; lo
   );
 }
 
+/** What the Setup page of a type holds, in one sentence. */
+const COUNTERPART_TEXT: Readonly<Record<SetupCounterpartType, string>> = {
+  form: 'engine.studio.setupCounterpart.form',
+  flow: 'engine.studio.setupCounterpart.flow',
+  assignment_rule: 'engine.studio.setupCounterpart.assignmentRule',
+};
+
+/**
+ * objectstack#47493 — above the list of a type that Setup administers: what
+ * Setup's page holds, and the link there, which comes back to this list.
+ * Nothing for a reader who may not open that page, or where the deployment
+ * does not serve the object it lists (approvals not installed).
+ */
+function SetupCounterpartStrip({ type, locale }: { type: SetupCounterpartType; locale: string }): React.ReactElement | null {
+  const { pathname, search } = useLocation();
+  const { objects } = useMetadata() as { objects?: Array<{ name?: unknown } | null> };
+  const to = setupCounterpartPath(type, useStudioEntryPermissions(), `${pathname}${search}`);
+  const object = setupCounterpartObject(type);
+  if (!to || (object && !objects?.some((o) => o?.name === object))) return null;
+  return (
+    <div
+      role="note"
+      data-testid="studio-area-setup-counterpart"
+      className="shrink-0 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground sm:px-6"
+    >
+      {t(COUNTERPART_TEXT[type], locale)}{' '}
+      <Link to={to} className="font-medium text-primary underline-offset-4 hover:underline" data-testid="studio-area-setup-counterpart-link">
+        {t('engine.studio.area.assignments.open', locale)}
+      </Link>
+    </div>
+  );
+}
+
 export interface StudioMetadataAreaProps {
   /** The package the area is open on, or `null` for the cross-package leg. */
   packageId: string | null;
@@ -561,6 +596,7 @@ export function StudioMetadataArea({
   // pair: Setup is its one write door (rulings 7865852152, 7867516071).
   const routeType = areaRouteType(pathname, basePath);
   const setupWritten = isStudioSetupWrittenType(routeType ?? undefined);
+  const listType = pathname.replace(/\/+$/, '') === `${basePath}/${routeType}` ? routeType : null;
   const readOnly = (packageId !== null && writable === false) || setupWritten;
   // objectstack#36897 — the list offers a create exactly where `AreaCreate`
   // opens one in the pair; never on a kernel package, which has none.
@@ -619,6 +655,7 @@ export function StudioMetadataArea({
           {setupWritten && (
             <SetupWrittenStrip setupPath={toSetup ? studioSetupWrittenTypePath(routeType ?? undefined) : null} locale={locale} />
           )}
+          {isSetupCounterpartType(listType) && <SetupCounterpartStrip type={listType} locale={locale} />}
           <div className="min-h-0 flex-1 overflow-hidden">
           <React.Suspense fallback={<AreaLoading locale={locale} />}>
             {/* objectstack#42404 — an AI-service type's address on a deployment with no AI service. */}

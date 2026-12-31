@@ -3600,6 +3600,11 @@ const ar = {
         sharingRule_many: '{{count}} قاعدة مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
         sharingRule_other: '{{count}} قاعدة مشاركة سارية في التطبيقات المثبّتة وغير مدرجة في هذه القائمة.',
       },
+      // objectstack#47493 — a Setup list whose other half is designed in Studio.
+      studioCounterpart: {
+        approvals: 'تُصمَّم تدفقات الموافقة في App Studio.',
+        assignmentRule: 'تُصمَّم قواعد الإسناد المرفقة بالتطبيقات في App Studio.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "تُدار من السحابة: أضف الأشخاص هنا في هذه الصفحة. المستخدمون المميَّزون بـ «غير مخوّل» لديهم وصول أساسي فقط؛ امنحهم مجموعة أذونات أو منصبًا.",

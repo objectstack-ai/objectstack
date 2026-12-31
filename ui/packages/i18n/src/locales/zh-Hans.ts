@@ -3399,6 +3399,11 @@ const zh = {
         sharingRule_one: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
         sharingRule_other: '已安装的应用有 {{count}} 条共享规则正在生效，未列在此处。',
       },
+      // objectstack#47493 — a Setup list whose other half is designed in Studio.
+      studioCounterpart: {
+        approvals: '审批流程在应用搭建中设计。',
+        assignmentRule: '应用自带的每条分配规则都在应用搭建中设计。',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: '本系统由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
