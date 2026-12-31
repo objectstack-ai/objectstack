@@ -11,6 +11,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { runWithPolicy, JobTimeoutError } from './run-with-policy.js';
 import {
+  armInterval,
   DEFAULT_SHUTDOWN_DRAIN_MS,
   drainExpiredMessage,
   drainScheduledFires,
@@ -18,6 +19,7 @@ import {
   skippedTickMessage,
   type RunHoldAnswer,
   type ScheduledFire,
+  type TimerOptions,
 } from './scheduled-fire.js';
 
 /**
@@ -105,7 +107,7 @@ interface CronJobRecord {
 /**
  * Cron-based job adapter implementing IJobService using the `croner`
  * library. Honours per-job timezones, supports the standard 5-field cron
- * syntax, and falls back to setInterval / setTimeout for `interval` and
+ * syntax, and falls back to plain timers for `interval` and
  * `once` schedule types (so a single CronJobAdapter can serve as the
  * "real" production job runner).
  */
@@ -163,7 +165,7 @@ export class CronJobAdapter implements IJobService {
     return `${this.registryNamespace}::${jobName}`;
   }
 
-  async schedule(name: string, schedule: JobSchedule, handler: JobHandler, options?: JobScheduleOptions): Promise<void> {
+  async schedule(name: string, schedule: JobSchedule, handler: JobHandler, options?: TimerOptions): Promise<void> {
     await this.cancel(name);
 
     const record: CronJobRecord = { name, schedule, handler, options, executions: [] };
@@ -181,10 +183,15 @@ export class CronJobAdapter implements IJobService {
       );
       record.task = task;
     } else if (schedule.type === 'interval' && schedule.intervalMs) {
-      const handle = setInterval(() => { void this.runScheduled(name); }, schedule.intervalMs);
-      (handle as any)?.unref?.();
       // Use a sentinel Cron-like shape with stop() for cancel()
-      record.task = { stop: () => clearInterval(handle) } as unknown as Cron;
+      if (options?.countsFrom !== undefined) {
+        const stop = armInterval(schedule.intervalMs, options.countsFrom, () => { void this.runScheduled(name); });
+        record.task = { stop } as unknown as Cron;
+      } else {
+        const handle = setInterval(() => { void this.runScheduled(name); }, schedule.intervalMs);
+        (handle as any)?.unref?.();
+        record.task = { stop: () => clearInterval(handle) } as unknown as Cron;
+      }
     } else if (schedule.type === 'once' && schedule.at) {
       const delay = new Date(schedule.at).getTime() - Date.now();
       if (delay > 0) {

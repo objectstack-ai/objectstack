@@ -1,10 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [#47412] An interval flow across a restart: a run is missed only when the
-// previous server's own timer would have fired it. That timer counts from the
-// server's start and from each run, never from the clock's round marks, so a
+// previous server's own timer would have fired it. [#47454] That timer counts
+// from the job's first registration, never from the clock's round marks, so a
 // restart between two of its due times records nothing, whatever mark lies in
-// the gap.
+// the gap, and a run started by hand moves none of them.
 //
 // The REAL ScheduleTrigger and the REAL AutomationEngine, over what one server
 // leaves to the next: the `sys_job` row (a double of DbJobAdapter's arming),
@@ -29,7 +29,7 @@ const at = (time: string) => vi.setSystemTime(new Date(`2026-10-22T${time}Z`));
 
 /** One database, and the servers started on it. */
 function deployment() {
-    let row: { active: boolean; schedule: JobSchedule; lastAliveAt: string } | null = null;
+    let row: { active: boolean; schedule: JobSchedule; lastAliveAt: string; countsFrom: string } | null = null;
     const history = new InMemorySuspendedRunStore();
     const ledger = new InMemoryFlowDispatchStore();
     const logger: any = { info() {}, debug() {}, error() {}, warn() {} };
@@ -43,7 +43,8 @@ function deployment() {
         const jobs: JobServiceSurface = {
             async schedule(_name, schedule, run) {
                 handler = run;
-                row = { active: true, schedule, lastAliveAt: new Date().toISOString() };
+                const now = new Date().toISOString();
+                row = { active: true, schedule, lastAliveAt: now, countsFrom: row?.countsFrom ?? now };
             },
             async cancel() {
                 handler = undefined;
@@ -80,7 +81,7 @@ function deployment() {
         await flush();
         expect(row?.active, 'the flow did not bind').toBe(true);
         return {
-            /** The timer fires, and the job's row records the settled run. */
+            /** The job runs, by its timer or by hand, and the job's row records the settled run. */
             async fire() {
                 await handler!({ jobId: JOB });
                 row!.lastAliveAt = new Date().toISOString();
@@ -143,24 +144,24 @@ describe('[#47412] an interval flow across a restart', () => {
         await d.start();
         at('10:05:00');
         const b = await d.start();
-        // B's 10:15 run is still going when A comes back: the row still says 10:05.
+        // B's 10:13 run is still going when A comes back: the row still says 10:05.
         let finish = () => {};
         d.step.wait = () => new Promise<void>((r) => { finish = r; });
-        at('10:15:00');
+        at('10:13:00');
         const running = b.fire();
         await flush();
 
-        at('10:16:00');
+        at('10:14:00');
         expect(await (await d.start()).missed()).toEqual([]);
         finish();
         await running;
     });
 
-    it('stopped in the middle of a run: that run counts as the last one, whatever window its claim fell in', async () => {
+    it('stopped in the middle of a run: its claim says that it ran', async () => {
         const d = deployment();
         at('10:09:00');
         const a = await d.start();
-        // The 10:19 run took two minutes, so the row says 10:21, one window later.
+        // The 10:19 run took two minutes, so the row says 10:21.
         let finish = () => {};
         d.step.wait = () => new Promise<void>((r) => { finish = r; });
         at('10:19:00');
@@ -180,7 +181,7 @@ describe('[#47412] an interval flow across a restart', () => {
         expect(d.ran()).toBe(2);
     });
 
-    it('…and what was owed after that run is recorded from it', async () => {
+    it('…and what was owed after that run is recorded', async () => {
         const d = deployment();
         at('10:19:00');
         const a = await d.start();
@@ -191,5 +192,18 @@ describe('[#47412] an interval flow across a restart', () => {
 
         at('10:42:00');
         expect(await (await d.start()).missed()).toEqual(['2026-10-22T10:39:00.000Z']);
+    });
+
+    it('a run started by hand at 10:12 and a stop: 10:22 was never a due time, 10:27 is', async () => {
+        const d = deployment();
+        at('10:07:00');
+        const a = await d.start();
+        at('10:12:00');
+        await a.fire(); // by hand; it takes the window the 10:17 run would have had
+
+        at('10:23:00');
+        expect(await (await d.start()).missed()).toEqual([]);
+        at('10:28:00');
+        expect(await (await d.start()).missed()).toEqual(['2026-10-22T10:27:00.000Z']);
     });
 });

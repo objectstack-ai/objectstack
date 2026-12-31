@@ -142,6 +142,8 @@ export interface JobArmingReading {
     readonly schedule: JobSchedule | null;
     /** The last instant the previous kernel is known to have been alive for this job (ISO-8601). */
     readonly lastAliveAt: string | null;
+    /** The start an interval's due times count from (ISO-8601); absent from a job service that keeps none. */
+    readonly countsFrom?: string | null;
 }
 
 /** Switch the job off for every server, or leave it out on this one ({@link JobServiceSurface.standDown}). */
@@ -254,10 +256,10 @@ export interface TickWindow {
  *    would fire on its calendar while this keys on UTC, and the two would part
  *    company at a DST boundary.
  *  - **interval** — the epoch-anchored bucket `floor(now / intervalMs)`.
- *    Anchored to the epoch and not to registration time on purpose: a restart
- *    re-registers the timer at a new offset, and a window that moved with it
- *    would forget every claim across exactly the restart this ledger exists to
- *    survive. Consecutive fires are `intervalMs` apart and buckets are
+ *    Anchored to the epoch and not to the timer's start on purpose: a job
+ *    service that keeps no first registration counts from each restart anew,
+ *    and a window that moved with it would forget every claim across exactly
+ *    the restart this ledger exists to survive. Consecutive fires are `intervalMs` apart and buckets are
  *    `intervalMs` wide, so two fires never share one.
  *  - **once** — the single instant the job is due. One window, forever.
  */
@@ -1095,7 +1097,7 @@ export class ScheduleTrigger implements FlowTrigger {
      * `sys_job` row neither cancelled nor stood down, because a kernel that
      * stops ticking does neither, while a deliberate refusal or unbind does. Its due times are those of the
      * schedule THAT kernel armed — what was owed — strictly after its last-alive
-     * instant ({@link lastFireOnRecord}) and up to now; a kernel that ticked through has none. Each one is
+     * instant and up to now; a kernel that ticked through has none. Each one is
      * then judged by the automation service against the dispatch ledger, which
      * leaves out a window that was dispatched (a fire that landed, or one that
      * died in flight and belongs to the replay door).
@@ -1132,8 +1134,8 @@ export class ScheduleTrigger implements FlowTrigger {
         }
 
         const detected = this.now();
-        const lastAlive = await this.lastFireOnRecord(flowName, armed, new Date(prior.lastAliveAt), detected, ledger);
-        const { dueTimes, dropped } = dueTimesInSilence(armed, lastAlive, detected, limit);
+        const countsFrom = prior.countsFrom ? new Date(prior.countsFrom) : undefined;
+        const { dueTimes, dropped } = dueTimesInSilence(armed, new Date(prior.lastAliveAt), detected, limit, countsFrom);
         if (dueTimes.length === 0) return;
 
         const span =
@@ -1188,44 +1190,6 @@ export class ScheduleTrigger implements FlowTrigger {
                     `as missed.`,
             );
         }
-    }
-
-    /**
-     * [#47412] Where an interval's due times count from: `lastAlive`, or the
-     * last fire the dispatch ledger holds after it.
-     *
-     * The job's row learns of a fire when its run settles. A kernel that
-     * stopped inside a run left only the claim, taken when the timer fired, and
-     * the due time counted from the row can fall one window past that claim, as
-     * the row is later than the fire before by the time that run took. The
-     * ledger would then answer "unclaimed" for a run that did start. A fire is
-     * at most one interval after the last one, so its claim is in the window of
-     * either end of that interval.
-     */
-    private async lastFireOnRecord(
-        flowName: string,
-        armed: JobSchedule,
-        lastAlive: Date,
-        detected: Date,
-        ledger: ScheduleDispatchLedger,
-    ): Promise<Date> {
-        const intervalMs = armed.type === 'interval' ? armed.intervalMs : undefined;
-        if (!intervalMs || intervalMs <= 0 || typeof ledger.readDispatch !== 'function') return lastAlive;
-        let last = lastAlive.getTime();
-        while (last + intervalMs <= detected.getTime()) {
-            let claimed = last;
-            for (const end of [last, last + intervalMs]) {
-                const window = computeTickWindow(armed, new Date(end));
-                if (!window) continue;
-                const { key, legacyKey } = this.dispatchKeys(flowName, window);
-                const claim =
-                    (await this.readDispatch(flowName, key)) ?? (legacyKey ? await this.readDispatch(flowName, legacyKey) : null);
-                claimed = Math.max(claimed, Date.parse(claim?.claimedAt ?? '') || 0);
-            }
-            if (claimed === last) break;
-            last = claimed;
-        }
-        return new Date(last);
     }
 
     /**

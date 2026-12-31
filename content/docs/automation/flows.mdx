@@ -4288,6 +4288,10 @@ export const contractExpirationCheck: Flow = {
 };
 ```
 
+A schedule can also be an interval, `{ type: 'interval', intervalMs: 3600000 }`.
+Its runs count from the moment the flow's job was first registered, and a restart
+does not start them over: see [Schedule forms](/docs/automation/jobs#schedule-forms).
+
 ### Time-relative flow (declarative date sweep)
 
 Instead of hand-writing the "find records, then act" query above — and far more

@@ -16,7 +16,7 @@ import type {
 import { IntervalJobAdapter } from './interval-job-adapter.js';
 import { runWithPolicy } from './run-with-policy.js';
 import { abandonReplay, runJobAgain, type StartedRun } from './run-again.js';
-import type { RunHoldAnswer } from './scheduled-fire.js';
+import type { RunHoldAnswer, TimerOptions } from './scheduled-fire.js';
 
 const JOB_TABLE = 'sys_job';
 const RUN_TABLE = 'sys_job_run';
@@ -236,6 +236,19 @@ export interface JobArming {
    * of its last fire, whichever came later. `null` when the row carries none.
    */
   readonly lastAliveAt: string | null;
+  /**
+   * [#47454] The start an interval's due times count from (ISO-8601): the job's
+   * first registration, which no restart, run or second server moves. On a whole
+   * second, as a scheduled flow's dispatch windows are: a tick a few
+   * milliseconds late then stays in its window. `null` when the row has none.
+   */
+  readonly countsFrom: string | null;
+}
+
+/** {@link JobArming.countsFrom} of a `sys_job` row. */
+function countsFromOf(row: Record<string, any>): string | null {
+  const registeredAt = firstInstant(row.created_at);
+  return registeredAt && new Date(Math.floor(Date.parse(registeredAt) / 1000) * 1000).toISOString();
 }
 
 /**
@@ -436,20 +449,66 @@ export class DbJobAdapter implements IJobService {
       );
       // Still record in inner so trigger() works
       await this.inner.register(name, schedule, wrapped, downstream);
-    } else if ((schedule.type === 'interval' || schedule.type === 'once') && this.cron) {
+    } else if (schedule.type === 'interval') {
+      return this.scheduleInterval(name, schedule, wrapped, downstream, armedHere, arming);
+    } else if (this.cron) {
       // The leader-elected path — same one cron takes, for the same reason.
       await this.cron.schedule(name, schedule, wrapped, downstream);
       await this.inner.register(name, schedule, wrapped, downstream);
     } else {
-      if (schedule.type === 'interval') this.logger?.warn?.(
-        `DbJobAdapter: interval schedule registered for "${name}" without CronJobAdapter — it will run, ` +
-          'but with NO leader election, so on a multi-replica deployment every replica runs it on every ' +
-          'tick. Enable the cron adapter (JobServicePlugin enableCron) to have one replica win each fire.',
-      );
       await this.inner.schedule(name, schedule, wrapped, downstream);
     }
 
     arming.recorded = await this.upsertJobRow(name, schedule, armedHere);
+  }
+
+  /**
+   * {@link schedule} for an interval: the same routing, after the row. The row
+   * is written first because it holds the start the due times count from
+   * ({@link JobArming.countsFrom}), so a server that restarts more often than
+   * the interval still runs the job (#47454). A row that cannot be read leaves
+   * the timer counting from now, as an adapter without rows does.
+   */
+  private async scheduleInterval(
+    name: string,
+    schedule: JobSchedule,
+    wrapped: JobHandler,
+    options: JobScheduleOptions | undefined,
+    armedHere: boolean,
+    arming: { recorded: boolean },
+  ): Promise<void> {
+    await this.inner.register(name, schedule, wrapped, options);
+    arming.recorded = await this.upsertJobRow(name, schedule, armedHere);
+    const countsFrom = await this.readCountsFrom(name);
+    // Cancelled, scheduled again or shut down meanwhile: no timer is owed.
+    if (this.armings.get(name) !== arming || this.shuttingDown) return;
+
+    const timed: TimerOptions | undefined = countsFrom === undefined ? options : { ...options, countsFrom };
+    if (this.cron) {
+      // The leader-elected path — same one cron takes, for the same reason.
+      await this.cron.schedule(name, schedule, wrapped, timed);
+    } else {
+      this.logger?.warn?.(
+        `DbJobAdapter: interval schedule registered for "${name}" without CronJobAdapter — it will run, ` +
+          'but with NO leader election, so on a multi-replica deployment every replica runs it on every ' +
+          'tick. Enable the cron adapter (JobServicePlugin enableCron) to have one replica win each fire.',
+      );
+      await this.inner.schedule(name, schedule, wrapped, timed);
+    }
+  }
+
+  private async readCountsFrom(name: string): Promise<number | undefined> {
+    try {
+      const countsFrom = (await this.readArming(name))?.countsFrom;
+      return countsFrom ? Date.parse(countsFrom) : undefined;
+    } catch (err) {
+      this.logger?.warn?.(
+        `DbJobAdapter: could not read when the interval job "${name}" was first registered; its next run is one ` +
+          'whole interval from now, and a server restarted before then does not run it',
+        err as any,
+      );
+      return undefined;
+    }
   }
 
   async cancel(name: string): Promise<void> {
@@ -541,6 +600,7 @@ export class DbJobAdapter implements IJobService {
       active: (row.active === true || row.active === 1) && row.held_off_since == null,
       schedule: scheduleFromJobRow(row),
       lastAliveAt: firstInstant(row.updated_at, row.last_run_at, row.created_at),
+      countsFrom: countsFromOf(row),
     };
   }
 

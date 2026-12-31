@@ -44,15 +44,14 @@ export interface DueTimesInSilence {
  *
  *  - **cron** — each occurrence of the expression in its timezone (`UTC` when
  *    absent, the window math's own default), by the same library.
- *  - **interval** — `after` plus one interval, plus two, and so on. The timer
- *    counts from the kernel's start and fires every interval from there, and
- *    `after` is the last such instant on record: the start, or the last run.
+ *  - **interval** — `countsFrom` plus one interval, plus two, and so on, those
+ *    inside the silence. [#47454] The timer counts from the same start, the
+ *    job's first registration, so no restart, no run started by hand and no
+ *    second server moves a due time. Absent, for a job service that keeps no
+ *    such start, they count from `after`.
  *    [#47412] Never the epoch-anchored bucket starts: those are the ledger's
- *    KEY, which must not move with a restart, and no timer fires at them. A
- *    restart between two fires passes a bucket start with no run owed.
- *    `after` can be later than the fire it stands for, by the time that run
- *    took (its record is written when it settles), so a silence can count one
- *    due time fewer than the timer owed.
+ *    KEY, and no timer fires at them. A restart between two fires passes a
+ *    bucket start with no run owed.
  *  - **once** — the one instant, when it fell inside.
  */
 export function dueTimesInSilence(
@@ -60,6 +59,7 @@ export function dueTimesInSilence(
     after: Date,
     upTo: Date,
     limit: number,
+    countsFrom: Date = after,
 ): DueTimesInSilence {
     const afterMs = after.getTime();
     const upToMs = upTo.getTime();
@@ -90,14 +90,17 @@ export function dueTimesInSilence(
     if (schedule.type === 'interval') {
         const intervalMs = schedule.intervalMs;
         if (!intervalMs || intervalMs <= 0) return none;
-        const count = Math.floor((upToMs - afterMs) / intervalMs);
-        if (count < 1) return none;
-        const from = Math.max(1, count - limit + 1);
+        const startMs = countsFrom.getTime();
+        if (!Number.isFinite(startMs)) return none;
+        const first = Math.max(1, Math.floor((afterMs - startMs) / intervalMs) + 1);
+        const last = Math.floor((upToMs - startMs) / intervalMs);
+        if (last < first) return none;
+        const from = Math.max(first, last - limit + 1);
         const dueTimes: Date[] = [];
-        for (let k = from; k <= count; k++) dueTimes.push(new Date(afterMs + k * intervalMs));
+        for (let k = from; k <= last; k++) dueTimes.push(new Date(startMs + k * intervalMs));
         return {
             dueTimes,
-            dropped: from > 1 ? { count: from - 1, earliest: new Date(afterMs + intervalMs), atLeast: false } : null,
+            dropped: from > first ? { count: from - first, earliest: new Date(startMs + first * intervalMs), atLeast: false } : null,
         };
     }
 
