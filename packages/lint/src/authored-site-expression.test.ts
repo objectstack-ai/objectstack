@@ -223,6 +223,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
   validation: {
     validateExpression: VALIDATOR,
     withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
+    unknownFieldText: { kind: 'plumbing', why: "the names an unknown-field finding's user-facing sentence interpolates" },
     isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
     readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
     readEventRecordSchema: { kind: 'plumbing', why: "the field list handed to the shared validator on a read-event hook's condition" },
@@ -279,6 +280,8 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     refuseStoredMetadataBodyHop: { kind: 'pass', fixture: asValue(BODY_HOP) },
     refuseUndeclaredHopField: { kind: 'pass', fixture: asValue(HOP_FIELD) },
     refuseHopListEquality: { kind: 'pass', fixture: asValue(HOP_LIST) },
+    unknownFieldText: { kind: 'plumbing', why: "the names an unknown-field finding's user-facing sentence interpolates" },
+    locateOnFields: { kind: 'plumbing', why: "sets the field's key path on the findings already made" },
     // [#35356] ADR-0157 D4: a working-day call whose calendar code is not a quoted literal.
     computedCalendarCodeMessage: {
       kind: 'pass',
@@ -560,6 +563,7 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
   check: { kind: 'plumbing', why: 'the helper whose calls are the first region' },
   checkDeclaredPredicate: { kind: 'plumbing', why: "a `decision` branch's helper, the second region" },
   withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
+  unknownFieldText: { kind: 'plumbing', why: "the names an unknown-field finding's user-facing sentence interpolates" },
   isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
   readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
   readEventRecordSchema: { kind: 'plumbing', why: "the field list handed to the shared validator on a read-event hook's condition" },

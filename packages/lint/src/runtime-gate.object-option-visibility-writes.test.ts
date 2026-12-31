@@ -108,6 +108,10 @@ const buildFindings = (...objects: unknown[]) => {
 
 const dump = (r: unknown) => JSON.stringify(r, null, 2);
 
+/** A build finding's `path` as the door re-spells it: the top-level index by the object's name. */
+const asAtDoor = <T extends { path: string }>(fs: readonly T[], objects: readonly unknown[]): T[] =>
+  fs.map((f) => ({ ...f, path: f.path.replace(/^objects\[(\d+)\]/, (_, i) => `objects.${(objects[Number(i)] as { name: string }).name}`) }));
+
 describe('#22032 pass 3 — the object door gives the build\'s option `visibleWhen` verdict', () => {
   it('needs no registry change: `validateStackExpressions` is already on the object door', () => {
     expect(runtimeAuthoringRulesFor('object').map((r) => r.name)).toContain('validateStackExpressions');
@@ -120,7 +124,7 @@ describe('#22032 pass 3 — the object door gives the build\'s option `visibleWh
       expect(result.rulesRun).toContain('validateStackExpressions');
       const errs = expressionFindings(result.errors);
       expect(errs, dump(result)).toHaveLength(1);
-      expect(errs[0]).toMatchObject({ severity: 'error', where: WHERE, path: WHERE });
+      expect(errs[0]).toMatchObject({ severity: 'error', where: WHERE, path: 'objects.fx_option.fields.tier' });
       expect(errs[0]!.message).toContain(subject);
     });
   }
@@ -146,7 +150,7 @@ describe('#22032 pass 3 — the object door gives the build\'s option `visibleWh
     // The field-rule slot's root verdict, and nothing at the option.
     expect(atBuild.map((f) => f.where), dump(atBuild)).toEqual(["object 'fx_option' · field 'name' visibleWhen"]);
     expect(atBuild[0]!.message).toContain('reads `current_user`');
-    expect(atDoor, dump(atDoor)).toEqual(atBuild);
+    expect(atDoor, dump(atDoor)).toEqual(asAtDoor(atBuild, [body]));
   });
 
   it('⭐ PARITY — for each refused body the door findings ARE the build findings', () => {
@@ -156,7 +160,7 @@ describe('#22032 pass 3 — the object door gives the build\'s option `visibleWh
 
       // Non-vacuous: the build refuses each of them.
       expect(atBuild.length, body).toBeGreaterThan(0);
-      expect(atDoor, body).toEqual(atBuild);
+      expect(atDoor, body).toEqual(asAtDoor(atBuild, [fxOption(body)]));
     }
   });
 
@@ -224,7 +228,7 @@ describe('#22157 — the object door refuses an option `visibleWhen` reading `pa
     expect(result.rulesRun).toContain('validateStackExpressions');
     const errs = expressionFindings(result.errors);
     expect(errs, dump(result)).toHaveLength(1);
-    expect(errs[0]).toMatchObject({ severity: 'error', where: LINE_WHERE, path: LINE_WHERE });
+    expect(errs[0]).toMatchObject({ severity: 'error', where: LINE_WHERE, path: 'objects.fx_line.fields.tier' });
     expect(errs[0]!.message).toContain("option 'gold' on field 'tier' reads `parent`");
   });
 
@@ -234,7 +238,7 @@ describe('#22157 — the object door refuses an option `visibleWhen` reading `pa
 
     // Non-vacuous: the build refuses it.
     expect(atBuild, dump(atBuild)).toHaveLength(1);
-    expect(atDoor, dump(atDoor)).toEqual(atBuild);
+    expect(atDoor, dump(atDoor)).toEqual(asAtDoor(atBuild, [header, line(PARENT)]));
   });
 
   for (const body of ["record.x == 'a'", "'org_admin' in current_user.positions"]) {

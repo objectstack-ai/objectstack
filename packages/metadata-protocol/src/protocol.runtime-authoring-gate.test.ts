@@ -1697,6 +1697,8 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
     const REGISTERED = 'floor(record.amount)';
     /** Where the build locates a formula finding — the KEY the author edits. */
     const WHERE = "object 'fx_sqrt' · field 'score' expression";
+    /** The same place as the key path an editor opens. */
+    const KEY_PATH = 'objects.fx_sqrt.fields.score.expression';
 
     const fxRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_sqrt');
@@ -1721,7 +1723,7 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
         expect(err.rulesRun).toContain('validateStackExpressions');
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
-        expect(issue.path).toBe(WHERE);
+        expect(issue.path).toBe(KEY_PATH);
         expect(issue.where).toBe(WHERE);
         expect(issue.severity).toBe('error');
         // The named subject: the function the author typed, as the build names it.
@@ -1743,7 +1745,8 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
         expect(err.code).toBe('INVALID_METADATA');
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
-        expect(issue.path).toBe(WHERE);
+        expect(issue.path).toBe(KEY_PATH);
+        expect(issue.where).toBe(WHERE);
     });
 
     it('(b) a registered call — `floor(record.amount)` — still saves, and the row lands', async () => {
@@ -1770,9 +1773,11 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
         expect(atDoor).toHaveLength(1);
         // Compared key by key — the door reuses the build's call, so a reworded
         // or relocated door verdict is a second dialect, and red.
-        for (const key of ['rule', 'where', 'path', 'message', 'hint'] as const) {
+        for (const key of ['rule', 'where', 'message', 'hint'] as const) {
             expect(atDoor[0][key], `door and build disagree on '${key}'`).toBe(atBuild[0]![key]);
         }
+        // The door spells the object by name where the build spells its index.
+        expect(atDoor[0].path).toBe(atBuild[0]!.path.replace(/^objects\[\d+\]/, 'objects.fx_sqrt'));
         // And the registered call is clean at the build too, not just at the door.
         expect(buildFindings(fxSqrt(REGISTERED))).toEqual([]);
     });
@@ -2010,6 +2015,8 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
     };
     /** Where the build locates a field-rule finding — the slot the author edits. */
     const whereOf = (slot: string) => `object 'fx_field' · field 'name' ${slot}`;
+    /** The same place as the key path an editor opens. */
+    const keyPathOf = (slot: string) => `objects.fx_field.fields.name.${slot}`;
 
     const fieldRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_field');
@@ -2035,7 +2042,7 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
             expect(err.rulesRun).toContain('validateStackExpressions');
             const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
             expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
-            expect(issue.path).toBe(whereOf(slot));
+            expect(issue.path).toBe(keyPathOf(slot));
             expect(issue.where).toBe(whereOf(slot));
             expect(issue.severity).toBe('error');
             // The named subject: what the author typed, as the build names it.
@@ -2058,7 +2065,7 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
         expect(err.code).toBe('INVALID_METADATA');
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
-        expect(issue.path).toBe(whereOf('requiredWhen'));
+        expect(issue.path).toBe(keyPathOf('requiredWhen'));
     });
 
     it("(a) REFUSES the card's body on a PACKAGE's draft publish — nothing goes live", async () => {
@@ -2103,9 +2110,11 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
             expect(atDoor, label).toHaveLength(1);
             // Compared key by key — the door reuses the build's call, so a reworded
             // or relocated door verdict is a second dialect, and red.
-            for (const key of ['rule', 'where', 'path', 'message', 'hint'] as const) {
+            for (const key of ['rule', 'where', 'message', 'hint'] as const) {
                 expect(atDoor[0][key], `door and build disagree on '${key}' for ${label}`).toBe(atBuild[0]![key]);
             }
+            // The door spells the object by name where the build spells its index.
+            expect(atDoor[0].path).toBe(atBuild[0]!.path.replace(/^objects\[\d+\]/, 'objects.fx_field'));
         }
         // And the valid slots are clean at the build too, not just at the door.
         expect(buildFindings(fxField(VALID))).toEqual([]);
@@ -2192,6 +2201,8 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
     const CASCADE = "record.country == 'cn'";
     /** Where the build locates the refused option's finding — the option the author edits. */
     const WHERE = "object 'fx_option' · field 'province' option 'zj' visibleWhen";
+    /** The same place as the key path an editor opens. */
+    const KEY_PATH = 'objects.fx_option.fields.province';
 
     const optionRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_option');
@@ -2217,7 +2228,7 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
             expect(err.rulesRun).toContain('validateStackExpressions');
             const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
             expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
-            expect(issues[0].path).toBe(WHERE);
+            expect(issues[0].path).toBe(KEY_PATH);
             expect(issues[0].where).toBe(WHERE);
             expect(issues[0].severity).toBe('error');
             // The named subject: what the author typed, as the build names it.
@@ -2240,7 +2251,8 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
         expect(err.code).toBe('INVALID_METADATA');
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
-        expect(issue.path).toBe(WHERE);
+        expect(issue.path).toBe(KEY_PATH);
+        expect(issue.where).toBe(WHERE);
     });
 
     it("(a) REFUSES the card-shaped body on a PACKAGE's draft publish — nothing goes live", async () => {
@@ -2284,9 +2296,11 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
             expect(atDoor, body).toHaveLength(1);
             // Compared key by key — the door reuses the build's call, so a reworded
             // or relocated door verdict is a second dialect, and red.
-            for (const key of ['rule', 'where', 'path', 'message', 'hint'] as const) {
+            for (const key of ['rule', 'where', 'message', 'hint'] as const) {
                 expect(atDoor[0][key], `door and build disagree on '${key}' for ${body}`).toBe(atBuild[0]![key]);
             }
+            // The door spells the object by name where the build spells its index.
+            expect(atDoor[0].path).toBe(atBuild[0]!.path.replace(/^objects\[\d+\]/, 'objects.fx_option'));
         }
         // And the still-accepted options are clean at the build too, not just at the door.
         expect(buildFindings(fxOption(CASCADE))).toEqual([]);
@@ -2345,6 +2359,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
     const PARENT = "parent.status == 'closed'";
     /** Where the build locates it — the option the author edits. */
     const WHERE = "object 'fx_line' · field 'tier' option 'gold' visibleWhen";
+    /** The same place as the key path an editor opens. */
+    const KEY_PATH = 'objects.fx_line.fields.tier';
 
     /** A protocol whose live registry holds the header — the stored universe. */
     const hostWithHeader = () => {
@@ -2373,7 +2389,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect(err.rulesRun).toContain('validateStackExpressions');
         const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
-        expect(issues[0].path).toBe(WHERE);
+        expect(issues[0].path).toBe(KEY_PATH);
+        expect(issues[0].where).toBe(WHERE);
         expect(issues[0].severity).toBe('error');
         // The named subject: the option, the field and the root.
         expect(issues[0].message).toContain("option 'gold' on field 'tier' reads `parent`");
@@ -2391,7 +2408,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
-        expect(issue.path).toBe(WHERE);
+        expect(issue.path).toBe(KEY_PATH);
+        expect(issue.where).toBe(WHERE);
         expect(lineRows(rows).map((r) => r.state)).toEqual(['draft']);
     });
 
@@ -2429,9 +2447,11 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect(atBuild).toHaveLength(1);
         expect(atBuild[0]!.severity).toBe('error');
         expect(atDoor).toHaveLength(1);
-        for (const key of ['rule', 'where', 'path', 'message', 'hint'] as const) {
+        for (const key of ['rule', 'where', 'message', 'hint'] as const) {
             expect(atDoor[0][key], `door and build disagree on '${key}'`).toBe(atBuild[0]![key]);
         }
+        // The door spells the object by name where the build spells its index.
+        expect(atDoor[0].path).toBe(atBuild[0]!.path.replace(/^objects\[\d+\]/, 'objects.fx_line'));
         // And the control is clean at the build too, not just at the door.
         expect(buildFindings(line("record.x == 'a'"))).toEqual([]);
     });
@@ -2484,6 +2504,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
     ];
     /** Where the build locates it — the option the author edits. */
     const WHERE = "object 'fx_item' · field 'tier' option 'gold' visibleWhen";
+    /** The same place as the key path an editor opens. */
+    const KEY_PATH = 'objects.fx_item.fields.tier';
 
     const host = () => {
         const { engine, rows } = makeStubEngine();
@@ -2509,7 +2531,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
-        expect(issues[0].path).toBe(WHERE);
+        expect(issues[0].path).toBe(KEY_PATH);
+        expect(issues[0].where).toBe(WHERE);
         expect(issues[0].severity).toBe('error');
         // The named subject: the option, the field, the member, and what IS bound under its root.
         expect(issues[0].message).toContain(`option 'gold' on field 'tier' reads ${path}`);
@@ -2546,9 +2569,11 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect(atBuild).toHaveLength(1);
         expect(atBuild[0]!.severity).toBe('error');
         expect(atDoor).toHaveLength(1);
-        for (const key of ['rule', 'where', 'path', 'message', 'hint'] as const) {
+        for (const key of ['rule', 'where', 'message', 'hint'] as const) {
             expect(atDoor[0][key], `door and build disagree on '${key}'`).toBe(atBuild[0]![key]);
         }
+        // The door spells the object by name where the build spells its index.
+        expect(atDoor[0].path).toBe(atBuild[0]!.path.replace(/^objects\[\d+\]/, 'objects.fx_item'));
     });
 });
 
@@ -2603,6 +2628,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
     ];
     /** Where the build locates it — the option the author edits. */
     const WHERE = "object 'fx_item' · field 'tier' option 'gold' visibleWhen";
+    /** The same place as the key path an editor opens. */
+    const KEY_PATH = 'objects.fx_item.fields.tier';
 
     const host = () => {
         const { engine, rows } = makeStubEngine();
@@ -2628,7 +2655,8 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
-        expect(issues[0].path).toBe(WHERE);
+        expect(issues[0].path).toBe(KEY_PATH);
+        expect(issues[0].where).toBe(WHERE);
         expect(issues[0].severity).toBe('error');
         // The named subject: the option, the field, the member, and the members that ARE bound.
         expect(issues[0].message).toContain(`option 'gold' on field 'tier' reads ${path}`);
@@ -2665,9 +2693,11 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         expect(atBuild).toHaveLength(1);
         expect(atBuild[0]!.severity).toBe('error');
         expect(atDoor).toHaveLength(1);
-        for (const key of ['rule', 'where', 'path', 'message', 'hint'] as const) {
+        for (const key of ['rule', 'where', 'message', 'hint'] as const) {
             expect(atDoor[0][key], `door and build disagree on '${key}'`).toBe(atBuild[0]![key]);
         }
+        // The door spells the object by name where the build spells its index.
+        expect(atDoor[0].path).toBe(atBuild[0]!.path.replace(/^objects\[\d+\]/, 'objects.fx_item'));
     });
 });
 
@@ -5203,7 +5233,12 @@ describe('runtime authoring gate on OBJECT writes — the field group visibleWhe
 
         // Non-vacuous: the build refuses it.
         expect(atBuild).toHaveLength(1);
-        expect(err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID)).toEqual(atBuild);
+        // The door words the finding for its reader from the parameters the build carries.
+        const { userTextParams, ...finding } = atBuild[0]!;
+        expect(userTextParams).toEqual({ object: 'QA', field: 'no_such_field' });
+        expect(err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID)).toEqual([
+            { ...finding, userMessage: expect.stringContaining('no_such_field') },
+        ]);
     });
 });
 
