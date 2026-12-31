@@ -3,8 +3,9 @@ title: 19.1.0
 description: "Upgrade notes for 19.1.0, for a deployment and an app on 19.0.0. A minor that carries breaking changes: check the server settings and who can see which records before the first start, and let the migrate command move the app's sources."
 ---
 
-> **Release status: 19.1.0 is not released yet.** These notes are compiled from
-> the changesets on `main`, and are read again on the release commit.
+> **Release status: 19.1.0 is released**, published to npm's `latest` tag on
+> 2026-12-31. These notes are compiled from the changesets of the release. They
+> name what an app or a deployment on 19.0.0 is likely to meet, not every change.
 
 19.1.0 is a minor release with breaking changes. Some servers do not start until a setting is changed, and some people can see and change more records than before. A `^19` range takes this release on a routine install, so pin the exact version and follow the steps below first.
 
@@ -24,6 +25,8 @@ For an app and a deployment on 19.0.0. From 18.x, walk [Coming from 18.x](/docs/
 ### 1. Move the pins
 
 Move every `@objectstack/*` and `@object-ui/*` dependency to `19.1.0` together. Leave `engines: { protocol: '^19' }` as it is. Do not start the server yet: steps 2 to 5 use the new `os` command.
+
+If your app connects to a libSQL database at a `ws://` or `wss://` address and its lockfile is older than 18 December 2026, also update `ws` to `8.23.4`: `npm update ws`, or `pnpm update --depth Infinity ws`.
 
 ### 2. Check the server settings
 
@@ -62,7 +65,7 @@ os validate
 os build
 ```
 
-The command prints many notes, most of them about features your app may not use. Act on the mechanical changes, on the list of grids that lose their total, and on whatever `os validate` refuses. If `--write` exits `1`, it left an edit for you.
+The command prints many notes, most of them about features your app may not use. Act on the mechanical changes, on the list of grids that lose their total, and on whatever `os validate` refuses. In a project with packages that declare `syncable: true`, `os validate` now also refuses what `os push` would refuse in them. If `--write` exits `1`, it left an edit for you.
 
 ### 4. List who will see more or fewer records
 
@@ -187,6 +190,7 @@ Stored items with one of these faults keep loading. Their next save or publish i
 - **A person has one primary business unit.** Where someone has several today, turn on Primary Assignment on the right one.
 - **While an approval waits on a person, they can read the record’s detail lines**, not change them.
 - **A sharing rule for a business unit stores one grant for the unit**, not one for each person, on PostgreSQL, SQLite and MySQL. A report that reads `sys_record_share` must read `recipient_type` with `recipient_id`. The first start moves the grants and can take longer on a large database.
+- **Notifications follow the Default language set in Setup** (Company Settings → Language & Region) for people who chose no language of their own. Before, most deployments sent them in English.
 - **`admin123` can no longer be set as a password** on a server outside development mode.
 
 ### API and integrations
