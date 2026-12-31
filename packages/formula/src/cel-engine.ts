@@ -18,7 +18,7 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
-import { DATE_TEXT_REACHES, registerDateTextEquality } from './date-text-equality';
+import { DATE_TEXT_REACHES, registerDateTextEquality, registerDateTextOrdering } from './date-text-equality';
 import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
@@ -158,10 +158,12 @@ type Reading = (origin: TextOrigin) => EvaluationReading;
 
 function newReading(mixed?: MixedNumberReading): Reading {
   const built: Partial<Record<TextOrigin, EvaluationReading>> = {};
+  const dateText = () => activeBinding.dateText;
+  const isDateText = (text: string) => coercionFor(text, 'temporal') === 'date';
   return (origin) => (built[origin] ??= {
-    env: registerDateTextEquality(
-      buildEnvReading(() => activeBinding, mixed, origin),
-      () => activeBinding.dateText, (text) => coercionFor(text, 'temporal') === 'date',
+    env: registerDateTextOrdering(
+      registerDateTextEquality(buildEnvReading(() => activeBinding, mixed, origin), dateText, isDateText),
+      dateText, isDateText,
     ),
     programs: new Map(),
   });
@@ -3106,7 +3108,8 @@ function isNumericOverloadError(err: unknown): boolean {
  * number-valued field, a `today()` Timestamp and a Date-valued field:
  *
  *  - `<` `<=` `>` `>=` `+` `-` `*` `/` `%` — **fault**, every shape:
- *    `no such overload: dyn<string> >= int`. Listed.
+ *    `no such overload: dyn<string> >= int`. Listed. A date's text ordered beside
+ *    a Timestamp no longer comes here: {@link registerDateTextOrdering} answers it.
  *  - `==` `!=` — **answer**, `false` / `true`. CEL equality is defined across
  *    types, so `record.s == 5` over `{ s: "5" }` is a clean `false`, not a
  *    fault. DELIBERATELY ABSENT: coercing an equality is exactly the defect
@@ -3610,10 +3613,10 @@ interface EvaluationPass {
  * String-serialized fields make CEL raise `no such overload`: numeric fields
  * (`rating` → `"5.0"`, `amount` → `"250000.00"`) on `record.rating >= 4`
  * (#1534), and date/datetime fields (`end_date` → `"2026-06-20"`) on
- * `record.end_date <= daysFromNow(60)` (#1530), since cel-js compares the raw
- * string against the `google.protobuf.Timestamp` from `today()` etc. Coerce
- * those operands — and ONLY those — and retry ONCE. #7098: the coercion is per
- * operand POSITION, not scope-wide, so a comparison that already evaluated
+ * `now() - record.end_date` (#1530), since cel-js reads the raw string beside the
+ * `google.protobuf.Timestamp` from `now()` etc. (An ordering of the two answers
+ * without this retry: {@link registerDateTextOrdering}.) Coerce those operands —
+ * and ONLY those — and retry ONCE. #7098: the coercion is per operand POSITION, not scope-wide, so a comparison that already evaluated
  * cleanly is never re-interpreted; the scope itself is never rewritten, so a
  * numeric-looking string RETURNED by the expression keeps its type too. When no
  * operand provably faulted, or the retry still cannot type-check, the original
@@ -3819,15 +3822,21 @@ export const celEngine: DialectEngine = {
       };
       try {
         let raw: unknown;
+        let fault: { readonly err: unknown; readonly source: string | undefined } | undefined;
         for (const reach of DATE_TEXT_REACHES) {
           const dateText: DateTextReading = { reach, decided: false };
           try {
             raw = run(dateText);
             break;
           } catch (err) {
-            // #47111, #47316 — a date that is equal now can lead to a branch that faults.
-            // Such a row is asked as before, and keeps the answer, or the fault, it had.
-            if (!dateText.decided) throw err;
+            // #47111, #47316, #47410 — a date that is read now can lead to a branch that
+            // faults. Such a row is asked as before, and keeps the answer it had. Where it
+            // had none, the first fault is told: it is the one past the comparisons that
+            // are right.
+            fault ??= { err, source: readSource };
+            if (dateText.decided) continue;
+            readSource = fault.source;
+            throw fault.err;
           }
         }
         return { ok: true, value: coerce(raw) as T };
