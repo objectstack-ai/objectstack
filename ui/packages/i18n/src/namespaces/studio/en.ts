@@ -5851,6 +5851,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.translationTable.retry': 'Try again',
   'engine.studio.translationTable.empty': 'The package declares no text to translate.',
   'engine.studio.translationTable.noneMissing': 'Everything is translated.',
+  'engine.studio.translationTable.referenced': 'Referenced objects from outside this package ({count})',
+  'engine.studio.translationTable.referencedHint': 'This package refers to these objects of the platform or of another package, such as Users. They are not counted above. A translation written here replaces the object’s own in this language for every app, not only this package.',
   'engine.studio.translationTable.groupMissing': '{count} untranslated',
   'engine.studio.translationTable.servedUnread': 'Could not read what {locale} already serves, so text another bundle translates shows as untranslated.',
   'engine.studio.translationTable.servedElsewhere': 'Served from another bundle: {text}',
