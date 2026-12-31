@@ -26,16 +26,15 @@ With `due` today, on the record, its account and its first task, `start` in the 
 
 **A condition can decide otherwise than before.** Read each condition that compares a date with `==` or `!=` at one of these places, most often under `!`, and each one that compares a date of a related record or of a list row that way. A validation rule may start or stop refusing a save, a flow may start or stay away, a field may be shown, hidden, required (`requiredWhen`) or locked (`readonlyWhen`), and an option may appear or vanish (`visibleWhen`). `publicSharing.eligibility` says which records may be shared by a public link, so read that one first. A condition that failed on such a record, and so took the outcome its place gives to an error, answers now.
 
-**No formula loses its answer.** An empty date or number behaves as before, and so does a guard such as `record.due != null && …`. Where the comparison is right now and the part behind it fails on a record, that record keeps the answer it had: `!(record.due == today()) ? 2 : record.bonus + 1` answers 2 while `due` is today and `bonus` is empty. A formula that fails on a record takes up to about 50 microseconds to say so, where it took about 20.
+**No formula loses its answer.** An empty date or number behaves as before, and so does a guard such as `record.due != null && …`. Where the comparison is right now and the part behind it fails on a record, that record keeps the answer it had: `!(record.due == today()) ? 2 : record.bonus + 1` answers 2 while `due` is today and `bonus` is empty. A formula that fails on a record can be asked up to three times, because the notes on a date in a list row and on a date in a list of dates add a reading each: it takes up to about 250 microseconds, where it took about 20.
 
-**A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly.** Before, both were wrong and could cancel each other; now one is right and the other is not. These comparisons are still read wrongly:
+**A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly.** Before, both were wrong and could cancel each other; now one is right and the other is not. This comparison is still read wrongly:
 
 | Still read wrongly | Write |
 |:---|:---|
 | a number stored as text beside `==`, `!=` or `in`: `record.score == 5` is false while `score` is `'5.0'` | `record.score != null && double(record.score) == 5.0` |
-| a date stored as text beside `in`: `today() in record.dates` | `record.dates.exists(d, d == today())` |
 
-So `!(record.due == today()) || record.score == 5.0` answered true on the day itself, and answers false until the second half is written with `double(…)`. A formula that had no answer can get a wrong one for the same reason. A date in a row of a list, and a date that the formula computes, are read rightly too: see the note on a date in a list row in this release.
+So `!(record.due == today()) || record.score == 5.0` answered true on the day itself, and answers false until the second half is written with `double(…)`. A formula that had no answer can get a wrong one for the same reason. A date in a row of a list, a date that the formula computes, and a date beside `in` or inside two compared lists are read rightly too: see the notes on a date in a list row and on a date in a list of dates in this release.
 
 **What to do after the upgrade**
 

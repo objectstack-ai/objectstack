@@ -26,7 +26,7 @@ No formula is refused that was accepted, or the other way round. `date(t.due) ==
 
 **No formula loses its answer.** Where the comparison is right now and the part behind it fails on a record, that record keeps the answer it had: `record.tasks.exists(t, t.due == today()) ? record.bonus + 1 : 2` answers 2 while a task is due today and `bonus` is empty.
 
-**A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly**, because the two no longer cancel each other. Two are: a number stored as text beside `==`, `!=` or `in` (write `double(record.score) == 5.0`), and a date stored as text beside `in` (write `record.dates.exists(d, d == today())` for `today() in record.dates`).
+**A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly**, because the two no longer cancel each other. One is a number stored as text beside `==`, `!=` or `in`: write `double(record.score) == 5.0`. A date stored as text beside `in`, such as `today() in record.dates`, is read rightly too: see the note on a date in a list of dates in this release.
 
 **What to do after the upgrade**
 
