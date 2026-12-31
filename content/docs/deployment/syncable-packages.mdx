@@ -302,6 +302,10 @@ say holds for everybody who has the set, as soon as the push is done. A set with
 accepts it in Setup. A position with `renamedFrom` makes the server move the holders of
 the old position to it.
 
+A position may give a permission set of the platform or of another package. When neither
+the files nor the server hold a set of that name, `os push` says so before it asks: the
+position is published, and that name gives its holders nothing.
+
 A set or a position whose file is gone is deleted on the server only when nobody holds it
 and, for a set, no position gives it. Otherwise the push names it, and the next push tries again.
 
