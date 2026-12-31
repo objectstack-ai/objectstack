@@ -11,6 +11,6 @@ Metadata-protocol: none
 
 With `--json` it still asks nothing: it writes one record that names `--email` and `--password`, and exits 1. A server that offers the browser sign-in is signed in to as before, and an address that does not answer as an ObjectStack server gets the same error as before and is never sent a password.
 
-The password prompt now also takes a pasted password whose last character is Enter; it used to keep waiting.
+The password prompt now takes a pasted password whose last character is Enter, where it used to keep waiting, and it no longer shows a password that is pasted the moment the prompt appears.
 
 Nothing to migrate.

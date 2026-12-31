@@ -186,8 +186,10 @@ async function askOrFailAtEof(
 async function promptPassword(promptText: string): Promise<string> {
   return new Promise((resolve) => {
     const chars: string[] = [];
-    process.stdout.write(promptText);
+    // Raw mode BEFORE the prompt: until it is on, the terminal itself echoes
+    // what is typed or pasted, so a quick answer to the prompt showed the password.
     process.stdin.setRawMode(true);
+    process.stdout.write(promptText);
     process.stdin.resume();
     process.stdin.setEncoding('utf8');
 
