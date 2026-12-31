@@ -1675,8 +1675,19 @@ const { favorites, toggleFavorite, isFavorite } = useFavorites();
 const { recentItems, addRecentItem } = useRecentItems();
 // Sidebar pins live in the same store as Favorites — synced to the backend
 // via the same `UserDataAdapter<FavoriteItem>` when one is attached.
-const { pinnedIds, togglePin, isPinned, applyPins } = useNavPins();
+// Handed an app and the app list, it reads and writes that app's pins alone.
+const { pinnedIds, togglePin, isPinned, applyPins } = useNavPins({ app, apps });
 ```
+
+A pin belongs to the app whose menu holds the entry: it is stored as a
+`type: 'nav'` favorite, id `nav:APP:NAVID`, with the app's address segment in
+`app`, so two apps may use one entry id. A pin stored earlier (`nav:NAVID`, no
+`app`) is read by the app its `href` names and is never rewritten. An app's
+sidebar draws its own pins; the workbench's lists every app's, each on a tile in
+its app's colour with the entry's current label, and only the entries the member
+is shown there. Its **All favorites** holds the content favorites too, and the
+pins whose entry is gone, with a remove control. Called without an app,
+`useNavPins()` matches pins by entry id alone.
 
 A recent object, dashboard, page or report entry stores its identity only
 (`type` and `name`), never display text: label it where you render it with

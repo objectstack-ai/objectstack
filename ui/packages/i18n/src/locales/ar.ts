@@ -4487,6 +4487,10 @@ const ar = {
     starredWhen: "أُضيف إلى المفضلة {{time}}",
     allFavorites: "كل المفضلة",
     favoritesUnowned: "أخرى",
+    favoriteMenuItems: "عناصر القائمة",
+    favoriteContent: "المحتوى",
+    menuItemGone: "لم يعد في قائمة التطبيق",
+    menuItemOwnAppOnly: "يعمل من قائمة تطبيقه فقط",
     otherArea: "أخرى",
     favoriteEvicted: "تم بلوغ الحد الأقصى للمفضلة ({{max}}): أُزيل «{{name}}» من المفضلة",
     allReports: "كل التقارير",
@@ -4963,6 +4967,7 @@ const ar = {
         record: "سجل",
         metadata: "البيانات الوصفية",
         conversation: "محادثة",
+        nav: "عنصر قائمة",
       },
     },
     starredApps: {

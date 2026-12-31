@@ -21,7 +21,8 @@
  *
  * A favorite owned by no app reads `here` everywhere: a conversation (its
  * address is `/ai…`), an address off the console, an app that no longer
- * resolves, and a nav pin, which belongs to the navigation it pins.
+ * resolves, and a nav pin, which belongs to the navigation it pins. Which app's
+ * navigation that is, {@link navPinOwner} says (objectstack#47342).
  *
  * @module
  */
@@ -54,6 +55,50 @@ export function favoriteOwner<T extends FavoriteOwnerApp>(
 ): T | undefined {
   if (favorite.type === 'nav') return undefined;
   return matchAppBySegment(apps, favoriteAppSegment(favorite.href ?? ''));
+}
+
+/** Where a nav pin stands among the apps (see {@link navPinOwner}). */
+export interface NavPinOwner<T> {
+  /** The app whose menu holds the pinned entry; `undefined` when the pin names none, or one that does not resolve. */
+  app: T | undefined;
+  /** The app segment the pin names; `undefined` for a pin that names no app. */
+  segment: string | undefined;
+}
+
+/**
+ * The app the nav pin `favorite` belongs to among `apps` (objectstack#47342):
+ * the one it records, else, for a pin stored before pins recorded one, the one
+ * its address names.
+ *
+ * That address is where the entry GOES, which need not be the app it sits in: a
+ * `url` entry of one app may open a page of another. So an old pin whose
+ * addressed app has no entry with its `navId`, while another app does, names no
+ * app: like a pin with no address, it is shown only where an entry of its id is.
+ */
+export function navPinOwner<T extends FavoriteOwnerApp>(
+  favorite: Pick<FavoriteItem, 'href' | 'app' | 'navId'>,
+  apps: readonly T[] | null | undefined,
+): NavPinOwner<T> {
+  if (favorite.app) return { app: matchAppBySegment(apps, favorite.app), segment: favorite.app };
+  const segment = favoriteAppSegment(favorite.href ?? '');
+  if (segment === undefined) return { app: undefined, segment: undefined };
+  const app = matchAppBySegment(apps, segment);
+  const navId = favorite.navId;
+  if (navId && !(app && holdsNavEntry(app, navId)) && (apps ?? []).some((other) => other !== app && holdsNavEntry(other, navId))) {
+    return { app: undefined, segment: undefined };
+  }
+  return { app, segment };
+}
+
+/** Whether `app`'s served menu, its areas' included, has an entry with the id `navId` at any depth. */
+export function holdsNavEntry(app: FavoriteOwnerApp, navId: string): boolean {
+  const holds = (items: unknown): boolean =>
+    Array.isArray(items) &&
+    items.some((item) => !!item && typeof item === 'object' && (item.id === navId || holds(item.children)));
+  return (
+    holds(app.navigation) ||
+    (Array.isArray(app.areas) && app.areas.some((area) => holds((area as { navigation?: unknown } | null)?.navigation)))
+  );
 }
 
 /** A star's state (see the module header). */

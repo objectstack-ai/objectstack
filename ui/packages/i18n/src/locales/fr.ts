@@ -4185,6 +4185,10 @@ const fr = {
     starredWhen: "Ajouté aux favoris {{time}}",
     allFavorites: "Tous les favoris",
     favoritesUnowned: "Autres",
+    favoriteMenuItems: "Entrées de menu",
+    favoriteContent: "Contenus",
+    menuItemGone: "N’est plus dans le menu de l’application",
+    menuItemOwnAppOnly: "Utilisable uniquement depuis le menu de son application",
     otherArea: "Autres",
     favoriteEvicted: "Limite de {{max}} favoris atteinte : « {{name}} » a été retiré des favoris",
     allReports: "Tous les rapports",
@@ -4637,6 +4641,7 @@ const fr = {
         record: "Enregistrement",
         metadata: "Métadonnées",
         conversation: "Conversation",
+        nav: "Entrée de menu",
       },
     },
     starredApps: {

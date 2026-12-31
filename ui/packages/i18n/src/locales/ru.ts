@@ -4295,6 +4295,10 @@ const ru = {
     starredWhen: "Добавлено в избранное {{time}}",
     allFavorites: "Всё избранное",
     favoritesUnowned: "Другое",
+    favoriteMenuItems: "Пункты меню",
+    favoriteContent: "Содержимое",
+    menuItemGone: "Больше нет в меню приложения",
+    menuItemOwnAppOnly: "Работает только из меню своего приложения",
     otherArea: "Другое",
     favoriteEvicted: "Достигнут предел в {{max}} избранных: «{{name}}» удалено из избранного",
     allReports: "Все отчёты",
@@ -4756,6 +4760,7 @@ const ru = {
         record: "Запись",
         metadata: "Метаданные",
         conversation: "Диалог",
+        nav: "Пункт меню",
       },
     },
     starredApps: {

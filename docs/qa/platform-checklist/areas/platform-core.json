@@ -1400,7 +1400,7 @@
       "title": "Shell nav personalization: sidebar collapse, pins and the user's pinned order, favorites and recents each persist and stay navigable across reload; the header's crumbs follow the route and rebuild on reload; the authored menu keeps the app's order",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1413,8 +1413,8 @@
       },
       "steps": [
         "sidebar collapse, at 768 px or wider: collapse the sidebar (its head's 'Collapse sidebar' button, or Ctrl+B): it hides and takes no width, and there is no icon mode. Open its floating menu from the window's left edge or the page header's expand button and confirm an item still NAVIGATES from it; reload — the collapsed state persists (cookie sidebar_state, packages/components/src/ui/sidebar.tsx SIDEBAR_COOKIE_NAME)",
-        "nav pin/unpin: pin a nav item through that entry's own More actions menu → 'Add to favorites' (there is no hover pin button on the row) (UnifiedSidebar → useNavPins.togglePin → favorite id nav:<navId>, backed by FavoritesProvider/UserDataAdapter); it appears in the Pinned section; reload — the pin persists (syncs via UserDataAdapter; migrates the legacy objectui-nav-pins key); unpin through the same menu's 'Remove from favorites' removes it",
-        "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites group UnifiedSidebar draws below Recent. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
+        "nav pin/unpin: pin a nav item through that entry's own More actions menu → 'Add to favorites' (there is no hover pin button on the row) (UnifiedSidebar → useNavPins.togglePin → favorite id nav:<app>:<navId>, backed by FavoritesProvider/UserDataAdapter); it appears in the Pinned section, and as a row of the workbench sidebar's Favorites on a tile in its app's colour; reload — the pin persists (syncs via UserDataAdapter; migrates the legacy objectui-nav-pins key); unpin through the same menu's 'Remove from favorites' removes it",
+        "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites group UnifiedSidebar draws below Recent. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<app>:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
         "favorites star/unstar: favorite a record with the star button in its record header (useFavorites / FavoritesProvider); it appears in favorites; reload — persists; the same star removes it",
         "recents rail: visit several records/objects/dashboards; the sidebar Recent section (collapsed by default, top 5 — useTrackRouteAsRecent → RecentItemsProvider, localStorage objectui-recent-items scoped by userId, hydrates UserDataAdapter) lists them; reload — recents survive",
         "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport 640 to 767 px wide (the crumbs are drawn from `sm` up, and from 768 px up an app page draws no top bar to carry them): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
@@ -1429,13 +1429,13 @@
           "evidence": "collapsed screenshot + post-reload state + the routed click"
         },
         {
-          "clause": "pin/unpin: a pinned nav item appears in the Pinned section and survives reload; unpin removes it (useNavPins → nav:<navId> favorite)",
+          "clause": "pin/unpin: a pinned nav item appears in the Pinned section and survives reload; unpin removes it (useNavPins → nav:<app>:<navId> favorite)",
           "oracle": "dom",
           "verify": "after a screenshot confirms render, assert the pinned item present pre- and post-reload; absent after unpin",
           "evidence": "pre/post-reload DOM"
         },
         {
-          "clause": "pinned order (desktop): a pinned entry is reordered by dragging its row and by keyboard (Space, arrows, Space), and the Pinned section's order is restored after reload (the order of the nav:<navId> favorites — useNavPins.reorderPins → FavoritesProvider reorderNavPins, UserDataAdapter-backed)",
+          "clause": "pinned order (desktop): a pinned entry is reordered by dragging its row and by keyboard (Space, arrows, Space), and the Pinned section's order is restored after reload (the order of the nav:<app>:<navId> favorites — useNavPins.reorderPins → FavoritesProvider reorderNavPins, UserDataAdapter-backed)",
           "oracle": "dom",
           "verify": "after a screenshot confirms render, at a viewport at least 768px wide: read the Pinned section's link order; move one row by a pointer drag on the row itself (with intermediate pointer moves — a press must travel 5px before it is a drag) and another by keyboard (focus its link, Space, ArrowUp/ArrowDown, Space) — each drop leaves the section in the dropped order; pick a row up and press Escape — the order is unchanged; reload — the order read after reload equals the order read before it. Control that the probe sees a sortable row: each pinned link carries aria-describedby=\"nav-pinned\" and cursor-grab, and no grip element is drawn",
           "evidence": "the Pinned section's order before the drags, after each drop, after the Escape, and after reload"
@@ -1478,7 +1478,7 @@
         "objectui packages/app-shell/src/layout/UnifiedSidebar.tsx (no menu reorder: useNavOrder is gone and a stored objectui-nav-order-<app> key is not read; the app arm passes NavigationRenderer enablePinning={!isMobile}, pinnedOrder={pinnedIds}, onPinnedReorder={reorderPins}; Recent section; applyPins)",
         "objectui packages/layout/src/NavigationRenderer.tsx (enableReorder / onReorder RETIRED; the Pinned section, headed console.nav.favorites, is PinnedNavigationList: its own DndContext id nav-pinned, PointerSensor after 5px, KeyboardSensor start and end Space and cancel Escape, the row's link as the drag activator with cursor-grab and aria-describedby, DropIndicator data-drop-indicator; orderPinnedItems by pinnedOrder; menu levels sorted by byNavOrder only)",
         "objectui packages/layout/src/navOrder.ts (byNavOrder — the authored order: order ascending, ties in array order)",
-        "objectui packages/app-shell/src/hooks/useNavPins.ts (togglePin → nav:<navId> favorite, MAX_PINS 20, UserDataAdapter-backed, legacy objectui-nav-pins migration; pinnedIds in the user's order; reorderPins)",
+        "objectui packages/app-shell/src/hooks/useNavPins.ts (togglePin → nav:<app>:<navId> favorite, MAX_PINS 20, UserDataAdapter-backed, legacy objectui-nav-pins migration; pinnedIds in the user's order; reorderPins)",
         "objectui packages/app-shell/src/hooks/useFavorites.ts + context/FavoritesProvider.tsx (favorites state; reorderNavPins and withNavPinOrder — the pinned order is the order of the type 'nav' favorites; withAddedFavorite appends a new nav pin)",
         "objectui packages/components/src/hooks/use-mobile.tsx (useIsMobile, MOBILE_BREAKPOINT 768 — the phone/desktop line for the Pinned section)",
         "objectui packages/app-shell/src/console/ConsoleShell.tsx (createObjectStackUserStateAdapter key ui.favorites — the favorites list, nav pins and their order included, is one per-user row)",
@@ -1507,6 +1507,12 @@
           "date": "2026-12-22",
           "change": "steps[0], steps[1], steps[3], steps[5], acceptance[0], acceptance[3], acceptance[5]: from 768 px up a collapsed sidebar is hidden and floats its whole menu over the content, there being no icon rail (ui/packages/app-shell/src/layout/UnifiedSidebar.tsx, railOverlay); a record is starred with its header's star button; an app page draws no top bar from 768 px up (#36112), so header crumbs exist only from 640 to 767 px. QA record #42801 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-31",
+          "change": "steps[1], steps[2], acceptance[1], acceptance[2], source: a pin's id names its app, nav:<app>:<navId> (one stored as nav:<navId> before keeps that id), and the workbench sidebar's Favorites list every app's pins (ui/packages/app-shell/src/layout/workbenchMenuFavorites.tsx). Not re-run",
+          "ref": "#47342"
         }
       ]
     },

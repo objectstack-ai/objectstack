@@ -4090,6 +4090,10 @@ const ja = {
     starredWhen: "{{time}}にお気に入り登録",
     allFavorites: "すべてのお気に入り",
     favoritesUnowned: "その他",
+    favoriteMenuItems: "メニュー項目",
+    favoriteContent: "コンテンツ",
+    menuItemGone: "アプリのメニューにはもうありません",
+    menuItemOwnAppOnly: "所属アプリのメニューからのみ使用できます",
     otherArea: "その他",
     favoriteEvicted: "お気に入りの上限（{{max}} 件）に達したため、「{{name}}」をお気に入りから外しました",
     allReports: "すべてのレポート",
@@ -4534,6 +4538,7 @@ const ja = {
         record: "レコード",
         metadata: "メタデータ",
         conversation: "会話",
+        nav: "メニュー項目",
       },
     },
     starredApps: {
