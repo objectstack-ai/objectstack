@@ -121,10 +121,62 @@ describe('a saved mapping that brings documents with their lines', () => {
     open();
     const run = await toPreview();
     expect(screen.getByTestId('import-document-replace-note')).toHaveTextContent('replace all of its stored lines');
-    expect(screen.getByRole('columnheader', { name: 'Quantity' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Order line · Quantity' })).toBeInTheDocument();
     expect(screen.getByTestId('import-preview-cell-2-3')).toHaveValue('ten');
     expect(screen.queryByTestId('import-findings')).not.toBeInTheDocument();
     expect(run).toHaveTextContent('Import 4 Rows');
+  });
+
+  it('tells a column of the lines from the document’s of the same label, in the preview and in the errors', async () => {
+    const lines = ORDER_FILE.children![0];
+    const mapping: SavedMapping = {
+      ...ORDER_FILE,
+      children: [{ ...lines, fieldMapping: [{ source: 'Product', target: 'supplier' }, { source: 'Qty', target: 'quantity' }] }],
+    };
+    const results = [
+      { row: 1, ok: false, action: 'failed' as const, field: 'supplier', code: 'required', error: 'supplier is required' },
+      { row: 3, ok: false, action: 'failed' as const, field: 'quantity', code: 'invalid_number', error: 'quantity: "ten" is not a number' },
+    ];
+    open({ savedMappings: [mapping] }, {
+      getObjectSchema: vi.fn(async (name: string) => (name === 'order_line'
+        ? { name, label: 'Order line', fields: { supplier: { label: 'Supplier' }, quantity: { label: 'Order No.' } } }
+        : { name, label: 'Order', fields: {} })),
+      importRecords: vi.fn(async () => ({ ...ANSWER, dryRun: true, results })),
+    });
+    pasteRows(FILE);
+    const next = await screen.findByTestId('import-next-btn');
+    await waitFor(() => expect(screen.getByTestId('import-saved-mapping-summary')).toHaveTextContent('Order line · Supplier'));
+    fireEvent.click(next);
+    await screen.findByTestId('import-run-btn');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['#', 'Order No.', 'Supplier', 'Order line · Supplier', 'Order line · Order No.']);
+    expect(screen.getByTestId('import-preview-cell-0-1')).toHaveAccessibleName(expect.stringMatching(/^Supplier\b/));
+    expect(screen.getByTestId('import-preview-cell-0-2')).toHaveAccessibleName(expect.stringMatching(/^Order line · Supplier\b/));
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    // The server does not say which of the two a name both objects have is.
+    expect(await screen.findByTestId('import-refused-document-0')).toHaveTextContent('Row 2: Supplier / Order line · Supplier: ');
+    expect(screen.getByTestId('import-refused-document-2')).toHaveTextContent('Row 4: Order line · Order No.: "ten"');
+  });
+
+  it('names the document’s own field alone where the wizard itself refuses its cell', async () => {
+    const lines = ORDER_FILE.children![0];
+    open({
+      fields: [...FIELDS, { name: 'amount', label: 'Amount', type: 'number' }],
+      savedMappings: [{
+        ...ORDER_FILE,
+        fieldMapping: [...ORDER_FILE.fieldMapping, { source: 'Amount', target: 'amount' }],
+        children: [{ ...lines, fieldMapping: [{ source: 'Product', target: 'product' }, { source: 'Line amount', target: 'amount' }] }],
+      }],
+    }, {
+      getObjectSchema: vi.fn(async (name: string) => (name === 'order_line'
+        ? { name, label: 'Order line', fields: { product: { label: 'Product' }, amount: { label: 'Amount' } } }
+        : { name, label: 'Order', fields: {} })),
+    });
+    pasteRows('Order No.\tSupplier\tAmount\tProduct\tLine amount\nSO-1\tAcme\tlots\tPaper\t20');
+    const next = await screen.findByTestId('import-next-btn');
+    await waitFor(() => expect(screen.getByTestId('import-saved-mapping-summary')).toHaveTextContent('Order line · Amount'));
+    fireEvent.click(next);
+    expect(await screen.findByTestId('import-refused-document-0')).toHaveTextContent('Row 2: Amount: "lots"');
   });
 
   it('says nothing of a replacement where the mapping only adds', async () => {
@@ -144,7 +196,7 @@ describe('a saved mapping that brings documents with their lines', () => {
     expect(counts).toHaveTextContent('Order line2 created3 deleted');
     expect(screen.getByTestId('import-validate-judged-on-import')).toHaveTextContent('checked cell by cell only');
     const refused = screen.getByTestId('import-refused-document-2');
-    expect(refused).toHaveTextContent('Order SO-2 (rows 4–5)Row 4: Quantity: "ten" is not a valid number');
+    expect(refused).toHaveTextContent('Order SO-2 (rows 4–5)Row 4: Order line · Quantity: "ten" is not a valid number');
     expect(refused).not.toHaveTextContent('Row 5');
     // The rows of the refused document are none the import will write.
     expect(run).toHaveTextContent('Import 2 Rows');
