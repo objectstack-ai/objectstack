@@ -200,6 +200,7 @@ Stored items with one of these faults keep loading. Their next save or publish i
 - **Webhooks.** An active webhook needs a trigger. One without an object sends app records only, so add one for each platform object you still want. One webhook sends at most 1,000 notices of one kind about one record in 60 minutes. Saving one needs the right to read all of the object’s records. Stored webhooks keep sending.
 - **Resuming a paused flow.** Data for a `wait` step goes in `output`, not `inputs`, and the flow reads it under the step’s id.
 - **A record id sent to an action must be one the caller can read**, or the call answers `404`. Where an action must take an id its caller cannot read, its author declares `checkAsCaller: false` on that param and checks the id in the action.
+- **The MCP tool `list_actions` answers a short row per action.** Name an action, an object or a namespace to get the full rows. An AI caller sends a list or an object for a `json` param as itself: its JSON text answers `400`.
 - **An AI agent asks the person before it invites someone or edits an organization.** An AI service account cannot do either.
 
 ### Figures that can change
