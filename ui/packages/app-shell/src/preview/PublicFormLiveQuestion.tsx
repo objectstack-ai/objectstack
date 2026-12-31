@@ -84,7 +84,7 @@ export function usePublicFormLiveQuestion(): PublicFormLiveQuestionControl {
           <AlertDialogTitle className="break-words">
             {question?.single
               ? t('preview.publicForms.titleOne', { name: shownName(question.forms[0]), defaultValue: 'Publish “{{name}}”?' })
-              : t('preview.publicForms.title', { defaultValue: 'Open forms to the public?' })}
+              : t('preview.publicForms.title', { defaultValue: 'Publish and open to the public?' })}
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-3 text-start">

@@ -18,6 +18,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error -- plain-JS shared helper, intentionally untyped (`allowJs: false`)
+import { stripComments } from '../../../../../scripts/js-comment-mask.mjs';
 
 const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const packagesRoot = path.resolve(srcRoot, '../..');
@@ -71,13 +73,6 @@ const DOORS: Record<string, string> = {
   'app-shell/src/views/studio-design/pairObjectActions.ts': 'an action',
 };
 
-/** Source with comments blanked, so prose that names a call is not a call. */
-function code(file: string): string {
-  return readFileSync(file, 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|\s)\/\/.*$/gm, '$1');
-}
-
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
@@ -96,7 +91,10 @@ const callers = readdirSync(packagesRoot, { withFileTypes: true })
       return [];
     }
   })
-  .map((file) => ({ file: path.relative(packagesRoot, file).split(path.sep).join('/'), text: code(file) }))
+  .map((file) => ({ file: path.relative(packagesRoot, file).split(path.sep).join('/'), text: readFileSync(file, 'utf8') }))
+  .filter(({ text }) => PUBLISH_CALL.test(text))
+  // Prose that names a call is not a call: only the files the raw text names are read without comments.
+  .map(({ file, text }) => ({ file, text: stripComments(text) }))
   .filter(({ text }) => PUBLISH_CALL.test(text));
 
 describe('every publish door is known, and one that can publish a form asks (objectstack#47493)', () => {
