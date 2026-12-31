@@ -220,6 +220,7 @@
     "FlowRunSummaryParsed (type)",
     "FlowRunSummarySchema (const)",
     "FlowSchema (const)",
+    "FlowScriptContext (interface)",
     "FlowSlotRefusalCode (type)",
     "FlowSlotRefusalParams (interface)",
     "FlowStartConfigRefusal (interface)",

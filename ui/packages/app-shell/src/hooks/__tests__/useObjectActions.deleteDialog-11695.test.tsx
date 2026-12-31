@@ -37,9 +37,9 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, cleanup, within, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import type { ConfirmationHandler } from '@object-ui/core';
@@ -61,6 +61,7 @@ type Pack = {
     deleteConfirmQuestion: string;
     deletedNamed: string;
     movedToRecycleBinNamed: string;
+    recycleBin: string;
     restoredNamed: string;
     restoreFailed: string;
     deleteConfirmTitle: string;
@@ -198,8 +199,12 @@ describe.each(['en', 'zh'] as const)('console list Delete in %s (objectui#11695)
  * shipped packs, a real `MePermissionsProvider`; sonner is the one stand-in.
  */
 
-function grants(objects: Record<string, Record<string, boolean>>): MePermissionsResponse {
+function grants(
+  objects: Record<string, Record<string, boolean>>,
+  systemPermissions?: string[],
+): MePermissionsResponse {
   return {
+    ...(systemPermissions ? { systemPermissions } : {}),
     authenticated: true,
     userId: 'u1',
     tenantId: null,
@@ -210,6 +215,12 @@ function grants(objects: Record<string, Record<string, boolean>>): MePermissions
     hasAnyQueue: false,
     objectsUsingQueues: [],
   } as MePermissionsResponse;
+}
+
+/** Where the router is, for the button that opens the recycle bin. */
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="address">{pathname + search}</output>;
 }
 
 function mountBin(
@@ -234,6 +245,7 @@ function mountBin(
       <MePermissionsProvider initialPermissions={permissions}>
         <MemoryRouter initialEntries={['/apps/crm/crm_product']}>
           <ListDeleteHarness dataSource={dataSource as any} />
+          <Address />
         </MemoryRouter>
       </MePermissionsProvider>
     </I18nProvider>,
@@ -342,6 +354,44 @@ describe.each(['en', 'zh'] as const)('the list delete toast names the recycle bi
       await confirmRowDelete(pack);
       await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
       expect((toast.success as any).mock.calls[0]).toEqual([deleted]);
+      cleanup();
+      vi.clearAllMocks();
+    }
+  });
+});
+
+/**
+ * objectstack#47369 — the toast of a delete that went to the recycle bin also
+ * carries a button that opens that object's bin, for someone who can use the
+ * page: it is a Setup page listing the objects whose bin the caller manages.
+ */
+describe.each(['en', 'zh'] as const)('the list delete toast opens the recycle bin in %s (objectstack#47369)', (language) => {
+  const pack = PACKS[language];
+  const MANAGES = { crm_product: { allowRead: true, allowDelete: true, manageRecycleBin: true } };
+  const toastData = async () => {
+    await confirmRowDelete(pack);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    return (toast.success as any).mock.calls[0][1];
+  };
+
+  it('a manager of the bin who can open Setup lands on the bin of this object, with Undo still there', async () => {
+    mountBin(language, grants(MANAGES, ['setup.access']), { entryId: 'rb1' });
+    const data = await toastData();
+    expect(data.cancel.label).toBe(pack.objectActions.recycleBin);
+    expect(data.action.label).toBe(pack.actions.undo);
+    act(() => data.cancel.onClick());
+    expect(screen.getByTestId('address')).toHaveTextContent('/apps/setup/component/data/recycle-bin?object=crm_product');
+  });
+
+  it('someone who cannot open Setup, or does not manage this bin, is offered no button that leads nowhere', async () => {
+    for (const permissions of [
+      grants(MANAGES, []),
+      grants({ crm_product: { allowRead: true, allowDelete: true, allowRestoreOwnDeleted: true } }, ['setup.access']),
+    ]) {
+      mountBin(language, permissions, { entryId: 'rb1' });
+      const data = await toastData();
+      expect(data.cancel).toBeUndefined();
+      expect(data.action.label).toBe(pack.actions.undo);
       cleanup();
       vi.clearAllMocks();
     }

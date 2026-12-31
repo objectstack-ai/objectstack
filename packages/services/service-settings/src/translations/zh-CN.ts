@@ -649,35 +649,34 @@ export const zhCN: PlatformTranslationData = {
 
     lifecycle: {
       title: '数据保留',
-      description: '系统数据保留多久：覆盖保留期、为每张表设定行数上限，并在表意外增长时发出告警。平台在周期性清理时应用这些设置。',
+      description: '系统记录保留多久，以及表增长过快时何时提醒。平台每次运行清理时应用这些设置。',
       keys: {
         enabled: {
-          label: '执行生命周期策略',
-          help: '周期性清理的总开关。关闭后，已声明的保留期、TTL 与轮转策略不再执行（数据重新无限增长）。',
+          label: '清理到期记录',
+          help: '关闭后不再运行清理：不会清除或归档任何记录，表会一直增长。',
         },
         retention_overrides: {
-          label: '保留期覆盖',
-          help: '按对象覆盖保留窗口。时长单位为 h/d/w/y。'
-            + '按组织设置，因此受监管的组织可以保留数年，开发用的组织只保留数天。'
-            + '短于某项平台功能所需最短窗口（例如作业队列的重复检测窗口）的覆盖会被忽略并记为错误，继续沿用默认窗口。',
+          label: '自定义保留时长',
+          help: '某个对象的记录保留多久，用来替代它的默认值。没有在这里列出的对象按默认值保留。超过时长的记录会被永久清除；有归档的对象则移入归档。按组织设置，因此受监管的组织可以保留数年，开发用的组织只保留数天。短于某项平台功能所需最短时长（例如作业队列的重复检查）的设置不会生效，继续按默认值保留。',
           keyColumn: { label: '对象' },
-          columns: { maxAge: { label: '行保留时长' }, expireAfter: { label: '行过期时长' } },
+          columns: { maxAge: { label: '从创建起保留' }, expireAfter: { label: '从其他日期起保留' } },
         },
         quotas: {
-          label: '行数配额',
-          help: '按对象的最大行数。超出时触发治理告警——配额绝不会删除已声明策略之外的数据。',
+          label: '记录数上限',
+          help: '每个对象最多应有多少条记录。超出时在服务器日志中写入一条警告，不会清除任何记录。',
           keyColumn: { label: '对象' },
-          columns: { max_rows: { label: '最大行数' } },
+          columns: { max_rows: { label: '最大记录数' } },
         },
         quota_defaults: {
-          label: '按类别的默认配额',
-          help: '按生命周期类别的兜底配额（telemetry、transient、event、audit）。',
-          keyColumn: { label: '生命周期类别' },
-          columns: { max_rows: { label: '最大行数' } },
+          label: '默认记录数上限',
+          help: '上面没有列出的对象按其数据类别使用的上限。',
+          keyColumn: { label: '数据类别' },
+          columns: { max_rows: { label: '最大记录数' } },
+          options: { audit: '审计记录', telemetry: '运行与活动日志', transient: '临时记录', event: '事件消息' },
         },
         growth_alert_rows: {
-          label: '增长告警阈值（每次清理的行数）',
-          help: '声明了生命周期的表在两次清理之间增长超过此行数时发出告警。0 表示关闭增长告警。',
+          label: '增长提醒（两次清理之间新增的记录数）',
+          help: '某张表在两次清理之间新增的记录超过此数时，在服务器日志中写入一条警告。0 表示关闭。',
         },
       },
     },

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { ObjectExtensionSchema, ObjectSchema } from '@objectstack/spec/data';
+import { ObjectExtensionSchema, ObjectSchema, OWNER_FIELD_DEF } from '@objectstack/spec/data';
 
 import {
   TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED,
@@ -69,6 +69,15 @@ describe('case 1 — the parent does not offer Change Owner', () => {
     const findings = validateTransferCascades({ objects: [object('account'), ...childOf(parent).objects] });
     expect(findings.map((f) => f.rule)).toEqual([TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER]);
     expect(findings[0]!.message).toContain('controlled_by_parent detail');
+  });
+
+  it('reads an unparsed external parent whose owner_id copies the platform\'s column with other words as the author\'s', () => {
+    const parent = (owner: Record<string, unknown>) => ({
+      name: 'deal', label: 'deal', external: { remoteName: 'deals' }, fields: { ...TITLE, owner_id: owner },
+    });
+    const copied = { ...OWNER_FIELD_DEF, label: 'Buyer', description: 'Who buys from this supplier.' };
+    expect(rulesOf(childOf(parent(copied)))).toEqual([]);
+    expect(rulesOf(childOf(parent({ ...OWNER_FIELD_DEF })))).toEqual([TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER]);
   });
 
   it('accepts a cascade to a parent that offers Change Owner', () => {

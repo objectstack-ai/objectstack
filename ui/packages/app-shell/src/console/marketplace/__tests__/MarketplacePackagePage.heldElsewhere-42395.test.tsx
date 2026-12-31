@@ -3,10 +3,11 @@
 /**
  * A `409 MANIFEST_CONFLICT` install refusal carrying `details.heldElsewhere`
  * (objectstack#42395: the artifact delivers a package another install, this
- * runtime's local code or an unrecorded install holds) is shown as the door's
- * own message, which names each holder and its remedy. The page's local-code
- * tip ("remove it from objectstack.config.ts") is for the refusal WITHOUT it
- * only: the artifact's own id defined by this runtime's code.
+ * runtime's local code or an unrecorded install holds) reads the page's words
+ * for what holds it, from those facts; the door's own message, which names each
+ * holder and its remedy, is behind the disclosure (objectstack#47392). The
+ * page's local-code words are for the refusal WITHOUT it only: the artifact's
+ * own id defined by this runtime's code.
  *
  * `marketplaceApi` is NOT mocked: one stubbed `fetch` answers by path, so the
  * details the page reads are the ones that crossed the wire. `t` echoes the
@@ -33,7 +34,9 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useObjectTranslation: () => ({
-    t: (key: string, o?: Record<string, unknown>) => (o?.message !== undefined ? `«${key}|${String(o.message)}»` : `«${key}»`),
+    t: (key: string, o?: Record<string, unknown>) => (o?.packages !== undefined
+      ? `«${key}|${String(o.packages)}|${o.installs === undefined ? '—' : String(o.installs)}»`
+      : `«${key}»`),
     language: 'en',
   }),
 }));
@@ -110,8 +113,8 @@ afterEach(() => {
   resetRuntimeConfigForTesting();
 });
 
-describe('the package page shows a held-elsewhere MANIFEST_CONFLICT as the door says it (objectstack#42395)', () => {
-  it('with details.heldElsewhere: the door\'s own message, and no local-code tip', async () => {
+describe('the package page says what holds a held-elsewhere MANIFEST_CONFLICT (objectstack#42395)', () => {
+  it('held by another install: names the package and the install to uninstall, the door\'s own message behind the disclosure', async () => {
     installBody = refusal({
       manifestId: 'com.acme.psa',
       heldElsewhere: [{ package: 'com.acme.helper', kind: 'install', install: 'com.acme.helper', heldBy: "the install of 'com.acme.helper'" }],
@@ -119,15 +122,30 @@ describe('the package page shows a held-elsewhere MANIFEST_CONFLICT as the door 
     await boot();
     await install();
 
-    expect(await screen.findByText(SERVER_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.refused.heldByApp|com.acme.helper|com.acme.helper»')).toBeInTheDocument();
     expect(screen.queryByText(/localManifestConflict/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('SERVER-ENGLISH');
+    fireEvent.click(screen.getByTestId('install-refusal-more'));
+    expect(screen.getByTestId('install-refusal-cause')).toHaveTextContent(SERVER_MESSAGE);
   });
 
-  it('CONTROL: without it (the own id defined by local code) the local-code tip stands, carrying the message', async () => {
+  it.each([
+    ['local code', { package: 'com.acme.helper', kind: 'local-code', file: 'objectstack.config.ts', heldBy: 'local code' }],
+    ['two installs', { package: 'com.acme.helper', kind: 'install', install: 'com.acme.one', alsoHeldBy: ['com.acme.two'], heldBy: 'both' }],
+  ])('held by %s: says part of the app is here and points at the details, which carry the way on', async (_label, held) => {
+    installBody = refusal({ manifestId: 'com.acme.psa', heldElsewhere: [held] });
+    await boot();
+    await install();
+
+    expect(await screen.findByText('«marketplace.install.refused.held|com.acme.helper|—»')).toBeInTheDocument();
+  });
+
+  it('CONTROL: without it (the own id defined by local code) the local-code words stand', async () => {
     installBody = refusal(undefined);
     await boot();
     await install();
 
-    expect(await screen.findByText(`«marketplace.install.localManifestConflict|${SERVER_MESSAGE}»`)).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.localManifestConflict»')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('SERVER-ENGLISH');
   });
 });

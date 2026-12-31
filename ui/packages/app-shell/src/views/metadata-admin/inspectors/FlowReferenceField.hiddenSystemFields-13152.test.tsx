@@ -26,6 +26,11 @@
  *    the box takes any name, and only the suggestions changed.
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -35,12 +40,15 @@ const TICKET_FIELDS = {
   owner: { type: 'lookup', label: 'Owner', reference: 'sys_user' },
   requester_email: { type: 'email', label: 'Requester email' },
   // An author's own hidden field: the Data rail still lists it.
-  internal_note: { type: 'textarea', label: 'Internal note', hidden: true },
+  internal_contact: { type: 'user', label: 'Internal contact', hidden: true },
   // Injected by the platform but NOT hidden.
   created_by: { type: 'lookup', label: 'Created by', reference: 'sys_user', system: true, readonly: true },
   // The platform's own bookkeeping columns: both marks.
   __search: { type: 'text', label: 'Search Index', hidden: true, readonly: true, system: true },
   organization_id: { type: 'lookup', label: 'Organization', reference: 'sys_organization', hidden: true, system: true },
+  // Hidden by the platform and naming a person, so only the hidden-column rule
+  // can leave it out of a recipient's suggestions (objectstack#47367).
+  locked_by: { type: 'lookup', label: 'Locked by', reference: 'sys_user', hidden: true, system: true },
 };
 
 const h = vi.hoisted(() => ({ client: undefined as unknown }));
@@ -98,18 +106,19 @@ async function suggestions(): Promise<string[]> {
 }
 
 describe('ReferenceCombobox — `object-field` suggestions leave out the platform’s hidden columns (objectui#13152)', () => {
-  it('a Record field row suggests neither `__search` nor `organization_id`', async () => {
+  it('a Record field row suggests none of the platform’s hidden columns', async () => {
     mount(undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
     const offered = await suggestions();
     expect(offered).not.toContain('__search');
     expect(offered).not.toContain('organization_id');
+    expect(offered).not.toContain('locked_by');
   });
 
   it('CONTROL: an ordinary field, an author’s own hidden field and an injected field the platform does not hide are still suggested', async () => {
     mount(undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
-    expect(await suggestions()).toEqual(['owner', 'requester_email', 'internal_note', 'created_by']);
+    expect(await suggestions()).toEqual(['owner', 'requester_email', 'internal_contact', 'created_by']);
   });
 
   it('CONTROL: a stored `record.__search` recipient still draws as written', async () => {

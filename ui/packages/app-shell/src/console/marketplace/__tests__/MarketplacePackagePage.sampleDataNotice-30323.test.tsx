@@ -106,6 +106,8 @@ async function boot(installData: Record<string, unknown>, opts: { installed?: Re
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string; body?: unknown }) => {
     const path = new URL(String(input), 'http://console.test').pathname;
     const method = (init?.method ?? 'GET').toUpperCase();
+    // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+    if (typeof init?.body === 'string' && JSON.parse(init.body).dryRun) return answer(200, { success: true, data: {} });
     calls.push({ method, path, ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) } : {}) });
     if (path === '/api/v1/runtime/config') {
       return answer(200, {

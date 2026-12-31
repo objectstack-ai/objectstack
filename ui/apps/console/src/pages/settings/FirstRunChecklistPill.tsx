@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * <FirstRunChecklistPill> — 「Get started n/m」 at the bottom of the sidebar
+ * <FirstRunChecklistPill> — 「Initial setup n/m」 at the bottom of the sidebar
  * (objectstack#36739, after Attio's 「Getting started 2/6」), drawn into
  * app-shell's `SidebarFooterSlotProvider` by the console's permissions scope,
  * so it is in every app.

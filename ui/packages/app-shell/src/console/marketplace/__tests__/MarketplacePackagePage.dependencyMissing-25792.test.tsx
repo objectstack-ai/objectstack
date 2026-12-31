@@ -14,6 +14,9 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+// The page reaches `import('@objectstack/formula/eval-permissions')` (ExpressionProvider's loader); its first
+// load is paid here, at module top, never inside a clocked `it`.
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
@@ -133,12 +136,13 @@ describe('the package page draws DEPENDENCY_MISSING from its facts (objectstack#
     expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it('CONTROL: a refusal without facts it can read keeps the envelope\'s own message', async () => {
+  it('CONTROL: a refusal without facts it can read says another app is needed, not which (objectstack#47392)', async () => {
     installBody = refusal({ compatible: false, issues: [] });
     await boot();
     await install();
 
-    expect(await screen.findByText(SERVER_MESSAGE)).toBeInTheDocument();
+    expect(await screen.findByText('«marketplace.install.refused.dependency»')).toBeInTheDocument();
+    expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
     expect(screen.queryByText(/dependencyMissing/)).not.toBeInTheDocument();
   });
 });

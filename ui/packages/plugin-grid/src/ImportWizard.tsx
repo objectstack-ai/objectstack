@@ -3181,14 +3181,18 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     () => (activeMapping ? savedMappingLineColumns(activeMapping, headers) : {}),
     [activeMapping, headers],
   );
-  // The label of the field a row's error names: on such an import, of either object.
+  // The label of the field a row's error names: on such an import, of either object,
+  // the line's own named as the mapping step names it.
   const rowFieldLabels = useMemo(() => {
     if (!documentLines) return fieldLabelByName;
     const document = { labels: fieldLabelByName, targets: new Set(Object.values(mapping)) };
-    const line = { labels: lineLabels, targets: new Set(Object.values(lineColumns)) };
+    const line = {
+      labels: new Map([...lineLabels.keys()].map((name) => [name, lineFieldLabel(name)])),
+      targets: new Set(Object.values(lineColumns)),
+    };
     return new Map([...fieldLabelByName.keys(), ...lineLabels.keys()]
       .map((name) => [name, documentFieldLabel(name, document, line) ?? name]));
-  }, [documentLines, fieldLabelByName, lineLabels, mapping, lineColumns]);
+  }, [documentLines, fieldLabelByName, lineLabels, lineFieldLabel, mapping, lineColumns]);
   const documentImport = useMemo<DocumentImportOfFile | null>(() => {
     if (!activeMapping || !documentLines) return null;
     const documentCols = Object.keys(mapping).map(Number);
@@ -3479,9 +3483,10 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
       );
     }
     // Named the way formatDryRunError names a server finding's field, so the
-    // two halves of one row read alike.
+    // two halves of one row read alike. The columns checked here are the
+    // document's own, so a name the lines share is not in doubt.
     const fieldName = finding.field.name;
-    const fieldLabel = rowFieldLabels.get(fieldName) ?? fieldName;
+    const fieldLabel = fieldLabelByName.get(fieldName) ?? fieldName;
     return { fieldLabel, message: cellRefusalMessage(finding.refusal, t) };
   };
   // The blank fields the dry run says the app may fill, each named once.
@@ -3496,10 +3501,10 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     ? reasonsByDocument(documentImport.found, [...findings.byRow.keys()].map((row) => ({ row })))
       .reduce((n, { document }) => n + document.last - document.first + 1, 0)
     : findings.byRow.size);
-  // The preview's columns: the lines' own are shown under the header of the file, and checked by the server alone.
+  // The preview's columns: the lines' own are named as the mapping step names them, and checked by the server alone.
   const previewCols = documentImport
     ? [...mappedCols, ...Object.entries(lineColumns).map(([idx, name]) => (
-      { csvIdx: Number(idx), field: { name, label: lineLabels.get(name) ?? name, type: 'text' } }
+      { csvIdx: Number(idx), field: { name, label: lineFieldLabel(name), type: 'text' } }
     ))].sort((a, b) => a.csvIdx - b.csvIdx)
     : mappedCols;
 

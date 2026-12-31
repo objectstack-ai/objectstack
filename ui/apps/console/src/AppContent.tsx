@@ -451,7 +451,7 @@ export function ConsolePermissionsRequest(): null {
 }
 
 /**
- * objectstack#36739 — the administrator's 「Get started n/m」 pill at the bottom
+ * objectstack#36739 — the administrator's 「Initial setup n/m」 pill at the bottom
  * of every app's sidebar (after the app's menu on a phone), opening the
  * first-run checklist in place. It stands aside for a member, and once every
  * row, optional ones included, is done or the checklist was hidden on this

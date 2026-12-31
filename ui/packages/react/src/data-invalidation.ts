@@ -190,7 +190,7 @@ export function useOwnWrites(): OwnWrites | null {
 /**
  * Bridge `DataSource.onMutation` (the automatic event every dataSource write
  * already emits — see `MutationEvent` in `@object-ui/types`) onto this bus.
- * Mount ONCE per app (the console does it in `AppContent`); after that, every
+ * Mount ONCE per app (the console does it in `ConnectedShell`); after that, every
  * create/update/delete performed through the dataSource reaches all
  * {@link useDataInvalidation} readers with no manual `notifyDataChanged`
  * call. Manual calls remain for writes that BYPASS the dataSource (server

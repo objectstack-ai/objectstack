@@ -208,6 +208,8 @@ import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
 import { WORKBENCH_HOME_BLOCK_TYPES, workbenchHomeBlock, workbenchHomeLayout } from '../workbenchHomeBlocks';
 import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_GRID_MAX_APPS, DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
+import { SidebarProvider } from '@object-ui/components';
+import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../../layout/ShellPageActions';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
@@ -1324,5 +1326,46 @@ describe('WorkbenchHomePage: one task read feeds the column, the ask slot and th
     taskFind.mockResolvedValue({ data: [LATER], total: 1 });
     render(<WorkbenchHomePage />);
     await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.tasks»'));
+  });
+});
+
+/**
+ * objectstack#47411 — with the sidebar collapsed (768 to 1024 px, or Ctrl+B at
+ * any wider window) the shell's corner button lay over the greeting. The home
+ * places the button itself, so the corner one is not drawn.
+ */
+describe('WorkbenchHomePage: the collapsed sidebar\'s button never lies over the page (objectstack#47411)', () => {
+  function renderCollapsed(open = false) {
+    return render(
+      <SidebarProvider open={open}>
+        <ShellPageActionsScope on={false} sidebarExpand>
+          <ShellSidebarExpandFallback />
+          <WorkbenchHomePage />
+        </ShellPageActionsScope>
+      </SidebarProvider>,
+    );
+  }
+
+  it.each([768, 1000, 1280])('at %i px the button starts the greeting\'s line, and the corner button is gone', (width) => {
+    setViewportWidth(width);
+    renderCollapsed();
+    const button = screen.getByTestId('shell-sidebar-expand');
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(button.nextElementSibling).toContainElement(heading);
+  });
+
+  it('a page without the greeting gives the button the line above it', () => {
+    setViewportWidth(1280);
+    pagesFixture = [{ ...WORKBENCH_HOME_PAGE, regions: WORKBENCH_HOME_PAGE.regions.slice(1) }];
+    renderCollapsed();
+    expect(screen.getAllByTestId('shell-sidebar-expand')).toHaveLength(1);
+    expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
+  });
+
+  it('CONTROL: with the sidebar open there is no button', () => {
+    setViewportWidth(1280);
+    renderCollapsed(true);
+    expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
   });
 });

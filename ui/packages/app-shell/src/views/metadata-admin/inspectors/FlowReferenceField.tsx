@@ -278,6 +278,11 @@ export interface ResolvedRef {
   onlyFieldTypes?: readonly string[];
   /** `object-field` only: leave the fields whose type is listed out of the suggestions. */
   exceptFieldTypes?: readonly string[];
+  /**
+   * `object-field` only: leave these fields out of the suggestions, by name —
+   * for a filter the type alone cannot state (what a lookup points at).
+   */
+  exceptFields?: readonly string[];
 }
 
 /**
@@ -1056,11 +1061,13 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
   // The field-type filters, keyed as text so the options memo reads values, not array identities.
   const onlyFieldTypes = resolved?.onlyFieldTypes?.join(',');
   const exceptFieldTypes = resolved?.exceptFieldTypes?.join(',');
+  const exceptFields = resolved?.exceptFields?.join(',');
 
   const options = React.useMemo<Option[]>(() => {
     if (kind === 'object-field') {
       const only = onlyFieldTypes ? onlyFieldTypes.split(',') : null;
       const except = exceptFieldTypes ? exceptFieldTypes.split(',') : [];
+      const exceptNames = exceptFields ? exceptFields.split(',') : [];
       // objectui#13152 — a column the platform injects and hides (the
       // `__search` companion, `owning_company_id`, `organization_id`)
       // is not suggested, judged by the Data rail's own predicate
@@ -1068,7 +1075,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
       // any typed name, and a stored value draws as it was written.
       return objectFields
         .filter((f) => !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }))
-        .filter((f) => (only === null || only.includes(f.type)) && !except.includes(f.type))
+        .filter((f) => (only === null || only.includes(f.type)) && !except.includes(f.type) && !exceptNames.includes(f.name))
         .map((f) => ({
           value: f.name,
           label: f.label && f.label !== f.name ? `${f.label} (${f.name})` : f.name,
@@ -1089,7 +1096,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
     }
     if (listType) return listOptions;
     return [];
-  }, [kind, listType, objectFields, onlyFieldTypes, exceptFieldTypes, connectorActionOptions, connectorListOptions, listOptions, ctx.draft, ctx.node]);
+  }, [kind, listType, objectFields, onlyFieldTypes, exceptFieldTypes, exceptFields, connectorActionOptions, connectorListOptions, listOptions, ctx.draft, ctx.node]);
 
   // For an object-field whose object can't be resolved, tell the author why the
   // suggestions are empty — but still let them type a value.

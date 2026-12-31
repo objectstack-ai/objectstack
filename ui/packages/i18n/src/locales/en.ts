@@ -274,6 +274,9 @@ const en = {
     email: 'Please enter a valid email address',
     url: 'Please enter a valid URL',
     pattern: '{{field}} format is invalid',
+    wholeNumber: '{{field}} must be a whole number',
+    decimalPlaces: 'Decimal places allowed in {{field}}: {{places}}',
+    step: '{{field}} does not accept {{value}}. The nearest value it accepts is {{nearest}}.',
     // Separator between the field labels a form names in one sentence: the
     // record form's clear-on-hide notice (`form.clearedOnHide`) and
     // faulted-`visibleWhen` refusal (`form.visibleWhenFaulted`), and the
@@ -3175,6 +3178,22 @@ const en = {
       mapUnitDays: 'days',
       mapUnitWeeks: 'weeks',
       mapUnitYears: 'years',
+      // The Data Retention page (objectstack#47390). `{{period}}` is a duration already
+      // in the reader's language ("90 days"), `{{date}}` the shown name of the date field
+      // it is counted from. `retentionEffect*` say what the next cleanup does.
+      retentionDefault: 'Default: {{period}}',
+      retentionDefaultFromDate: 'Default: {{period}} from “{{date}}”',
+      retentionDefaultAtDate: 'Default: as soon as “{{date}}” passes',
+      retentionNotUsed: 'Not used by this object',
+      retentionNoEffect: 'No effect: this object does not use this period.',
+      retentionRecycleBin: 'The number of days a deleted record stays is set on the server with OS_RECYCLE_BIN_RETENTION_DAYS (30 if it is not set). Here you can only keep records longer.',
+      retentionShortenTitle: 'Shorten how long records are kept?',
+      retentionShortenBody: 'The next cleanup applies the shorter periods, and erased records cannot be restored. A period below a platform minimum is not applied.',
+      retentionEffectErase: 'Records more than {{period}} past “{{date}}” are erased for good.',
+      retentionEffectArchive: 'Records more than {{period}} past “{{date}}” leave this table for the archive. If no archive is set up, they stay.',
+      retentionEffectUnknown: 'The default for this object could not be read, so this change may erase records.',
+      retentionConditional: 'Only records that meet this object’s cleanup condition are affected.',
+      retentionShortenConfirm: 'Shorten and save',
       // A settings value that misses its type's declared format blocks Save
       // (objectui#13287). `email` and `url` reuse `validation.email` and
       // `validation.url`; these two name what a phone number and a colour take.
@@ -3219,7 +3238,7 @@ const en = {
     // timezone the system uses now. `progress` counts the rows shown. A row
     // that is done shows its value alone, so it has no `done` line here.
     firstRunChecklist: {
-      title: 'Get your system ready',
+      title: 'Finish initial setup',
       description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
@@ -3251,9 +3270,9 @@ const en = {
       },
       // The sidebar's progress pill, in every app (objectstack#36739).
       pill: {
-        label: 'Get started',
+        label: 'Initial setup',
         count: '{{done}}/{{total}}',
-        aria: 'Get started: {{done}} of {{total}} done',
+        aria: 'Initial setup: {{done}} of {{total}} done',
       },
       mail: {
         title: 'Email delivery',
@@ -4323,6 +4342,13 @@ const en = {
         invalidPhoneCredentials: 'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Reset it to sign in right away.',
         invalidPhoneCredentialsNoMail: 'Invalid phone number or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
         phoneNotRegistered: 'No account is registered for this phone number. Check the number and try again.',
+        // objectstack#47414 — refusals of the texted code itself, on the sign-in page and
+        // (the first four) the reset by text message.
+        phoneCodeInvalid: 'That verification code is not correct. Check the code and try again.',
+        phoneCodeExpired: 'This verification code has expired. Get a new code and try again.',
+        phoneCodeNotFound: 'There is no verification code in use for this phone number. Get a new code and try again.',
+        phoneCodeTooManyAttempts: 'Too many incorrect codes, so this verification code no longer works. Get a new code and try again.',
+        phoneNumberInvalid: 'This phone number is not valid. Check the number and try again.',
         emailNotVerified: 'Please verify your email address before signing in.',
         // objectstack#32432 — `BANNED_USER` with `details.cause: 'scim_deactivated'`:
         // the identity provider deactivated the account. An administrator's ban (no cause) reads `accountDisabled` below.
@@ -4803,6 +4829,8 @@ const en = {
     unknown: 'An unexpected error occurred.',
     // objectstack#44828 — What a block that threw while drawing leaves in its place.
     blockFailed: 'Component failed to render',
+    // The script of a lazily loaded part failed to load (objectstack#47411).
+    partNotLoaded: 'Part of this page did not load. The app may have been updated, or the connection dropped. Refresh the page to try again.',
     namedBlockFailed: 'Component "{{type}}" failed to render',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
@@ -4910,6 +4938,10 @@ const en = {
     starredWhen: 'Starred {{time}}',
     allFavorites: 'All favorites',
     favoritesUnowned: 'Other',
+    favoriteMenuItems: 'Menu items',
+    favoriteContent: 'Content',
+    menuItemGone: 'No longer in the app’s menu',
+    menuItemOwnAppOnly: 'Works only from its own app’s menu',
     otherArea: 'Other',
     favoriteEvicted: 'Reached the limit of {{max}} favorites: “{{name}}” was removed from favorites',
     allReports: 'All reports',
@@ -5374,6 +5406,7 @@ const en = {
         record: 'Record',
         metadata: 'Metadata',
         conversation: 'Conversation',
+        nav: 'Menu item',
       },
     },
     starredApps: {
@@ -5887,6 +5920,8 @@ const en = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" moved to the recycle bin',
     movedToRecycleBin: '{{label}} moved to the recycle bin',
+    // That toast's button that opens the recycle bin (objectstack#47369).
+    recycleBin: 'Recycle bin',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',

@@ -196,6 +196,18 @@ describe('[#35402] which objects offer Change Owner', () => {
   });
 });
 
+describe('an unparsed external object whose owner_id copies the platform\'s column with other words', () => {
+  const copied = {
+    name: 'ext_supplier', external: { remoteName: 'supplier' },
+    fields: { owner_id: { ...OWNER_FIELD_DEF, label: 'Buyer', description: 'Who buys from this supplier.' } },
+  };
+
+  it('is read as the author\'s; the platform\'s own column is refused', () => {
+    expect(changeOwnerOffReason('ext_supplier', copied)).toBeUndefined();
+    expect(changeOwnerOffReason('ext_supplier', { ...copied, fields: { owner_id: OWNER_FIELD_DEF } })).toContain('external object');
+  });
+});
+
 describe('[#35402] changeRecordOwner — one record', () => {
   it('writes owner_id alone, by id, under the caller\'s own context', async () => {
     const engine = fakeEngine();
