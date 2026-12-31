@@ -4,7 +4,7 @@
  * Zones whose IANA name is newer than the CLDR id: IANA=CLDR.
  * Source: Unicode CLDR 49.1.0 (https://cldr.unicode.org).
  * Copyright © 1991-present Unicode, Inc. SPDX-License-Identifier: Unicode-3.0
- * (full text in UNICODE-LICENSE.txt beside this file)
+ * (full text in LICENSE-UNICODE.txt at the root of this package)
  */
 
 export default [

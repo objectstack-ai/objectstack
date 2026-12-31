@@ -37,7 +37,10 @@ const LOCALES = {
   en: 'en', 'zh-Hans': 'zh-Hans', 'zh-Hant': 'zh-Hant', ja: 'ja', ko: 'ko', de: 'de',
   fr: 'fr', es: 'es', 'pt-BR': 'pt', ru: 'ru', ar: 'ar',
 };
-const OUT = join(import.meta.dirname, '../packages/fields/src/widgets/timeZoneCities');
+const UI = join(import.meta.dirname, '..');
+const OUT = join(UI, 'packages/fields/src/widgets/timeZoneCities');
+/** The licence travels with every published copy of the names: the package, and the built Console. */
+const LICENSE_COPIES = ['packages/fields/LICENSE-UNICODE.txt', 'apps/console/public/LICENSE-UNICODE.txt'];
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const { version } = readJson(join(datesDir, 'package.json'));
 if (readJson(join(bcp47Dir, 'package.json')).version !== version) {
@@ -51,7 +54,7 @@ const header = (what) => `/**
  * ${what}
  * Source: Unicode CLDR ${version} (https://cldr.unicode.org).
  * Copyright © 1991-present Unicode, Inc. SPDX-License-Identifier: Unicode-3.0
- * (full text in UNICODE-LICENSE.txt beside this file)
+ * (full text in LICENSE-UNICODE.txt at the root of this package)
  */
 
 `;
@@ -83,7 +86,7 @@ function* leaves(node, path = []) {
 }
 
 mkdirSync(OUT, { recursive: true });
-copyFileSync(join(datesDir, 'LICENSE'), join(OUT, 'UNICODE-LICENSE.txt'));
+for (const copy of LICENSE_COPIES) copyFileSync(join(datesDir, 'LICENSE'), join(UI, copy));
 for (const [tag, cldr] of Object.entries(LOCALES)) {
   const { zone } = readJson(join(datesDir, `main/${cldr}/timeZoneNames.json`)).main[cldr].dates.timeZoneNames;
   const entries = [...leaves(zone)]
