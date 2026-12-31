@@ -5623,6 +5623,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.colSource': '源数据列',
   'engine.studio.sync.colName': '在这里叫什么',
   'engine.studio.sync.colType': '类型',
+  'engine.studio.sync.nameOfSystem': '系统字段已使用名称“{label}”，请换一个名称。',
+  'engine.studio.sync.nameTwice': '另一个要同步的列也叫“{label}”，请给每一列起不同的名称。',
   'engine.studio.sync.needed': '必选',
   'engine.studio.sync.name': '对象名称',
   'engine.studio.sync.identifier': '标识',

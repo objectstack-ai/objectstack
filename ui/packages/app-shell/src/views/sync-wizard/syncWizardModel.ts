@@ -185,6 +185,25 @@ export function tellApart<P extends SourceProposal>(proposal: P, ofSource: (labe
   return { ...proposal, fields };
 }
 
+/** Why a column cannot keep its name: the platform's own column has it, or another column that is brought in. */
+export type NameClash = 'platform' | 'column';
+
+/**
+ * The columns whose name a publish refuses (`field-label-duplicate`), by column: `used` are those that become fields. A
+ * name of the platform's is taken in every language, since the object is read in each.
+ */
+export function nameClashes(used: readonly FieldChoice[]): Map<string, NameClash> {
+  const count = new Map<string, number>();
+  for (const f of used) count.set(f.label.trim(), (count.get(f.label.trim()) ?? 0) + 1);
+  const out = new Map<string, NameClash>();
+  for (const f of used) {
+    const label = f.label.trim();
+    if (PLATFORM_LABELS.has(label)) out.set(f.column, 'platform');
+    else if (label && count.get(label)! > 1) out.set(f.column, 'column');
+  }
+  return out;
+}
+
 /** The column the reads are cut on, as chosen; `null` while the person has not chosen it. */
 export const watermarkColumnOf = (p: SourceProposal): string | null => (p.full ? p.steadyColumn : p.changeColumn);
 

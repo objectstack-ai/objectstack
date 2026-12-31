@@ -6160,6 +6160,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.colSource': 'Source column',
   'engine.studio.sync.colName': 'Name here',
   'engine.studio.sync.colType': 'Type',
+  'engine.studio.sync.nameOfSystem': 'A system field is already called “{label}”. Choose another name.',
+  'engine.studio.sync.nameTwice': 'Another column brought in is also called “{label}”. Give each its own name.',
   'engine.studio.sync.needed': 'Needed',
   'engine.studio.sync.name': 'Object name',
   'engine.studio.sync.identifier': 'Identifier',
