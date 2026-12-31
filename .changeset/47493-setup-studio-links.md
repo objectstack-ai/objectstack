@@ -17,3 +17,5 @@ App Studio designs these three and Setup administers them, but each side only na
 - **The way back** leads to the page the person came from. Someone who may not open the other side sees no link to it.
 
 **Widening.** The language bundles gain keys; none is removed.
+
+**A form switched off while the publish question is open stays off.** App Studio's form editor read the switches before it asked and wrote them after the answer. It reads them again once the question is answered.

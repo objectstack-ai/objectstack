@@ -551,6 +551,25 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(screen.queryByTestId('public-form-live-question')).toBeNull();
   });
 
+  it('keeps a form off that Setup switched off while the question was open (objectstack#47493)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    const address = await screen.findByTestId('public-form-address');
+    await user.clear(address);
+    await user.type(address, 'talk-to-us');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId('public-form-publish'));
+    const agree = await screen.findByTestId('public-form-live-question-publish');
+    switchServed(client, false);
+    await user.click(agree);
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(1));
+    // The draft that went live is the one saved last: off, as Setup left it.
+    expect(client.stored.drafts.get('crm_lead.web_to_lead')?.sharing).toMatchObject({ enabled: false, allowAnonymous: true });
+    expect(client.save.mock.invocationCallOrder[1]).toBeLessThan(client.publish.mock.invocationCallOrder[0]);
+  });
+
   it('publishes nothing when the draft cannot be read', async () => {
     const user = userEvent.setup();
     const client = clientDouble({ owner: 'com.acme.sales' });

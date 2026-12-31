@@ -427,10 +427,19 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     setNotice(null);
     try {
       // The draft goes live with the sharing as it stands now: a draft that carries another is saved again first.
-      const { enabled, allowAnonymous, draft } = await storedNow(open);
+      // Read again once the question is answered: Setup may switch the form while it is open, and what it
+      // stored last holds. A form it opened meanwhile was not asked about, so the question comes again.
+      let now = await storedNow(open);
+      for (;;) {
+        const { enabled, allowAnonymous } = now;
+        if (!now.draft) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: open.model.title || open.model.name }));
+        const goingLive = { type: FORM_TYPE, name: open.model.name, packageId: open.at, ...(open.model.public ? { switches: { enabled, allowAnonymous } } : {}) };
+        if (!(await liveQuestion.confirm(client, [goingLive]))) return;
+        now = await storedNow(open);
+        if (now.enabled === enabled && now.allowAnonymous === allowAnonymous) break;
+      }
+      const { enabled, allowAnonymous, draft } = now;
       if (!draft) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: open.model.title || open.model.name }));
-      const goingLive = { type: FORM_TYPE, name: open.model.name, packageId: open.at, ...(open.model.public ? { switches: { enabled, allowAnonymous } } : {}) };
-      if (!(await liveQuestion.confirm(client, [goingLive]))) return;
       const draftSharing: FormDoc = isDoc(draft.sharing) ? draft.sharing : {};
       if (open.model.public && ((draftSharing.enabled === true) !== enabled || (draftSharing.allowAnonymous === true) !== allowAnonymous)) {
         const body: FormDoc = { ...authorableForm(draft), sharing: { ...draftSharing, enabled, allowAnonymous } };
