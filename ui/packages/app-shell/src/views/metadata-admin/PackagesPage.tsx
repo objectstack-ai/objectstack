@@ -113,6 +113,8 @@ import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.j
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { readPackageListRows, usePackageManifest } from './packageListRead.js';
+import { packageNotLoaded } from '../studio-design/packageNotLoaded.js';
+import { PackageNotLoadedBadge, PackageNotLoadedNotice } from './PackageNotLoaded.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
 import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
@@ -285,6 +287,9 @@ function ScopeBadge({ pkg }: { pkg: InstalledPackageRow }) {
 
 function StatusBadge({ pkg }: { pkg: InstalledPackageRow }) {
   const locale = useMetadataLocale();
+  // objectstack#46686 — a stored package the server has not loaded is neither on nor off.
+  const notLoaded = packageNotLoaded(pkg);
+  if (notLoaded) return <PackageNotLoadedBadge notLoaded={notLoaded} />;
   const enabled = pkg.enabled !== false && pkg.status !== 'disabled';
   return (
     <Badge variant={enabled ? ('default' as any) : ('outline' as any)}>
@@ -685,6 +690,11 @@ export function PackageDetailSheet({
   if (!pkg) return null;
   const id = pkg.manifest.id;
   const enabled = isPackageEnabled(pkg);
+  // objectstack#46686 — a stored package the server has not loaded: the sheet
+  // says so in place of what it says of a loaded one. Its served `writable`
+  // is `false` until it loads, which is not a read-only package's reason; and
+  // neither Studio nor its customizations can be read of it.
+  const notLoaded = packageNotLoaded(pkg);
   const isKernel = pkg.manifest.scope === 'system' || pkg.manifest.scope === 'cloud';
   // objectui#13157 — the sheet offers a write action only on a package the
   // Scope badge above draws Writable: the same served verdict, the row's
@@ -814,9 +824,11 @@ export function PackageDetailSheet({
           <DetailRow label={t('engine.packages.detail.type', locale)}>
             {pkg.manifest.type ? translateEnumOption('type', pkg.manifest.type, locale) : '—'}
           </DetailRow>
-          <DetailRow label={t('engine.packages.col.scope', locale)}>
-            <ScopeBadge pkg={pkg} />
-          </DetailRow>
+          {!notLoaded && (
+            <DetailRow label={t('engine.packages.col.scope', locale)}>
+              <ScopeBadge pkg={pkg} />
+            </DetailRow>
+          )}
           <DetailRow label={t('engine.packages.col.status', locale)}>
             <StatusBadge pkg={pkg} />
           </DetailRow>
@@ -843,10 +855,17 @@ export function PackageDetailSheet({
           ) : null}
         </div>
 
+        {notLoaded && (
+          <PackageNotLoadedNotice
+            notLoaded={notLoaded}
+            reason={manifestRead.state === 'read' ? manifestRead.errorMessage : undefined}
+          />
+        )}
+
         {/* objectstack#36834 — the administration face sends an authored
             package's author to Studio, where its design and its authoring
             actions are; it browses no metadata itself. */}
-        {pkg.source === 'authored' && (
+        {pkg.source === 'authored' && !notLoaded && (
           <>
             <Separator className="my-4" />
             <Link
@@ -868,7 +887,7 @@ export function PackageDetailSheet({
             base only: an authored package is changed in place, a `.custom`
             pair is read through its base, and a kernel package takes no
             customization. */}
-        {!writable && !isKernel && !isCustomizationPackage(id) && (
+        {!writable && !notLoaded && !isKernel && !isCustomizationPackage(id) && (
           <>
             <Separator className="my-4" />
             <PackageCustomizationsPanel key={id} packageId={id} locale={locale} onNavigate={() => onOpenChange(false)} />
@@ -889,7 +908,7 @@ export function PackageDetailSheet({
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-platform-fixed-reason">
               {t('engine.packages.platformFixedHint', locale)}
             </p>
-          ) : pkg.writable === false ? (
+          ) : pkg.writable === false && !notLoaded ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
               {/* "…but you can disable it" is said only to a caller who can.
                   objectstack#44751 — a marketplace install is told apart by

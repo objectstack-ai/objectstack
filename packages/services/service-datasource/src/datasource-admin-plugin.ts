@@ -5,15 +5,13 @@ import { readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import { applyConversionsToStoredItem } from '@objectstack/spec';
 import { registerMetadataTypeActions } from '@objectstack/spec/kernel';
 import { resolveDriverId } from '@objectstack/spec/data';
-import type {
-  IDatasourceDriverFactory,
-  TestConnectionResult,
-} from './contracts/index.js';
+import type { IDatasourceDriverFactory } from './contracts/index.js';
 import {
   DatasourceAdminService,
   type DatasourceAdminServiceConfig,
   type StoredDatasource,
   type ProbeInput,
+  type ProbeResult,
 } from './datasource-admin-service.js';
 import {
   DatasourceConnectionService,
@@ -24,6 +22,7 @@ import { datasourceConnectivityChanged } from './datasource-connectivity-change.
 import { resolveDatasourceSchemaMode } from './datasource-schema-mode.js';
 import type { DatasourceConnectPolicy } from './contracts/connect-policy.js';
 import type { Logger } from './logger.js';
+import { connectionTestFailureOf } from './connection-test-copy.js';
 import { resolveTursoUrl } from './turso-driver-config.js';
 import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
@@ -997,7 +996,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
   private async probe(
     factory: IDatasourceDriverFactory | undefined,
     input: ProbeInput,
-  ): Promise<TestConnectionResult> {
+  ): Promise<ProbeResult> {
     if (!factory) {
       return { ok: false, error: 'No driver factory is registered to test connections.' };
     }
@@ -1068,7 +1067,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       }
       return { ok: true, latencyMs, ...(serverVersion ? { serverVersion } : {}) };
     } catch (err) {
-      return { ok: false, error: errMsg(err) };
+      return { ok: false, ...connectionTestFailureOf(err) };
     } finally {
       try {
         if (typeof driver?.disconnect === 'function') await driver.disconnect();

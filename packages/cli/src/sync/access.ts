@@ -10,6 +10,7 @@
 
 import { differencesOf } from './differences.js';
 import { sameValue, type StoredItem } from './documents.js';
+import type { Document } from './package-source.js';
 import { readAs } from './stored-form.js';
 
 type Value = Record<string, unknown>;
@@ -17,7 +18,7 @@ type Item = Pick<StoredItem, 'type' | 'body'>;
 
 const recordOf = (v: unknown): Value => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Value : {});
 const namesIn = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-const quoted = (names: readonly string[]): string => names.map((name) => `'${name}'`).join(', ');
+export const quoted = (names: readonly string[]): string => names.map((name) => `'${name}'`).join(', ');
 
 /** `allowDeleteOwn` is `delete own`, and `viewAllRecords` is `view all records`. */
 const rightOf = (key: string): string => key.replace(/^allow/, '').replace(/[A-Z]/g, (c, at: number) => `${at > 0 ? ' ' : ''}${c.toLowerCase()}`);
@@ -75,4 +76,21 @@ function holdingsOf(was: Value, is: Value): string[] {
     ...(takes.length > 0 ? [`takes ${quoted(takes)} from whoever holds it`] : []),
     ...(renamed.length > 0 ? [`the server moves everyone who holds ${quoted(renamed)} to it (\`renamedFrom\`)`] : []),
   ];
+}
+
+/**
+ * The permission sets that the files' positions give and nobody has, neither
+ * the files nor the server, by position. The server takes such a name without
+ * a word and gives the holder nothing for it. It is asked only when a position
+ * names a set that the files do not hold.
+ */
+export async function setsOfNobody(docs: Iterable<Document>, onServer: () => Promise<ReadonlySet<string>>): Promise<Array<{ position: string; sets: string[] }>> {
+  const all = [...docs];
+  const own = new Set(all.filter(({ type }) => type === 'permission').map(({ name }) => name));
+  const beside = all.filter(({ type }) => type === 'position')
+    .map(({ name, value }) => ({ position: name, sets: namesIn(value.permissionSets).filter((set) => !own.has(set)) }))
+    .filter(({ sets }) => sets.length > 0);
+  if (beside.length === 0) return [];
+  const held = await onServer();
+  return beside.map(({ position, sets }) => ({ position, sets: sets.filter((set) => !held.has(set)) })).filter(({ sets }) => sets.length > 0);
 }

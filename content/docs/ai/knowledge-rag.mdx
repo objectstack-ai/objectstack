@@ -521,7 +521,7 @@ os knowledge rebuild support_articles  # start a complete build and follow its p
 
 ### Each source's sync state
 
-Every source has one sync-state row, in the system object `sys_knowledge_sync_state`, which every node reads and writes, so every node answers the same and a restart forgets nothing. A platform administrator reads it in **Setup → Apps & AI → Knowledge Sync Status** (beside the Knowledge settings), with `os knowledge status`, or through the `index_status` action. Nothing but the knowledge service writes it, and no other account reads it.
+Every source has one sync-state row, in the system object `sys_knowledge_sync_state`, which every node reads and writes, so every node answers the same and a restart forgets nothing. A platform administrator reads it in **Setup → Integrations & Developer → Knowledge Sync Status**, with `os knowledge status`, or through the `index_status` action. Nothing but the knowledge service writes it, and no other account reads it.
 
 The row holds the source (its name, package, adapter and object), its **last build**, its **failed syncs** and its **syncs waiting**. The statuses below are spelled as `index_status` and `os knowledge status` answer them; Setup shows each one's label:
 

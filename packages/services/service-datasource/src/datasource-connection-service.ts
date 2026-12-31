@@ -44,6 +44,7 @@ import {
   unsupportedPoolIssue,
 } from './datasource-pool-support.js';
 import { connectFailureRemedy } from './connect-failure-remedy.js';
+import { connectionFailureOf, type ConnectionFailure } from './connection-failure.js';
 import {
   datasourceFileRefusal,
   hostDatabaseFiles,
@@ -228,6 +229,8 @@ export interface ConnectResult {
   name: string;
   status: ConnectStatus;
   reason?: string;
+  /** [#47393] Which common failure a failed connect was, when it is one. */
+  failure?: ConnectionFailure;
   /**
    * Teardown ownership recorded at connect time from the factory handle
    * (ADR-0062 D5, #3993). `'host'` marks an ADOPTED pre-built instance
@@ -1449,6 +1452,8 @@ export class DatasourceConnectionService {
   ): ConnectResult {
     const isExternal = record.schemaMode && record.schemaMode !== 'managed';
     const msg = `datasource '${record.name}': connect failed — ${reason}`;
+    const failure = connectionFailureOf(cause);
+    const failed: ConnectResult = { name: record.name, status, reason, ...(failure ? { failure } : {}) };
 
     const causes: string[] = [];
     if (context?.trigger === 'declared-auto') {
@@ -1477,7 +1482,7 @@ export class DatasourceConnectionService {
     }
     if (causes.length === 0) {
       this.logger?.warn?.(`${msg} — degrading (datasource left unconnected)`);
-      return { name: record.name, status, reason };
+      return failed;
     }
 
     const why = causes.join('; ');
@@ -1494,7 +1499,7 @@ export class DatasourceConnectionService {
     // …and again on a channel the host cannot silence — see the helper's note
     // on `os serve`'s boot-quiet stdout capture.
     emitDegradedBootBanner(banner);
-    return { name: record.name, status, reason };
+    return failed;
   }
 }
 

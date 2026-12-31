@@ -41,6 +41,7 @@ import type { PackageSummaryManifest } from '@objectstack/spec/api';
 import { whenQuiet } from '../../observability/settleSignal.js';
 import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { consoleApiFetch } from '../metadata-admin/metadataClientFactory.js';
+import { packageNotLoaded } from './packageNotLoaded.js';
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
 
 /**
@@ -133,13 +134,19 @@ function servedTypeLists(row: Record<string, unknown>): Pick<PkgEntry, 'admitted
  * `scope` is read in both positions, for two different answers: a manifest
  * kernel scope drops the row here, while a flat one keeps the row and tags it
  * `kernel` — the app → Studio entry gate reads that tag.
+ *
+ * objectstack#46686 — a package the server stores and has not loaded
+ * (`packageNotLoaded.ts`) is left out, here and by
+ * {@link parseListedPackageIds} and {@link parseListedPackageManifests}: the
+ * list serves its row, and nothing in it can be read, opened or written until
+ * the server loads it. `parseUnloadedPackages` answers those rows.
  */
 export function parsePackages(payload: unknown): PkgEntry[] {
   const root = (payload as { data?: unknown })?.data ?? payload;
   const raw = Array.isArray(root) ? root : ((root as { packages?: unknown[] })?.packages ?? []);
   const out: PkgEntry[] = [];
   for (const p of raw as Array<Record<string, unknown>>) {
-    if (!p || typeof p !== 'object') continue;
+    if (!p || typeof p !== 'object' || packageNotLoaded(p)) continue;
     const m = (p.manifest ?? {}) as Record<string, unknown>;
     const id = String(m.id ?? p.id ?? '');
     if (!id) continue;
@@ -180,7 +187,7 @@ export function parseListedPackageIds(payload: unknown): ReadonlySet<string> {
   const raw = Array.isArray(root) ? root : ((root as { packages?: unknown[] })?.packages ?? []);
   const ids = new Set<string>();
   for (const p of raw as Array<Record<string, unknown>>) {
-    if (!p || typeof p !== 'object') continue;
+    if (!p || typeof p !== 'object' || packageNotLoaded(p)) continue;
     const m = (p.manifest ?? {}) as Record<string, unknown>;
     const id = String(m.id ?? p.id ?? '');
     if (id) ids.add(id);
@@ -252,7 +259,7 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
   const raw = Array.isArray(root) ? root : ((root as { packages?: unknown[] })?.packages ?? []);
   const out = new Map<string, ListedPackageManifest>();
   for (const p of raw as Array<Record<string, unknown>>) {
-    if (!p || typeof p !== 'object') continue;
+    if (!p || typeof p !== 'object' || packageNotLoaded(p)) continue;
     const m = (p.manifest && typeof p.manifest === 'object' ? p.manifest : {}) as Record<string, unknown>;
     const id = String(m.id ?? p.id ?? '');
     if (!id || out.has(id)) continue;

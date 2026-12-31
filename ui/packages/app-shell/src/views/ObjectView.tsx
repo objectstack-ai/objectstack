@@ -110,6 +110,7 @@ import {
     ObjectViewBarTrailing,
     ObjectViewMoreMenu,
     ObjectViewMoreMenuEntries,
+    useDescriptionResident,
     ObjectViewPageHeader,
     type ObjectViewPageBarProps,
 } from './objectViewPageHeader.js';
@@ -1740,7 +1741,9 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
     // whose rows take more than one tick (not a kanban, a calendar, or a list
     // with no or single selection).
     const listSelectable = useListPageSelectable(pageColumnEl);
-    const phoneDescription = objectDef.description ? objectDesc(objectDef) : undefined;
+    // Not where the page shows it all the time (objectstack#47492).
+    const descriptionResident = useDescriptionResident(objectDef);
+    const phoneDescription = objectDef.description && !descriptionResident ? objectDesc(objectDef) : undefined;
     const phoneMoreEntries = {
         description: phoneDescription,
         importShown,

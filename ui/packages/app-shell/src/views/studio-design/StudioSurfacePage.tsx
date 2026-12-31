@@ -11,9 +11,9 @@
 import * as React from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { Button } from '@object-ui/components';
-import { FileQuestion, PackageX } from 'lucide-react';
+import { Clock, FileQuestion, PackageX } from 'lucide-react';
 import { StudioEmptyState } from './StudioEmptyState.js';
-import { SETUP_PACKAGES_PATH } from '../metadata-admin/packageSource.js';
+import { SETUP_PACKAGES_PATH, setupPackagePath } from '../metadata-admin/packageSource.js';
 import { StudioPackageOverviewPage } from './StudioPackageOverviewPage.js';
 import type { StudioBaseCustomization } from './StudioPillarKit.js';
 import { STUDIO_METADATA_AREA } from './metadataArea.js';
@@ -41,7 +41,7 @@ export type StudioSurfacePageProps = Pick<
 > &
   Pick<
     ReturnType<typeof useStudioPackageFacts>,
-    'pkgMissing' | 'pkgEntry' | 'pkgWritable' | 'readOnly' | 'draftScope' | 'publishReadOnly' | 'pairId' | 'baseLabel'
+    'pkgMissing' | 'pkgNotLoaded' | 'pkgEntry' | 'pkgWritable' | 'readOnly' | 'draftScope' | 'publishReadOnly' | 'pairId' | 'baseLabel'
   > &
   Pick<ReturnType<typeof useStudioSurfaceSave>, 'setHeldEdit' | 'setPillarDirty' | 'confirmLeavePillar'> &
   Pick<ReturnType<typeof useStudioChangesSheet>, 'publishNonce' | 'publishing' | 'setChangesOpen'> &
@@ -73,6 +73,7 @@ export function StudioSurfacePage({
   packageId,
   tab,
   pkgMissing,
+  pkgNotLoaded,
   pkgEntry,
   pkgWritable,
   readOnly,
@@ -114,6 +115,26 @@ export function StudioSurfacePage({
      package is open there (`packageId` is `null` on that leg alone). */
   return allScope || packageId === null ? (
     <StudioMetadataArea key={scopeSegment} packageId={null} />
+  ) : pkgNotLoaded ? (
+    // objectstack#46686 — the server stores the package and has not loaded it:
+    // nothing in it can be built here yet, and its row in Setup → Installed
+    // Apps says why, with the server's reason where it was refused.
+    <StudioEmptyState
+      icon={pkgNotLoaded.notLoaded === 'waiting' ? Clock : PackageX}
+      testId="studio-package-not-loaded"
+      sentence={tFormat(`engine.studio.notLoaded.${pkgNotLoaded.notLoaded}`, locale, { name: pkgNotLoaded.name, id: pkgNotLoaded.id })}
+      action={
+        notFoundExit === SETUP_PACKAGES_PATH ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => shellNavigate(setupPackagePath(pkgNotLoaded.id))}>
+            {t('engine.studio.notLoaded.openInSetup', locale)}
+          </Button>
+        ) : (
+          <Button type="button" size="sm" variant="outline" onClick={() => shellNavigate(notFoundExit)}>
+            {t('engine.studio.notFound.allMetadata', locale)}
+          </Button>
+        )
+      }
+    />
   ) : pkgMissing ? (
     <StudioEmptyState
       icon={PackageX}

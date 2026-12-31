@@ -209,6 +209,32 @@ describe('says which scripts the server will not run', () => {
   });
 });
 
+describe('a position that gives a permission set of nobody', () => {
+  const withPosition = (sets: string, label = 'Clerk'): ReadonlyMap<string, string> => folderWith({
+    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as permissions from './permissions/index.js';\nimport * as positions from './positions/index.js';")
+      .replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  permissions: exportsOf(permissions),\n  positions: exportsOf(positions),'),
+    'permissions/index.ts': "export { LeaveStaff } from './leave_staff.permission.js';\n",
+    'permissions/leave_staff.permission.ts': "import * as Security from '@objectstack/spec/security';\n\nexport const LeaveStaff: Security.PermissionSet = {\n  name: 'leave_staff',\n  label: 'Staff',\n  objects: { leave_request: { allowRead: true } },\n};\n",
+    'positions/index.ts': "export { LeaveClerk } from './leave_clerk.position.js';\n",
+    'positions/leave_clerk.position.ts': `import * as Identity from '@objectstack/spec/identity';\n\nexport const LeaveClerk: Identity.Position = {\n  name: 'leave_clerk',\n  label: '${label}',\n  permissionSets: [${sets}],\n};\n`,
+  });
+
+  it('is named before the question, and pushed all the same', async () => {
+    put(withPosition("'leave_staff', 'leave_staf', 'crm_staff'"));
+    const { exit, said } = await push();
+    expect([exit, doors.items.has('position/leave_clerk')]).toEqual([0, true]);
+    expect(said).toMatch(/Neither these files nor \S+ holds a permission set of this name[^\n]*:\n    position 'leave_clerk' names 'leave_staf', 'crm_staff'\n/);
+    expect(said.indexOf('Neither these files')).toBeLessThan(said.indexOf('now holds'));
+  });
+
+  it('is not said of a set that the server holds, whoever made it', async () => {
+    doors.save('permission/crm_staff', { name: 'crm_staff', label: 'CRM', objects: {} });
+    doors.others.add('permission/crm_staff');
+    put(withPosition("'leave_staff', 'crm_staff'"));
+    expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('Neither these files') });
+  });
+});
+
 describe('exits 1', () => {
   beforeEach(async () => { put(folderWith()); await push(); });
 

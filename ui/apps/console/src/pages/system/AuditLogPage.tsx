@@ -22,7 +22,8 @@
  *  - "Open as list": the `sys_audit_log` object list, on the active preset's
  *    own view when one is chosen (objectui#12667)
  *  - The actor is named, not shown as a raw id (objectui#11701): see
- *    `actorOf` below
+ *    `actorOf` below. The drawer names the actor, the tenant and the record,
+ *    each with its id to copy (`auditLogIdentity.tsx`, objectstack#47393)
  *  - The object is named by its served label in the Object column and the
  *    drawer: see `objectLabelOf` below
  *  - Paginated table (50/page); on a phone each row stacks (objectstack#45076)
@@ -83,11 +84,12 @@ import {
   type ComboboxOption,
 } from '@object-ui/components';
 import { LookupField, getLazyFieldWidget, objectRefOptionLabel } from '@object-ui/fields';
-import { RecordPointerCell } from '@object-ui/plugin-grid';
+import { RecordPointerCell, type RecordPointerSource } from '@object-ui/plugin-grid';
 import { ConsolePageHeader, readEnvelopeFailureText, useAdapter, useMetadata } from '@object-ui/app-shell';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { Search, X, AlertCircle, ScrollText, ExternalLink, Info } from 'lucide-react';
 import { actionBadgeVariant, actionFilterOptionsOf, actionLabelOf } from './auditLogActions';
+import { AuditIdentity } from './auditLogIdentity';
 import { AuditAddressDetail, AuditAddressLine, AuditRowChanges, StoredJson } from './auditLogChanges';
 import { useAuditSubjectWords } from './useAuditSubjectWords';
 
@@ -262,8 +264,8 @@ function objectFilterOptionsOf(objects: readonly unknown[], locale: string): Com
 }
 
 /**
- * The object a row names, as the Object column, the drawer's title and its
- * target-record line show it: the served label of the object whose API name
+ * The object a row names, as the Object column and the drawer's title show it:
+ * the served label of the object whose API name
  * is `name`, read from the same `useMetadata().objects` as the Object filter's
  * choices (`objectFilterOptionsOf`), so a cell and the filter name an object
  * from one source. These sites show the label alone; the filter keeps its
@@ -329,7 +331,7 @@ type ActorFace =
       kind: 'user';
       /** The user's display name, when the expanded record carries one. */
       name: string | null;
-      /** The user id, resolved or not. In the drawer; in the column only without a name. */
+      /** The user id, resolved or not. The drawer copies it; the column shows it only without a name. */
       id: string | null;
     }
   | {
@@ -377,22 +379,21 @@ function ActorCell({ face }: { face: ActorFace }) {
   return <span className="font-mono text-xs" title={face.id ?? undefined}>{truncate(face.id, 18)}</span>;
 }
 
-/** The drawer's actor row: the name, then the full id (or the principal) to copy. */
-function ActorDetail({ face }: { face: ActorFace }) {
+/**
+ * The drawer's actor: a user by name with the id to copy, or "System" with its
+ * principal (`svc:NAME`, a service's own name, not an id).
+ */
+function ActorDetail({ caption, face, dataSource }: { caption: string; face: ActorFace; dataSource: RecordPointerSource | null | undefined }) {
   const { t } = useObjectTranslation();
-  if (face.kind === 'system') {
-    return (
-      <>
-        <div>{t('console.system.auditLog.system', { defaultValue: 'System' })}</div>
-        {face.principal && <div className="font-mono text-xs break-all">{face.principal}</div>}
-      </>
-    );
+  if (face.kind === 'user') {
+    return <AuditIdentity caption={caption} objectName="sys_user" recordId={face.id} name={face.name ?? undefined} dataSource={dataSource} />;
   }
   return (
-    <>
-      {face.name && <div>{face.name}</div>}
-      <div className="font-mono text-xs break-all">{face.id || '—'}</div>
-    </>
+    <div>
+      <div className="text-xs text-muted-foreground">{caption}</div>
+      <div>{t('console.system.auditLog.system', { defaultValue: 'System' })}</div>
+      {face.principal && <div className="font-mono text-xs break-all">{face.principal}</div>}
+    </div>
   );
 }
 
@@ -827,8 +828,8 @@ export function AuditLogPage() {
                         {r.file_name && <span className="block break-words text-sm">{r.file_name}</span>}
                         {r.id && subjectWords.has(r.id) ? (
                           // The words the owner saw on the screen where the
-                          // change was made (objectstack#40300); the raw id is
-                          // in the drawer.
+                          // change was made (objectstack#40300); the id is
+                          // copied from the drawer.
                           <span>{subjectWords.get(r.id)}</span>
                         ) : r.object_name && r.record_id ? (
                           <RecordPointerCell
@@ -912,21 +913,29 @@ export function AuditLogPage() {
                   <div className="text-xs text-muted-foreground">{t('console.system.auditLog.timestamp', { defaultValue: 'Timestamp' })}</div>
                   <div className="font-mono">{formatDate(selected.created_at, displayLocale)}</div>
                 </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">{t('console.system.auditLog.actor', { defaultValue: 'Actor' })}</div>
-                  <ActorDetail face={actorOf(selected)} />
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">{t('console.system.auditLog.tenant', { defaultValue: 'Tenant' })}</div>
-                  <div className="font-mono break-all">{selected.tenant_id || '—'}</div>
-                </div>
+                <ActorDetail
+                  caption={t('console.system.auditLog.actor', { defaultValue: 'Actor' })}
+                  face={actorOf(selected)}
+                  dataSource={adapter}
+                />
+                <AuditIdentity
+                  // The name is cut to one line; on a phone it has the whole one.
+                  className="max-sm:col-span-2"
+                  caption={t('console.system.auditLog.tenant', { defaultValue: 'Tenant' })}
+                  objectName="sys_organization"
+                  recordId={selected.tenant_id}
+                  dataSource={adapter}
+                />
                 <AuditAddressDetail row={selected} />
-                <div className="col-span-2">
-                  <div className="text-xs text-muted-foreground">{t('console.system.auditLog.targetRecord', { defaultValue: 'Target record' })}</div>
-                  <div className="font-mono text-sm break-all">
-                    {objectLabelOf(objects, selected.object_name) ?? '—'} / {selected.record_id || '—'}
-                  </div>
-                </div>
+                {/* The title above names the object; this names the record as its row does. */}
+                <AuditIdentity
+                  className="col-span-2"
+                  caption={t('console.system.auditLog.targetRecord', { defaultValue: 'Target record' })}
+                  objectName={selected.object_name}
+                  recordId={selected.record_id}
+                  name={subjectWords.get(selected.id)}
+                  dataSource={adapter}
+                />
                 {selected.file_name && (
                   <div className="col-span-2">
                     <div className="text-xs text-muted-foreground">{fileLabelOf(auditObjectOf(objects))}</div>

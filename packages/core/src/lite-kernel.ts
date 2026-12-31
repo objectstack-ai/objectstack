@@ -6,6 +6,7 @@ import type { LoggerConfig } from '@objectstack/spec/system';
 import { ObjectKernelBase } from './kernel-base.js';
 import { registerPluginByName } from './plugin-registration.js';
 import { assertPluginContract } from './plugin-contract.js';
+import { resolveTeardownOrder } from './teardown-order.js';
 import { isCloudManaged } from './stack-auth.js';
 
 /**
@@ -196,9 +197,8 @@ export class LiteKernel extends ObjectKernelBase {
         // and the cleanup continues.
         await this.triggerHook('kernel:shutdown');
 
-        // Destroy plugins in reverse order
-        const orderedPlugins = this.resolveDependencies();
-        for (const plugin of orderedPlugins.reverse()) {
+        // Destroy plugins in reverse order, the database last
+        for (const plugin of resolveTeardownOrder(this.resolveDependencies())) {
             await this.runPluginDestroy(plugin);
         }
 

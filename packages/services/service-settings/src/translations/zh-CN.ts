@@ -19,7 +19,7 @@ export const zhCN: PlatformTranslationData = {
   settings: {
     mail: {
       title: '邮件通道',
-      description: 'SMTP 与事务性邮件服务商配置。',
+      description: '系统发邮件用哪台服务器或哪家服务商。要让邀请、重置密码和通知邮件发得出去，先配好这里。影响整个系统。',
       groups: {
         provider: { title: '服务商', description: '选择本系统如何发送邮件。' },
         smtp: { title: 'SMTP' },
@@ -64,7 +64,7 @@ export const zhCN: PlatformTranslationData = {
 
     sms: {
       title: '短信通道',
-      description: '用于 OTP 登录、邀请与通知的短信服务商配置。',
+      description: '系统发短信用哪家服务商。需要短信验证码登录、短信邀请或短信通知时才要配。影响整个系统。',
       groups: {
         provider: { title: '服务商', description: '选择本系统如何发送外发短信。' },
         aliyun: { title: '阿里云短信' },
@@ -132,7 +132,7 @@ export const zhCN: PlatformTranslationData = {
 
     company: {
       title: '公司信息',
-      description: '法律实体信息——注册名称、地址、税号及主要联系人。',
+      description: '公司的法定名称、注册地址、税号和主要联系人。启用系统时填一次，有变更再来改。只影响本组织。',
       groups: {
         identity: { title: '主体信息' },
         address: { title: '注册地址' },
@@ -161,7 +161,7 @@ export const zhCN: PlatformTranslationData = {
 
     localization: {
       title: '语言与区域',
-      description: '默认时区、语言、国家/地区、货币及财年。',
+      description: '本组织默认的时区、语言、国家/地区、货币和财年。启用系统时先核对一遍，日期和金额都按这里来。只影响本组织。',
       groups: {
         region: { title: '区域' },
         finance: { title: '财务' },
@@ -239,7 +239,7 @@ export const zhCN: PlatformTranslationData = {
 
     auth: {
       title: '登录方式',
-      description: '登录、注册以及内置认证功能的控制项。',
+      description: '大家怎么注册和登录，以及密码、会话等安全要求。要放开或收紧登录时来改。影响整个系统的所有人。',
       groups: {
         email_password: {
           title: '邮箱与密码',
@@ -459,7 +459,7 @@ export const zhCN: PlatformTranslationData = {
 
     storage: {
       title: '文件存储',
-      description: '附件、导出文件与用户上传所使用的存储后端。',
+      description: '附件和其他上传的文件存在哪里：服务器本机，或对象存储。最好在大家开始上传文件之前定好。影响整个系统。',
       groups: {
         adapter: { title: '存储后端', description: '选择上传文件的存放位置。' },
         local: { title: '本地' },
@@ -498,7 +498,7 @@ export const zhCN: PlatformTranslationData = {
 
     ai: {
       title: 'AI 模型服务',
-      description: '平台 AI 服务使用的 LLM 提供商、模型与凭据。',
+      description: '平台 AI 用哪家服务商、哪个模型和密钥。要用 AI 功能时先配好这里。影响整个系统。',
       groups: {
         provider: { title: '提供商',
           description: '开启每个可使用其模型的提供商。默认提供商始终开启。' },

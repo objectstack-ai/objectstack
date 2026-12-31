@@ -106,4 +106,21 @@ describe('the console page header’s Setup posture (objectui#12606)', () => {
     expect(description.textContent).toBe('');
     expect(description.className).toContain('min-h-[18px]');
   });
+
+  it('an object’s list page wraps its description; any other Setup page cuts it at one line (objectstack#47492)', () => {
+    const description = (posture?: 'list') => {
+      render(
+        <MemoryRouter initialEntries={['/apps/setup/page']}>
+          <Routes>
+            <Route path="/apps/:appName/*" element={<PageHeader title="Terms" subtitle="What it is for." posture={posture} />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      const classes = screen.getByTestId('page-header-description').className;
+      cleanup();
+      return classes;
+    };
+    expect(description('list')).not.toMatch(/truncate|line-clamp/);
+    expect(description()).toContain('truncate');
+  });
 });

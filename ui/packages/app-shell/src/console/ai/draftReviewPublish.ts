@@ -16,15 +16,19 @@
  *    the card shows.
  *  - The draft is the assistant's, pending before the click, so a refusal
  *    never takes it back (`hadDraft` true): it stays listed under Changes.
+ *  - A form draft whose publish opens a public address asks first
+ *    (objectstack#47493); answered no, nothing is sent and the row reads as
+ *    not published.
  *  - The refusal is the platform's, carried to the card with its code and
  *    sentence (a member who may not publish sees `PERMISSION_DENIED`), never
  *    replaced or hidden.
  */
 
-import { useCallback } from 'react';
+import { useCallback, type ReactElement } from 'react';
 import type { DraftReviewItemParsed } from '@objectstack/spec/ai';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import type { DraftReviewPublishResult } from '@object-ui/plugin-chatbot';
+import { usePublicFormLiveQuestion } from '../../preview/PublicFormLiveQuestion.js';
 import { publishDetailSave } from '../../views/metadata-admin/detailSaveAtOnce.js';
 import { isDraftVersionConflict } from '../../views/metadata-admin/draftVersionGuard.js';
 import { useMetadataClient } from '../../views/metadata-admin/useMetadata.js';
@@ -58,8 +62,19 @@ export async function publishReviewedDraft(
   return outcome.kind === 'refused' ? refusalOf(outcome.error) : { kind: 'refused' };
 }
 
-/** The review card's `onPublishDraft`, on the app's metadata client. */
-export function useDraftReviewPublish(): (draft: DraftReviewItemParsed) => Promise<DraftReviewPublishResult> {
+/** The review card's `onPublishDraft`, on the app's metadata client, and the question it asks: the caller draws `dialog`. */
+export function useDraftReviewPublish(): {
+  publish: (draft: DraftReviewItemParsed) => Promise<DraftReviewPublishResult>;
+  dialog: ReactElement;
+} {
   const client = useMetadataClient();
-  return useCallback((draft: DraftReviewItemParsed) => publishReviewedDraft(client, draft), [client]);
+  const { confirm, dialog } = usePublicFormLiveQuestion();
+  const publish = useCallback(
+    async (draft: DraftReviewItemParsed): Promise<DraftReviewPublishResult> => {
+      const agreed = await confirm(client, [{ type: draft.type, name: draft.name, packageId: draft.package }]);
+      return agreed ? publishReviewedDraft(client, draft) : { kind: 'refused' };
+    },
+    [client, confirm],
+  );
+  return { publish, dialog };
 }
