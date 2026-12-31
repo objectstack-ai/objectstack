@@ -1,5 +1,1453 @@
 # @object-ui/data-objectstack
 
+## 19.1.0
+
+### Minor Changes
+
+- 905e47a: feat(spec,service-analytics,ui): a dataset measure can be the balance at the start or the end of the period
+  
+  A stock report needs three numbers: the quantity at the start of the period, the
+  movement in it and the quantity at its end. A `sum` or `count` measure now takes
+  `balance: { at: 'start' | 'end', dimension? }`:
+  
+  ```ts
+  { name: 'opening_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'start' } },
+  { name: 'moved_qty', aggregate: 'sum', field: 'quantity' },
+  { name: 'closing_qty', aggregate: 'sum', field: 'quantity', balance: { at: 'end' } },
+  ```
+  
+  `start` reads every record before the first day of the period, `end` every record
+  through its last day, so the opening plus the movement is always the closing. The
+  period is the reader's: the report's `dateRange`, or the date conditions of the
+  dashboard and the widget. Totals, `compareTo`, a measure `filter` and `derived`
+  measures work as for any other measure.
+  
+  A click on such a number opens the records it read. The dataset answer states
+  them in a new key, `balanceDrillRanges`, which a host lists by in place of the
+  row's `drillRanges` on that date.
+  
+  `POST /analytics/query` does not compute a balance and refuses one with
+  `400 INVALID_FIELD`. A dataset without `balance` answers as before.
+  
+  `list_datasets` says which measures are a balance, and at which end. `os verify
+  --dashboard-windows` leaves a balance out and says so, because it reads records
+  outside the window on purpose. Publishing does not warn about a tile of opening
+  balances that reads 0, since no period is chosen at that moment.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+- c487260: feat(spec,service-analytics,ui): a balance measure grouped by its own date answers the balance of each month
+  
+  A chart of the stock or the bank balance over time was refused. A measure with
+  `balance` can now be grouped by its own date with a bucket size
+  (`dateGranularity`), and answers the balance at the start or the end of each
+  bucket. There is no new metadata key.
+  
+  Every bucket of the period and every group has its line, also a month without
+  movement and an item that did not move. Sorting and the row limit apply after
+  that. A total without the date takes the balance at the same end of the
+  whole period.
+  
+  One answer holds at most 250,000 lines (groups times buckets). A larger one, the
+  date without a bucket size, and the date in two columns at once are refused with
+  `400 DATASET_INVALID`.
+  
+  A click on such a number opens the records up to the end of its own bucket:
+  `balanceDrillRanges` has a range per row. The dataset answer states the ranges of
+  the totals in a new key, `balanceDrillTotals`, aligned to `totals` as
+  `drillRawTotals` is. A subtotal of a report opens the records of the total it
+  shows, and the line of undated records, which has no balance, opens nothing.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+
+### Patch Changes
+
+- 776182d: fix: area:build sweep — an interrupted `os skills` write is undone on the next run; count-named-lookup stays silent on a lookup named after its target; the console's last reads of the retired view `columnState` key go
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `os skills install` / `update`: a run killed while it swaps skill directories (SIGKILL, power loss, Ctrl+C) no longer leaves a mix of versions that only `--force` repairs. The swap journals its renames before the first one, and the next write undoes an interrupted swap before it plans, restoring the moved-aside copies instead of deleting them; a plain `os skills update` then lands the new version whole.
+  - `field/count-named-lookup` (an advisory) no longer fires on a `lookup` / `master_detail` whose quantity word is also in the target object's name (`own_total` → object `own_total`).
+  - Console: the list renderer reads the reader's own column layout only, and `VIEW_OVERLAY_OWNED_KEYS` no longer lists `columnState`, which a stored view row has not carried since protocol 19. No behaviour change against a server on this protocol.
+- 452e0ab: fix(studio): an object-level save no longer re-sends a stray field `reference`, and a retype to `user` drops a target other than `sys_user`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `dropServedPicklistOptions`, the served-to-authored conversion every object save path applies to its body, now also drops a `reference` from a field whose declared type reads none (every type but `lookup`, `master_detail`, `user`, `tree` and `summary`). Studio already dropped that key when a field edit wrote the object's fields back, but an object-level edit (sharing model, object label) re-sent the stored field as served, and the publish gate refused it with `field/reference-on-non-reference-type`, naming a key the designer does not show. On those types the key linked no record, so nothing is lost. A `user` field that names another object is left as it is: the spec leaves that repair to the author.
+  
+  In the field inspector, retyping a field to `user` now also removes a `reference` other than `sys_user`. A `user` field's target is fixed to `sys_user`, the parse refuses any other name, and the inspector draws no target picker on `user`, so the old target could neither be seen nor cleared and the save was refused. Choosing `user` is the author choosing a person field, the second of the two repairs the spec names; a link to another object stays a `lookup`.
+- 942e6de: feat(spec): two more first-load names on `@objectstack/spec/browser-safe`; the console's eager readers of `@objectstack/spec/ui` read zod-free names, or load the schema where they already wait or before they render
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `DASHBOARD_DATE_RANGE_DEFAULT_RANGE`, the preset a dashboard's `dateRange` takes when it names none, and `matchesInlineLocaleMap`, the schema-free verdict of `InlineLocaleMapSchema`. Each is the same object `@objectstack/spec/ui` serves, and the entry's built graph still links no `zod`.
+  - **One declaration.** `DashboardSchema`'s `dateRange.defaultRange` default reads the new constant. `InlineLocaleMapSchema` is built from the key grammar declared beside `matchesInlineLocaleMap`, and a test holds the two verdicts equal over a corpus that covers every arm. Both new modules ship beside the `*.zod.ts` files that import them.
+  - **The console.** `isInlineLocaleMap` asks `matchesInlineLocaleMap`. The dashboard date-range default, the `action:group` location list (`PAGE_COMPONENT_ACTION_LOCATIONS`), `ACTION_LOCATIONS`, the AI chat component ref, the view round-trip keys, the view filter group test and the record highlights count are read from `@objectstack/spec/browser-safe`. A form's redirect verdict (`FormViewSchema`) and an action's declared `preflight` judgement (`ActionSchema`) load their schema with `import()` after the step they already wait on, so `checkSubmitRedirectUrl`, `resolveSubmitRedirect`, `judgeActionPreflight` and `resolveParamDialogCompanion` now return promises.
+  - **Schemas a render parses with load at boot, off the first load.** A page element's and a navigation entry's API binding (`ElementApiDataSourceSchema`), the AI inquiry page's copy (`AiChatNavParamsSchema`) and the list state a URL carries (`ViewFilterRuleSchema`, `ListViewSchema`, `GroupingConfigSchema`) are judged while a component renders. Those schemas now sit behind one module of `@object-ui/react` loaded with `import()`, which the console starts loading at boot. New on `@object-ui/react`: `loadSpecUiRenderSchemas`, `loadedSpecUiRenderSchemas`, `useSpecUiRenderSchemas` and `useSpecUiRenderSchemasWhen`, the hooks suspending until the schemas have loaded, and `judgeElementApiDataSourceWith`, the API-binding verdict with the schema handed in (it replaces `judgeElementApiDataSource`, retired in its own changeset). A node without an API binding, navigation without one, and an AI inquiry entry without `params` never wait; a list page, and anything that does need a schema, may show its route's loading placeholder for one chunk load on a cold first visit. Each value is still judged by the same schema before anything is shown.
+  - No schema, parse, accepted value, default or refusal text changes, and no validation is dropped.
+- f4df3a1: feat(spec): more first-load names on `@objectstack/spec/browser-safe`; the formula engine and the console read them there, and the api answer schemas load when an answer arrives
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `PACKAGE_SLOTTED_METADATA_TYPES`, `isPackageSlottedMetaType`, `RECORD_LOCKS_MAX_RECORD_IDS`, `RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`, `RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE`, `FILTER_OPERATORS`, `RETIRED_FILTER_OPERATORS`, `asciiCaseInsensitiveContains`, `matchesLikePattern`, `crossFieldComparisonVerdict`, `nextUtcCalendarDay`, `wallClockToUtcMs`, `zonedWallClockToUtcMs`, the four work-calendar refusal codes and weekday fields, `OBJECT_PERMISSION_VERB_NAMES` and `resolveObjectPermissionVerb`, with their result types. Each is the same object its home subpath serves, and the entry's built graph still links no `zod`.
+  - **One declaration, moved.** The LIKE and case-folding text matchers and the filter operator vocabulary left `filter.zod.ts`, the object permission verbs left `permission.zod.ts`, and three api constants left `record-lock.zod.ts`, `record-page.zod.ts` and `protocol.zod.ts`. Each moved unchanged into a zod-free module beside it, and the old module re-exports it, so every existing import keeps working and gets the same object. The six new modules ship beside the `*.zod.ts` files that import them.
+  - **`@objectstack/formula`** reads its zod-free spec values from `@objectstack/spec/browser-safe`. `matchesFilter` names its `INVALID_FILTER` code as a typed constant instead of reading it off the error-code schema. Four parses still read a spec schema synchronously (`normalizeExpression`, the `Expression` checks, `toEvalPermissions`, and the currency read of `inferFormulaReturn`), so the engine still reaches zod.
+  - **The console.** Where an api answer is already awaited (the impersonation banner, stopping an AI turn, the metadata client's list, layered and references reads, the public form's thank-you fields and native push registration), the answer schema is loaded with `import()` at the parse, and the same schema still judges the answer. A small module per package holds those schemas, and only `import()` reaches it. The console build gives the `data-objectstack` one a chunk of its own, because the `data-adapter` group would otherwise place it in that eager chunk. Constants these modules read (feed vocabularies, sortability reasons, record lock and timeline constants, dashboard date-range presets, field key guidance) come from `@objectstack/spec/browser-safe`.
+  - A metadata list loads its schemas only when the answer carries flow registrations or change times to judge. If they cannot load, the list still answers with its items and leaves those two maps out, the same as an entry it cannot judge.
+  - No schema, parse, accepted value, default or refusal text changes. At every other site, a load that fails is handled the same way as a failed request.
+- 564d8c1: perf(client, console): the remaining api answer schemas and the realtime event schemas load when they are needed, so `@objectstack/spec/api` leaves the console's first load
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`@objectstack/client` realtime.** The metadata, data and bulk data event schemas load with the first subscription instead of with the SDK. The poll holds buffered events until they have loaded, so every payload is still parsed by the same schema before any callback sees it, and nothing is dropped while they load. A failed load is logged and asked for again on the next tick.
+  - **The data adapter.** The dropped-fields reasons and the dataset query batch limit come from `@objectstack/spec/browser-safe`. The validate-data issue schema loads only when a write answer carries warnings; if it cannot load, the warnings are skipped with a console warning and the write still succeeds.
+  - **Draft pins in the console.** The readers of a draft's version pin (`draftPinOf`, `publishedPinOf`, `pinOfConflict` and their wrappers) take the loaded schemas as their first parameter, from `loadDraftPinSchemas()`. Called without them, they throw a `TypeError` that names `loadDraftPinSchemas`, so no pin is ever read unchecked.
+  - **Package customization and record stage reads** load their answer schemas with `import()` at the parse, through the same small per-package modules that only `import()` reaches.
+  - No schema, parse, accepted value, default or refusal text changes.
+- adff987: feat(spec): more zod-free `data` helpers on `@objectstack/spec/browser-safe`; the console reads its `data` helpers there
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `emptyGroupValueFor`, `CONTROLLED_BY_PARENT_MASTER_INVALID`, `controlledByParentMasterOf`, `provisionPrimary`, `EXTENSION_FIELD_SUFFIX`, `readFieldGroupMembership`, `isVirtualSearchField`, `PLAIN_TEXT_READING_OF_TYPE`, `fieldValuePlainText`, `htmlToPlainText` and `markdownToPlainText`, with their parameter and result types. Each is the same object `@objectstack/spec/data` serves, and the entry's built graph still links no `zod`.
+  - **`isAggregateCompatibleWithFieldType`** builds its "every field type" rows from `FIELD_TYPES`, the array `FieldType` is built from, instead of `FieldType.options`, so its module no longer imports the field schema. The rows list the same types. It is still served from `@objectstack/spec/data` only for now.
+  - **The console** reads those helpers, and the ones the entry already served, from `@objectstack/spec/browser-safe` wherever a first-load module imported them from `@objectstack/spec/data`. The field type lists in the picklist binding, the object field editor and `ACTION_PARAM_FIELD_TYPES` come from `FIELD_TYPES`; `ACTION_PARAM_FIELD_TYPES` is now that array itself, with the same members, and keeps its published type `ActionParamFieldType[]`.
+  - No schema, parse, accepted value, default or refusal text changes.
+- d4ff527: perf(ui): the console's first load reads the `system` and `kernel` names and the client's value imports through `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`system/i18n-resolver.ts` is zod-free.** Its page-component walk now reads `PAGE_COMPONENT_SLOT_POSITIONS`, a frozen list in the new `ui/page-component-slot-positions.ts` that a test pins equal to `pageComponentSlotPositions()` (the zod derivation stays the authority; `conversions/walk.ts` reads the same list). The resolver's first-load names (`translateFlow`, `resolveMetadataFormLabels`, `resolveBundleLocale`, `resolveLocaleAmong`, `resolveFlowApprovalStepLabel`, `resolveFlowScreenFieldOptions`, `FLOW_SCREEN_FIELD_COPY_KEYS`, `TRANSLATABLE_METADATA_TYPES`, with the `FlowScreenFieldLike` and `FlowScreenFieldOptionLike` types) are re-exported on `./browser-safe`.
+  - **Kernel names on `./browser-safe`:** the address grammar (`ENVIRONMENT_ADDRESS_SEGMENT`, `NAMESPACE_PATTERN`, `NAMESPACE_POSITION_LITERALS`), `customizationNamespace`, `isOverridableMetadataType`, `FIELD_SUMMARY_WITHOUT_OPERATIONS`, `checkFieldCompleteness`, `listMetadataCreateSeedTypes`, and three new zod-free names: `isManifestPackageId` (the manifest `id` pattern as a predicate, pinned to `ManifestSchema.shape.id` over a corpus), and `METADATA_PROTECTION_FIELD_KEYS` / `OVERRIDE_DECLARATION_FIELD_KEYS` (frozen key lists, each pinned equal to its zod shape's keys).
+  - **`WELL_KNOWN_CAPABILITY_KEYS`** now lives in the zod-free `api/well-known-capability-keys.ts` (pinned to `WellKnownCapabilitiesSchema.shape`); `./api` re-exports the same object, and `./browser-safe` serves it too.
+  - **`@objectstack/client`** takes its spec values (`isFilterAST`, `WELL_KNOWN_CAPABILITY_KEYS`, the address grammar, the data-event type lists) from `./browser-safe`; its other spec imports are `import type`. The realtime event schemas stay a static `./api` import for now.
+  - **ui:** first-load readers of `./system` and `./kernel` take those values from `./browser-safe`. The override-declaration parse in the Studio loads `OverrideDeclarationSchema` on demand, so `overrideDraftBody` and the in-place metadata save body are now async (every caller awaits them).
+  - No schema, parse, accepted value, default or refusal text changes.
+- 4bdc4d4: perf(ui): the remaining ui value imports of zod-free spec helpers read `@objectstack/spec/browser-safe`, and a lint guard keeps them there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **ui imports switched.** Every ui source file that value-imported a name `@objectstack/spec/browser-safe` serves from another spec entry (`@objectstack/spec`, `/ui`, `/data`, `/kernel`, `/shared`) now takes exactly those names from `./browser-safe`; its other spec imports stay where they were, and a declaration left holding only types became `import type`. Same objects, so no behaviour changes. The console's app shell is among them and ships in `@object-ui/console`.
+  - **Guard.** The ui lint config refuses such an import in ui source (tests and stories excepted). The name lists are derived from `packages/spec/src/browser-safe/index.ts` when the config loads, never copied, and a type-only import is never refused.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- a509018: feat(setup): permission sets get their own list and editor in Setup
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup → 访问 → 权限集 now opens a searchable list and a page for each set, in place of the generic list and Studio's matrix.
+  
+  - **List.** Each set shows its source, the positions that use it, how many people it reaches and how many hold it as a personal exception. Sets that hold system functions, view all or modify all, delete, transfer or export carry a 高权限 tag.
+  - **Set page.** It has tabs for object permissions (with record scopes and per-field limits), system functions, record access rules, app visibility and usage. An app's set is read-only and offers 新建相似, which saves an editable copy in the app's customization package (`<app>.custom`), where Studio's 另存为新权限集 puts it too. Your own sets are edited in place. One save bar covers every tab, says how many people the change reaches at once, and asks before you leave with unsaved changes.
+  - **High-privilege guard.** A set that 全体成员 or 访客 holds cannot be saved with something that audience may not have, and the bar says what to remove. Before, such a save went through and the runtime dropped the forbidden part with only a server warning.
+  - **Server.** `GET /meta/permission?include=usage` adds `_usedByPositions`, `_holderCount` and `_directHolderCount` to each set. The positions and people are counted where the authorization resolver counts them, and the counts are `null` for a caller who may not read who holds what. `ISecurityService.describePermissionSetUsage` is a new optional member. `@objectstack/spec/security` adds `highPrivilegeBitOf`, `anchorForbiddenBitOf` and `describeAnchorBit`, which return which bit made a set high privilege. The existing `describe…` functions still return the same English sentences.
+  - **Clone door.** `POST /security/permission-sets/:name/clone` accepts an optional `description` for the copy. An empty string leaves the copy with none.
+  
+  Studio's copy flow (objectstack#41215):
+  
+  - 另存为新权限集 asks for a description, so a copy no longer carries the source's description untranslated.
+  - The menu count now includes the items the customization package adds.
+  - An open customization package is named after its app, for example 「入门应用（定制）」.
+  - The lock and copy hints are rewritten for admins, without ADR numbers, HTTP statuses or key names.
+- d997a45: fix(console): stepping to the next record opens from its prefetched page after a record open's recent-items write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a record drawer or the record pane, the previous and next records' pages are asked ahead so a step opens with no request. Three things threw that work away:
+  
+  - **A write to the per-user UI state store dropped every held record page.** `ObjectStackAdapter` dropped all record page payloads, prefetched or on the wire, on any write. A write to `sys_user_preference` (favourites, recent items and the like) no longer does, unless the page's request names that store (its own page, or a page listing it as a related list). Every other write still drops them.
+  - **The recent-items write raced the page it records.** A debounced user-state write (`createDebouncedFlush`) now waits, once its delay is up, until the page's own requests have gone quiet (at most 8 s), so it no longer shares a slow link with the record being opened. An explicit flush still writes at once.
+  - **A neighbour prefetched before the object list loaded was asked with a stale request.** The page's history source is known only once the object list naming `sys_audit_log` arrives; the step then asked a different request than the one prefetched. The neighbours are now asked again when the page's stream parts change, with the request their open sends.
+  
+  Nothing an author can write changes.
+- da69403: feat(studio): an agent save or publish a host refuses for its plan is said in the user's language
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A host that refuses to save or publish a customer-built agent for its plan (the Free plan, on a hosted stack) can now name the reason instead of only an English sentence. `@objectstack/spec` exports `AiAgentSaveRefusalReasonSchema` (today `free_plan`, spelled as the background switch's refusal spells it) and `AiAgentSaveRefusalErrorSchema`, the 403 `PERMISSION_DENIED` envelope with `details.reason`.
+  
+  A host throws an error that declares `status: 403`, `code: 'PERMISSION_DENIED'` and `reason`; every metadata door now answers that reason as `details.reason` (`agentSaveRefusalReason` in `@objectstack/types`, read by the dispatcher's `resolveThrownHttpError` and the REST door alike). A reason outside the list stays off the wire. `MetadataClient` errors carry it as `reason`, and Studio's agent page words it in the reader's language (English and Chinese) on both the save and the publish, with the host's own sentence behind Details on the publish. A refusal that names no reason still shows the host's message. Nothing to migrate.
+- 3a42e75: fix(security,console): a refused permission-set save reads in the admin's language and names the object by its translated label
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When an administrator saves a permission set that an AI service account holds with View All, Modify All or another item above the agent ceiling, the save is refused. Before, the Setup and Studio access editors showed the refusal's English diagnostic sentence even when the server had sent the sentence in the administrator's language, and that sentence named each object by its base label (for example "Case" where the object reads 工单 in Chinese).
+  
+  The editors now show the refusal's `userMessage` when the server sent one, and fall back to the diagnostic message otherwise. The metadata client keeps a refusal's `userMessage` on the error it throws (`MetadataError.userMessage`), from both the dispatcher's envelope and the REST door's flat body. The agent-ceiling refusal, on the permission-set door and on the adjustment door of an app's set, names each object by its label in the request's locale, read through the deployment's translations as the metadata route reads them, and falls back to the declared label. An English label reads as before; the English save bar now shows the gate's English `userMessage` too, in place of the diagnostic that names the item key and the account id. Nothing to migrate.
+  
+  Published faces widen, all optional: `MetadataError` (exported from `@object-ui/data-objectstack`) gains the member `userMessage`, and `agentHeldPermissionSetEditGate` and `registerPermissionSetSaveGates` (exported from `@objectstack/plugin-security`) each gain the optional parameter `labelsIn`, a translator for object labels. Callers that pass nothing read as before.
+- 014117c: feat(console): a record opened from a list starts loading when the pointer goes down on its name, not after the click
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Opening a record from a list used to send the record page's first request only after the click had navigated, so on a slow link the fields painted one full round trip after the click. The list now starts that same request earlier:
+  
+  - **At the press.** A primary pointer going down on a record's name in a list asks the record page's first request at once; the click that follows opens the page, whose own request joins the one already on the wire, so one request goes out per open. A modifier press (a new tab) asks nothing.
+  - **On a hover.** A mouse that rests on a record's name for 150 ms asks it too. A mouse sweeping over a list keeps at most one such request on the wire: the newest row it rests on waits and goes once the one out answers, and a row it already left is not asked.
+  - **The record page's code** loads while a list is idle, so the first record opened from a list does not wait for it.
+  
+  A list that opens nothing (navigation off, a list-only object) and one that opens records in a new tab ask nothing. Phones are unchanged (a record's name is not a link there). On a touch screen 768 px or wider a finger press on a name asks too, as a mouse press does; when that press turns into a scroll instead of an open, it has cost one read. Hover asks only for a mouse.
+  
+  For renderer hosts: `RelatedRecordActionsValue` gains an optional `anticipateRecordOpen(objectName, recordId, intent)` member that the grid's record link calls with `'press'`, `'hover'` or `'leave'`; and a data source's optional `prefetchRecordPage` may now answer a promise that settles, never rejecting, once its read has answered. Hosts and data sources that leave either out behave as before.
+- cbd8822: fix(data-objectstack): `updateDashboard` can name the package it saves into
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `ObjectStackAdapter.updateDashboard(name, schema)` could not say which package's dashboard it saves. Where two packages hold a dashboard of the same name, the server refuses a save naming no package with `409 RESOURCE_CONFLICT` and asks for the package, and a caller of this method had no way to give it.
+  
+  It now takes an optional third argument, `{ packageId }`, sent as `?package=`: `updateDashboard('sales_overview', schema, { packageId: 'com.acme.crm' })`. A call without it sends the same request as before.
+- 3a5dadd: perf(app-shell,data-objectstack): My approvals reads only the objects its items name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Opening My approvals, one of its items, or an approval request's own page no longer downloads the whole `object`, `page`, `view`, `report` and `dashboard` metadata lists. The page asks for the objects its items name. The child tables and related lists of a record outside the current app are found by asking the server which objects refer to it. The page shows what it showed before.
+  
+  A server that cannot answer that question, refuses it or does not reply is read as before, from the whole object list, so no child table is lost.
+  
+  `ObjectStackAdapter` in `@object-ui/data-objectstack` gains `readItemsOfObject(type, objectName)`, which reads the pages or the views of one object.
+- ae0cffa: fix(core,plugin-report): a crashed action and a refused report say what to do, in the reader's language
+  
+  Clause-②: yes (widening) — `ActionResult` and `ActionResponseOutcome` gain the optional `errorKey`, `AnalyticsForbiddenError` gains the optional `userMessage`
+  Metadata-protocol: none
+  
+  - When an action crashed on the server and the answer held only the fixed phrase `Internal server error`, the console showed that phrase, in English in every language. It now says that the action did not finish, to try again, and to contact the administrator if it keeps happening. A sentence the server did write (an action that ran out of time, a refusal) is shown as before.
+  - A report with a measure or a grouping the reader may not see said only that they have no permission to view the report's data. It now shows the server's own sentence, which names the cause and what to do. A refusal with no such sentence reads as before.
+  - For hosts of `@object-ui/core`: such a failure carries the sentence's locale-pack key in `ActionResult.errorKey`, beside the English `error`. `AnalyticsForbiddenError` of `@object-ui/data-objectstack` carries the server's `userMessage`.
+- 395e6f6: fix(metadata-protocol)!: a per-item rollback naming no package is refused beside another package's own item, never written over it; seven more types name the package on rollback, history and diff
+  
+  Clause-②: yes (narrowing) — a rollback naming no package is refused 409 beside another package's item, where it restored a version over it; and, widening, rollback, history and diff accept `?package=` for seven types that answered 400
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered own-item-bare-rollback-refused -->
+  
+  **BREAKING** accept-set narrowing of the per-item rollback door (`POST /api/v1/meta/:type/:name/rollback`, in process `rollbackMetaItem`), and for seven types of the history and diff doors, for a request that names no package only. No switch restores the old behaviour.
+  
+  **Rollback.** Package `crm` ships item X in code, and package `hr` of another namespace holds its own stored item X of the same type. Two packages hold the name, so a rollback naming no package now answers `409 RESOURCE_CONFLICT` naming both packages and writes nothing, as the read, the save, the delete and the publish naming no package already answer. Before, it answered success and wrote an earlier version over `hr`'s current item.
+  
+  **`dashboard`, `report`, `app`, `page`, `hook`, `book` and `analytics_cube`.**
+  
+  - Rollback, history and diff accept `?package=<id>` (in process, `packageId`), where they answered `400 VALIDATION_ERROR`. They address that package's versions, as for a `flow`. The console's history panel names the package an item is opened under.
+  - Named bare, all three answer `409` naming every holder while two rows are stored under the name: two packages', or a package's beside the environment's. Before, history and diff mixed both holders' versions, and a rollback could write one package's body into the other's row.
+  - Named bare, the history of a name only disabled packages hold answers `404 RESOURCE_NOT_FOUND`, as the by-name read does, until the package is enabled.
+  - Each version saved through the `/meta` doors from now on records the package that wrote it. A version saved before records none and is not back-filled: it is restorable while one stored row holds the name, and answers `404 VERSION_NOT_FOUND` while two do.
+  
+  The fix for a caller: name the package whose item is meant, `POST /api/v1/meta/:type/:name/rollback?package=<id>`, and the same on `/history` and `/diff`.
+  
+  Unchanged for a request naming no package: a name one enabled package alone holds is read and rolled back, a locked item answers `403 ITEM_LOCKED`, and the history and the diff of those seven types still answer where one row is stored under a name another package ships in code.
+  
+  `@objectstack/spec` exports `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and `isPackageAddressedHistoryMetaType` (also from `@objectstack/spec/browser-safe`): the types whose history, diff and rollback doors take `?package=`. `PACKAGE_SLOTTED_METADATA_TYPES` and `isPackageSlottedMetaType` keep their values.
+- 25718a1: fix(console): the Reassign people picker loads on an approval step that waits on many people
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list read carries its filter in the request address. Reassign leaves out everyone the step is already waiting on, so on a step with about 400 waiting people the address was longer than the server accepts, and the picker showed "Request Header Fields Too Large" instead of people. Behind a proxy with a smaller limit it failed earlier.
+  
+  `ObjectStackAdapter.find()` now sends a read whose query would be longer than 6,000 characters to the existing `POST /data/:object/query`, with the same filter, search, sort, columns and page in the body. The rows, the total and any refusal are the same as before. Every list and picker reads through this call, so a long filter anywhere no longer fails this way. A shorter read is still the `GET` it was.
+- 10f8e9b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A page that is already open waits while its environment starts, instead of showing an error (objectstack#43217).
+  
+  - When the server answers a read with its declared "starting, nothing was executed" answer (`503` with `retryable: true` and `retryAfterSeconds`), the data adapter sends the read again after that many seconds, for up to 60 seconds. The list, record or dashboard then loads with no click. A read is a `GET`, or a `POST` to a route that only reads (a record page, an object query, a dataset query or its batch). Writes are never sent again.
+  - After 10 seconds of waiting the console shows one line above the page: "Waking up your system — the first open can take about half a minute…". On a phone it shows there too.
+  - After 60 seconds the line reads "The system cannot be reached right now", with a Retry button and the server's error code behind "Details". Retry waits again and then reloads the data of every view, without reloading the page.
+  - The texts of a starting environment say "system", in all 11 languages: these two lines, the same line on the loading screen, and the notice of a save that was not submitted ("The system is starting up, so this save was not submitted. …").
+  - Every other answer (401, 403, 404, 400, a `503` without those fields) is shown at once, as before.
+  - New in `@object-ui/data-objectstack`: the connection state `waking`, `getEnvironmentStartFailure()`, `retryEnvironment()` and the constant `ENVIRONMENT_START_BUDGET_MS`. A `Record` keyed by every `ConnectionState` needs an entry for `waking`. `autoReconnect: false` turns the waiting off.
+- 4d55b0a: feat(rest, ui)!: the export of a list carries its related columns
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is the `fields` parameter of one request door, and the names it refuses now gave a column that was empty in every row, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** `/data/:object/export` refuses a dotted name in `fields` that is no related column, such as a misspelt field, a lookup of several records or a path of two relationships: `400 INVALID_FIELD`, which names it. It answered 200 with a column that was empty in every row. For a name that is not declared, the 400 goes to a caller who may read every field of the object it is looked up on (the related object for a field, the exported one for a lookup); everybody else gets an empty column. No switch restores the old behaviour. Fix: leave the name out of `fields`, or correct it to `<lookup>.<field>`.
+  
+  `GET` and `POST /data/:object/export` take `<lookup>.<field>` in `fields`: one field of the related record, such as `fields=name,account.industry`. The form is the one a list column takes: a `lookup` or `master_detail` that holds one record and does not point at a user, then a declared field of that record which is not itself a reference.
+  
+  - **csv and xlsx** head the column with both labels in the language of the request (`Account › Industry`) and write the value as the related field's own type is written: option labels, dates, yes / no words, and the option colour in xlsx. **json** carries it under its dotted name.
+  - **A related record the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
+  - **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written, and names it in `error.details.column`. So does `<lookup>.id`, unless the related object declares an `id` field of its own.
+  - **A name this caller may not see is answered like a name that is not there** (ADR-0106), a lookup and a related field alike: with an empty column. In csv and xlsx it is headed by the lookup's label, or its name in words where the caller may not read the lookup, then by the field's name in words (`account.tax_no` gives `Account › Tax no`); json carries the name as written. Where the security service gives no answer on what the caller may read, the name counts as one the caller may not see. Where the service raises a fault instead, the request fails, with `503 SERVICE_UNAVAILABLE` and no file; a fault that the service itself answers as a no gives the empty column.
+  - **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). The column it names is always one the caller may read. The lookup column itself, which writes the related record's name, needs nothing more than before.
+  - **An object whose own API settings switch its export off gives no related column either.** With `enable.apiEnabled: false`, or `enable.apiMethods` that leave the export out, the file is refused with the answer a direct export of that object gives (`404 OBJECT_API_DISABLED`, `405 OBJECT_API_METHOD_NOT_ALLOWED`), and the answer names the column.
+  
+  The data routes ask the API key rule of every object name in the address.
+  
+  The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. An export that names no related column is unchanged. These columns are left out of the file, and a notice names them:
+  
+  - columns of an object the user may read but not export, or whose export is switched off;
+  - a column whose field the related object no longer declares, or whose field is a reference itself;
+  - a dotted column that is no related one: its first half is not declared, holds several records or points at a user, or it crosses two relationships. Such a column was sent and came back empty, or was dropped without a word.
+  
+  When no column is left, no file is made and the list says why. A column whose related object the list has not read yet is sent; the file then has it, empty when there is nothing to show, or a refusal of it is said in the reader's language.
+  
+  An export that fails after being run from the "Import / Export" menu of a list is now said on a toast: the menu has closed by then, so its message was not seen.
+  
+  `@object-ui/core` exports `columnExportFields`, the columns a list hands the export door and the ones it leaves out, by why; `columnsLeftOutText`, which says that in the reader's words; `relatedColumnRefused`, which reads it off the door's refusal; `EXPORT_NOTICE_MS`, how long the notice stays; and the types `RelatedExportPermissions`, `RelatedFieldKnown` and `RelatedColumnsLeftOut`.
+- 5204657: feat(ui): a list asks for the related fields it shows, not for whole related records
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A list with a customer column brought the whole customer record for every row. The table now asks each related record for its id, its name, a person's picture, the currency code an amount takes from its parent, and the related columns the list shows. Names, pictures, currency signs and group headers stay as they are.
+  
+  - **One read per object**: the fields are worked out per related object, not per column. An owner, a creator and an editor ask for the same fields, so the server still reads the user object once.
+  - **Whole records, as before**, until the related object's definition has loaded, when that definition does not say how a record is named, and when the server refuses one of the fields by name. The board, calendar, map, gallery, timeline, Gantt and tree views ask for whole records too; leaving the table for one that draws the same rows reads them once more.
+  
+  New public surface, all additive: `QueryParams` takes `$expandFields` (`{ account: { object: 'account', fields: ['id', 'name'] } }`) beside `$expand`, and `DataSource` an optional `peekObjectSchema(objectName)`, the definition when it is in hand. A data source that knows neither is asked, and answers, as before. `ObjectStackAdapter` sends such a read to `POST /data/:object/query`. `@object-ui/types` exports `ExpandedRecordFields`; `@object-ui/core` exports `relatedReadFields`, `carriesRelatedFields` and `definitionsInHand`, and the type `RelatedReadFieldsInput`.
+- 75061c3: feat(console): from the second company on, the record header, lists and reports show the company a record belongs to
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added (`MePermissionsAuthenticatedResponse.hasSeveralCompanies`, an optional key of the permissions answer)
+  Skills-docs: none — no published skill teaches the Console's own screens; `content/docs/permissions/administrator-guide.mdx` carries it and is updated here
+  
+  A record names its company in `owning_company_id`, and no screen showed it. An organization with two or more business units of kind `company` (the top one counts) now sees it as **Owning Company**. One with a single company, or none, sees and requests nothing new.
+  
+  - **Record header.** The company's name stands before the stage tag. A record without a company shows nothing there.
+  - **Lists.** The column can be added and filtered by. It stands in no list by itself. The filter offers units of kind `company` only.
+  - **Reports and dashboards.** Studio offers it as a dataset dimension: one row per company, a row for records without one, and the total.
+  - **`GET /auth/me/permissions`** has a new optional key, `hasSeveralCompanies`. It is `true` when the caller's organization has at least two units of kind `company` and the caller may read `sys_business_unit`. It names no company and allows or refuses nothing. A server that does not send it reads as `false`.
+  - **No layout moves.** The fields of a default record page, the quick-look panel and a related list without declared columns stay as they are. A field group that lists `owning_company_id` shows it.
+  - The column stays read-only everywhere, and is not offered on an object of an external datasource, whose table has no such column.
+- 06e1f91: feat(rest,console): changing the kind or the parent of a business unit says first whose company changes, and offers to move their records
+  
+  Clause-②: yes (widening) — widened face: `POST /data/sys_business_unit/company-change/preview` and `client.data.previewUnitCompanyChange` with its three types, `previewUnitCompanyChange` of @objectstack/core with its types, `ObjectStackAdapter.guardWrites` of @object-ui/data-objectstack with `WriteCancelledError` and three types, `record_company_change_denied` in the operation message catalog of @objectstack/spec, and 44 new keys `console.unitCompany.*` in @object-ui/i18n (its TranslationKeys and all eleven locale packs)
+  Metadata-protocol: none
+  
+  A person belongs to the company of their department, so another kind or another parent of a unit can move people to another company, or leave records with a unit that is no company any more. That happened without a word. In an organization with two or more companies it is now said before the save.
+  
+  - **In the Console**, saving a unit with another `kind` or another parent asks first where it changes anybody's company. Creating a unit asks nothing, and neither do an import and the step from one company to several. The dialog says how many people change company and counts their records in the old one. Records move only if ticked, after the unit is saved and by the rules of a move. Where the unit itself stops being a company and there is one above it, its records are ticked already. Cancel saves nothing. A save that changes nobody's company asks nothing, and neither does one in an organization with fewer than two companies.
+  - **`POST /data/sys_business_unit/company-change/preview`** (`client.data.previewUnitCompanyChange`) answers the same for up to 500 existing units that are saved together. It writes nothing, and it reads as the caller.
+  - **`ObjectStackAdapter.guardWrites`** lets a host ask a person something before an update is sent, wherever it comes from. Only a `WriteCancelledError` keeps the write from being sent; a guard that fails otherwise is logged and the write goes on. It is no permission check: the server judges every write as before.
+  - **A refused move says why in the person's language.** Moving a record without the transfer permission answered a sentence for developers, and the report of a move a general one. The refusal now carries a `userMessage`, in the four languages of the message catalog (`record_company_change_denied`, which a deployment can translate under `errors.`), and the report shows it for each record.
+  
+  An update over the API is unchanged: it moves no record and asks nothing.
+- 088cf57: fix(rest,client,console): a list with a long filter exports its file
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An export carried its whole filter in the request address. A filter that names several hundred people or records made the address longer than the server accepts, so the export answered `431 Request Header Fields Too Large` and the member got no file.
+  
+  `POST /api/v1/data/:object/export` now takes the export's parameters in a JSON body. It is the same export as the `GET`: the same file, permission checks, audit row and refusals. A parameter takes the text the `GET` takes or its plain JSON form (`filter` as an array or object, `limit` as a number, `fields` as a list), and a shape the `GET` could not carry is refused with `400 VALIDATION_ERROR`.
+  
+  The Console's export button and `client.data.export()` use the `POST` when the query is longer than 6,000 characters. A shorter export is still the `GET` it was. No call has to change.
+  
+  `@objectstack/spec` changes no schema: the `api/export` module's text now names both doors.
+- f5d8b6c: fix(ui): Studio waits while the system wakes up, and Home says why its page stays empty
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An open page already waited out a system that is still starting, everywhere the data adapter reads. Two places did not follow:
+  
+  - **Studio.** The console's own metadata client sent its requests past the adapter, so Studio showed a load error at once. Its reads now wait and are sent again for up to 60 seconds, and the console's connection notice is drawn in Studio: "Waking up your system" after 10 seconds, then the failure with Retry. A save, a publish or a delete is still sent once and never again by itself.
+  - **Home, and the documentation portal on a phone.** Their reads waited in silence. The same notice is drawn there now, and it also names a lost server connection, which Home's bar never did.
+  
+  Retry, once the system answers, now has metadata read again as well as records: the app list on Home, Studio's menu and rails, and an item or a list page whose current load had failed, also in a tab that was open before the pause. The item page and Studio's two Access pages do not read an item again under an unsaved edit: they wait until it is saved or dropped. While an item's load has failed, its page no longer shows the item that was open before it, so a save there cannot write that one.
+  
+  **One public member is added.** `ObjectStackAdapter.sendRequest(transport, input, init)` sends one request of the host's own, through the host's own fetch, with the adapter's wait and connection state. It was private before. Before the first `connect()` it sends a read once and moves no state. An abort carried by a `Request` ends the wait as one in `init` does. Nothing else on the adapter changes, and a host that does not call it sees no difference.
+- 74e9da4: fix(ui): a report or dashboard cross-tab keeps two customers of the same name apart
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When two records have the same name, for example two customers called Acme, a cross-tab in a report or on a dashboard drew one row or column for both and left out one of the two numbers, so the table no longer added up to its own total. A report with two or more grouping levels put both under one heading with one subtotal.
+  
+  Each record now has its own row, column, heading and subtotal, and the drawn numbers add up to the total. A click on a number opens the records of that customer only. The two still read alike on the page, as they already do in a plain report table. The export writes the same rows and columns.
+  
+  For developers: `queryDataset` of the data adapter now also returns `drillRawTotals`, the stored values behind each total, when the server sends it. `@object-ui/core` exports `datasetBucketRows`, which gives the rows a grouped layout must build its keys from.
+- 432e39b: fix(ui): package menus, access explanations and email previews wait while the system wakes up
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a system woke up, a few places of Studio and Setup still failed at the first answer: the package menu and the confirmations of disabling and deleting a package, the details in the changes panel and the notes on a flow about to be published, the explanation of a person's access, and the preview of an email template. They now wait for up to 60 seconds, as the rest of Studio does.
+  
+  Disabling, deleting or reverting a package is still sent once.
+- b5a02a9: fix(ui): when a list view or a page shows another package's object, App Studio says how to use it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Publishing a list view or a page that shows an object of a package its own package does not declare is still refused. App Studio now says, in the reader's language, which package the object belongs to and that the package being edited must name it under its dependencies. "Declare a dependency" opens Edit package with that package and a version range filled in; after Save, the item can be published. An object that exists only as a draft is refused by the same rule, the package's own included: App Studio says to publish it first. The same words stand on a pending draft before it is published, in place of the English rule text. In both places the server's text is unchanged under Details.
+  
+  A person who may not edit the package's information reads who can, in place of the button.
+  
+  `MetadataValidationIssue` in `@object-ui/data-objectstack` declares the rule id the server already sends (`rule`).
+- ef788eb: feat(plugin-grid): the import wizard offers a saved mapping that brings documents with their lines
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  One file can bring a document together with its lines through a mapping with `children`. The import wizard now lists such a mapping under Saved mapping and offers its template by the mapping's name. The preview shows the columns of both objects and says that the lines of the file replace the stored lines of a document that is stored already. After Validate data, and in the result, the wizard counts documents and lines, and names each refused document with its rows and the reason of the row at fault. Download failed rows holds every row of a refused document, so that the corrected file brings it whole.
+  
+  The import of a related list does not offer such a mapping, because it writes the parent record in every row.
+  
+  `DataSource.downloadImportTemplate` takes an optional `mappingName`. `ImportRecordsResult` and `ImportJobProgressInfo` name the optional `documents` and `lines` counts the server answers. Nothing to migrate.
+- f8a9cc7: feat(ui): a data source can write different changes to many records in one call
+  
+  Clause-②: yes (widening) — adds the optional `DataSource.updateRecords` with its types `RecordUpdate` and `RecordUpdateOutcome`; no metadata key is added or narrowed
+  Metadata-protocol: none
+  
+  - `DataSource` has a new optional method, `updateRecords`: `{ id, data, ifMatch? }` for each record, answered with one outcome per record in the same order. A refused record is an outcome with the server's code and reason, and never stops the others; a record that somebody else changed since is the code `CONCURRENT_UPDATE`. `ObjectStackAdapter` implements it over `updateMany`, at most 200 records a request. `bulkUpdate` still writes one patch to many ids.
+- 7e4bd05: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  fix(rest,ui): the message a hook leaves with `ctx.notice(...)` is shown again when a form saves a record together with its lines (#45421).
+  
+  - **`POST /api/v1/batch` answers the notices of its writes.** The answer carries `notices: [{ index, notice }]` beside `results`, one entry for each operation whose write set one, in the shape `droppedFields` already has. A line's notice is answered as well as the parent's. The key is left out when no write set a notice, and a refused batch answers none. An answer replayed for an `Idempotency-Key` carries none. The per-object bulk routes still answer none.
+  - **The console shows the parent's notice on the save toast,** under "Invoice … updated", for the form's dialog, its full page and a new record. A line's notice comes up on a toast of its own, once for each sentence.
+  - **The same holds for a record saved alone.** Its notice, and the advisory warnings of a validation rule, came up on a second toast in the console, because the save form and the notice channel held two different objects for one connection to the server. They now find each other through any wrapper that forwards to that connection.
+  
+  New exports: `CrossObjectBatchNoticeSchema` and the type `CrossObjectBatchNotice` on `@objectstack/spec/api`.
+- 28417c3: fix(ui): a bulk update, a bulk delete and an undo show a refused record's reason in the server's words for the user
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When a bulk update or a bulk delete met a record the server refuses, such as one locked by a pending approval, the result listed it as `RECORD_LOCKED: …`: an internal code in front of a sentence written for the reader. The server sends that sentence on its own as `userMessage`; the console dropped it on the way to the dialog.
+  
+  The result now shows the refusal's `userMessage` when the server sent one, and the same text as before when it did not. This holds for a bulk update, a bulk delete, the record-by-record fallback, an undo, the built-in Delete over several selected records of a list, and the bulk delete of a related list. A hook of an app that throws a `userMessage` is shown the same way. The error CSV still keeps each failure's whole message.
+  
+  - `BulkWriteRowError` (`@object-ui/types`) has a new optional `userMessage`. An adapter that has no such words leaves it out.
+  - `declaredUserMessage` is now exported by `@object-ui/core` too. The export of `@object-ui/react` stays and is the same function.
+- 9a9b120: fix(plugin-charts,plugin-dashboard,service-analytics): a click on a bar of the comparison period lists that period's records, and a chart group with an alias reads the same on the axis
+  
+  Clause-②: yes (widening): a dataset answer gains the optional member `compareDrillRanges`
+  Metadata-protocol: added
+  
+  - On a chart that compares with the period before or the year before, a click on a bar of that earlier period lists the records the bar counts, and the heading names the period. A chart over an object listed the current period's records. A dataset chart on a dashboard opened nothing.
+  - `POST /analytics/dataset/query` answers `compareDrillRanges` for a selection with `compareTo`: per row, the date ranges its `<measure>__compare` numbers counted, shaped as `drillRanges`. A caller that does not read it sees no other change.
+  - A chart over an object with two empty groups (no value, and an empty text) matches each with its own group of the earlier period.
+  - A chart group with an `alias` shows the month name or the option's label on the axis, as the same group does without one. It showed the stored value.
+- 11ecb86: fix(plugin-grid): Undo after a bulk update keeps what someone else changed since
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Undo after a list's bulk update wrote the old value back over any change made after the run, and counted that record as undone. It now leaves such a record as it is and lists it as not undone: "This record was changed after that action, so its latest values were kept." A later change to any field of the record counts, by a person or an automation, as it does for the Undo of a single-record action. The other records are restored as before.
+  
+  `BulkWriteResult` has a new optional member, `versions`: the version each updated record ended at, by record id. The ObjectStack adapter fills it from the server's `updateMany` answer. An adapter that leaves it out keeps working, and Undo then writes without a version, as before. Nothing to migrate.
+- 62d626a: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  fix(rest,ui): a warning of a validation rule is shown when a form saves a record together with its lines (#45523).
+  
+  - **`POST /api/v1/batch` answers the advisory rule hits of its writes.** A rule with `severity: 'warning'` or `'info'` lets a save through and says something about it. The answer now carries those as `warnings`, beside `results`: the entries `PATCH /api/v1/data/:object/:id` answers, each with the `index` of its operation, a parent's and a line's alike. The key is left out when no rule hit, and a refused batch answers none. An answer replayed for an `Idempotency-Key` carries none. The per-object bulk routes still answer none.
+  - **The console shows the parent's warning on the save toast,** as it does for a record saved alone. The warnings of the lines come up together on one toast, each sentence once, however many lines a rule hit.
+  
+  New exports: `CrossObjectBatchWarningSchema` and the type `CrossObjectBatchWarning` on `@objectstack/spec/api`.
+- ecc9b4f: feat(service-analytics,ui): a total beside a quantity in different units is answered, with that quantity left empty
+  
+  A report or dashboard table that shows a quantity in the unit of each record, or
+  an amount in the currency of each record, can now have totals. Until now the
+  whole query was refused with `400 INVALID_FIELD`, because that quantity cannot be
+  added up over units.
+  
+  Each total answers the measures that can be added up. The others are `null`, and
+  the entry names them with the reason in a new key, `totals[].notAdded`:
+  
+  ```json
+  { "dimensions": [], "rows": [{ "worth": 500, "pieces": null }], "notAdded": { "pieces": "unit" } }
+  ```
+  
+  The Console shows an empty cell with "Not added up: different units" or "Not
+  added up: different currencies". A quantity is still never added up over units,
+  and rows that do not show the unit are still refused.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 6f2765b: feat(app-shell): the attachments panel uploads, shows and restores versions of an attachment
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - A row's menu has **Upload new version**, with an optional note on what changed, and **Version history**, which lists every version and downloads or restores an old one. An attachment with more than one version shows its number beside its name.
+  - When somebody else changes the attachment while a file is uploading, nothing is replaced: the panel says who added which version and offers to upload as the next one, without sending the file again.
+  - A file with the name of an attachment the panel shows is asked about before it is uploaded: keep both, or upload as a new version.
+  - `createObjectStackUploadAdapter` takes `newVersionOf`, and `completeAttachmentVersion` completes an upload that is already with the server as the next version of an attachment.
+  - The dialogs' texts are in the `block-words` namespace of `@object-ui/i18n`, as `attachmentVersions.*`, and load when a dialog opens.
+  - These need a server that has the attachment version routes.
+- 374bb8d: Small repairs across the Console:
+  
+  - After a lost connection, the "Connection Error" banner goes as soon as the server is back. While it is up, a page in view asks the server after 2, 4 and 8 seconds, then every 15 seconds, and at once when the browser is online again.
+  - After an expired session, signing in opens the page that was clicked. For a dashboard it opened the page before it.
+  - On a phone, the slider, Change Owner and a record page's link to another record take a tap 44 px high, and the bottom bar shows Approvals only where the deployment runs approvals.
+  - The app's icon in the top bar is no longer covered by the Preview chip between 640 and 767 px. Where a report's name and the chip do not both fit, the name stays.
+  - A context selector in an app's menu that reads the records of an object lists them; the list stayed empty.
+  - A list no longer asks the server for the objects of the app's menu that the person may not read.
+  - The API Console offers `$orderby`, which the server takes, in place of `$sort`.
+  - Import suggests Company for a column headed 公司, and Organization for 组织.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- e1c4534: fix(console): a label changed on an installed package's object shows in the language it was written in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A field renamed in Studio on an installed package's object was saved and served, but lists, forms and record pages kept showing the package's own translation wherever the package translates the deployment's source language too. The changed name now shows there, as do a changed option, object name, plural and description. In every other language the package's translation stays until somebody changes the name in that language.
+  
+  The same goes for a label that a package patches on another package's object (`fieldPatches`) without a translation of its own: readers of the source language now see it instead of the owner's translation.
+  
+  In Studio, a new name typed letter by letter in the source language is saved whole. Before, the first letter became the name and the rest a translation.
+  
+  A name typed in Studio in another language shows at once in the box, the table and the lists of the same tab. Before, the old name came back until the page was reloaded.
+  
+  The Console keeps the texts of the objects it has read, and forgets them when the adapter's cache is cleared.
+  
+  New names: `ObjectStackAdapter.onObjectsServed` reports the object definitions the server serves, `clearCache({ keepServed: true })` clears the cache without telling its subscribers to forget them, and `@object-ui/i18n` exports `recordServedObjects`, `clearServedObjects`, `withSourceLanguage`, `readsSourceText` and `useReloadAppTranslations`. A host that uses none of them reads labels as before.
+- 79f33b9: fix(data-objectstack): a record opened some time after the mouse rested on its link shows its values of now
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console reads a record ahead when the mouse rests on its link, when the link is pressed, and for the neighbours of the record in the pane. That answer was kept with no age limit, so a record somebody else changed meanwhile opened with its old values until Refresh. An answer older than 30 seconds, counted from the moment it arrived, is now read again when the record is opened. An open sooner than that is as fast as before and sends no second request. Answers read ahead are also dropped when the session, the organization or the language changes.
+- 75a4ac5: feat(console): a document saved over a lost connection is not saved twice, and the form says where the save stands
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A lost answer.** Where discovery declares `idempotentBatch`, the console asks once more by itself under the same key and shows "Confirming whether it was saved". If there is still no answer, the form stays filled and its button reads "Check again". The same save goes out again, also after an edit, and one document is stored. If every edit was taken back, the form reads the document again instead. Closing a dialog or drawer form before that, with Cancel too, first says that the document may already be saved. That stays so when the next attempt is refused, for example because it is too large: a refusal does not say what became of the attempt before it. On any other server nothing is repeated, as before.
+  - **Already saved.** When an earlier attempt turns out to be stored without the latest changes, the form says so and offers "Open saved version", which opens that record.
+  - **Not now, or too much.** A save refused because others are saving is sent once more after the time the server names (10 seconds at most), then says so. A save that is too large for one transaction says that it was not saved, and to save it with fewer lines first.
+  - **Everywhere a batch is saved:** forms with line items, the line items panel, adding to a related list, a position's members and the personal exceptions of a permission set. The last three close or re-read after an attempt, so they get a new key each time, read their list again and say to look there.
+  - **For authors of a data source or a form.** `DataSource.batchTransaction(operations, { save, onConfirming })`, `newRepeatableSave()`, `isSaveNotConfirmed()` and `isSaveAlreadyStored()` in `@object-ui/core`, and `saveOutcomeMessage()` in `@object-ui/react`. `SaveNotConfirmedError.canAskAgain` is `false` when the server stopped storing one save per key, so that sending again can no longer tell. A data source that ignores the options works as before. A form's `onSuccess` gets `{ openSaved: true }` as its second argument when the person asked for the saved version.
+  - A `501` from a server that had declared atomic batches makes the console read discovery again. It saves row by row only when the server no longer declares them, and never a save that may already be stored.
+- fdb397f: feat(ui): going back from a record to its list shows the last rows at once
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Going back from a record to its list shows the last rows at once, at the same scroll position, and reads the list again behind them. Before, the list came back empty and loaded from the start.
+  
+  An edit, an inline edit, a bulk edit or a delete made in the same tab is already in those rows; a write whose effect on them is not known (a server action or a flow, whether or not it asks for a refresh, an import, a related record) drops them, and the list loads as before. So does a write that leaves no row to show. With no connection the last rows stay, under a line that says they could not be refreshed, with Retry. A refused read, another account, another organization and five minutes all drop them. The flat table and its phone cards are covered; grouped tables, boards, calendars and the other layouts load as before.
+  
+  New public surface, all additive:
+  
+  - `@object-ui/types`: `DataSource.heldListReads` (`HeldListReads`, with `HeldListAsk`, `HeldListAnswer` and `HeldListMark`). `ObjectStackAdapter` implements it, and a data source without it keeps today's behaviour.
+  - `@object-ui/core`: `subscribeActionWrites` and `announceActionWrite`. `ActionRunner` announces every action that ran on the server, and the flow dialog every step it sent.
+  
+  A column figure under the rows now has its currency from the first frame.
+- e15f44a: fix(ui): Setup says, before a grant is saved, that a holder of Manage Metadata counts as an administrator
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A holder of `manage_metadata` can change what every permission set and position grants, so give it only to people you would make administrators. No permission behaves differently. The product and the docs now say so:
+  
+  - **The capability's description** ends with that sentence, in every language Setup ships.
+  - **Setup shows a short notice before the save** when an administrator turns the capability on in a permission set, or gives a person or a position a set that carries it: the permission set page, the position pages, personal exceptions, and every form that picks a permission set or a position by name (a user's page, Create User, an identity provider's group mapping). It informs. The save stays enabled and nothing new has to be confirmed.
+  - **The docs** state the rule once, under *Who may build apps is an administrator* on the permission sets page, and the pages that called the holder a builder or a Studio user link to it.
+  
+  New public surface, all optional:
+  
+  - `DataSource.listCapabilityCarriers(capability)` in `@object-ui/types`: the permission sets that grant a capability and the positions that grant one of those sets, as they are in force. `ObjectStackAdapter` implements it. A data source without it shows no notice in the pickers.
+  - `AdministratorCapabilityNotice`, `ADMINISTRATOR_CAPABILITY` and `carriesAdministratorCapability` in `@object-ui/fields`.
+- 44c2423: perf(console): a record opened after a pause is read ahead of the app bundle's and the agent catalog's refresh
+  
+  Opening a record after more than five minutes away used to send the app bundle's revalidation and the AI agent catalog's refresh beside the record's page read, and a bundled metadata read waited for that revalidation. On a server whose store answers one statement at a time, the record's read queued behind both.
+  
+  Now a bundled read past the bundle's lifetime answers from the bundle held and revalidates it in the background, and that revalidation leaves once the record page reads on the wire have answered. The console's agent catalog does the same past its own lifetime. A metadata write still makes the next bundled read ask and wait, as before. The adapter gains `recordPagesAnswered()`, and `useAgents` gains an optional `refreshAfter`.
+  
+  Clause-②: yes (widening): `ObjectStackAdapter.recordPagesAnswered()`, `UseAgentsOptions.refreshAfter`
+  Metadata-protocol: none
+- f50bca4: feat(ui): a related list on a record page offers Import beside New, with the parent record filled in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A related list now offers Import wherever the child object's own list page offers it: `userActions.import`, the object's effective API operations and the caller's create grant all have to allow it. `visibleWhen` and `disabledWhen` of `userActions.import` are read against the parent record. It is not offered where an imported row would not be linked to the parent, or where the page author wrote `actions: []` on the list.
+  
+  The wizard fills the relationship field with the open record on every row. The mapping step does not ask for that column, and the downloaded template leaves it out. A file that carries it anyway is checked: an empty cell or one naming the same record imports, and a row naming another record is refused with a sentence that names the row. The related list refreshes when the import ends.
+  
+  New public surface:
+  
+  - `ImportWizard` takes `fixedValues` (`ImportFixedValue[]`, exported from `@object-ui/plugin-grid`): values the opener already knows, sent on every row.
+  - `RelatedRecordHandlers` in `@object-ui/react` takes `onImport` and `importDisabled`. A host that sets neither shows no Import, as before.
+  - `downloadImportTemplate(resource, { fields })` names the template's columns. Called without `fields` it sends what it sent before.
+- 557de0e: Studio and Setup ask whether their metadata changed instead of downloading it again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `MetadataClient` read the type list, every type's list and every item with
+  `cache: 'no-store'`, so opening a list a second time downloaded it whole again.
+  Those three reads now use `cache: 'no-cache'`: the browser keeps the answer and
+  asks the server about it on every use, and an answer that did not change comes
+  back as a `304` with no body. Nothing is shown without asking. A save, a
+  draft, a publish, a delete, another user, another organization, a permission
+  change and another language are each answered in full.
+  
+  - One flow's own read and the reads the server gives no `ETag` (`_drafts`,
+    `layers`, `diagnostics`, `references`, `diff`, `history`, `audit`) keep
+    `no-store`.
+  - `GET /api/v1/meta/flow` no longer answers `304` after only the automation
+    engine's verdict on a flow changed. The list's shortcut did not look at that
+    verdict, so a client that sent the old `ETag` could be left with an old
+    status for up to about five minutes.
+  - An item (`GET /api/v1/meta/:type/:name`) served from the shared cache is
+    tagged with the hash the lists already use. The old one was a single 32-bit
+    hash that some small edits left as it was (a label `Aa` saved as `BB`), so a
+    client that sent the old `ETag` was told nothing had changed. Every item's
+    `ETag` changes once with this version, so a client downloads each item once
+    more.
+- e3f5050: chore(ui): the Console and the `@object-ui/*` packages are licensed under Apache-2.0
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The packages under `ui/` move from MIT to Apache-2.0, the license of the rest of the repository. Versions already published under MIT stay under MIT. Each package ships the Apache-2.0 text as `LICENSE` and keeps the earlier notice as `LICENSE-MIT`. Plugins that `create-plugin` scaffolds are not affected: the author still picks the license.
+  
+  The Vercel AI Elements files in `@object-ui/plugin-chatbot` are now marked Apache-2.0 with Vercel's copyright line. They were marked MIT by mistake: the upstream license was already Apache-2.0 when they were copied.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [1180845]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [6766e88]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [37ac366]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [0a47c5a]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [719ffe0]
+- Updated dependencies [287c473]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [9fd2f02]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [564d8c1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [a9f5739]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [049557b]
+- Updated dependencies [038dc88]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [577b3b0]
+- Updated dependencies [84cf907]
+- Updated dependencies [74f3d3a]
+- Updated dependencies [0403382]
+- Updated dependencies [5092b5b]
+- Updated dependencies [6abe06b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [048f5b5]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ed6e7b7]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [dba4d70]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [595f07b]
+- Updated dependencies [76a5e67]
+- Updated dependencies [c592db6]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [f93119d]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [014117c]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [71b49c3]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [8627dfd]
+- Updated dependencies [e32ed74]
+- Updated dependencies [8eeee52]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [fb94413]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bc20a7d]
+- Updated dependencies [87ca4a4]
+- Updated dependencies [ae0cffa]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [9ee3eeb]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [1fe112f]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [0358dd3]
+- Updated dependencies [87a283c]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [bf2df78]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [a6ede3e]
+- Updated dependencies [5ee600a]
+- Updated dependencies [a2c00fb]
+- Updated dependencies [e5cc244]
+- Updated dependencies [10f8e9b]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [758efbb]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [7c19ac3]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [e7946ec]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [03cd218]
+- Updated dependencies [60f46a9]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [f29e1e2]
+- Updated dependencies [17281cc]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [a4dd9a2]
+- Updated dependencies [d25f662]
+- Updated dependencies [4d55b0a]
+- Updated dependencies [5204657]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [aaebe54]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [c5256a7]
+- Updated dependencies [75061c3]
+- Updated dependencies [1294586]
+- Updated dependencies [dcc057b]
+- Updated dependencies [06e1f91]
+- Updated dependencies [6b0150c]
+- Updated dependencies [f9ee636]
+- Updated dependencies [7d2e3cd]
+- Updated dependencies [12031a3]
+- Updated dependencies [167191e]
+- Updated dependencies [aa697c6]
+- Updated dependencies [06b61b0]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [56e3840]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [74e9da4]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c4fed06]
+- Updated dependencies [785186a]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [1b28f12]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [eb9a15b]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [93b6c79]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [6c463cc]
+- Updated dependencies [74b8d2c]
+- Updated dependencies [016dc43]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [08b245e]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [5998194]
+- Updated dependencies [ff5d97f]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [2481f9e]
+- Updated dependencies [5379f01]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [ef788eb]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [4b5af49]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9aee2ff]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [89140d4]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [1ad747f]
+- Updated dependencies [82fc3ba]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [3c959f5]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [f8a9cc7]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [c02db7d]
+- Updated dependencies [28417c3]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [cce5f1d]
+- Updated dependencies [0286028]
+- Updated dependencies [11ecb86]
+- Updated dependencies [017c5ab]
+- Updated dependencies [5155646]
+- Updated dependencies [e2e1167]
+- Updated dependencies [b3d02b5]
+- Updated dependencies [62d626a]
+- Updated dependencies [8132f83]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [ca97532]
+- Updated dependencies [fbe3d10]
+- Updated dependencies [728082e]
+- Updated dependencies [219f9b5]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [09b7bec]
+- Updated dependencies [783bb9d]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [6ba064b]
+- Updated dependencies [bca8268]
+- Updated dependencies [9a8401c]
+- Updated dependencies [40f2a2a]
+- Updated dependencies [103cf20]
+- Updated dependencies [e8dfa72]
+- Updated dependencies [80916f0]
+- Updated dependencies [6a5061d]
+- Updated dependencies [23b7133]
+- Updated dependencies [50e46f7]
+- Updated dependencies [a1bb004]
+- Updated dependencies [ba2c714]
+- Updated dependencies [6968906]
+- Updated dependencies [397ffff]
+- Updated dependencies [d291abc]
+- Updated dependencies [e50ebd3]
+- Updated dependencies [60bb6ad]
+- Updated dependencies [b8492d1]
+- Updated dependencies [69fcd26]
+- Updated dependencies [2b9d152]
+- Updated dependencies [fb55c5d]
+- Updated dependencies [1567efd]
+- Updated dependencies [6cd6786]
+- Updated dependencies [9929aad]
+- Updated dependencies [62fad27]
+- Updated dependencies [68385c9]
+- Updated dependencies [96bdc0c]
+- Updated dependencies [358e113]
+- Updated dependencies [84030e7]
+- Updated dependencies [150a8f1]
+- Updated dependencies [0dd1b6e]
+- Updated dependencies [8b80a1f]
+- Updated dependencies [01d6eef]
+- Updated dependencies [7e50691]
+- Updated dependencies [fdec6a7]
+- Updated dependencies [c9f75cc]
+- Updated dependencies [1c5f574]
+- Updated dependencies [3213bdd]
+- Updated dependencies [5aae6e3]
+- Updated dependencies [262c31a]
+- Updated dependencies [17c9d0d]
+- Updated dependencies [c85cbd1]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [3c63447]
+- Updated dependencies [c1ee52a]
+- Updated dependencies [8a31f1f]
+- Updated dependencies [afc34f6]
+- Updated dependencies [dca9a4d]
+- Updated dependencies [ab7c0ab]
+- Updated dependencies [b286932]
+- Updated dependencies [905e47a]
+- Updated dependencies [3191edd]
+- Updated dependencies [e435502]
+- Updated dependencies [ecc9b4f]
+- Updated dependencies [3d2061e]
+- Updated dependencies [f8dbcfd]
+- Updated dependencies [c487260]
+- Updated dependencies [1b16b05]
+- Updated dependencies [c941e11]
+- Updated dependencies [663dbca]
+- Updated dependencies [1dfc827]
+- Updated dependencies [df884c1]
+- Updated dependencies [82e1377]
+- Updated dependencies [874b620]
+- Updated dependencies [fc5b48b]
+- Updated dependencies [49a9053]
+- Updated dependencies [a0ee361]
+- Updated dependencies [1a34dfc]
+- Updated dependencies [19ceb3b]
+- Updated dependencies [12e6b15]
+- Updated dependencies [7f32622]
+- Updated dependencies [db66fab]
+- Updated dependencies [cac5fed]
+- Updated dependencies [c79f946]
+- Updated dependencies [6e13de7]
+- Updated dependencies [de8761b]
+- Updated dependencies [f02985c]
+- Updated dependencies [8773344]
+- Updated dependencies [e4cf0a2]
+- Updated dependencies [c34b261]
+- Updated dependencies [407c63b]
+- Updated dependencies [7f91696]
+- Updated dependencies [5c23d9a]
+- Updated dependencies [ffabac8]
+- Updated dependencies [0429a0e]
+- Updated dependencies [28fd4bc]
+- Updated dependencies [1b8a074]
+- Updated dependencies [3be042f]
+- Updated dependencies [12f5b63]
+- Updated dependencies [b850354]
+- Updated dependencies [7fc83e3]
+- Updated dependencies [2cdd524]
+- Updated dependencies [40cbb80]
+- Updated dependencies [cd65755]
+- Updated dependencies [b7eda01]
+- Updated dependencies [3b82bec]
+- Updated dependencies [3bc66f3]
+- Updated dependencies [8e79fa6]
+- Updated dependencies [84f4919]
+- Updated dependencies [dab0d32]
+- Updated dependencies [137d960]
+- Updated dependencies [51a5194]
+- Updated dependencies [96a4e1c]
+- Updated dependencies [1ea2643]
+- Updated dependencies [5b98d88]
+- Updated dependencies [71a3880]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [efb89e7]
+- Updated dependencies [1381b97]
+- Updated dependencies [ab763bc]
+- Updated dependencies [37d1e22]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [df72c1b]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [89dffad]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [be512ee]
+- Updated dependencies [c0a96ed]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [3357a24]
+- Updated dependencies [75a4ac5]
+- Updated dependencies [8f637fe]
+- Updated dependencies [a214433]
+- Updated dependencies [c087a03]
+- Updated dependencies [c12fbdd]
+- Updated dependencies [35d0ed2]
+- Updated dependencies [ed0c118]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [640d5f9]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [f981e0e]
+- Updated dependencies [b67adf0]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [fdb397f]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [e15f44a]
+- Updated dependencies [58cd18d]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [cb3f246]
+- Updated dependencies [f71b2f0]
+- Updated dependencies [cdaafd2]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [609fba0]
+- Updated dependencies [3924fdf]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [8774649]
+- Updated dependencies [53a5e3e]
+- Updated dependencies [27a0c43]
+- Updated dependencies [08128a2]
+- Updated dependencies [9f96835]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [ed51ad9]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [f50bca4]
+- Updated dependencies [0021454]
+- Updated dependencies [9247715]
+- Updated dependencies [274f3a2]
+- Updated dependencies [3ab18c8]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [a0b32aa]
+- Updated dependencies [ffd01e2]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fc32f68]
+- Updated dependencies [8f0048d]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e3f5050]
+- Updated dependencies [6698810]
+- Updated dependencies [e21975f]
+- Updated dependencies [ee0802f]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @objectstack/client@19.1.0
+  - @object-ui/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes
