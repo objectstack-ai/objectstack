@@ -34,7 +34,12 @@ import { withStudioReturn } from './studioAddress.js';
 /** The Studio types with a counterpart page in Setup. */
 export type SetupCounterpartType = 'form' | 'flow' | 'assignment_rule';
 
-/** What every page below asks: Setup's own entry, and its menu entry's `requiredPermissions`. */
+/**
+ * What a reader needs to see any of these links. `setup.access` opens Setup;
+ * `manage_platform_settings` is the `requiredPermissions` of the menu entries
+ * of public forms and assignment rules. The two approval entries ask for no
+ * permission of their own; their link asks the same as the others.
+ */
 export const SETUP_COUNTERPART_CAPABILITIES: readonly string[] = ['setup.access', 'manage_platform_settings'];
 
 interface SetupCounterpart {
