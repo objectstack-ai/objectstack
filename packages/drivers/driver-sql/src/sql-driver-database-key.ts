@@ -8,9 +8,10 @@
  * (`insertKeyReading`), so the two never disagree, and it costs the same one
  * catalog read per table, held afterwards.
  *
- * A number that may be empty and that nothing fills in (`'unfilled'`) answers
- * `true` as well: the database takes no other key there, and a row sent without
- * one is refused with the sentence that says what to do.
+ * A key that a create is refused without (`'unfilled'`, and on MySQL
+ * `'unreported'` and `'unfit'`) answers `true` as well: a key made elsewhere
+ * would be no better there, and a row sent without one is refused with the
+ * sentence that says what to do.
  */
 
 import type { DriverOptions } from '@objectstack/spec/data';
@@ -18,5 +19,5 @@ import { insertKeyReading, type InsertKeyHost } from './sql-driver-federated-key
 
 export async function databaseMakesKey(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<boolean> {
   const read = await insertKeyReading(host, object, options);
-  return read === 'database' || read === 'unfilled';
+  return read !== 'nanoid' && read !== 'uuid';
 }

@@ -67,6 +67,10 @@
  * remedy is often a change of the column, so before a row is refused on MySQL the
  * catalog is asked again where its reading is {@link READING_TRUSTED_MS} old.
  *
+ * [#47224] Without it MySQL also cuts a row's own `id` to the length of a text
+ * column, and the row is stored under a key that nobody was told. An `id` that is
+ * too long is refused as strict mode refuses it.
+ *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
  * (`InternalHelpersFacet.fixedReadLeafSubquery`). A host with a
@@ -297,7 +301,7 @@ function isSuspect(text: unknown, dialect: string): text is string {
 }
 
 /** How long a reading is taken at its word when a value is to be refused by it: on the dialects of {@link REFUSES_UNREAD}, and for a row MySQL is sent. */
-const READING_TRUSTED_MS = 10_000;
+export const READING_TRUSTED_MS = 10_000;
 
 /** The texts SQL Server reads whole as one uuid. */
 const MSSQL_GUID = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\})\s*$/i;
@@ -362,6 +366,8 @@ interface KeyColumns {
   readonly nullAsZero: ReadonlyMap<string, NullAsZero>;
   /** [#45981] The columns of MySQL that an INSERT must name: NOT NULL, and with no value of their own. */
   readonly noDefault: ReadonlySet<string>;
+  /** [#47224] The length of MySQL's text columns: characters, or bytes where the type is one of bytes. */
+  readonly textLengths: ReadonlyMap<string, number>;
   /** When the catalog answered. */
   readonly readAt: number;
 }
@@ -403,7 +409,7 @@ type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schem
 /** `again` says that a reading is held and a value is about to be refused by it. The readers of SQL Server and Oracle hold one of their own, and ask its age; for the others {@link tableColumns} does. */
 type ColumnReader = (
   runner: Pick<Knex, 'raw'>, path: string[], table: Knex.QueryBuilder, options?: DriverOptions, again?: boolean,
-) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean]>>;
+) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean, textLength?: number]>>;
 
 /** By the dialect knex compiles for; one that is not listed is not read. */
 const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
@@ -459,7 +465,7 @@ function postgresKind(type: string, modifier: number): ColumnKind {
  * compares as doubles, plain digits too (#43363). It rounds a text it stores in
  * a column that declares a scale, a `double(20,0)` included.
  */
-async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean]>> {
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean, number | undefined]>> {
   const [rows] = (await runner.raw(
     'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.NUMERIC_SCALE AS scale, ' +
       'c.COLUMN_TYPE AS declared, c.IS_NULLABLE AS nullable, c.COLUMN_DEFAULT AS preset, c.EXTRA AS extra, ' +
@@ -473,7 +479,7 @@ async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<
   }>];
   return rows.map(({ name, type, length, scale, declared, nullable, preset, extra, engine, mode }) => [
     name, withRange(mysqlKind(type, Number(length), scale), mysqlStoredRange(declared)), nullable === 'NO' ? storesNullAsZero(mode, engine) : undefined,
-    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra),
+    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), /char|binary/i.test(type) ? Number(length) : undefined,
   ]);
 }
 
@@ -588,10 +594,12 @@ async function tableColumns(
     const bits = new Set<string>();
     const nullAsZero = new Map<string, NullAsZero>();
     const noDefault = new Set<string>();
-    for (const [spelled, kind, takesNull, needsValue] of rows) {
+    const textLengths = new Map<string, number>();
+    for (const [spelled, kind, takesNull, needsValue, textLength] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
       if (takesNull) nullAsZero.set(name, takesNull);
       if (needsValue) noDefault.add(name);
+      if (textLength !== undefined) textLengths.set(name, textLength);
       if (kind === 'uuid') uuids.add(name);
       else if (kind === 'guid') guids.add(spelled);
       else if (kind === 'bits') bits.add(name);
@@ -601,7 +609,7 @@ async function tableColumns(
     // may stand beside a number `ID`: each is judged by its own type under its exact
     // spelling, any other spelling by the fold.
     for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind === 'bits' || kind === 'guid' ? undefined : kind);
-    const columns: KeyColumns = { numbers, uuids, guids, bits, nullAsZero, noDefault, readAt: Date.now() };
+    const columns: KeyColumns = { numbers, uuids, guids, bits, nullAsZero, noDefault, textLengths, readAt: Date.now() };
     byTable.set(key, columns);
     // [#46598] The instant order and the instant filter make this reading too, so
     // it can be hours old here: asked once more as a held one, with the age limit.
@@ -781,6 +789,8 @@ const NOT_A_GUID =
   '(8-4-4-4-12 hexadecimal digits, the form the column reads back as) can be compared with it or stored in it.';
 /** [#45981] Worded as the refusal of a value the server itself found out of range (`sql-driver-value-refusal.ts`). */
 const OUT_OF_RANGE = 'is outside the range its database column can store.';
+/** [#47224] Worded as the refusal MySQL's strict mode is answered with. */
+const TOO_LONG = 'is longer than its database column can store.';
 const CANNOT_BE_NULL = 'is required: its database column takes no null, and the database would store 0 or an empty value in its place.';
 const NOT_PLAIN = 'is not a plain number, and the key is a number in the database.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
@@ -954,6 +964,11 @@ function findingsOf(
       if (values.some(isNoGuid)) findings.push({ field, code: 'invalid_format', message: `${field} ${NOT_A_GUID}` });
       continue;
     }
+    const most = field === 'id' && use === 'stored' ? columns?.textLengths.get(column.toLowerCase()) : undefined;
+    if (most !== undefined && values.some((value) => typeof value === 'string' && isCut(value, most))) {
+      findings.push({ field, code: 'max_length', message: `id ${TOO_LONG}` });
+      continue;
+    }
     const kind = kindOf(columns, column);
     const why = firstRefusal(values, kind, use, dialect);
     if (why !== undefined) {
@@ -967,6 +982,9 @@ function findingsOf(
   }
   return findings;
 }
+
+/** [#47224] Whether MySQL, without strict mode, cuts `text` in a column of length `most`. Spaces at its end are cut in every mode. A length in bytes is reached no earlier. */
+const isCut = (text: string, most: number): boolean => text.length > most && [...text.replace(/ +$/, '')].length > most;
 
 interface KeyFinding { field: string; code: FieldErrorCode; message: string }
 
