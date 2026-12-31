@@ -1746,6 +1746,7 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
         expect(issue.path).toBe(KEY_PATH);
+        expect(issue.where).toBe(WHERE);
     });
 
     it('(b) a registered call — `floor(record.amount)` — still saves, and the row lands', async () => {
@@ -2251,6 +2252,7 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
         expect(issue.path).toBe(KEY_PATH);
+        expect(issue.where).toBe(WHERE);
     });
 
     it("(a) REFUSES the card-shaped body on a PACKAGE's draft publish — nothing goes live", async () => {
@@ -2388,6 +2390,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
         expect(issues[0].path).toBe(KEY_PATH);
+        expect(issues[0].where).toBe(WHERE);
         expect(issues[0].severity).toBe('error');
         // The named subject: the option, the field and the root.
         expect(issues[0].message).toContain("option 'gold' on field 'tier' reads `parent`");
@@ -2406,6 +2409,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         const issue = err.issues.find((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
         expect(issue.path).toBe(KEY_PATH);
+        expect(issue.where).toBe(WHERE);
         expect(lineRows(rows).map((r) => r.state)).toEqual(['draft']);
     });
 
@@ -2528,6 +2532,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
         expect(issues[0].path).toBe(KEY_PATH);
+        expect(issues[0].where).toBe(WHERE);
         expect(issues[0].severity).toBe('error');
         // The named subject: the option, the field, the member, and what IS bound under its root.
         expect(issues[0].message).toContain(`option 'gold' on field 'tier' reads ${path}`);
@@ -2651,6 +2656,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
         const issues = err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
         expect(issues[0].path).toBe(KEY_PATH);
+        expect(issues[0].where).toBe(WHERE);
         expect(issues[0].severity).toBe('error');
         // The named subject: the option, the field, the member, and the members that ARE bound.
         expect(issues[0].message).toContain(`option 'gold' on field 'tier' reads ${path}`);
@@ -5228,7 +5234,7 @@ describe('runtime authoring gate on OBJECT writes — the field group visibleWhe
         // Non-vacuous: the build refuses it.
         expect(atBuild).toHaveLength(1);
         // The door words the finding for its reader from the parameters the build carries.
-        const { userTextParams, ...finding } = atBuild[0] as Record<string, unknown>;
+        const { userTextParams, ...finding } = atBuild[0]!;
         expect(userTextParams).toEqual({ object: 'QA', field: 'no_such_field' });
         expect(err.issues.filter((i: any) => i.rule === EXPRESSION_INVALID)).toEqual([
             { ...finding, userMessage: expect.stringContaining('no_such_field') },
