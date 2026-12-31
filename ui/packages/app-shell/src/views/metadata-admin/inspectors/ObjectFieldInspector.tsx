@@ -2505,7 +2505,7 @@ function FieldReaderList({ readers, testId }: { readers: readonly FieldReader[];
   return (
     <ul data-testid={testId} className="max-h-64 space-y-1 overflow-auto">
       {readers.map((r) => (
-        <li key={`${r.type}|${r.text}`} className="border-s-2 border-amber-500 ps-2">{r.text}</li>
+        <li key={`${r.type}|${r.text}`} className="border-s-2 border-warning ps-2">{r.text}</li>
       ))}
     </ul>
   );

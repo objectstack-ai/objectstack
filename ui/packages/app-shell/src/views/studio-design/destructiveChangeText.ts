@@ -29,6 +29,8 @@ const KEYS: Readonly<Record<string, string>> = {
   unit_code_field_declared: 'engine.studio.save.loses.unitField',
 };
 
+const IN_OBJECT = 'designer.field.remove.inObject';
+
 /** The item kinds a finding names, by metadata type, in the words the delete dialog uses. */
 const ITEM_KEYS: Readonly<Record<string, string>> = {
   view: 'designer.field.remove.inView',
@@ -61,10 +63,13 @@ export function destructiveChangeText(finding: DestructiveChangeIssue, stored: B
     from: from && fieldTypeName(from, locale),
     to: to && fieldTypeName(to, locale),
   });
-  const items = [...new Set((finding.stillShownBy ?? []).map((item) =>
-    item.type === 'object'
-      ? tFormat('designer.field.remove.inObject', locale, { object: textOf(item.name === textOf(sent?.name) ? sent?.label : '') || item.name })
-      : tFormat(ITEM_KEYS[item.type] ?? 'designer.field.remove.inObject', locale, { name: item.name, object: item.name })))];
+  const ownName = textOf(sent?.name);
+  const ownTitle = textOf(sent?.label);
+  const items = [...new Set((finding.stillShownBy ?? []).map(({ type, name: itemName }) => {
+    // The object being saved is named by its label; every other item by its name.
+    const object = type === 'object' && itemName === ownName && ownTitle ? ownTitle : itemName;
+    return tFormat(ITEM_KEYS[type] ?? IN_OBJECT, locale, { name: itemName, object });
+  }))];
   if (items.length === 0) return sentence;
   const separator = t('engine.studio.save.itemSeparator', locale);
   return `${sentence} ${tFormat('engine.studio.save.loses.stillUsedBy', locale, { items: items.join(separator) })}`;

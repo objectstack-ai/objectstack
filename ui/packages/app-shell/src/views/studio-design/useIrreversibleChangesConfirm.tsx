@@ -49,7 +49,7 @@ export function useIrreversibleChangesConfirm(locale: string): {
         </AlertDialogHeader>
         <ul className="max-h-64 space-y-1 overflow-auto text-sm">
           {changes?.map((c) => (
-            <li key={`${c.kind}|${c.field}`} className="border-s-2 border-amber-500 ps-2">{c.text}</li>
+            <li key={`${c.kind}|${c.field}`} className="border-s-2 border-warning ps-2">{c.text}</li>
           ))}
         </ul>
         <AlertDialogFooter>
