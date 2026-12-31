@@ -196,7 +196,8 @@ export const FIELD_LABEL_DUPLICATE_EXPLANATION: RuleExplanation = {
       'with no label is drawn under its unique name and is not compared either.',
     'Labels are compared as a reader is served them, trimmed, otherwise exactly: once as written, and once per ' +
       'locale, for every locale a `translations` bundle of the stack carries and every locale the platform ' +
-      'translates the injected columns into (`en`, `zh-CN`, `ja-JP`, `es-ES`). The second set needs no bundle: ' +
+      'translates the injected columns into (`en`, `zh-CN`, `zh-Hant`, `ja-JP`, `ko`, `es-ES`, `fr`, `de`, `pt-BR`, ' +
+      '`ru`, `ar`). The second set needs no bundle: ' +
       'a reader in one of those languages sees the injected columns translated while your untranslated field ' +
       'keeps the label you wrote, so a field labelled "负责人" clashes with `owner_id` for a `zh-CN` reader only, ' +
       'and the finding names that locale.',
