@@ -79,7 +79,7 @@ export default defineStack({
 });
 ```
 
-**Entries are ordered; the first whose `criteria` match wins.** `criteria` is CEL over `record.*`, read against the row being inserted. A field the new record leaves out reads as `null`, as it does when it is sent as `null`, so "is empty" matches both; a declared default is filled in before the rules run. A yes/no field nobody answered is `null` too, not `false`: write `record.urgent != true` to take those records with the "no" ones, or give the field a default. A field whose value comes later, such as a record number or a formula, cannot be tested here. `assignTo` is a queue (by machine name) or one user (by id).
+**Entries are ordered; the first whose `criteria` match wins.** `criteria` is CEL over `record.*`, read against the row being inserted. A field the new record leaves out reads as `null`, as it does when it is sent as `null`, so "is empty" matches both; a declared default is filled in before the rules run. `has(record.priority)` is therefore true also where the field is empty: ask `record.priority == null` instead. A yes/no field nobody answered is `null` too, not `false`: write `record.urgent != true` to take those records with the "no" ones, or give the field a default. A field whose value comes later, such as a record number, a formula, or the owning company the platform takes from the parent record or the owner, cannot be tested here. `assignTo` is a queue (by machine name) or one user (by id).
 
 **`strategy`** decides what happens inside a queue:
 

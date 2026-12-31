@@ -88,9 +88,11 @@ import { compileCelToFilter, ExpressionEngine } from '@objectstack/formula';
 import { METADATA_ACTIVATION_TABLE, isUserBanInForce } from '@objectstack/core';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import { insertRowBlanks, materializeDeclaredFields } from './declared-fields.js';
 import { homeAmountOutputs, planHomeAmounts } from './home-amount-projection.js';
+import { carriesOwningCompany } from './owning-company-stamp.js';
 
 /**
  * The engine slot where `ObjectQLPlugin` puts the SOURCE of the registered
@@ -168,6 +170,8 @@ interface ActiveRule {
 
 /** One evaluation's zone and its memo: least-loaded counts and user-target standings, never older than the insert that asked. */
 interface EvaluationPass {
+  /** The columns a condition reads as `null` where a row does not carry them ({@link emptyColumns}). */
+  blanks: Record<string, true> | undefined;
   /** The zone a `criteria` reads `today()` in. See {@link AssignmentRuleEvaluator.apply}. */
   timezone: string | undefined;
   loads: Map<string, Map<string, number>>;
@@ -275,23 +279,22 @@ export function assignmentExpressionRefusals(entry: { criteria?: unknown; load?:
 }
 
 /**
- * [#47528] The record a rule's `criteria` reads: the row in flight, which is not
- * stored yet, with `null` for every column it leaves empty. A field the write
- * left out and a field it sent as `null` then answer alike, as they do once stored.
+ * [#47528] The columns a rule's `criteria` reads as `null` where the row in
+ * flight, which is not stored yet, does not carry them. A field the write left
+ * out and a field it sent as `null` then answer alike, as they do once stored.
  *
  * Which columns those are is {@link insertRowBlanks}' to say, the reading a
  * stored `expression` has of the same row. A declared default is on the row by
- * now. A field whose value comes after this point (an autonumber, a formula)
- * stays absent, and so does a name the object does not declare: a condition
+ * now. A field whose value comes after this point (an autonumber, a formula, the
+ * owning company, which the insert stamps next: a stored `expression` is computed
+ * later than that) stays absent, and so does a name the object does not declare: a condition
  * over one is reported, never answered as "empty".
- *
- * A copy, so nothing of it is written.
  */
-function conditionRecord(schema: unknown, row: Record<string, unknown>): Record<string, unknown> {
-  const object = schema as { fields?: unknown } | null | undefined;
-  return materializeDeclaredFields({ ...row }, insertRowBlanks(object, [
-    ...homeAmountOutputs(planHomeAmounts(object as never)), ...baseQuantityOutputs(planBaseQuantities(object as never)),
-  ]));
+function emptyColumns(schema: unknown): Record<string, true> | undefined {
+  return insertRowBlanks(schema as { fields?: unknown } | null | undefined, [
+    ...homeAmountOutputs(planHomeAmounts(schema)), ...baseQuantityOutputs(planBaseQuantities(schema)),
+    ...(carriesOwningCompany(schema) ? [SystemFieldName.OWNING_COMPANY_ID] : []),
+  ]);
 }
 
 /**
@@ -416,7 +419,7 @@ export class AssignmentRuleEvaluator {
 
     // Batch-local least-loaded adjustments, keyed per rule, entry and
     // organization, and user-target standings, keyed per user and organization.
-    const pass: EvaluationPass = { timezone, loads: new Map(), standings: new Map() };
+    const pass: EvaluationPass = { timezone, blanks: emptyColumns(this.host.getSchema(object)), loads: new Map(), standings: new Map() };
     for (const candidate of pending) {
       const own = candidate.organizationId ? authored.get(candidate.organizationId) : undefined;
       // The organization's rules go first; when they could not be read the row
@@ -502,7 +505,8 @@ export class AssignmentRuleEvaluator {
       return;
     }
     const ctx = { isSystem: true, tenantId: organizationId, positions: [], permissions: [] };
-    const record = conditionRecord(this.host.getSchema(object), row);
+    // A copy, so nothing of it is written.
+    const record = materializeDeclaredFields({ ...row }, pass.blanks);
     for (const rule of rules) {
       for (const entry of rule.entries) {
         if (!this.matches(rule, entry, record, pass.timezone)) continue;
@@ -512,7 +516,7 @@ export class AssignmentRuleEvaluator {
     }
   }
 
-  /** The entry's `criteria`, interpreted against {@link conditionRecord}. Absent = every row. */
+  /** The entry's `criteria`, interpreted against the new record, its {@link emptyColumns} read as `null`. Absent = every row. */
   private matches(rule: ActiveRule, entry: RuleEntry, record: Record<string, unknown>, timezone: string | undefined): boolean {
     if (!entry.criteria) return true;
     const r = ExpressionEngine.evaluate<boolean>(entry.criteria as any, { record, timezone } as any);
