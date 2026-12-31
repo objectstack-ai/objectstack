@@ -14,7 +14,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
 import type { KnowledgeService } from '../knowledge-service.js';
-import { bindSourceLabelHook } from '../knowledge-source-labels.js';
+import { bindSourceLabelHook, indexedSourcesOf } from '../knowledge-source-labels.js';
 import { KNOWLEDGE_SYNC_STATE_OBJECT } from '../knowledge-sync-state.js';
 
 type Row = Record<string, unknown>;
@@ -96,7 +96,7 @@ describe('#47437 — a source is named in the reader\'s language on its sync-sta
   it('names one record the same way', async () => {
     const { ql, read, service } = await boot(i18nService());
     const [row] = (await ql.find(KNOWLEDGE_SYNC_STATE_OBJECT, { where: { source_label: 'Help articles' }, context: SYSTEM } as never)) as Row[];
-    expect(service.describeIndexedSource(row!.id as string)?.source.name).toBe('kb_articles');
+    expect(indexedSourcesOf(service)(row!.id as string)?.source.name).toBe('kb_articles');
     const one = (await ql.findOne(KNOWLEDGE_SYNC_STATE_OBJECT, { where: { id: row!.id }, context: reader('zh-Hans') } as never)) as Row;
     expect(one.source_label).toBe('知识文章');
     // The stored text is the author's, and the service's own reads get it.
@@ -112,8 +112,8 @@ describe('#47437 — a source is named in the reader\'s language on its sync-sta
   });
 
   it('binds nothing on an engine without hooks', () => {
-    const service = { describeIndexedSource: () => undefined };
-    expect(bindSourceLabelHook(undefined, service, () => undefined)).toBe(false);
-    expect(bindSourceLabelHook({} as never, service, () => undefined)).toBe(false);
+    const none = () => undefined;
+    expect(bindSourceLabelHook(undefined, none, () => undefined)).toBe(false);
+    expect(bindSourceLabelHook({} as never, none, () => undefined)).toBe(false);
   });
 });

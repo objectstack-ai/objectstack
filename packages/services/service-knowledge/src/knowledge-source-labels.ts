@@ -25,7 +25,9 @@ import {
   translateKnowledgeSource,
   type TranslationBundle,
 } from '@objectstack/spec/system';
-import type { KnowledgeSourceDescription } from './knowledge-service.js';
+import type { KnowledgeService, KnowledgeSourceDescription } from './knowledge-service.js';
+import { knowledgeServiceHost } from './knowledge-service-host.js';
+import { describeIndexedSource } from './knowledge-service-sources.js';
 import { KNOWLEDGE_SYNC_STATE_OBJECT } from './knowledge-sync-state.js';
 
 /** The hook registry's package id for this hook (unbound by it at teardown). */
@@ -41,9 +43,12 @@ export interface SourceLabelHookEngine {
   unregisterHooksByPackage?(packageId: string): number;
 }
 
-/** The slice of `KnowledgeService` the hook reads. */
-export interface SourceLabelHookService {
-  describeIndexedSource(key: string): KnowledgeSourceDescription | undefined;
+/** The source held under an index key, the id of its sync-state row. */
+export type IndexedSourceLookup = (key: string) => KnowledgeSourceDescription | undefined;
+
+/** {@link IndexedSourceLookup} over the sources `service` holds. */
+export function indexedSourcesOf(service: KnowledgeService): IndexedSourceLookup {
+  return (key) => describeIndexedSource.call(knowledgeServiceHost.of(service), key);
 }
 
 type Row = Record<string, unknown>;
@@ -52,9 +57,9 @@ type I18n = Partial<II18nService>;
 const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `row` with its `source_label` in the reader's language, or `row` itself. */
-function localizedRow(row: unknown, service: SourceLabelHookService, i18n: I18n, bundle: TranslationBundle, locale: string): unknown {
+function localizedRow(row: unknown, sourceAt: IndexedSourceLookup, i18n: I18n, bundle: TranslationBundle, locale: string): unknown {
   if (!isRow(row) || typeof row.source_label !== 'string' || typeof row.id !== 'string') return row;
-  const held = service.describeIndexedSource(row.id);
+  const held = sourceAt(row.id);
   if (!held) return row;
   const doc = { name: held.source.name, label: row.source_label };
   const { label } = translateKnowledgeSource(doc, bundle, itemTranslateOptions(i18n, locale, held.packageId));
@@ -68,7 +73,7 @@ function localizedRow(row: unknown, service: SourceLabelHookService, i18n: I18n,
  */
 export function bindSourceLabelHook(
   engine: SourceLabelHookEngine | undefined,
-  service: SourceLabelHookService,
+  sourceAt: IndexedSourceLookup,
   i18n: () => I18n | undefined,
 ): boolean {
   if (!engine || typeof engine.registerHook !== 'function') return false;
@@ -87,7 +92,7 @@ export function bindSourceLabelHook(
       }
       const translations = bundle as TranslationBundle;
       const locale = resolveBundleLocale(translations, requested) ?? requested;
-      const localize = (row: unknown) => localizedRow(row, service, held, translations, locale);
+      const localize = (row: unknown) => localizedRow(row, sourceAt, held, translations, locale);
       ctx.result = Array.isArray(ctx.result) ? ctx.result.map(localize) : localize(ctx.result);
     } catch {
       // The stored label stands (module doc).

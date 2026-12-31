@@ -469,7 +469,7 @@ export function describeSource(
   return entry ? describeEntry(entry) : undefined;
 }
 
-/** The body of {@link KnowledgeService.describeIndexedSource}; the member's docblock there is its contract. */
+/** The source whose index is held under `key`, the id of its `sys_knowledge_sync_state` row. */
 export function describeIndexedSource(
   this: Pick<KnowledgeSourcesHost, 'registry'>,
   key: string,
