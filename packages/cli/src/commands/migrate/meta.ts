@@ -24,7 +24,7 @@ import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@object
 import { loadConfig } from '../../utils/config.js';
 import { printNoneProvenAbsent, printUnansweredRelevance } from '../../utils/migrate-meta-relevance.js';
 import { bareMajorHint, parseFromFlag, FROM_SPELLINGS } from '../../utils/migrate-meta-from-version.js';
-import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
+import { declaredPackageEntries } from '../../utils/stack-collections.js';
 import {
   printHeader,
   printSuccess,
@@ -42,6 +42,7 @@ import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
+import { readUnbuiltProject, refusalOverNoStoredMetadata, type StoredMetadataRefusal } from '../../utils/unbuilt-stored-metadata.js';
 import { ownFieldRowNarrowingSites, printOwnFieldRowNarrowing, type OwnFieldRowNarrowingSite } from '../../utils/own-field-row-narrowing.js';
 import { lostGridTotals, printLostGridTotals, type LostGridTotalSite } from '../../utils/lost-grid-totals.js';
 import type { StoredMigrationReport } from '@objectstack/metadata-protocol';
@@ -262,6 +263,24 @@ export interface PendingDataMigration {
 }
 
 /**
+ * The objects a migrated stack declares: its own, or, for a multi-package
+ * `preserve` stack, which has none at its top level, those of each package
+ * body (#22288).
+ *
+ * The bodies are read as they are, never through the package resolver: that
+ * one parses each body and throws on the first the schema refuses, and a
+ * refusal left after the chain is what this command reports, for every
+ * package. Thrown here, it ended the run with no report (objectstack#45276).
+ */
+function declaredObjects(stack: Record<string, any>): any[] {
+  if (Array.isArray(stack.objects)) return stack.objects;
+  return declaredPackageEntries(stack.packages).flatMap((entry: any) => {
+    const objects = entry?.manifest?.objects;
+    return Array.isArray(objects) ? objects : Object.values(objects ?? {});
+  });
+}
+
+/**
  * The DATA migrations a metadata chain crossing into {@link VALUE_SHAPE_GATE_MAJOR}
  * leaves for the operator (ADR-0104's 2026-07-30 addendum, #3438).
  *
@@ -278,12 +297,12 @@ export interface PendingDataMigration {
  * deployment declare is not in this project: {@link dataMigrationsForInstalledApps}
  * names the rest of a crossing's migrations for those.
  */
-function pendingDataMigrations(stack: any, fromMajor: number, toMajor: number): PendingDataMigration[] {
+function pendingDataMigrations(objects: readonly any[], fromMajor: number, toMajor: number): PendingDataMigration[] {
   if (!crossesValueShapeGate(fromMajor, toMajor)) return [];
 
   let media = false;
   let covered = false;
-  for (const obj of (Array.isArray(stack?.objects) ? stack.objects : []) as any[]) {
+  for (const obj of objects) {
     for (const def of Object.values(obj?.fields ?? {}) as any[]) {
       if (!def?.type) continue;
       if (FILE_REFERENCE_TYPES.has(def.type)) media = true;
@@ -1771,13 +1790,8 @@ export default class MigrateMeta extends Command {
       // diff" the consumer agent reviews (ADR-0087 D3/D5).
       const parsed = ObjectStackDefinitionSchema.safeParse(result.stack);
       const specChanges = composeSpecChanges(fromMajor, toMajor);
-      // [#22288] Asked of the folded stack: the advice is about field classes
-      // the author's objects declare, and a multi-package `preserve` stack
-      // carries its objects in its package bodies, none at its top level, so
-      // the advice was never listed for such an app. A stack with no
-      // `packages[]` has nothing to fold.
       const dataMigrations = pendingDataMigrations(
-        authoringRuleUnionStack(result.stack as Record<string, unknown>), result.fromMajor, result.toMajor);
+        declaredObjects(result.stack as Record<string, unknown>), result.fromMajor, result.toMajor);
       // [#45748] And the rest of the crossing's, for a deployment whose installed apps declare those fields.
       const installedAppsDataMigrations = dataMigrationsForInstalledApps(dataMigrations, result.fromMajor, result.toMajor);
 
@@ -2140,8 +2154,35 @@ export default class MigrateMeta extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (preview only)…');
     }
 
+    const refuse = async (refused: StoredMetadataRefusal): Promise<void> => {
+      if (flags.json) await emitJson(refused, 0, { compact: true });
+      else printError(refused.message);
+      this.exit(1);
+    };
+
     let stack;
     try {
+      // With no build output and no database named, an empty one is no answer: see the module.
+      const unbuilt = await readUnbuiltProject({ databaseUrl: flags['database-url'], jsonOutput: flags.json });
+      if (unbuilt !== null && 'error' in unbuilt) return await refuse(unbuilt);
+      const target = {
+        jsonOutput: flags.json,
+        ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
+        ...(unbuilt?.composeHostStack ? { composeHostStack: true } : {}),
+      };
+      // `--apply` boots plain, and that boot creates the database file and its
+      // tables. So the question is asked first, on a boot that creates nothing;
+      // where a transport cannot hold schema work back, that boot does none.
+      if (unbuilt !== null && apply) {
+        const probe = await bootSchemaStack({
+          ...target,
+          extraPlugins: await buildDataMigrationPlugins({ automation: true }),
+          deferSchemaDdl: true, readOnlyProbe: true, deferredDdlUnsupported: 'skip-schema-sync',
+        });
+        const refused = refusalOverNoStoredMetadata(unbuilt, probe);
+        await probe.shutdown();
+        if (refused !== null) return await refuse(refused);
+      }
       // `PlatformObjectsPlugin` for `sys_metadata` and its history/audit
       // siblings, plus the automation engine in INERT mode so `flow` rows are
       // covered too (#4454) — a flow canonicalizes at the engine, whose
@@ -2158,12 +2199,19 @@ export default class MigrateMeta extends Command {
       // missing sqlite file from being created. `--apply` keeps the plain boot:
       // it is the writing mode, and its behaviour is unchanged.
       stack = await bootSchemaStack({
-        jsonOutput: flags.json,
-        ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
+        ...target,
         extraPlugins: await buildDataMigrationPlugins({ automation: true }),
         ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
       });
+      if (unbuilt !== null && !apply) {
+        const refused = refusalOverNoStoredMetadata(unbuilt, stack);
+        if (refused !== null) {
+          await stack.shutdown();
+          return await refuse(refused);
+        }
+      }
     } catch (error: any) {
+      if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }
       printError(error.message || String(error));
       this.exit(1);

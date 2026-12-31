@@ -7322,6 +7322,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-messaging/src/deployment-default-locale-47335.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/deployment-default-locale-47335.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/deployment-default-locale-47335.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-messaging/src/email-channel.test.ts",
       "verb": "findOne",
       "pinned": 1

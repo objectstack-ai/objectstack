@@ -16,7 +16,7 @@ import {
     renderNotification,
     DEFAULT_LOCALE,
 } from './template-renderer.js';
-import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
+import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveDeliveryLocale, type DeploymentDefaultLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 
 /**
@@ -52,12 +52,12 @@ export interface SmsChannelOptions {
     /** Locale used when neither the recipient nor the deployment names one (default {@link DEFAULT_LOCALE}). */
     defaultLocale?: string;
     /**
-     * The DEPLOYMENT DEFAULT locale (`II18nService.getDefaultLocale()`),
-     * probed lazily — the second rung under the recipient's own
+     * The DEPLOYMENT DEFAULT locale of the delivery's organization, probed
+     * lazily — the second rung under the recipient's own
      * `sys_user.locale` (#13881), composed in `recipient-locale.ts` exactly as
      * the email channel composes it.
      */
-    getDefaultTemplateLocale?(): string | undefined;
+    getDefaultTemplateLocale?(organizationId?: string): DeploymentDefaultLocale;
 }
 
 // Same shape rule as plugin-auth's `normalizePhoneNumber` (kept local; the
@@ -127,8 +127,6 @@ export function createSmsChannel(opts: SmsChannelOptions): MessagingChannel {
     const userObject = opts.userObject ?? USER_OBJECT;
     const defaultLocale = opts.defaultLocale ?? DEFAULT_LOCALE;
 
-    const deploymentLocale = (): string | undefined => opts.getDefaultTemplateLocale?.();
-
     /**
      * The recipient, resolved ONCE per delivery: the number to text and the
      * locale to render in (#13881 — one `sys_user` read yields both).
@@ -137,11 +135,13 @@ export function createSmsChannel(opts: SmsChannelOptions): MessagingChannel {
         ctx: MessagingChannelContext,
         data: IDataEngine | undefined,
         recipient: string,
+        organizationId: string | undefined,
     ): Promise<{ phone: string; locale: string | undefined } | undefined> {
+        const deploymentLocale = () => opts.getDefaultTemplateLocale?.(organizationId);
         const literal = PHONE_SHAPE(recipient);
         if (literal) {
             // A literal number has no `sys_user` row to read a locale from.
-            return { phone: literal, locale: resolveRecipientLocale(undefined, deploymentLocale) };
+            return { phone: literal, locale: await resolveDeliveryLocale(undefined, deploymentLocale) };
         }
         if (!data) return undefined;
         let user: Record<string, unknown> | null | undefined;
@@ -178,7 +178,7 @@ export function createSmsChannel(opts: SmsChannelOptions): MessagingChannel {
         if (!phone) return undefined;
         return {
             phone,
-            locale: resolveRecipientLocale(localeRead ? user?.[RECIPIENT_LOCALE_FIELD] : undefined, deploymentLocale),
+            locale: await resolveDeliveryLocale(localeRead ? user?.[RECIPIENT_LOCALE_FIELD] : undefined, deploymentLocale),
         };
     }
 
@@ -268,7 +268,7 @@ export function createSmsChannel(opts: SmsChannelOptions): MessagingChannel {
             }
 
             const n = delivery.notification;
-            const resolved = await resolveRecipient(ctx, opts.getData(), delivery.recipient);
+            const resolved = await resolveRecipient(ctx, opts.getData(), delivery.recipient, n.organizationId);
             if (!resolved) {
                 return { ok: false, error: `no phone number for recipient '${delivery.recipient}'` };
             }
