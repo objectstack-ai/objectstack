@@ -43,6 +43,7 @@
 // Dependency-free: the step runs before the workspace is installed.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
@@ -107,6 +108,7 @@ export async function run({ env = process.env, now = Date.now(), fetchImpl = fet
 // release.yml's wiring
 // ---------------------------------------------------------------------------
 
+const RELEASE_WORKFLOW = '.github/workflows/release.yml';
 const CALL = 'node scripts/ci/version-pr-recent.mjs';
 const GUARD = "steps.recent.outputs.skip != 'true'";
 // Runs under always() and does nothing when no tree was rendered, so it needs no guard.
@@ -193,7 +195,7 @@ async function selfTest() {
 
   const W = 'wiring';
   const { default: YAML } = await import('yaml');
-  const text = fs.readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const text = fs.readFileSync(path.join(import.meta.dirname, '../..', RELEASE_WORKFLOW), 'utf8');
   const held = wiring(YAML.parse(text));
   t(W, `the checked-in release.yml holds${held.length ? `: ${held.join('; ')}` : ''}`, held.length === 0);
   const refuses = (edit, needle) => {
