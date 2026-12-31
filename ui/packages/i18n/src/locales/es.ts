@@ -2893,6 +2893,7 @@ const es = {
     firstRunChecklist: {
       title: "Complete la configuración inicial",
       description: "Lo que conviene configurar antes de que empiecen sus compañeros. Cada elemento, salvo la moneda predeterminada, se puede cambiar más tarde en Configuración.",
+      purpose: 'En Configuración se gestionan las personas, los permisos y los ajustes de toda la organización. En App Studio se crean las aplicaciones.',
       progress: "{{done}} de {{total}} completados",
       dismiss: "Ocultar lista",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2937,6 +2938,13 @@ const es = {
         done: "Hay compañeros que se han unido o han sido invitados.",
         action: "Invitar",
       },
+      assignPositions: {
+        title: 'Asignar puestos a los compañeros',
+        todo: 'El puesto decide qué puede ver y cambiar un compañero.',
+        todoOnUser: 'El puesto decide qué puede ver y cambiar un compañero. Abre un compañero y asígnaselo en la pestaña «Puestos».',
+        done: 'Un compañero tiene un puesto.',
+        action: 'Asignar',
+      },
       aiProvider: {
         title: 'Configurar la IA integrada',
         todo: 'Todavía no hay ningún proveedor de IA en uso. Elija uno y añada su clave.',
@@ -2950,7 +2958,7 @@ const es = {
         done: 'Tienes conectado un asistente de IA o una clave de API.',
         action: 'Conectar',
       },
-      firstApp: { title: 'Añade tu primera aplicación', todo: 'Aún no tienes una aplicación propia. Instala una desde el marketplace o crea una, y aparecerá en Inicio.', done: 'Ya tienes una aplicación propia en Inicio.' },
+      firstApp: { title: 'Instala o crea tu primera aplicación', todo: 'Instala una desde el marketplace o crea la tuya en App Studio.', done: 'Ya tienes una aplicación propia en Inicio.', action: 'Marketplace' },
       firstRecord: { title: 'Añade tu primer registro', todo: 'Nadie ha creado todavía un registro en tus aplicaciones.', done: 'Se ha creado un registro en tus aplicaciones.', action: 'Abrir aplicación' },
     },
     error: {

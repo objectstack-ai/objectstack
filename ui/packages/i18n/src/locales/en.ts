@@ -3242,6 +3242,8 @@ const en = {
     firstRunChecklist: {
       title: 'Finish initial setup',
       description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
+      // objectstack#47491 — what each of the two is for; drawn for an administrator who can open both.
+      purpose: 'Setup manages people, permissions and organization-wide settings. App Studio is where apps are built.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -3288,6 +3290,14 @@ const en = {
         done: 'Colleagues have joined or been invited.',
         action: 'Invite',
       },
+      // objectstack#47491 — `todoOnUser`: for an administrator the Positions page does not open for.
+      assignPositions: {
+        title: 'Assign positions to colleagues',
+        todo: 'A position decides what a colleague can see and change.',
+        todoOnUser: 'A position decides what a colleague can see and change. Open a colleague and assign one on the Positions tab.',
+        done: 'A colleague holds a position.',
+        action: 'Assign',
+      },
       aiProvider: {
         title: 'Set up the built-in AI',
         todo: 'No AI provider is in use yet. Choose one and add its key.',
@@ -3301,7 +3311,7 @@ const en = {
         done: 'An AI assistant or API key of yours is connected.',
         action: 'Connect',
       },
-      firstApp: { title: 'Put your first app in', todo: 'No app of your own yet. Install one from the marketplace or build one, and it shows on Home.', done: 'An app of your own is on Home.' },
+      firstApp: { title: 'Install or build your first app', todo: 'Install one from the marketplace, or build your own in App Studio.', done: 'An app of your own is on Home.', action: 'Marketplace' },
       firstRecord: { title: 'Add your first record', todo: 'Nobody has created a record in your apps yet.', done: 'A record was created in your apps.', action: 'Open app' },
     },
     error: {
