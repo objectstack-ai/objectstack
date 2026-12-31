@@ -50,6 +50,23 @@ export const SysBusinessUnit = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'kind', 'parent_business_unit_id', 'manager_user_id'],
 
+  // The tabs of the unit's record page. Any object may look up a unit, so
+  // undeclared, the lists follow registration order and an app's own records
+  // stand before the people. The two an administrator opens a unit for come
+  // first, and `'*'` draws every other list after them. Both carry a title:
+  // the child units would otherwise be headed by the object's own label, the
+  // same words as the record they sit under. The people of a unit are its
+  // memberships alone: `sys_user.primary_business_unit_id` derives no list here.
+  relatedLists: [
+    {
+      list: 'sys_business_unit_member',
+      label: 'Members',
+      columns: ['user_id', 'function_in_business_unit', 'is_primary', 'effective_from', 'effective_to'],
+    },
+    { list: 'sys_business_unit', label: 'Sub-units', columns: ['name', 'code', 'kind', 'manager_user_id', 'active'] },
+    '*',
+  ],
+
   listViews: {
     // Org chart — the hierarchy view. Surfaces the self-referencing
     // `parent_business_unit_id` tree (ADR-0057 D2) as an indented, expand/

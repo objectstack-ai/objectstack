@@ -1901,6 +1901,10 @@ export const SysUser = ObjectSchema.create({
       label: 'Primary Business Unit',
       required: false,
       readonly: true, // ADR-0092 — denormalised projection maintained by plugin-sharing; never hand-edited
+      // No Users tab on the unit's page: this column copies the memberships
+      // marked primary, so the list would repeat part of the unit's Members
+      // tab, whose Primary Assignment column already says which they are.
+      relatedList: false,
       group: 'Organization',
       // ADR-0057 addendum D12 — the projection's design reference.
       description:
