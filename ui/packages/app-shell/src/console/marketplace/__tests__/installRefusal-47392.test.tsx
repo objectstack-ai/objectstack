@@ -292,7 +292,7 @@ describe('a version this system cannot run is marked on its page before anyone p
     await boot({ dryRun: refusalAnswer('INVALID_ARTIFACT_PACKAGE_ENTRY', 422), installed: [installedAt('1.0.0')] });
     render(<MarketplacePackagePage />);
 
-    expect(await screen.findByTestId('version-unfit')).toHaveTextContent(R.unfitOrInstalled);
+    await waitFor(() => expect(screen.getByTestId('version-unfit')).toHaveTextContent(R.unfitOrInstalled));
     expect(screen.queryByTestId('version-unfit-badge')).not.toBeInTheDocument();
   });
 
@@ -361,7 +361,7 @@ describe('a refused install: the page\'s words first, the server\'s behind the d
     render(<MarketplacePackagePage />);
     await pressInstall();
 
-    expect(await screen.findByTestId('install-refusal')).toHaveTextContent(R.other);
+    await waitFor(() => expect(screen.getByTestId('install-refusal')).toHaveTextContent(R.other));
     expect(pageText()).not.toContain('SERVER-ENGLISH');
   });
 
@@ -407,7 +407,7 @@ describe('a refused install: the page\'s words first, the server\'s behind the d
     await waitFor(() => expect(send).toBeEnabled());
     fireEvent.click(send);
 
-    expect(await within(dialog).findByTestId('install-refusal')).toHaveTextContent(words.detail.notInstallableHostedReason);
+    await waitFor(() => expect(within(dialog).getByTestId('install-refusal')).toHaveTextContent(words.detail.notInstallableHostedReason));
     expect(pageText()).not.toContain('SERVER-ENGLISH');
     expect(dryRuns).toEqual([]);
   });

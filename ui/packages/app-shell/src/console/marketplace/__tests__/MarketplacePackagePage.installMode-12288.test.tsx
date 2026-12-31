@@ -783,7 +783,7 @@ describe('the hosted unmanaged install names its target namespace (objectstack#3
     const dialog = await openDialog();
     await pressInstall(dialog, 1);
 
-    expect(await within(dialog).findByText(/^«marketplace\.install\.refused\.copyHeld/)).toHaveTextContent(`base=${PKG}-copy`);
+    expect(await within(dialog).findByText(`«marketplace.install.refused.copyHeld|base=${PKG}-copy»`)).toBeInTheDocument();
     expect(dialog.textContent).not.toContain('COPY-SENTINEL');
     expect(field(dialog)).toHaveAttribute('data-state', 'ready');
     expect(within(field(dialog)).queryByRole('alert')).not.toBeInTheDocument();
