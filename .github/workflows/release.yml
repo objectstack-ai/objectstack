@@ -1372,17 +1372,37 @@ jobs:
           # backfill is requested: `cli` on npm only says a publish STARTED.
 
           # ── GitHub Releases + the ADR-0087 D4 asset ───────────────────────
-          # Two anchors, not all 69: @objectstack/cli is the fixed group's
-          # canary and @objectstack/spec is both the historical failure (its
-          # ~343k body hit the API's 125k limit) and D4's mount point. The
-          # backfill itself is idempotent create-or-update across the whole set.
-          releases_ok=true
-          gh release view "@objectstack/cli@${version}"  >/dev/null 2>&1 || releases_ok=false
-          gh release view "@objectstack/spec@${version}" >/dev/null 2>&1 || releases_ok=false
-          if [ "$releases_ok" = true ]; then
-            gh release view "@objectstack/spec@${version}" --json assets \
-              --jq '.assets[].name' 2>/dev/null | grep -qx 'spec-changes.json' || releases_ok=false
+          # The WHOLE group, not two anchors. This read cli's and spec's pages
+          # alone until 19.1.0, where GitHub answered 500 to one other page:
+          # 114 of 115 existed, and every later push said all were present
+          # (#47451). scripts/release-github-releases.mjs `--probe` reads every
+          # page the backfill would write, off the Releases list (two reads for
+          # 115 pages), and answers present / missing / unknown; its --self-test
+          # holds the rule. Its set is the VERSION COMMIT's workspace, for the
+          # reason the npm group's is, below. `unknown` is a read that failed:
+          # never "present", and nothing is backfilled off it.
+          vc_tree="${RUNNER_TEMP}/release-version-commit"
+          git worktree add --quiet --detach "$vc_tree" "$version_commit"
+          # The backfill steps below build from this tree, not from this
+          # checkout (github.sha), so it is handed to them by name.
+          echo "version-tree=${vc_tree}" >> "$GITHUB_OUTPUT"
+          if ! pages=$(RELEASE_VERSION="$version" node scripts/release-github-releases.mjs --probe --root "$vc_tree"); then
+            echo "::error::could not tell which GitHub Releases ${version} owes (reason above). Refusing to call them present."
+            exit 1
           fi
+          releases_state=$(jq -r '.state' <<<"$pages")
+          releases_owed=$(jq -r '.checked' <<<"$pages")
+          releases_names=$(jq -r '.missing | (.[:5] | join(", ")) + (if length > 5 then ", and \(length - 5) more" else "" end)' <<<"$pages")
+          case "$releases_state" in
+            present|missing) ;;
+            unknown)
+              echo "::warning::whether all ${releases_owed} GitHub Releases of ${version} exist was NOT MEASURED ($(jq -r '.unread[:3] | join("; ")' <<<"$pages")). Nothing is backfilled off a guess; the next landing reads again."
+              ;;
+            *)
+              echo "::error::the GitHub Releases probe answered '${releases_state}'; this step has no branch for it. Refusing to guess."
+              exit 1
+              ;;
+          esac
 
           # ── runtime image ─────────────────────────────────────────────────
           # A failed probe counts as MISSING on purpose: a redundant rebuild
@@ -1399,8 +1419,10 @@ jobs:
             image_ok=true
           fi
 
-          if [ "$releases_ok" = true ] && [ "$image_ok" = true ]; then
-            echo "GitHub Releases + ADR-0087 D4 asset are present for ${version}."
+          if [ "$releases_state" != missing ] && [ "$image_ok" = true ]; then
+            if [ "$releases_state" = present ]; then
+              echo "All ${releases_owed} GitHub Releases + the ADR-0087 D4 asset are present for ${version}."
+            fi
             echo "ghcr: image for $version is present — nothing to backfill."
             exit 0
           fi
@@ -1424,11 +1446,6 @@ jobs:
           # the PUBLISH predicate on purpose: which push queues a publish is
           # ADR-0125 D1's question, and a publish that stopped partway already
           # has its repair — the `force` dispatch (D4) — not a push.
-          vc_tree="${RUNNER_TEMP}/release-version-commit"
-          git worktree add --quiet --detach "$vc_tree" "$version_commit"
-          # The backfill steps below build from this tree, not from this
-          # checkout (github.sha), so it is handed to them by name.
-          echo "version-tree=${vc_tree}" >> "$GITHUB_OUTPUT"
           if ! group=$(RELEASE_VERSION="$version" node scripts/release-verify-npm.mjs --probe --root "$vc_tree"); then
             echo "::error::could not read whether the whole fixed group of ${version} is on npm (reason above). Refusing to request a backfill nobody measured."
             exit 1
@@ -1489,18 +1506,20 @@ jobs:
           if [ "$flight_asked" = true ]; then
             jq -c . <<<"$flight"
           fi
-          if [ "$releases_ok" = true ]; then
-            echo "GitHub Releases + ADR-0087 D4 asset are present for ${version}."
+          if [ "$releases_state" = present ]; then
+            echo "All ${releases_owed} GitHub Releases + the ADR-0087 D4 asset are present for ${version}."
+          elif [ "$releases_state" = unknown ]; then
+            : # NOT MEASURED, and already warned about where it was read.
           elif [ "$flight_asked" != true ]; then
-            echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete, and whether its publish is still in flight could not be asked (reason above). Nothing is backfilled off a guess; the next landing reads again."
+            echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete (${releases_names}), and whether its publish is still in flight could not be asked (reason above). Nothing is backfilled off a guess; the next landing reads again."
           elif [ "$(jq -r '.state' <<<"$flight")" != 'clear' ]; then
             if [ "$(jq -r '.reason' <<<"$flight")" = 'publish-in-flight' ]; then
-              echo "::notice::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete, but its publish is still in flight ($(jq -r '.detail' <<<"$flight")). That run creates them; nothing is backfilled beside it. A landing after it finishes backfills whatever it did not."
+              echo "::notice::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete (${releases_names}), but its publish is still in flight ($(jq -r '.detail' <<<"$flight")). That run creates them; nothing is backfilled beside it. A landing after it finishes backfills whatever it did not."
             else
-              echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete, and whether its publish is still in flight could not be read ($(jq -r '.detail' <<<"$flight")). Nothing is backfilled off a guess; the next landing reads again."
+              echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete (${releases_names}), and whether its publish is still in flight could not be read ($(jq -r '.detail' <<<"$flight")). Nothing is backfilled off a guess; the next landing reads again."
             fi
           else
-            echo "::warning::${version} is on npm but its GitHub Releases or the ADR-0087 D4 asset are incomplete (#4900) — backfilling."
+            echo "::warning::${version} is on npm but its GitHub Releases or the ADR-0087 D4 asset are incomplete (#4900): ${releases_names} — backfilling."
             echo "releases-missing=true" >> "$GITHUB_OUTPUT"
           fi
           if [ "$image_ok" = true ]; then
@@ -2358,8 +2377,8 @@ jobs:
   #        (a) the candidate commit is the commit the current `next` was
   #            published from (every snapshot records its commit as `gitHead`
   #            in what it publishes, the way TypeScript's nightly does, and the
-  #            preflight reads it back from npm; before the first snapshot
-  #            nothing is on `next`, so the check passes through);
+  #            preflight reads it back from npm; a stable version on `next`
+  #            records none, so its version commit is read from git);
   #        (b) an RC cycle (`.changeset/pre.json` `mode: pre`, at the commit or
   #            at main's tip);
   #        (c) a fixed-group member not yet on npm — the debut rule, expected
@@ -2675,7 +2694,8 @@ jobs:
       # older than main's tip, and a cycle entered since would own `next`. The
       # same-commit check (`--commit`) reads the anchor package's current `next`
       # version document on npm for the commit it records (`gitHead`, which the
-      # snapshot job writes with `record-commit`): a candidate equal to it
+      # snapshot job writes with `record-commit`), or, while `next` is a stable
+      # version, that version's own commit from git: a candidate equal to it
       # proposes nothing new. A refusal here either skips quietly (schedule, an
       # expected kind) or fails the job (a dispatch, or an unexpected kind); in
       # both `snapshot-next` is skipped and no deployment is queued.

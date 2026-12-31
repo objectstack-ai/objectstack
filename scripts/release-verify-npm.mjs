@@ -313,7 +313,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '9. The job summary is written SYNCHRONOUSLY, before process.exit': 4,
   '10. The probe: the whole group in one read, three answers': 9,
   '11. The 17.5.0 publish window, replayed on npm\'s own clock': 7,
-  '12. The audit step backfills only a version whose whole group is on npm, and no publish or image build of it is in flight': 34,
+  '12. The audit step backfills only a version whose whole group is on npm, and no publish or image build of it is in flight': 44,
   '13. The backfill builds from the version commit\'s tree, as the publish does': 15,
   '14. The 18.0.0 publish window: console readable at +16m22s, past the old 900 s': 14,
   '15. Lag or loss: npm\'s own answer per package, parsed from its real log': 26,
@@ -1385,16 +1385,19 @@ async function stubRegistryServer() {
 }
 
 /**
- * The Actions API the audit's in-flight read asks (`release-pending-publish.mjs
- * in-flight`), on 127.0.0.1. `set({ publishing, publishStatus, docker, broken })`:
+ * The two GitHub APIs the audit asks, on 127.0.0.1. The Releases API its page
+ * probe reads (`release-github-releases.mjs --probe`): `set({ releases })` is
+ * the published pages as `{ tag_name, assets }`, served as the list and by tag,
+ * and `releasesBroken` answers every Releases request 503. And the Actions API
+ * its in-flight read asks (`release-pending-publish.mjs in-flight`):
  * `publishing` names a version whose publish job is `publishStatus` (default
  * `in_progress`) in run 4242, which only the `in_progress` run-list filter
  * lists; `docker` is the status of that run's docker job, absent when unset
- * (GitHub has not created it); `broken` answers every request 503. Records
- * every request, so a case can assert the audit asked, or did not.
+ * (GitHub has not created it); `broken` answers every Actions request 503.
+ * Records every request, so a case can assert the audit asked, or did not.
  */
 async function stubActionsApi() {
-  let state = { publishing: null, publishStatus: 'in_progress', docker: null, broken: false };
+  let state = { publishing: null, publishStatus: 'in_progress', docker: null, broken: false, releases: [], releasesBroken: false };
   const asked = [];
   const server = createServer((req, res) => {
     const url = new URL(String(req.url), 'http://stub.invalid');
@@ -1403,7 +1406,15 @@ async function stubActionsApi() {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (state.broken || req.method !== 'GET') return send(503, { message: 'unavailable' });
+    if (req.method !== 'GET') return send(503, { message: 'unavailable' });
+    const [, releasePath] = /\/releases(\/tags\/.+)?$/.exec(url.pathname) ?? [null, null];
+    if (/\/releases(\/tags\/.+)?$/.test(url.pathname)) {
+      if (state.releasesBroken) return send(503, { message: 'unavailable' });
+      if (!releasePath) return send(200, url.searchParams.get('page') === '1' ? state.releases : []);
+      const page = state.releases.find((rel) => rel.tag_name === decodeURIComponent(releasePath.slice('/tags/'.length)));
+      return page ? send(200, page) : send(404, { message: 'Not Found' });
+    }
+    if (state.broken) return send(503, { message: 'unavailable' });
     const run = { id: 4242, event: 'push', status: 'in_progress' };
     if (url.pathname.endsWith('/actions/workflows/release.yml/runs')) {
       const runs = state.publishing && url.searchParams.get('status') === 'in_progress' ? [run] : [];
@@ -1427,6 +1438,8 @@ async function stubActionsApi() {
         publishStatus: next.publishStatus ?? 'in_progress',
         docker: next.docker ?? null,
         broken: next.broken ?? false,
+        releases: next.releases ?? [],
+        releasesBroken: next.releasesBroken ?? false,
       };
       asked.length = 0;
     },
@@ -1435,9 +1448,9 @@ async function stubActionsApi() {
 }
 
 /**
- * Stub `npm` / `gh` / `curl` for the audit step, each answering from env:
- * `npm view NAME@V version` from STUB_NPM_PRESENT (the same set the registry
- * serves), `gh release view` from STUB_GH, the two ghcr requests from STUB_GHCR.
+ * Stub `npm` / `gh` / `curl` for the audit step: `npm view NAME@V version`
+ * answers from STUB_NPM_PRESENT (the same set the registry serves), the two
+ * ghcr requests from STUB_GHCR. The audit calls no `gh`, so that one refuses.
  */
 function writeStubBin(dir) {
   mkdirSync(dir, { recursive: true });
@@ -1452,9 +1465,8 @@ function writeStubBin(dir) {
     ],
     gh: [
       '#!/bin/sh',
-      '[ "$STUB_GH" = present ] || exit 1',
-      'case "$*" in *--json*) echo spec-changes.json ;; esac',
-      'exit 0',
+      'echo "unexpected gh $*" >&2',
+      'exit 1',
     ],
     curl: [
       '#!/bin/sh',
@@ -1609,9 +1621,9 @@ function scriptClosure(entries) {
  * Battery 13's stubs, on top of battery 12's `curl`. Every call that matters is
  * appended to STUB_LOG with the directory it ran in.
  *
- *   gh    `release view` answers from STUB_GH, as battery 12's does;
- *         `release upload TAG FILE…` copies each FILE into STUB_UPLOADS
- *         as `<tag>__<basename>`, so the manifest and the guide both survive.
+ *   gh    `release upload TAG FILE…` copies each FILE into STUB_UPLOADS
+ *         as `<tag>__<basename>`, so the manifest and the guide both survive;
+ *         any other call is refused.
  *   npm   `view NAME@V version`, `view NAME versions --json` and `pack NAME@V`,
  *         all answered from STUB_NPM_PRESENT; `pack` writes a real tarball.
  *   pnpm  `install` is recorded only. `--filter @objectstack/spec exec tsx
@@ -1637,9 +1649,8 @@ function writeBackfillStubBin(dir) {
       '  done',
       '  exit 0',
       'fi',
-      '[ "$STUB_GH" = present ] || exit 1',
-      'case "$*" in *--json*) echo spec-changes.json ;; esac',
-      'exit 0',
+      'echo "unexpected gh $*" >&2',
+      'exit 1',
     ],
     npm: [
       '#!/usr/bin/env node',
@@ -1738,8 +1749,8 @@ function writeBackfillStubBin(dir) {
 }
 
 /**
- * The Releases API on 127.0.0.1: every tag reads as having no Release (404),
- * and every POST is recorded and answered 201.
+ * The Releases API on 127.0.0.1: no version has a Release (an empty list, and
+ * 404 by tag), and every POST is recorded and answered 201.
  */
 async function stubReleasesApi() {
   /** @type {{ tag_name: string; body: string; target_commitish: string }[]} */
@@ -1755,6 +1766,11 @@ async function stubReleasesApi() {
       if (req.method === 'GET' && /\/actions\/workflows\/release\.yml\/runs\?/.test(url)) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end('{"total_count":0,"workflow_runs":[]}');
+        return;
+      }
+      if (req.method === 'GET' && /\/releases\?/.test(url)) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('[]');
         return;
       }
       if (req.method === 'GET' && url.includes('/releases/tags/')) {
@@ -2146,8 +2162,8 @@ export async function selfTest() {
     // The step's REAL text, read out of release.yml, run by bash the way
     // Actions runs it, in a throwaway repository: base (1.0.0) -> the version
     // commit (1.1.0) -> a landing -> a landing that adds a package no release
-    // of 1.1.0 contains. The two release scripts it calls are this checkout's;
-    // npm, the GitHub Releases and ghcr are stubs.
+    // of 1.1.0 contains. The release scripts it calls are this checkout's; npm,
+    // the GitHub API and ghcr are stubs.
     let script = null;
     let unreadable = '';
     try {
@@ -2181,6 +2197,8 @@ export async function selfTest() {
       const writePkg = (dir, name, version) => {
         mkdirSync(join(repo, 'packages', dir), { recursive: true });
         writeFileSync(join(repo, 'packages', dir, 'package.json'), `${JSON.stringify({ name, version }, null, 2)}\n`);
+        // A package with no CHANGELOG owes no Release.
+        writeFileSync(join(repo, 'packages', dir, 'CHANGELOG.md'), `# ${name}\n\n## ${version}\n\n- entry\n`);
       };
       const commit = (message) => {
         g('add', '-A');
@@ -2207,6 +2225,14 @@ export async function selfTest() {
       const landing = commit('a landing during the publish');
       writePkg('fresh', '@objectstack/fresh', '1.1.0');
       const freshLanding = commit('a package that no release of 1.1.0 contains');
+      // A second line of history, whose version commit has a third package.
+      g('checkout', '-q', '-B', 'three', base);
+      writePkg('cli', '@objectstack/cli', '1.1.0');
+      writePkg('spec', '@objectstack/spec', '1.1.0');
+      writePkg('mid', '@objectstack/mid', '1.1.0');
+      const vc3 = commit('chore: version packages, three of them');
+      writeFileSync(join(repo, 'two.txt'), 'two\n');
+      const landing3 = commit('a landing after the publish');
       // After every commit, so `git add -A` never took it: the step runs
       // `node scripts/…` from the repository root, and these are ours.
       symlinkSync(SCRIPTS_DIR, join(repo, 'scripts'));
@@ -2215,14 +2241,20 @@ export async function selfTest() {
       const scriptFile = join(root, 'audit-step.sh');
       if (script !== null) writeFileSync(scriptFile, script);
 
+      const pages = [
+        { tag_name: '@objectstack/cli@1.1.0', assets: [] },
+        { tag_name: '@objectstack/spec@1.1.0', assets: [{ name: 'spec-changes.json' }] },
+      ];
+      const askedActions = (r) => r.actionsAsked.filter((a) => a.includes('/actions/'));
       let runs = 0;
-      const audit = async ({ event = 'push', before, head, present, broken = [], releases = false, image = false, flight = {}, token = 'stub' }) => {
+      const audit = async ({ event = 'push', before, head, present, broken = [], releases = false, releasesBroken = false, image = false, flight = {}, token = 'stub' }) => {
         runs += 1;
         const temp = join(root, `run-${runs}`);
         mkdirSync(temp);
         g('checkout', '-q', '--detach', head);
         registry.set({ present, broken });
-        actions.set(flight);
+        // `releases`: true for every page of 1.1.0, or the pages there are.
+        actions.set({ ...flight, releases: releases === true ? pages : releases || [], releasesBroken });
         const env = {
           PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH ?? ''}`,
           HOME: process.env.HOME ?? root,
@@ -2238,7 +2270,6 @@ export async function selfTest() {
           RUNNER_TEMP: temp,
           npm_config_registry: registry.url,
           STUB_NPM_PRESENT: present.join(','),
-          STUB_GH: releases ? 'present' : 'absent',
           STUB_GHCR: image ? 'present' : 'absent',
         };
         const r = script === null ? { status: -1, stdout: '', stderr: 'no script' } : await runAsActions({ scriptFile, cwd: repo, env });
@@ -2347,7 +2378,7 @@ export async function selfTest() {
       );
       t(
         'nothing missing: the in-flight read is never asked — the common path pays no Actions reads',
-        complete.actionsAsked.length === 0,
+        askedActions(complete).length === 0,
         JSON.stringify(complete.actionsAsked),
       );
 
@@ -2401,6 +2432,56 @@ export async function selfTest() {
           /::warning::1\.1\.0's GitHub Releases .* could not be asked/.test(unasked.stdout) &&
           /::warning::No ghcr image for 1\.1\.0 .* could not be asked/.test(unasked.stdout),
         said(unasked),
+      );
+
+      // 19.1.0: GitHub answered 500 to the create of ONE page that is neither
+      // cli's nor spec's, and an audit that read those two said "present" from
+      // then on (#47451). `mid` is
+      // that third package.
+      const three = { before: vc3, head: landing3, present: [...whole, '@objectstack/mid@1.1.0'], image: true };
+      const midPage = { tag_name: '@objectstack/mid@1.1.0', assets: [] };
+      const claimsPresent = (r) => /GitHub Releases \+ the ADR-0087 D4 asset are present/.test(r.stdout);
+
+      const hole = await audit({ ...three, releases: pages });
+      t('ONE PAGE MISSING, neither cli nor spec: the audit stays green and requests the Releases backfill', hole.status === 0 && hole.outputs['releases-missing'] === 'true', said(hole));
+      t(
+        '...names that page and no other, and never says the pages are present',
+        /::warning::1\.1\.0 is on npm but .* incomplete \(#4900\): @objectstack\/mid@1\.1\.0 — backfilling\./.test(hole.stdout) && !claimsPresent(hole),
+        hole.stdout,
+      );
+      t('...and hands the backfill the version commit\'s tree', Boolean(hole.outputs['version-tree']) && hole.outputs['version-commit'] === vc3, said(hole));
+      const filled = await audit({ ...three, releases: [...pages, midPage] });
+      t('CONTROL: that page there too, nothing is backfilled and all 3 are said to be present', filled.status === 0 && !backfills(filled) && /All 3 GitHub Releases/.test(filled.stdout) && claimsPresent(filled), said(filled));
+      const racing = await audit({ ...three, releases: pages, flight: { publishing: '1.1.0' } });
+      t(
+        'the same page missing while its publish is in flight: named, and not backfilled beside it',
+        racing.status === 0 && !backfills(racing) && /::notice::1\.1\.0's GitHub Releases .*@objectstack\/mid@1\.1\.0.* its publish is still in flight/.test(racing.stdout),
+        said(racing),
+      );
+      const noAsset = await audit({ ...three, releases: [{ ...pages[1], assets: [] }, pages[0], midPage] });
+      t(
+        'every page there but spec\'s has no spec-changes.json: the backfill is requested and the asset named',
+        noAsset.outputs['releases-missing'] === 'true' && /: spec-changes\.json on @objectstack\/spec@1\.1\.0 — backfilling/.test(noAsset.stdout),
+        said(noAsset),
+      );
+      const dark = await audit({ ...three, releases: [...pages, midPage], releasesBroken: true });
+      t(
+        'the Releases API unreadable: green, nothing backfilled off a guess, and a warning says NOT MEASURED',
+        dark.status === 0 && !backfills(dark) && /::warning::.*3 GitHub Releases of 1\.1\.0 exist was NOT MEASURED \(.*failed: 503/.test(dark.stdout),
+        said(dark),
+      );
+      t('...and it never says the pages are present', !claimsPresent(dark), dark.stdout);
+      const darkNoImage = await audit({ ...three, releasesBroken: true, image: false });
+      t(
+        '...nor holds the image back: a missing image is requested all the same',
+        darkNoImage.status === 0 && darkNoImage.outputs['image-missing'] === 'true' && darkNoImage.outputs['releases-missing'] === undefined && !claimsPresent(darkNoImage),
+        said(darkNoImage),
+      );
+      const notOwed = await audit({ before: landing, head: freshLanding, present: whole, releases: true, image: true });
+      t(
+        'a package that landed after the version commit owes it no page: the 2 of the release are all there are',
+        notOwed.status === 0 && !backfills(notOwed) && /All 2 GitHub Releases/.test(notOwed.stdout),
+        said(notOwed),
       );
     } finally {
       await registry.close();
@@ -2504,7 +2585,6 @@ export async function selfTest() {
           RUNNER_TEMP: temp,
           npm_config_registry: registry.url,
           STUB_NPM_PRESENT: present.join(','),
-          STUB_GH: 'absent',
           STUB_GHCR: 'present',
           STUB_LOG: join(temp, 'stub.log'),
           STUB_UPLOADS: join(temp, 'uploads'),
