@@ -172,7 +172,7 @@ function setViewport(width: number, height: number) {
 const drawn: SidebarFooterSlotPlace[] = [];
 function hostSlot(where: SidebarFooterSlotPlace) {
   drawn.push(where);
-  return <div data-testid={`host-footer-${where}`}>Initial setup</div>;
+  return <div data-testid={`host-footer-${where}`}>Get started</div>;
 }
 
 function renderSidebar({ width, slot = hostSlot as ((where: SidebarFooterSlotPlace) => React.ReactNode) | null }: { width: number; slot?: ((where: SidebarFooterSlotPlace) => React.ReactNode) | null }) {
