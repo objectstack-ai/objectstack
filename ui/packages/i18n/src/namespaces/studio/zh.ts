@@ -1647,6 +1647,8 @@ const STUDIO_ZH: Record<string, string> = {
   // 破坏性变更(强制保存)对话框(ResourceEditPage)。
   'engine.edit.destructiveTitle': '检测到破坏性变更',
   'engine.edit.destructiveDesc': '框架拒绝了本次保存,因为它会丢弃或收窄正在使用的数据。请检查这些问题并确认以强制覆盖。',
+  'engine.edit.uniqueDuplicatesTitle': '未保存：现有记录中有重复值',
+  'engine.edit.uniqueDuplicatesDesc': '记录里已有重复值时，“唯一”规则无法生效，所以这次没有保存。请先修改或删除重复的记录，再保存。',
   'engine.edit.forcing': '强制保存中…',
   // 历史页 / 面板(ResourceHistoryPage)。
   'engine.edit.historySubtitle': '版本历史',

@@ -491,6 +491,15 @@ export function destructiveFindings(e: unknown): DestructiveChangeIssue[] | null
 }
 
 /**
+ * objectstack#47365 — whether a forced save would be taken. A new unique rule
+ * over rows that already hold duplicates cannot hold, so the door refuses it
+ * forced or not: the dialog then offers no "Force save".
+ */
+export function forceLifts(findings: ReadonlyArray<{ code?: string }>): boolean {
+  return !findings.some((finding) => finding.code === 'unique_over_duplicates');
+}
+
+/**
  * The inspector label of the input a node path below the node names, e.g.
  * `['config', 'title']` on a `notify` node → its Title. The node's field table
  * is the one the inspector renders offline; the longest declared path that the

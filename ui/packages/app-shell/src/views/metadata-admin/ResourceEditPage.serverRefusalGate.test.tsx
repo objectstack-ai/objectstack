@@ -529,6 +529,25 @@ describe('MetadataResourceEditPage — a refusal is read off the parsed error on
     20000,
   );
 
+  it('409 of a unique rule over duplicate rows: told as not saved, with no Force save', async () => {
+    const message = "Field 'phone' is set to unique, but the stored rows already hold 1 group of duplicates (2 rows).";
+    mockClient.save.mockRejectedValueOnce(await parsedRefusal(409, {
+      error: `object/visitor was not saved: ${message}`,
+      code: 'DESTRUCTIVE_CHANGE',
+      issues: [{ code: 'unique_over_duplicates', field: 'phone', message }],
+    }));
+
+    openEditor();
+    const box = await selectAndOpenCel('offender');
+    fireEvent.change(box, { target: { value: 'record.amount > 21' } });
+    await pressSave();
+
+    expect(await screen.findByText('Not saved: existing records hold duplicates', {}, { timeout: 6000 })).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Force save' })).toBeNull();
+    expect(mockClient.save).toHaveBeenCalledTimes(1);
+  }, 20000);
+
   it('CONTROL: a non-422 refusal keeps the plain banner and holds nothing', async () => {
     // Neither refusal branch may claim it: the message reaches the banner as the
     // server wrote it, and Save stays free.

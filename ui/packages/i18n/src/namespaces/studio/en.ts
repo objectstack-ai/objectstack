@@ -1844,6 +1844,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.destructiveTitle': 'Destructive change detected',
   'engine.edit.destructiveDesc':
     'The framework refused this save because it would drop or narrow data already in use. Review the issues and confirm to override.',
+  'engine.edit.uniqueDuplicatesTitle': 'Not saved: existing records hold duplicates',
+  'engine.edit.uniqueDuplicatesDesc':
+    'A unique rule cannot hold over records that already repeat a value, so nothing was saved. Change or delete the repeated records, then save again.',
   'engine.edit.forcing': 'Forcing…',
   // History page / panel (ResourceHistoryPage).
   'engine.edit.historySubtitle': 'Version history',
