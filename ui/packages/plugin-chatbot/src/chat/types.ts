@@ -821,6 +821,13 @@ export type ToolDecisionState =
        */
       reason?: string;
       sentence?: ToolDecisionSentence;
+      /**
+       * The press failed and the action still waits for a decision: the card
+       * says what went wrong and keeps its buttons. Absent → nothing is left
+       * to decide here (the approval is spent, or the refusal is final), and
+       * the card draws no buttons.
+       */
+      stillPending?: true;
     };
 
 /**

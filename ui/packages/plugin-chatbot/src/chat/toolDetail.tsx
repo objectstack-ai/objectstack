@@ -209,8 +209,12 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
         : 'input-available');
   const partType = `tool-${tool.toolName}` as `tool-${string}`;
   const decision = toolDecisions?.[tool.toolCallId];
+  // A failed press leaves the buttons when the action still waits
+  // (`stillPending`, objectstack#46906); every other decision takes them.
   const isAwaitingApproval =
-    state === 'approval-requested' && Boolean(onToolApprove) && !decision;
+    state === 'approval-requested' &&
+    Boolean(onToolApprove) &&
+    (!decision || (decision.state === 'error' && decision.stillPending === true));
   // cloud#3565 — a record-write card draws the record itself and its own
   // three buttons; the generic Approve / Deny strip, its decision line and
   // the raw payload stay out of the way.

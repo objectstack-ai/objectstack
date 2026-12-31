@@ -198,6 +198,48 @@ async function parseJson(response: Response): Promise<Record<string, unknown> | 
   }
 }
 
+/** A pending-actions read. `null` when there is no answer to read. */
+async function getJson(
+  doFetch: typeof fetch,
+  url: string,
+  headers: Record<string, string> | undefined,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await doFetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildHeaders(headers, false),
+    });
+    if (!response.ok) return null;
+    return await parseJson(response);
+  } catch {
+    // No answer (offline, no AI service): the card keeps its buttons; a press
+    // still meets the lapse `409` and draws Expired.
+    return null;
+  }
+}
+
+/** The failure a card draws for a press that did not go through. */
+type DecisionFailure = Extract<ToolDecisionState, { state: 'error' }>;
+
+/**
+ * A failed press that may have left the action waiting: what the card says, and
+ * whether the action is taken to wait when its row cannot be read.
+ */
+interface UnsettledPress {
+  failure: DecisionFailure;
+  waitsIfUnread: boolean;
+}
+
+/**
+ * A failure that says nothing final about the action: the server or a proxy
+ * failed, the session ended, or the request came too early or too often.
+ * Every other refusal is final for this person and this action.
+ */
+function isPassingFailure(status: number): boolean {
+  return status >= 500 || status === 401 || status === 408 || status === 425 || status === 429;
+}
+
 export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatReturn {
   const { messages, apiBase, headers, onDecided, continueConversation } = options;
   const base = normalizeBase(apiBase);
@@ -278,6 +320,18 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
     };
   }, []);
 
+  const readRow = React.useCallback(
+    async (pendingActionId: string): Promise<RestoredRow | null> =>
+      readPendingActionRow(
+        await getJson(
+          apiFetch ?? fetch,
+          `${base}/pending-actions/${encodeURIComponent(pendingActionId)}`,
+          headers,
+        ),
+      ),
+    [base, headers, apiFetch],
+  );
+
   // Re-running is cheap and safe: a card whose row was already asked for is
   // skipped, so a new `headers` object or a streamed message re-reads nothing.
   React.useEffect(() => {
@@ -312,35 +366,35 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
       );
     }
 
-    async function getJson(url: string): Promise<Record<string, unknown> | null> {
-      try {
-        const doFetch = apiFetch ?? fetch;
-        const response = await doFetch(url, {
-          method: 'GET',
-          credentials: 'include',
-          headers: buildHeaders(headers, false),
-        });
-        if (!response.ok) return null;
-        return await parseJson(response);
-      } catch {
-        // No answer (offline, no AI service): the card keeps its buttons, as
-        // before; a press still meets the lapse `409` and draws Expired.
-        return null;
-      }
-    }
-
-    async function readRow(pendingActionId: string) {
-      return readPendingActionRow(
-        await getJson(`${base}/pending-actions/${encodeURIComponent(pendingActionId)}`),
-      );
-    }
-
     async function readConversationRows(conversationId: string) {
       return readPendingActionRows(
-        await getJson(`${base}/pending-actions?conversationId=${encodeURIComponent(conversationId)}`),
+        await getJson(
+          apiFetch ?? fetch,
+          `${base}/pending-actions?conversationId=${encodeURIComponent(conversationId)}`,
+          headers,
+        ),
       );
     }
-  }, [awaiting, base, headers, apiFetch]);
+  }, [awaiting, base, headers, apiFetch, readRow]);
+
+  // The answer to a failed press did not say what became of the action, so its
+  // row does (objectstack#46906): still `pending` keeps the buttons under the
+  // error; settled draws what a reload would draw. Until the read lands the card
+  // has no buttons, and the read never overwrites a later decision.
+  const settleFailedPress = React.useCallback(
+    async (toolCallId: string, pendingActionId: string, press: UnsettledPress) => {
+      const { failure, waitsIfUnread } = press;
+      const row = await readRow(pendingActionId);
+      if (!mountedRef.current) return;
+      const waits = row ? row.status === 'pending' : waitsIfUnread;
+      const next: ToolDecisionState | null | undefined = waits
+        ? { ...failure, stillPending: true }
+        : row && settledDecisionOf(row);
+      if (!next) return;
+      setDecisions((prev) => (prev[toolCallId] === failure ? { ...prev, [toolCallId]: next } : prev));
+    },
+    [readRow],
+  );
 
   const decide = React.useCallback(
     async (toolCallId: string, approved: boolean, reason?: string) => {
@@ -364,6 +418,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         decision,
         sentence: { say: approved ? 'approving' : 'rejecting' },
       });
+      let unsettled: UnsettledPress | undefined;
       inflightRef.current += 1;
       setIsDeciding(true);
       try {
@@ -402,11 +457,12 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             message: serverMessage,
             userMessage,
             reason: errorReason,
+            spent,
           } = readDecisionError(payload);
           const message =
             serverMessage ??
             `${approved ? 'Approval' : 'Rejection'} failed: HTTP ${response.status}`;
-          setDecision(toolCallId, {
+          const failure: DecisionFailure = {
             state: 'error',
             message: userMessage ?? message,
             decision,
@@ -419,7 +475,12 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
                     status: String(response.status),
                   },
                 }),
-          });
+          };
+          setDecision(toolCallId, failure);
+          const passing = isPassingFailure(response.status);
+          if (!spent && (passing || response.status === 409)) {
+            unsettled = { failure, waitsIfUnread: passing };
+          }
           // Not a wire response: on a non-2xx there IS no decision response, so
           // this envelope is synthesized locally to notify `onDecided`. The
           // `id` stays on it deliberately — it has been part of what consumers
@@ -502,7 +563,9 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        setDecision(toolCallId, { state: 'error', message, decision: approved ? 'approved' : 'rejected' });
+        const failure: DecisionFailure = { state: 'error', message, decision };
+        setDecision(toolCallId, failure);
+        unsettled = { failure, waitsIfUnread: true };
       } finally {
         // An approved call writes on the server by this request, outside any
         // turn, and one that failed or lost its answer may have written first
@@ -513,9 +576,10 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
           inflightRef.current = 0;
           setIsDeciding(false);
         }
+        if (unsettled) await settleFailedPress(toolCallId, id, unsettled);
       }
     },
-    [base, headers, apiFetch, idMap, onDecided, continueConversation, setDecision],
+    [base, headers, apiFetch, idMap, onDecided, continueConversation, setDecision, settleFailedPress],
   );
 
   return { decisions, decide, isDeciding };
@@ -548,12 +612,15 @@ function executedWords(answer: { status?: unknown; result?: unknown }): {
  * <status>`, `userMessage` is the sentence the server wrote for the person
  * (read by the one rule every other refusal surface uses,
  * {@link declaredUserMessage}), and `details.reason` lets the card say it in
- * the reader's language.
+ * the reader's language. `spent`: the answer carries `details.pendingAction`,
+ * which only an approved call whose execution failed does
+ * (`ApproveAiPendingActionFailureDetailsSchema`), so nothing waits any more.
  */
 function readDecisionError(payload: Record<string, unknown>): {
   message?: string;
   userMessage?: string;
   reason?: string;
+  spent?: boolean;
 } {
   const error = payload.error;
   if (typeof error === 'string') return error ? { message: error } : {};
@@ -564,7 +631,12 @@ function readDecisionError(payload: Record<string, unknown>): {
       ? (details as { reason?: unknown }).reason
       : undefined;
   const userMessage = declaredUserMessage(error);
+  const spent =
+    details !== null &&
+    typeof details === 'object' &&
+    Boolean((details as { pendingAction?: unknown }).pendingAction);
   return {
+    ...(spent ? { spent } : {}),
     ...(typeof message === 'string' && message ? { message } : {}),
     ...(userMessage ? { userMessage } : {}),
     ...(typeof reason === 'string' && reason ? { reason } : {}),
