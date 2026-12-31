@@ -13,7 +13,7 @@ export const ptBR: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'Canal de e-mail',
-      description: 'Configuração de SMTP e do provedor de e-mail transacional.',
+      description: 'O servidor ou provedor que envia os e-mails deste sistema. Configure-o para que convites, redefinições de senha e notificações sejam enviados. Afeta todo o sistema.',
       groups: {
         provider: { title: 'Provedor', description: 'Escolha como este sistema envia os e-mails de saída.' },
         smtp: { title: 'SMTP' },
@@ -59,7 +59,7 @@ export const ptBR: PlatformTranslationData = {
     },
     sms: {
       title: 'Canal de SMS',
-      description: 'Configuração do provedor de SMS para login por OTP, convites e notificações.',
+      description: 'O provedor que envia os SMS deste sistema. Configure-o se quiser enviar por SMS códigos de login, convites ou notificações. Afeta todo o sistema.',
       groups: {
         provider: { title: 'Provedor', description: 'Escolha como este sistema envia os SMS de saída.' },
         aliyun: { title: 'Aliyun SMS' },
@@ -121,7 +121,7 @@ export const ptBR: PlatformTranslationData = {
     },
     company: {
       title: 'Informações da empresa',
-      description: 'Identidade da pessoa jurídica — razão social, endereço, identificações fiscais e contato principal.',
+      description: 'Razão social, endereço, identificações fiscais e contato principal da sua empresa. Preencha na configuração inicial e atualize quando mudarem. Afeta somente esta organização.',
       groups: {
         identity: { title: 'Identificação' },
         address: { title: 'Endereço registrado' },
@@ -155,7 +155,7 @@ export const ptBR: PlatformTranslationData = {
     },
     localization: {
       title: 'Idioma e região',
-      description: 'Fuso horário, idioma, país, moeda e ano fiscal padrão.',
+      description: 'Fuso horário, idioma, país, moeda e ano fiscal padrão desta organização. Confira na configuração inicial: as datas e os valores seguem estas opções. Afeta somente esta organização.',
       groups: {
         region: { title: 'Região' },
         finance: { title: 'Finanças' },
@@ -230,7 +230,7 @@ export const ptBR: PlatformTranslationData = {
     },
     auth: {
       title: 'Métodos de login',
-      description: 'Controles de login, cadastro e recursos de autenticação integrados.',
+      description: 'Como as pessoas se cadastram e entram, e as regras de senhas e sessões. Altere para abrir ou restringir o acesso. Afeta todas as pessoas de todo o sistema.',
       groups: {
         email_password: {
           title: 'E-mail e senha',
@@ -452,7 +452,7 @@ export const ptBR: PlatformTranslationData = {
 
     storage: {
       title: 'Armazenamento de arquivos',
-      description: 'Back-end usado para anexos, exportações e uploads dos usuários.',
+      description: 'Onde ficam os anexos e os demais arquivos enviados: no disco deste servidor ou em um armazenamento de objetos. Decida antes dos primeiros uploads. Afeta todo o sistema.',
       groups: {
         adapter: { title: 'Back-end', description: 'Escolha onde os arquivos enviados são armazenados.' },
         local: { title: 'Local' },
@@ -502,7 +502,7 @@ export const ptBR: PlatformTranslationData = {
     },
     ai: {
       title: 'Serviço de modelos de IA',
-      description: 'Provedor de LLM, modelo e credenciais usados pelo serviço de IA da plataforma.',
+      description: 'O provedor, o modelo e a chave que a IA da plataforma usa. Configure antes de usar os recursos de IA. Afeta todo o sistema.',
       groups: {
         provider: { title: 'Provedores',
           description: 'Ative cada provedor cujos modelos podem ser usados. O provedor padrão fica sempre ativado.' },

@@ -12,7 +12,7 @@ const manifest = {
   version: 1,
   label: 'File Storage',
   icon: 'HardDrive',
-  description: 'Backend used for attachments, exports, and user uploads.',
+  description: "Where attachments and other uploaded files are kept: on this server's own disk or in object storage. Decide before people start uploading. It affects the whole system.",
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',

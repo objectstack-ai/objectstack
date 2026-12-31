@@ -2,6 +2,8 @@
  * The page bar of the Console `ObjectView` (`./ObjectView.tsx`), 48px tall
  * (objectstack#35548, `PageHeader`'s list posture): the object's icon tile
  * (objectstack#35985) and its plural name with the managed-by badge on the left.
+ * Inside Setup a system-kept object's description stands under the name
+ * (objectstack#47492, `useDescriptionResident`).
  * Above a list it is the page's first row and carries no acts of its own
  * (objectstack#36113): the shell's button group ends it, as it ends every
  * console page, and the page's acts end the list's view bar under it
@@ -38,6 +40,8 @@ import {
 } from '../layout/SidebarItemMenu.js';
 import type { useObjectListFavorite } from '../layout/SidebarItemMenu.js';
 import { PageHeader } from '../layout/PageHeader.js';
+import { PageHeaderPhoneDescription } from '../layout/PageHeaderPhoneDescription.js';
+import { useInSetupApp } from '../console/setupApp.js';
 import { ManagedByBadge } from '../components/ManagedByBadge.js';
 import { EnvironmentListToolbar } from '../environment/EnvironmentListToolbar.js';
 import { ListHeaderActionBar } from './objectViewHeaderLaunchGate.js';
@@ -61,6 +65,21 @@ import { useListPageScope } from '@object-ui/plugin-grid';
  * in the ⋮.)
  */
 const LIST_HEADER_COMPACT_WIDTH = 768;
+
+/** The buckets whose rows belong to the system: a platform service writes them, or an admin keeps them for it. */
+const SYSTEM_KEPT_BUCKETS: ReadonlySet<unknown> = new Set(['system-data', 'engine-owned']);
+
+/**
+ * objectstack#47492 — does this list page show its object's description all
+ * the time? Only a system-kept object inside the Setup app does: its name
+ * alone (「Search Terms」, 「Knowledge Sync State」) does not tell an
+ * administrator what the page is for. Every other list keeps the description
+ * in ⋮ More (objectstack#35878). Where this answers true no ⋮ menu repeats it.
+ */
+export function useDescriptionResident(objectDef: ConsoleObjectViewProps['objects'][number]): boolean {
+    const inSetup = useInSetupApp();
+    return inSetup && !!objectDef.description && SYSTEM_KEPT_BUCKETS.has((objectDef as { managedBy?: unknown }).managedBy);
+}
 
 export interface ObjectViewPageBarProps {
     objectDef: ConsoleObjectViewProps['objects'][number];
@@ -103,7 +122,8 @@ export interface ObjectViewBarEnd {
  * the schema-driven toolbar, the create button, then ⋮ More, last at the right
  * edge (objectstack#35678). The ⋮ menu holds what is not used every time:
  * Object settings first, for an admin (objectstack#36487), then the object's
- * description and the favorites entry (objectui#12427).
+ * description, unless the page header holds it (`useDescriptionResident`), and
+ * the favorites entry (objectui#12427).
  *
  * objectstack#36113 — at the view bar's end (`barEnd`), Import and the list's
  * export are one 「Import / Export」 menu before the rest, folded into ⋮ More
@@ -125,7 +145,9 @@ export function ObjectViewPageBarActions({
     listFavorite,
     barEnd,
 }: ObjectViewPageBarProps & { barEnd?: ObjectViewBarEnd }) {
-    const description = objectDef.description ? objectDesc(objectDef) : undefined;
+    // Not where the page header holds it already (objectstack#47492).
+    const descriptionResident = useDescriptionResident(objectDef);
+    const description = objectDef.description && !descriptionResident ? objectDesc(objectDef) : undefined;
     // objectstack#36487 — Object settings: this object in Studio, for the
     // principal the app bar's Studio entry is drawn for. The app is the one
     // the list's route names, as for the page's favorite.
@@ -597,7 +619,7 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
      */
     comments?: ReactNode;
 }) {
-    const { objectDef, objectPluralLabel, foldedHeaderActions } = props;
+    const { objectDef, objectPluralLabel, objectDesc, foldedHeaderActions } = props;
     const actionProps = props;
     const pluralLabel = objectPluralLabel(objectDef);
     // objectstack#35554 — this page column is a list page's scope
@@ -609,7 +631,9 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
         setPageColumn(el?.parentElement ?? null);
     }, []);
     useListPageScope(pageColumn);
+    const residentDescription = useDescriptionResident(objectDef) ? objectDesc(objectDef) : undefined;
     return (
+             <>
              // The phone's page bar names the page up to 767 px, so this row, when
              // the view bar carries the page's buttons, starts above it
              // (objectstack#46632). Below, the managed-by chip an app builder
@@ -620,6 +644,9 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
                  // The object's plural: the page lists its records (objectui#11696).
                  // The view is named in the view bar below, by its switcher.
                  title={pluralLabel}
+                 // A system-kept object's description, in Setup only
+                 // (objectstack#47492): the line Setup's posture keeps for it.
+                 subtitle={residentDescription}
                  // The kind chip, in the header's own slot after the title
                  // (objectui#12606).
                  badge={<ManagedByBadge object={objectDef as any} />}
@@ -632,6 +659,17 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
                  comments={comments}
              />
              </div>
+             {/* The same line where this row is not drawn: the phone's top row
+                 names the page, and the text follows it (objectstack#47492). */}
+             {residentDescription && (
+               <div
+                 className={cn('shrink-0 px-4 pb-1', hosted ? 'md:hidden' : 'sm:hidden')}
+                 data-testid="object-view-phone-description"
+               >
+                 <PageHeaderPhoneDescription>{residentDescription}</PageHeaderPhoneDescription>
+               </div>
+             )}
+             </>
     );
 }
 
