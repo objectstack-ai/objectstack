@@ -4510,6 +4510,11 @@ URL, the user code, an error) is printed as one line of printable characters,
 with control characters shown escaped and the length capped; `--json` records
 carry the server's fields as they are.
 
+A server offers the device flow only when its auth configuration has
+[`plugins: { deviceAuthorization: true }`](/docs/permissions/authentication#cli-device-flow).
+It is off by default, also on `os dev`. On a server without it, `os login` says so
+and asks for your email and password in the terminal.
+
 ```bash
 os login
 os login --url https://api.example.com
@@ -4576,6 +4581,9 @@ $ echo $?
 The same applies when only one of the two is supplied, which is the usual shape
 of the mistake: a CI step whose `--password` secret interpolated and whose
 `--email` did not gets that record, not a `Password: ` prompt.
+
+In a terminal, a `--json` run against a server without the device flow is refused the
+same way, and the record's `error` names `--email` and `--password`.
 
 Without `--json`, `os login` still prompts on a pipe as before. What changed for
 that path is the ending: if stdin reaches end of input before a prompt is
