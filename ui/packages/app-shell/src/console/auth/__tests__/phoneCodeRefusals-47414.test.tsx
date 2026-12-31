@@ -105,8 +105,10 @@ describe('password reset by verification code: a refusal reads in the page\'s la
     const l = zh.forgotPassword;
     await userEvent.click(await screen.findByRole('button', { name: l.usePhoneResetText }));
     await userEvent.type(screen.getByLabelText(l.phoneLabel), '13800000000');
+    await userEvent.click(screen.getByRole('button', { name: l.sendOtpButton }));
     await userEvent.type(screen.getByLabelText(l.otpCodeLabel), '123456');
     await userEvent.type(screen.getByLabelText(l.newPasswordLabel), 'a-long-enough-password');
+    await waitFor(() => expect(screen.getByRole('button', { name: l.resetButton })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: l.resetButton }));
     expect(await alertText()).toBe(sentence);
   });
