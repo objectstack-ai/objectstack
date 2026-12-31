@@ -960,7 +960,7 @@ is now a considered `false` rather than an evaluation fault — the predicates
 guard the block with `has(record.viewer) && has(record.viewer.can_act)` before
 reading it, so a row without the block resolves cleanly instead of aborting at
 key resolution. Same empty toolbar, arrived at deliberately. The table stays
-available under **Setup → Routing & Approvals → Requests** for admins and diagnostics,
+available under **Setup → Routing & Approvals → Approval Requests** for admins and diagnostics,
 which is what it is good for.
 </Callout>
 
@@ -1286,8 +1286,8 @@ down to one app's objects is not an option today.
 The platform's own **Account** app mounts it exactly this way. Setup has no
 inbox entry: **Setup → Routing & Approvals** keeps the admin's view of the raw
 `sys_approval_request` / `sys_approval_action` / `sys_approval_delegation`
-tables (**Requests**, **Approval History**, **Delegations (OOO)**), and a request
-opened from **Requests** is its record page.
+tables (**Approval Requests**, **Approval History**, **Approval Delegations**), and a
+request opened from **Approval Requests** is its record page.
 </Callout>
 
 ### The decision
@@ -1967,7 +1967,7 @@ reads, creates and edits their own delegations, from **Account → Inbox → *Ou
 Office*** (a list of their own rows) or through the data API, and nobody, an
 administrator included, declares one for another person. Members hold no delete:
 end a delegation early by moving its `valid_until`. Setup → Routing & Approvals →
-*Delegations (OOO)* is the organization owners' and administrators' list of every
+*Approval Delegations* is the organization owners' and administrators' list of every
 delegation. On a delegation that is not their own they can only end it early
 (**End Delegation**, which moves `valid_until` earlier) or delete it: a write that
 changes anything else is refused whole with `403 FORBIDDEN`. A delegation that
