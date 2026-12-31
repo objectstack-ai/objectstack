@@ -33,6 +33,10 @@
 // `fileOrRefreshCard` and the same callbacks -- no second filer. The case
 // (`snapshotCardCase`), the identity and the body are the decision module's;
 // what is here is the plumbing, driven offline by the self-test below.
+//
+// `CI` and `Lint & Type Check` reach `fileCardStep` through
+// `./main-push-red.mjs`, which has their failed jobs run once more first
+// (#47244). The workflow's `file` job hands it the nightly workflows alone.
 
 import process from 'node:process';
 
@@ -148,6 +152,33 @@ const JOB_PAGES = 10;
 const CANCELLED_BY_SOMEONE = 'The run was canceled by';
 
 /**
+ * What GitHub wrote on each cancelled job of a list: the jobs that reached
+ * their own time limit, whether a person or a newer run is on record as the
+ * cause, and what the jobs that name neither say.
+ */
+export async function cancelCauses({ github, owner, repo, jobs }) {
+  const over = [];
+  const unexplained = [];
+  let chosen = false;
+  for (const job of jobs.filter((j) => j.conclusion === 'cancelled')) {
+    const { data } = await github.rest.checks.listAnnotations({ owner, repo, check_run_id: job.id, per_page: 100 });
+    const cause = classifyCancelAnnotations(data);
+    if (cause.kind === 'timeout') over.push({ id: job.id, name: job.name, detail: cause.detail });
+    else if (cause.kind === 'superseded' || data.some((a) => String(a?.message ?? '').trim().startsWith(CANCELLED_BY_SOMEONE))) chosen = true;
+    else unexplained.push(`${job.name}: ${cause.detail}`);
+  }
+  return { over, chosen, unexplained };
+}
+
+/** The refusal to judge a cancelled run whose jobs name no cause. */
+export const unexplainedCancel = (run, unexplained) =>
+  new Error(
+    `${run.name} run ${run.id} was cancelled and no job says why: no job reached its own time limit, and none names a person or a newer run. `
+      + `No card is filed on a guess -- read ${run.html_url}. `
+      + (unexplained.length > 0 ? `What the cancelled jobs say: ${unexplained.join('; ')}` : 'The run lists no cancelled job.'),
+  );
+
+/**
  * Why a cancelled run was cancelled (#46113).
  *
  * GitHub concludes a run `cancelled` when a job of it reached its own
@@ -166,49 +197,39 @@ const CANCELLED_BY_SOMEONE = 'The run was canceled by';
  * red: a job no runner picked up ends `cancelled` too, and calling that a
  * choice would hide it.
  *
- * @returns {Promise<{ name: string, detail: string }[]>} the jobs over their
+ * @returns {Promise<{ id: number, name: string, detail: string }[]>} the jobs over their
  *   own limit, in the run's job order; empty only when a person or a newer run
  *   is on record as the cause
  */
 export async function jobsOverTheirLimit({ github, owner, repo, run }) {
-  const cancelled = [];
+  const jobs = [];
   for (let page = 1; ; page += 1) {
     if (page > JOB_PAGES) throw new Error(`run ${run.id} lists more than ${JOB_PAGES * 100} jobs -- refusing to judge a partial list`);
     const { data } = await github.rest.actions.listJobsForWorkflowRunAttempt({
       owner, repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100, page,
     });
-    cancelled.push(...data.jobs.filter((job) => job.conclusion === 'cancelled'));
+    jobs.push(...data.jobs);
     if (data.jobs.length < 100) break;
   }
-  const over = [];
-  const unexplained = [];
-  let chosen = false;
-  for (const job of cancelled) {
-    const { data } = await github.rest.checks.listAnnotations({ owner, repo, check_run_id: job.id, per_page: 100 });
-    const cause = classifyCancelAnnotations(data);
-    if (cause.kind === 'timeout') over.push({ name: job.name, detail: cause.detail });
-    else if (cause.kind === 'superseded' || data.some((a) => String(a?.message ?? '').trim().startsWith(CANCELLED_BY_SOMEONE))) chosen = true;
-    else unexplained.push(`${job.name}: ${cause.detail}`);
-  }
-  if (over.length === 0 && !chosen) {
-    throw new Error(
-      `${run.name} run ${run.id} was cancelled and no job says why: no job reached its own time limit, and none names a person or a newer run. `
-        + `No card is filed on a guess -- read ${run.html_url}. `
-        + (unexplained.length > 0 ? `What the cancelled jobs say: ${unexplained.join('; ')}` : 'The run lists no cancelled job.'),
-    );
-  }
+  const { over, chosen, unexplained } = await cancelCauses({ github, owner, repo, jobs });
+  if (over.length === 0 && !chosen) throw unexplainedCancel(run, unexplained);
   return over;
 }
 
 /**
  * The step body. `github` / `context` / `core` are the ones
  * `actions/github-script` passes; `now` exists for the self-test.
+ *
+ * `judged` is `./main-push-red.mjs`'s, for a workflow whose failed jobs are run
+ * once more first (#47244): the attempt that is red, its jobs over their limit,
+ * and the lines that say how often it was tried. Without it (the nightly
+ * workflows) the run is the event's, and one red is enough.
  */
-export async function fileCardStep({ github, context, core, now = () => new Date() }) {
+export async function fileCardStep({ github, context, core, now = () => new Date(), judged = null }) {
   const { owner, repo } = context.repo;
-  const run = context.payload.workflow_run;
+  const run = judged?.run ?? context.payload.workflow_run;
 
-  const overLimit = run.conclusion === 'cancelled' ? await jobsOverTheirLimit({ github, owner, repo, run }) : [];
+  const overLimit = judged?.overLimit ?? (run.conclusion === 'cancelled' ? await jobsOverTheirLimit({ github, owner, repo, run }) : []);
   if (run.conclusion === 'cancelled' && overLimit.length === 0) {
     core.info(`nothing to file: ${run.name} was cancelled by a person or a newer run -- no job reached its own time limit`);
     core.setOutput('action', 'none');
@@ -278,6 +299,7 @@ export async function fileCardStep({ github, context, core, now = () => new Date
     commitsTruncated,
     rangeNote,
     overLimit,
+    tries: judged?.tries,
   });
 
   // The DECISION is the module's, driven offline by its self-test

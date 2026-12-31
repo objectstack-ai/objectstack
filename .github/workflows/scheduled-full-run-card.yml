@@ -66,13 +66,33 @@ name: Scheduled Full Run Card
 # ⛔ Two cards, not one, because `CI` and `Lint & Type Check` are two batteries
 # that go red for unrelated reasons. Under a single identity whichever filer ran
 # second would OVERWRITE the other's diagnosis — the body is rewritten on a
-# refresh. "One red scheduled run files exactly one card" holds per run, which
-# is the unit that is red.
+# refresh. "A red run files one card, never two" holds per run, which is the
+# unit that is red.
 #
 # ⛔ A CLOSED card is never reopened. Red again after it was answered is a
 # regression, filed fresh.
 #
-# ## THE SECOND JOB: a red `Test Core` or `Test UI` on a PUSH to `main` (#43502)
+# ## `CI` AND `Lint & Type Check` ARE TRIED TWICE BEFORE THE CARD (#47244)
+#
+# A red scheduled run of these two has its failed jobs run once more, by the job
+# `scheduled-red`. The p0 card is filed when the second try is red too, or cut off
+# at a job's time limit, or gives no answer, or cannot be started; the card says
+# which. A person's cancel of the first try files nothing. A run that was red and
+# passes when it is tried again is not forgotten: it leaves a row on one
+# open record card, and a test file that is in two rows gets a card of its own,
+# which triage grades. The rule, its cases and the text of those cards live in
+# `scripts/ci/main-push-red.mjs`, beside the push rule they share their readers with.
+#
+# The release gate waits for a second try that is under way: it refuses when that
+# run is the nearest one, and says so. After a second try that was cancelled, the
+# newest attempt that answered decides, and a pass on the second try is a pass. The
+# snapshot selection reads by the same rule, and takes the newest commit that is
+# green itself (`scheduled-full-run.mjs`, HALF 3).
+#
+# ⛔ The nightly workflows (`UI Coverage`, `Node 22 Floor`) are not tried twice: the
+# job `file` files on their first red.
+#
+# ## THE PUSH JOB: a red `Test Core` or `Test UI` on a PUSH to `main` (#43502)
 #
 # The merge queue does not run `Test UI`, so for that suite a push run is the first
 # run that tests a merge, and nobody watches a push run. The job `push-red` runs the
@@ -130,9 +150,12 @@ concurrency:
 jobs:
   file:
     name: File or refresh the scheduled full run card
-    # ⭐ THREE guards, and each one is load-bearing. The third one is finished
-    # by the step.
+    # ⭐ FOUR guards, and each one is load-bearing. The one on the
+    # conclusion is finished by the step.
     #
+    #   not `CI`, not `Lint & Type Check` — those two are tried twice first, by the
+    #     job `scheduled-red`. Every other watched workflow files on its first
+    #     red, here, a workflow added to the list above included.
     #   event == 'schedule'  — a push, PR or merge_group run of these workflows
     #     is read by branch protection and by merge-queue-triage.yml. Filing on
     #     those would mint a card for every red PR in the repo.
@@ -150,6 +173,8 @@ jobs:
     #   head_branch == 'main' — belt and braces. A scheduled run can only be on
     #     the default branch today; if that ever changes, this must not file.
     if: >-
+      github.event.workflow_run.name != 'CI' &&
+      github.event.workflow_run.name != 'Lint & Type Check' &&
       github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.conclusion == 'failure' ||
@@ -320,6 +345,110 @@ jobs:
         run: |
           {
             echo "### Red push run of \`CI\` on \`main\`"
+            echo
+            echo "- Run: $WATCHED_URL"
+            echo "- Judged: ${JUDGED:-NOT READ, the first step failed; read the log of this run} (${WHY:-no reason recorded})"
+            echo "- Failed jobs run once more: ${RERUN_STARTED:-no}"
+            echo "- Card: ${CARD_ACTION:-none written}${CARD_NUMBER:+ #$CARD_NUMBER}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  scheduled-red:
+    name: Re-run a red scheduled run once, then file the card
+    # Every end of a later attempt is read: a pass owes a row, and an end without an
+    # answer leaves the red before it open. Of a first attempt, every end but
+    # `success`, `skipped` and `neutral`, none of which is a red: a job that reached
+    # its own time limit ends the run `cancelled`, and a run that never started ends
+    # `startup_failure`.
+    if: >-
+      (github.event.workflow_run.name == 'CI' ||
+       github.event.workflow_run.name == 'Lint & Type Check') &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.run_attempt > 1 ||
+       (github.event.workflow_run.conclusion != 'success' &&
+        github.event.workflow_run.conclusion != 'skipped' &&
+        github.event.workflow_run.conclusion != 'neutral'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # the run, its attempts, their jobs and logs, and the scheduled runs beside it
+      checks: read # why a job was cancelled, and what GitHub wrote on a red one: its check run's annotations
+      contents: read # checkout, and the compare API
+      issues: write # the p0 card, the record card and the test-file cards
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Read whether the run is red, and how often it was tried
+        id: judge
+        uses: actions/github-script@v9
+        with:
+          retries: 3
+          retry-exempt-status-codes: 400,401,404,422
+          script: |
+            const { judgeScheduledStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
+            await judgeScheduledStep({ github, context, core });
+
+      # The fleet App and `continue-on-error`, both for the reasons `push-red` gives.
+      - name: Mint the fleet App token, for the re-run only
+        id: fleet
+        if: steps.judge.outputs.act == 'rerun'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.OS_FLEET_APP_ID }}
+          private-key: ${{ secrets.OS_FLEET_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write # POST .../runs/{id}/rerun-failed-jobs
+
+      - name: Run the failed jobs once more
+        id: rerun
+        if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success'
+        continue-on-error: true
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.fleet.outputs.token }}
+          retries: 3
+          retry-exempt-status-codes: 400,401,403,404,422
+          script: |
+            const { rerunStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
+            await rerunStep({ github, context, core });
+
+      - name: File the card, or record the pass
+        id: card
+        if: >-
+          steps.judge.outputs.act == 'file' ||
+          steps.judge.outputs.act == 'record' ||
+          (steps.judge.outputs.act == 'rerun' && steps.rerun.outputs.started != 'true')
+        uses: actions/github-script@v9
+        env:
+          # Empty when the first step asked for no second try.
+          NOT_RERUN: >-
+            ${{ steps.fleet.outcome == 'failure' && 'the fleet App token could not be minted'
+            || steps.rerun.outputs.error
+            || steps.rerun.outcome == 'failure' && 'the re-run step failed'
+            || '' }}
+        with:
+          retries: 3
+          retry-exempt-status-codes: 400,401,404,422
+          script: |
+            const { writeScheduledStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
+            await writeScheduledStep({ github, context, core });
+
+      - name: Publish the verdict to the run summary
+        if: always()
+        env:
+          JUDGED: ${{ steps.judge.outputs.act }}
+          WHY: ${{ steps.judge.outputs.why }}
+          RERUN_STARTED: ${{ steps.rerun.outputs.started }}
+          CARD_ACTION: ${{ steps.card.outputs.action }}
+          CARD_NUMBER: ${{ steps.card.outputs.number }}
+          WATCHED: ${{ github.event.workflow_run.name }}
+          WATCHED_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          {
+            echo "### Scheduled full run of \`$WATCHED\` on \`main\`"
             echo
             echo "- Run: $WATCHED_URL"
             echo "- Judged: ${JUDGED:-NOT READ, the first step failed; read the log of this run} (${WHY:-no reason recorded})"
