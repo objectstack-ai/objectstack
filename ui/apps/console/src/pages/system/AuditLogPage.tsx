@@ -919,6 +919,8 @@ export function AuditLogPage() {
                   dataSource={adapter}
                 />
                 <AuditIdentity
+                  // The name is cut to one line; on a phone it has the whole one.
+                  className="max-sm:col-span-2"
                   caption={t('console.system.auditLog.tenant', { defaultValue: 'Tenant' })}
                   objectName="sys_organization"
                   recordId={selected.tenant_id}
