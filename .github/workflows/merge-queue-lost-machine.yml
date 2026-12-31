@@ -40,7 +40,8 @@ name: Merge Queue Lost Machine
 # `workflow_run` and `schedule` run this file from the default branch, never a queued
 # pull request's version. The job checks out the default branch only. ⛔ It never
 # checks out, fetches or runs a pull request's or a queue branch's code. Job and step
-# names are read as data, stripped to plain text.
+# names, and the workflow file of a group that stands still, are read as data and never
+# run.
 #
 # The look runs on the workflow's own read-only token. The App token is minted
 # only when a removal is due, for this repository alone, with the grants the relay's

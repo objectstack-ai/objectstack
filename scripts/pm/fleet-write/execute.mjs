@@ -221,7 +221,11 @@
  * request of the action under a limit of its own (`DEQUEUE_REQUEST_MS`); then
  * the queue re-read every `DEQUEUE_POLL_MS` for up to `DEQUEUE_WINDOW_MS`
  * until it no longer lists the pull, and the pull's own GET read open with
- * `merged` false (`dequeuePullAfter`) twice, one `DEQUEUE_POLL_MS` apart. GraphQL errors are FAILED naming the
+ * `merged` false (`dequeuePullAfter`) twice, one `DEQUEUE_POLL_MS` apart. A
+ * mutation whose answer was cut (none, one whose body did not read, or a 5xx)
+ * may have removed the pull all the same, so it goes on to that same
+ * read-back, which alone decides: gone and open is landed, still listed is
+ * FAILED. Any other status but 200 is FAILED at once. GraphQL errors are FAILED naming the
  * grant when the platform says "not accessible by integration"; a pull that
  * merged, or closed, inside the window is FAILED naming it; a read-back that
  * still lists the pull after the window is FAILED, UNCONFIRMED. Every failure after the comment names the
@@ -1279,7 +1283,8 @@ export async function dequeuePreflight(req, payload, api, t, now) {
  * 201 with an id stops the action, the mutation NOT SENT), then the mutation behind the node id the preflight's own
  * pull read answered, then the queue read back until the entry is gone and the pull's own GET reads it open and
  * unmerged TWICE, one `pollMs` apart — a second read that fails is no confirmation: the queue is read again and the
- * pair starts over. Returns `{ ok, call, status, result | why }` for the row. Never throws on a status.
+ * pair starts over. A mutation whose answer was cut is read back the same way: only that says whether it worked.
+ * Returns `{ ok, call, status, result | why }` for the row. Never throws on a status.
  */
 export async function dequeueAction(req, { payload, api, t: transport, sleep, now, windowMs = DEQUEUE_WINDOW_MS, pollMs = DEQUEUE_POLL_MS, requestMs = DEQUEUE_REQUEST_MS }) {
   const t = { ...transport, requestMs };
@@ -1299,8 +1304,11 @@ export async function dequeueAction(req, { payload, api, t: transport, sleep, no
   }
   const auditId = audit.json.id;
   const r = await rest(api, '/graphql', { method: 'POST', body: { query: req.graphql.query, variables: { id: nodeId } } }, t);
-  if (r.status !== 200 || !r.json || typeof r.json !== 'object') return { ok: false, call: mutation, status: r.status, why: `HTTP ${r.status}${r.detail ? ` — ${r.detail}` : ''}; audit comment ${auditId} stands — read the queue before anything else` };
-  if (Array.isArray(r.json.errors) && r.json.errors.length) {
+  // No answer, an unreadable one, or a gateway's 5xx: GitHub may have removed it all the same, and the read-back says.
+  const cut = r.status === 0 || r.status >= 500 || (r.status === 200 && (!r.json || typeof r.json !== 'object'));
+  if (r.status !== 200 && !cut) return { ok: false, call: mutation, status: r.status, why: `HTTP ${r.status}${r.detail ? ` — ${r.detail}` : ''}; audit comment ${auditId} stands — read the queue before anything else` };
+  const answer = cut ? `the removal's answer was cut (${r.status === 0 ? 'none' : `HTTP ${r.status}${r.status === 200 ? ', its body unread' : ''}`}${r.detail ? ` — ${r.detail}` : ''})` : 'HTTP 200 accepted';
+  if (!cut && Array.isArray(r.json.errors) && r.json.errors.length) {
     const said = r.json.errors.map((e) => e?.message ?? 'error').join('; ');
     const grant = /not accessible by integration/i.test(said) ? ' — the App token lacks the dequeue: the maintainer grants the objectstack-fleet App `Merge queues: write` (and accepts it on the installation)' : '';
     return { ok: false, call: mutation, status: r.status, why: `GraphQL: ${said}${grant}; nothing was dequeued by this answer, audit comment ${auditId} stands — read the queue before anything else` };
@@ -1317,12 +1325,12 @@ export async function dequeueAction(req, { payload, api, t: transport, sleep, no
         // Out of the queue is half the landing: the pull's own GET must read it still open and unmerged, TWICE, one
         // poll apart — the queue's removal and `merged` arrive seconds apart in either order (header).
         const readPull = async () => dequeuePullAfter(await rest(api, `/repos/${payload.repo}/pulls/${pull}`, {}, t));
-        const merged = (after) => ({ ok: false, call: mutation, status: r.status, why: `HTTP 200 accepted and the queue no longer lists #${pull}, but ${after.why}; audit comment ${auditId} stands — ⛔ do not re-send, read the pull and report to the maintainer` });
+        const merged = (after) => ({ ok: false, call: mutation, status: r.status, why: `${answer} and the queue no longer lists #${pull}, but ${after.why}; audit comment ${auditId} stands — ⛔ do not re-send, read the pull and report to the maintainer` });
         let after = await readPull();
         if (after.ok) {
           await sleep(pollMs);
           after = await readPull();
-          if (after.ok) return { ok: true, call: mutation, status: r.status, result: dequeueLandedText({ pull, total: q.queue.entries.length, auditId }) };
+          if (after.ok) return { ok: true, call: mutation, status: r.status, result: `${dequeueLandedText({ pull, total: q.queue.entries.length, auditId })}${cut ? ` · ${answer}, and the read-back confirms the removal` : ''}` };
         }
         if (!after.pending) return merged(after);
         last = after.why;
@@ -1331,7 +1339,7 @@ export async function dequeueAction(req, { payload, api, t: transport, sleep, no
     if (now() - started >= windowMs) break;
     await sleep(pollMs);
   }
-  return { ok: false, call: mutation, status: r.status, why: `HTTP 200 accepted, but ${last} ${windowMs} ms later — UNCONFIRMED: a 200 is never trusted alone; read the queue before anything else, audit comment ${auditId} stands` };
+  return { ok: false, call: mutation, status: r.status, why: `${answer}, ${cut ? 'and' : 'but'} ${last} ${windowMs} ms later — UNCONFIRMED: ${cut ? 'whether it was removed is not known' : 'a 200 is never trusted alone'}; read the queue before anything else, audit comment ${auditId} stands` };
 }
 
 /** The hierarchy link's read-back window and poll interval (header): the parent's list is re-read until it settles. */
@@ -2491,7 +2499,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 27 → 28 with the second pull read one interval later, a merge that shows only there refused;
   // 28 → 29 with a failed second pull read starting the pair over; 32 → 38 with `stopped-job`, which no payload names;
   // 38 → 43 with the limit of each request and a comment that may stand.
-  "the pr_dequeue: the pull's own GET, its base's queue with each entry's merge-group rollup and, for seat-asks alone, its comments read before ONE audit comment and ONE dequeuePullRequest mutation — open, its head, not Version Packages, a queue read whole that lists it, and the cause holding on those reads (conflict: dirty; own-failure: UNMERGEABLE or a failing rollup, never an unread one; seat-asks: a relay comment signed by the landing seat its body's trailer names, under the dispatching session — another seat's comment refused); each fence refused with nothing written; no audit comment, no mutation; GraphQL errors FAILED naming the grant; the 200 confirmed only by reading the queue back without the pull and the pull still open and unmerged on two reads one interval apart, a merge or close inside the window FAILED, UNCONFIRMED after the window": 43,
+  "the pr_dequeue: the pull's own GET, its base's queue with each entry's merge-group rollup and, for seat-asks alone, its comments read before ONE audit comment and ONE dequeuePullRequest mutation — open, its head, not Version Packages, a queue read whole that lists it, and the cause holding on those reads (conflict: dirty; own-failure: UNMERGEABLE or a failing rollup, never an unread one; seat-asks: a relay comment signed by the landing seat its body's trailer names, under the dispatching session — another seat's comment refused); each fence refused with nothing written; no audit comment, no mutation; GraphQL errors FAILED naming the grant; the 200 confirmed only by reading the queue back without the pull and the pull still open and unmerged on two reads one interval apart, a merge or close inside the window FAILED, UNCONFIRMED after the window": 48,
   "the hierarchy link: sub_issue_add and sub_issue_remove read the parent's and the child's own answers, then the child's parent (add) or the parent's whole list (remove), immediately before ONE write whose body is the child's REST id from its own answer — never its number, never replace_parent; a pull, a transferred or unread card, a child under another parent, one the parent does not list, or a read that is neither answer is zero writes; a child already under this parent is a no-op landed on the list; the answer confirmed only when the parent's list reads the child back (or no longer does) inside the window; a refused write, a list that never settles or never reads whole is FAILED; no annotation, and the rows ride a stroke beside other ops": 20,
   "the advisory rows: advisory_report and advisory_create are ONE POST of their body each, landed on a 2xx carrying an id — a draft's reading state draft — that the row and a notice annotation name; advisory_collaborators_add, advisory_versions and advisory_state read the advisory first and send ONE PATCH — every existing login kept with the missing ones added, an all-present list a no-op, the versions entries alone, or the one state a legal transition reaches, the reopen and the publish among them — or nothing at all on a fence: an unread, other or wrong-state advisory, an illegal move, a list the versions may not replace or a publish whose versions are not set; each lands only when its answer shows the result, a publish only read back as published with the versions it was sent, and a landed publish alone is annotated with its id; ⛔ the marker in a report's or a draft's summary, description and packages and in every advisory answer's summary, description and vulnerabilities reaches no log line, row, step summary or annotation": 46,
   "the mailbox branch delete: the pull's own answer, the open pulls on its head and the ref read immediately before ONE DELETE of the ref under the App token — an open, unlabelled, other-headed or forked pull, an open pull on that head, a ref moved off the pull's head, or a read that does not answer is zero writes with every failing fence named; the DELETE lands only when the ref reads back absent, a ref already gone an idempotent landing and one still there FAILED; and mailbox-open's close stroke — comment, close, delete — leaves no branch, while a head outside claude/mailbox-* sends no DELETE": 7,
@@ -3304,8 +3312,31 @@ export async function selfTest() {
       t('each read before the comment has a limit of its own, for the answer and for its body: one that hangs ends the action with nothing written', reads.map(({ out, seen, limited }) => [out.status, /nothing written/.test(out.why), seen.includes(AUDIT), limited]), reads.map(() => ['not sent', true, false, true]));
       const comments = [await hanging(AUDIT), await hanging(AUDIT, { head: true })];
       t('a comment that hangs is ended too: the row says that it may stand, and the mutation is NOT SENT', comments.map(({ out, seen, limited }) => [out.status, out.why.includes('may stand'), out.why.includes('NOT SENT'), seen.includes('mutation'), limited]), [[0, true, true, false, true], [201, true, true, false, true]]);
+      clock = 0;
       const cut = await hanging('mutation');
-      t('and so is the mutation: the row names the comment that stands, and is not left to the job\'s wall', [cut.out.ok, cut.out.status, cut.out.why.includes('audit comment 6899 stands'), cut.limited], [false, 0, true, true]);
+      t('and so is the mutation: with the queue still listing the pull its row is FAILED after the window, names the comment that stands, and is not left to the job\'s wall', [cut.out.ok, cut.out.status, cut.out.why.includes('audit comment 6899 stands'), cut.out.why.includes('UNCONFIRMED'), clock, cut.limited], [false, 0, true, true, DEQUEUE_WINDOW_MS, true]);
+      // The mutation's answer was cut: the read-back alone says whether the pull left the queue.
+      const CUTS = [['none', { throws: 'socket hang up' }], ['HTTP 502', { status: 502, json: { message: 'Bad Gateway' } }], ['HTTP 200, its body unread', { status: 200, json: null }]];
+      const cutRuns = async (queueAfter, pulls = pullAt()) => {
+        const out = [];
+        for (const [word, answer] of CUTS) {
+          clock = 0;
+          const r = await run(stroke(), { ...happy, [PULL_GET]: pulls, [GQL]: [before, answer, ...queueAfter] }, timing);
+          out.push([r.exit, mutations(r.seen).length, audits(r.seen).length, r.rows[0]?.result.includes(`the removal's answer was cut (${word}`), clock, r.rows[0]?.result ?? '']);
+        }
+        return out;
+      };
+      const worked = await cutRuns([after]);
+      t('⭐ a removal whose answer was cut — none, a 5xx, or a 200 whose body did not read — and that WORKED lands on the read-back: exit 0, one mutation, the row naming both', [worked.map((r) => r.slice(0, 5)), worked.every((r) => r[5].includes(`#${PULL} out of the merge queue and still open, unmerged`))], [CUTS.map(() => [EXIT_OK, 1, 1, true, DEQUEUE_POLL_MS]), true]);
+      const didNot = await cutRuns([before]);
+      t('⛔ …and one that did NOT work stays FAILED: the queue lists the pull to the end of the window, the mutation is not sent again, the comment is named', [didNot.map((r) => r.slice(0, 5)), didNot.every((r) => /^FAILED: .*still lists.*UNCONFIRMED.*audit comment 6899 stands/.test(r[5]))], [CUTS.map(() => [EXIT_ACTION_FAILED, 1, 1, true, DEQUEUE_WINDOW_MS]), true]);
+      const cutMerged = await cutRuns([after], [pullAt(), pullAt({ state: 'closed', merged: true, merged_at: '2026-11-15T08:40:12Z' })]);
+      t('⛔ …and a pull that left the queue by MERGING behind a cut answer is FAILED naming the merge, never a landed dequeue', cutMerged.map((r) => [r[0], r[3], r[5].includes('MERGED at 2026-11-15T08:40:12Z')]), CUTS.map(() => [EXIT_ACTION_FAILED, true, true]));
+      const cutUnread = await cutRuns([{ status: 502, json: { message: 'Bad Gateway' } }]);
+      t('⛔ …and with the queue unread to the end of the window it is FAILED too: an unread queue is never a removal', cutUnread.map((r) => [r[0], r[3], r[4]]), CUTS.map(() => [EXIT_ACTION_FAILED, true, DEQUEUE_WINDOW_MS]));
+      const refusedAtOnce = [];
+      for (const status of [401, 403, 422]) { clock = 0; const r = await run(stroke(), { ...happy, [GQL]: [before, { status, json: { message: 'no' } }, after] }, timing); refusedAtOnce.push([r.exit, clock, r.seen.filter((x) => x.call === GQL).length, r.rows[0]?.result.includes(`HTTP ${status}`)]); }
+      t('⛔ a removal GitHub REFUSED (a 4xx) is no cut answer: FAILED at once, nothing read back', refusedAtOnce, refusedAtOnce.map(() => [EXIT_ACTION_FAILED, 0, 2, true]));
       const denied = await run(stroke(), { ...happy, [GQL]: [before, { status: 200, json: { data: { dequeuePullRequest: null }, errors: [{ message: 'Resource not accessible by integration' }] } }] });
       t('⛔ GraphQL errors on the mutation (the grant missing) are FAILED naming `Merge queues: write`; the audit comment stands and nothing is read back', [denied.exit, denied.rows[0]?.result.includes('Merge queues: write'), denied.rows[0]?.result.includes('audit comment 6899 stands'), denied.seen.filter((x) => x.call === GQL).length], [EXIT_ACTION_FAILED, true, true, 2]);
       clock = 0;
@@ -4975,7 +5006,7 @@ export async function main(argv) {
     }
   }
   // The relay's note key (header: "The note"): read once, then dropped from this process's environment, so no child —
-  // the checkout's git — inherits it. The workflow sets it for a note's stroke alone; ⛔ it is never printed.
+  // the checkout's git — inherits it. The workflow sets it for a note's or a rewrite's stroke alone; ⛔ it is never printed.
   const advisoryNoteKey = process.env[ADVISORY_NOTE_KEY_ENV] ?? '';
   delete process.env[ADVISORY_NOTE_KEY_ENV];
   const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? '';
