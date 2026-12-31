@@ -44,6 +44,13 @@ export interface MetadataInspectorProps {
    * Omitted or `null`: there is nothing shipped to restore.
    */
   shipped?: Record<string, unknown> | null;
+  /**
+   * The item as it was last loaded or saved, `null` when it never was. Asked
+   * at the moment of an edit, so it answers for a save made in this session
+   * too. An inspector reads from it which names other things may already refer
+   * to (objectstack#47288). Omitted: the host does not know.
+   */
+  savedItem?: () => Record<string, unknown> | null;
   /** The selection emitted by the matching preview. Never null here. */
   selection: MetadataSelection;
   /** Apply a shallow patch to the draft. */

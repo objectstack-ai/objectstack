@@ -21,6 +21,9 @@
  * [#47291] And what `os migrate meta --stored` answers where the project has no
  * build output, so that the declaration is in the config alone, or nowhere.
  *
+ * [#47290] And `os migrate organization-ownership` plans, writes and certifies
+ * the declared default, and reads nothing from the local file beside it.
+ *
  * That no caller leaves the datasource out is held for the whole family by
  * `data-command-database.contract.test.ts`.
  *
@@ -38,12 +41,14 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { generateEd25519KeyPair } from '@objectstack/core';
+import { ORGANIZATION_OWNERSHIP_MIGRATION_ID } from '@objectstack/spec/system';
 import { isExitSignal } from './format.js';
 import MigrateApply from '../commands/migrate/apply.js';
 import MigrateDuplicates from '../commands/migrate/duplicates.js';
 import MigrateFilesToReferences from '../commands/migrate/files-to-references.js';
 import MigrateMeta from '../commands/migrate/meta.js';
 import MigrateMultiValueColumns from '../commands/migrate/multi-value-columns.js';
+import MigrateOrganizationOwnership from '../commands/migrate/organization-ownership.js';
 import MigratePlan from '../commands/migrate/plan.js';
 import PluginTrustAdd from '../commands/plugin/trust/add.js';
 import PluginTrustList from '../commands/plugin/trust/list.js';
@@ -66,6 +71,8 @@ import '@objectstack/metadata';
 import '@objectstack/cloud-connection';
 import '@objectstack/plugin-hono-server';
 import '@objectstack/plugin-security';
+import '@objectstack/plugin-auth';
+import '@objectstack/spec/automation';
 
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
@@ -104,7 +111,7 @@ const LEGACY_FLOW = {
 
 let dir: string;
 const savedCwd = process.cwd();
-const CLEARED = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME'] as const;
+const CLEARED = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'OS_AUTH_SECRET'] as const;
 const SET: Record<string, string> = {
   NODE_ENV: 'production',
   OS_TELEMETRY_DB: '0',
@@ -448,6 +455,85 @@ describe('[#47291] `os migrate meta --stored` in a project without build output'
   }, CASE_TIMEOUT_MS);
 });
 
+const CEREMONY = { apply: ['--apply', '--backup-taken', '--plan-file'], id: ORGANIZATION_OWNERSHIP_MIGRATION_ID };
+
+/**
+ * A database as an earlier release left it, under the schema of this one: no
+ * marker, one organization, a row of the app's object with no owner in a column
+ * that takes none, and `sys_job` with the column it has lost since.
+ */
+async function ageDatabase(home: ConstructorParameters<typeof SqlDriver>[0]): Promise<void> {
+  await onDatabase(home, async (k) => {
+    await k('sys_migration').where({ id: CEREMONY.id }).delete();
+    await k('sys_organization').insert({ id: 'org_default', name: 'Default Organization', slug: 'default' });
+    await k.schema.alterTable('fx47247_thing', (t: any) => { t.string('organization_id').nullable().alter(); });
+    await k('fx47247_thing').insert({ id: 'thing1', title: 'Kept', organization_id: null });
+    await k.schema.alterTable('sys_job', (t: any) => { t.string('organization_id').nullable(); });
+  });
+}
+
+/** What the ceremony changes: the row's owner, the marker's row, and whether `sys_job` still has the column. */
+const ceremonyState = async (home: ConstructorParameters<typeof SqlDriver>[0]): Promise<Record<string, unknown>> => onDatabase(home, async (k) => ({
+  owner: (await k('fx47247_thing').where({ id: 'thing1' }).first('organization_id')).organization_id,
+  certified: (await k('sys_migration').where({ id: CEREMONY.id }).whereNotNull('verified_at').select('id')).length,
+  jobColumn: await k.schema.hasColumn('sys_job', 'organization_id'),
+}));
+/** A deployment with an auth secret, so the auth and security families are composed, as `os serve` composes them. */
+const withAuth = (): void => { process.env.OS_AUTH_SECRET = 'ceremony-47290-'.padEnd(40, 'x'); };
+const AGED = { owner: null, certified: 0, jobColumn: true };
+const CERTIFIED = { owner: 'org_default', certified: 1, jobColumn: false };
+
+/** The plan, then the plan applied, on `home`; `snapshot` reads the whole database the dry run must leave alone. */
+async function runCeremony(home: ConstructorParameters<typeof SqlDriver>[0], database: string, snapshot: () => Promise<unknown>): Promise<void> {
+  const planFile = join(dir, 'plan.json');
+  const before = await snapshot();
+  const { plan } = await runJson(MigrateOrganizationOwnership, ['--out', planFile]);
+  expect(plan.database).toContain(database);
+  expect(plan).toMatchObject({ organizations: 1, defaultOrganization: { id: 'org_default' } });
+  expect(plan.tables.find((t: any) => t.object === 'fx47247_thing')).toMatchObject({ rows: { total: 1, organizationNull: 1 } });
+  expect(await snapshot()).toEqual(before);
+  expect(await ceremonyState(home)).toEqual(AGED);
+
+  const { report: applied } = await runJson(MigrateOrganizationOwnership, [...CEREMONY.apply, planFile, '--out', join(dir, 'report.json')]);
+  expect(applied).toMatchObject({ complete: true, blocking: 0 });
+  expect(applied.database).toBe(plan.database);
+  expect(await ceremonyState(home)).toEqual(CERTIFIED);
+}
+
+describe('[#47290] os migrate organization-ownership on a default datasource declared by a SQLite filename', () => {
+  it('it plans the declared file, and the plan is applied there', async () => {
+    withAuth();
+    const file = join(dir, 'data', 'home.db');
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    await ageDatabase(sqlite(file));
+    await runCeremony(sqlite(file), file, async () => onDatabase(sqlite(file), async (k) => {
+      const tables = (await k('sqlite_master').where({ type: 'table' }).orderBy('name').select('name', 'sql'));
+      return Promise.all(tables.map(async (t: any) => [t.name, t.sql, await k(t.name).select('*')]));
+    }));
+    expect(await localTables()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a declared default that is down refuses the plan and the apply, and the local file does not stand in for it', async () => {
+    withAuth();
+    // A local file that IS an ObjectStack database, so a run that fell back to it would succeed.
+    writeArtifact({ driver: 'sqlite', config: { filename: './.objectstack/data/objectstack.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    const local = sqlite(join(dir, '.objectstack', 'data', 'objectstack.db'));
+    await ageDatabase(local);
+    const planFile = join(dir, 'plan.json');
+    await runJson(MigrateOrganizationOwnership, ['--out', planFile]);
+    writeArtifact({ driver: 'postgres', config: { host: '127.0.0.1', port: await closedPort(), database: 'fx47290', username: 'fx47290' } });
+    for (const argv of [['--out', join(dir, 'p2.json')], [...CEREMONY.apply, planFile, '--out', join(dir, 'r2.json')]]) {
+      const refused = await runJson(MigrateOrganizationOwnership, argv, 1);
+      expect(refused).toMatchObject({ error: 'boot_failed', reason: 'boot-failed' });
+      expect(refused.detail).toContain("'home47247'");
+    }
+    expect(readdirSync(dir).filter((name) => /2\.json$/.test(name))).toEqual([]);
+    expect(await ceremonyState(local)).toEqual(AGED);
+  }, CASE_TIMEOUT_MS);
+});
+
 if (!PG_URL) {
   describe('the same commands on a default datasource declared by host and port (live postgres)', () => {
     it.skipIf(!EXPECT_LIVE_DIALECTS)('is provisioned — set OS_TEST_POSTGRES_URL to run this cell', () => {
@@ -485,6 +571,35 @@ if (!PG_URL) {
       unbuild('with a config');
       expect(await runJson(MigrateMeta, ['--stored']))
         .toMatchObject({ database: `${server.hostname}:${port}/${LIVE_DATABASE}`, scanned: 1, canonical: 1 });
+    }, CASE_TIMEOUT_MS);
+
+    it.each([
+      ['host and port', (live: URL) => ({ host: live.hostname, port: Number(live.port || 5432), database: LIVE_DATABASE, username: LOGIN })],
+      ['url', (live: URL) => ({ url: `postgres://${LOGIN}@${live.host}/${LIVE_DATABASE}` })],
+    ])('[#47290] the ownership ceremony plans, writes and certifies the server, and leaves the local file alone: default declared by %s', async (_by, config) => {
+      withAuth();
+      const live = new URL(PG_URL);
+      live.pathname = `/${LIVE_DATABASE}`;
+      const home = { client: 'pg', connection: live.toString() } as const;
+      await onDatabase(home, (k) => k.raw(`DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION "${LOGIN}"`));
+      // The decoy: the local file is an ObjectStack database too, with an owner of its own to name.
+      const local = sqlite(join(dir, '.objectstack', 'data', 'objectstack.db'));
+      writeArtifact({ driver: 'sqlite', config: { filename: './.objectstack/data/objectstack.db' } });
+      await runJson(MigrateApply, ['--yes']);
+      await ageDatabase(local);
+
+      writeArtifact({ driver: 'postgres', config: config(live) });
+      await runJson(MigrateApply, ['--yes']);
+      await ageDatabase(home);
+      await runCeremony(home, `${live.hostname}:${live.port || 5432}/${LIVE_DATABASE}`, async () => onDatabase(home, async (k) => {
+        const { rows: columns } = await k.raw(`SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns
+          WHERE table_schema = 'public' ORDER BY 1, 2`);
+        const tables = [...new Set<string>(columns.map((c: any) => c.table_name))];
+        return [columns, await Promise.all(tables.map(async (t) => [t, await k(t).select('*')]))];
+      }));
+      expect(await ceremonyState(local)).toEqual(AGED);
+      // The report names the server, and so does the plan file it was run from.
+      expect(JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).database).toContain(LIVE_DATABASE);
     }, CASE_TIMEOUT_MS);
 
     it.each([

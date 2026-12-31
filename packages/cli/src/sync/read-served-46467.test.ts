@@ -77,6 +77,8 @@ describe('readServed', () => {
 
   it('stops on a read-only package, and on one that holds more than the synced types', async () => {
     expect(await stop({ writable: false })).toContain('read-only');
-    expect(await stop({ export: { jobs: [{}, {}], leftOut: [{ type: 'hook', count: 1 }, { type: 'syncable' }] } })).toContain('2 jobs, 1 hook');
+    const said = await stop({ export: { forms: [{ name: 'leave_request.new' }], jobs: [{ name: 'remind' }, { name: 'tidy' }, {}], leftOut: [{ type: 'hook', count: 1 }, { type: 'connector', count: 2 }, { type: 'syncable' }] } });
+    expect(said.split('\n').slice(0, -1)).toEqual([`'${ID}' also holds what cannot be synced:`, "form 'leave_request.new'", "job 'remind'", "job 'tidy'", '1 job', '1 hook', '2 items of the type connector']);
+    expect(said).toContain('Move the rest to another package, or delete it on the server.');
   });
 });
