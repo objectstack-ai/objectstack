@@ -125,8 +125,11 @@ name: Release
 # converges, and it merges through the ordinary queue like any other PR. A stale
 # window of up to six hours is the whole cost, and it is bounded on demand:
 # dispatch with `refresh_version_pr` when you want it current NOW (immediately
-# before a GA cut, say). The bookkeeping is not time-critical — the changesets
-# are already committed on main; #4935 is only their rendering.
+# before a GA cut, say). A tick that comes less than two hours after a refresh is
+# skipped, so it cannot throw away the checks that refresh is waiting for; the
+# window is then up to eight hours (`scripts/ci/version-pr-recent.mjs`). The
+# bookkeeping is not time-critical — the changesets are already committed on main;
+# #4935 is only their rendering.
 #
 # ⛔ THE DISPATCH COLLISION, AND WHY THERE IS AN INPUT FOR IT
 # ----------------------------------------------------------
@@ -145,7 +148,8 @@ name: Release
 #     dispatch WITH    `refresh_version_pr` → version-pr only, no deployment
 #     dispatch WITH    `snapshot_next`      → the snapshot lane only (end of file)
 #     dispatch WITHOUT either               → the repair lane, exactly as before
-#     schedule, the 6-hourly cron           → version-pr only
+#     schedule, the 6-hourly cron           → version-pr only (skipped within
+#                                             two hours of the last refresh)
 #     schedule, the daily cron              → the snapshot lane only (end of file)
 #     push to main                          → release-integrity (+ publish)
 #
@@ -388,12 +392,13 @@ jobs:
     # changed with the trigger (#11233) but did not go away: a scheduled tick can
     # still overlap the previous one if a refresh runs long, and an on-demand
     # dispatch is most likely to be fired precisely when someone is impatient
-    # with a tick already in flight. An evicted PENDING run is harmless here —
-    # this job regenerates the PR from scratch, so the newest run's result is the
-    # one that was wanted anyway.
+    # with a tick already in flight. `queue: max` because a tick can now decide to
+    # do nothing (the step after the checkout): by default it would first evict a
+    # waiting dispatch, and that refresh would be lost.
     concurrency:
       group: release-version-pr-${{ github.ref }}
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
       pull-requests: write
@@ -412,13 +417,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A tick within two hours of the last refresh does nothing: a refresh
+      # force-pushes the branch, which throws away the PR's finished checks. The
+      # rule and its reasons: the script's header. Every step below carries the
+      # guard, except the restore, which has nothing to do when nothing ran; the
+      # script's --self-test pins both.
+      - name: Skip a tick that follows a recent refresh
+        id: recent
+        if: github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci/version-pr-recent.mjs
+
       - name: Setup workspace
+        if: steps.recent.outputs.skip != 'true'
         uses: ./.github/actions/setup-workspace
 
       # Decides WHAT the version pass will bump, so it belongs on this lane too
       # (the publish lane runs it again — a gate on one lane is not a gate on
       # the other).
       - name: Verify Changesets "fixed" group covers every public package
+        if: steps.recent.outputs.skip != 'true'
         run: pnpm check:changeset-fixed
 
       # ══════════════════════════════════════════════════════════════════════
@@ -618,6 +637,7 @@ jobs:
       # this whole job is `schedule` / `workflow_dispatch` only.
       - name: Render the post-version tree
         id: post_version
+        if: steps.recent.outputs.skip != 'true'
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -705,7 +725,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate the post-version tree
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         run: |
           set -euo pipefail
 
@@ -925,7 +945,7 @@ jobs:
       # action's own Changesets CLI generation check runs against the
       # installed CLI too.
       - name: Stage the post-version changesets for the read rehearsal
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         run: |
           set -euo pipefail
           REHEARSAL="${RUNNER_TEMP}/changeset-read-rehearsal"
@@ -942,7 +962,7 @@ jobs:
 
       - name: Rehearse the version-PR changeset read on the post-version tree
         id: read_rehearsal
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         # ⛔ Keep this ref identical to the PR step's below. A rehearsal of a
         # different reader proves nothing about the one that runs.
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
@@ -952,7 +972,7 @@ jobs:
           github-token: no-credential-the-read-rehearsal-only-reads
 
       - name: Assert the read rehearsal found nothing left to version
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         env:
           HAS_CHANGESETS: ${{ steps.read_rehearsal.outputs.has-changesets }}
         run: |
@@ -1043,6 +1063,7 @@ jobs:
       # nested mapping (caught by check:workflow-status-functions' self-test).
       - name: 'Create or update the "chore: version packages" PR'
         id: changesets
+        if: steps.recent.outputs.skip != 'true'
         # PINNED BY COMMIT (#23282). v2 is the major upstream pairs with
         # @changesets/cli v3: its bundled reader reads `.changeset/pre/` and, in
         # `pre` mode, leaves those consumed changesets out of `hasChangesets`
