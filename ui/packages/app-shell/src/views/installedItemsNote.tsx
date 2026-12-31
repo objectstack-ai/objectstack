@@ -45,7 +45,7 @@
 
 import * as React from 'react';
 import { holderPackageOf } from './metadata-admin/permission-set-holder.js';
-import { StudioCounterpartLine, useOpensStudio } from './setup/studioCounterpartLine.js';
+import { StudioCounterpartLine, StudioSentenceLine, useOpensStudio } from './setup/studioCounterpartLine.js';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -167,10 +167,10 @@ export function InstalledItemsNote({ objectName, metadata, data, refreshKey, t }
 
   const opensStudio = useOpensStudio();
   if (!type || counted?.type !== type) return null;
-  const text = counted.count
-    ? sentence(t, type, counted.count)
-    : type === 'assignment_rule' && opensStudio
-      ? t('console.objectView.studioCounterpart.assignmentRule')
-      : null;
-  return text ? <StudioCounterpartLine text={text} type={type} t={t} data-testid="installed-items-note" /> : null;
+  if (counted.count) {
+    return <StudioCounterpartLine text={sentence(t, type, counted.count)} type={type} t={t} data-testid="installed-items-note" />;
+  }
+  return type === 'assignment_rule' && opensStudio
+    ? <StudioSentenceLine sentence="assignmentRule" type={type} t={t} data-testid="installed-items-note" />
+    : null;
 }

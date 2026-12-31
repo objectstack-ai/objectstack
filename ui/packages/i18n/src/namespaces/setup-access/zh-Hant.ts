@@ -1111,6 +1111,11 @@ const zhHant = {
         editRights: "在權限集裡檢視這個欄位的編輯權限",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "審批流程在應用搭建中設計。",
+      assignmentRule: "應用自帶的規則都在應用搭建中設計。",
+    },
   },
 };
 

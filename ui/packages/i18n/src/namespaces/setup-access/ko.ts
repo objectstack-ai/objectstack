@@ -1134,6 +1134,11 @@ const ko = {
         editRights: "권한 집합에서 이 필드의 편집 권한 보기",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "승인 플로우는 App Studio에서 디자인합니다.",
+      assignmentRule: "앱에 포함된 배정 규칙은 App Studio에서 디자인합니다.",
+    },
   },
 };
 

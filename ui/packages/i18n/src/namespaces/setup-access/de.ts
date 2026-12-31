@@ -1174,6 +1174,11 @@ const de = {
         editRights: "Bearbeitungsrechte dieses Felds in den Berechtigungssätzen ansehen",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Genehmigungs-Flows werden im App Studio gestaltet.",
+      assignmentRule: "Zuweisungsregeln, die Apps mitbringen, werden im App Studio gestaltet.",
+    },
   },
 };
 

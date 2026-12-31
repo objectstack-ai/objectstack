@@ -3968,11 +3968,6 @@ const en = {
         sharingRule_one: 'Installed apps have {{count}} sharing rule in force that is not in this list.',
         sharingRule_other: 'Installed apps have {{count}} sharing rules in force that are not in this list.',
       },
-      // objectstack#47493 — a Setup list whose other half is designed in Studio.
-      studioCounterpart: {
-        approvals: 'Approval flows are designed in App Studio.',
-        assignmentRule: 'Assignment rules that come with apps are designed in App Studio.',
-      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',

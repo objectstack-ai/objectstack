@@ -3231,11 +3231,6 @@ const ja = {
         sharingRule_one: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
         sharingRule_other: 'インストール済みアプリの共有ルールが {{count}} 件有効です。この一覧には表示されません。',
       },
-      // objectstack#47493 — a Setup list whose other half is designed in Studio.
-      studioCounterpart: {
-        approvals: '承認フローは App Studio で設計します。',
-        assignmentRule: 'アプリに付属する割り当てルールは App Studio で設計します。',
-      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "クラウドで管理されています。メンバーはこのページで追加してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",

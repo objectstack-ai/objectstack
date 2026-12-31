@@ -3421,11 +3421,6 @@ const ru = {
         sharingRule_many: 'В установленных приложениях действуют {{count}} правил общего доступа, которых нет в этом списке.',
         sharingRule_other: 'В установленных приложениях действуют правила общего доступа ({{count}}), которых нет в этом списке.',
       },
-      // objectstack#47493 — a Setup list whose other half is designed in Studio.
-      studioCounterpart: {
-        approvals: 'Потоки согласования настраиваются в App Studio.',
-        assignmentRule: 'Правила назначения из приложений настраиваются в App Studio.',
-      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "Управляется из облака: добавляйте людей здесь, на этой странице. У пользователей с отметкой «Не авторизован» только базовый доступ; назначьте им набор разрешений или должность.",

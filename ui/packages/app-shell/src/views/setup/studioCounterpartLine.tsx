@@ -14,12 +14,18 @@
  * - Approval Requests and Approval History, below: the flows that make them are
  *   designed in Studio. The delegations are left out: they are not a flow's.
  *
+ * The sentences that only lead to Studio are the lazy `setup-access`
+ * namespace's (`setupAccess.studioCounterpart.*`), because the console's first
+ * load pays for every word of the packs. Until they are in, the line stands at
+ * its height with no words, so the list under it does not move.
+ *
  * @module
  */
 
 import * as React from 'react';
 import { Info } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { useSetupAccessNamespace } from '@object-ui/i18n/namespaces/setup-access';
 import { usePermissions } from '@object-ui/permissions';
 import { useInSetupApp } from '../../console/setupApp.js';
 import { StudioReturnButton, useStudioReturnPath } from '../StudioReturnButton.js';
@@ -38,8 +44,8 @@ export function useOpensStudio(): boolean {
 }
 
 export interface StudioCounterpartLineProps {
-  /** What Studio holds, in one sentence. */
-  text: string;
+  /** What Studio holds, in one sentence; `null` while its words load. */
+  text: string | null;
   /** The Studio metadata type whose list the link opens, across packages. */
   type: string;
   t: Translate;
@@ -58,8 +64,8 @@ export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: 
     >
       <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1">
-        {text}
-        {opensStudio && !back && (
+        {text ?? '\u00a0'}
+        {text !== null && opensStudio && !back && (
           <>
             {' '}
             <Link
@@ -78,6 +84,16 @@ export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: 
   );
 }
 
+/**
+ * The line whose sentence is `setupAccess.studioCounterpart.<sentence>`. When
+ * those words cannot be fetched it holds the link alone, never a raw key.
+ */
+export function StudioSentenceLine({ sentence, ...line }: Omit<StudioCounterpartLineProps, 'text'> & { sentence: 'approvals' | 'assignmentRule' }): React.ReactElement {
+  const { status } = useSetupAccessNamespace();
+  const text = status === 'loading' ? null : status === 'failed' ? '' : line.t(`setupAccess.studioCounterpart.${sentence}`);
+  return <StudioCounterpartLine {...line} text={text} />;
+}
+
 /** The Setup lists of what approval flows made. */
 const APPROVAL_RECORD_OBJECTS: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_approval_action']);
 
@@ -90,5 +106,5 @@ export function ApprovalFlowsLine({ objectName, t }: { objectName: string; t: Tr
   const inSetup = useInSetupApp();
   const opensStudio = useOpensStudio();
   if (!inSetup || !opensStudio || !APPROVAL_RECORD_OBJECTS.has(objectName)) return null;
-  return <StudioCounterpartLine text={t('console.objectView.studioCounterpart.approvals')} type="flow" t={t} data-testid="approval-flows-line" />;
+  return <StudioSentenceLine sentence="approvals" type="flow" t={t} data-testid="approval-flows-line" />;
 }
