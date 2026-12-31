@@ -17,7 +17,7 @@ metadata:
   tags: agent, tool, skill, knowledge, context-pack, llm, embedding, mcp
 ---
 
-# ObjectStack AI Protocol
+# AI Agent Design
 
 > **☁️ marks a cloud / Enterprise surface**: the in-product `ask` / `build`
 > agents, chat, `/api/v1/ai/*`.
@@ -175,7 +175,7 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 - **Ordering hits for the asker, what a hit brings, an app's own passages**:
   [references/knowledge-sources.md](./references/knowledge-sources.md).
 
-## Pitfalls
+## Common Pitfalls
 
 1. **Naming a provider.** Sampling sits under an agent's `model` (`temperature`
    0–2, `maxTokens`); the deployment's AI settings choose the provider, so
