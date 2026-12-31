@@ -9,7 +9,7 @@ const manifest = {
   version: 1,
   label: 'Authentication',
   icon: 'LockKeyhole',
-  description: 'Sign-in, registration, and built-in auth feature controls.',
+  description: 'How people register and sign in, and the rules for passwords and sessions. Change it when you want to open up or tighten sign-in. It affects everyone in the whole system.',
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',
