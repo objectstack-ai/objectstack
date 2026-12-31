@@ -82,14 +82,18 @@ export interface TextLength {
 /**
  * The length of a text column by the catalog's `DATA_TYPE`, `CHARACTER_MAXIMUM_LENGTH`
  * and `CHARACTER_SET_NAME`; `undefined` for another column, an `enum` included, and
- * where the catalog gives none. A `char` counts characters, a binary column bytes. A
- * `text` counts the bytes of its own character set: those of a UTF-8 one are known
- * here, and for another one no text is judged longer than its characters.
+ * where the catalog gives none. A `char` counts characters. A `text` counts the bytes
+ * of its own character set, and a binary column those of `spoken`, the session's
+ * `character_set_connection`, in which MySQL stores a text there: four `\u00e9` fit a
+ * `varbinary(4)` over latin1, and two over UTF-8. The bytes of UTF-8 are known here;
+ * for another set, or none, no text is judged longer than its characters.
  */
-export function mysqlTextLength(type: string, length: number | string | null, charset: string | null | undefined): TextLength | undefined {
+export function mysqlTextLength(
+  type: string, length: number | string | null, charset: string | null | undefined, spoken: string | null | undefined,
+): TextLength | undefined {
   if (length == null || !/char|binary|text|blob/i.test(type)) return undefined;
   const text = !/binary|blob/i.test(type);
-  return { most: Number(length), text, bytes: !text || (/text/i.test(type) && /^utf8/i.test(charset ?? '')) };
+  return { most: Number(length), text, bytes: (!text || /text/i.test(type)) && /^utf8/i.test((text ? charset : spoken) ?? '') };
 }
 
 /** Whether MySQL, without strict mode, cuts `value` in a column of `length`, as strict mode refuses it. A number is stored as its text, and `json` says that any value is. */

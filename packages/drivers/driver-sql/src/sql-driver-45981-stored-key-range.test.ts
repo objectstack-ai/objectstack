@@ -297,6 +297,65 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
   }
 });
 
+// [#47313] MySQL stores a text in a binary column in the bytes of the connection's character set.
+declareDialectCell(MYSQL_CELL, 'a text in a binary column', (cell) => {
+  const BYTES = 'os47313_bytes';
+  const E = '\u00e9';
+  const HAN = '\u4e2d';
+  for (const mode of ['', 'STRICT_TRANS_TABLES']) {
+    // How the character set is chosen, the longest text that four bytes hold, and what is one longer.
+    for (const [label, charset, names, held, longer] of [
+      ['as it is', undefined, undefined, E.repeat(2), E.repeat(3)],
+      ['charset latin1', 'latin1', undefined, E.repeat(4), E.repeat(5)],
+      ['set names latin1', undefined, 'latin1', E.repeat(4), E.repeat(5)],
+      ['charset gbk', 'gbk', undefined, HAN.repeat(2), HAN.repeat(5)],
+    ] as const) {
+      it(`${cell.label}, sql_mode '${mode}', connection ${label}: what fits is stored whole, and what does not is refused`, { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+        const { connection, ...config } = cell.config() as { connection: string };
+        const url = new URL(connection);
+        if (charset) url.searchParams.set('charset', charset);
+        const session = [`set session sql_mode = '${mode}'`, ...(names ? [`set names ${names}`] : [])];
+        const driver = new SqlDriver({
+          ...config, connection: url.toString(), schemaMode: 'external',
+          pool: {
+            min: 0, max: 1,
+            afterCreate: (conn: { query: (sql: string, done: (err: unknown) => void) => void }, done: (err: unknown, conn: unknown) => void) => {
+              const next = (at: number): void => { if (at === session.length) done(null, conn); else conn.query(session[at]!, (err) => (err ? done(err, conn) : next(at + 1))); };
+              next(0);
+            },
+          },
+        } as never);
+        (driver as unknown as { logger: unknown }).logger = SILENT;
+        const run = (sql: string) => driver.getKnex().raw(sql);
+        // As MySQL holds them, in the set the connection speaks.
+        const stored = async (column: string) => {
+          const [rows] = (await run(`select convert(${column} using ${charset ?? names ?? 'utf8mb4'}) as text from ${BYTES} order by title`)) as unknown as [Array<{ text: string }>];
+          return rows.map(({ text }) => text);
+        };
+        try {
+          await run(`drop table if exists ${BYTES}`);
+          await run(`create table ${BYTES} (id varbinary(4) primary key, title varchar(20), parent varbinary(4), small tinyblob)`);
+          const lookup = { type: 'lookup', reference: BYTES };
+          driver.registerExternalObject({
+            name: BYTES, external: { remoteName: BYTES }, fields: { id: { type: 'text' }, title: { type: 'text' }, parent: lookup, small: lookup },
+          } as never);
+          await driver.bulkCreate(BYTES, [{ id: 'a', title: '1', parent: held }, { id: held, title: '2', parent: 'abcd' }], BYPASS);
+          await driver.update(BYTES, 'a', { small: held }, BYPASS);
+          const before = [await stored('id'), await stored('parent'), await stored('small')];
+          expect(before).toEqual([['a', held], [held, 'abcd'], [held, null]]);
+          await expect(driver.create(BYTES, { id: longer, title: '3' }, BYPASS)).rejects.toMatchObject(refusing('id', 'max_length'));
+          await expect(driver.create(BYTES, { id: 'b', title: '3', parent: longer }, BYPASS)).rejects.toMatchObject(refusing('parent', 'max_length'));
+          await expect(driver.update(BYTES, 'a', { parent: longer }, BYPASS)).rejects.toMatchObject(refusing('parent', 'max_length'));
+          expect([await stored('id'), await stored('parent'), await stored('small')]).toEqual(before);
+        } finally {
+          await run(`drop table if exists ${BYTES}`);
+          await driver.disconnect();
+        }
+      });
+    }
+  }
+});
+
 describe('the rule, with no server', () => {
   it('reads the range from the column type', () => {
     for (const [type, least, most, scale] of [
@@ -333,8 +392,8 @@ describe('the rule, with no server', () => {
   });
 
   it('[#47313] judges a text by the length its column counts', () => {
-    const cut = (type: string, most: number | string | null, charset: string | null, value: unknown, json = false) => {
-      const length = mysqlTextLength(type, most, charset);
+    const cut = (type: string, most: number | string | null, charset: string | null, value: unknown, json = false, spoken: string | null = 'utf8mb4') => {
+      const length = mysqlTextLength(type, most, charset, spoken);
       return length && isCut(value, length, json);
     };
     for (const [type, most, charset, value, json, expected] of [
@@ -347,6 +406,14 @@ describe('the rule, with no server', () => {
       ['varchar', null, 'utf8mb4', 'abcd', false, undefined], ['enum', 3, 'utf8mb4', 'abcd', false, undefined], ['json', null, null, 'abcd', true, undefined],
     ] as const) {
       expect(cut(type, most, charset as string | null, value, json), `${type}(${most}) ${charset} ${JSON.stringify(value)}`).toBe(expected);
+    }
+    // Bytes in a binary column are those of the connection, and a `text` has its own.
+    for (const [type, charset, spoken, fits] of [
+      ['varbinary', null, 'utf8mb4', 1], ['blob', null, 'utf8mb3', 1], ['varbinary', null, 'latin1', 3], ['binary', null, 'latin1', 3],
+      ['blob', null, 'latin1', 3], ['varbinary', null, null, 3], ['text', 'utf8mb4', 'latin1', 1], ['varchar', 'utf8mb4', 'latin1', 3],
+    ] as const) {
+      const judged = [1, 2, 3, 4].filter((count) => !cut(type, 3, charset, '\u00e9'.repeat(count), false, spoken));
+      expect(Math.max(...judged), `${type} ${charset} over ${spoken}`).toBe(fits);
     }
     const started = performance.now();
     expect(cut('varchar', 3, 'utf8mb4', `${' '.repeat(200_000)}x`)).toBe(true);
