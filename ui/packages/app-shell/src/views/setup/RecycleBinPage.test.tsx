@@ -16,7 +16,7 @@
  *   next one and appends it.
  * - Restore is a restore, never a create; a refusal says why, by label.
  * - Empty asks first, then reports how many it removed.
- * - Below `sm` both lists are cards with the same facts and the same Restore,
+ * - In a narrow panel both lists are cards with the same facts and the same Restore,
  *   and the table is hidden (objectstack#47384).
  * - objectstack#39474 — with the SDK's `recycleBin.overview`, the page opens on
  *   every managed object's entries, newest first, with an Object column and
@@ -546,16 +546,16 @@ describe("Setup → Recycle bin: an action the object's required permission refu
   });
 });
 
-describe('Setup → Recycle bin: cards on a phone (objectstack#47384)', () => {
+describe('Setup → Recycle bin: cards in a narrow panel (objectstack#47384)', () => {
   const pack = PACKS.zh;
   const page = pack.recycleBin.page;
 
-  it('one object: a card per record, its facts by label, Restore last; the table is hidden below sm', async () => {
+  it('one object: a card per record, its facts by label, Restore last; the table is hidden while they show', async () => {
     renderPage('zh-Hans', MANAGER, '?object=crm_lead');
     const table = await screen.findByTestId('recycle-bin-entries');
-    expect(table).toHaveClass('max-sm:hidden');
+    expect(table).toHaveClass('hidden', '@xl:table');
     const list = screen.getByTestId('recycle-bin-cards');
-    expect(list).toHaveClass('sm:hidden');
+    expect(list).toHaveClass('@xl:hidden');
     const cards = within(list).getAllByTestId('recycle-bin-card');
     expect(cards).toHaveLength(2);
     expect(within(cards[0]).getByText('Lead 1')).toBeInTheDocument();
@@ -576,9 +576,9 @@ describe('Setup → Recycle bin: cards on a phone (objectstack#47384)', () => {
     try {
       renderPage('zh-Hans', MANAGER);
       const table = await screen.findByTestId('recycle-bin-overview-entries');
-      expect(table).toHaveClass('max-sm:hidden');
+      expect(table).toHaveClass('hidden', '@xl:table');
       const list = screen.getByTestId('recycle-bin-overview-cards');
-      expect(list).toHaveClass('sm:hidden');
+      expect(list).toHaveClass('@xl:hidden');
       const cards = within(list).getAllByTestId('recycle-bin-card');
       expect(within(cards[0]).getAllByRole('term').map((el) => el.textContent)).toEqual([
         page.colObject, page.colDeletedBy, page.colDeletedAt, page.colKeptUntil,

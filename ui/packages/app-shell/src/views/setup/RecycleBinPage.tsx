@@ -20,7 +20,8 @@
  * - Restore is the delete toast's own Undo (`recordDelete.undo`): a restore
  *   under the original ids, never a create, and a refusal says why in the
  *   user's language, naming objects and fields by label.
- * - On a phone both lists are cards instead of a table, Restore under each
+ * - Where the panel is too narrow for the table (a phone, a tablet beside the
+ *   object list) both lists are cards instead, Restore under each
  *   record (objectstack#47384).
  * - Empty asks first, says it is permanent, and reports how many it removed.
  * - Restore and Empty are each offered only where the server serves the caller
@@ -221,7 +222,7 @@ function usePeopleLookUp(
 }
 
 /**
- * One deleted record on a phone, where the table's columns do not fit and its
+ * One deleted record where the table's columns do not fit the panel and its
  * Restore button sat outside the screen: the record's name, its facts one per
  * line, and Restore under them. It takes the table's own values and Restore.
  */
@@ -431,7 +432,7 @@ export function RecycleBinSection({
   } else {
     body = (
       <>
-        <table className="w-full text-sm max-sm:hidden" data-testid="recycle-bin-entries">
+        <table className="hidden w-full text-sm @xl:table" data-testid="recycle-bin-entries">
           <thead>
             <tr className="border-b text-left rtl:text-right text-xs text-muted-foreground">
               <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colRecord')}</th>
@@ -481,7 +482,7 @@ export function RecycleBinSection({
             })}
           </tbody>
         </table>
-        <ul className="divide-y sm:hidden" data-testid="recycle-bin-cards">
+        <ul className="divide-y @xl:hidden" data-testid="recycle-bin-cards">
           {read.entries.map((entry) => (
             <EntryCard
               key={entry.id}
@@ -528,7 +529,7 @@ export function RecycleBinSection({
           </Button>
         </div>
       )}
-      <div className="overflow-x-auto px-4 py-3">{body}</div>
+      <div className="@container overflow-x-auto px-4 py-3">{body}</div>
 
       <AlertDialog open={confirmEmpty} onOpenChange={setConfirmEmpty}>
         <AlertDialogContent data-testid="recycle-bin-empty-dialog">
@@ -703,7 +704,7 @@ export function RecycleBinOverview({
   } else {
     body = (
       <>
-        <table className="w-full text-sm max-sm:hidden" data-testid="recycle-bin-overview-entries">
+        <table className="hidden w-full text-sm @xl:table" data-testid="recycle-bin-overview-entries">
           <thead>
             <tr className="border-b text-left rtl:text-right text-xs text-muted-foreground">
               <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colRecord')}</th>
@@ -760,7 +761,7 @@ export function RecycleBinOverview({
             })}
           </tbody>
         </table>
-        <ul className="divide-y sm:hidden" data-testid="recycle-bin-overview-cards">
+        <ul className="divide-y @xl:hidden" data-testid="recycle-bin-overview-cards">
           {read.entries.map((entry) => {
             const canRestore = !!recycleBinRestoreOf(
               adapter as Parameters<typeof recycleBinRestoreOf>[0],
@@ -799,7 +800,7 @@ export function RecycleBinOverview({
     <div data-testid="recycle-bin-overview">
       <h2 className="text-base font-semibold">{t('recycleBin.page.allTitle')}</h2>
       <div className="mt-4 rounded-md border">
-        <div className="overflow-x-auto px-4 py-3">{body}</div>
+        <div className="@container overflow-x-auto px-4 py-3">{body}</div>
       </div>
     </div>
   );
