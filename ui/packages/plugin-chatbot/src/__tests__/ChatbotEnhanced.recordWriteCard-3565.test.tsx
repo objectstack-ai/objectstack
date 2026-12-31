@@ -816,7 +816,7 @@ describe('ChatbotEnhanced — the record-write card after a failed press (object
     const view = render(<Harness pendingActionId={pendingActionId} onOpenRecordForm={onOpenRecordForm} />);
     fireEvent.click(screen.getByTestId(button));
     await waitFor(() => expect(screen.getByTestId('record-write-decision')).toHaveAttribute('data-state', 'error'));
-    expect(await screen.findByTestId('record-write-cancel')).toBeEnabled();
+    await waitFor(() => expect(screen.getByTestId('record-write-cancel')).toBeEnabled());
     return { onOpenRecordForm, view };
   }
 
