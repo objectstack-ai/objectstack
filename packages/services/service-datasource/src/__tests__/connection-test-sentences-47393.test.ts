@@ -146,19 +146,19 @@ describe('the sentence', () => {
   });
 
   describe.each([
-    ['a connection string', { config: { url: 'mysql://app:12/34@db.example.com/crm' } }],
-    ['a connection string beside a host field', { config: { url: 'mysql://app:12/34@db.example.com/crm', host: 'db.example.com' } }],
-    ['a connection string given as the secret', { config: { host: 'db.example.com' }, secret: 'mysql://app:12/34@db.example.com/crm' }],
-    ['a host field', { config: { host: 'app:12@db.example.com' } }],
-    ["Oracle's connect string", { config: { connectString: 'app/12@db.example.com' } }],
+    ['a connection string', { config: { url: 'mysql://app:pa/ss@db.example.com/crm' } }],
+    ['a connection string beside a host field', { config: { url: 'mysql://app:pa/ss@db.example.com/crm', host: 'db.example.com' } }],
+    ['a connection string given as the secret', { config: { host: 'db.example.com' }, secret: 'mysql://app:pa/ss@db.example.com/crm' }],
+    ['a host field', { config: { host: 'app:pass@db.example.com' } }],
+    ["Oracle's connect string", { config: { connectString: 'app/pass@db.example.com' } }],
   ])('names no place where the address cannot be read: %s', (_how, unreadable) => {
     it.each([
       ['an error that names a host', coded('getaddrinfo ENOTFOUND app', 'ENOTFOUND', { hostname: 'app' }), 'Host not found. Check'],
-      ['an error that names an address and a port', coded('connect ECONNREFUSED 127.0.0.1:12', 'ECONNREFUSED', { address: '127.0.0.1', port: 12 }), 'Connection refused. Check'],
+      ['an error that names an address and a port', coded('connect ECONNREFUSED 192.0.2.10:3306', 'ECONNREFUSED', { address: '192.0.2.10', port: 3306 }), 'Connection refused. Check'],
     ])('%s', (_what, error, opening) => {
       const sentence = connectionTestSentence(connectionTestFailureOf(error), unreadable, 'en');
       expect(sentence.startsWith(opening), sentence).toBe(true);
-      expect(sentence).not.toMatch(/\bapp\b|12|127\.0/);
+      expect(sentence).not.toMatch(/\bapp\b|\bpa(ss)?\b|192\.0|3306/);
     });
   });
 
