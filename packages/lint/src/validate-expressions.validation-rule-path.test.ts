@@ -125,12 +125,12 @@ describe('a validation rule\'s expression finding carries a key path (#27643)', 
     expect(onRule[0]!.path).toBeUndefined();
   });
 
-  it('a finding off a validation rule gains no path', () => {
+  it("a finding on a field carries the field's own key path, never a rule's", () => {
     const issues = validateStackExpressions({
       objects: [obj([], { fields: { amount: { type: 'formula', label: 'F', expression: 'amount * 2' } } })],
     });
     expect(issues.length).toBeGreaterThan(0);
-    for (const i of issues) expect(i.path).toBeUndefined();
+    for (const i of issues) expect(i.path).toBe('objects[0].fields.amount.expression');
   });
 
   it('reaches the publish gate: located at the rule\'s key path, the top-level index re-spelled by name', () => {

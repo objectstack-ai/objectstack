@@ -28,6 +28,7 @@ import {
   checkWebhookCompleteness,
   type CompletenessFinding,
 } from '@objectstack/spec/kernel';
+import type { UserTextParams } from './finding-user-text.js';
 import { subjectCollection } from './subject-reads.js';
 
 export type FunctionalCompletenessSeverity = 'error' | 'warning';
@@ -42,6 +43,8 @@ export interface FunctionalCompletenessFinding {
   path: string;
   message: string;
   hint: string;
+  /** The names a field finding's user-facing sentence interpolates (`validate-functional-completeness.user-text.ts`). */
+  userTextParams?: UserTextParams;
 }
 
 type AnyRec = Record<string, unknown>;
@@ -63,11 +66,18 @@ function entriesOf(v: unknown): Array<{ name: string; def: AnyRec; key: string }
   return [];
 }
 
+/** The name an author knows an entry by: its label, else its API name. */
+function shownName(entry: { name: string; def: AnyRec }): string {
+  const { label } = entry.def;
+  return typeof label === 'string' && label.trim() ? label : entry.name;
+}
+
 function push(
   out: FunctionalCompletenessFinding[],
   found: CompletenessFinding[],
   where: string,
   basePath: string,
+  userTextParams?: UserTextParams,
 ): void {
   for (const f of found) {
     out.push({
@@ -77,6 +87,7 @@ function push(
       path: `${basePath}.${f.path}`,
       message: f.message,
       hint: f.fix,
+      ...(userTextParams ? { userTextParams } : {}),
     });
   }
 }
@@ -105,6 +116,7 @@ export function validateFunctionalCompleteness(
         checkFieldCompleteness(field.def),
         `object "${obj.name}" › fields.${field.name}`,
         `objects[${oi}].fields${field.key}`,
+        { object: shownName(obj), field: shownName(field) },
       );
     }
   }

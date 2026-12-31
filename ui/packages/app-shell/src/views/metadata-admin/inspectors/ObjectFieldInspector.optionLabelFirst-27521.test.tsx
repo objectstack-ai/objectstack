@@ -31,6 +31,11 @@ import { ObjectFieldInspector } from './ObjectFieldInspector';
 // The pinyin dictionary a Chinese label derives through, resident before any
 // case, as it is once a Console door has fetched it (objectstack#29690).
 import { loadHanRomanizer } from '../romanizeHan';
+// The source's dynamic imports, loaded at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 await loadHanRomanizer();
 
 afterEach(cleanup);
@@ -153,15 +158,24 @@ describe('ObjectFieldInspector · a Chinese option label derives its value by pi
     fireEvent.change(labels()[0], { target: { value: '进行中' } });
     fireEvent.click(add);
     fireEvent.change(labels()[1], { target: { value: '已完成' } });
-    expect(values().map((v) => v.value)).toEqual(['jinxing_zhong', 'yi_wancheng']);
+    expect(values().map((v) => v.value)).toEqual(['jinxingzhong', 'yiwancheng']);
     expect(savedOptions()).toEqual([
-      { value: 'jinxing_zhong', label: '进行中' },
-      { value: 'yi_wancheng', label: '已完成' },
+      { value: 'jinxingzhong', label: '进行中' },
+      { value: 'yiwancheng', label: '已完成' },
     ]);
     expect(FieldSchema.safeParse({ name: 'stage', type: 'select', label: '阶段', options: savedOptions() }).success).toBe(true);
 
     fireEvent.change(values()[1], { target: { value: 'done' } });
     fireEvent.change(labels()[1], { target: { value: '已完成了' } });
     expect(savedOptions()[1]).toEqual({ value: 'done', label: '已完成了' });
+  });
+
+  // objectstack#47338 — the segmenter read `待到访` as `待到` + `访`.
+  it('a Chinese word is one run in the value; Latin beside it stays its own word', async () => {
+    const { savedOptions } = renderField('state', { state: { type: 'select', label: 'State' } });
+    fireEvent.change(labels()[0], { target: { value: '待到访' } });
+    expect(savedOptions()).toEqual([{ value: 'daidaofang', label: '待到访' }]);
+    fireEvent.change(labels()[0], { target: { value: 'VIP 客户' } });
+    expect(savedOptions()).toEqual([{ value: 'vip_kehu', label: 'VIP 客户' }]);
   });
 });
