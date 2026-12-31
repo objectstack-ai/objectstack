@@ -18,7 +18,7 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
-import { DATE_TEXT_REACHES, registerDateTextEquality } from './date-text-equality';
+import { DATE_TEXT_REACHES, registerDateTextEquality, registerDateTextOrdering } from './date-text-equality';
 import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
@@ -158,10 +158,12 @@ type Reading = (origin: TextOrigin) => EvaluationReading;
 
 function newReading(mixed?: MixedNumberReading): Reading {
   const built: Partial<Record<TextOrigin, EvaluationReading>> = {};
+  const dateText = () => activeBinding.dateText;
+  const isDateText = (text: string) => coercionFor(text, 'temporal') === 'date';
   return (origin) => (built[origin] ??= {
-    env: registerDateTextEquality(
-      buildEnvReading(() => activeBinding, mixed, origin),
-      () => activeBinding.dateText, (text) => coercionFor(text, 'temporal') === 'date',
+    env: registerDateTextOrdering(
+      registerDateTextEquality(buildEnvReading(() => activeBinding, mixed, origin), dateText, isDateText),
+      dateText, isDateText,
     ),
     programs: new Map(),
   });
@@ -3819,15 +3821,21 @@ export const celEngine: DialectEngine = {
       };
       try {
         let raw: unknown;
+        let fault: { readonly err: unknown; readonly source: string | undefined } | undefined;
         for (const reach of DATE_TEXT_REACHES) {
           const dateText: DateTextReading = { reach, decided: false };
           try {
             raw = run(dateText);
             break;
           } catch (err) {
-            // #47111, #47316 — a date that is equal now can lead to a branch that faults.
-            // Such a row is asked as before, and keeps the answer, or the fault, it had.
-            if (!dateText.decided) throw err;
+            // #47111, #47316, #47410 — a date that is read now can lead to a branch that
+            // faults. Such a row is asked as before, and keeps the answer it had. Where it
+            // had none, the first fault is told: it is the one past the comparisons that
+            // are right.
+            fault ??= { err, source: readSource };
+            if (dateText.decided) continue;
+            readSource = fault.source;
+            throw fault.err;
           }
         }
         return { ok: true, value: coerce(raw) as T };

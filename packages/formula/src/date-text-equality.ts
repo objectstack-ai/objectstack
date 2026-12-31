@@ -28,8 +28,12 @@
  * where it finds no equal, the texts that name the very date beside them are
  * exchanged for it and cel-js is asked again. So cel-js still decides everything,
  * lists in lists included, and only that one reading is added.
+ *
+ * [#47410] `<`, `<=`, `>` and `>=` read a date's text beside a date the same way
+ * ({@link registerDateTextOrdering}). cel-js has no answer there but a fault.
  */
 
+import { EvaluationError } from '@marcbachmann/cel-js';
 import type { ASTNode, Environment } from '@marcbachmann/cel-js';
 
 // A global of every host this runs on; the package compiles without the DOM's typings.
@@ -38,15 +42,15 @@ declare const console: { warn(message: string): void };
 /**
  * Where a date's text beside a date is read as a date. A row that faults is asked
  * again with the next, which is how it answered before (`celEngine.evaluate`):
- * first also inside lists and maps (#47316), then only by the operator itself
- * (#47111), then nowhere.
+ * first by the ordering operators too (#47410), then by equality alone, also inside
+ * lists and maps (#47316), then only by the operator itself (#47111), then nowhere.
  */
-export const DATE_TEXT_REACHES = ['members', 'operands', 'none'] as const;
+export const DATE_TEXT_REACHES = ['ordering', 'members', 'operands', 'none'] as const;
 
 /** How the evaluation now running reads a date's text beside a date. */
 export interface DateTextReading {
   readonly reach: (typeof DATE_TEXT_REACHES)[number];
-  /** Set once an answer depended on {@link reach}: with `none`, a comparison had come out the other way. */
+  /** Set once an answer depended on {@link reach}: with `none`, a comparison had come out the other way, or faulted. */
   decided: boolean;
   /** True while a list, a map or an `in` is compared: the ones inside it are part of that question. */
   comparing?: boolean;
@@ -80,6 +84,48 @@ export function registerDateTextEquality(
   return env;
 }
 
+/** The answer of each ordering operator for two moments. */
+const ORDERINGS = {
+  '<': (a: number, b: number) => a < b,
+  '<=': (a: number, b: number) => a <= b,
+  '>': (a: number, b: number) => a > b,
+  '>=': (a: number, b: number) => a >= b,
+} as const;
+
+/**
+ * [#47410] `<`, `<=`, `>` and `>=` between a date's text and a date, by the rule of
+ * {@link registerDateTextEquality}. cel-js has no overload for the pair and faults;
+ * what is no date here (other text, an invalid Date) keeps that very fault, so it
+ * never passes for an answer. Text beside text is ordered as text, by cel-js.
+ */
+export function registerDateTextOrdering(
+  env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText,
+): Environment {
+  const moment = 'google.protobuf.Timestamp';
+  for (const [operator, answer] of Object.entries(ORDERINGS)) {
+    const order = (left: string | Date, right: string | Date, ast: ASTNode): boolean => {
+      const current = reading();
+      const [a, b] = [left, right].map((side) =>
+        side instanceof Date ? side.getTime() : isDateText(side) ? new Date(side.trim()).getTime() : NaN);
+      if (current?.reach !== 'ordering' || Number.isNaN(a) || Number.isNaN(b)) {
+        // As cel-js words it: an operand whose type the check knew has no `dyn<…>`.
+        const { leftStaticType, rightStaticType } = ast as ASTNode & { leftStaticType?: unknown; rightStaticType?: unknown };
+        const type = (side: string | Date, known: unknown) => String(known ?? `dyn<${side instanceof Date ? moment : 'string'}>`);
+        throw new EvaluationError({
+          code: 'no_such_overload',
+          message: `no such overload: ${type(left, leftStaticType)} ${operator} ${type(right, rightStaticType)}`,
+          node: ast,
+        });
+      }
+      current.decided = true;
+      return answer(a, b);
+    };
+    env.registerOperator(`dyn<string> ${operator} ${moment}`, order);
+    env.registerOperator(`${moment} ${operator} dyn<string>`, order);
+  }
+  return env;
+}
+
 type Compare = (a: unknown, b: unknown, ast: unknown, evaluator: unknown) => boolean;
 
 /**
@@ -98,6 +144,9 @@ interface OverloadSet {
   add(overload: Overload): void;
 }
 
+/** The reaches at which a member of a list or a map is read as a date. */
+const READS_MEMBERS: ReadonlySet<DateTextReading['reach']> = new Set(['ordering', 'members']);
+
 /**
  * Give `in` a list, and `==` and `!=` of two lists or two maps, the rule of
  * {@link registerDateTextEquality}. The wrap lives in the overload sets of this
@@ -107,7 +156,7 @@ interface OverloadSet {
 function readMembersAsDates(env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText): void {
   const wrap = (equal: Compare, equalAsDates: Compare): Compare => (a, b, ast, evaluator) => {
     const current = reading();
-    if (current?.reach !== 'members' || current.comparing) return equal(a, b, ast, evaluator);
+    if (!current || !READS_MEMBERS.has(current.reach) || current.comparing) return equal(a, b, ast, evaluator);
     current.comparing = true;
     try {
       if (equal(a, b, ast, evaluator)) return true;
