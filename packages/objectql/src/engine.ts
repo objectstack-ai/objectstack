@@ -2170,6 +2170,16 @@ export class ObjectQL implements IObjectQLEngine {
    * function (`applyArtifactForwardConversions`, `@objectstack/metadata-core`),
    * never by a second table.
    *
+   * ## An app of several packages whose wrapper declares none
+   *
+   * The body the marketplace serves for such an app has `packages[]` and no
+   * range of its own; each `packages[i].manifest` declares one. The same rule
+   * is asked per package: one that declares a range converts under that range,
+   * so a key retired before the package was authored is still refused in it,
+   * and one that declares none is not converted, as on its own. A wrapper that
+   * does declare a range decides for every package in it, as the artifact
+   * doors do.
+   *
    * Idempotent: a body an artifact door already converted comes back by
    * reference with no notice, so the two doors never print one conversion
    * twice. Copy-on-write: untouched branches (`plugins`, code) are shared.

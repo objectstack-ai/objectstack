@@ -82,15 +82,77 @@ export interface PackageRegistrationHost {
   registerMetadataCollections: ObjectQL['registerMetadataCollections'];
 }
 
+/** What {@link convertPackageBodyForward} and its helpers read off the engine. */
+type ConversionHost = Pick<PackageRegistrationHost, 'registrationConversionWarned' | 'logger'>;
+
 /** The body of `ObjectQL#convertPackageBodyForward`; the method's docblock there is its contract. */
-export function convertPackageBodyForward(
-  this: Pick<PackageRegistrationHost, 'registrationConversionWarned' | 'logger'>,
-  body: any,
-): any {
+export function convertPackageBodyForward(this: ConversionHost, body: any): any {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
-    if (resolveDeclaredRange(body) === null) return body;
+    if (resolveDeclaredRange(body) === null) {
+        return Array.isArray(body.packages) ? convertEachPackageForward(this, body) : body;
+    }
     const result = applyArtifactForwardConversions(body);
-    if (result.notices.length === 0) return result.definition;
+    warnConvertedForward(this, body, result);
+    return result.definition;
+}
+
+/**
+ * An app of several packages whose wrapper declares no range: each
+ * `packages[i].manifest` that declares one converts under ITS OWN window. The
+ * marketplace serves this shape: the wrapper carries `id`, `name`, `version`
+ * and `packages`, and every package states its `engines`.
+ *
+ * ⛔ Never the wrapper as a whole: with no range on it, the policy function
+ * reads an artifact of unknown age and replays the full chain over every
+ * package, one authored after a retirement included.
+ *
+ * A package that declares no range is not converted, whatever its siblings
+ * declare: it gets the answer the same body gets when it registers on its own.
+ *
+ * The policy function is handed the package in its place in the list, under
+ * its own range: the walk is the one a whole artifact gets (an entry that
+ * reads a package's manifest half reaches it from the definition root), and
+ * each notice is located from the wrapper. Copy-on-write, per package and for
+ * the wrapper.
+ */
+function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
+    const packages: unknown[] = wrapper.packages;
+    let touched = false;
+    const next = packages.map((entry: any, i) => {
+        const manifest = entry?.manifest;
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return entry;
+        if (!declaresReadableRange(manifest)) return entry;
+        const result = applyArtifactForwardConversions({
+            engines: manifest.engines,
+            engine: manifest.engine,
+            packages: packages.map((_, j) => (j === i ? entry : undefined)),
+        });
+        warnConvertedForward(host, manifest, result);
+        const converted = result.definition.packages[i];
+        if (converted !== entry) touched = true;
+        return converted;
+    });
+    return touched ? { ...wrapper, packages: next } : wrapper;
+}
+
+/**
+ * Whether a package inside a wrapper declares a range. A range member that is
+ * not a string is left to the strict entry parse, which refuses it by name;
+ * `resolveDeclaredRange` would throw on it.
+ */
+function declaresReadableRange(manifest: any): boolean {
+    const declared = [manifest.engines?.protocol, manifest.engines?.platform, manifest.engine?.objectstack];
+    if (declared.some((range) => range !== undefined && range !== null && typeof range !== 'string')) return false;
+    return resolveDeclaredRange(manifest) !== null;
+}
+
+/** One `warn` per (package, conversion) for what `result` converted in `body`; nothing when it converted nothing. */
+function warnConvertedForward(
+  host: ConversionHost,
+  body: any,
+  result: ReturnType<typeof applyArtifactForwardConversions>,
+): void {
+    if (result.notices.length === 0) return;
 
     const id = String(body.id || body.name || '(unnamed)');
     const byConversion = new Map<string, { count: number; firstPath: string; message: string }>();
@@ -102,10 +164,10 @@ export function convertPackageBodyForward(
     const retiredAfter = new Map(result.replayedRetirements.map((r) => [r.conversionId, r.retiredAfter]));
     for (const [conversionId, agg] of byConversion) {
         const key = `${id}|${conversionId}`;
-        if (this.registrationConversionWarned.has(key)) continue;
-        this.registrationConversionWarned.add(key);
+        if (host.registrationConversionWarned.has(key)) continue;
+        host.registrationConversionWarned.add(key);
         const pastFloor = retiredAfter.get(conversionId);
-        this.logger.warn(
+        host.logger.warn(
             `[ObjectQL] package '${id}' registered with declared protocol floor ${result.authoredFloor ?? '(unreadable)'} `
             + `on @objectstack/spec ${result.runtimeSpecVersion ?? '(unknown)'} (${result.verdict}) — ADR-0087 conversion `
             + `'${conversionId}'${pastFloor !== undefined ? ` (a retirement this runtime enforces past the body's floor; the shape was last accepted by @objectstack/spec ${pastFloor})` : ''} `
@@ -114,7 +176,6 @@ export function convertPackageBodyForward(
             + `is rebuilt ('os build') and re-published with tooling from a release that ships this retirement.`,
         );
     }
-    return result.definition;
 }
 
 /**
