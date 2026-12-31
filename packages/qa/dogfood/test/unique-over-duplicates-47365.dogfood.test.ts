@@ -132,7 +132,7 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
     const refused = await save(object, withIndex(['name', 'phone']));
     expect(refused.status, refused.text).toBe(409);
     expect(refused.json?.issues).toEqual([
-      { code: 'unique_over_duplicates', message: expect.stringContaining("The index on 'name', 'phone'") },
+      { code: 'unique_over_duplicates', message: expect.stringContaining("The index on 'name', 'phone'") }, // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
     ]);
 
     const other = 'uod_custom_indexed_ok';

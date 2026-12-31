@@ -531,7 +531,7 @@ async function uniqueOverDuplicatesFindings(
             const hit = entries.find((entry) => entry.uniqueConflict !== undefined);
             if (!hit?.uniqueConflict) continue;
             findings.push({
-                code: 'unique_over_duplicates',
+                code: 'unique_over_duplicates', // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
                 ...(field !== undefined ? { field } : {}),
                 message: uniqueOverDuplicatesMessage(subject, hit.uniqueConflict, hit.op?.columns ?? []),
             });
@@ -904,7 +904,7 @@ function destructiveRefusalFrame(
     type: string,
     name: string,
 ): { lead: string; remedy: string } {
-    const unenforceable = issues.filter((i) => i.code === 'unique_over_duplicates').length;
+    const unenforceable = issues.filter((i) => i.code === 'unique_over_duplicates').length; // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
     const lead = unenforceable === issues.length
         ? `${type}/${name} was not saved`
         : `${type}/${name} would drop or transform existing data`;
