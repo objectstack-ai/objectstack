@@ -484,9 +484,12 @@ moves nothing.
   holder of the name: the row's entry is taken down then, not at the next
   boot. From 19.1.0 a disable that leaves one holder does the same
   ([#42318](https://github.com/objectstack-ai/objectstack/pull/42318)).
-  The metadata service's own read follows none of these: it answers from the
-  artifact the server booted, so after such a change read the doc from
-  `GET /api/v1/meta/doc/NAME`.
+  The metadata service's own read does not follow an install, an enable or a
+  disable: it answers from the artifact the server booted. From 19.1.0 it drops
+  the docs of a package that is uninstalled
+  ([#45932](https://github.com/objectstack-ai/objectstack/pull/45932)), and
+  does not put the remaining holder's doc in their place. After any such change
+  read the doc from `GET /api/v1/meta/doc/NAME`.
   [#40467](https://github.com/objectstack-ai/objectstack/pull/40467) — `next.7`
 
 #### Switching an item or a flow on and off
