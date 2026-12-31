@@ -551,7 +551,7 @@ describe('Setup → Recycle bin: cards in a narrow panel (objectstack#47384)', (
   const page = pack.recycleBin.page;
 
   it('one object: a card per record, its facts by label, Restore last; the table is hidden while they show', async () => {
-    renderPage('zh-Hans', MANAGER, '?object=crm_lead');
+    renderPage('zh', MANAGER, '?object=crm_lead');
     const table = await screen.findByTestId('recycle-bin-entries');
     expect(table).toHaveClass('hidden', '@xl:table');
     const list = screen.getByTestId('recycle-bin-cards');
@@ -574,7 +574,7 @@ describe('Setup → Recycle bin: cards in a narrow panel (objectstack#47384)', (
       counts: [{ object: 'crm_lead', count: bin.length }], entries: bin, hasMore: false,
     }));
     try {
-      renderPage('zh-Hans', MANAGER);
+      renderPage('zh', MANAGER);
       const table = await screen.findByTestId('recycle-bin-overview-entries');
       expect(table).toHaveClass('hidden', '@xl:table');
       const list = screen.getByTestId('recycle-bin-overview-cards');
