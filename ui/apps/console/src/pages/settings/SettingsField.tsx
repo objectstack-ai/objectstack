@@ -42,7 +42,7 @@ import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { AlertTriangle, ChevronRight, Info, RotateCcw } from 'lucide-react';
 import { pickedColorOver, pickerColorOf } from './colorSettingValue';
 import { EnvLockBadge, InUseLockBadge } from './EnvLockBadge';
-import { SettingsMapField, type MapRefusalAt } from './SettingsMapField';
+import { SettingsMapField, type MapRefusalAt, type SettingsMapFacts } from './SettingsMapField';
 import {
   resolveLabel,
   type Specifier,
@@ -143,6 +143,8 @@ export interface SettingsFieldProps {
    * cell named are marked; `error` stays the sentence. Read by `map` only.
    */
   errorAt?: MapRefusalAt;
+  /** What the page knows about the keys of a `map` (objectstack#47390). Read by `map` only. */
+  mapFacts?: SettingsMapFacts;
   /**
    * A fact the PAGE knows about this row that the manifest cannot carry
    * (objectstack#30313: the address the server judges beside Allowed IP
@@ -1225,6 +1227,7 @@ export function SettingsField(props: SettingsFieldProps) {
           labelId={labelId}
           optionLabel={renderOptionLabel}
           headerText={renderMapHeader}
+          facts={props.mapFacts}
           errorAt={error ? errorAt : undefined}
         />,
         undefined,

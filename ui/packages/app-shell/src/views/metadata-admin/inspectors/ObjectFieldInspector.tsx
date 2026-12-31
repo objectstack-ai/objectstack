@@ -78,6 +78,7 @@ import {
 } from '@object-ui/data-objectstack';
 import { readsSourceText, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { useMetadataClient } from '../useMetadata.js';
+import { fieldRemovalImpact, type FieldReader, type FieldRemovalImpact } from './fieldRemovalImpact.js';
 import {
   InspectorShell,
   InspectorReorderButtons,
@@ -636,6 +637,29 @@ function isTexty(type: string): boolean {
 }
 
 /**
+ * The example an empty value expression shows: one that computes a value of
+ * the field's own kind, and nothing where no short one does.
+ */
+function valueExpressionExample(type: string): string | undefined {
+  if (isNumeric(type)) return 'record.amount * 0.2';
+  if (isTexty(type)) return "record.first_name + ' ' + record.last_name";
+  if (type === 'boolean' || type === 'toggle') return 'record.amount > 10000';
+  if (type === 'date') return 'addDays(record.start_date, 30)';
+  return undefined;
+}
+
+/**
+ * `text` with each run of Chinese characters as ONE pinyin word: a stored
+ * option value has no word breaks to get wrong (`待到访` is `daidaofang`, not
+ * `daidao_fang`). Text `romanizeHan` leaves alone (Japanese, or a dictionary
+ * not loaded yet) is left alone here too.
+ */
+function romanizeHanRuns(text: string): string {
+  if (romanizeHan(text) === text) return text;
+  return text.replace(/\p{Script=Han}+/gu, (run) => ` ${romanizeHan(run).replace(/\s+/g, '')} `);
+}
+
+/**
  * Whether the type-specific section offers a `valueDomain` control
  * (objectui#7597, the consumer half of ruling A on objectstack#14168).
  *
@@ -872,6 +896,7 @@ export function ObjectFieldInspector({
   selection,
   draft,
   savedItem,
+  onRemoveConfirmed,
   onPatch,
   onClearSelection,
   onSelectionChange,
@@ -1435,7 +1460,8 @@ export function ObjectFieldInspector({
     return derived;
   };
 
-  const removeField = () => {
+  const removeField = (readers: readonly FieldReader[] | null) => {
+    onRemoveConfirmed?.(entry.name, readers);
     const nextEntries = view.entries.filter((_, i) => i !== idx);
     writeView({ shape: view.shape, entries: nextEntries });
     onClearSelection();
@@ -1563,12 +1589,13 @@ export function ObjectFieldInspector({
       <FieldMoreMenu
         label={tr('engine.studio.if.more')}
         removeLabel={tFormat('designer.field.remove', locale, { label: removeLabel })}
-        confirmTitle={tFormat('designer.field.removeConfirmTitle', locale, { label: removeLabel })}
-        confirmBody={tr('designer.field.removeConfirmBody')}
-        confirmAction={tr('engine.edit.delete')}
-        cancelLabel={tr('engine.cancel')}
+        fieldLabel={removeLabel}
+        draft={draft}
+        field={entry.name}
+        saved={() => indexOfField(readFields(savedItem?.()?.fields), entry.name) >= 0}
         onRemove={removeField}
         disabled={locked}
+        locale={locale}
       />
     </DisplayPatchLock>
   );
@@ -1915,7 +1942,7 @@ export function ObjectFieldInspector({
                 }}
                 onInferredTypeChange={(inferred) => settleFormulaType({ typed: true, inferred })}
                 disabled={locked}
-                placeholder="record.amount * 0.2"
+                placeholder={valueExpressionExample(typeof def.returnType === 'string' ? def.returnType : 'number')}
                 objectName={typeof (draft as any).name === 'string' ? ((draft as any).name as string) : undefined}
                 // A formula may reference every sibling, not itself (circular).
                 fieldNames={siblingFieldNames}
@@ -2048,7 +2075,7 @@ export function ObjectFieldInspector({
               }}
               onLintChange={(issues) => reportCel('storedExpression', issues)}
               disabled={locked}
-              placeholder="record.amount * 0.2"
+              placeholder={valueExpressionExample(type)}
               objectName={objectName || undefined}
               // The engine computes it as it computes a formula, over the
               // row the write stores: `record` is the one root it binds.
@@ -2322,27 +2349,63 @@ function DeveloperSection({ title, hint, children }: { title: string; hint: stri
  * objectstack#34794 — the field header's ⋯ menu. Its Delete asks first: the
  * delete leaves the panel's footer, so a confirmation stands in for the
  * visibility the button had there.
+ *
+ * The dialog looks up what uses the field before it offers the delete
+ * (`fieldRemovalImpact`): a use the server would refuse the object for stops
+ * the delete here, and any other use is named beside the data that goes. This
+ * is the one confirmation a delete has; the host is told what it named.
  */
 function FieldMoreMenu({
   label,
   removeLabel,
-  confirmTitle,
-  confirmBody,
-  confirmAction,
-  cancelLabel,
+  fieldLabel,
+  draft,
+  field,
+  saved,
   onRemove,
   disabled,
+  locale,
 }: {
   label: string;
   removeLabel: string;
-  confirmTitle: string;
-  confirmBody: string;
-  confirmAction: string;
-  cancelLabel: string;
-  onRemove: () => void;
+  /** The field's name as the author reads it. */
+  fieldLabel: string;
+  /** The object document the field is in. */
+  draft: Record<string, unknown>;
+  /** The field's API name. */
+  field: string;
+  /** Whether the stored object has the field, so records may hold values in it. */
+  saved: () => boolean;
+  onRemove: (readers: readonly FieldReader[] | null) => void;
   disabled?: boolean;
+  locale: MetadataInspectorProps['locale'];
 }) {
-  const [confirming, setConfirming] = React.useState(false);
+  const client = useMetadataClient();
+  // `null` while no delete is being asked about. A lookup answers for the ask
+  // that started it only: the dialog may have been closed and opened again.
+  const [ask, setAsk] = React.useState<RemovalAsk | null>(null);
+  const askRef = React.useRef(0);
+  const openAsk = () => {
+    const id = ++askRef.current;
+    const settle = (next: Partial<RemovalAsk>) => {
+      if (askRef.current === id) setAsk((a) => (a ? { ...a, ...next } : a));
+    };
+    setAsk({ status: 'looking', saved: saved() });
+    fieldRemovalImpact(draft, field, (type) => client.list(type), locale).then(
+      (impact) => settle({ status: 'known', impact }),
+      (error: unknown) => {
+        console.warn(`What uses the field '${field}' could not be looked up.`, error);
+        settle({ status: 'unknown' });
+      },
+    );
+  };
+  const closeAsk = () => {
+    askRef.current += 1;
+    setAsk(null);
+  };
+  const blockers = ask?.impact?.blockers ?? [];
+  const uses = ask?.impact?.uses ?? [];
+  const blocked = blockers.length > 0;
   return (
     <>
       <DropdownMenu>
@@ -2367,35 +2430,84 @@ function FieldMoreMenu({
             data-testid="field-remove"
             disabled={disabled}
             className="text-destructive focus:text-destructive"
-            onSelect={() => setConfirming(true)}
+            onSelect={openAsk}
           >
             <Trash2 className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {removeLabel}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+      <AlertDialog open={ask !== null} onOpenChange={(open) => !open && closeAsk()}>
         <AlertDialogContent data-testid="field-remove-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirmTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{confirmBody}</AlertDialogDescription>
+            <AlertDialogTitle>
+              {tFormat(blocked ? 'designer.field.remove.blockedTitle' : 'designer.field.removeConfirmTitle', locale, { label: fieldLabel })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(
+                blocked
+                  ? 'designer.field.remove.blockedBody'
+                  : ask?.saved ? 'designer.field.remove.losesData' : 'designer.field.removeConfirmBody',
+                locale,
+              )}
+            </AlertDialogDescription>
           </AlertDialogHeader>
+          <div role="status" className="space-y-2 text-sm">
+            {ask?.status === 'looking' && (
+              <p className="text-muted-foreground" data-testid="field-remove-checking">{t('designer.field.remove.checking', locale)}</p>
+            )}
+            {ask?.status === 'unknown' && (
+              <p data-testid="field-remove-check-failed">{t('designer.field.remove.checkFailed', locale)}</p>
+            )}
+            {blocked ? (
+              <FieldReaderList readers={blockers} testId="field-remove-blockers" />
+            ) : uses.length > 0 && (
+              <>
+                <p>{t('designer.field.remove.usesBody', locale)}</p>
+                <FieldReaderList readers={uses} testId="field-remove-uses" />
+              </>
+            )}
+          </div>
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="field-remove-confirm-cancel">{cancelLabel}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              data-testid="field-remove-confirm-action"
-              onClick={() => {
-                setConfirming(false);
-                onRemove();
-              }}
-            >
-              {confirmAction}
-            </AlertDialogAction>
+            <AlertDialogCancel data-testid="field-remove-confirm-cancel">
+              {t(blocked ? 'designer.field.remove.close' : 'engine.cancel', locale)}
+            </AlertDialogCancel>
+            {!blocked && (
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                data-testid="field-remove-confirm-action"
+                disabled={ask?.status === 'looking'}
+                onClick={() => {
+                  const readers = ask?.impact ? ask.impact.uses : null;
+                  closeAsk();
+                  onRemove(readers);
+                }}
+              >
+                {t('engine.edit.delete', locale)}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/** A delete being asked about: what its lookup answered so far. */
+interface RemovalAsk {
+  status: 'looking' | 'known' | 'unknown';
+  saved: boolean;
+  impact?: FieldRemovalImpact;
+}
+
+/** The places that use a field, one per line. */
+function FieldReaderList({ readers, testId }: { readers: readonly FieldReader[]; testId: string }) {
+  return (
+    <ul data-testid={testId} className="max-h-64 space-y-1 overflow-auto">
+      {readers.map((r) => (
+        <li key={`${r.type}|${r.text}`} className="border-s-2 border-warning ps-2">{r.text}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -2658,10 +2770,9 @@ function OptionsEditor({
   };
   // Only a row this editor added derives its value from its label: renaming an
   // authored option must never change the value its records store. A Chinese
-  // label derives through its pinyin (`romanizeHan`: `已完成` → `yi_wancheng`),
-  // the same rule as every Studio create door; without it the
+  // label derives through its pinyin (`已完成` → `yiwancheng`); without it the
   // value stayed '' and the row was silently never saved.
-  const deriveValue = (label: string) => toFieldNameOrEmpty(romanizeHan(label));
+  const deriveValue = (label: string) => toFieldNameOrEmpty(romanizeHanRuns(label));
   const updateLabel = (i: number, label: string) => {
     const row = rows[i];
     if (row?.kind !== 'option') return;
