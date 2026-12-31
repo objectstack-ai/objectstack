@@ -150,4 +150,7 @@ export const ko: TranslationData = {
     biz_member: { label: '입문 앱 구성원', description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.' },
     biz_staff: { label: '입문 앱 직원', description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.' },
   },
+  knowledgeSources: {
+    biz_articles: { label: '도움말 문서', description: '게시된 도움말 문서. 섹션마다 한 구절입니다.' },
+  },
 };

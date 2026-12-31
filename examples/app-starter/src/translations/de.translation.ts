@@ -183,4 +183,7 @@ export const de: TranslationData = {
       description: 'Liest und exportiert Unternehmen, Kontakte und Hilfeartikel.',
     },
   },
+  knowledgeSources: {
+    biz_articles: { label: 'Hilfeartikel', description: 'Die veröffentlichten Hilfeartikel, ein Textabschnitt pro Kapitel.' },
+  },
 };

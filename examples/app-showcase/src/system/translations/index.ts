@@ -2039,5 +2039,8 @@ export const ShowcaseTranslationBundle = {
     mappings: {
       showcase_inquiry_feed: { label: '询盘导入（营销 CSV）' },
     },
+    knowledgeSources: {
+      showcase_task_notes: { label: '任务备注', description: '未完成任务的标题和备注，可按含义搜索。' },
+    },
   },
 };

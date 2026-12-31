@@ -2040,6 +2040,7 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'position',
   'permission',
   'queue',
+  'knowledge_source',
   'report',
   'book',
   'mapping',
@@ -2070,6 +2071,9 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // label read the declared queues from `GET /meta/queue`, so registering
   // here (and in the name list) is the whole wiring.
   queue: translateQueue,
+  // A knowledge source's name and description, `GET /meta/knowledge_source`.
+  // Its stored copy on the sync-state row is overlaid by the knowledge service.
+  knowledge_source: translateKnowledgeSource,
   // The console's report index and report page both read `GET /meta/report`,
   // so registering here (and in the name list) is the whole wiring.
   report: translateReport,
@@ -2962,8 +2966,11 @@ export interface SecurityCatalogItemLike {
   [key: string]: any;
 }
 
-/** The bundle groups addressing a security-catalog document, by its own name. */
-type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues';
+/**
+ * The bundle groups addressing a security-catalog document, by its own name,
+ * and the one other group of the same face (`label` and `description`).
+ */
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues' | 'knowledgeSources';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -3051,6 +3058,22 @@ export function translateQueue<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('queues', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a knowledge source — its `label` and
+ * `description` against `knowledgeSources.<name>.label` / `.description`. Same
+ * posture as {@link translatePosition}: no mutation, the same reference when
+ * nothing matched, and registered so `GET /meta/knowledge_source` is localized
+ * at the REST boundary. The knowledge service reads it too, for the source's
+ * name on its sync-state row.
+ */
+export function translateKnowledgeSource<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('knowledgeSources', doc, bundle, opts);
 }
 
 // ────────────────────────────────────────────────────────────────────────────

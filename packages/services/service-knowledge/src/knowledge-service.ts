@@ -481,6 +481,11 @@ export class KnowledgeService implements IKnowledgeService {
     return KnowledgeSourcesFacet.describeSource.call(knowledgeServiceHost.of(this), sourceId);
   }
 
+  /** The source whose index is held under `key`, the id of its `sys_knowledge_sync_state` row. */
+  describeIndexedSource(key: string): KnowledgeSourceDescription | undefined {
+    return KnowledgeSourcesFacet.describeIndexedSource.call(knowledgeServiceHost.of(this), key);
+  }
+
   private handed(key: string): KnowledgeSource | undefined {
     return KnowledgeSourcesFacet.handed.call(knowledgeServiceHost.of(this), key);
   }

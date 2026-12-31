@@ -208,6 +208,7 @@ Platform translation data — the per-app groups plus the platform-only `setting
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
+| **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -357,6 +358,13 @@ Translation data for a single object
 | **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
 | **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
+### Nested Shape: `PlatformTranslationData.knowledgeSources[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated knowledge-source label — overlays the source's own `label` |
+| **description** | `string` | optional | Translated knowledge-source description — overlays the source's own `description` |
+
 ### Nested Shape: `PlatformTranslationData.books[string]`
 
 | Property | Type | Required | Description |
@@ -430,6 +438,7 @@ Served translation data — the platform groups the browser reads, without the s
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
+| **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -578,6 +587,13 @@ Translation data for a single object
 | **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
 | **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
+### Nested Shape: `ServedTranslationData.knowledgeSources[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated knowledge-source label — overlays the source's own `label` |
+| **description** | `string` | optional | Translated knowledge-source description — overlays the source's own `description` |
+
 ### Nested Shape: `ServedTranslationData.books[string]`
 
 | Property | Type | Required | Description |
@@ -714,6 +730,7 @@ Per-app translation data for objects, apps, and UI messages
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
+| **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -862,6 +879,13 @@ Translation data for a single object
 | **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
 | **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
 
+### Nested Shape: `TranslationData.knowledgeSources[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated knowledge-source label — overlays the source's own `label` |
+| **description** | `string` | optional | Translated knowledge-source description — overlays the source's own `description` |
+
 ### Nested Shape: `TranslationData.books[string]`
 
 | Property | Type | Required | Description |
@@ -956,6 +980,7 @@ One locale of translations — the `translation` metadata type
 | **positions** | `Record<string, { label?: string; description?: string }>` | optional | Position translations keyed by position name |
 | **permissions** | `Record<string, { label?: string; description?: string }>` | optional | Permission-set translations keyed by permission-set name |
 | **queues** | `Record<string, { label?: string; description?: string }>` | optional | Ownership-queue translations keyed by queue name |
+| **knowledgeSources** | `Record<string, { label?: string; description?: string }>` | optional | Knowledge-source translations keyed by source name |
 | **books** | `Record<string, { label?: string; description?: string; groups?: Record<string, object> }>` | optional | Doc-book translations keyed by book name |
 | **mappings** | `Record<string, { label?: string }>` | optional | Import-mapping translations keyed by mapping name |
 | **packages** | `Record<string, { name?: string; description?: string }>` | optional | Package translations keyed by manifest id |
@@ -1114,6 +1139,13 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated queue label — overlays the queue's own `label` |
 | **description** | `string` | optional | Translated queue description — overlays the queue's own `description` |
+
+### Nested Shape: `TranslationItem.knowledgeSources[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | optional | Translated knowledge-source label — overlays the source's own `label` |
+| **description** | `string` | optional | Translated knowledge-source description — overlays the source's own `description` |
 
 ### Nested Shape: `TranslationItem.books[string]`
 

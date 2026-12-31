@@ -469,6 +469,15 @@ export function describeSource(
   return entry ? describeEntry(entry) : undefined;
 }
 
+/** The body of {@link KnowledgeService.describeIndexedSource}; the member's docblock there is its contract. */
+export function describeIndexedSource(
+  this: Pick<KnowledgeSourcesHost, 'registry'>,
+  key: string,
+): KnowledgeSourceDescription | undefined {
+  const entry = this.registry.byIndexKey(key);
+  return entry ? describeEntry(entry) : undefined;
+}
+
 /** The handed source held under an index key. */
 export function handed(this: Pick<KnowledgeSourcesHost, 'registry'>, key: string): KnowledgeSource | undefined {
   return this.registry.byIndexKey(key)?.handed;

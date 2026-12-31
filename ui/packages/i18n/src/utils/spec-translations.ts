@@ -107,6 +107,9 @@ const SPEC_TRANSLATION_GROUPS = [
   // objectstack #44750 serves `queues` (a declared ownership queue's label and
   // description are translatable), copied through onto `app` the same way.
   'queues',
+  // objectstack #47437 serves `knowledgeSources` (a knowledge source's label and
+  // description are translatable), copied through onto `app` the same way.
+  'knowledgeSources',
   // objectstack #25788 serves `reports` (a report's label and description are
   // translatable), copied through onto `app` the same way.
   'reports',
