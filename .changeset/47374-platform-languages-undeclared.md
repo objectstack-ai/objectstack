@@ -3,6 +3,7 @@
 '@objectstack/rest': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/service-analytics': patch
+'@objectstack/plugin-auth': patch
 '@objectstack/lint': patch
 '@object-ui/app-shell': patch
 ---
@@ -20,6 +21,7 @@ In a project whose `i18n.supportedLocales` leaves a language out, a person who p
 - The system fields (Owner, Created At and the others) have a label and a description in all eleven platform languages. Seven had none and read in English: Traditional Chinese, Arabic, French, Brazilian Portuguese, Russian, German and Korean.
 - The project's own objects, views and apps are served as before, and `GET /i18n/locales` still answers the declared languages.
 - A chart or report that groups the platform's records by an option field names its groups in the same language as the field's options.
+- An invitation mail names the invited person's role in the language of the mail.
 - A platform object saved from a session in one of these languages stores its source text, not the translation.
 
 **BREAKING** for an app with a visible field whose label is the platform's own name for `owner_id`, or for a `created_*` / `updated_*` column, in one of those seven languages. `os validate`, `os build`, `os lint` and the metadata publish door now refuse it as `field-label-duplicate`, because a reader of that language sees two columns of one name. English, Simplified Chinese, Japanese and Spanish were already compared. For example, `account_manager: Field.text({ label: 'Eigentümer' })` built before and is refused now: a German reader sees `owner_id` as Eigentümer too.
