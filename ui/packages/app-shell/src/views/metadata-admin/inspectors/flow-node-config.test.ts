@@ -222,8 +222,8 @@ describe('loop / map collection is a plain expression field — no template mark
 describe('script node — the form authors what the executor runs (framework#4278, #4343)', () => {
   const fields = fieldsForNodeType('script');
 
-  it('authors the function path — the only thing the node does', () => {
-    for (const id of ['function', 'inputs', 'outputVariable']) {
+  it('authors the script and the function path — the two things the node runs', () => {
+    for (const id of ['body', 'function', 'inputs', 'outputVariable']) {
       const f = fields.find((x) => x.id === id);
       expect(f, `script.${id} must be authorable`).toBeDefined();
       expect(f!.path).toEqual(['config', id]);
@@ -241,7 +241,7 @@ describe('script node — the form authors what the executor runs (framework#427
     const offered = fields
       .filter((f) => f.path[0] === 'config' && f.showWhen?.field !== '__legacy__')
       .map((f) => f.id);
-    expect(offered).toEqual(['function', 'inputs', 'outputVariable']);
+    expect(offered).toEqual(['body', 'function', 'inputs', 'outputVariable']);
   });
 
   it('drops the dead plural outputVariables field (declared-but-unread — nothing ever bound it)', () => {

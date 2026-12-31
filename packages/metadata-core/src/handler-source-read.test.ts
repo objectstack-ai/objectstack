@@ -10,9 +10,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { LEDGER_DECLARED_NODE_CONFIG_SCHEMAS, SCHEMALESS_NODE_CONFIG_SCHEMAS } from '@objectstack/spec/automation';
 import { getMetadataTypeSchema, listMetadataTypeSchemaTypes } from '@objectstack/spec/kernel';
 import {
     carriesHandlerSources,
+    FLOW_SCRIPT_STEPS,
     HANDLER_SOURCE_KEY,
     HANDLER_SOURCE_PLACES,
     HANDLER_SOURCE_READ_CAPABILITIES,
@@ -75,7 +77,7 @@ describe('[#46075] by type, and what was withheld', () => {
         expect(withoutHandlerSources('action', SETTLE)).toEqual(withoutActionHandlerSource(SETTLE));
         expect(withoutHandlerSources('object', INVOICE)).toEqual(withoutObjectHandlerSources(INVOICE));
         const other = { name: 'board', body: body('return;') };
-        for (const type of ['skill', 'view', 'flow']) {
+        for (const type of ['skill', 'view']) {
             expect(carriesHandlerSources(type)).toBe(false);
             expect(withoutHandlerSources(type, other)).toBe(other);
         }
@@ -163,6 +165,50 @@ describe('a hook and a job without the source of their handler', () => {
     });
 });
 
+describe('[#47329] a flow without the source of its script steps', () => {
+    const step = (id: string, source: string) => ({ id, type: 'script', label: id, config: { body: body(source), outputVariable: id } });
+    const bare = (id: string) => ({ id, type: 'script', label: id, config: { body: { language: 'js', capabilities: ['api.read'], timeoutMs: 2000, memoryMb: 64 }, outputVariable: id } });
+    const POST = { id: 'post', type: 'http', label: 'Post', config: { url: 'https://example.com', body: { source: 'web', nodes: [step('kept', 'data')] } } };
+    const flowOf = (make: (id: string, source: string) => unknown) => ({
+        name: 'leave_days',
+        nodes: [
+            { id: 'start', type: 'start' },
+            make('top', 'return 1;'),
+            { id: 'each', type: 'loop', config: { collection: 'rows', body: { nodes: [make('inLoop', 'return 2;')], edges: [] } } },
+            { id: 'both', type: 'parallel', config: { branches: [{ nodes: [] }, { nodes: [make('inBranch', 'return 3;')] }] } },
+            { id: 'safe', type: 'try_catch', config: { try: { nodes: [make('inTry', 'return 4;')] }, catch: { nodes: [make('inCatch', 'return 5;')] } } },
+            { id: 'called', type: 'script', config: { function: 'count_days' } },
+            POST,
+        ],
+        edges: [],
+    });
+
+    it('drops the source of every script step, nested ones included, and nothing else', () => {
+        const flow = flowOf(step);
+        const served = withoutHandlerSources('flow', flow);
+        expect(served).toEqual(flowOf(bare));
+        expect(served.nodes[6]).toBe(POST);
+        expect(flow).toEqual(flowOf(step));
+        expect(withheldHandlerSources('flow', flow, served)).toEqual([0, 1, 2, 3, 4].map((i) => `handler-source:#${i}`));
+        expect(withheldHandlerSources('flow', flow, flow)).toEqual([]);
+        expect(withoutHandlerSourcesOfAnyType(flow)).toEqual(served);
+    });
+
+    it('returns the same object when no step carries a script', () => {
+        const flow = flowOf((id) => ({ id, type: 'script', config: { function: 'f' } }));
+        expect(withoutHandlerSources('flow', flow)).toBe(flow);
+        for (const other of [{ name: 'a' }, { nodes: 'x' }, { nodes: [null, { type: 'loop' }, { type: 'loop', config: { body: 'x' } }] }]) {
+            expect(withoutHandlerSources('flow', other)).toBe(other);
+        }
+    });
+
+    it('serves nothing unjudged below the depth the contract reads', () => {
+        let nodes: unknown[] = [step('deep', 'return "secret";')];
+        for (let i = 0; i < 40; i++) nodes = [{ id: `l${i}`, type: 'loop', config: { body: { nodes, edges: [] } } }];
+        expect(JSON.stringify(withoutHandlerSources('flow', { name: 'deep', nodes }))).not.toContain('secret');
+    });
+});
+
 const INVOICE_DOC = { name: 'invoice', actions: [SETTLE, HELP] };
 
 describe('who is served handler source', () => {
@@ -230,8 +276,11 @@ describe('the table names every place of the schema that accepts a script body',
         const places = scriptBodyPlaces(getMetadataTypeSchema(type)!);
         if (places.length > 0) walked[type] = places;
     }
+    // A flow node's `config` is an open record in the flow's schema, so the walk
+    // cannot see into it. The configs are walked one by one below.
+    const { flow: flowPlaces, ...declared } = HANDLER_SOURCE_PLACES;
     const tabled = Object.fromEntries(
-        Object.entries(HANDLER_SOURCE_PLACES).map(([type, paths]) => [type, paths.map((path) => path.join('.')).sort()]),
+        Object.entries(declared).map(([type, paths]) => [type, paths.map((path) => path.join('.')).sort()]),
     );
 
     it('walks a real set of schemas, the three that carry a handler among them', () => {
@@ -241,6 +290,14 @@ describe('the table names every place of the schema that accepts a script body',
 
     it('every place the walk finds is in the table, and the table names no place the schema lacks', () => {
         expect(walked).toEqual(tabled);
+    });
+
+    it('`script` is the only node type whose config accepts a script body, at the place the table names', () => {
+        const configs = { ...LEDGER_DECLARED_NODE_CONFIG_SCHEMAS, ...SCHEMALESS_NODE_CONFIG_SCHEMAS } as Record<string, z.ZodType>;
+        expect(Object.keys(configs)).toEqual(expect.arrayContaining(['script', 'http', 'notify', 'subflow']));
+        const found = Object.entries(configs).flatMap(([type, schema]) => scriptBodyPlaces(schema).map((place) => `${type}.${place}`));
+        expect(found).toEqual(['script.body']);
+        expect(flowPlaces).toEqual([['nodes', FLOW_SCRIPT_STEPS, 'config', 'body']]);
     });
 
     it('the walk is not vacuous: it finds a body it is shown, and nothing in a schema without one', () => {

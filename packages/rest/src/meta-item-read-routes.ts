@@ -864,12 +864,12 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // [#40942] …and a `skill`, served without its
                         // `instructions` to a caller who may not author
                         // metadata (`withheldSkillInstructions` folds it).
-                        // [#46075] …and an `action`, a `hook` and a `job`,
+                        // [#46075] …and an `action`, a `hook`, a `job` and a `flow`,
                         // whose handler source is served to authors, as it is
                         // on an `object`'s own actions
                         // (`withheldHandlerSources` folds them all).
                         const audienceFolds = metaType === 'view' || metaType === 'object' || metaType === 'form'
-                            || metaType === 'skill' || metaType === 'action' || metaType === 'hook' || metaType === 'job';
+                            || metaType === 'skill' || metaType === 'action' || metaType === 'hook' || metaType === 'job' || metaType === 'flow';
                         // [ADR-0106 D1] And for an `action`: it is withheld
                         // from a caller who cannot read a field it binds, and
                         // that caller is answered as for a name with nothing
