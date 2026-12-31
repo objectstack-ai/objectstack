@@ -2085,7 +2085,12 @@ export class MessagingService {
             // the text keeps them, so a reader can still read it in their language.
             return { ...notification, keyedText: keys };
         }
-        const text = await renderer.renderFor(recipient, keys, { title: notification.title, body: notification.body });
+        const text = await renderer.renderFor(
+            recipient,
+            keys,
+            { title: notification.title, body: notification.body },
+            notification.organizationId,
+        );
         // [#32240] The keys the text was rendered from travel with it — the
         // inline path's only carrier, since `payload` is the producer's own.
         return { ...notification, title: text.title, body: text.body, keyedText: keys };

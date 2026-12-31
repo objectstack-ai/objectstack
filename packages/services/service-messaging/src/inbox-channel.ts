@@ -10,7 +10,7 @@ import type {
     SendResult,
 } from './channel.js';
 import { templateCallerPackageOf, templateRefusalAfterCurrencyReadFault, type EmailSenderSurface } from './email-channel.js';
-import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
+import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveDeliveryLocale, type DeploymentDefaultLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import { assertActorReferenceResolves } from './actor-reference.js';
 
@@ -65,7 +65,7 @@ export interface InboxChannelOptions {
      * is the second rung under the recipient's own `sys_user.locale`, composed
      * in `recipient-locale.ts` exactly as the email channel composes it.
      */
-    getDefaultTemplateLocale?(): string | undefined;
+    getDefaultTemplateLocale?(organizationId?: string): DeploymentDefaultLocale;
     /**
      * The tenant default currency (ISO 4217, the `localization.currency`
      * setting) of the delivery's organization, read the way a currency field
@@ -99,7 +99,6 @@ export function createInboxChannel(opts: InboxChannelOptions): MessagingChannel 
     const objectName = opts.objectName ?? INBOX_OBJECT;
     const receiptObject = opts.receiptObject ?? RECEIPT_OBJECT;
     const userObject = opts.userObject ?? USER_OBJECT;
-    const deploymentLocale = (): string | undefined => opts.getDefaultTemplateLocale?.();
 
     /**
      * #13881 — the recipient's own `sys_user.locale`, read only on the
@@ -272,9 +271,9 @@ export function createInboxChannel(opts: InboxChannelOptions): MessagingChannel 
                 // chain the email channel resolves, so one notification cannot
                 // arrive in two languages across channels. `payload.locale` is
                 // no longer consulted.
-                const templateLocale = resolveRecipientLocale(
+                const templateLocale = await resolveDeliveryLocale(
                     await readRecipientLocale(ctx, data, userId),
-                    deploymentLocale,
+                    () => opts.getDefaultTemplateLocale?.(n.organizationId),
                 );
                 const templateData = (payload.templateData ?? undefined) as Record<string, unknown> | undefined;
                 let currency: string | undefined;

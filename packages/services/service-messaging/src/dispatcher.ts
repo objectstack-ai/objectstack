@@ -392,12 +392,12 @@ export class NotificationDispatcher {
             return;
         }
 
-        const digest = await this.localizedDigest(recipient, rows);
         // [#45146] The representative event is the newest row's, whatever order
         // the claim read the rows in: a second attempt names the same event, and
         // one that a late row has joined names a new one, so it is still sent.
         const newest = rows.reduce((a, b) =>
             (b.createdAt === a.createdAt ? b.id > a.id : b.createdAt > a.createdAt) ? b : a);
+        const digest = await this.localizedDigest(recipient, rows, newest.organizationId);
         const notification: Notification = {
             notificationId: newest.notificationId,
             organizationId: newest.organizationId,
@@ -443,11 +443,12 @@ export class NotificationDispatcher {
      *    heading go to the renderer in one call.
      *
      * With no renderer composed, every row and the heading are their literal
-     * text.
+     * text. `organizationId` is the digest's own, the newest row's.
      */
     private async localizedDigest(
         recipient: string,
         rows: ClaimedDeliveryRecord[],
+        organizationId: string | undefined,
     ): Promise<DigestRenderResult> {
         const heading = rows.length > 1 ? digestHeading(rows.length) : undefined;
         const renderer = this.opts.textRenderer;
@@ -462,7 +463,7 @@ export class NotificationDispatcher {
                 },
             };
         });
-        const rendered = await renderer.renderAllFor(recipient, heading ? [...items, heading] : items);
+        const rendered = await renderer.renderAllFor(recipient, heading ? [...items, heading] : items, organizationId);
         const localized = rows.map((row, i) => items[i].keys
             ? { ...row, payload: { ...row.payload, title: rendered[i].title, body: rendered[i].body } }
             : row);
@@ -492,7 +493,7 @@ export class NotificationDispatcher {
         };
         const keys = readNotificationTextKeys(p.keyedText);
         const text = keys && this.opts.textRenderer
-            ? await this.opts.textRenderer.renderFor(row.recipientId, keys, literal)
+            ? await this.opts.textRenderer.renderFor(row.recipientId, keys, literal, row.organizationId)
             : literal;
         const notification: Notification = {
             notificationId: row.notificationId,
