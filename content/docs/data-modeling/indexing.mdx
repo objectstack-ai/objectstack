@@ -66,6 +66,15 @@ Two rules make the choice safe to write and safe to deploy:
    `(organization_id, …)` composite enforces nothing on those rows, because SQL
    `UNIQUE` treats every `NULL` as distinct.
 
+**A new unique rule over records that already repeat the value is refused.** The
+save answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding
+that counts the repeated rows, and `force` does not lift it: change or delete
+those rows first, or save without the rule.
+
+An installed package is not refused for this: the rule is then stored and
+**not enforced**, and `os migrate plan` lists it as blocked until the rows are
+corrected.
+
 <Callout type="info">
 **Bare `unique: true`.** On a **field** it means `'organization'` and stays
 valid indefinitely — `email: Field.email({ unique: true })` is correct, and the

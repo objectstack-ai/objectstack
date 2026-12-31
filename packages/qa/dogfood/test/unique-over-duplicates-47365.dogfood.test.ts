@@ -254,6 +254,23 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
       expect(await reported('sys_user')).toEqual([1]);
     });
 
+    it('a second copy of a package over its first copy', async () => {
+      const source = 'com.dogfood.uod-source';
+      const made = await call('POST', '/packages', { manifest: { id: source, name: 'Source', version: '0.1.0', type: 'module', scope: 'project', namespace: 'uodsrc' } });
+      expect(made.status, made.text).toBeLessThan(300);
+      const saveSource = (fields: Fields) => call('PUT', `/meta/object/uodsrc_item?package=${source}`, definition('uodsrc_item', fields));
+      const copy = () => call('POST', `/packages/${source}/duplicate`, { targetPackageId: 'com.dogfood.uod-copy', targetNamespace: 'uodcopy' });
+      expect((await saveSource(TEXT)).status).toBe(200);
+      const first = await copy();
+      expect(first.status, first.text).toBeLessThan(300);
+      for (const name of ['A', 'B']) await add('uodcopy_item', { name, phone: PHONE });
+      expect((await saveSource(UNIQUE_PHONE)).status).toBe(200);
+      const again = await copy();
+      expect(again.status, again.text).toBeLessThan(300);
+      expect((again.json?.data ?? again.json)?.failed ?? [], again.text).toEqual([]);
+      expect(await reported('uodcopy_item')).toEqual([1]);
+    });
+
     it('the default-visibility write over a pending draft that declares one', async () => {
       const object = 'uod_drafted';
       expect((await putExtension(extension(object, false))).status).toBe(200);
