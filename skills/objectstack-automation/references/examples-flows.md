@@ -190,9 +190,9 @@ A recipient string, written or evaluated, may be an audience selector:
 2. **`script`** (item 3). Two of `body` / `handler` / `function`, or none:
    refused. `body` `capabilities`: `log`, `crypto.uuid` only. `handler: fn,
    capabilities: []` names a function of a syncable package's `logic/`;
-   `os push` refuses `function`, which suits an npm package or code the app
-   has. An unregistered name fails loudly. The node that persists the
-   entry's `outputVariable: 'ai'`:
+   `os push` refuses `function`, which suits an npm package or app code.
+   An unregistered name fails loudly. The node persisting the entry's
+   `outputVariable: 'ai'`:
 
    ```json
    { "id": "apply", "type": "update_record", "label": "Apply", "config": {
@@ -213,8 +213,8 @@ A recipient string, written or evaluated, may be an audience selector:
    'RESOURCE_CONFLICT'` in a `try_catch`); a flow door's `innerRefusal` names
    each holder. Fix: declare the dependency, or rename.
 
-   With `effect: 'writes'` declared, the run reports "cannot say" rather
-   than `acted: 0`.
+   A function with `effect: 'writes'` declared: the run reports "cannot
+   say" rather than `acted: 0`.
 
 3. **`select`** (item 4). With a label, a start or edge
    `condition: "record.status == 'Lost'"`, or `filter` /

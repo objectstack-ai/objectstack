@@ -3312,9 +3312,9 @@ export const CEILINGS = new Map([
   // rule 3 has no room for under its 9 KB router target: the refusal of two or none, the two
   // capabilities a `body` may name, the `handler` form of a syncable package and where
   // `function` still fits. Deleted from this file as restatement: "A flow `function` does NOT
-  // read/write the database." (56 bytes with its wrap; rule 3 of the entry says pure compute,
-  // and item 2 keeps what `effect: 'writes'` reports). 26505 -> 26658 bytes (+153) -> 6665
-  // tokens; the row moves +38, the measured remainder only, pinned AT the measurement.
+  // read/write the database." (rule 3 of the entry says pure compute, and item 2 keeps what a
+  // function with `effect: 'writes'` reports). 26505 -> 26658 bytes (+153) -> 6665 tokens;
+  // the row moves +38, the measured remainder only, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26658 / 4)
   ['skills/objectstack-automation/references/examples-flows.md', 6665],
   // NEW FILE (card #27223): one recipe per integration archetype — OpenAPI with

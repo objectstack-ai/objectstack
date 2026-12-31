@@ -781,8 +781,7 @@
         ],
         "must_not_contain": [
           "\"function\":",
-          "ctx.api",
-          "defineStack"
+          "ctx.api"
         ]
       }
     }

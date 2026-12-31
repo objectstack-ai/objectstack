@@ -41,6 +41,7 @@ Open the file before you write.
   [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
+  — its state-introspection route is `GET /api/v1/meta/object/:name/state/:field?from=:state`
 - A vendor integration or callback:
   [integration-recipes.md](./references/integration-recipes.md)
 
@@ -148,11 +149,10 @@ operand that evaluates to `null` refuses the node.**
    (✅ CEL `newRec.id`); with `collection`,
    `{ total, created, refused, ids, refusals }`. That step can succeed with
    records refused: check `refused`.
-3. **A `script` node is PURE compute: `ctx.input` in, a returned value out
-   that a later `update_record` persists.** It runs ONE of `config.body`
-   (`{ "language": "js", "source": "return ctx.input.n * 2;" }`: no records,
-   no network), `config.handler` (syncable package) or `config.function`,
-   one in `defineStack({ functions })`:
+3. **A `script` node runs ONE of `config.body` (`{ language: 'js', source }`),
+   `config.handler` (syncable package) or a registered `config.function`.**
+   PURE compute: gets `ctx.input`, returns a value a later
+   `update_record` persists:
 
    ```json
    [
