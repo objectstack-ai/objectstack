@@ -542,6 +542,26 @@ describe('the one-record delete toast says the record went to the recycle bin (o
     expect(data.action.label).toBe('actions.undo');
   });
 
+  it('a host that can open the recycle bin gets a button for it, beside Undo or alone (objectstack#47369)', async () => {
+    for (const withRestore of [true, false]) {
+      const { deps, toast, restore } = deps39439({ entryId: 'rb1', withRestore });
+      const openRecycleBin = vi.fn();
+      await recordDelete.run({ ...deps, openRecycleBin }, NAMED);
+      const [, data] = toast.success.mock.calls[0];
+      expect(data.cancel.label).toBe('objectActions.recycleBin {"defaultValue":"Recycle bin"}');
+      expect(data.action?.label).toBe(withRestore ? 'actions.undo' : undefined);
+      data.cancel.onClick();
+      expect(openRecycleBin).toHaveBeenCalledTimes(1);
+      expect(restore).not.toHaveBeenCalled();
+    }
+  });
+
+  it('CONTROL: an answer with no entry offers no such button', async () => {
+    const { deps, toast } = deps39439({ entryId: undefined, withRestore: true });
+    await recordDelete.run({ ...deps, openRecycleBin: vi.fn() }, NAMED);
+    expect(toast.success.mock.calls).toEqual([['objectActions.deletedNamed {"label":"Lead","name":"Ada"}']]);
+  });
+
   it('a record with nothing nameable reads by the object label', async () => {
     const { deps, toast } = deps39439({ entryId: 'rb1', withRestore: false });
     await recordDelete.run(deps, { params: { recordId: 'l1' } });

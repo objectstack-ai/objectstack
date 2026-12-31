@@ -5210,6 +5210,7 @@ const ar = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: 'تم نقل {{label}} "{{name}}" إلى سلة المحذوفات',
     movedToRecycleBin: 'تم نقل {{label}} إلى سلة المحذوفات',
+    recycleBin: "سلة المحذوفات",
   },
   objectViewActions: {
     renameFailed: "تعذر إعادة تسمية العرض",

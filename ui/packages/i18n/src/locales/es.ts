@@ -4873,6 +4873,7 @@ const es = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" movido a la papelera',
     movedToRecycleBin: '{{label}} movido a la papelera',
+    recycleBin: "Papelera",
   },
   objectViewActions: {
     renameFailed: "No se pudo renombrar la vista",

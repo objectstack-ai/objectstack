@@ -4869,6 +4869,7 @@ const fr = {
     // `deletedNamed` / `deleteSuccess` above.
     movedToRecycleBinNamed: '{{label}} "{{name}}" déplacé dans la corbeille',
     movedToRecycleBin: '{{label}} déplacé dans la corbeille',
+    recycleBin: "Corbeille",
   },
   objectViewActions: {
     renameFailed: "Impossible de renommer la vue",
