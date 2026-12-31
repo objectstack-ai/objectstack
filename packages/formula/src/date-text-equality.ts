@@ -82,7 +82,11 @@ export function registerDateTextEquality(
 
 type Compare = (a: unknown, b: unknown, ast: unknown, evaluator: unknown) => boolean;
 
-/** An overload as cel-js 8 keeps it. Its typings name neither this nor {@link OverloadSet}. */
+/**
+ * An overload as cel-js 8.0 keeps it. Its typings name neither this nor
+ * {@link OverloadSet}, so the package takes 8.0.x alone: read both again in its
+ * source before that range moves.
+ */
 interface Overload {
   readonly rightType: { readonly kind: string } | null;
   readonly handler: Compare;
@@ -94,7 +98,12 @@ interface OverloadSet {
   add(overload: Overload): void;
 }
 
-/** Give `in` a list, and `==` and `!=` of two lists or two maps, the rule of {@link registerDateTextEquality}. */
+/**
+ * Give `in` a list, and `==` and `!=` of two lists or two maps, the rule of
+ * {@link registerDateTextEquality}. The wrap lives in the overload sets of this
+ * environment's registry and not in its list of operators, so a clone that
+ * registers an operator of its own would lose it.
+ */
 function readMembersAsDates(env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText): void {
   const wrap = (equal: Compare, equalAsDates: Compare): Compare => (a, b, ast, evaluator) => {
     const current = reading();

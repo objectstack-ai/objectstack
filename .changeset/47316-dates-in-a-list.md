@@ -28,6 +28,8 @@ No formula is refused that was accepted, or the other way round. `record.dates.e
 
 **A right answer can turn wrong where the same formula holds a second comparison that is still read wrongly**, because the two no longer cancel each other: a number stored as text beside `==`, `!=` or `in` (write `double(record.score) == 5.0`), or two texts that write one date in two ways (`2026-06-20` and `2026-06-20T00:00:00Z`; write `date(…)` around both).
 
+The package now takes `@marcbachmann/cel-js` `~8.0.0` instead of `^8.0.0`, because this reading rests on parts of it that a later 8.x may change.
+
 A lookup in a list of 1,000 dates takes about a tenth of a millisecond more. One in a list of names, keys or numbers takes as long as before.
 
 **What to do after the upgrade**
