@@ -86,7 +86,8 @@ import { mutationEventMemberOfBody } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import {
-    destructiveRefusalFrame,
+    carriedObjectBody,
+    destructiveRefusalError,
     detectDestructiveObjectChanges,
     extendedObjectChange,
     specValidationFindings,
@@ -1335,7 +1336,9 @@ export class ProtocolSaveFacet {
         //
         // A new unique rule the stored rows already break is refused in the
         // same envelope, and `force` does not lift that one finding, so a
-        // forced save asks for it alone. See {@link uniqueOverDuplicatesFindings}.
+        // forced save asks for it alone. It reads the rows, not the body, so
+        // it is asked just before the write: an invalid body is answered as
+        // invalid first. See {@link uniqueOverDuplicatesFindings}.
         //
         // [commit 2d8b92ff1] ⛔ Not `field`. This condition used to read
         // `(singularType === 'object' || singularType === 'field')`, and the
@@ -1381,7 +1384,12 @@ export class ProtocolSaveFacet {
         // then as a Feature with that change.
         // `protocol.destructive-gate-reachable-types.test.ts` pins the
         // reachable type set and carries the measurements above.
-        if (singularType === 'object' || singularType === OBJECT_EXTENSION_TYPE) {
+        // A write that carries a stored or packaged body over is not asked about
+        // its unique rules: their author declared them earlier, and whoever
+        // carries them cannot answer (`carriesDefinitionOver`).
+        const asksNewUnique = request.carriesDefinitionOver !== true;
+        let newUniqueFindings: (() => ReturnType<typeof uniqueOverDuplicatesFindings>) | undefined;
+        if ((!request.force || asksNewUnique) && (singularType === 'object' || singularType === OBJECT_EXTENSION_TYPE)) {
             try {
                 // The extension's row is addressed by the package this save
                 // writes into; a save bound to none is refused below.
@@ -1460,68 +1468,16 @@ export class ProtocolSaveFacet {
                             + 'the refusal carries no `stillShownBy`.',
                         );
                     }
-                    // First, because it is the one the author has to act on: `force`
-                    // lifts the others.
-                    issues = [
-                        ...await uniqueOverDuplicatesFindings(host.engine, request.name, extended?.prev ?? prev, extended?.next ?? next),
-                        ...issues,
-                    ];
+                    // Beside a loss it is told first, because it is the one the
+                    // author has to act on: `force` lifts the others. Alone it
+                    // waits for every check of the body (`newUniqueFindings`).
+                    const uniqueFindings = async () => (asksNewUnique
+                        ? uniqueOverDuplicatesFindings(host.engine, request.name, extended?.prev ?? prev, extended?.next ?? next)
+                        : []);
                     if (issues.length > 0) {
-                        // [commit 809e61221] Deliberately NOT trimmed to a headline, and
-                        // this is a MEASURED verdict rather than an oversight —
-                        // the same one the sibling `INVALID_METADATA` message
-                        // below carries, reached the same way (#10524's
-                        // declare-then-trim order).
-                        //
-                        // The message restates what `err.issues` already
-                        // carries, so a console rendering both channels shows
-                        // every finding twice. The trim is nonetheless refused,
-                        // because the face inventory says the message is a SOLE
-                        // CARRIER on one of the faces that quote it:
-                        // `duplicatePackage`'s `failed[].error`, which reports
-                        // per-item failures as DATA on a **200** (`POST
-                        // /packages/:id/duplicate`). No HTTP boundary is
-                        // involved there, so `details.issues` never exists; the
-                        // array is typed inline as `{ type, name, error }` with
-                        // no `issues` slot; and unlike `publishPackageDrafts` —
-                        // whose `failed[]` commit a79bd3561 could extend because it HAS a
-                        // response schema — `duplicatePackage` has none in
-                        // `packages/spec` at all. Declaring a channel there is a
-                        // spec change, and until it lands a trim would delete
-                        // the prescription from that wire.
-                        //
-                        // ⚠️ Reaching that face is not the obvious case: a
-                        // duplicate re-namespaces objects, so the target name
-                        // usually does not exist and this gate is skipped
-                        // entirely. It fires on the duplicate-AGAIN workflow,
-                        // where the target namespace already holds the renamed
-                        // object. Measured, not argued —
-                        // `protocol.destructive-409-face-inventory.test.ts`
-                        // carries the whole inventory and pins this face.
-                        //
-                        // ⛔ Whatever else a future trim does, the remedy
-                        // clause below must survive it: this is a
-                        // risk-acknowledgement refusal, not a validation one,
-                        // and no structured channel on any face carries the
-                        // remedy.
-                        //
-                        // [commit 82cb6e849] Which remedy that IS depends on the face —
-                        // `?force=true` names a query parameter only the
-                        // single-segment REST `PUT` reads, and prescribing it
-                        // to a caller who has no way to set it sends them in a
-                        // circle. See {@link destructiveRefusalFrame}.
-                        const summary = issues.slice(0, 3).map((i) => i.message).join('; ');
-                        const { lead, remedy } = destructiveRefusalFrame(issues, request.writeFace, request.type, request.name);
-                        const err = new Error(
-                            `${lead}: ${summary}`
-                            + (issues.length > 3 ? ` (+${issues.length - 3} more)` : '')
-                            + ` — ${remedy}`
-                        );
-                        (err as any).code = 'DESTRUCTIVE_CHANGE';
-                        (err as any).status = 409;
-                        (err as any).issues = issues;
-                        throw err;
+                        throw destructiveRefusalError([...await uniqueFindings(), ...issues], request);
                     }
+                    newUniqueFindings = uniqueFindings;
                 }
             } catch (err: any) {
                 if (err?.code === 'DESTRUCTIVE_CHANGE') throw err;
@@ -2665,6 +2621,10 @@ export class ProtocolSaveFacet {
         // first write: a row stored at this address since is refused by the
         // repository's own lock, inside the put's transaction.
         if (createOnly) parentVersion = null;
+        // The last refusal: the body is valid and lands here, and the stored
+        // rows break a unique rule it newly declares.
+        const brokenUnique = await newUniqueFindings?.() ?? [];
+        if (brokenUnique.length > 0) throw destructiveRefusalError(brokenUnique, request);
         // [#8154] THE WRITE-PATH INVERSE of the read exits' credential
         // redaction — the half without which this card's fix is a DATA-LOSS
         // bug rather than a security fix.
@@ -3566,6 +3526,8 @@ export class ProtocolSaveFacet {
                     storedParentVersion: row.checksum ?? null,
                     packageId,
                     force: true,
+                    // A unique rule in the row was its author's, earlier.
+                    ...carriedObjectBody(singular),
                     source: 'migrate-stored',
                     // [#23068] The user who ran the pass, or none — and none
                     // reaches `PutOptions.actor` as `null` (`saveMetaItem`'s

@@ -105,6 +105,7 @@ import {
 } from './protocol-client-failures.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
+import { carriedObjectBody } from './protocol-write-face.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
 import { disabledRowAddressRefusal, everyHolderDisabled, packagelessHolderRefusal } from './protocol-save.js';
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
@@ -825,6 +826,7 @@ export class ProtocolPackageCommitsFacet {
                     // duplicate-AGAIN workflow, and its `?force=true` default
                     // would name a parameter this door does not accept.
                     writeFace: 'package-duplicate',
+                    ...carriedObjectBody(singular),
                     // [#30319] A copied permission set's grants are the SOURCE
                     // row's, so the unknown-object refusal does not judge the
                     // keys that row holds as stored — the clone door's rule
@@ -1311,6 +1313,7 @@ export class ProtocolPackageCommitsFacet {
                             packageId: targetPackageId,
                             // Server-stated, as on every face: no body reaches this field.
                             writeFace: 'package-unmanaged-import',
+                            ...carriedObjectBody(PLURAL_TO_SINGULAR[item.type] ?? item.type),
                             // [#30319] No `inheritedGrantObjects`, deliberately: the
                             // package is the request's body, not a stored row, so its
                             // permission sets are new writes and every grant is judged.

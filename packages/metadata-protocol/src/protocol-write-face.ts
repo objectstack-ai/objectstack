@@ -508,10 +508,19 @@ function newlyDeclaredUniqueRules(prev: any, next: any): NewUniqueRule[] {
  * `field_required_no_default` counts and does not quote for the same reason.
  *
  * Nothing is asked for an object whose table another system owns (no index is
- * built there), nor on a driver without the reading (memory, MongoDB). A table
- * or a column that is not there yet holds no rows to break the rule. A read
+ * built there), nor on a driver without the reading (memory, MongoDB). A read
  * that fails leaves the save as it was, as every other failed read of this
  * check does, and is logged.
+ *
+ * ⛔ The reading is of the table as it is, so two new fields are saved although
+ * their index cannot be built, because their column is not there yet: one with
+ * a constant `defaultValue`, which the database then writes into every stored
+ * row, and one with `renamedFrom`, which takes over its old column's rows.
+ *
+ * Asked last, when nothing else refuses the save, and only of an author's own
+ * save: a write that carries a stored or packaged body over states
+ * `carriesDefinitionOver` and is not asked. A rule it leaves off is reported
+ * by the schema sync's `[schema-drift] … BLOCKED` line and by `os migrate plan`.
  */
 async function uniqueOverDuplicatesFindings(
     engine: unknown,
@@ -892,7 +901,6 @@ function destructiveChangeRemedy(
     }
 }
 
-// Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
 /**
  * The first and the last clause of a `409 DESTRUCTIVE_CHANGE` message over
  * `issues`. A `unique_over_duplicates` finding is not lifted by `force`
@@ -916,4 +924,77 @@ function destructiveRefusalFrame(
     };
 }
 
-export { destructiveChangeRemedy, destructiveRefusalFrame, detectDestructiveObjectChanges, diffShallow, extendedObjectChange, uniqueOverDuplicatesFindings };
+/** The `409 DESTRUCTIVE_CHANGE` refusal of the save `request`, over `issues`. */
+function destructiveRefusalError(
+    issues: ReadonlyArray<{ code: string; field?: string; message: string }>,
+    request: { type: string; name: string; writeFace?: MetadataWriteFace },
+): Error {
+    // [commit 809e61221] Deliberately NOT trimmed to a headline, and
+    // this is a MEASURED verdict rather than an oversight —
+    // the same one the sibling `INVALID_METADATA` message
+    // below carries, reached the same way (#10524's
+    // declare-then-trim order).
+    //
+    // The message restates what `err.issues` already
+    // carries, so a console rendering both channels shows
+    // every finding twice. The trim is nonetheless refused,
+    // because the face inventory says the message is a SOLE
+    // CARRIER on one of the faces that quote it:
+    // `duplicatePackage`'s `failed[].error`, which reports
+    // per-item failures as DATA on a **200** (`POST
+    // /packages/:id/duplicate`). No HTTP boundary is
+    // involved there, so `details.issues` never exists; the
+    // array is typed inline as `{ type, name, error }` with
+    // no `issues` slot; and unlike `publishPackageDrafts` —
+    // whose `failed[]` commit a79bd3561 could extend because it HAS a
+    // response schema — `duplicatePackage` has none in
+    // `packages/spec` at all. Declaring a channel there is a
+    // spec change, and until it lands a trim would delete
+    // the prescription from that wire.
+    //
+    // ⚠️ Reaching that face is not the obvious case: a
+    // duplicate re-namespaces objects, so the target name
+    // usually does not exist and this gate is skipped
+    // entirely. It fires on the duplicate-AGAIN workflow,
+    // where the target namespace already holds the renamed
+    // object. Measured, not argued —
+    // `protocol.destructive-409-face-inventory.test.ts`
+    // carries the whole inventory and pins this face.
+    //
+    // ⛔ Whatever else a future trim does, the remedy
+    // clause below must survive it: this is a
+    // risk-acknowledgement refusal, not a validation one,
+    // and no structured channel on any face carries the
+    // remedy.
+    //
+    // [commit 82cb6e849] Which remedy that IS depends on the face —
+    // `?force=true` names a query parameter only the
+    // single-segment REST `PUT` reads, and prescribing it
+    // to a caller who has no way to set it sends them in a
+    // circle. See {@link destructiveRefusalFrame}.
+    const summary = issues.slice(0, 3).map((i) => i.message).join('; ');
+    const { lead, remedy } = destructiveRefusalFrame(issues, request.writeFace, request.type, request.name);
+    const err = new Error(
+        `${lead}: ${summary}`
+        + (issues.length > 3 ? ` (+${issues.length - 3} more)` : '')
+        + ` — ${remedy}`
+    );
+    (err as any).code = 'DESTRUCTIVE_CHANGE';
+    (err as any).status = 409;
+    (err as any).issues = issues;
+    return err;
+}
+
+/**
+ * What a write that carries a stored or packaged body over states for an
+ * object or an object extension, so that its unique rules are not judged as
+ * newly declared ({@link uniqueOverDuplicatesFindings}). Nothing for another
+ * type: there `carriesDefinitionOver` also means that the item was taken out
+ * of another address by the same step.
+ */
+function carriedObjectBody(singularType: string): { carriesDefinitionOver?: true } {
+    return singularType === 'object' || singularType === 'object_extension' ? { carriesDefinitionOver: true } : {};
+}
+
+// Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
+export { carriedObjectBody, destructiveChangeRemedy, destructiveRefusalError, destructiveRefusalFrame, detectDestructiveObjectChanges, diffShallow, extendedObjectChange, uniqueOverDuplicatesFindings };
