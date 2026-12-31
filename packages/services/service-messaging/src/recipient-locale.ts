@@ -27,9 +27,9 @@
  *     inbox channel, which never read the row before, makes one read for it
  *     on the template path only;
  *  2. the deployment default, read lazily at delivery time by the plugin
- *     (`getDefaultTemplateLocale`): the organization's Setup → Localization →
- *     Default language when somebody set it (`localization.locale`, or its
- *     `OS_LOCALIZATION_LOCALE` override), else the app's declared
+ *     (`getDefaultTemplateLocale`): the organization's Setup → Company
+ *     Settings → Language & Region → Default language when somebody set it
+ *     (`localization.locale`, or its `OS_LOCALIZATION_LOCALE` override), else the app's declared
  *     `i18n.defaultLocale` (`II18nService.getDefaultLocale()`). That is the
  *     ladder `organization-locale.ts` in `@objectstack/core` reads, and the
  *     one the auth mails keep (ruling 2026-09-02).

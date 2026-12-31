@@ -352,8 +352,8 @@ export class MessagingServicePlugin implements Plugin {
         };
         // #9205 / #13881 — the DEPLOYMENT DEFAULT locale: the second rung of
         // the per-recipient chain (`recipient-locale.ts`: the recipient's own
-        // `sys_user.locale`, else this). [#47335] Setup → Localization →
-        // Default language when somebody set it, else the app's declared
+        // `sys_user.locale`, else this). [#47335] Setup → Company
+        // Settings → Language & Region → Default language when somebody set it, else the app's declared
         // `i18n.defaultLocale`: `readOrganizationTextLocale`, the platform's
         // one reader of that ladder. The i18n service alone knows only the
         // app's declaration, so asking it first left the setting without

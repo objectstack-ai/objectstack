@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#47335] Setup → Localization → Default language decides the language of a
- * notification for a recipient who has picked none, on every channel.
+ * [#47335] Setup → Company Settings → Language & Region → Default language
+ * decides the language of a notification for a recipient who has picked none, on every channel.
  *
  * Driven through `MessagingServicePlugin` itself: the composition is where the
  * setting was lost, since the plugin asked only the i18n service, which knows

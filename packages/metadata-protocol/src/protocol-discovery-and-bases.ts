@@ -581,8 +581,8 @@ export class ProtocolDiscoveryAndBasesFacet {
         if (i18nSvc) {
             const locales: string[] = typeof i18nSvc.getLocales === 'function'
                 ? i18nSvc.getLocales() : [];
-            // [#47341] The deployment's default: Setup → Localization → Default
-            // language (or `OS_LOCALIZATION_LOCALE`) when somebody set it, else
+            // [#47341] The deployment's default: Setup → Company Settings → Language &
+            // Region → Default language (or `OS_LOCALIZATION_LOCALE`) when somebody set it, else
             // the app's declared default, through the platform's one reader of
             // that ladder, asked for no organization because discovery is
             // public. Spelled as `supported` spells it. A settings read that
