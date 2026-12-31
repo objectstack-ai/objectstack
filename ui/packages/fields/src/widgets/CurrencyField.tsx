@@ -14,7 +14,7 @@ import { HomeAmountPreview } from './homeAmountPreview.js';
 import { useFollowedParentRecord } from './followedParentRow.js';
 import { useAdornmentInset } from './adornmentInset.js';
 
-export function CurrencyField({ value, onChange, field, readonly, error, className, dependentValues, dataSource, inCell, inCellAlign, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<number>) {
+export function CurrencyField({ value, onChange, field, readonly, error, className, dependentValues, dataSource, inCell, inCellAlign, onCommit: _onCommit, onInvalidInputChange, ...props }: FieldWidgetComponentProps<number>) {
   const currencyField = field as any;
   // Shared precedence: field currency → currencyConfig → tenant default (ADR-0053).
   // A `record`-mode amount (ADR-0144 D2) reads the code its record holds —
@@ -62,7 +62,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   const step = currencyUnknown ? 'any' : Math.pow(10, -fractionDigits).toFixed(fractionDigits);
 
   // Before the readonly return: hooks are unconditional (objectui#6780).
-  const { refusal, readBadInput } = useBadInputRefusal('1234.56');
+  const { refusal, notice, readBadInput } = useBadInputRefusal('1234.56', value, onInvalidInputChange);
   // Whether the person typed since the box last lost focus.
   const typed = useRef(false);
 
@@ -227,6 +227,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
         align={inCellAlign}
         leading={currency}
         value={value ?? ''}
+        onInput={(e) => readBadInput(e.currentTarget)}
         onChange={(e) => {
           typed.current = true;
           readBadInput(e.target);
@@ -240,7 +241,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
         max={typeof currencyField?.max === 'number' ? currencyField.max : undefined}
         step={step}
         aria-invalid={!!error || !!refusal}
-        below={refusal ? <div className="px-2.5 pb-1"><BadInputMessage refusal={refusal} /></div> : null}
+        below={notice ? <div className="px-2.5 pb-1"><BadInputMessage refusal={notice} /></div> : null}
       />
     );
   }
@@ -259,6 +260,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
           {...domProps}
           type="number"
           value={value ?? ''}
+          onInput={(e) => readBadInput(e.currentTarget)}
           onChange={(e) => {
             typed.current = true;
             // Bare `parseFloat`, deliberately — see the measured note on
@@ -289,7 +291,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
           aria-invalid={!!error || !!refusal}
         />
       </div>
-      <BadInputMessage refusal={refusal} />
+      <BadInputMessage refusal={notice} />
       {/* A record-mode amount declaring `homeAmount` (ADR-0144 D5): what the save will store. */}
       <HomeAmountPreview field={currencyField} amount={value} record={record} dataSource={dataSource} />
     </div>

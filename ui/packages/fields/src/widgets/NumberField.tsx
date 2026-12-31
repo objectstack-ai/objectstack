@@ -16,9 +16,9 @@ import { useQuantityUnit } from './useQuantityUnit.js';
  * NumberField - Numeric input with optional decimal precision
  * Supports min/max/step constraints and configurable decimal precision
  */
-export function NumberField({ value, onChange, field, readonly, error, inCell, inCellAlign, onCommit: _onCommit, dependentValues, ...props }: FieldWidgetComponentProps<number>) {
+export function NumberField({ value, onChange, field, readonly, error, inCell, inCellAlign, onCommit: _onCommit, onInvalidInputChange, dependentValues, ...props }: FieldWidgetComponentProps<number>) {
   // Before the readonly return: hooks are unconditional (objectui#6780).
-  const { refusal, readBadInput } = useBadInputRefusal('1234');
+  const { refusal, notice, readBadInput } = useBadInputRefusal('1234', value, onInvalidInputChange);
   const locale = useDisplayLocale();
   // The unit an edited quantity is entered in (ADR-0158), shown beside the box.
   // Resolved for the read-only face inside `QuantityText` instead.
@@ -86,6 +86,7 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, i
         type="number"
         align={inCellAlign}
         value={value ?? ''}
+        onInput={(e) => readBadInput(e.currentTarget)}
         onChange={(e) => {
           readBadInput(e.target);
           const val = e.target.value;
@@ -98,7 +99,7 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, i
         max={typeof numberField?.max === 'number' ? numberField.max : undefined}
         step={step}
         aria-invalid={!!error || !!refusal}
-        below={refusal ? <div className="px-2.5 pb-1"><BadInputMessage refusal={refusal} /></div> : null}
+        below={notice ? <div className="px-2.5 pb-1"><BadInputMessage refusal={notice} /></div> : null}
       />
     );
   }
@@ -108,6 +109,7 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, i
       {...domProps}
       type="number"
       value={value ?? ''}
+      onInput={(e) => readBadInput(e.currentTarget)}
       onChange={(e) => {
         // objectui#6780: ask the browser whether it can READ the box before
         // trusting `.value`. The emission below is deliberately unchanged —
@@ -157,7 +159,7 @@ export function NumberField({ value, onChange, field, readonly, error, inCell, i
       ) : (
         box
       )}
-      <BadInputMessage refusal={refusal} />
+      <BadInputMessage refusal={notice} />
     </div>
   );
 }

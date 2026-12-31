@@ -15,7 +15,7 @@
 
 import React, { useState, useCallback, useMemo } from 'react';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
-import { Button, cn, toast, ComputedDefaultsContext } from '@object-ui/components';
+import { Button, cn, toast, ComputedDefaultsContext, FormErrorCount, FormErrorCountContext } from '@object-ui/components';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import {
   resolveFieldRuleState,
@@ -498,6 +498,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // step navigation: moving between steps writes nothing, and blocking Next
   // would be a second behaviour this card did not ask for.
   const uploadGate = useUploadGate();
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = useState(0);
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
@@ -1647,7 +1650,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           >
             {currentSectionFields.length > 0 ? (
               <ComputedDefaultsContext.Provider key={resetNonce} value={computedDefaults}>
-                <SchemaRenderer schema={stepFormSchema} />
+                <FormErrorCountContext.Provider value={setErrorCount}>
+                  <SchemaRenderer schema={stepFormSchema} />
+                </FormErrorCountContext.Provider>
               </ComputedDefaultsContext.Provider>
             ) : (
               // A step can legitimately have NO inputs — a final "Review"/confirm
@@ -1698,7 +1703,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full">
             {t('form.stepOf', { current: currentStep + 1, total: totalSteps })}
           </span>
-          
+          <FormErrorCount count={errorCount} className="me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full" />
+
           <div className="flex items-center gap-2 max-sm:ms-auto max-sm:flex-wrap max-sm:justify-end">
             {!isFirstStep && (
               <Button

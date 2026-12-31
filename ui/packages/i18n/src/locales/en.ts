@@ -274,6 +274,9 @@ const en = {
     email: 'Please enter a valid email address',
     url: 'Please enter a valid URL',
     pattern: '{{field}} format is invalid',
+    wholeNumber: '{{field}} must be a whole number',
+    decimalPlaces: 'Decimal places allowed in {{field}}: {{places}}',
+    step: '{{field}} does not accept {{value}}. The nearest value it accepts is {{nearest}}.',
     // Separator between the field labels a form names in one sentence: the
     // record form's clear-on-hide notice (`form.clearedOnHide`) and
     // faulted-`visibleWhen` refusal (`form.visibleWhenFaulted`), and the

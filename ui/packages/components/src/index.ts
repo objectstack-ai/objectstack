@@ -172,6 +172,9 @@ export { SuggestedFieldsContext, SuggestedFieldChangesContext } from './renderer
 // the section navigation from them (`@object-ui/plugin-form`).
 export { FormSectionNavContext } from './renderers/form/section-nav-context';
 export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/section-nav-context';
+// The form's error-count slot (objectstack#47368): a host that draws the Save
+// bar outside the form shows there how many fields a refused submit left to fix.
+export { FormErrorCount, FormErrorCountContext } from './renderers/form/error-count';
 // The form's live values slot (objectstack#45389): the master-detail form reads
 // its header as the user has it, for the line grids below it.
 export { FormKeepsInputContext, FormLiveValuesContext } from './renderers/form/live-values-context';

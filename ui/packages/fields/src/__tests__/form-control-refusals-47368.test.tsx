@@ -1,0 +1,161 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the Apache License 2.0 found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * What the browser's own check stopped in these controls, said by the form
+ * (objectstack#47368): text a number box cannot read, too many decimal places,
+ * and a colour that is not a hex code. The form no longer asks the browser, so
+ * without these an unreadable number would be saved as an empty one.
+ */
+
+import React from 'react';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { ComponentRegistry } from '@object-ui/core';
+import '@object-ui/components';
+
+import { withFieldCarrier } from '../withFieldCarrier';
+import { NumberField } from '../widgets/NumberField';
+import { CurrencyField } from '../widgets/CurrencyField';
+import { PercentField } from '../widgets/PercentField';
+import { GeolocationField } from '../widgets/GeolocationField';
+import { ColorField } from '../widgets/ColorField';
+
+beforeAll(() => {
+  const widgets = { number: NumberField, currency: CurrencyField, percent: PercentField, geolocation: GeolocationField, color: ColorField };
+  for (const [type, Widget] of Object.entries(widgets)) {
+    ComponentRegistry.register(type, withFieldCarrier(Widget as never), { namespace: 'field', skipFallback: true });
+  }
+});
+beforeEach(() => {
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+function renderForm(
+  type: string,
+  { stored, meta, onSubmit }: { stored?: unknown; meta?: Record<string, unknown>; onSubmit: (data: Record<string, unknown>) => void },
+) {
+  const Form = ComponentRegistry.get('form')!;
+  const record = stored === undefined ? undefined : { title: 'Deal', v: stored };
+  return render(
+    <Form
+      schema={{
+        type: 'form',
+        mode: record ? 'edit' : 'create',
+        showSubmit: true,
+        showCancel: true,
+        showReset: true,
+        submitLabel: 'Save',
+        defaultValues: record ?? { title: 'Deal', v: null },
+        ...(record ? { previousValues: record } : {}),
+        fields: [
+          { name: 'title', label: 'Title', type: 'input', required: true },
+          { name: 'v', label: 'Amount', type: `field:${type}`, field: { name: 'v', type, ...meta } },
+        ],
+        onSubmit,
+      }}
+    />,
+  );
+}
+
+const row = () => document.querySelector<HTMLElement>('[data-field="v"]')!;
+const boxes = () => [...row().querySelectorAll<HTMLInputElement>('input:not([type="color"])')];
+const type = (text: string, at = 0) => fireEvent.change(boxes()[at], { target: { value: text } });
+const save = () => fireEvent.click(screen.getByRole('button', { name: /save/i }));
+const said = (text: string) => row().textContent!.split(text).length - 1;
+
+describe('text a number box cannot read', () => {
+  it.each(['number', 'currency', 'percent'])('%s: one message, the save refused, the stored value not cleared', async (kind) => {
+    const onSubmit = vi.fn();
+    renderForm(kind, { stored: 5, onSubmit });
+    type('5e');
+    await waitFor(() => expect(said('is not a number')).toBe(1));
+    save();
+    await waitFor(() => expect(screen.getByTestId('form-error-count')).toHaveTextContent('Fields to fix: 1'));
+    expect(said('is not a number')).toBe(1);
+    expect(boxes()[0]).toHaveAttribute('aria-invalid', 'true');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    type('6');
+    await waitFor(() => expect(said('is not a number')).toBe(0));
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it('a reset that puts the stored number back withdraws the refusal', async () => {
+    const onSubmit = vi.fn();
+    renderForm('number', { stored: 5, onSubmit });
+    type('5e');
+    await waitFor(() => expect(said('is not a number')).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: /reset/i }));
+    await waitFor(() => expect(said('is not a number')).toBe(0));
+    expect(boxes()[0].value).toBe('5');
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ v: 5 });
+  });
+
+  it('two boxes in one field: one message, focus on the box it is about', async () => {
+    const onSubmit = vi.fn();
+    renderForm('geolocation', { stored: { latitude: 1, longitude: 2 }, onSubmit });
+    type('2e', 1);
+    // A browser keeps the unread text in the box; this DOM rewrites it.
+    Object.defineProperty(boxes()[1], 'validity', { value: { badInput: true } });
+    await waitFor(() => expect(said('is not a number')).toBe(1));
+    save();
+    await waitFor(() => expect(document.activeElement).toBe(boxes()[1]));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('decimal places', () => {
+  it.each([
+    ['number', { scale: 2 }, '1.234', 'Decimal places allowed in Amount: 2'],
+    ['number', { scale: 0 }, '1.5', 'Amount must be a whole number'],
+    ['percent', { scale: 1 }, '12.34', 'Decimal places allowed in Amount: 1'],
+  ])('%s %o refuses %s under the field, after the box was left too', async (kind, meta, text, message) => {
+    const onSubmit = vi.fn();
+    renderForm(kind, { meta, onSubmit });
+    type(text);
+    fireEvent.blur(boxes()[0]);
+    save();
+    await waitFor(() => expect(row().textContent).toContain(message));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('a stored value over the limit nobody changed does not hold the save', async () => {
+    const onSubmit = vi.fn();
+    renderForm('number', { stored: 1.234, meta: { scale: 2 }, onSubmit });
+    fireEvent.change(document.querySelector('[data-field="title"] input')!, { target: { value: 'New' } });
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it('a whole number is taken over a stored one that is not', async () => {
+    const onSubmit = vi.fn();
+    renderForm('number', { stored: 1.5, meta: { scale: 0 }, onSubmit });
+    type('2');
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+});
+
+it('a colour that is no hex code is refused under the field', async () => {
+  const onSubmit = vi.fn();
+  renderForm('color', { stored: '#ff0000', onSubmit });
+  type('red');
+  save();
+  await waitFor(() => expect(row().textContent).toContain('Amount format is invalid'));
+  expect(boxes()[0].value).toBe('red');
+  expect(onSubmit).not.toHaveBeenCalled();
+});
