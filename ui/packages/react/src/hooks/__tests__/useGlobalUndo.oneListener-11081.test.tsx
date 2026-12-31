@@ -544,3 +544,75 @@ describe('useGlobalUndo — a change made after the operation is kept (objectsta
     expect(options.onUndo).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useGlobalUndo — undoOperation undoes the operation it is given (objectstack#47537)', () => {
+  const update = (id: string, recordId: string): UndoableOperation => ({
+    ...createOp(id), type: 'update', recordId, undoData: { status: `before ${id}` },
+  });
+  function mount(ops: UndoableOperation[]) {
+    const options = { ...makeInstance(), onConflict: vi.fn() };
+    let ctl: Ctl | undefined;
+    render(<Probe options={options} onCtl={(c) => { ctl = c; }} />);
+    act(() => ops.forEach((op) => globalUndoManager.push(op)));
+    return { options, undoOperation: (op: UndoableOperation) => act(() => ctl!.undoOperation(op)) };
+  }
+
+  it('A, then B: A alone goes back', async () => {
+    const [a, b] = [update('a', 'A'), update('b', 'B')];
+    const { options, undoOperation } = mount([a, b]);
+    await undoOperation(a);
+    expect(options.dataSource.update.mock.calls).toEqual([['account', 'A', { status: 'before a' }]]);
+    expect(options.onUndo.mock.calls).toEqual([[a]]);
+    expect(globalUndoManager.getHistory()).toEqual([b]);
+  });
+
+  it('B already undone with Ctrl+Z, its write still out: nothing more is sent', async () => {
+    const [a, b] = [update('a', 'A'), update('b', 'B')];
+    const { options, undoOperation } = mount([a, b]);
+    pressUndo(document.body);
+    await undoOperation(b);
+    expect(options.dataSource.update.mock.calls).toEqual([['account', 'B', { status: 'before b' }]]);
+    expect(options.onUndo).toHaveBeenCalledTimes(1);
+    expect(globalUndoManager.getHistory()).toEqual([a]);
+  });
+
+  it('a newer change of the same record: nothing is sent, and Ctrl+Z still undoes both in order', async () => {
+    const [first, second] = [update('first', 'A'), update('second', 'A')];
+    const { options, undoOperation } = mount([first, second]);
+    await undoOperation(first);
+    expect(options.dataSource.update).not.toHaveBeenCalled();
+    expect(options.onConflict.mock.calls).toEqual([[first]]);
+    pressUndo(document.body);
+    pressUndo(document.body);
+    await vi.waitFor(() => expect(options.onUndo).toHaveBeenCalledTimes(2));
+    expect(options.onUndo.mock.calls.map(([op]) => op.id)).toEqual(['second', 'first']);
+  });
+});
+
+describe('useGlobalUndo — a write that fails for another reason than a conflict (objectstack#47536)', () => {
+  const refusal = Object.assign(new Error('You may not edit this record'), { status: 403 });
+
+  it('goes to onError, for the keyboard too, and never to onUndo', async () => {
+    const options = { ...makeInstance(), onConflict: vi.fn(), onError: vi.fn() };
+    options.dataSource.delete.mockRejectedValue(refusal);
+    render(<Probe options={options} />);
+    const op = createOp('op1');
+    act(() => globalUndoManager.push(op));
+    pressUndo(document.body);
+    await vi.waitFor(() => expect(options.onError).toHaveBeenCalled());
+    expect(options.onError.mock.calls).toEqual([[op, refusal]]);
+    expect(options.onUndo).not.toHaveBeenCalled();
+    expect(options.onConflict).not.toHaveBeenCalled();
+  });
+
+  it('rejects the call when the caller handles no error, as before', async () => {
+    const options = makeInstance();
+    options.dataSource.delete.mockRejectedValue(refusal);
+    let ctl: Ctl | undefined;
+    render(<Probe options={options} onCtl={(c) => { ctl = c; }} />);
+    act(() => globalUndoManager.push(createOp('op1')));
+    let caught: unknown;
+    await act(async () => { await ctl!.undo().catch((err) => { caught = err; }); });
+    expect(caught).toBe(refusal);
+  });
+});

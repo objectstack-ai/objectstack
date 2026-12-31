@@ -101,6 +101,8 @@ import { I18nProvider } from '@object-ui/i18n';
 import { globalUndoManager } from '@object-ui/core';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT_NAME = 'crm_call';
 const RECORD_ID = 'rec-call-1';
@@ -152,7 +154,11 @@ const EN = { defaultLanguage: 'en', detectBrowserLanguage: false } as const;
 const successToasts = () => vi.mocked(toast.success).mock.calls;
 
 /** Mount the view, raise an undoable success toast on it, press its Undo button. */
-async function undoOnRecordPage(config: typeof ZH | typeof EN, undoLabel: string) {
+async function undoOnRecordPage(
+  config: typeof ZH | typeof EN,
+  undoLabel: string,
+  { newerElsewhere = false, refusal }: { newerElsewhere?: boolean; refusal?: Error } = {},
+) {
   const dataSource = {
     find: vi.fn(async () => ({ data: [] })),
     findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Intro call', status: 'done' })),
@@ -185,17 +191,22 @@ async function undoOnRecordPage(config: typeof ZH | typeof EN, undoLabel: string
 
   // What the runner does for an undoable success: push the operation, then
   // hand the toast handler its message and the Undo label.
-  globalUndoManager.push({
+  const operation = {
     id: `undo-${OBJECT_NAME}-${RECORD_ID}`,
-    type: 'update',
+    type: 'update' as const,
     objectName: OBJECT_NAME,
     recordId: RECORD_ID,
     timestamp: 0,
     description: 'Complete',
     undoData: { status: 'open' },
     redoData: { status: 'done' },
-  });
-  await act(async () => { pick()!('Completed', { type: 'success', undo: { label: undoLabel } }); });
+  };
+  globalUndoManager.push(operation);
+  await act(async () => { pick()!('Completed', { type: 'success', undo: { label: undoLabel, operation } }); });
+  if (newerElsewhere) {
+    act(() => globalUndoManager.push({ ...operation, id: 'undo-other', recordId: 'rec-other' }));
+  }
+  if (refusal) dataSource.update.mockRejectedValueOnce(refusal);
 
   const [, options] = successToasts().find(([message]) => message === 'Completed')!;
   const undoButton = (options as { action: { label: string; onClick: () => void } }).action;
@@ -206,6 +217,7 @@ async function undoOnRecordPage(config: typeof ZH | typeof EN, undoLabel: string
   await waitFor(() =>
     expect(dataSource.update).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID, { status: 'open' }),
   );
+  return dataSource;
 }
 
 afterEach(() => {
@@ -227,5 +239,22 @@ describe('RecordDetailView — the undo confirmation toast (objectui#11056)', ()
     await undoOnRecordPage(EN, 'Undo');
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Change undone'));
+  });
+
+  it('undoes this record, not the newer change of another one (objectstack#47537)', async () => {
+    const dataSource = await undoOnRecordPage(EN, 'Undo', { newerElsewhere: true });
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Change undone'));
+    expect(dataSource.update).toHaveBeenCalledTimes(1);
+    expect(globalUndoManager.getHistory().map((op) => op.id)).toEqual(['undo-other']);
+  });
+
+  it('a refused undo says why and confirms nothing (objectstack#47536)', async () => {
+    vi.mocked(toast.error).mockClear();
+    await undoOnRecordPage(EN, 'Undo', { refusal: Object.assign(new Error('You may not edit this record'), { status: 403 }) });
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Action failed', { description: 'You may not edit this record' }));
+    expect(toast.success).not.toHaveBeenCalledWith('Change undone');
   });
 });
