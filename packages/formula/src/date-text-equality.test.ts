@@ -525,7 +525,7 @@ describe.each(ALL_SHAPES)('a date subtracted through %s', (_name, around) => {
     for (const operation of [
       (x: string) => `${x} - record.e == duration("24h")`, (x: string) => `record.e - ${x} == duration("24h")`,
       (x: string) => `${x} - duration("24h") == today()`, (x: string) => `${x} + duration("24h") == today()`,
-      (x: string) => `dyn(duration("24h") + ${x}) == today()`, (x: string) => `${x} + today() == today()`, (x: string) => `today() + ${x} == today()`,
+      (x: string) => `dyn(duration("24h") + ${x}) == today()`, (x: string) => `dyn(${x} + today()) == today()`, (x: string) => `today() + ${x} == today()`,
     ]) {
       const record = { ...related(TODAY), e: '2026-06-19' };
       expect(() => evaluate(around(operation), record), around(operation)).toThrow('no such overload');
@@ -545,7 +545,7 @@ describe.each(ALL_SHAPES)('a date subtracted through %s', (_name, around) => {
     expect(evaluate(minus('today()', 0), related(TODAY), { ...late, timezone: 'Asia/Tokyo' })).toBe(true);
   });
 
-  it('it runs in memory only: no filter is made of it', () => {
+  it('runs in memory only: no filter is made of it', () => {
     expect(isPushdownableCel(minus('today()', 0))).toMatchObject({ ok: false, reason: 'unsupported' });
   });
 });
