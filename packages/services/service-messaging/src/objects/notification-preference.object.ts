@@ -138,8 +138,8 @@ export const NotificationPreference = ObjectSchema.create({
             // [#25346, ruling A 2026-10-23] Free text, not a closed select: a
             // topic is whatever string the sender writes — a flow's notify step
             // names its own, and platform features send fixed ones (`approval.*`
-            // in plugin-approvals, `collab.mention` in plugin-audit, …) — and
-            // nothing registers them. So the help says where a topic comes from.
+            // in plugin-approvals, `collab.mention` in plugin-audit, …). So the
+            // help says where a topic comes from.
             // [#30208 row 6, ruling E on #30527] The widget hint names the
             // console's pick-or-type input over the list
             // `GET /api/v1/messaging/preference-options` serves
@@ -148,9 +148,9 @@ export const NotificationPreference = ObjectSchema.create({
             // widget degrades to the text box. `notification-preference-
             // topic-channel-help.test.ts` pins both helps and both hints.
             widget: 'notification-topic',
-            description:
-                'The topic the notifications are sent under: the topic a flow\'s notify step names, or one the platform sends, ' +
-                'such as approval.requested or collab.mention. Enter * for all topics. A topic nothing sends matches nothing.',
+            description: 'What the notifications are about. Pick a topic from the list, or choose All topics to cover everything. '
+                + 'You can also type the topic that a flow\'s notification step uses. A topic that nothing sends has no '
+                + 'effect.',
         }),
 
         channel: Field.text({
@@ -169,25 +169,23 @@ export const NotificationPreference = ObjectSchema.create({
             // plugin may `registerChannel` its own id), while a `select` is
             // closed on the write path and its option values are machine
             // identifiers, which cannot spell the stored '*' wildcard. So the
-            // help names the ids this package builds; the pin holds that list
-            // equal to the `id`s of the four channels it builds (push since
-            // #29041).
+            // help says in words what the four channels this package builds
+            // are; the served list below names their ids (#47387), and the pin
+            // holds the words to the channels.
             // [#30208 row 6, ruling E on #30527] The widget hint names the
             // console's pick-or-type input over the served channel list, which
             // marks a known channel whose service is not configured; the field
             // stays `text` and nothing new is refused.
             widget: 'notification-channel',
-            description:
-                'The channel: inbox (notifications shown inside the app, always available), email (once an email service is configured), ' +
-                'sms (once an SMS service is configured), push (once a push service is configured, to the user\'s registered devices), ' +
-                'or the id of a channel an installed plugin adds. ' +
-                'Enter * for all channels. An id no channel uses matches nothing.',
+            description: 'How the notifications are delivered: inside the app, by email, by SMS, or as a push notification on the '
+                + 'user\'s devices. The list also shows channels that plugins add, and marks the ones that are not set up '
+                + 'yet. Choose All channels to cover every one.',
         }),
 
         enabled: Field.boolean({
             label: 'Enabled',
             defaultValue: true,
-            description: 'When false, this (user, topic, channel) is muted.',
+            description: 'Turn this off to mute the chosen topic on the chosen channel.',
         }),
 
         // [ruling 7073270426 on #35123] Three states, no `defaultValue`: empty
@@ -201,11 +199,10 @@ export const NotificationPreference = ObjectSchema.create({
         digest: Field.select([{ label: 'none', value: 'none', color: 'gray' }, 'daily', 'weekly'], {
             label: 'Digest',
             required: false,
-            description:
-                'Collect these notifications into one summary instead of sending each as it arrives: daily sends it at midnight, ' +
-                'weekly on Monday at midnight, none sends each one right away. Critical notifications are always sent at once. ' +
-                'Takes effect on a preference whose channel is * (all channels). ' +
-                'Left empty, the next preference decides: the default for all users, then none.',
+            description: 'Collects these notifications into one summary instead of sending each as it arrives. A daily digest is '
+                + 'sent at midnight, a weekly one on Monday at midnight. Choose “none” to send each one right away. Critical '
+                + 'notifications are always sent at once. Works only when Channel is set to All channels. Left empty, the '
+                + 'default for all users applies.',
         }),
 
         quiet_hours: Field.json({
@@ -220,13 +217,12 @@ export const NotificationPreference = ObjectSchema.create({
             widget: 'quiet-hours',
             // [ruling 7073270426 on #35123] Three states: empty is "not set"
             // (the next row decides), `{ "off": true }` is "no quiet hours, by
-            // choice" (`QUIET_HOURS_OFF`) and decides, a window decides.
-            description:
-                'A daily window when notifications are held and delivered when it ends, for example ' +
-                '{ "tz": "Europe/Berlin", "start": "22:00", "end": "07:00" }. Times are HH:MM in that time zone (UTC when tz is left out), ' +
-                'and the window may run past midnight. Critical notifications are not held. ' +
-                'Takes effect on a preference whose channel is * (all channels). ' +
-                '{ "off": true } means no quiet hours; left empty, the next preference decides: the default for all users, then none.',
+            // choice" (`QUIET_HOURS_OFF`) and decides, a window decides. The
+            // stored shape is documented for authors in `field-types.mdx`;
+            // the help speaks to the person filling in the form (#47387).
+            description: 'A time of day when notifications are held back and delivered when it ends, for example from 10 PM to 7 '
+                + 'AM. It may run past midnight. Critical notifications are not held back. Works only when Channel is set to '
+                + 'All channels. Left empty, the default for all users applies.',
         }),
 
         created_at: Field.datetime({ label: 'Created At', readonly: true }),

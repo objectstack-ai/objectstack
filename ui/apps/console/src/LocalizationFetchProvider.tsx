@@ -150,6 +150,8 @@ interface MeLocalizationResponse {
   currency?: string | null;
   locale?: string | null;
   timezone?: string | null;
+  /** The organization's own language; absent from a server older than the key (objectstack#47387). */
+  organizationLocale?: string | null;
 }
 
 /**
@@ -266,13 +268,14 @@ export function LocalizationFetchProvider({
             cacheLanguageSeed(json.locale);
           }
           if (cancelled) return;
-          // All three keys of the answer. `timezone` used to be dropped here
+          // Every key of the answer. `timezone` used to be dropped here
           // (objectui#11693), so no face could render in the zone the server
           // resolved; `LocalizationProvider` hands it to the date faces.
           setValue({
             currency: json.currency ?? undefined,
             locale: json.locale ?? undefined,
             timezone: json.timezone ?? undefined,
+            organizationLocale: json.organizationLocale ?? undefined,
           });
           return;
         } catch (err) {

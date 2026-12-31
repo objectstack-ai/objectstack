@@ -43,7 +43,8 @@
 //     UNCHANGED. Keeping that asymmetry visible is the point: the two keys do
 //     not have the same nullability contract.
 //
-// The response SHAPE objectui reads is unchanged — same four keys.
+// The response SHAPE objectui reads is those four keys plus `organizationLocale`
+// (#47387): the organization's own language, beside the caller's.
 
 import { describe, it, expect } from 'vitest';
 import { Hono } from 'hono';
@@ -264,7 +265,7 @@ describe('/auth/me/localization — the signed-in user\'s language, three rungs 
         // The SHAPE objectui reads (`json?.locale`, plus `currency`) — unchanged.
         // `timezone: 'UTC'` is the cascade floor for a fixture that configures
         // no time zone (#15387); `currency: null` is the no-floor value.
-        expect(body).toEqual({ authenticated: true, currency: null, locale: 'zh-CN', timezone: 'UTC' });
+        expect(body).toEqual({ authenticated: true, currency: null, locale: 'zh-CN', timezone: 'UTC', organizationLocale: null });
         // The identity row is read under a SYSTEM context by the caller's own
         // id (the `tryFind` shape core uses for the same row) — never routed
         // through the caller's own RLS wall.
@@ -422,13 +423,41 @@ describe('/auth/me/localization — the organization language decides for a user
     });
 });
 
+// [#47387] The organization's OWN language travels beside the caller's: the
+// console opens a new notification template on it. It never follows the caller.
+describe('/auth/me/localization — organizationLocale is the organization language, whoever asks (#47387)', () => {
+    const APP = { defaultLocale: 'en', locales: ['en', 'zh-CN'] };
+    const ORG_ZH = { value: 'zh-CN', source: 'tenant' };
+
+    it('answers the organization setting beside a caller language decided by a higher rung', async () => {
+        const personal = mount({ storedLocale: 'ja-JP', i18n: APP, settings: { locale: ORG_ZH } });
+        expect((await personal.get('en')).body).toMatchObject({ locale: 'ja-JP', organizationLocale: 'zh-CN' });
+        const browser = mount({ i18n: APP, settings: { locale: ORG_ZH } });
+        expect((await browser.get('en-US')).body).toMatchObject({ locale: 'en', organizationLocale: 'zh-CN' });
+        // Read for the caller's own organization.
+        expect(browser.settingsGets).toContainEqual({ namespace: 'localization', key: 'locale', ctx: { tenantId: ORG } });
+    });
+
+    it("answers the app's declared default when nobody set one, never the settings placeholder", async () => {
+        const { get } = mount({ i18n: { defaultLocale: 'zh-CN', locales: ['zh-CN', 'en'] }, settings: {} });
+        expect((await get('en')).body).toMatchObject({ locale: 'en', organizationLocale: 'zh-CN' });
+    });
+
+    it('answers null, not a guess, when neither names one or the setting cannot be read', async () => {
+        expect((await mount({ settings: {} }).get()).body).toMatchObject({ locale: 'en-US', organizationLocale: null });
+        const broken = await mount({ i18n: APP, settings: { throws: true }, settingLocale: 'fr-FR' }).get('en');
+        expect(broken.status).toBe(200);
+        expect(broken.body).toMatchObject({ locale: 'en', organizationLocale: null });
+    });
+});
+
 describe('/auth/me/localization — the regional defaults are RESOLVED, not always null (#15387)', () => {
     it('answers the tenant\'s configured currency and time zone', async () => {
         const { get } = mount({ settingTimezone: 'Asia/Shanghai', settingCurrency: 'CNY', settingLocale: 'zh-CN' });
         const { status, body } = await get();
         expect(status).toBe(200);
-        // The WHOLE published shape, so a fourth key cannot appear unnoticed.
-        expect(body).toEqual({ authenticated: true, currency: 'CNY', locale: 'zh-CN', timezone: 'Asia/Shanghai' });
+        // The WHOLE published shape, so another key cannot appear unnoticed.
+        expect(body).toEqual({ authenticated: true, currency: 'CNY', locale: 'zh-CN', timezone: 'Asia/Shanghai', organizationLocale: null });
     });
 
     it('resolves them independently of which locale rung won — they are not a by-product of the language cascade', async () => {
@@ -439,7 +468,7 @@ describe('/auth/me/localization — the regional defaults are RESOLVED, not alwa
         const { get } = mount({ storedLocale: 'ja-JP', settingLocale: 'zh-CN', settingTimezone: 'Europe/Paris', settingCurrency: 'eur' });
         const { body } = await get('de-DE');
         // `eur` lower-case: the cascade's own coercion upper-cases a 3-letter code.
-        expect(body).toEqual({ authenticated: true, currency: 'EUR', locale: 'ja-JP', timezone: 'Europe/Paris' });
+        expect(body).toEqual({ authenticated: true, currency: 'EUR', locale: 'ja-JP', timezone: 'Europe/Paris', organizationLocale: null });
     });
 
     it('a value the cascade refuses falls to the cascade\'s own answer — this surface adds no second parser', async () => {
@@ -460,7 +489,7 @@ describe('/auth/me/localization — the regional defaults are RESOLVED, not alwa
         // answer rather than a missing one.
         const { get } = mount({});
         const { body } = await get();
-        expect(body).toEqual({ authenticated: true, currency: null, locale: 'en-US', timezone: 'UTC' });
+        expect(body).toEqual({ authenticated: true, currency: null, locale: 'en-US', timezone: 'UTC', organizationLocale: null });
     });
 
     it('the unauthenticated answer stays localization-free', async () => {
