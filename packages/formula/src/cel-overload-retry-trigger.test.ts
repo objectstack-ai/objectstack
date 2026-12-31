@@ -143,15 +143,24 @@ describe('ADR-0032 §1c hydration retry — what arms it (#6679)', () => {
       expect(reads).toBeGreaterThan(1); // the retry ran
     });
 
-    it('hydrates a string-serialized date field and re-evaluates (#1530)', () => {
+    it('a string-serialized date field beside a date answers without it (#1530, #47410, #47500)', () => {
+      for (const source of ['record.end_date < daysFromNow(60)', 'daysFromNow(60) - record.end_date > duration("1h")']) {
+        const { result, reads } = evaluateCountingReads(source, 'end_date', '2026-06-20');
+        expect(result, source).toMatchObject({ ok: true });
+        expect(reads, source).toBe(1);
+      }
+    });
+
+    it('hydrates a string-serialized date field where a row is asked again (#47111)', () => {
+      // The right `==` leads to a fault, so the row keeps the answer it has without it.
       const { result, reads } = evaluateCountingReads(
-        // An ordering reads the text without a retry (#47410); a subtraction still needs it.
-        'daysFromNow(60) - record.end_date > duration("1h")',
+        'record.rows.exists(r, r.d == date("2026-06-20")) ? record.gone : date("2026-06-21") - record.end_date > duration("1h")',
         'end_date',
         '2026-06-20',
+        { rows: [{ d: '2026-06-20' }] },
       );
 
-      expect(result.ok).toBe(true);
+      expect(result).toEqual({ ok: true, value: true });
       expect(reads).toBeGreaterThan(1);
     });
 

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { buildEnv, celEngine, printCelAst } from './cel-engine';
 import { compileCelToFilter, isPushdownableCel } from './cel-to-filter';
-import { registerDateTextEquality, registerDateTextOrdering } from './date-text-equality';
+import { registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction } from './date-text-equality';
 import { matchesFilterCondition } from './matches-filter';
 import { validateExpression } from './validate';
 
@@ -482,5 +482,122 @@ describe('an ordering beside a condition that becomes a filter', () => {
 
   it.each(ALL_SHAPES)('beside `today()`, through %s, it runs in memory only', (_name, around) => {
     expect(isPushdownableCel(around((x) => `${x} <= today()`))).toMatchObject({ ok: false, reason: 'unsupported' });
+  });
+});
+
+/** #47500 — `-` between a date's text and a date, wherever the ordering reads the text. */
+describe.each(ALL_SHAPES)('a date subtracted through %s', (_name, around) => {
+  /** `x - other` and `other - x`, held against a length of time: the shapes above take a condition. */
+  const minus = (other: string, hours: number) => around((x) => `${x} - ${other} == duration("${hours}h")`);
+  const from = (other: string, hours: number) => around((x) => `${other} - ${x} == duration("${hours}h")`);
+
+  it.each([
+    ['the day itself', TODAY, 0],
+    ['the day before', '2026-06-19', -24],
+    ['ten days later', '2026-06-30', 240],
+    ['a time on the day', '2026-06-20T08:00:00Z', 8],
+    ['a time on the day, in a zone ahead', '2026-06-20T01:00:00+02:00', -1],
+    ['a `Date`', new Date('2026-06-21T00:00:00Z'), 24],
+  ] as const)('%s', (_value, value, hours) => {
+    const record = related(value);
+    for (const other of ['today()', 'previous.d', 'date("2026-06-20")', 'coalesce(record.nil, today())']) {
+      for (const [source, wrong] of [[minus(other, hours), minus(other, hours + 1)], [from(other, -hours), from(other, 1 - hours)]]) {
+        expect(evaluate(source, record), source).toBe(true);
+        expect(evaluate(wrong, record), wrong).toBe(false);
+      }
+    }
+    expect(evaluate(minus('now()', hours - 10), record)).toBe(true);
+    // As the field itself answers.
+    expect(evaluate(`record.d - today() == duration("${hours}h")`, record)).toBe(true);
+  });
+
+  it.each([
+    ['null', null], ['blank text', ''], ['text that is no date', 'abc'], ['a day that does not exist', '2026-13-45'],
+    ['a number as text', '5'], ['a number', 5], ['a list', [TODAY]],
+  ])('%s still faults', (_value, value) => {
+    for (const source of [minus('today()', 0), from('today()', 0), minus('previous.d', 0), from('coalesce(record.nil, now())', 0)]) {
+      expect(() => evaluate(source, related(value)), source).toThrow('no such overload');
+      expect(() => evaluate(`!(${source})`, related(value)), `!(${source})`).toThrow('no such overload');
+    }
+  });
+
+  it('text minus text, text beside a length of time, and a sum of two dates fault, as for the field', () => {
+    for (const operation of [
+      (x: string) => `${x} - record.e == duration("24h")`, (x: string) => `record.e - ${x} == duration("24h")`,
+      (x: string) => `${x} - duration("24h") == today()`, (x: string) => `${x} + duration("24h") == today()`,
+      (x: string) => `dyn(duration("24h") + ${x}) == today()`, (x: string) => `${x} + today() == today()`, (x: string) => `today() + ${x} == today()`,
+    ]) {
+      const record = { ...related(TODAY), e: '2026-06-19' };
+      expect(() => evaluate(around(operation), record), around(operation)).toThrow('no such overload');
+      expect(() => evaluate(operation('record.d'), record), operation('record.d')).toThrow('no such overload');
+    }
+  });
+
+  it('text plus text is joined, and a number is subtracted from a number', () => {
+    expect(evaluate(around((x) => `${x} + " x" == "2026-06-20 x"`), related(TODAY))).toBe(true);
+    expect(evaluate(around((x) => `${x} + record.e == "2026-06-202026-06-19"`), { ...related(TODAY), e: '2026-06-19' })).toBe(true);
+    expect(evaluate(around((x) => `${x} - 4 == 5`), related(9))).toBe(true);
+  });
+
+  it('`today()` is the day of the reference time zone', () => {
+    const late = { now: new Date('2026-06-20T02:00:00Z') };
+    expect(evaluate(minus('today()', 24), related(TODAY), { ...late, timezone: 'America/New_York' })).toBe(true);
+    expect(evaluate(minus('today()', 0), related(TODAY), { ...late, timezone: 'Asia/Tokyo' })).toBe(true);
+  });
+
+  it('it runs in memory only: no filter is made of it', () => {
+    expect(isPushdownableCel(minus('today()', 0))).toMatchObject({ ok: false, reason: 'unsupported' });
+  });
+});
+
+describe('a subtraction, and what is around it', () => {
+  const COMPUTED = 'coalesce(record.nil, record.d)';
+
+  it('gives a number through the length of time', () => {
+    expect(evaluate(`(${COMPUTED} - today()).getHours()`, holding('2026-06-30'))).toBe(240);
+    expect(evaluate(`double((now() - ${COMPUTED}).getMinutes()) / 60.0`)).toBe(10);
+    expect(evaluate(`today() - ${COMPUTED} > duration("72h")`, holding('2026-06-10'))).toBe(true);
+    expect(evaluate('record.rows.map(r, (r.d - today()).getHours())', { ...base, rows: [{ d: '2026-06-19' }, { d: '2026-06-22' }] })).toEqual([-24, 48]);
+  });
+
+  it('an invalid date faults, and does not pass for a length of time', () => {
+    for (const source of [`${COMPUTED} - date(record.nil)`, `date(record.nil) - ${COMPUTED}`]) {
+      expect(() => evaluate(`${source} > duration("0h")`), source).toThrow('no such overload');
+    }
+  });
+
+  it('a row keeps its answer where the right comparison leads to a fault', () => {
+    const source = `record.rows.exists(r, r.d == today()) ? record.nil + 1 : (record.d - today()).getHours()`;
+    expect(evaluate(source)).toBe(0);
+    // Without a comparison that was wrong before, there is no answer to keep.
+    expect(() => evaluate(source.replace('record.d - today()', `${COMPUTED} - today()`))).toThrow('no such overload: dyn<null> + int');
+  });
+
+  it('a row that fails behind a right subtraction is told that fault', () => {
+    for (const date of ['record.d', COMPUTED]) {
+      expect(() => evaluate(`${date} - today() == duration("0h") ? record.nil + 1 : 2`)).toThrow('no such overload: dyn<null> + int');
+    }
+  });
+
+  it('what the save says does not move', () => {
+    for (const source of ['"2026-06-20" - today()', 'today() - string(record.d)', `${COMPUTED} - "2026-06-20"`]) {
+      expect(celEngine.compile(source).ok, source).toBe(false);
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { now, record: holding(TODAY) }).ok, source).toBe(false);
+    }
+    // A field holds no length of time, so a formula that is one is refused; a condition that compares it is not.
+    const hint = { scope: 'record', fields: ['d', 'nil'], fieldTypes: { d: 'date', nil: 'date' } } as const;
+    expect(validateExpression('value', `${COMPUTED} - today()`, hint).errors.map((e) => e.code)).toEqual(['date-duration-value']);
+    expect(validateExpression('predicate', `${COMPUTED} - today() > duration("72h")`, hint)).toMatchObject({ errors: [], warnings: [] });
+  });
+
+  it('a cel-js that keeps its overloads otherwise is named, and the formulas still run', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const env = { parse: () => ({ check: () => ({ valid: true }), ast: { op: '-' } }) } as unknown as Parameters<typeof registerDateTextSubtraction>[0];
+      expect(registerDateTextSubtraction(env, () => undefined, () => false)).toBe(env);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
