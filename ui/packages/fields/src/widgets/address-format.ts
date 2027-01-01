@@ -26,6 +26,7 @@
  * `AddressField` (and its inputs) out of the lazily-loaded widget chunk.
  */
 
+import { isValueDomainMember } from '@objectstack/spec/browser-safe';
 import type { AddressValue } from '@objectstack/spec/data';
 
 /**
@@ -51,15 +52,10 @@ import type { AddressValue } from '@objectstack/spec/data';
  * objectstack#4115's failure class precisely: a canonical CLAIM over a narrower
  * shape, believed by the next reader. The claim is now the code.
  *
- * `AddressField` still renders five inputs and {@link formatAddress} still
- * composes five parts, and that is a deliberate split rather than an omission:
- * `formatted` is a derived one-line rendering of the parts (what this module
- * computes) and `countryCode` is the ISO pair for `country`, neither of which a
- * human types into a part box. Binding the type does not publish them as
- * inputs — it stops the type from asserting the platform cannot store them, and
- * it means a write from the widget no longer looks type-clean while dropping a
- * key the contract carries: the `{ ...address }` spread in `handleFieldChange`
- * preserves both, and now says so.
+ * `AddressField` draws five inputs for the seven parts. `formatted` is a derived
+ * one-line rendering of the parts (what this module computes), and `countryCode`
+ * is written with `country` by the one country input (objectstack#47108). A part
+ * no input writes is kept by the `{ ...address }` spread in `handleFieldChange`.
  *
  * The declaration moved here (objectui#4037) so the display cell renderer and
  * the widget share one definition; the SOURCE of that definition is the spec.
@@ -96,13 +92,76 @@ function part(value: unknown): string {
 
 /**
  * Whether no part of an address is filled: every value it holds is absent or
- * whitespace. The parts the form has no input for (`countryCode`, `formatted`)
+ * whitespace. The parts with no input of their own (`countryCode`, `formatted`)
  * count too, so an address that holds only those is not blank. The server's
  * `required` check calls the same values empty (`isEmptyForRequired`,
  * `@objectstack/core`).
  */
 export function isBlankAddress(addr: AddressValue): boolean {
   return Object.values(addr).every((value) => part(value) === '');
+}
+
+/** The `valueDomain` of a country code, whose members are the country list. */
+export const COUNTRY_CODE_VALUE_DOMAIN = 'iso_3166_alpha2';
+
+/** Whether `code` is a country code the platform accepts. */
+export function isCountryCode(code: unknown): code is string {
+  return typeof code === 'string' && isValueDomainMember(COUNTRY_CODE_VALUE_DOMAIN, code);
+}
+
+let codesCache: readonly string[] | undefined;
+
+/**
+ * Every country code, in code order: the two-letter codes the spec's own
+ * membership test accepts, so the list is the server's and not a second one.
+ */
+export function countryCodes(): readonly string[] {
+  if (!codesCache) {
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    codesCache = letters.flatMap((a) => letters.map((b) => a + b)).filter(isCountryCode);
+  }
+  return codesCache;
+}
+
+const regionNames = new Map<string, Intl.DisplayNames | undefined>();
+
+/** A country's name in `locale`; the code itself where the runtime has no name for it. */
+export function countryName(code: string, locale: string): string {
+  if (!regionNames.has(locale)) {
+    let names: Intl.DisplayNames | undefined;
+    try {
+      names = new Intl.DisplayNames([locale], { type: 'region' });
+    } catch {
+      // A malformed locale tag: the codes are shown.
+    }
+    regionNames.set(locale, names);
+  }
+  return regionNames.get(locale)?.of(code) ?? code;
+}
+
+/**
+ * The name an address stores in `country` for a country picked from the list
+ * (objectstack#47108). English whatever the reader's language: one country is
+ * stored under one name, which rules and reports can compare. The reader sees
+ * {@link addressCountry}. The ONE place that decides the stored name.
+ */
+export function storedCountryName(code: string): string {
+  return countryName(code, 'en');
+}
+
+/**
+ * The country of an address as the reader sees it, and its code when the two
+ * stored keys agree. They agree when `country` is blank, the code itself or the
+ * name stored for it; the name is then shown in `locale`. Where they differ
+ * `country` is right and shown as stored: an address edited by an older form
+ * kept its first code under a new name.
+ */
+export function addressCountry(addr: AddressValue, locale?: string): { code?: string; text: string } {
+  const country = part(addr.country);
+  const code = part(addr.countryCode);
+  if (!isCountryCode(code)) return { text: country || code };
+  const agrees = [code, storedCountryName(code)].some((name) => name.toLowerCase() === country.toLowerCase());
+  return !country || agrees ? { code, text: countryName(code, locale || 'en') } : { text: country };
 }
 
 /**
@@ -114,10 +173,10 @@ export function isBlankAddress(addr: AddressValue): boolean {
  *
  *   - The ADDRESS's own country (`countryCode`) would be the more correct
  *     channel — an address format is a property of where the mail goes, not of
- *     who is reading — but `AddressField` exposes no `countryCode` input and
- *     never writes one, so on data this widget produces that channel is empty.
- *     A `country` free-text match ("中国" / "China" / "PRC") would be a
- *     name-guessing table, invented here rather than derived from anything.
+ *     who is reading — but only an address whose country was picked from the
+ *     list has one. A `country` free-text match ("中国" / "China" / "PRC")
+ *     would be a name-guessing table, invented here rather than derived from
+ *     anything.
  *   - The reader's DISPLAY LOCALE is the channel this repo already resolves
  *     once, for every display formatter, through `useDisplayLocale()` (tenant
  *     regional default -> active UI language -> `'en'`; objectui#4033/#4468).
@@ -126,7 +185,7 @@ export function isBlankAddress(addr: AddressValue): boolean {
  *
  * The limit is stated rather than hidden: a `zh` reader looking at a US address
  * gets it largest-first. That is the reading order their own locale writes
- * addresses in, and it is the trade the empty `countryCode` channel forces
+ * addresses in, and it is the trade an often empty `countryCode` channel forces
  * today; the refinement is a follow-up, not a silent assumption.
  *
  * Region subtags are ignored (`zh-CN`, `zh-Hant-TW` and `zh` all match) — the
@@ -179,7 +238,7 @@ export function formatAddress(addr: AddressValue, locale?: string): string {
   const city = part(addr.city);
   const state = part(addr.state);
   const postalCode = part(readPostalCode(addr));
-  const country = part(addr.country);
+  const country = addressCountry(addr, locale).text;
 
   if (LARGE_TO_SMALL_LANGUAGES.has(languageOf(locale))) {
     const postalAndState = [postalCode, state].filter(Boolean).join(' ');

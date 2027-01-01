@@ -54,7 +54,7 @@ function AddressPanel({
         : undefined;
   const root = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    if (refused) root.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+    if (refused) root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [refused]);
   return (
     <div
@@ -65,11 +65,13 @@ function AddressPanel({
       onKeyDown={(e) => {
         // The Enter that ends an input method's composition is not a commit.
         if (e.key !== 'Enter' || isImeKey(e)) return;
+        // On the country's button Enter opens its list.
+        if ((e.target as HTMLElement).closest('button[role="combobox"]')) return;
         e.preventDefault();
         if (!lacksParts) {
           commit();
         } else if (refused) {
-          root.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+          root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
         } else {
           setRefused(true);
         }

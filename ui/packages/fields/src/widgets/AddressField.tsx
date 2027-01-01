@@ -11,10 +11,13 @@ import { useFieldTranslation } from './useFieldTranslation.js';
 // so the display (read) cell renderer formats a stored address exactly the way
 // this widget's readonly branch does — one rule, not two copies that drift
 // (objectui#4037). Behaviour here is unchanged; only the definition moved.
+import { CountryPicker } from './CountryField.js';
 import {
+  addressCountry,
   formatAddress,
   isBlankAddress,
   readPostalCode,
+  storedCountryName,
   type AddressValue,
   type LegacyAddressValue,
 } from './address-format.js';
@@ -33,7 +36,8 @@ const isTrue = (state: unknown) => state === true || state === 'true';
 
 /**
  * Address field widget - provides a structured address input
- * Supports street, city, state, postal code, and country
+ * Supports street, city, state, postal code, and country. The country is picked
+ * from the country list, or typed where the list does not have it.
  */
 export function AddressField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<AddressValue | null>) {
   const address = value || {};
@@ -100,7 +104,7 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
   // Read through the legacy key, write only the canonical one (objectstack#5143).
   const postalCode = readPostalCode(address);
 
-  const handleFieldChange = (fieldName: keyof AddressValue, fieldValue: string) => {
+  const writeParts = (parts: Partial<AddressValue>, dropped: readonly (keyof AddressValue)[] = []) => {
     // Normalize while we are here: the object we write back never carries
     // `zipCode`, and a legacy postal code is carried forward under
     // `postalCode`. Without the carry, editing an unrelated part of a
@@ -111,13 +115,19 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     const next: AddressValue = {
       ...canonical,
       ...(postalCode ? { postalCode } : null),
-      [fieldName]: fieldValue,
+      ...parts,
     };
+    for (const key of dropped) delete next[key];
     // An address with no filled part is no address, so it is written as `null`:
     // the one empty value every `required` check knows. An object of blank
     // strings would pass for a value.
     onChange(isBlankAddress(next) ? null : next);
   };
+  const handleFieldChange = (part: AddressPart, text: string) => writeParts({ [part]: text });
+  // One country input writes both keys, so a code never outlives its country.
+  const pickCountry = (code: string) => writeParts({ country: storedCountryName(code), countryCode: code });
+  const typeCountry = (text: string) => writeParts({ country: text }, ['countryCode']);
+  const clearCountry = () => writeParts({}, ['country', 'countryCode']);
 
   if (readonly) {
     // Readonly the composite collapses to ONE formatted line — no sub-inputs and
@@ -170,6 +180,13 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     const starred = partsNeeded && requiredParts.includes(part);
     const missing = missingParts.includes(part);
     const errorId = `${id}-error`;
+    const control = {
+      id,
+      disabled: readonly || props.disabled,
+      'aria-invalid': missingParts.length > 0 ? missing : !!error,
+      'aria-describedby': [missing && errorId, describedBy].filter(Boolean).join(' ') || undefined,
+      ...(requiredParts.length > 0 ? { 'aria-required': starred || undefined } : null),
+    };
     return (
       <div>
         <Label htmlFor={id} className="text-xs">
@@ -180,17 +197,24 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
             <span className="text-destructive ms-1" data-required-marker="true" aria-hidden="true">*</span>
           )}
         </Label>
-        <Input
-          {...inputProps}
-          id={id}
-          type="text"
-          value={partValue || ''}
-          onChange={(e) => handleFieldChange(part, e.target.value)}
-          disabled={readonly || props.disabled}
-          aria-invalid={missingParts.length > 0 ? missing : !!error}
-          aria-describedby={[missing && errorId, describedBy].filter(Boolean).join(' ') || undefined}
-          {...(requiredParts.length > 0 ? { 'aria-required': starred || undefined } : null)}
-        />
+        {part === 'country' ? (
+          <CountryPicker
+            {...control}
+            {...addressCountry(address, displayLocale)}
+            locale={displayLocale}
+            onPick={pickCountry}
+            onTyped={typeCountry}
+            onClear={clearCountry}
+          />
+        ) : (
+          <Input
+            {...inputProps}
+            {...control}
+            type="text"
+            value={partValue || ''}
+            onChange={(e) => handleFieldChange(part, e.target.value)}
+          />
+        )}
         {missing && (
           <p id={errorId} className="mt-1 text-xs font-medium text-destructive" data-address-part-error={part}>
             {t('validation.required', { field: label })}
@@ -210,7 +234,7 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     // about exactly one key, by declaration rather than by drift: this container
     // asks for `'above-the-inputs'` and gets no `aria-describedby`, because the
     // sub-inputs below already carry it (objectui#3318 / objectui#4005).
-    // The five sub-inputs carry NO placeholder any more (objectui#4028). They
+    // The sub-inputs carry NO example placeholder any more (objectui#4028). They
     // used to hold `123 Main St` / `San Francisco` / `CA` / `94102` / `United
     // States` — untranslated AND US-specific, so a zh/ja/ar user was shown an
     // American address as the example of what to type.
@@ -224,10 +248,9 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     //     wants, so its example added nothing but a country — and a US postal
     //     code's SHAPE actively misinforms anyone whose own is a different one.
     //  2. The right example is a function of the address's COUNTRY, not the
-    //     reader's language. Nothing in the stored value can pick one (this
-    //     widget writes no `countryCode`), and keying by UI language would be
-    //     wrong for every cross-border address — precisely the CRM case this
-    //     was reported from.
+    //     reader's language. A new address has none yet, and keying by UI
+    //     language would be wrong for every cross-border address — precisely
+    //     the CRM case this was reported from.
     //  3. Keying costs 50 pack entries of invented fictional address fragments,
     //     bound from then on by `check:i18n-drift`, and each Latin-script one
     //     inside zh/ja/ko/ru/ar would need an `untranslated-identity-4376`
