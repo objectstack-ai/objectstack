@@ -264,6 +264,59 @@ describe('identity write guard — update whitelist (ADR-0092 D2)', () => {
 // The end-to-end leg (a real ObjectQL engine dispatching a real `beforeUpdate`)
 // lives in objectql's `engine-readonly-hook-input.test.ts`; this file pins the
 // half that is plugin-auth's.
+describe("identity write guard — the engine's own clear of a listed lookup", () => {
+  const SCHEMA = { ...SCHEMAS, sys_invitation: { name: 'sys_invitation', managedBy: 'better-auth' } };
+  const clear = (over: Record<string, unknown> = {}) => ({
+    object: 'sys_invitation',
+    session: USER_SESSION,
+    referentialFieldClear: true,
+    input: { id: 'inv_1', data: { id: 'inv_1', business_unit_id: null, updated_at: 'now' }, options: {} },
+    ...over,
+  });
+  const run = (ctx: any) => {
+    const engine = makeEngine(SCHEMA);
+    registerManagedUpdateWhitelist('sys_user', SYS_USER_PROFILE_EDIT_FIELDS);
+    registerIdentityWriteGuard(engine, { packageId: 'test.identity-write-guard' });
+    return guardOn(engine, 'beforeUpdate')(ctx);
+  };
+  const REFUSED = { code: 'PERMISSION_DENIED', status: 403 };
+
+  it("lets through the clear of an invitation's unit, and changes nothing in it", async () => {
+    const ctx = clear();
+    await expect(run(ctx)).resolves.toBeUndefined();
+    expect(ctx.input.data).toEqual({ id: 'inv_1', business_unit_id: null, updated_at: 'now' });
+  });
+
+  it('refuses the same patch without the mark, and with the mark anywhere but on the hook context', async () => {
+    await expect(run(clear({ referentialFieldClear: undefined }))).rejects.toMatchObject(REFUSED);
+    await expect(run(clear({
+      referentialFieldClear: undefined,
+      session: { ...USER_SESSION, referentialFieldClear: true, __referentialFieldClear: true },
+      input: {
+        id: 'inv_1',
+        data: { business_unit_id: null },
+        options: { referentialFieldClear: true, context: { __referentialFieldClear: true } },
+      },
+    }))).rejects.toMatchObject(REFUSED);
+  });
+
+  it.each([
+    ['another field beside it', { business_unit_id: null, role: 'owner' }],
+    ['a value instead of a clear', { business_unit_id: 'bu_2' }],
+    ['a lookup that is not listed', { team_id: null }],
+    ['only the lifecycle stamps', { updated_at: 'now' }],
+  ])('refuses a marked write with %s', async (_what, data) => {
+    await expect(run(clear({ input: { id: 'inv_1', data, options: {} } }))).rejects.toMatchObject(REFUSED);
+  });
+
+  it("keeps refusing the clear of a person's primary unit", async () => {
+    await expect(run(clear({
+      object: 'sys_user',
+      input: { id: 'usr_2', data: { primary_business_unit_id: null }, options: {} },
+    }))).rejects.toMatchObject(REFUSED);
+  });
+});
+
 describe('identity write guard — caller submission channel (#16344)', () => {
   let engine: ReturnType<typeof makeEngine>;
   let warns: string[];

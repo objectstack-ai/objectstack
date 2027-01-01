@@ -18,7 +18,9 @@
  * What passes untouched:
  *  - the better-auth adapter (its engine calls carry no caller context);
  *  - plugin / system writes (`isSystem` contexts, e.g. import, sign-in
- *    stamps, provenance hooks).
+ *    stamps, provenance hooks);
+ *  - the engine's own clear of a lookup in {@link ENGINE_CLEARED_LOOKUPS}, when
+ *    the record it names is deleted ({@link isEngineClearOfListedLookup}).
  *
  * For the platform's own columns the only opening is a per-object UPDATE
  * whitelist ({@link registerManagedUpdateWhitelist}); other keys are
@@ -123,6 +125,43 @@ function forbidden(object: string, message: string): Error {
   return err;
 }
 
+/**
+ * The identity lookups the engine may clear while a person deletes the record
+ * they name: object, then field. A lookup that is not here keeps the guard's
+ * refusal, and with it the record it names.
+ *
+ * - `sys_invitation.business_unit_id`: a pending, unexpired invitation refuses
+ *   the unit's delete before any clear
+ *   (plugin-security's `business-unit-pending-invitation-delete-refusal.ts`), so
+ *   the ones that reach a clear are history and must not keep the unit.
+ *
+ * `sys_user.primary_business_unit_id` is the other identity lookup at an object
+ * a person may delete, and is left out on purpose: a unit that is somebody's
+ * primary one is not deleted. Every other `set_null` lookup on an identity
+ * table names an identity record, which a person cannot delete here at all.
+ */
+const ENGINE_CLEARED_LOOKUPS: Readonly<Record<string, ReadonlySet<string>>> = {
+  sys_invitation: new Set(['business_unit_id']),
+};
+
+/**
+ * Is this update the engine's `set_null` clear of a listed lookup, and nothing
+ * beside it?
+ *
+ * `ctx.referentialFieldClear` is the hook contract's own statement about this
+ * one write. The engine sets it from its record of the clear it issued, never
+ * from the caller's context or options, so neither a request nor a write that a
+ * hook makes during the clear carries it.
+ */
+function isEngineClearOfListedLookup(ctx: any): boolean {
+  if (ctx.referentialFieldClear !== true) return false;
+  const data = (ctx.input?.data ?? {}) as Record<string, unknown>;
+  const written = Object.keys(data).filter((key) => key !== 'id' && !LIFECYCLE_PASSTHROUGH.has(key));
+  return written.length === 1
+    && data[written[0]] === null
+    && ENGINE_CLEARED_LOOKUPS[ctx.object]?.has(written[0]) === true;
+}
+
 const DEDICATED_SURFACE_HINT =
   'use the dedicated auth surface instead (invite / create-user / admin endpoints, or the better-auth API)';
 
@@ -220,6 +259,7 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
 
   const guardUpdate = async (ctx: any) => {
     if (!isManaged(ctx.object) || !isUserContextWrite(ctx.session)) return;
+    if (isEngineClearOfListedLookup(ctx)) return;
 
     const whitelist = updateWhitelists.get(ctx.object);
     if (!whitelist) {
