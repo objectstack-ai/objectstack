@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0171 D5, D6] What the two sync commands ask of a server, over the doors
+ * [ADR-0171 D5, D6] What the sync commands ask of a server, over the doors
  * it already has.
  *
  * An item is read through `/layers`, the read an editor starts from: `overlay`
@@ -53,22 +53,62 @@ const READS = 6;
 const EXPORT_IDENTITY = new Set(['id', 'name', 'version', 'namespace', 'type', 'scope', 'description', 'dependencies', 'engines', 'leftOut', 'withheldMaps', 'syncable']);
 
 export class SyncServer {
-  constructor(readonly url: string, private readonly token: string, private readonly fetchImpl: typeof fetch = fetch) {}
+  /** The key of {@link signIn}, or undefined where it got none. */
+  private admin: Promise<string | undefined> | undefined;
+
+  /** `onSignIn` is set where this may sign in by itself ({@link signIn}), and is told the account. */
+  constructor(readonly url: string, private token: string | undefined, private readonly fetchImpl: typeof fetch = fetch, private readonly onSignIn?: (email: string) => void) {}
+
+  /**
+   * Sign in, once, as the administrator that a development server makes for its
+   * new database. Such a server tells its own sign-in page the account and the
+   * password, for as long as nobody changed that password. Resolves whether
+   * there is another key now than the `refused` one.
+   */
+  async signIn(refused?: string): Promise<boolean> {
+    if (!this.onSignIn) return false;
+    const key = await (this.admin ??= this.seededAdmin(this.onSignIn));
+    if (key === undefined || key === refused) return false;
+    this.token = key;
+    return true;
+  }
+
+  private async seededAdmin(onSignIn: (email: string) => void): Promise<string | undefined> {
+    const door = new SyncServer(this.url, undefined, this.fetchImpl);
+    try {
+      const { devSeedAdmin } = await door.request('GET', '/auth/config');
+      if (!isRecord(devSeedAdmin)) return undefined;
+      const { email, password } = devSeedAdmin;
+      const { token } = await door.request('POST', '/auth/sign-in/email', { email, password }, { Origin: this.url });
+      if (typeof token !== 'string') return undefined;
+      onSignIn(String(email));
+      return token;
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.status > 0) return undefined;
+      throw error;
+    }
+  }
+
+  /** End the session that {@link signIn} opened, if it opened one. */
+  async signOut(): Promise<void> {
+    if (await this.admin?.catch(() => undefined)) await this.request('POST', '/auth/sign-out', {}).catch(() => undefined);
+  }
 
   /** One request. Resolves with the answer's `data` when it is wrapped in one; throws {@link SyncRequestError}. */
   async request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Record<string, unknown>> {
+    const { token } = this;
     let res: Response;
     let text: string;
     try {
       res = await this.fetchImpl(`${this.url}/api/v1${path}`, {
         method,
-        headers: { Authorization: `Bearer ${this.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+        headers: { ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       text = await res.text();
     } catch (error) {
       const cause = (error as { cause?: { message?: string; code?: string } }).cause;
-      throw new SyncRequestError(0, undefined, `No answer from ${this.url} (${cause?.code ?? cause?.message ?? (error as Error).message}).`);
+      throw new SyncRequestError(0, undefined, `No answer from ${this.url} (${cause?.code ?? cause?.message ?? (error as Error).message}).${isLoopbackAddress(this.url) ? ' Is it running? `os dev` starts it.' : ''}`);
     }
     let json: unknown;
     try {
@@ -82,6 +122,8 @@ export class SyncServer {
       const code = typeof error.code === 'string' ? error.code : undefined;
       const said = typeof error.message === 'string' ? error.message : typeof answer.error === 'string' ? answer.error : 'no reason given';
       if (res.status === 401) {
+        // The key of `os login` ends with the database it was made in, and a developer replaces that often.
+        if (await this.signIn(token)) return this.request(method, path, body, headers);
         throw new SyncRequestError(res.status, code, `${this.url} does not accept this key or sign-in: ${said.replace(/\.$/, '')}. Sign in again with \`os login --url ${this.url} --force\`, or pass an API key of that server with --token.`);
       }
       throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues), hasUnforceableIssue(answer.issues ?? error.issues));
@@ -130,9 +172,19 @@ export class SyncServer {
       .map((item) => String(item.name));
   }
 
+  /** What an editor starts from: an item as it was saved, and its pending draft. */
+  private async layers(id: string, type: string, name: string): Promise<Record<string, unknown>> {
+    try {
+      return await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}/layers?package=${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (!(error instanceof SyncRequestError) || error.status !== 403) throw error;
+      throw new SyncRequestError(error.status, error.code, `${this.url} does not show you ${type} '${name}', or a draft of it. ${SHOWN_TO_HOLDERS}`);
+    }
+  }
+
   /** One item as it was saved, or null when nothing of the package is published under the name. */
   async item(id: string, type: SyncedType, name: string): Promise<StoredItem | null> {
-    const { overlay, overlayVersion } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}/layers?package=${encodeURIComponent(id)}`);
+    const { overlay, overlayVersion } = await this.layers(id, type, name);
     if (!isRecord(overlay)) return null;
     const body = Object.fromEntries(Object.entries(overlay).filter(([key]) => !key.startsWith('_')));
     return { type, name, body, version: typeof overlayVersion === 'string' ? overlayVersion : null };
@@ -140,13 +192,24 @@ export class SyncServer {
 
   /** A pending draft as it was saved, with the version a discard of it answers to. */
   async draft(id: string, type: string, name: string): Promise<{ body: unknown; version: string | null }> {
-    const { draft } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}/layers?package=${encodeURIComponent(id)}`);
+    const { draft } = await this.layers(id, type, name);
     return { body: draft, version: await this.draftVersion(id, type, name) };
   }
 
   async draftVersion(id: string, type: string, name: string): Promise<string | null> {
     const { version } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}?package=${encodeURIComponent(id)}&state=draft`);
     return typeof version === 'string' ? version : null;
+  }
+
+  /** Whether the server shows a draft to this key. An app or a dashboard it shows only to who holds all its `requiredPermissions`, the one who saved it included. */
+  async showsDraft(id: string, type: string, name: string): Promise<boolean> {
+    try {
+      await this.draftVersion(id, type, name);
+      return true;
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.status === 403) return false;
+      throw error;
+    }
   }
 
   async drafts(id: string): Promise<ServerDraft[]> {
@@ -172,7 +235,7 @@ export class SyncServer {
    * older than it had then. That a server without it has another one relies on
    * nothing pruning the history, as today: `HistoryCleanupManager`
    * (`packages/metadata`) would, and nothing starts it. Were it turned on, the
-   * entry of a package that was quiet for long could be gone, and both commands
+   * entry of a package that was quiet for long could be gone, and a sync
    * would stop as on another database. Nothing is lost that way.
    */
   async newestEntry(): Promise<string | undefined> {
@@ -193,6 +256,26 @@ export class SyncServer {
       return Array.isArray(records) ? records.filter(isRecord) : undefined;
     } catch (error) {
       if (error instanceof SyncRequestError && error.saidNo) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * Whether an object holds no record, in its recycle bin neither, so that no
+   * change of it can lose any. Resolves false unless that is certain: this key
+   * has to see every record there is, whoever owns it.
+   */
+  async hasNoRecords(object: string): Promise<boolean> {
+    try {
+      const { allowed, readFilter, layers } = await this.request('GET', `/security/explain?object=${encodeURIComponent(object)}&operation=read`);
+      const seesAll = (Array.isArray(layers) ? layers : []).some((layer) => isRecord(layer) && layer.layer === 'vama_bypass' && layer.verdict === 'widens');
+      if (allowed !== true || readFilter !== null || !seesAll) return false;
+      const { total } = await this.request('GET', `/data/${encodeURIComponent(object)}?select=id&limit=1`);
+      if (total !== 0) return false;
+      const { entries } = await this.request('GET', `/data/${encodeURIComponent(object)}/recycle-bin?limit=1`);
+      return Array.isArray(entries) && entries.length === 0;
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.saidNo) return false;
       throw error;
     }
   }
@@ -249,6 +332,9 @@ export class SyncServer {
     return { manifest, items, drafts, others, hidden, entry };
   }
 }
+
+/** Why a server leaves an item out for one person and not for another. */
+export const SHOWN_TO_HOLDERS = 'An item with `requiredPermissions` is shown only to a person who holds all of them: use the key of such a person.';
 
 /** Items that a server counts and does not name. */
 const howMany = (count: number | undefined, type: string): string => (count === undefined ? type : count === 1 ? `1 ${type}` : `${count} items of the type ${type}`);

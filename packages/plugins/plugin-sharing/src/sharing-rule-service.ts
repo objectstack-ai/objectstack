@@ -1900,6 +1900,14 @@ export class SharingRuleService implements ISharingRuleService {
     return rows.length > 0;
   }
 
+  /** Which of `objects` have such a rule, asked in one read. */
+  async storedRuleObjectsAmong(objects: readonly string[]): Promise<ReadonlySet<string>> {
+    const rows = await this.engine.find('sys_sharing_rule', {
+      where: { object_name: { $in: [...objects] }, active: true }, fields: ['id', 'object_name'], context: SYSTEM_CTX as any,
+    });
+    return new Set(rows.map((row: { object_name?: unknown }) => String(row.object_name)));
+  }
+
   /**
    * [#44353] What the rules of `object` decide its grants by, as the rule hooks
    * tell the engine (`accessReads` of `IObjectQLEngine.registerHook`): each

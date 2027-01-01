@@ -110,6 +110,10 @@ const en = {
     // The line under a record's header where only a pending approval step opens it to its reader.
     approvalStep: 'This record is open to you only while your approval is pending. You can read it and decide.',
   },
+  navUnknownName: {
+    // Why a menu entry is greyed: `{{name}}` is the name in its settings that nothing answers to.
+    reason: "This menu item can't be opened: its settings use “{{name}}”, which doesn't exist. Ask an administrator to fix it.",
+  },
 };
 
 export default en;
