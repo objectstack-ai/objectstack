@@ -1056,7 +1056,7 @@ describe('what a computed field reads, as the masker names it', () => {
     const inputs = readComputedFieldInputs({
       addr: { type: 'address' },
       country: { type: 'text', expression: cel('record.addr.?countryCode.orValue(null)') },
-      city: { type: 'text', expression: cel('has(record.addr.city) ? trim(record.addr.city) : null') },
+      city: { type: 'text', expression: cel('isBlank(trim(record.addr.?city.orValue(""))) ? null : trim(record.addr.city)') },
     });
     expect([...computedFieldsReadingWithheld(inputs, new Set(['addr']))].sort()).toEqual(['city', 'country']);
     expect([...computedFieldsReadingWithheld(inputs, new Set(['other']))]).toEqual([]);

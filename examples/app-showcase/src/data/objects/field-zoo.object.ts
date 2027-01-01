@@ -187,7 +187,7 @@ export const FieldZoo = ObjectSchema.create({
     }),
     f_address_city: Field.text({
       label: 'Address City',
-      expression: cel`has(record.f_address.city) ? trim(record.f_address.city) : null`,
+      expression: cel`isBlank(trim(record.f_address.?city.orValue(""))) ? null : trim(record.f_address.city)`,
       group: 'enhanced',
     }),
     f_code: Field.code('json', { label: 'Code Editor', group: 'enhanced' }),

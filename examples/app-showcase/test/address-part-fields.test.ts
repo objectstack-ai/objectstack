@@ -75,6 +75,18 @@ describe('the field zoo copies the country and city of its address (#47728)', ()
     expect(await read()).toEqual([null, null]);
   });
 
+  it('a city that is cleared or blank is empty, as one that is missing: one group', async () => {
+    const { ql } = await boot(after);
+    for (const [name, f_address] of Object.entries({ cleared: { city: '' }, blank: { city: '  ' }, missing: { country: 'France' } })) {
+      await ql.insert(OBJECT, { name, f_address }, SYSTEM);
+    }
+    const groups = await ql.aggregate(OBJECT, {
+      groupBy: ['f_address_city'],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    } as never) as Array<{ f_address_city: unknown; n: number }>;
+    expect(groups.map((g) => [g.f_address_city, Number(g.n)])).toEqual([[null, 3]]);
+  });
+
   it('a record saved before the fields were declared is filled by the backfill', async () => {
     const { ql, declare } = await boot(before);
     await ql.insert(OBJECT, { name: 'old', f_address: PARIS }, SYSTEM);
