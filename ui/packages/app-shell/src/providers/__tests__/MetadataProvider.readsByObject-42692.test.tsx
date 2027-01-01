@@ -539,6 +539,41 @@ describe('the reads start before what draws them (objectstack#42692)', () => {
     expect(calls.filter((c) => c === 'object')).toHaveLength(1);
   });
 
+  // objectstack#47919 — a request opened from Home or a notification comes
+  // through the approvals route, which has read the whole registry. "Open
+  // record" needs the record's object in the scope the page is handed.
+  describe('with the whole registry already in hand', () => {
+    /** The scope of the request page's own route, which is not the record's. */
+    let scope: string[] = [];
+    const onScope = (held: string[]) => { scope = held; };
+    function Page({ request }: { request: Record<string, unknown> }) {
+      const metadata = useMetadata();
+      const [ready, setReady] = React.useState(false);
+      const { ensureType } = metadata;
+      React.useEffect(() => { void ensureType('object').then(() => setReady(true)); }, [ensureType]);
+      onScope(names(metadata.readObjectScope!({ names: ['sys_approval_request'] }).objects as never));
+      return ready ? <Submitted request={request} /> : null;
+    }
+
+    it('the object of a readable record joins the page’s objects, with no further request', async () => {
+      const { calls, answer } = mount(<Page request={DEAL} />);
+      await waitFor(() => expect(calls).toContain('record/sales_deal/d1'));
+      expect(scope).not.toContain('sales_deal');
+
+      await answer({ id: 'd1', title: 'Big deal' });
+      await waitFor(() => expect(scope).toContain('sales_deal'));
+      expect(calls.filter((c) => c === 'object')).toHaveLength(1);
+      expect(calls.filter((c) => c.startsWith('object') && c.includes('sales_deal'))).toEqual([]);
+    });
+
+    it('CONTROL: the object of a record the user cannot read does not', async () => {
+      const { calls, answer } = mount(<Page request={DEAL} />);
+      await waitFor(() => expect(calls).toContain('record/sales_deal/d1'));
+      await answer(null);
+      expect(scope).not.toContain('sales_deal');
+    });
+  });
+
   it('an embedded record’s own reads can be started with no record, and never take the whole registry', async () => {
     function Start() {
       useStartEmbeddedRecordReads('sales_deal');

@@ -18,9 +18,14 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The editor loads these lazily: pay that load at collection, not inside a
+// case's clock (check:test-source-alias).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 function makeClient(set: Record<string, unknown>) {
   return {
@@ -69,11 +74,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function openSet() {
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
+
+async function openSet(save?: () => Promise<never>) {
   clientImpl = makeClient({ name: 'sales_perms', label: 'Sales', isProfile: false, objects: {}, fields: {} });
+  if (save) clientImpl.save = save;
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/metadata/permission/sales_perms']}>
       <PermissionMatrixEditPage type="permission" name="sales_perms" />
+      <Where />
     </MemoryRouter>,
   );
   await screen.findByText('Sales');
@@ -120,5 +129,44 @@ describe('PermissionMatrixEditPage registers its unsaved edits with the shell se
     confirmUnsavedLeave(go);
     expect(go).toHaveBeenCalledTimes(1);
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('the matrix\'s own ways out ask the same question (objectstack#47735)', () => {
+  const where = () => screen.getByTestId('where').textContent;
+
+  it('History: asks while an edit is unsaved and stays on Cancel; a clean set opens it at once', async () => {
+    await openSet();
+    editLabel();
+    fireEvent.click(screen.getByTestId('history-button'));
+    expect(confirmSpy.mock.calls).toEqual([[QUESTION]]);
+    expect(where()).toBe('/metadata/permission/sales_perms');
+    expect(screen.getByDisplayValue('Sales, edited')).toBeInTheDocument();
+
+    cleanup();
+    confirmSpy.mockClear();
+    await openSet();
+    fireEvent.click(screen.getByTestId('history-button'));
+    expect(where()).toMatch(/\/history$/);
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it('Save as new, offered after a refused save: asks before its form opens, which Cancel keeps shut', async () => {
+    await openSet(async () => {
+      throw Object.assign(new Error('packaged'), { status: 403, code: 'NOT_OVERRIDABLE' });
+    });
+    editLabel();
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    const clone = await screen.findByRole('button', { name: /^Save as new$/ });
+
+    fireEvent.click(clone);
+    expect(confirmSpy.mock.calls).toEqual([[QUESTION]]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByDisplayValue('Sales, edited')).toBeInTheDocument();
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(clone);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
   });
 });

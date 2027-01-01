@@ -8,7 +8,7 @@
 
 /**
  * The `form` renderer's computed-default source of one record form
- * (objectstack#44589): `resolveCreateDefaults` over the payload this form
+ * (objectstack#44589): `settleCreateDefaults` over the payload this form
  * would send for the values it holds now.
  *
  * Every layout that renders a `form` node provides the answer of this hook
@@ -23,7 +23,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { usePredicateScope } from '@object-ui/react';
 import {
   expressionDefaultFields,
-  resolveCreateDefaults,
+  settleCreateDefaults,
   type CreateDefaultsFacts,
   type CreateDefaultsSchema,
 } from './expressionDefaults';
@@ -95,8 +95,8 @@ export function useComputedDefaultsSource(
           snapshot: null,
           createBaseline: null,
         });
-        const answers = resolveCreateDefaults(objectSchema, payload, facts);
-        for (const name of leftBlank) delete answers[name];
+        const answers = settleCreateDefaults(objectSchema, payload, facts);
+        for (const name of leftBlank) if (answers[name] !== null) delete answers[name];
         return answers;
       },
     };

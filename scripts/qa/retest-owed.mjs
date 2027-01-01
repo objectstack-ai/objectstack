@@ -131,7 +131,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'QA-source lines are read in their one shape': 9,
   'locator kinds': 5,
   'a record judges an item only on a verdict line': 12,
-  'a short id is read in a verdict table only': 9,
+  'a short id is read in a verdict table only': 10,
   'owed, re-judged and unknown are decided on subject time': 9,
   'npm smoke cells are re-judged by the next smoke': 3,
   'nothing read is dropped': 8,
@@ -870,13 +870,14 @@ function selfTest() {
 
   // --- a short id is read in a verdict table only ---------------------------
   battery('a short id is read in a verdict table only');
-  const KNOWN = ['i18n.surface-matrix', 'i18n.twin-name', 'cli.twin-name', 'cli.flag-errors', 'records-forms.list-views', 'records-forms.undo', 'records-forms.guard', 'records-forms.history', 'records-forms.prose-only', 'approvals.keyboard'];
+  const KNOWN = ['i18n.surface-matrix', 'i18n.twin-name', 'cli.twin-name', 'cli.flag-errors', 'records-forms.list-views', 'records-forms.undo', 'records-forms.guard', 'records-forms.history', 'records-forms.prose-only', 'records-forms.partly-run', 'approvals.keyboard'];
   const shortBody = [
     '| item | P | revision | verdict | last record | not-pass clauses |',
     '|---|---|---|---|---|---|',
     '| `list-views` | P0 | 24 | **PASS** | #1 FAIL | none |',
     '| undo | P1 | 9 | BLOCKED | #1 PASS | a3 |',
     '| history | P1 | 9 | NOT-RUN (PASS carried) | #1 PASS | a3 |',
+    '| partly-run | P1 | 9 | PASS (two clauses not-run) | #1 PASS | none |',
     '| twin-name | P1 | 3 | PASS | #1 PASS | none |',
     '| no-such-item | P1 | 3 | PASS | #1 PASS | none |',
     '| keyboard | P1 | 3 | FAIL (4/5) | #1 PASS | a \\| b, see cli.flag-errors |',
@@ -897,6 +898,7 @@ function selfTest() {
   check(!short.judged.has('cli.flag-errors') && short.mentioned.has('cli.flag-errors'), 'a full id in a later cell of a short-id row is a mention, never a judgment');
   check(!short.judged.has('records-forms.undo') && short.mentioned.has('records-forms.undo'), 'a BLOCKED row is a mention, whatever its last record said');
   check(!short.judged.has('records-forms.history'), 'a NOT-RUN verdict cell is no judgment, whatever it carries');
+  check(!short.judged.has('records-forms.partly-run') && short.mentioned.has('records-forms.partly-run'), 'a PASS verdict cell that names clauses not-run is a mention, not a pass');
   check(!short.judged.has('i18n.twin-name') && !short.judged.has('cli.twin-name') && !short.mentioned.has('cli.twin-name'), 'a short id two areas share names neither item');
   check(![...short.mentioned].some((id) => id.includes('no-such-item')), 'a short id the checklist does not have names nothing');
   check(!short.judged.has('records-forms.guard'), 'a table with no verdict column judges no short id');

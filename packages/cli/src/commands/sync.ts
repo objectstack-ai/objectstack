@@ -8,7 +8,7 @@
  */
 
 import { Args, Command } from '@oclif/core';
-import { printInfo, printSuccess } from '../utils/format.js';
+import { printInfo, printSuccess, printWarning } from '../utils/format.js';
 import { runSyncCommand } from '../sync/command.js';
 import { readFolder, sameFolder } from '../sync/package-source.js';
 import { MovedStop } from '../sync/push.js';
@@ -69,13 +69,24 @@ async function pullAll(sessions: readonly SyncSession[], yes: boolean): Promise<
       }
       continue;
     }
-    const pulled = await pullPackage(session, { yes, replace: false });
+    const pulled = await pullPackage(session, { yes, replace: false, bringBack: false });
     if (!pulled) return 'declined';
-    if (pulled.unpushed.length > 0) {
+    const { wentBack } = pulled;
+    const unpushed = pulled.unpushed.flatMap(({ what, differences }) => {
+      const back = wentBack.find((found) => found.what === what);
+      const others = differences.filter((line) => !back?.differences.includes(line));
+      return back && others.length === 0 ? [] : [{ what, differences: others }];
+    });
+    if (unpushed.length > 0) {
       printInfo(`Changed here, and not on ${server.url} yet:`);
-      sayUnpushed(pulled);
+      sayUnpushed(unpushed);
     }
-    settled &&= [pulled.unpulled, pulled.conflicts, pulled.edited, pulled.notes].every((found) => found.length === 0);
+    if (wentBack.length > 0) {
+      printWarning(`These files went back to an older version, so sending them would undo what was changed on ${server.url} after it:`);
+      sayUnpushed(wentBack);
+      printInfo(`Which one counts is a person's to say: \`os pull ${id}\` brings the change into the files again, \`os push ${id}\` undoes it on the server.`);
+    }
+    settled &&= [pulled.unpulled, pulled.conflicts, pulled.edited, pulled.notes, wentBack].every((found) => found.length === 0);
   }
   if (!settled) {
     printInfo('Nothing was sent. Settle what is listed above, then run `os sync` again.');

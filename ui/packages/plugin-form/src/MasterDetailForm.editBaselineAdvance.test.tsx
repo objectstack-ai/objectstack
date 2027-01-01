@@ -40,6 +40,8 @@ const LINE_SCHEMA = {
   name: 'po_line',
   fields: {
     qty: { type: 'number', label: 'Qty' },
+    slip: { type: 'file', label: 'Slip' },
+    photos: { type: 'image', label: 'Photos', multiple: true },
     po: { type: 'master_detail', label: 'PO', reference: 'po' },
   },
 };
@@ -192,6 +194,35 @@ describe('a mounted master-detail edit form: the next save diffs against what th
     await save(() => batch.mock.calls.length);
     expect(childOps(batch, 1)).toEqual([
       { object: 'po_line', action: 'update', id: 'L1', data: { qty: 1 } },
+    ]);
+  });
+
+  it('a line copied with its files writes their ids, once (objectstack#47935)', async () => {
+    const served = (id: string) => ({ id, name: `${id}.pdf`, size: 5, mimeType: 'application/pdf', url: `/files/${id}` });
+    const batch = echoBatch();
+    const { container, onSuccess } = renderForm({
+      batchTransaction: batch,
+      lines: [{ id: 'L1', qty: 1, po: 'po1', slip: served('f1'), photos: [served('p1'), { id: 'p2', metadataRefused: true }] }],
+    });
+    await ready(container, 'edit', 1);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
+    });
+    await save(() => batch.mock.calls.length);
+    expect(childOps(batch, 0)).toEqual([
+      { object: 'po_line', action: 'create', data: { qty: 1, slip: 'f1', photos: ['p1', 'p2'], po: 'po1' } },
+    ]);
+
+    // Nothing changed: no second copy.
+    await save(() => onSuccess.mock.calls.length);
+    expect(batch).toHaveBeenCalledTimes(1);
+
+    // And the copy is the row it became: an edit of it leaves its files out.
+    await change(qtyInputs()[1], '6');
+    await save(() => batch.mock.calls.length);
+    expect(childOps(batch, 1)).toEqual([
+      { object: 'po_line', action: 'update', id: 'new1', data: { qty: 6 } },
     ]);
   });
 

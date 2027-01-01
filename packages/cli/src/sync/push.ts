@@ -14,7 +14,7 @@
  */
 
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning, sameValue, type StoredItem, type StoredItems } from './documents.js';
-import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
+import { describeKey, documentKey, readPackageSource, type FolderFiles, type PackageSource } from './package-source.js';
 import { accessLines, quoted } from './access.js';
 import { differencesOf } from './differences.js';
 import { addressNote, scriptNote } from './scripts.js';
@@ -98,7 +98,7 @@ export function planPush({ id, source, state, served, replace, elsewhere = false
     const before = was?.get(key);
     // With no sync recorded nobody can tell which side is newer, an item that only the files hold included.
     const moved = was ? !sameMeaning(before, there) : served !== null;
-    if (moved && !replace) notPulled.push(nameOf(key));
+    if (moved && !replace) notPulled.push(describeKey(key));
     else if (here) send.add(key);
     else if (there) drop.add(key);
   }
@@ -163,8 +163,6 @@ export function planPush({ id, source, state, served, replace, elsewhere = false
     ],
   };
 }
-
-const nameOf = (key: string): string => describeDocument({ type: key.slice(0, key.indexOf('/')) as Document['type'], name: key.slice(key.indexOf('/') + 1) });
 
 export interface Refusal {
   what: string;
@@ -368,12 +366,12 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
       }));
     }
     if (answer.success !== true && answer.outcome !== 'published_unregistered') return unknown(`${server.url} answered the publish without saying what it did.`);
-    const versions = new Map((Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map((p) => [`${p.type}/${p.name}`, p.version]));
     const asked = new Set(plan.save.map(itemKey));
-    outcome.alsoPublished = [...versions.keys()].filter((key) => !asked.has(key)).map(whatOf);
+    outcome.alsoPublished = (Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map(itemKey).filter((key) => !asked.has(key)).map(whatOf);
     if (typeof answer.commitId === 'string') outcome.commitId = answer.commitId;
     outcome.unregistered = (Array.isArray(answer.unregistered) ? answer.unregistered as Array<Record<string, unknown>> : []).map((i) => `${String(i.type)} '${String(i.name)}'`);
-    for (const { type, name, body } of plan.save) plan.settled.set(`${type}/${name}`, { type, name, body, version: versions.get(`${type}/${name}`) ?? drafts.get(`${type}/${name}`) ?? null });
+    // A server may keep a body another way than it was sent. Without a version the next run reads what it has.
+    for (const { type, name, body } of plan.save) plan.settled.set(`${type}/${name}`, { type, name, body, version: null });
   }
 
   keep(published());
@@ -433,7 +431,7 @@ const asksTooMuch = ({ type, name, file }: PushedItem, asks: readonly string[]):
 /** The items, and the drafts of what the push changes or deletes, that are not as they were read when it began. */
 async function movedSince(id: string, server: SyncServer, served: ServedPackage | null, drafts: ReadonlyMap<string, string | null>, removed: ReadonlySet<string>): Promise<string[]> {
   const before = served?.items ?? new Map<string, StoredItem>();
-  const now = await server.items(id);
+  const now = await server.items(id, before);
   const moved = [...new Set([...before.keys(), ...now.keys()])].filter((key) => before.get(key)?.version !== now.get(key)?.version);
   const foreign: ServerDraft[] = [];
   for (const { type, name } of await server.drafts(id)) {

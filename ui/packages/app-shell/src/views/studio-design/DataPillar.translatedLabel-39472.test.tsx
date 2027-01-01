@@ -39,6 +39,12 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ entries: [] }) };
 });
 
+// objectstack#47973 — the pillar asks which language a name is typed in.
+vi.mock('../../layout/designModeMenuSave', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../layout/designModeMenuSave')>();
+  return { ...mod, fetchDeploymentLocales: vi.fn(async () => null) };
+});
+
 vi.mock('./packages-io', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./packages-io')>();
   return { ...mod, fetchPackages: vi.fn(async () => []) };

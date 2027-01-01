@@ -125,7 +125,7 @@ describe('in one run', () => {
     await begin();
     const { history } = doors;
     doors = new Doors();
-    doors.history.push(...history);
+    doors.history = history;
     expect(await sync()).toMatchObject({ exit: 1, said: expect.stringContaining(`Somebody deleted the package '${ID}' on ${LOCAL}.\n    Delete packages/${ID} too, or create the package there again with \`os push ${ID}\`.`) });
     expect(doors.writes).toEqual([]);
     doors = new Doors();

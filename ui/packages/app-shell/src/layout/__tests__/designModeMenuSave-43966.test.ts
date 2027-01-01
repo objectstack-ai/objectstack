@@ -86,6 +86,7 @@ function server(opts: { olderKeys?: string[]; draftDoor?: boolean; refuseMenu?: 
     },
     readLocales: async () => ({ codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' }),
     client: {
+      list: async () => [],
       layered: async (type) => {
         const effective =
           type === 'app'
