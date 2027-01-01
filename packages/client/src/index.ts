@@ -568,7 +568,7 @@ export interface RecycleBinRestoreReport {
   /**
    * [#47088] The optional references that lost a record that is gone: the field
    * came back empty, or, multi-valued, without that record. Absent when there is
-   * none to tell. The answer names the fields the caller may see.
+   * none to tell. A field the caller may not query is left out.
    */
   emptied?: Array<{ object: string; id: string; field: string }>;
 }

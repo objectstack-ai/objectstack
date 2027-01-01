@@ -138,7 +138,7 @@ import { resolveTenantFieldName } from '../tenancy/system-write-organization.js'
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinTakesObject } from './capture.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
-import { emptyGoneReferences, liveTargets, storedReferenceIds, type EmptiedReference, type GoneReference, type GoneReferences } from './restore-gone-references.js';
+import { emptyGoneReferences, liveTargets, storedReferenceIds, type EmptiedReference, type GoneReferences } from './restore-gone-references.js';
 import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
 
 const OWNING_COMPANY = SystemFieldName.OWNING_COMPANY_ID;
@@ -243,7 +243,7 @@ export interface RecycleBinRestoreResult {
   /**
    * [#47088] The optional references that lost a record that is gone: the field
    * came back empty, or, multi-valued, without that record. Absent when there is
-   * none to tell. The answer names the fields the caller may see.
+   * none to tell. A field the caller may not query is left out.
    */
   readonly emptied?: readonly EmptiedReference[];
 }
@@ -646,9 +646,14 @@ export async function restoreRecycleBinEntry(
     await judgeRestore.call(this, id, snapshot.rows, snapshot.clearedReferences, instantOf(entry.deleted_at), opCtx.context);
     const gone = await emptyGoneReferences(this, snapshot.rows, (targets) => parentEntriesOf.call(this, targets, id, opCtx.context, 'answer'), opCtx.context);
     const { rows } = gone;
-    const emptied = await emptiedToTell.call(this, id, gone.emptied, opCtx.context);
+    const { told: emptied, untold } = await emptiedToTell.call(this, gone.emptied, opCtx.context);
     const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), rows, opCtx.context);
     const relinked = await writeBack.call(this, id, rows, snapshot.clearedReferences, gone.handedOver, hooks?.context ?? opCtx.context, hooks);
+    if (untold.length > 0) {
+      this.logger.info('[recycle-bin] a restore emptied references to records that are gone, and its answer does not name these fields', {
+        entryId: id, count: untold.length, fields: [...new Set(untold.map((e) => `${e.object}.${e.field}`))],
+      });
+    }
 
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
     // per object, as an insert recomputes from the rows it wrote.
@@ -684,44 +689,31 @@ export async function restoreRecycleBinEntry(
 }
 
 /**
- * [#47088] The emptied references the answer names: those of the fields the
- * caller may see. The log has the others, so an operator can tell what a
- * restore emptied.
+ * [#47088] The emptied references, split into those of a field the caller may
+ * query ({@link readableRecords}), which the answer names, and the rest, which
+ * the log counts once the restore has landed. A read that fails is a no: what
+ * the answer names never ends the restore.
  */
 async function emptiedToTell(
   this: Pick<RecycleBinRestoreHost, 'find' | 'logger'>,
-  entryId: string,
-  emptied: readonly GoneReference[],
+  emptied: readonly EmptiedReference[],
   context: ExecutionContext | undefined,
-): Promise<EmptiedReference[]> {
-  const fields = new Map<string, boolean>();
-  const targets = new Map<string, boolean>();
-  const told: EmptiedReference[] = [];
-  for (const { object, id, field, target } of emptied) {
+): Promise<{ told: EmptiedReference[]; untold: EmptiedReference[] }> {
+  const answers = new Map<string, boolean>();
+  for (const { object, id, field } of emptied) {
     const key = `${object}\u0000${field}`;
-    if (!fields.has(key)) fields.set(key, (await readableRecords.call(this, object, field, [id], context)) !== undefined);
-    if (!targets.has(target)) targets.set(target, await mayReadObject.call(this, target, context));
-    if (fields.get(key) && targets.get(target)) told.push({ object, id, field });
-    else this.logger.info('[recycle-bin] a restore emptied a reference to a record that is gone, and its answer does not name the field', { entryId, object, id, field });
+    if (answers.has(key)) continue;
+    try {
+      answers.set(key, (await readableRecords.call(this, object, field, [id], context)) !== undefined);
+    } catch (error) {
+      this.logger.warn('[recycle-bin] the caller\'s read of a field a restore emptied failed, so its answer does not name the field', {
+        object, field, error: redactBoundStatement(error),
+      });
+      answers.set(key, false);
+    }
   }
-  return told;
-}
-
-/** Whether the caller's own read of `object` is served at all. A call with no context has no caller to ask about. */
-async function mayReadObject(
-  this: Pick<RecycleBinRestoreHost, 'find' | 'logger'>,
-  object: string,
-  context: ExecutionContext | undefined,
-): Promise<boolean> {
-  if (!context) return true;
-  try {
-    await this.find(object, { fields: ['id'], limit: 1, context });
-    return true;
-  } catch (error) {
-    if (!isReadRefusal(error)) throw error;
-    this.logger.debug(`[recycle-bin] the caller's read of '${object}' was refused`, { object, error: (error as Error)?.message ?? String(error) });
-    return false;
-  }
+  const named = (e: EmptiedReference) => answers.get(`${e.object}\u0000${e.field}`) === true;
+  return { told: emptied.filter(named), untold: emptied.filter((e) => !named(e)) };
 }
 
 /** A stored instant as ISO text: a driver may hand a timestamp back as text or as a `Date`. */

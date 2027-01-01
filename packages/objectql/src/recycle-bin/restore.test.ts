@@ -1849,36 +1849,34 @@ describe('a restore whose optional reference names a record that is gone', () =>
     expect(made.ticket()).toMatchObject({ agent: null, corrects: 't0', cost: -10 });
   });
 
-  it('names the fields the restorer may see, empties the others too, and logs those', async () => {
-    const made = await deleteTicket({ agent: 'p1', unit: 'u_gone' });
-    await made.erase('person', 'p1');
-    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
-      if (opCtx.object === 'sys_unit_double' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) {
-        throw Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 });
-      }
-      await next();
-    });
-    const info = vi.spyOn((made.engine as any).logger, 'info');
-    const result = await made.engine.restore(made.entryId, ORG1_USER);
-    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
-    expect(made.ticket()).toMatchObject({ agent: null, unit: null });
-    expect(info.mock.calls.filter(([m]) => String(m).includes('does not name the field')).map(([, meta]) => meta))
-      .toEqual([{ entryId: made.entryId, object: 'ticket', id: 't1', field: 'unit' }]);
-  });
+  describe('a field the restorer may not query is emptied, left out of the answer and counted in the log', () => {
+    const refusing = async (error: () => Error) => {
+      const made = await deleteTicket({ agent: 'p1', watchers: ['p1'] });
+      await made.erase('person', 'p1');
+      made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+        if (opCtx.object === 'ticket' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true
+          && opCtx.ast.orderBy?.some((by: any) => by.field === 'agent')) throw error();
+        await next();
+      });
+      const info = vi.spyOn((made.engine as any).logger, 'info');
+      return { ...made, lines: () => info.mock.calls.filter(([m]) => String(m).includes('does not name these fields')).map(([, meta]) => meta) };
+    };
+    const denied = () => Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 });
 
-  it('a field the restorer may not query is emptied and not named', async () => {
-    const made = await deleteTicket({ agent: 'p1', watchers: ['p1'] });
-    await made.erase('person', 'p1');
-    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
-      if (opCtx.object === 'ticket' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true
-        && opCtx.ast.orderBy?.some((by: any) => by.field === 'agent')) {
-        throw Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 });
-      }
-      await next();
+    it.each([['the read is refused', denied], ['the read fails, which does not end the restore', () => new Error('down')]])('%s', async (_, error) => {
+      const made = await refusing(error);
+      const result = await made.engine.restore(made.entryId, ORG1_USER);
+      expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'watchers' }]);
+      expect(made.ticket()).toMatchObject({ agent: null, watchers: null });
+      expect(made.lines()).toEqual([{ entryId: made.entryId, count: 1, fields: ['ticket.agent'] }]);
     });
-    const result = await made.engine.restore(made.entryId, ORG1_USER);
-    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'watchers' }]);
-    expect(made.ticket()).toMatchObject({ agent: null, watchers: null });
+
+    it('a restore that fails logs no such line', async () => {
+      const made = await refusing(denied);
+      made.engine.on('beforeRestore', 'ticket', async () => { throw new Error('no'); });
+      await expect(made.engine.restore(made.entryId, ORG1_USER)).rejects.toThrow('no');
+      expect(made.lines()).toEqual([]);
+    });
   });
 
   it('a target that cannot be read refuses nothing: the row comes back as it stood, and the log says so', async () => {

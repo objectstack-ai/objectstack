@@ -454,7 +454,7 @@ describe('recordDelete and the recycle bin (objectstack#30239)', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('an undo that brought fields back empty names each once, by label, on the same toast (objectstack#47088)', async () => {
+  it('an undo that took deleted records out of fields names each once, by label, on the same toast (objectstack#47088)', async () => {
     const gone = (object: string, id: string, field: string) => ({ object, id, field });
     const { deps, toast } = binHarness({
       entryId: 'rb1',

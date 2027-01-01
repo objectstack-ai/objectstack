@@ -863,7 +863,7 @@ sent again.
 An optional `lookup` or `tree` field whose record is gone does not refuse the restore. It comes back
 empty; a multi-valued one loses only the records that are gone. The answer lists each field that lost a
 record in `emptied`, as `{ object, id, field }`, also a multi-valued one that still holds others; the key
-is absent when there is none. The answer names the fields you may see. The lookup of an amount's
+is absent when there is none. A field you may not query is left out. The lookup of an amount's
 [`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections) comes back as it was. When the store that holds the missing record is not available,
 the link comes back as it was, unchecked.
 
