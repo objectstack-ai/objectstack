@@ -267,13 +267,13 @@ describe("an empty list that offers no New says why, in the reader's words (obje
   it('a type nothing can be made of here comes with apps', async () => {
     EMPTY_TYPES.add('sharing_rule');
     mount(NO_PAIR_CREATE, 'sharing_rule');
-    expect(await screen.findByTestId('metadata-list-empty-hint')).toHaveTextContent(sentence('engine.list.comesWithAppsHint'));
+    await waitFor(() => expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(sentence('engine.list.comesWithAppsHint')));
   });
 
   it('a type that can be made elsewhere is only not made here', async () => {
     EMPTY_TYPES.add('report');
     mount(NO_PAIR_CREATE, 'report');
-    expect(await screen.findByTestId('metadata-list-empty-hint')).toHaveTextContent(sentence('engine.list.readOnlyHint'));
+    await waitFor(() => expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(sentence('engine.list.readOnlyHint')));
   });
 
   it('neither sentence speaks of types, instances or code', () => {
