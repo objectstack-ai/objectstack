@@ -665,6 +665,76 @@ function logBodyThrow(
   });
 }
 
+/** What {@link judgeHookBody} answers for a hook whose `body` binds, and for one whose does not. */
+export type HookBodyJudgement =
+  | { binds: true; body: ReturnType<typeof HookBodySchema.parse> }
+  | {
+    binds: false;
+    /**
+     * Why it does not bind, for the person who installs the package: where in
+     * the hook and what is expected there, never what the hook holds.
+     */
+    refusal: string;
+    /** What the declaration refuses; empty when the body is well formed and refused for another reason. */
+    issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>;
+    /** Set when the bind THROWS the refusal rather than logging an invalid shape. */
+    error?: Error;
+  };
+
+/**
+ * The ONE judgement whether a hook's present `body` binds. Two readers, so they
+ * cannot disagree: {@link hookBodyRunnerFactory} binds nothing for a hook this
+ * refuses, and the install-local door refuses a package that carries one
+ * (`collectHooksWithoutBody` in `../app-artifact-handlers.ts`). Before the door
+ * asked, it judged only that a `body` was PRESENT, so a hook whose `body` had
+ * lost its `source` installed with a 200 and never fired.
+ *
+ * Three refusals, in the order the bind makes them:
+ *
+ *  - [#21520] the hook targets a table of the stored-metadata family: the
+ *    metadata protocol is the family's only writer for a body. The factory is
+ *    the one point every body hook passes through to become a handler, whichever
+ *    door bound it (the boot artifact, an installed artifact, a runtime-authored
+ *    hook), so the refusal is made there, at registration, and never per door.
+ *    Platform hooks are code, not bodies, and never reach it;
+ *  - the declaration (`HookBodySchema`) refuses the `body`;
+ *  - [#32004] the body is granted `email.send`: a message cannot be taken back
+ *    if the write that runs the hook rolls back. The parse refuses the grant
+ *    too (`HookSchema`); this is for a hook that arrives without that parse.
+ *
+ * Call it on a PRESENT body: a hook with none is a different fact.
+ */
+export function judgeHookBody(hook: { name?: unknown; object?: unknown; body?: unknown }): HookBodyJudgement {
+  const bindingRefusal = storedMetadataBodyHookBindingRefusal(hook);
+  if (bindingRefusal) {
+    return { binds: false, refusal: 'it targets a table of stored metadata, and no hook body may run on one', issues: [], error: bindingRefusal };
+  }
+
+  const parsed = HookBodySchema.safeParse(hook.body);
+  if (!parsed.success) {
+    const issues = parsed.error.issues;
+    const first = issues[0];
+    const at = ['body', ...(first?.path ?? []).map(String)].join('.');
+    // The declaration's sentence for an undeclared key quotes the key, which is the author's text.
+    const why = first?.code === 'unrecognized_keys' ? 'it has a key that this body form does not declare' : first?.message;
+    return { binds: false, refusal: `${at}: ${why ?? 'it is not a declared hook body'}`, issues };
+  }
+  const body = parsed.data;
+
+  if (body.language === 'js' && (body.capabilities ?? []).includes('email.send')) {
+    const error = Object.assign(
+      new Error(
+        `Hook '${String(hook.name)}' was not bound: its body is granted \`email.send\`, and a hook body cannot send mail, `
+          + 'because a message cannot be taken back if the write that runs the hook rolls back. Send mail on a '
+          + 'record change from an action, a job or a flow.',
+      ),
+      { code: 'PERMISSION_DENIED', status: 403, statusCode: 403 },
+    );
+    return { binds: false, refusal: 'its body is granted `email.send`, and a hook body cannot send mail', issues: [], error };
+  }
+  return { binds: true, body };
+}
+
 export function hookBodyRunnerFactory(
   runner: ScriptRunner,
   opts: FactoryOptions,
@@ -673,45 +743,22 @@ export function hookBodyRunnerFactory(
     const raw = (hook as any).body;
     if (!raw) return undefined;
 
-    // [#21520] An app-authored hook BODY may not be bound to a table of the
-    // stored-metadata family: the metadata protocol is the family's only writer
-    // for a body. This is the ONE point every body hook passes through to become
-    // a handler, whichever door bound it — the boot artifact and an installed
-    // artifact (`bindAppArtifactHandlers`), and runtime-authored hooks
-    // (ObjectQLPlugin's metadata-service bind, through the engine's default
-    // runner) — so the refusal is made here, at registration, and never per
-    // door. Thrown rather than answered `undefined`: the binder records the
-    // throw against the hook and logs it at `error` (rethrows under `strict`),
-    // whereas `undefined` would be reported as a missing runner. Platform hooks
-    // are code, not bodies, and never reach this factory.
-    const bindingRefusal = storedMetadataBodyHookBindingRefusal(hook as any);
-    if (bindingRefusal) throw bindingRefusal;
-
-    const parsed = HookBodySchema.safeParse(raw);
-    if (!parsed.success) {
+    // Whether the body binds is {@link judgeHookBody}'s answer, the one the
+    // install-local door refuses a package by. A refusal that is an error is
+    // thrown rather than answered `undefined`: the binder records the throw
+    // against the hook and logs it at `error` (rethrows under `strict`),
+    // whereas `undefined` would be reported as a missing runner.
+    const judged = judgeHookBody(hook);
+    if (!judged.binds) {
+      if (judged.error) throw judged.error;
       opts.logger?.warn?.('[BodyRunner] invalid hook.body shape', {
         appId: opts.appId,
         hook: hook.name,
-        issues: parsed.error.issues.slice(0, 3),
+        issues: judged.issues.slice(0, 3),
       });
       return undefined;
     }
-    const body = parsed.data;
-
-    // [#32004] A hook body sends no mail: a message cannot be taken back if the
-    // write that runs the hook rolls back. The parse refuses the grant
-    // (`HookSchema`); a hook that reaches this bind without that parse is
-    // refused here, thrown like the binding refusal above.
-    if (body.language === 'js' && (body.capabilities ?? []).includes('email.send')) {
-      throw Object.assign(
-        new Error(
-          `Hook '${hook.name}' was not bound: its body is granted \`email.send\`, and a hook body cannot send mail, `
-            + 'because a message cannot be taken back if the write that runs the hook rolls back. Send mail on a '
-            + 'record change from an action, a job or a flow.',
-        ),
-        { code: 'PERMISSION_DENIED', status: 403, statusCode: 403 },
-      );
-    }
+    const body = judged.body;
 
     // [#21520] A wildcard target names no family table, so it binds — but it
     // admits every object, the family's among them, and the boundary is that a
