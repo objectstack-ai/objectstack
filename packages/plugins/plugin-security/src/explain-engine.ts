@@ -98,7 +98,7 @@ import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-end
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { askedByAWrite, isAskedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
-import { openingShares, type ExplainCompanies, type RecordStory } from './explain-company.js';
+import { openingShares, type RecordStory, type ToldStory } from './explain-company.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { OWN_COMPANY_NO_TRANSFER, ownCompanyAdmitsSentence, owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
@@ -656,11 +656,11 @@ export interface ExplainEngineDeps {
    */
   listApprovalReadGrants?: (object: string, recordId: string, context: any) => Promise<string[]>;
   /**
-   * [ADR-0117 D7] The companies behind the answer for one record, from what the
-   * record pass found (`explain-company.ts`). Handed over only for a person who
-   * explains another person and one record; without it the report names none.
+   * The reason of the answer for one record and [ADR-0117 D7] the companies
+   * behind it, from what the record pass found (`explain-company.ts`). Handed
+   * over only for a question about one record; without it the report has neither.
    */
-  explainCompanies?: (story: RecordStory) => Promise<ExplainCompanies | undefined>;
+  explainStory?: (story: RecordStory) => Promise<ToldStory>;
   /**
    * [ADR-0168 D3.1] Does the object's default visibility admit the principal to
    * the record for the company it is marked with (`company`), or for everyone
@@ -3069,6 +3069,7 @@ async function applyRecordAttribution(
       followsParent: followsParent && nullMasterReferenceOf(deps, object, record as Record<string, unknown>) === undefined,
       owns: ownerIsMe,
       byDefault: viaOwnCompany === 'company' ? 'own_company' : baselineAdmitsRow && !followsParent ? 'everyone' : null,
+      rowRule: recordLayer1 != null,
       shares: openingShares(shareRules, shares ?? [], isRead ? 'read' : writeClass),
       bypassSets: vamaEffective ? vamaSets : [],
       depthReached: isRead ? depthAdmitsRow : canEdit === true && hasOwnerField,
@@ -4163,7 +4164,7 @@ async function explainRecordOnPass(
   pass: ObjectPass,
   recordId: string,
   asker: ExplainAsker | undefined,
-): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; admittedByOwnDelete: boolean; companies?: ExplainCompanies }> {
+): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; admittedByOwnDelete: boolean; told?: ToldStory }> {
   const {
     object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, vamaEffective, vamaSets,
     declaredColumns, scope, delegatorSets, delegatorContextForRls, delegatedUnitScope, pendingApproverScope,
@@ -4271,10 +4272,10 @@ async function explainRecordOnPass(
     deps: askerCannotRead || principalCannotRead || readsForItself ? { ...deps, fetchRecord: async () => null } : deps,
   });
   recordVerdict = out.record;
-  const companiesOf = async (story: RowStory | undefined, unread?: RecordStory['unread']) => story && await deps.explainCompanies?.({
+  const tell = async (story: RowStory | undefined, unread?: RecordStory['unread']) => story && await deps.explainStory?.({
     ...story, object, opClass: dataOp === 'find' ? 'read' : 'write', context, sets, isPrivate: pass.isPrivate, ...(unread ? { unread } : {}),
   });
-  let companies = await companiesOf(out.story);
+  let told = await tell(out.story);
   if (principalCannotRead || readsForItself) {
     const readPass = { object, operation: 'read', context, recordId } as const;
     const read = readsForItself
@@ -4284,11 +4285,11 @@ async function explainRecordOnPass(
     // [ADR-0117 D7] Which ways to write cover the record is another question
     // than the read the write stops at, so the write's own story is taken, on
     // layers of its own: the report's keep the read's. A story that cannot be
-    // told leaves the companies out, and never fails the report.
-    if (deps.explainCompanies) {
+    // told leaves the reason and the companies out, and never fails the report.
+    if (deps.explainStory) {
       const write = await applyRecordAttribution({ ...attribution, deps, layers: layers.map((layer) => ({ ...layer })) }).catch(() => undefined);
-      const refusedByRow = principalCannotRead && read.companies?.reason?.kind === 'none';
-      companies = await companiesOf(write?.story, refusedByRow ? 'row' : 'other');
+      const refusedByRow = principalCannotRead && read.reason?.kind === 'none';
+      told = await tell(write?.story, refusedByRow ? 'row' : 'other');
     }
     // A read story that reaches no refusal names no decider: the door's
     // answer stands, `visible: false`, and no layer is credited with it.
@@ -4311,13 +4312,13 @@ async function explainRecordOnPass(
     attributeTheRefusedRead(layers, readDecider);
     recordVerdict = { recordId, visible: false, ...(readDecider ? { decidedBy: readDecider } : {}) };
   }
-  return { record: recordVerdict, posture: out.posture, admittedByOwnDelete, ...(companies ? { companies } : {}) };
+  return { record: recordVerdict, posture: out.posture, admittedByOwnDelete, ...(told ? { told } : {}) };
 }
 
 /** [#29112] The decision {@link explainOnce} answers: the object-level pass, with its record part when one was asked. */
 function decisionOf(
   pass: ObjectPass,
-  recordPart: { record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; companies?: ExplainCompanies } | undefined,
+  recordPart: { record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; told?: ToldStory } | undefined,
 ): ExplainDecision {
   const { allowed, object, operation, context, positions, setNames, layers, readFilter } = pass;
   const recordVerdict = recordPart?.record;
@@ -4347,7 +4348,7 @@ function decisionOf(
     // skipped. They agree now because the row verdict comes from the write gate
     // that consults the same bypass `allowed`'s RLS composition short-circuits.
     ...(recordVerdict ? { record: recordVerdict } : {}),
-    ...(recordPart?.companies ? { companies: recordPart.companies } : {}),
+    ...recordPart?.told,
   };
   return decision;
 }

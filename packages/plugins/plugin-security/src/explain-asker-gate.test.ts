@@ -602,14 +602,14 @@ describe('the read question, engine level: who it is asked of, and how often', (
       const stories: Array<[string, string | undefined, boolean]> = [];
       const bag: ExplainEngineDeps = { ...deps(door(...(forItself ? [] : [EXPLAINED]))), ...(forItself ? { recordAbsentToWrite: door(EXPLAINED) } : {}) };
       const input = { object: OBJECT, operation: verb, context: EXPLAINED, recordId: STORED.id };
-      const explainCompanies: ExplainEngineDeps['explainCompanies'] = async ({ opClass, unread, visible }) => {
+      const explainStory: ExplainEngineDeps['explainStory'] = async ({ opClass, unread, visible }) => {
         stories.push([opClass, unread, visible]);
-        return { record: null, counted: [], reason: { kind: opClass === 'read' ? 'none' : 'scope' } };
+        return { reason: { kind: opClass === 'read' ? 'none' : 'scope' } };
       };
-      const { companies, ...told } = await explainFor({ ...bag, explainCompanies }, input, ASKER);
+      const { reason, ...told } = await explainFor({ ...bag, explainStory }, input, ASKER);
       expect(told, verb).toEqual(await explainFor(bag, input, ASKER));
       expect(told.record?.visible, verb).toBe(false);
-      expect(companies?.reason, verb).toEqual({ kind: 'scope' });
+      expect(reason, verb).toEqual({ kind: 'scope' });
       // Only a read the row rules refuse is one that a grant of reading would open.
       expect(stories.at(-1), verb).toEqual(['write', forItself ? 'other' : 'row', true]);
     }
