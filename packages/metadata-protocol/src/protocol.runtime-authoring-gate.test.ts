@@ -5842,7 +5842,7 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         expect(activePages(rows)).toHaveLength(1);
     });
 
-    // #46918 — a grid that groups its rows draws tabs and a search box; one that does not still opens on a tab.
+    // #46918 — a grid that groups its rows draws tabs and a search box; one that does not draws neither.
     const gridList = (properties: Record<string, unknown>) => ({ type: 'list-view', properties: {
         data: { provider: 'object', object: OBJECT }, columns: ['subject'], ...properties,
     } });
@@ -5855,7 +5855,6 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
     it.each<[string, (field: string) => Record<string, unknown>, string]>([
         ['a tab filter of a grouped grid', (field) => ({ ...GROUPED, ...openTab(field, false) }), TAB_PATH],
         ['a search field of a grouped grid', (field) => ({ ...GROUPED, searchableFields: [field] }), 'searchableFields[0]'],
-        ['the filter of the tab an ungrouped grid opens on', (field) => openTab(field, true), TAB_PATH],
     ])('refuses %s at the save and in os validate, and accepts a declared field in both', async (_slot, properties, path) => {
         const { protocol, rows } = host();
         const err = await savePage(protocol, gridList(properties('subjcet'))).catch((e: any) => e);
@@ -5871,7 +5870,7 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
     });
 
     it.each<[string, Record<string, unknown>, string]>([
-        ['a tab an ungrouped grid never opens', openTab('subjcet', false), TAB_PATH],
+        ['the default tab of an ungrouped grid', openTab('subjcet', true), TAB_PATH],
         ['the search fields of an ungrouped grid', { searchableFields: ['subjcet'] }, 'searchableFields[0]'],
     ])('saves %s, and returns the advisory', async (_slot, properties, path) => {
         const { protocol, rows } = host();

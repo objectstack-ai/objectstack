@@ -2,7 +2,7 @@
 
 // [#46918] A `list-view` grid that groups its rows draws tabs and a search box,
 // so the server refuses a missing field in either. An ungrouped grid draws
-// neither, yet it still reads by the tab it opens on.
+// neither, so a missing field there warns.
 
 import { describe, expect, it } from 'vitest';
 import { PAGE_FIELD_UNKNOWN, validatePageFieldBindings } from './validate-page-field-bindings.js';
@@ -44,18 +44,13 @@ describe('validatePageFieldBindings — the tabs and search of an embedded grid'
     expect(judge({ ...GROUPED, userActions: { sort: false }, searchableFields: ['ghost'] })).toEqual(miss('error', 'searchableFields[0]'));
   });
 
-  const ONLY_PRESETS = { element: 'tabs', showAllRecords: false };
-  it.each<[string, Record<string, unknown>, number, 'error' | 'warning']>([
-    ['the default tab', tabs([tab('good', 'status'), tab('bad', 'ghost', { isDefault: true })]), 1, 'error'],
-    ['the first tab, with no "All records" tab', tabs([tab('bad', 'ghost'), tab('good', 'status')], ONLY_PRESETS), 0, 'error'],
-    ['the first tab, behind "All records"', tabs([tab('bad', 'ghost')]), 0, 'warning'],
-    ['the second tab', tabs([tab('good', 'status'), tab('bad', 'ghost')], ONLY_PRESETS), 1, 'warning'],
-    ['the first tab, when another is the default', tabs([tab('bad', 'ghost'), tab('good', 'status', { isDefault: true })], ONLY_PRESETS), 0, 'warning'],
-    ['a second default tab', tabs([tab('good', 'status', { isDefault: true }), tab('bad', 'ghost', { isDefault: true })]), 1, 'warning'],
-    ['the default tab of a dropdown', tabs([tab('bad', 'ghost', { isDefault: true })], { element: 'dropdown' }), 0, 'warning'],
-  ])('grades an ungrouped grid by the tab it opens on: %s', (_label, filters, index, severity) => {
-    expect(judge(filters)).toEqual(miss(severity, TAB(index)));
-    expect(judge({ type: 'grid', ...filters })).toEqual(miss(severity, TAB(index)));
+  it.each<[string, Record<string, unknown>]>([
+    ['the default tab', tabs([tab('bad', 'ghost', { isDefault: true })])],
+    ['the first tab, with no "All records" tab', tabs([tab('bad', 'ghost')], { element: 'tabs', showAllRecords: false })],
+    ['a tab behind "All records"', tabs([tab('bad', 'ghost')])],
+  ])('warns on a tab of an ungrouped grid: %s', (_label, filters) => {
+    expect(judge(filters)).toEqual(miss('warning', TAB(0)));
+    expect(judge({ type: 'grid', ...filters })).toEqual(miss('warning', TAB(0)));
   });
 
   it('warns on the search fields of an ungrouped grid', () => {

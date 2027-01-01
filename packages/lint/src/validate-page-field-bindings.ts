@@ -729,21 +729,14 @@ const drawsTabs = (props: AnyRec) => isRec(props.userFilters) && props.userFilte
 const SEARCHING_LAYOUTS = ['kanban', 'calendar', 'gantt', 'timeline', 'gallery'];
 const TABBED_LAYOUTS = [...SEARCHING_LAYOUTS, 'map', 'timesheet', 'tree'];
 const groupsRows = (props: AnyRec) => isRec(props.grouping) && Array.isArray(props.grouping.fields) && props.grouping.fields.length > 0;
-/** The tab a list opens on, `undefined` when that is "All records". */
-const openingTab = ({ userFilters }: AnyRec): unknown => {
-  if (!isRec(userFilters) || !Array.isArray(userFilters.tabs)) return undefined;
-  return userFilters.tabs.find((tab) => isRec(tab) && tab.isDefault === true)
-    ?? (userFilters.showAllRecords === false ? userFilters.tabs[0] : undefined);
-};
 
 /**
  * [#46918] An embedded grid draws its tabs and its search box only when it
- * groups its rows. Ungrouped it draws neither, but it still reads by the tab it
- * opens on, and no other tab can be reached there.
+ * groups its rows. Ungrouped it draws neither, and a tab it
+ * does not draw is not its to read by (#47996).
  */
-const tabFilter = when((props, tab) => drawsTabs(props) && (layoutOf(props) === 'grid'
-  ? groupsRows(props) || openingTab(props) === tab
-  : TABBED_LAYOUTS.includes(layoutOf(props))));
+const tabFilter = when((props) => drawsTabs(props)
+  && (layoutOf(props) === 'grid' ? groupsRows(props) : TABBED_LAYOUTS.includes(layoutOf(props))));
 /** A grid's `userActions.search: false` takes its search box away. */
 const searchField = when((props) => (layoutOf(props) === 'grid'
   ? groupsRows(props) && !(isRec(props.userActions) && props.userActions.search === false)
