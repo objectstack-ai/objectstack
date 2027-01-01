@@ -28,7 +28,7 @@ import {
   type SeedRow,
   type Truth,
 } from '../src/index.js';
-import { gradePersonaGrants, readArtifactFacts } from '../src/score/index.js';
+import { gradeCardAnswer, gradePersonaGrants, readArtifactFacts } from '../src/score/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CARD = resolve(HERE, '../../../../docs/qa/scenarios/asset_lifecycle.json');
@@ -281,6 +281,25 @@ describe('scenario card asset_lifecycle (docs/qa/scenarios/asset_lifecycle.json)
       expect(verdict(actions, false).notMeasured, actions.join()).toBeUndefined();
     }
     expect(verdict([], true)).toMatchObject({ pass: true });
+  });
+
+  it('asks open_repairs_by_department for both statuses its truth counts, in both languages, and fails a count of one of them', () => {
+    const q = card.run.questions.find((x) => x.id === 'open_repairs_by_department')!;
+    expect(q.truth).toMatchObject({ filter: [{ field: 'status', op: 'in', value: ['open', 'in_progress'] }] });
+    expect(q.ask.en).toMatch(/\bopen\b.*\bin-progress\b/);
+    expect(q.ask.zh).toMatch(/待修.*维修中/);
+
+    const assets = byId(seed.asset);
+    const departments = byId(seed.department);
+    const reply = (statuses: string[]) =>
+      [...departments.values()]
+        .map((d) => `- ${d.name}: ${seed.repair_order.filter((r) => statuses.includes(String(r.status)) && assets.get(String(r.asset))!.department === d.id).length}`)
+        .join('\n');
+    const graded = (statuses: string[]) =>
+      gradeCardAnswer(loaded, { question: q.id, turn: { replyText: reply(statuses), toolCalls: [] } }).correct;
+    expect(graded(['open', 'in_progress'])).toBe(true);
+    expect(graded(['open'])).toBe(false);
+    expect(graded(['in_progress'])).toBe(false);
   });
 
   it('a deliberately wrong seed cell in a fixture copy is red against the pins', () => {

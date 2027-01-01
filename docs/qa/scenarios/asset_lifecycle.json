@@ -713,8 +713,8 @@
       {
         "id": "open_repairs_by_department",
         "ask": {
-          "zh": "每个部门的资产目前各有多少张没修完的维修单?",
-          "en": "How many repair orders are still open on each department's assets?"
+          "zh": "每个部门的资产目前各有多少张没修完的维修单(待修和维修中的都算)?",
+          "en": "How many repair orders on each department's assets are not finished yet, counting both open and in-progress ones?"
         },
         "object": "repair_order",
         "truth": {
