@@ -6,6 +6,37 @@
 
 ---
 
+## GetFieldLabelsResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Object name |
+| **locale** | `string` | ✅ | Locale code |
+| **labels** | `Record<string, { label: string; help?: string; options?: Record<string, string> }>` | ✅ | Field labels keyed by field name |
+
+### Nested Shape: `GetFieldLabelsResponse.labels[string]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **label** | `string` | ✅ | Translated field label |
+| **help** | `string` | optional | Translated help text |
+| **options** | `Record<string, string>` | optional | Translated option labels |
+
+
+---
+
+## GetLocalesRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+
+
+---
+
 ## GetLocalesResponse
 
 ### Properties
