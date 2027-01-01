@@ -20,6 +20,8 @@
 export const arGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.permission.fields.fields.helpText": "887a0bae04a950e2",
   "metadataForms.permission.fields.tabPermissions.helpText": "8942e2aebe59897c",
+  "metadataForms.skill.fields.optionalTools.helpText": "bf805fbe50a25309",
+  "metadataForms.skill.fields.optionalTools.label": "f6f19078ea54f3f4",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_identity_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_job.fields.schedule_type.options.cron": "fd48d0e2cd59cab2",
