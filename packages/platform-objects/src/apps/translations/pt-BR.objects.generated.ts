@@ -379,7 +379,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Defina o gestor deste usuário. A cadeia hierárquica decide quem aprova as solicitações deste usuário e permite que os gestores vejam os registros de quem se reporta a eles.",
         successMessage: "Gestor atualizado",
         outcomeMessages: {
-          manager_banned: "Gestor atualizado, mas esta pessoa está banida. Enquanto durar o banimento, ela não será chamada a aprovar as solicitações deste usuário."
+          manager_banned: "Gestor atualizado, mas o novo gestor está banido. Enquanto durar o banimento, não será chamado a aprovar as solicitações deste usuário."
         },
         params: {
           managerId: {

@@ -9,7 +9,7 @@
  * while the ban lasts, so the administrator is told as they set it.
  */
 export const SET_MANAGER_OUTCOME_MESSAGES = {
-  manager_banned: "Manager updated, but this person is banned. While the ban lasts, they are not asked to approve this user's requests.",
+  manager_banned: "Manager updated, but the new manager is banned. While the ban lasts, they are not asked to approve this user's requests.",
 } as const;
 
 /** Done, but take note: a warning, not a plain success (`ActionSchema.outcomeSeverity`). */

@@ -379,7 +379,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
         successMessage: "Manager updated",
         outcomeMessages: {
-          manager_banned: "Manager updated, but this person is banned. While the ban lasts, they are not asked to approve this user's requests."
+          manager_banned: "Manager updated, but the new manager is banned. While the ban lasts, they are not asked to approve this user's requests."
         },
         params: {
           managerId: {

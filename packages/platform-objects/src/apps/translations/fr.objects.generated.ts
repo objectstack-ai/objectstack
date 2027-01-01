@@ -379,7 +379,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine qui approuve les demandes de cet utilisateur et permet aux responsables de voir les enregistrements de leurs collaborateurs.",
         successMessage: "Responsable mis à jour",
         outcomeMessages: {
-          manager_banned: "Responsable mis à jour, mais cette personne est bannie. Tant que le bannissement dure, il ne lui est pas demandé d'approuver les demandes de cet utilisateur."
+          manager_banned: "Responsable mis à jour, mais le nouveau responsable est banni. Tant que le bannissement dure, il ne lui est pas demandé d'approuver les demandes de cet utilisateur."
         },
         params: {
           managerId: {
