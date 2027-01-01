@@ -276,6 +276,22 @@ describe('DatasetWidget — two windows that do not meet (objectstack#47076)', (
         expect(selectionOf(src)).not.toHaveProperty('compareTo');
       },
     );
+
+    // Not a closed window, so it stays in the filter beside the one the comparison shifts.
+    it.each([
+      ['$between', { $between: ['{current_month_start}', '{yesterday}'] }],
+      ['an exclusive bound', { $gt: '{current_month_start}', $lte: '{yesterday}' }],
+    ])('sends it as written beside the dashboard range a comparison shifts: %s', async (_name, close_date) => {
+      const src = makeSource(oneRow);
+      const filter = { $and: [{ close_date }, { close_date: { $gte: '2026-12-01', $lte: '2026-12-31' } }] };
+      render(<DatasetWidget dataSource={src} widget={{ type: 'metric', dataset: 'sales', values: ['revenue'], filter, compareTo: { kind: 'previousYear' } }} />);
+      await waitFor(() => expect(src.queryDataset).toHaveBeenCalled());
+      expect(selectionOf(src)).toMatchObject({
+        runtimeFilter: { close_date },
+        timeDimensions: [{ dimension: 'close_date', dateRange: ['2026-12-01', '2026-12-31'] }],
+        compareTo: { kind: 'previousYear' },
+      });
+    });
   });
 
   it('sends an empty period of date macros as written without a comparison too, and a typed one as typed (objectstack#47078)', async () => {

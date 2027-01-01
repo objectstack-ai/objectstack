@@ -80,6 +80,9 @@ describe('assertDateRangesInOrder', () => {
     ['{now}', '{1_minute_ago}'],
     ['${today}', '{2_years_ago}'],
     ['{today}', '{1_month_ago}'],
+    // The bound of a week beside a month, reversed by more than a weekday can move it.
+    ['{current_week_start}', '{last_month_start}'],
+    ['{next_year_start}', '{last_week_start}'],
     // Under way in no time zone.
     ['{today}', '{39_hours_ago}'],
   ])('refuses macros that are reversed on every day: %s to %s', async (start, end) => {
@@ -96,14 +99,34 @@ describe('assertDateRangesInOrder', () => {
       ['the last of a month', '2026-12-31T12:00:00Z', '{tomorrow}', '{current_month_end}'],
       // In order only in March of a common year, whose month before has 28 days.
       ['a month that follows a longer one than February', '2026-12-15T12:00:00Z', '{28_days_ago}', '{1_month_ago}'],
-      // In order only while a leap day lies less than a year back: one day out of four years asked for.
-      ['a year without a leap day', '2026-12-15T12:00:00Z', '{365_days_ago}', '{1_year_ago}'],
+      // In order only while a leap day lies less than a year back: 441 days from this one.
+      ['a year with no leap day in it', '2026-12-15T12:00:00Z', '{1_year_ago}', '{366_days_ago}'],
+      ['a week that lies in one month', '2026-12-15T12:00:00Z', '{current_week_start}', '{last_month_end}'],
+      // In order only when 1 January is a Sunday: 2574 days from this one, on no day of the four years asked.
+      ['a year that does not start on a Sunday', '2026-12-15T12:00:00Z', '{current_week_end}', '{current_year_start}'],
       ['the small hours', '2026-12-15T00:30:00Z', '{today}', '{20_hours_ago}'],
       ['the evening', '2026-12-15T23:30:00Z', '{40_hours_from_now}', '{tomorrow}'],
     ])('answers macros in order on other days: %s', async (_name, now, start, end) => {
       vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
       expect(await judge(start, end)).toBeUndefined();
     });
+  });
+
+  // Each pair is a walk over the days, and a request may name any number of them.
+  it('judges two pairs of macros that are empty today, and answers the rest of the request', async () => {
+    const ranges = (...pairs: string[][]) => refusalOf(() => assertDateRangesInOrder(pairs.map((dateRange) => ({ dateRange }))));
+    const always = ['{today}', '{7_days_ago}'];
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') });
+    try {
+      const today = [['{current_month_start}', '{yesterday}'], ['{current_month_start}', '{1_days_ago}']];
+      const inOrder = ['{7_days_ago}', '{today}'];
+      expect((await ranges(inOrder, today[0], today[0], inOrder, always))?.status).toBe(400);
+      expect(await ranges(...today, always)).toBeUndefined();
+      // Two typed days are compared at once, however many there are.
+      expect((await ranges(...today, always, ['2026-12-31', '2026-12-01']))?.status).toBe(400);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves a macro past every date there is to its own refusal', async () => {

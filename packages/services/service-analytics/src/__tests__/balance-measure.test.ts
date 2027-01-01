@@ -225,6 +225,14 @@ for (const { label, config } of CELLS) {
             const { rows } = await ask({ measures: ['opening', 'moved', 'closing'], ...period });
             expect(numbers(rows[0], ['opening', 'closing'])).toEqual([150, 150]);
           }
+          // Beside the dashboard's range, which a comparison shifts.
+          const compared = await ask({
+            measures: ['closing'],
+            runtimeFilter: { posted: { $between: ['{current_month_start}', '{yesterday}'] } },
+            timeDimensions: [{ dimension: 'posted', dateRange: ['2026-03-01', '2026-03-31'] }],
+            compareTo: { kind: 'previousPeriod' },
+          });
+          expect(compared.rows).toHaveLength(1);
           for (const period of inBothPlaces('{today}', '{7_days_ago}')) {
             await expect(ask({ measures: ['closing'], ...period })).rejects.toMatchObject({
               code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED', status: 400, message: expect.stringContaining('starts on {today} and ends on {7_days_ago}'),

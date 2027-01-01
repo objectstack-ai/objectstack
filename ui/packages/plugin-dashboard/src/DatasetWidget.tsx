@@ -1117,8 +1117,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     () => {
       // Written macros, so the server can tell a period that is empty today from
       // two days typed the wrong way round (objectstack#47078).
-      if (!compareTo) return { windows: [] as DatasetTimeWindow[], rest: withEmptyMacroPeriodsAsWritten(runtimeFilter, rawFilter) };
-      const extracted = extractDateWindows(runtimeFilter);
+      const sent = withEmptyMacroPeriodsAsWritten(runtimeFilter, rawFilter);
+      if (!compareTo) return { windows: [] as DatasetTimeWindow[], rest: sent };
+      const extracted = extractDateWindows(sent);
       const map = JSON.parse(windowKeyMapSig) as Record<string, string>;
       return {
         ...extracted,

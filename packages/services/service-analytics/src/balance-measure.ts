@@ -289,6 +289,7 @@ export function balanceQueryOf(
  */
 export function assertBalancePeriodInOrder(cube: Cube, balances: readonly BalanceMeasureSpec[], runtimeFilter: unknown): void {
   const columns = new Set(balances.map((balance) => cubeMemberColumn(cube, balance.dimension)));
+  const judged = new Set<string>();
   const walk = (node: Record<string, unknown>): void => {
     for (const [key, value] of Object.entries(node)) {
       if (key === '$and' && Array.isArray(value)) {
@@ -302,7 +303,7 @@ export function assertBalancePeriodInOrder(cube: Cube, balances: readonly Balanc
             bounds.upper.push(operand[1]);
           }
         }
-        for (const lower of bounds.lower) for (const upper of bounds.upper) assertWindowInOrder(asWritten(lower), asWritten(upper));
+        for (const lower of bounds.lower) for (const upper of bounds.upper) assertWindowInOrder(asWritten(lower), asWritten(upper), judged);
       }
     }
   };
