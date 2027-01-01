@@ -806,7 +806,9 @@ export interface ActionConfirmationHandOff {
          * tell them apart. Passed back on approval
          * (`ActionResumeRequest.screenVisitId`), it holds the approval to this
          * showing: a run that now shows the screen for an answer of its own is
-         * refused, and nothing resumes. Absent when the run showed no screen or
+         * refused, and nothing resumes. So is a run that shows no screen and
+         * only needs to be continued, unless the called flow showed its first
+         * screen with this id, or that screen was stored without one. Absent when the run showed no screen or
          * the screen carried no `visitId`; an approval without it is held to
          * {@link screenNodeId} alone.
          */

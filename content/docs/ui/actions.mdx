@@ -1280,7 +1280,7 @@ in the app) the call is refused **409** `RESOURCE_CONFLICT`, nothing resumes,
 and the run stays where it is. A run restored after the flow it called had ended
 shows no screen any more. An approval given on the screen that call first showed
 still continues it, and the answer names the values it did not use in
-`result.unusedAnswer`; one given on any other screen is refused **409**. Without `screenVisitId`, the
+`result.unusedAnswer`; one given on any other screen, or on an earlier one with the same id, is refused **409**. Without `screenVisitId`, the
 approval is held to `screenNodeId` alone, which two screens can share. Without
 either, the run's current screen is resumed with the values given. An id that is
 `null`, empty or not a string is refused **400**, so omit the key for an item

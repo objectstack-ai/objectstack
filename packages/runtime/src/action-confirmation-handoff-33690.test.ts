@@ -913,9 +913,10 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
             const read = h.automation.getSuspendedScreen.getMockImplementation()!;
             h.automation.getSuspendedScreen.mockImplementation(async (id: string) => (at.screen ? read(id) : null) as any);
             // The form the call first showed, as the engine keeps it with the pause; a batch keeps none.
-            const kept = { screen: SCREEN.nodeId as string | undefined };
+            const kept = { screen: SCREEN.nodeId as string | undefined, visit: undefined as string | undefined };
             Object.assign(h.automation, {
-                isSuspendedRunReadyToContinue: async (_id: string, named?: string) => !at.screen && (named === undefined || named === kept.screen),
+                isSuspendedRunReadyToContinue: async (_id: string, named?: string, visit?: string) =>
+                    !at.screen && (named === undefined || named === kept.screen) && (visit === undefined || (kept.visit ?? visit) === visit),
             });
             h.automation.resume.mockImplementation(async () => ({ success: true, status: 'completed' }) as any);
             return { service, h, runId, at, kept };
@@ -984,6 +985,19 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
             expect(h.automation.resume).not.toHaveBeenCalled();
         });
 
+        it('an approval of an earlier form with the same node id is refused 409, one of the form it holds continues it', async () => {
+            const { service, h, runId, kept } = await readyRun();
+            const { runId: id, values } = await handOffOf(h, service, runId, 'x');
+            kept.visit = 'v2';
+            for (const bound of [{ screenNodeId: SCREEN.nodeId, screenVisitId: 'v1' }, { screenVisitId: 'v1' }]) {
+                const refused = await approve(h, { runId: id, values, ...bound });
+                expect({ status: refused.status, code: refused.body?.error?.code }, JSON.stringify(bound)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+                expect(refused.body.error.message).toContain('this approval was given for');
+            }
+            expect(h.automation.resume).not.toHaveBeenCalled();
+            expect((await approve(h, { runId: id, values, screenNodeId: SCREEN.nodeId, screenVisitId: 'v2' })).status).toBe(200);
+        });
+
         it('a restored batch refuses every named screen, and before anyone is asked', async () => {
             const { service, h, runId, at, kept } = await readyRun();
             at.screen = true;
@@ -1009,6 +1023,8 @@ describe('[#34515] a resume approval is bound to the screen it was given on', ()
         for (const named of ['', 7].flatMap((id) => [{ screenNodeId: id }, { screenVisitId: id }])) {
             const refused: any = await h.resumeAsHost(PERSON, { runId: 'run_1', ...named, confirm: true });
             expect(refused.status, JSON.stringify(named)).toBe(400);
+            // In the host's words: what it passed, not what an agent answers.
+            expect(refused.body.error.message).toContain(`dispatchActionResume's \`${Object.keys(named)[0]}\``);
         }
         expect(h.automation.getRun).not.toHaveBeenCalled();
     });
