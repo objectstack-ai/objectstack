@@ -226,9 +226,9 @@ describe('withUnexaminedNamed', () => {
       ((await withUnexaminedNamed(stack(composition, service) as never, async () => covered) as ReturnType<typeof stack>)
         .composition.installedAppsAlone?.outOfReach as ObjectOutOfReach[]).map(({ object }) => object);
     expect(await named(reading([]), ['own_far', 'own_remote'])).toEqual(['own_far']);
-    // Beside an object made in Studio the run is not refused either.
+    // Beside an object made in Studio the run is not refused either, and the federated one is named.
     Object.assign(service.registry, { getObjectContributors: () => [{ ownership: 'own', definition: { _provenance: 'org' } }] });
-    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far']);
+    expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote']);
     Object.assign(service.registry, { getObjectContributors: () => [] });
     // The installed apps alone: --apply is refused over each, so the dry run names each.
     expect(await named({ ...NO_PROJECT, ...reading([APP]) }, ['own_far', 'own_remote'])).toEqual(['own_far', 'own_remote', 'own_text']);

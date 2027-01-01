@@ -21,6 +21,7 @@ import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugi
 import {
   dataInUseUnseen,
   engineWithinReach,
+  externalObjects,
   installedPackagesOf,
   objectsUnreached,
   printInstalledPackages,
@@ -409,7 +410,7 @@ export default class MigrateValueShapes extends Command {
       if (notStoredLine) printInfo(notStoredLine);
 
       if (narrowedNote) {
-        const unreached = objectsUnreached(stack.composition, flags.object);
+        const unreached = objectsUnreached(stack.composition, flags.object) ?? externalObjects(stack.composition, flags.object);
         if (passed && unreached !== null) printWarning(`Not scanned: ${unreached}. No violation found in any other object named (${timer.elapsed()}).`);
         else if (passed) printSuccess(`Scan clean over the named object(s) (${timer.elapsed()}).`);
         else if (clean) printError(`Not scanned: ${unseen}. No violation found in any other object named.`);

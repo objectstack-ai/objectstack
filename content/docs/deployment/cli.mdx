@@ -1768,16 +1768,18 @@ pass:
   fields (a lookup, for example) and structured fields (a location, for example).
   An object without such a field has nothing to check, so it changes no answer.
 - **An external datasource** (`schemaMode` other than `managed`) is not examined.
-  No `os migrate` command connects one, because the remote owns its data. Its
-  objects are not named and do not stop `files-to-references`. `value-shapes`
-  still fails over an external object with a field it checks, as an object it
+  No `os migrate` command connects one, because the remote owns its data, and
+  the flag can be recorded without it. Without a project, beside an object made in
+  Studio, each external object with a field the command checks is named. In a
+  project it is not named, and `value-shapes` still fails over one, as an object it
   cannot read. Where `--apply` is refused over an app's own datasource (without a
   project and without an object made in Studio), it is refused over an external one
   too.
 - **A datasource made in Setup** is connected by the server when it starts, never
-  by these commands, even when its database is up. While it holds an object that
-  the command checks, the second row applies, the message says so, and no verified
-  run can be recorded.
+  by these commands, even when its database is up. While an object that the command
+  checks names it, the second row applies, the message says so, and no verified run
+  can be recorded. These commands do not notice yet when only an app's
+  `defaultDatasource` names it.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,
   and a flag that an earlier run had verified is closed until a run passes again.

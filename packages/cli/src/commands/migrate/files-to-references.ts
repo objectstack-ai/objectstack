@@ -25,6 +25,7 @@ import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugi
 import {
   dataInUseUnseen,
   engineWithinReach,
+  externalObjects,
   installedPackagesOf,
   objectsUnreached,
   printInstalledPackages,
@@ -543,7 +544,7 @@ export default class MigrateFilesToReferences extends Command {
       if (narrowedNote) {
         // [#21644] Every sentence below would promise the flag or the
         // enforcement it turns on, and a narrowed run records neither.
-        const unreached = objectsUnreached(stack.composition, flags.object);
+        const unreached = objectsUnreached(stack.composition, flags.object) ?? externalObjects(stack.composition, flags.object);
         if (!result.gatePassed) {
           for (const failure of result.gateFailures) printError(`Gate not passed: ${failure}`);
           printWarning('Fix the records listed above, then re-run.');

@@ -484,6 +484,34 @@ describe('files-to-references in a directory with neither a config nor a compile
       + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
   };
 
+  // The remote owns an external datasource, and no boot here connects one: its object is left out and named, and the gate opens.
+  it.each(['object', 'default'] as const)('with an object made in Studio, an app\'s external object that is up is named, and the flag of an earlier run stays (bound by the %s)', async (binding) => {
+    const verified = [{ verified_at: expect.any(String), blocking: 0 }];
+    await makeStudioObject();
+    await sql(db, 'DELETE FROM frh_item');
+    await sql(db, 'DELETE FROM fri_doc');
+    expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+    const app = inOwnDatasource(binding, true);
+    install({ loads: true, manifest: {
+      ...app, datasources: app.datasources.map((ds) => ({ ...ds, schemaMode: 'external', external: {} })),
+      objects: app.objects.map((object) => ({ ...object, datasource: 'own_ds', external: { remoteName: 'remote_rows' } })),
+    } });
+    const external = `1 object(s) are kept in an external datasource, which this command never connects, and were NOT examined (fri_doc of ${INST} in 'own_ds')`;
+    const dry = await run();
+    expect(dry.exitCode).toBe(0);
+    expect(dry.printed).toContain(`but ${external}. --apply is not refused over this, and records the verified run.`);
+    expect(dry.printed).not.toContain('reachable from where this runs');
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      gatePassed: true, incomplete: 'installed_packages_not_read', objectsOutOfReach: [{ object: 'fri_doc', package: INST, datasource: 'own_ds' }],
+    });
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual(verified);
+    const human = await run('--apply', '--yes');
+    expect(human.printed).toContain('Self-check passed over what was examined: deployment flag recorded');
+    expect(human.printed).toContain(`But ${external}.`);
+  }, CASE_TIMEOUT_MS);
+
   it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {
     const applied = await run('--apply', '--yes', '--json');
     expect(applied.payload).toMatchObject({ error: 'tables_not_declared', installedPackages: { read: [{ id: INST }], notRead: [] } });
