@@ -1365,11 +1365,13 @@ sync ships with the platform. What an administrator sees of it:
   `os serve` supplies; a host that composes the kernel in code calls
   `engine.setCryptoProvider(provider)`. A link is removed without a key too. The sync then creates
   nobody for that provider, and so it does after the key was replaced, and after
-  `os user set-password` ran where it did not find the server's key. To go on, put the
-  former key back where there is one. Otherwise, on a server that has a crypto provider, a platform
-  administrator drops the records it cannot read, in the package that carries the sync. The ids
-  recorded under the server's own key stay removed. The dropped ones are forgotten, so the next run
-  is a first run again: it creates nobody until an administrator has confirmed its list.
+  `os user set-password` ran where it did not find the server's key. To go on, a platform
+  administrator drops the records the server cannot read, in the package that carries the sync; the
+  server needs a crypto provider for that. The ids recorded under the server's own key stay removed.
+  The dropped ones are forgotten, so that package has to make the next run a first run again, which
+  creates nobody until a platform administrator has confirmed its list. Putting a former key back
+  instead helps only where every record was made under it: one made without a key, or under the newer
+  key, goes on stopping the creations, and secrets sealed under the newer key cannot be opened.
 - **One source creates people.** The door creates nobody while SCIM is switched on and one of its
   credentials is in force, or while another provider creates accounts on first sign-in, and no SCIM credential can be minted
   while a sync is on (`409 RESOURCE_CONFLICT`).

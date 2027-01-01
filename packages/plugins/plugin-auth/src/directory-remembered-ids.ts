@@ -121,7 +121,7 @@ async function assertOneKey(engine: RememberedIdEngine, providerId: string): Pro
   if (other.length > 0) {
     throw new Error(
       `the ids removed from '${providerId}' were recorded under another crypto key, or under none, and cannot be compared any more; `
-        + 'put the former key back, or a platform administrator has to drop these records (dropRemovedIds, which: unreadable), and the run after that is a first run again, whose list is confirmed',
+        + 'a platform administrator has to drop these records (dropRemovedIds, which: unreadable), and the sync has to make its next run a first run again, whose list a platform administrator confirms',
     );
   }
 }
@@ -179,7 +179,7 @@ async function rememberId(engine: RememberedIdEngine, providerId: string, accoun
     unreadable = true;
     identifier = `${providerPrefix(providerId)}${NO_KEY}:`;
     logger?.warn(
-      `[auth] a sign-in method of '${providerId}' was removed and its id could not be recorded: there is no crypto key to digest it with, or its provider did not answer. A directory sync of '${providerId}' creates nobody until a platform administrator drops the records it cannot read.`,
+      `[auth] a sign-in method of '${providerId}' was removed and its id could not be recorded: there is no crypto key to digest it with, or the crypto provider did not answer. A directory sync of '${providerId}' creates nobody until a platform administrator drops the records it cannot read.`,
       { providerId, error: (error as Error)?.message ?? String(error) },
     );
   }
