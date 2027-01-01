@@ -1,6 +1,7 @@
 ---
 '@objectstack/core': patch
 '@objectstack/objectql': patch
+'@objectstack/plugin-audit': patch
 '@objectstack/plugin-security': patch
 '@objectstack/plugin-sharing': patch
 '@objectstack/service-knowledge': patch

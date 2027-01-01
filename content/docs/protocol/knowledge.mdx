@@ -611,9 +611,10 @@ register later — an adapter that resolves its embedder late serves it from a
 getter.
 
 Every member past `upsert` / `search` / `delete` is optional: an adapter that lacks one keeps working, and the service does what it
-did before that member existed. `AdapterSearchOptions.organizationIds` is the
-caller's organizations; an adapter that reads it ranks only those
-organizations' documents, filtering before it ranks — see
+did before that member existed. Under the
+`isolated` tenancy posture, `AdapterSearchOptions.organizationIds` holds the
+caller's active organization, or nothing where the caller has none; an adapter
+that reads it ranks only that organization's documents, filtering before it ranks — see
 [Organization scope](#organization-scope). `AdapterSearchOptions.scope` holds a
 search to chosen records the same way — see [Record scope](#record-scope).
 `capabilities.retrieval` reports the retrieval modes an adapter runs
@@ -1087,8 +1088,8 @@ sees a chunk extracted from a record they can't read.
 
 ### Organization scope
 
-In a deployment with more than one organization, the adapter ranks only the
-caller's organizations' documents. Without that, the
+In a deployment with more than one organization, the adapter ranks only
+the documents of the caller's active organization. Without that, the
 best-ranked passages could all belong to another organization, and the
 re-read above would empty those places. The filter decides what is ranked;
 the re-read still decides what is returned.
