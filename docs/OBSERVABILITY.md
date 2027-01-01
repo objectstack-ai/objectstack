@@ -268,11 +268,12 @@ const handler = async (req, res) => {
 ```
 
 The incoming header is validated against `^[A-Za-z0-9._:-]+$` and length
-≤ 200; a malformed or longer id is
-replaced whole with a freshly-minted one, never cut. In `sys_setting_audit` and
-`sys_platform_setting_audit` the audit row keeps a valid request id of up to
-128 characters, or none. This
-prevents log/header injection (`X-Request-Id: \r\nSet-Cookie: ...`).
+≤ 200; a malformed or longer id is replaced whole with a freshly-minted one,
+never cut. This prevents log/header injection (`X-Request-Id: \r\nSet-Cookie: ...`).
+
+In `sys_setting_audit` and `sys_platform_setting_audit` the audit row keeps a
+valid request id of up to 128 characters, or none. The request id can come from
+the caller. It helps to find a request; it does not prove who sent it.
 
 ## W3C Trace Context
 
