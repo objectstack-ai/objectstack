@@ -40,7 +40,20 @@ import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 
 // Paid at module load, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
 import '@objectstack/runtime';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
 
 const SQLD = process.env.OS_TEST_SQLD_BIN;
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');

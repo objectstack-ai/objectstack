@@ -23,7 +23,15 @@ import { underAuditSealLock } from '../../utils/audit-seal-lock.js';
 import { sealedRewriteBoot, skippedSyncOfSealedRewrite } from '../../utils/redaction-seal-boot.js';
 
 // Paid at module load, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-audit';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/system';
 
 const boot = vi.hoisted(() => vi.fn(async (_opts: Record<string, unknown>): Promise<unknown> => {
   throw new Error('the database was opened');
