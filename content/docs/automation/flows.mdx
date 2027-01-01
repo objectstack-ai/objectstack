@@ -2092,6 +2092,34 @@ import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
 await automation.resume(runId, { [RESUME_OPERATOR_ADMISSION]: async () => true });
 ```
 
+### A scheduled run that waits is not started twice [#scheduled-run-waits]
+
+A scheduled flow, or one that acts on records by date, may pause like any other.
+While its run waits, nothing starts a second one for the same time, or for the
+same record in the same window. A later sweep passes the record without a word. A
+replay of the job, **Run Again** or a developer's replay with `force`, runs
+nothing and says that the run still waits. The record of the start, in
+`sys_flow_dispatch`, says `waiting` and names the run.
+
+The job run that started it is a success and over. What becomes of the run is
+known when it ends:
+
+- **It completes**, is cancelled, or ends as refused: it is done, and no replay
+  starts it again.
+- **It fails**: the next job run of the flow names it, once. That job run is
+  `degraded`, or failed if it fails itself. A replay starts the run again from the
+  beginning, for a scheduled flow until the next one is due, for a flow by date
+  while the record is still in that day's window.
+
+A flow with a `once` schedule has no next job run, so look in the runs of the
+flow.
+
+Several servers on one database need a
+[shared cluster driver](/docs/automation/jobs#several-servers) for this. Without
+one, a server does not see that another is going on with a run after its pause.
+When it looks twice, a minute or more apart, and finds no trace of the run, it
+takes the run for gone, and a replay can start a second one.
+
 ### A `screen` resume is checked against the declared fields
 
 A screen node's `config.fields` is a **contract**, not just a rendering hint:
