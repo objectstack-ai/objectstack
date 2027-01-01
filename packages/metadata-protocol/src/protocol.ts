@@ -11234,10 +11234,19 @@ export class ObjectStackProtocolImplementation implements
      *
      * It is the boot-side spelling of the same fact `MetadataManager`'s
      * `loadDiagnosed` reports as `degraded` for the loader plane.
+     *
+     * [#45525] **`holdSealedOverlayReport`** is for a boot that registers
+     * packages after this load. The report of the rows no read serves
+     * ({@link reportSealedOverlayRows}) is then not made here: it is returned as
+     * `sealedOverlayReport`, absent when no row is a candidate, and the caller
+     * runs it once every package is registered. It judges each row again, so a
+     * package's own item of a shipped name is not named for deletion because its
+     * package was not there yet. Without the option the report is made before
+     * this returns.
      */
-    async loadMetaFromDb(): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
+    async loadMetaFromDb(options?: { holdSealedOverlayReport?: boolean }): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined; sealedOverlayReport?: () => void }> {
         // [#29985 codemod] The body moved to `protocol-diff-delete-load.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolDiffDeleteLoadFacet.loadMetaFromDb(protocolHost(this));
+        return ProtocolDiffDeleteLoadFacet.loadMetaFromDb(protocolHost(this), options);
     }
 
     /**
@@ -11286,9 +11295,10 @@ export class ObjectStackProtocolImplementation implements
      *
      * `warn`: a functional degradation an operator can see (the customised
      * behaviour is gone, the package's is served), not a durability one.
-     * Judged against the packages registered when boot hydrates; a package
-     * registered later (a marketplace install) is not judged here, and its
-     * sealed overlays are still not served.
+     * The candidates are the rows that overlay a package registered when boot
+     * hydrates; a package registered later (a marketplace install) adds none,
+     * and its sealed overlays are still not served. Each candidate is judged
+     * when the report is made ({@link loadMetaFromDb}).
      */
     private reportSealedOverlayRows(rows: ReadonlyArray<{ type: string; name: string }>): void {
         // [#25467 cut 21] The body moved to `protocol-sealed-overlay-report.ts`.

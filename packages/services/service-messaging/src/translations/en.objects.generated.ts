@@ -178,7 +178,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Claimed By",
-        help: "Node id while in_flight"
+        help: "ID of the server node that is sending this delivery now. Empty at all other times."
       },
       claimed_at: {
         label: "Claimed At (ms)"

@@ -88,7 +88,6 @@ Notes an author has to know:
   must find for the whole organization stays `'organization'`. Not on an
   `autonumber`: its counter runs per organization and rendered prefix. Refused
   at parse unless the object is `ownership: 'user'`, stored by the platform.
-  MongoDB does not serve an object that declares it.
 - **You never write the posture.** The same declaration is correct under every
   tenancy posture — state the business boundary, not the deployment shape.
 - **`'tenant'` and `'org'` are rejected.** The word is `'organization'`.

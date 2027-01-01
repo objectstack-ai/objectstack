@@ -224,6 +224,36 @@ describe('RuntimeConfigPlugin — branding from the Branding settings (#24766)',
         });
     });
 
+    describe('`saved` says which served values a Branding setting supplied (#44786)', () => {
+        const savedOf = async (over: Partial<Stub>, services?: Record<string, unknown>) =>
+            (await (await mount({ settings: settingsService(newStub(over)), services })).serve({ url: 'https://crm.acme.test/api/v1/runtime/config' })).saved;
+        const name = { value: 'Acme CRM', source: 'global' };
+        const logo = { value: 'https://acme.test/logo.svg', source: 'global' };
+
+        it('each part is judged alone', async () => {
+            expect(await savedOf({ saved: { workspace_name: name, logo_url: logo } })).toEqual({ productName: true, logoUrl: true });
+            expect(await savedOf({ saved: { workspace_name: name } })).toEqual({ productName: true, logoUrl: false });
+            expect(await savedOf({ saved: { logo_url: logo } })).toEqual({ productName: false, logoUrl: true });
+        });
+
+        it('a deployment name and logo are not saved ones, nor is a blank value', async () => {
+            expect(await savedOf({})).toEqual({ productName: false, logoUrl: false });
+            expect(await savedOf({ saved: { workspace_name: { value: '  ', source: 'global' } } })).toEqual({ productName: false, logoUrl: false });
+        });
+
+        it('a stored logo its door refuses is not a saved one: the deployment logo is served in its place', async () => {
+            const door = { publicAddress: async () => null };
+            expect(await savedOf({ saved: { logo_url: logo } }, { 'settings.branding-logo-door': door })).toEqual({ productName: false, logoUrl: false });
+        });
+
+        it('nothing is saved where the namespace is not offered, where the read fails and without a settings service', async () => {
+            const none = { productName: false, logoUrl: false };
+            expect(await savedOf({ offered: false, saved: { workspace_name: name } })).toEqual(none);
+            expect(await savedOf({ fail: new Error('down'), saved: { workspace_name: name } })).toEqual(none);
+            expect((await (await mount()).serve()).saved).toEqual(none);
+        });
+    });
+
     describe('under group / isolated (the namespace is not offered)', () => {
         it('the setting is not served on the anonymous door, and the door never reads it', async () => {
             const stub = newStub({

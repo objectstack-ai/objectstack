@@ -8116,7 +8116,7 @@
       "title": "A master_detail child is a tab of its parent's record page by default; a parent field group naming it also draws it as a body table at that group's position — drawn when empty, capped with show-all, totalled by the server — and that page never pins its details in a left column",
       "since": "v18.6",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -8155,7 +8155,7 @@
         {
           "clause": "an empty body table still draws its column headers and one empty row with an add entry",
           "oracle": "dom",
-          "verify": "the Expense Lines table on 'QA Empty Report' shows its headers and one row [data-body-table-empty-row] reading 'No related records found' with its add entry [data-body-table-empty-add]",
+          "verify": "the Expense Lines table on 'QA Empty Report' shows its headers and one row [data-body-table-empty-row] reading 'No records you can see' with its add entry [data-body-table-empty-add]",
           "evidence": "the empty-project screenshot"
         },
         {
@@ -8219,6 +8219,12 @@
           "date": "2026-11-22",
           "change": "rewritten to the tab-by-default rule of #35921 (rule of #35889): a plain master_detail child is a tab; a parent field group naming it also draws it as a body table at the group's position, keeping its tab unless a declared relatedLists leaves it out; such a page never pins its details (recordPagePinsDetails, #35890). The fixture moves from showcase_project's Tasks (now a tab only, and the project's default page is authored) to showcase_expense_report's group-placed Expense Lines; Tasks stays as the tab-only contrast in the drawer. The old 'above the field sections, never a tab or a side card' clauses are replaced, and the empty-row clause no longer opens a create form (its source was the task-on-project case). Covers released card #35846. Read from source at base 28ba01fe",
           "ref": "#36188"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "the empty-row clause quotes the sentence the row draws now, 'No records you can see' (ui/packages/i18n/src/locales/en.ts detail.noRelatedRecords)",
+          "ref": "#47768"
         }
       ]
     },

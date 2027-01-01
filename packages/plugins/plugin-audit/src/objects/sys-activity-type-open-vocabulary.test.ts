@@ -120,7 +120,8 @@ describe('[#11507] sys_activity.type is an OPEN vocabulary and the declaration s
     expect(typeof description, hint).toBe('string');
     const text = String(description);
     expect(text.length, hint).toBeGreaterThan(0);
-    for (const marker of [/built-in/i, /open vocabulary/i, /ADR-0052/]) {
+    // In an administrator's words: this text is the field's help in Setup.
+    for (const marker of [/built-in/i, /apps can add their own/i, /stored as they are/i]) {
       expect(marker.test(text), `${hint}\nMissing from the description: ${marker}`).toBe(true);
     }
   });

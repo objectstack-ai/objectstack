@@ -17,6 +17,14 @@ import {
 // imported so the divergence between the two parsers is asserted, not described.
 import { validateReactPages } from './validate-react-pages.js';
 import {
+  CHART_AXIS_NOT_SELECTED,
+  CHART_DATASET_UNKNOWN,
+  CHART_DIMENSION_UNKNOWN,
+  CHART_MEASURE_UNKNOWN,
+  validateChartBindings,
+} from './validate-chart-bindings.js';
+import { validateWidgetBindings, WIDGET_DATASET_UNKNOWN } from './validate-widget-bindings.js';
+import {
   SEARCHABLE_FIELD_UNKNOWN,
   SEARCHABLE_FIELD_UNSEARCHABLE,
   SEARCHABLE_FIELD_UNPROVISIONED,
@@ -254,6 +262,16 @@ const chartPage = (source: string, objects: unknown[] = [invoice]) => ({
 
 const chart = (attrs: string) => `function Page(){ return <ObjectChart ${attrs} />; }`;
 
+const salesByStage = {
+  name: 'sales_by_stage',
+  object: 'invoice',
+  dimensions: [{ name: 'stage', field: 'status' }],
+  measures: [
+    { name: 'sum_amount', aggregate: 'sum', field: 'total' },
+    { name: 'invoice_count', aggregate: 'count' },
+  ],
+};
+
 describe('validateReactPageProps — <ObjectChart> bindings (#3701)', () => {
   it('passes an aggregate whose field and groupBy exist on the object', () => {
     const f = validateReactPageProps(
@@ -452,9 +470,10 @@ describe('validateReactPageProps — <ObjectChart> bindings (#3701)', () => {
 describe('validateReactPageProps — <ObjectChart> needs one binding of three', () => {
   const MISSING_REQUIRED = 'react-prop-missing-required';
   const DATASET = `type="bar" dataset="sales_by_stage" dimensions={['stage']} values={['sum_amount']}`;
+  const datasetPage = (attrs: string) => ({ ...chartPage(chart(attrs)), datasets: [salesByStage] });
 
   it('passes a dataset chart that names no object', () => {
-    expect(validateReactPageProps(chartPage(chart(DATASET)))).toEqual([]);
+    expect(validateReactPageProps(datasetPage(DATASET))).toEqual([]);
   });
 
   it('passes an inline-data chart that names no object', () => {
@@ -470,7 +489,7 @@ describe('validateReactPageProps — <ObjectChart> needs one binding of three', 
         chartPage(chart(`objectName="invoice" aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} xAxis={{ field: 'status' }}`)),
       ),
     ).toEqual([]);
-    expect(validateReactPageProps(chartPage(chart(`objectName="invoice" ${DATASET}`)))).toEqual([]);
+    expect(validateReactPageProps(datasetPage(`objectName="invoice" ${DATASET}`))).toEqual([]);
   });
 
   it('refuses a chart bound to nothing, once, naming the three alternatives', () => {
@@ -521,9 +540,115 @@ describe('validateReactPageProps — <ObjectChart> needs one binding of three', 
   });
 
   it('a near-miss of a dataset prop is a typo warning now that the contract publishes it', () => {
-    const f = validateReactPageProps(chartPage(chart(`dataset="sales_by_stage" dimension={['stage']} values={['sum_amount']}`)));
+    const f = validateReactPageProps(datasetPage(`dataset="sales_by_stage" dimension={['stage']} values={['sum_amount']}`));
     expect(f.map((x) => [x.severity, x.rule])).toEqual([['warning', 'react-prop-typo']]);
     expect(f[0]!.message).toContain('"dimensions"');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// The dataset binding itself: `dataset`, `dimensions` and `values` name what
+// the stack declares. `validate-chart-bindings` judges the same props on a
+// page's `object-chart` component, and the react block runs that judgement.
+// ─────────────────────────────────────────────────────────────────────────
+
+describe('validateReactPageProps — <ObjectChart> dataset binding', () => {
+  interface Binding { dataset: string; dimensions: string[]; values: string[] }
+  const GOOD: Binding = { dataset: 'sales_by_stage', dimensions: ['stage'], values: ['sum_amount'] };
+  const attrs = (b: Binding) =>
+    `type="bar" dataset="${b.dataset}" dimensions={${JSON.stringify(b.dimensions)}} values={${JSON.stringify(b.values)}}`;
+  const stack = (source: string, extra: Record<string, unknown> = {}) => ({
+    ...chartPage(source), datasets: [salesByStage], ...extra,
+  });
+  const verdicts = (f: Array<{ severity: string; rule: string; path: string }>) => f.map((x) => [x.severity, x.rule, x.path]);
+
+  it.each([
+    ['an unknown dataset', { ...GOOD, dataset: 'sales_by_stag' }, CHART_DATASET_UNKNOWN, 'pages[0].source.dataset'],
+    ['an unknown dimension', { ...GOOD, dimensions: ['stage', 'status'] }, CHART_DIMENSION_UNKNOWN, 'pages[0].source › dimensions[1]'],
+    ['an unknown value', { ...GOOD, values: ['total'] }, CHART_MEASURE_UNKNOWN, 'pages[0].source › values[0]'],
+  ])('refuses %s, in the words the page chart component gets', (_what, binding, rule, path) => {
+    const f = validateReactPageProps(stack(chart(attrs(binding))));
+    expect(verdicts(f)).toEqual([['error', rule, path]]);
+    expect(f[0]!.where).toBe('page "p" › <ObjectChart>');
+
+    const component = validateChartBindings({
+      datasets: [salesByStage],
+      pages: [{ name: 'p', regions: [{ name: 'main', components: [{ type: 'object-chart', properties: binding }] }] }],
+    });
+    expect(component.map(({ severity, message, hint }) => ({ severity, message, hint })))
+      .toEqual(f.map(({ severity, message, hint }) => ({ severity, message, hint })));
+  });
+
+  it('passes a chart whose every name resolves', () => {
+    expect(validateReactPageProps(stack(chart(attrs(GOOD))))).toEqual([]);
+  });
+
+  it('warns, never refuses, on a series or axis entry: the renderer derives both from the selection', () => {
+    const f = validateReactPageProps(stack(chart(
+      `${attrs(GOOD)} series={[{ name: 'nope' }]} yAxis={[{ field: 'invoice_count' }]}`,
+    )));
+    expect(verdicts(f)).toEqual([
+      ['warning', CHART_AXIS_NOT_SELECTED, 'pages[0].source › yAxis[0].field'],
+      ['warning', CHART_MEASURE_UNKNOWN, 'pages[0].source › series[0].name'],
+    ]);
+  });
+
+  it('does not judge what the source does not state: run-time values, a spread, inline rows', () => {
+    for (const source of [
+      'function Page(){ const [d] = React.useState("nope"); return <ObjectChart dataset={d} dimensions={["x"]} values={["y"]} />; }',
+      'function Page(){ const v = ["nope"]; return <ObjectChart dataset="sales_by_stage" dimensions={v} values={v} />; }',
+      'function Page(){ const p = {}; return <ObjectChart {...p} dataset="nope" />; }',
+      'function Page(){ return <ObjectChart dataset="nope" data={[{ a: 1 }]} />; }',
+    ]) {
+      expect(validateReactPageProps(stack(source)), source).toEqual([]);
+    }
+  });
+
+  describe('a dataset of a package the command does not load', () => {
+    const ELSEWHERE = 'com.example.elsewhere';
+    const PLUGIN = '@acme/metrics-plugin';
+    const other = { ...GOOD, dataset: 'elsewhere_metrics' };
+
+    it.each([
+      ['a declared dependency', other, { manifest: { id: 'com.example.app', dependencies: { [ELSEWHERE]: '^1.0.0' } } }, `"${ELSEWHERE}"`],
+      ['a configured plugin', other, { plugins: [PLUGIN] }, `"${PLUGIN}"`],
+      ['the platform', { ...GOOD, dataset: 'sys_user_metrics' }, {}, 'the platform'],
+    ])('only warns, naming %s', (_what, binding, extra, source) => {
+      const f = validateReactPageProps(stack(chart(attrs(binding)), extra));
+      expect(verdicts(f)).toEqual([['warning', CHART_DATASET_UNKNOWN, 'pages[0].source.dataset']]);
+      expect(f[0]!.message).toContain(`Not judged: it may come from ${source}`);
+    });
+
+    it('CONTROL: a dataset the stack does define is judged in full beside the same dependency', () => {
+      const manifest = { id: 'com.example.app', dependencies: { [ELSEWHERE]: '^1.0.0' } };
+      const f = validateReactPageProps(stack(chart(attrs({ ...GOOD, values: ['nope'] })), { manifest }));
+      expect(verdicts(f)).toEqual([['error', CHART_MEASURE_UNKNOWN, 'pages[0].source › values[0]']]);
+    });
+
+    it('resolves the dataset of a dependency the artifact carries, and judges its names', () => {
+      const LIBRARY = 'com.example.library';
+      const library = { id: LIBRARY, datasets: [{ ...salesByStage, name: 'library_metrics' }] };
+      const body = (binding: Binding) => ({
+        id: 'com.example.app', dependencies: { [LIBRARY]: '^1.0.0' }, ...chartPage(chart(attrs(binding))),
+      });
+      const asPackage = (own: ReturnType<typeof body>) => ({
+        ...own, manifest: own, packages: [{ manifest: own }, { manifest: library }],
+      });
+      expect(validateReactPageProps(asPackage(body({ ...GOOD, dataset: 'library_metrics' })))).toEqual([]);
+      const f = validateReactPageProps(asPackage(body({ ...GOOD, dataset: 'library_metrics', values: ['nope'] })));
+      expect(f.map((x) => [x.severity, x.rule])).toEqual([['error', CHART_MEASURE_UNKNOWN]]);
+    });
+
+    it('a dashboard widget and a page chart component on the same name keep their refusal', () => {
+      const elsewhere = {
+        datasets: [salesByStage],
+        manifest: { id: 'com.example.app', dependencies: { [ELSEWHERE]: '^1.0.0' } },
+        dashboards: [{ name: 'd', widgets: [{ id: 'w', type: 'bar', ...other }] }],
+        pages: [{ name: 'p', regions: [{ name: 'main', components: [{ type: 'object-chart', properties: other }] }] }],
+      };
+      expect(validateWidgetBindings(elsewhere).filter((x) => x.rule === WIDGET_DATASET_UNKNOWN).map((x) => x.severity)).toEqual(['error']);
+      expect(validateChartBindings(elsewhere).map((x) => [x.severity, x.rule])).toEqual([['error', CHART_DATASET_UNKNOWN]]);
+    });
   });
 });
 

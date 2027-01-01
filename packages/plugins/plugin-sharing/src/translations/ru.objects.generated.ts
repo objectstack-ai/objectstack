@@ -259,7 +259,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Истекает",
-        help: "Если задано, после этой отметки времени resolveToken возвращает null"
+        help: "С этого момента ссылка перестаёт работать. Пусто — срок не ограничен."
       },
       email_allowlist: {
         label: "Список разрешённых адресов",
@@ -290,11 +290,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "Последнее использование",
-        help: "Проставляется resolveToken; панель использует это, чтобы выделять активные ссылки"
+        help: "Когда общее содержимое последний раз просматривали по этой ссылке. Пусто, если ссылкой не пользовались."
       },
       use_count: {
         label: "Число использований",
-        help: "Увеличивается resolveToken при каждом успешном разрешении"
+        help: "Сколько раз общее содержимое просматривали по этой ссылке."
       }
     },
     _views: {
