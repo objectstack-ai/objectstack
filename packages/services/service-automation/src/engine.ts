@@ -1226,14 +1226,11 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Dry-run a flow definition that need not be published: once, unarmed, as
-     * a named user, against a supplied start, without changing live data —
-     * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
-     * docblock is this method's contract, implemented in `./dry-run.ts`.
+     * Dry-run a flow definition that need not be published: once, unarmed, as a named user, against
+     * a supplied start, without changing live data — `IAutomationService.dryRun`
+     * (`@objectstack/spec/contracts`), whose docblock is this method's contract, implemented in `./dry-run.ts`.
      */
-    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
-        return this.catalog.dryRun(definition, options);
-    }
+    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> { return this.catalog.dryRun(definition, options); }
 
     /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
@@ -1261,9 +1258,7 @@ export class AutomationEngine implements IAutomationService {
     judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
 
     /** [#47696] {@link registerFlow}'s verdict on a flow a package is about to install, registering nothing; contract: `FlowCatalogModule.judgePackagedFlow`. */
-    judgePackagedFlow(name: string, definition: unknown, objectFields?: (objectName: string) => unknown): FlowParsed {
-        return this.catalog.judgePackagedFlow(name, definition, objectFields);
-    }
+    judgePackagedFlow(name: string, definition: unknown, objectFields?: (objectName: string) => unknown): FlowParsed { return this.catalog.judgePackagedFlow(name, definition, objectFields); }
 
     /**
      * Unregister a flow — the `IAutomationService` removal door, which the
