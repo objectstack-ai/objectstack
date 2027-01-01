@@ -663,7 +663,8 @@ const PARAM_AXIS = new Set(PARAM_PROBES.map((p) => p.param).filter((p): p is str
 const TYPE_CELLS: readonly string[] = [
     'app', 'apps', 'view', 'views', 'doc', 'docs', 'book', 'books', 'api', 'apis',
     'object', 'objects', 'dashboard', 'dashboards', 'page', 'action', 'dataset', 'picklist', 'flow',
-    'position', 'positions', 'permission', 'permissions', 'report', 'reports', 'mapping', 'mappings',
+    'position', 'positions', 'permission', 'permissions', 'capability', 'capabilities',
+    'report', 'reports', 'mapping', 'mappings',
     'form', 'forms',
     // [#39708] Every type the `?object=` filter is ruled for: bound to one
     // object (`META_LIST_OBJECT_BINDINGS`), [#40386] read by its items' own
