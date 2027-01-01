@@ -4627,6 +4627,15 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 });
                 return { handled: true, response: deps.success(result) };
             } catch (e: any) {
+                // The copy is minted with the source's `engines`: the same
+                // answer as the install door above, `details` included.
+                if (isPlatformIncompatibleError(e)) {
+                    const refusal = platformIncompatibleAnswer(e);
+                    return {
+                        handled: true,
+                        response: deps.error(refusal.message, refusal.status, { code: refusal.code, ...refusal.details }),
+                    };
+                }
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
             }
         }

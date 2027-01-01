@@ -261,4 +261,22 @@ describe('[#47767] POST /api/v1/packages: `engines.platform` is checked against 
         await install(d, { ...COMPATIBLE, engines: engines(platform) });
         expect(d.registry.getPackage(COMPATIBLE.id)).toBeDefined();
     });
+
+    it('a duplicate of a loaded app this release does not meet gets the same answer, `details` included', async () => {
+        const d = door();
+        // As a start leaves it: loaded, whatever its range says.
+        d.registry.installPackage({ ...COMPATIBLE, engines: engines('>=999.1') } as any, 'authored');
+        const target = 'com.example.copy';
+        const r: any = await d.dispatcher.handlePackages(
+            `/${COMPATIBLE.id}/duplicate`, 'POST', { targetPackageId: target, targetNamespace: 'copied' }, {}, ADMIN(),
+        );
+        expect(r.response.status, JSON.stringify(r.response.body)).toBe(422);
+        expect(r.response.body.error.code).toBe('OS_PLATFORM_INCOMPATIBLE');
+        expect(r.response.body.error.details).toEqual({
+            platformVersion: resolveInstalledSpecVersion(),
+            unmet: [{ packageId: target, requiredRange: '>=999.1' }],
+            minimumVersion: '999.1.0',
+        });
+        expect(d.registry.getPackage(target)).toBeUndefined();
+    });
 });

@@ -1119,7 +1119,7 @@ function MarketplacePageBody() {
                       </span>
                     )}
                   </div>
-                  {need && <p className="text-xs text-warning-subtle-foreground" data-testid="marketplace-card-platform">{need}</p>}
+                  {need && <p className="text-xs leading-xs-prose text-warning-subtle-foreground" data-testid="marketplace-card-platform">{need}</p>}
                 </CardContent>
               </Card>
             );

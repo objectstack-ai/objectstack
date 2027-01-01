@@ -52,7 +52,7 @@ export function VersionUnfitNote({ refusal }: { refusal: InstallRefusal }) {
     <div
       role="status"
       data-testid="version-unfit"
-      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground"
+      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm leading-sm-prose text-warning-subtle-foreground"
     >
       <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
       <InstallRefusalText refusal={refusal} tone="warning" />
@@ -69,7 +69,7 @@ export function PlatformUnmetNote({ platformUnmet }: { platformUnmet: unknown })
     <div
       role="status"
       data-testid="platform-unmet"
-      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground"
+      className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm leading-sm-prose text-warning-subtle-foreground"
     >
       <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
       <p className="min-w-0 whitespace-pre-wrap break-words">{platformUnmetText(t, unmet, { running: true })}</p>
