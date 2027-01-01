@@ -44,6 +44,7 @@ const stackDef = defineStack({
     shipped('uod_installed'),
     shipped('uod_drafted'),
     shipped('uod_extended_draft'),
+    shipped('uod_copied_extension'),
   ],
 });
 
@@ -550,6 +551,29 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
         await newPackage(source, 'uodsrctwo');
         expect((await call('PUT', `/meta/object/uodsrctwo_item?package=${source}`, definition('uodsrctwo_item', UNIQUE_PHONE))).status).toBe(200);
         expect((await copyOf(source, 'com.dogfood.uod-copy-two', 'uodleft')).notes).toEqual([unique('uodleft_item', { field: 'phone', label: 'Phone' })]);
+      });
+
+      it('a copied extension of an object the copy does not rename, and not the rule of another package on it', async () => {
+        const object = 'uod_copied_extension';
+        const source = 'com.dogfood.uod-source-three';
+        await newPackage(source, 'uodsrcthree');
+        const seat = (unique: boolean) => ({ extend: object, fields: { seat: { type: 'text', label: 'Seat', ...(unique ? { unique: 'global' } : {}) } } });
+        const made = await putExtension(seat(false), '', source);
+        expect(made.status, made.text).toBe(200);
+        for (const name of ['A', 'B']) await add(object, { name, seat: PHONE });
+        // A rule an earlier release stored over such rows: today's save refuses it.
+        expect((await putExtension(seat(true), '', source)).status).toBe(409);
+        const engine = await ql();
+        const [row] = await engine.find('sys_metadata', { where: { type: 'object_extension', name: object, package_id: source, state: 'active' }, context: SYSTEM });
+        await engine.update('sys_metadata', { id: row.id, metadata: JSON.stringify(seat(true)) }, { context: SYSTEM });
+        const other = await install('com.dogfood.uod-other', {
+          type: 'app', namespace: 'uodother', dependencies: { [BASE]: '^0' },
+          objectExtensions: [{ extend: object, fields: { gate: { type: 'text', label: 'Gate', defaultValue: 'north', unique: 'global' } } }],
+        });
+        expect(unenforced(other), other.text).toEqual([`objects.${object}.fields.gate`]);
+
+        expect((await copyOf(source, 'com.dogfood.uod-copy-three', 'uodthree')).notes)
+          .toEqual([unique(object, { field: 'seat', label: 'Seat' }, 'Shipped', 'object_extension')]);
       });
     });
 

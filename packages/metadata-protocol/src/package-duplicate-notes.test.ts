@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/lint';
 import { DuplicatePackageResponseSchema } from '@objectstack/spec/api';
-import { copiedAppNaming, switchedOffFlow, switchedOffJob, switchedOffWebhook, withoutPublicLink } from './package-duplicate-notes.js';
+import { copiedAppNaming, switchedOffFlow, switchedOffJob, switchedOffWebhook, withoutPublicLink, withUniqueRuleNotes } from './package-duplicate-notes.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const SOURCE = 'com.example.desk';
@@ -355,5 +355,25 @@ describe('duplicatePackage of a package with jobs', () => {
         const { answer } = await duplicate(ITEMS, { refuse: 'desk2_sync' });
         expect(answer.failed).toEqual([{ type: 'job', name: 'desk_sync', error: 'refused by the save door' }]);
         expect(answer).not.toHaveProperty('notes');
+    });
+});
+
+describe('the unique rules of a copy that are not in force', () => {
+    // Which rules are named, over real rows: `unique-over-duplicates-47365.dogfood.test.ts`.
+    it('a database that cannot be read fails no copy: the answer is as it was, and the log says it is not known', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const definition = { name: 'desk2_ticket', fields: { code: { type: 'text', unique: true } } };
+        const engine = {
+            registry: { getObject: () => definition, getObjectContributors: () => [{ packageId: TARGET, definition }] },
+            getDriverForObject: () => ({ detectManagedDrift: async () => { throw new Error('no connection'); } }),
+        };
+        const answer = { targetPackageId: TARGET, copied: [{ type: 'object', name: 'desk2_ticket' }, { type: 'flow', name: 'desk2_notify' }] };
+        try {
+            expect(await withUniqueRuleNotes(engine, answer)).toBe(answer);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(String(warn.mock.calls[0]?.[0])).toContain("'desk2_ticket'");
+        } finally {
+            warn.mockRestore();
+        }
     });
 });
