@@ -21,11 +21,11 @@ import {
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
 import {
-  objectTranslateOptions,
   translateObject,
   type ObjectLike,
-  type TranslationBundle,
+  type TranslateDocumentOptions,
 } from '@objectstack/spec/system';
+import { readerTranslation, type ItemTranslation, type ReaderTranslation } from '@objectstack/types';
 import {
   StorageMetadataStore,
   updateFileIfUnchanged,
@@ -747,30 +747,34 @@ function titleOf(value: unknown, recordId: string): string | undefined {
 }
 
 /**
- * [#32712] The i18n service's translations as one bundle keyed by locale, the
- * shape `translateObject` reads (the glue `RestServer.buildTranslationBundle`
- * and the analytics service's label pass build the same way); `undefined`
- * when it holds none.
+ * [#32712] What the upload page's labels of `object` are translated with, as
+ * the metadata route translates it (`readerTranslation`, `@objectstack/types`);
+ * `undefined` when the service holds no translation.
  *
  * [#35707] A service whose `getLocales` or `getTranslations` throws is a
- * translation fault, answered as `translationBundleOf` in `packages/rest`
- * answers it: `undefined`, so the page's labels are served as declared, and
- * one `warn` line on `logger` saying why (a functional degradation — the page
- * still serves, in the authored language).
+ * translation fault, answered as the metadata route answers it: `undefined`,
+ * so the page's labels are served as declared, and one `warn` line on `logger`
+ * saying why (a functional degradation — the page still serves, in the
+ * authored language).
  */
-function translationBundleOf(i18n: UploadLinkLabelI18n, logger: RecordFileAccessDeps['logger']): TranslationBundle | undefined {
-  const bundle: Record<string, unknown> = {};
+function pageLabelTranslation(
+  i18n: UploadLinkLabelI18n,
+  lang: string,
+  registry: unknown,
+  object: string,
+  schema: unknown,
+  logger: RecordFileAccessDeps['logger'],
+): ItemTranslation<TranslateDocumentOptions> | undefined {
+  let reader: ReaderTranslation | undefined;
   try {
-    for (const locale of i18n.getLocales()) {
-      const data = i18n.getTranslations(locale);
-      if (data && typeof data === 'object') bundle[locale] = data;
-    }
+    reader = readerTranslation(i18n, lang);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     logger.warn(`[RecordFileAccess] The translations could not be read (${reason}), so the upload page's labels are served untranslated.`);
     return undefined;
   }
-  return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
+  const translation = reader?.forObject(registry, object, schema);
+  return translation?.bundle === undefined ? undefined : translation;
 }
 
 /** The stored file ids a file field's raw value holds (one id, or an array of them). */
@@ -1399,9 +1403,9 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       fields: field !== undefined ? { [field]: { name: field, ...(fieldLabel !== undefined ? { label: fieldLabel } : {}) } } : {},
     };
     const i18n = this.deps.getI18n?.();
-    const bundle = i18n ? translationBundleOf(i18n, this.deps.logger) : undefined;
-    if (!i18n || !bundle) return { objectLabel, fieldLabel };
-    const translated = translateObject(doc, bundle, objectTranslateOptions(i18n, lang, registry, object, schema));
+    const translation = i18n ? pageLabelTranslation(i18n, lang, registry, object, schema, this.deps.logger) : undefined;
+    if (!translation) return { objectLabel, fieldLabel };
+    const translated = translateObject(doc, translation.bundle, translation.options);
     const fields = translated.fields as Record<string, { label?: unknown }> | Array<{ name?: string; label?: unknown }> | undefined;
     const translatedField = field === undefined
       ? undefined

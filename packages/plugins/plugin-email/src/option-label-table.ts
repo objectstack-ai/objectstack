@@ -16,8 +16,8 @@
  * recipient's locale: the SERVED object's declared `options` (a
  * picklist-bound field carries its resolved list there), with the translation
  * bundle laid over them by `translateObject` (`@objectstack/spec/system`) —
- * the function behind `GET /meta/object/:name`, built from the i18n service
- * with the same locale options. It is the path `@objectstack/objectql`'s
+ * the function behind `GET /meta/object/:name`, over the same bundle and
+ * locale options (`readerTranslation`, `@objectstack/types`). It is the path `@objectstack/objectql`'s
  * `readerOptionLabels` (`formula-option-labels.ts`) gives a formula's
  * `label()`, step for step; that module is not reachable from here
  * (`@objectstack/objectql` is only this package's dev dependency), so the
@@ -46,12 +46,8 @@
 
 import { declaresOptions, judgeMailHoleGrammar, mailHolePattern, parseMailHole } from '@objectstack/formula';
 import type { OptionLabelTable } from '@objectstack/formula';
-import {
-  objectTranslateOptions,
-  translateObject,
-  type ObjectFieldLike,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { translateObject, type ObjectFieldLike } from '@objectstack/spec/system';
+import { readerTranslation } from '@objectstack/types';
 
 /** The slice of `II18nService` the labels are translated through — what the metadata route reads. */
 export interface OptionLabelI18n {
@@ -115,20 +111,6 @@ function labelsOf(def: ObjectFieldLike | undefined): Record<string, string> {
 }
 
 /**
- * The bundle the metadata route translates with — every locale the service
- * holds, keyed by locale — or `undefined` when the service holds none.
- */
-function bundleOf(i18n: OptionLabelI18n): TranslationBundle | undefined {
-  if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
-  const bundle: Record<string, unknown> = {};
-  for (const locale of i18n.getLocales()) {
-    const data = i18n.getTranslations(locale);
-    if (data && typeof data === 'object') bundle[locale] = data;
-  }
-  return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
-}
-
-/**
  * The option-declaring fields of `schema`, translated into `locale` as the
  * object is served in it. No locale, no i18n service, or one holding no
  * translations: the declared fields. A misbehaving service never fails the
@@ -143,9 +125,9 @@ function servedOptionFields(
 ): Record<string, ObjectFieldLike> {
   if (!locale || !i18n || Object.keys(optionFields).length === 0) return optionFields;
   try {
-    const bundle = bundleOf(i18n);
-    if (!bundle) return optionFields;
-    const translated = translateObject({ name, fields: optionFields }, bundle, objectTranslateOptions(i18n, locale, registry, name, schema));
+    const translation = readerTranslation(i18n, locale)?.forObject(registry, name, schema);
+    if (!translation?.bundle) return optionFields;
+    const translated = translateObject({ name, fields: optionFields }, translation.bundle, translation.options);
     const fields = fieldsOf(translated);
     return fields ?? optionFields;
   } catch {

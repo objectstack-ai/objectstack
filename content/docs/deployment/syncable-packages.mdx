@@ -16,6 +16,26 @@ flows that call functions of its own code or with much code is not one. Keep tha
 [`os dev`](/docs/deployment/cli#os-dev) and
 [`os build`](/docs/deployment/cli#os-compile) work on it.
 
+## Start a package
+
+```bash
+os generate package com.acme.leave --object request
+os push com.acme.leave
+```
+
+The first command writes `packages/com.acme.leave/`: a manifest, one object, its list view
+and an app that opens it. The package passes [the check](#check-the-files) as it is, so the
+second command puts an app on your server that you can open, and adjust in Studio.
+`--object` names the object, which is `item` without it. The last part of the id becomes the
+package's namespace, the start of each object name: here the object is `leave_request`. An
+id or a namespace that this project has already is refused, and nothing is written.
+`--dry-run` prints the files instead.
+
+Only an administrator can open the new object until a permission set grants it.
+`os generate permission staff --object request --package com.acme.leave` writes such a set,
+see [Permission sets and positions](#permission-sets-and-positions). More files come from
+[`os generate`](#let-os-generate-write-a-file), from an AI agent or from your own hand.
+
 ## What makes a package syncable
 
 Its manifest says so:
@@ -133,7 +153,7 @@ os generate action close_ticket --object ticket --package com.acme.leave
 ```
 
 [`os generate`](/docs/deployment/cli#os-generate-alias-os-g) writes objects, list views,
-forms, actions, flows, datasets, dashboards and the app into the package: under its namespace, bound to
+forms, actions, flows, datasets, dashboards, permission sets and the app into the package: under its namespace, bound to
 its objects, in the file and folder of the table above, with the export line and the entry
 in `index.ts`. The file is kept only when the package passes [the check](#check-the-files)
 with it; otherwise the folder is put back as it was, and the reason is printed. A project

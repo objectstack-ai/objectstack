@@ -258,7 +258,16 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
       });
 
       it('an organization the column cannot hold is refused, though the driver stamps it', async () => {
-        await expect(driver.create(BARE, { id: 'a', parent: 2 }, { tenantId: 'org_abc' } as never)).rejects.toMatchObject(refusing('organization_id', 'invalid_number'));
+        const refused = (row: Record<string, unknown>, tenantId: string) =>
+          driver.create(BARE, { id: 'a', parent: 2, ...row }, { tenantId } as never).then(() => undefined, (err: Error) => err);
+        const stamped = await refused({}, 'org_abc');
+        expect(stamped).toMatchObject(refusing('organization_id', 'invalid_number'));
+        // No other key is the right one, so the refusal names what is: the column.
+        expect(stamped!.message).toMatch(/organization_id .*change the type of its database column/i);
+        expect(stamped!.message).not.toMatch(/Send the related record's key/);
+        // One the caller chose is the caller's to correct.
+        expect((await refused({ organization_id: 'org_x' }, '7'))!.message).toMatch(/Send the related record's key/);
+        expect((await refused({ parent: 'x' }, '7'))!.message).toMatch(/parent .*Send the related record's key/);
       });
 
       it("a null a trigger's own insert writes is no mistake of the caller", async () => {

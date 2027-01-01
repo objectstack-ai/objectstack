@@ -177,4 +177,28 @@ describe('OS_SKIP_SCHEMA_SYNC boot registers object metadata without DDL (#10995
     expect(err.message).toMatch(/empty array is silently stored as an empty object/);
     expect(err.args[0]).toBeInstanceOf(Error);
   });
+
+  it('has the driver find the period tables after it was told the objects', async () => {
+    const { driver } = recordingDriver();
+    const order: string[] = [];
+    driver.registerObjectMetadata = () => { order.push('register'); };
+    driver.adoptRotationShards = async (objects: any[]) => { order.push(`adopt ${objects.map((o) => o.name)}`); };
+    await install(true, [PREF, NOTE], driver);
+    expect(order).toEqual(['register', 'adopt sys_user_preference,note']);
+
+    order.length = 0;
+    await install(false, [PREF, NOTE], driver);
+    expect(order).toEqual([]);
+  });
+
+  it('reports period tables that could not be read at error, and keeps the registration', async () => {
+    const { driver } = recordingDriver();
+    driver.adoptRotationShards = async () => { throw new Error('catalog unreadable'); };
+    const rec = await install(true, [PREF], driver);
+
+    expect(rec.at('error')).toHaveLength(1);
+    expect(rec.at('error')[0].args[0]).toMatchObject({ message: 'catalog unreadable' });
+    const line = rec.at('info').find((r) => /OS_SKIP_SCHEMA_SYNC/.test(r.message));
+    expect(line!.args[0]).toMatchObject({ registered: 1 });
+  });
 });

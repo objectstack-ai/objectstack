@@ -3911,7 +3911,16 @@ export const CEILINGS = new Map([
   // another. 20108 -> 20666 bytes (+558 net), the measured remainder, +140, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20666 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5167],
+  // 5167 -> 5197 (#47592, forms): § Syncable packages lists forms among what `os pull` /
+  // `os push` carry, with the file `forms/OBJECT.KEY.form.ts`, the typed constant `UI.Form`,
+  // that a form's `object` names an object of the package, and that the plan of a push names
+  // each public form address it opens or closes. Without it the list of types is one short
+  // and an agent keeps a form out of the package. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). NO DELETION PAYS FOR
+  // IT: the file was read whole and no sentence restates another. 20666 -> 20787 bytes
+  // (+121, all added), the measured +30, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20787 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5197],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook

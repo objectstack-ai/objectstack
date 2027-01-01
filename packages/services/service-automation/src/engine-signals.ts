@@ -12,7 +12,7 @@
 // that imports `./engine.js` read what they read.
 
 import type { ScreenSpec } from '@objectstack/spec/contracts';
-import { resolveBundleLocale } from '@objectstack/spec/system';
+import { readerLocale } from '@objectstack/types';
 
 /**
  * Internal sentinel thrown by `ExtensionsModule#executeNode` when a node
@@ -126,31 +126,16 @@ export interface FlowTextSlotTranslation {
 }
 
 /**
- * [#22450] The locale `service` can actually ANSWER in, for the locale the run
+ * [#22450] The locale a run's texts are rendered in, for the locale the run
  * asked for. `AutomationContext.locale` is the door's `ExecutionContext.locale`,
  * whose header leg is the request's tag verbatim, so a bare `zh` has to reach a
  * `zh-CN` bundle the way the document translators reach it.
  *
- * ⛔ No rule of its own: `resolveBundleLocale` is the one negotiation rule, asked
- * about what `getLocales()` reports, exactly as objectql's
- * `negotiatedMessageLocale` asks it. The requested tag passes through untouched
- * whenever there is nothing to negotiate against (no `getLocales`, a throwing or
- * empty answer, no match).
+ * ⛔ No rule of its own: it is `readerLocale` (`@objectstack/types`), the one
+ * every server-side reader asks.
  */
 export function negotiatedServiceLocale(service: RefusalI18nService, requested: string): string {
-    if (typeof service.getLocales !== 'function') return requested;
-    let available: unknown;
-    try {
-        available = service.getLocales();
-    } catch {
-        return requested;
-    }
-    if (!Array.isArray(available) || available.length === 0) return requested;
-    const offered: Record<string, true> = {};
-    for (const code of available) {
-        if (typeof code === 'string' && code.length > 0) offered[code] = true;
-    }
-    return resolveBundleLocale(offered, requested) ?? requested;
+    return readerLocale(service, requested);
 }
 
 /**
