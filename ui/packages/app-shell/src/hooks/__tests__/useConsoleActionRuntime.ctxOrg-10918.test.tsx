@@ -129,13 +129,13 @@ describe('useConsoleActionRuntime — the email and the server address in an act
   });
 
   it.each([
-    ['https://api.example.com', 'https://api.example.com/reports/1'],
-    ['', '/reports/1'],
+    ['https://api.example.com', 'https://api.example.com/apps/crm/home'],
+    ['', '/apps/crm/home'],
   ])('opens ${ctx.apiBase} on the server when VITE_SERVER_URL is "%s"', async (server, url) => {
     vi.stubEnv('VITE_SERVER_URL', server);
     try {
       const open = vi.spyOn(window, 'open').mockReturnValue(null);
-      runOrgTargetAction('${ctx.apiBase}/reports/1');
+      runOrgTargetAction('${ctx.apiBase}/apps/crm/home');
       await waitFor(() => expect([...open.mock.calls, ...navigateSpy.mock.calls].map(([to]) => to)).toEqual([url]));
       open.mockRestore();
     } finally {

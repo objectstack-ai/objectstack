@@ -1104,7 +1104,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       user: currentUser,
       // Backend origin — lets `type: 'url'` actions issue full-page
       // navigations to API endpoints across origins in dev.
-      apiBase: (import.meta as any).env?.VITE_SERVER_URL || '',
+      apiBase: import.meta.env.VITE_SERVER_URL || '',
       // The spec-declared `${ctx.org.*}` scope (`ActionSchema.target` and
       // `onSuccess.navigate` in `@objectstack/spec` `ui/action.zod.ts`).
       // `ActionRunner.buildInterpolationContext` reads `org` from here, so

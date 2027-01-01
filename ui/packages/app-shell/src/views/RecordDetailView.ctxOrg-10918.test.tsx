@@ -231,12 +231,12 @@ describe('RecordDetailView — the email and the server address in an action tar
   });
 
   it.each([
-    ['https://api.example.com', 'https://api.example.com/reports/1'],
-    ['', '/reports/1'],
+    ['https://api.example.com', 'https://api.example.com/apps/crm/home'],
+    ['', '/apps/crm/home'],
   ])('opens ${ctx.apiBase} on the server when VITE_SERVER_URL is "%s"', async (server, url) => {
     vi.stubEnv('VITE_SERVER_URL', server);
     try {
-      await runOrgTargetOnRecordPage('${ctx.apiBase}/reports/1');
+      await runOrgTargetOnRecordPage('${ctx.apiBase}/apps/crm/home');
       expect(navigated).toEqual([url]);
     } finally {
       vi.unstubAllEnvs();
