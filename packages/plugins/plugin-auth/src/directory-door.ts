@@ -180,9 +180,9 @@ export interface DirectoryDoor {
   /** Whether a run may start for this provider, every reason it may not otherwise. */
   readiness(providerId: string): Promise<{ ready: true } | { ready: false; reasons: readonly DirectoryRefused[] }>;
   /** Everyone bound to the provider. */
-  boundPeople(providerId: string): Promise<readonly BoundDirectoryPerson[]>;
+  boundPeople(providerId: string): Promise<{ ok: true; people: readonly BoundDirectoryPerson[] } | DirectoryRefused>;
   /** Of these ids, the ones whose binding was removed here, and when. */
-  removedIds(providerId: string, accountIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
+  removedIds(providerId: string, accountIds: readonly string[]): Promise<{ ok: true; removed: ReadonlyMap<string, Date> } | DirectoryRefused>;
   /**
    * Create one person with their binding. `by` is the sync, or the platform
    * administrator who confirmed this person; the sync is who acts either way.
@@ -203,7 +203,7 @@ export interface DirectoryDoor {
   releaseId(input: Target & { by: DirectoryActor }): Promise<{ ok: true; complete: boolean } | DirectoryRefused>;
   /** A platform administrator allows an id whose binding was removed here. */
   allowRemovedId(input: Target & { by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
-  /** A platform administrator drops every removed id of one provider. */
+  /** A platform administrator drops every removed id of one provider, one with no entry here any more included. */
   dropRemovedIds(input: { providerId: string; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
    * Say that this provider has a sync, and how to ask whether it is on. While
@@ -403,7 +403,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     }
   };
 
-  const assertServed = async (providerId: string): Promise<void> => {
+  const assertOwnPeople = async (): Promise<void> => {
     let hosted: boolean;
     try {
       hosted = isCloudManaged() || Boolean(await deps.host?.());
@@ -411,6 +411,10 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       hosted = true;
     }
     if (hosted) refuse('host_managed', 'The people of this environment are managed by its hosting organisation.');
+  };
+
+  const assertServed = async (providerId: string): Promise<void> => {
+    await assertOwnPeople();
     if (!linkByIdentityProviderIds(deps.config()).has(providerId)) {
       refuse('not_bind_only', `The sign-in provider '${providerId}' is not one that only signs in people it is already linked to.`);
     }
@@ -451,6 +455,16 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     return { binding, person };
   };
 
+  /**
+   * Hold the oldest account until the unit of work ends, the same one in every unit, so
+   * that two acts of this door come one after the other. What they judge is
+   * about other people's rows (the last local password, another way in, the
+   * ceiling), and two at once could each rely on what the other takes away.
+   */
+  const takeTurn = (engine: DoorEngine): Promise<unknown> =>
+    reading('The people here', () =>
+      find(engine, USER, { fields: ['id'], orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }], limit: 1 }, { lockRows: true }));
+
   /** Count one write nobody decided, or refuse it once the window is full. */
   const countUndecided = async (engine: DoorEngine, providerId: string, by: DirectoryActor): Promise<void> => {
     if (by.kind === 'administrator') return;
@@ -475,7 +489,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
   /** The ledger row of an act that landed. It never undoes the act; a row that was refused is reported. */
   const audit = async (
     engine: DoorEngine,
-    entry: { action: 'create' | 'update'; providerId: string; userId: string; by: DirectoryActor; event: string; detail?: Record<string, unknown>; actsAsSync?: boolean },
+    entry: { action: 'create' | 'update' | 'delete'; providerId: string; userId: string | null; by: DirectoryActor; event: string; detail?: Record<string, unknown>; actsAsSync?: boolean },
   ): Promise<void> => {
     if (engine.getSchema && !engine.getSchema(AUDIT)) return;
     const administrator = entry.by.kind === 'administrator' ? entry.by.userId : undefined;
@@ -488,7 +502,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
           action: entry.action,
           user_id: asSync ? null : administrator,
           actor: asSync ? sync : administrator,
-          object_name: USER,
+          object_name: entry.userId === null ? VERIFICATION : USER,
           record_id: entry.userId,
           metadata: JSON.stringify({
             event: entry.event,
@@ -501,7 +515,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       );
     } catch (error) {
       deps.logger?.warn(
-        `[directory] the ${AUDIT} row '${entry.event}' for user ${entry.userId} was NOT written; the act itself landed. `
+        `[directory] the ${AUDIT} row '${entry.event}'${entry.userId === null ? '' : ` for user ${entry.userId}`} was NOT written; the act itself landed. `
           + `Restore write access to ${AUDIT} and treat this line as the record.`,
         { provider_id: entry.providerId, actor: asSync ? sync : administrator, error: (error as Error)?.message },
       );
@@ -551,19 +565,21 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       return reasons.length === 0 ? { ready: true } : { ready: false, reasons };
     },
 
-    async boundPeople(providerId) {
+    boundPeople: (providerId) => answering(async () => {
+      await assertServed(providerId);
       const engine = engineOf();
       const now = clock();
-      const bindings = await findAll(engine, ACCOUNT, { provider_id: providerId }, BINDING_FIELDS);
+      const bindings = await reading('The sign-in methods', () => findAll(engine, ACCOUNT, { provider_id: providerId }, BINDING_FIELDS));
       const people = new Map<string, Record<string, unknown>>();
       const userIds = [...new Set(bindings.map((row) => text(row.user_id)).filter(Boolean))];
       for (let at = 0; at < userIds.length; at += PAGE) {
         const chunk = userIds.slice(at, at + PAGE);
-        for (const row of await find(engine, USER, { where: { id: { $in: chunk } }, fields: PERSON_FIELDS, limit: chunk.length })) {
+        for (const row of await reading('The people', () => find(engine, USER, { where: { id: { $in: chunk } }, fields: PERSON_FIELDS, limit: chunk.length }))) {
           people.set(text(row.id), row);
         }
       }
-      const admins = new Set(await resolveAdminUserIds(engine as unknown as LastAdminGuardEngine, { standing: 'platform-admins' }));
+      const admins = new Set(await reading('The platform administrators', () =>
+        resolveAdminUserIds(engine as unknown as LastAdminGuardEngine, { standing: 'platform-admins' })));
       const out: BoundDirectoryPerson[] = [];
       for (const row of bindings) {
         const binding = bindingOf(row);
@@ -591,12 +607,14 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
             : null,
         });
       }
-      return out;
-    },
+      return { ok: true, people: out };
+    }),
 
-    async removedIds(providerId, accountIds) {
-      return readRememberedIds(engineOf(), providerId, accountIds);
-    },
+    removedIds: (providerId, accountIds) => answering(async () => {
+      await assertServed(providerId);
+      const engine = engineOf();
+      return { ok: true, removed: await reading('The removed sign-in methods', () => readRememberedIds(engine, providerId, accountIds)) };
+    }),
 
     createPerson: (input) => answering(async () => {
       const { providerId, accountId, by } = input;
@@ -616,11 +634,6 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       if (given && isConfiguredPlatformAdminEmail(given, resolvePlatformAdminEmails())) {
         refuse('address_of_declared_administrator', 'The address is declared as a platform administrator\'s (OS_PLATFORM_OWNER_EMAIL).');
       }
-      await assertSoleSource(engine);
-      await assertAdministratorCanSignInOtherwise(engine, providerId);
-      const removedAt = await reading('The removed sign-in methods', () => readRememberedId(engine, providerId, accountId));
-      if (removedAt) refuse('remembered', 'This id was linked here before and its sign-in method was removed.', { removedAt });
-
       const context = (await deps.getAuthContext()) as DoorAuthContext;
       const { runWithTransaction } = await import('@better-auth/core/context');
       // The vendor's own unit of work, on the engine's: what its after-create
@@ -633,6 +646,11 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
         const userId = await runAsDirectorySync(providerId, () =>
           runInVendorEndpointScope(context, undefined, () =>
             runWithTransaction(adapter as never, async () => {
+              await takeTurn(engine);
+              await assertSoleSource(engine);
+              await assertAdministratorCanSignInOtherwise(engine, providerId);
+              const removedAt = await reading('The removed sign-in methods', () => readRememberedId(engine, providerId, accountId));
+              if (removedAt) refuse('remembered', 'This id was linked here before and its sign-in method was removed.', { removedAt });
               if (given) {
                 const taken = await reading('The address', () => find(engine, USER, { where: { email: given }, fields: ['id'], limit: 1 }));
                 if (taken.length > 0) refuse('address_taken', 'The address already belongs to someone here.');
@@ -669,6 +687,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       const engine = engineOf();
       await assertActor(engine, by);
       const landed = await acting(providerId, by, () => unit(engine, async () => {
+        await takeTurn(engine);
         const { binding, person } = await lockedTarget(engine, input);
         assertNotOwn(by, binding.userId);
         if (binding.heldAt) {
@@ -699,6 +718,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       const engine = engineOf();
       await assertActor(engine, by);
       const userId = await acting(providerId, by, () => unit(engine, async () => {
+        await takeTurn(engine);
         const { binding, person } = await lockedTarget(engine, input);
         const now = clock();
         const at = now.getTime();
@@ -730,7 +750,9 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
         // hold where a ban that is not the sync's stood before it.
         const returnFrom = binding.returnFrom ?? (binding.heldAt && during?.endedAt ? binding.heldAt : now);
         await writeHold(engine, binding, {
-          ...(binding.heldAt ? {} : { held_at: now, held_by: by.kind === 'administrator' ? by.userId : null, hold_notice_at: null }),
+          ...(binding.heldAt ? {} : { held_at: now, held_by: null, hold_notice_at: null }),
+          // What an administrator decides is theirs to end, over a hold the sync placed too.
+          ...(by.kind === 'administrator' && !binding.heldBy ? { held_by: by.userId } : {}),
           hold_return_from: returnFrom,
         });
         await applyUserBan(engineUserBanWriter(engine), binding.userId, { banReason: null, banExpires: null, banCause: DIRECTORY_SYNC_BAN_CAUSE });
@@ -860,14 +882,19 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertServed(input.providerId);
       const engine = engineOf();
       await assertActor(engine, input.by, { administratorOnly: true });
+      await reading('The removed sign-in methods', () => readRememberedId(engine, input.providerId, input.accountId));
       await acting(input.providerId, input.by, () => forgetId(engine, input.providerId, input.accountId));
+      // The id itself is nobody's to read here, so the row names the provider alone.
+      await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_id_allowed' });
       return { ok: true };
     }),
 
     dropRemovedIds: (input) => answering(async () => {
+      await assertOwnPeople();
       const engine = engineOf();
       await assertActor(engine, input.by, { administratorOnly: true });
       await acting(input.providerId, input.by, () => forgetProvidersIds(engine, input.providerId));
+      await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_ids_dropped' });
       return { ok: true };
     }),
 

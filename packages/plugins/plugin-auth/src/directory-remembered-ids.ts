@@ -31,6 +31,12 @@
  * (`ICryptoProvider.keyedDigest`), which does not change with the deployment's
  * auth secret.
  *
+ * Where that key is replaced all the same, no record of the old one can match
+ * again, and "no record" would read as "never removed here". So the identifier
+ * also carries a mark of the key, and while a provider has a record under
+ * another mark its ids cannot be read: the door creates nobody until a platform
+ * administrator drops that provider's records.
+ *
  * ## What ends it
  *
  * The id bound again: the person's own explicit link, or a creation a platform
@@ -73,7 +79,29 @@ async function identifierFor(engine: RememberedIdEngine, providerId: string, acc
         + '(engine.setCryptoProvider), so there is no key to digest it with',
     );
   }
-  return providerPrefix(providerId) + (await digest(JSON.stringify([PREFIX, providerId, accountId])));
+  return `${providerPrefix(providerId)}${await keyMark(digest)}:${await digest(JSON.stringify([PREFIX, providerId, accountId]))}`;
+}
+
+/** What tells one digest key from another: the start of the digest of a fixed text. */
+const keyMark = async (digest: (plain: string) => Promise<string>): Promise<string> => (await digest(`${PREFIX}:key`)).slice(0, 12);
+
+/** Throws while the provider has a record another key wrote; see the head of this file. */
+async function assertOneKey(engine: RememberedIdEngine, providerId: string): Promise<void> {
+  const digest = engine.getKeyedDigest?.();
+  // With no key at all, `identifierFor` says so.
+  if (!digest) return;
+  const mark = `:${await keyMark(digest)}:`;
+  const other = rows(await engine.find(
+    VERIFICATION,
+    { where: { identifier: { $startsWith: providerPrefix(providerId), $notContains: mark } }, fields: ['id'], limit: 1 },
+    SYSTEM,
+  ));
+  if (other.length > 0) {
+    throw new Error(
+      `the ids removed from '${providerId}' were recorded under another crypto key and cannot be compared any more; `
+        + 'a platform administrator has to drop these records (dropRemovedIds) and confirm the next list of people',
+    );
+  }
 }
 
 const rows = (found: unknown): Array<Record<string, unknown>> =>
@@ -81,6 +109,7 @@ const rows = (found: unknown): Array<Record<string, unknown>> =>
 
 /** When the binding of this id was removed here, or `null` when no record stands. Throws when it cannot be read. */
 export async function readRememberedId(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<Date | null> {
+  await assertOneKey(engine, providerId);
   const identifier = await identifierFor(engine, providerId, accountId);
   const [row] = rows(await engine.find(VERIFICATION, { where: { identifier }, fields: ['id', 'created_at'], limit: 1 }, SYSTEM));
   return row ? new Date(row.created_at as string | number | Date) : null;
@@ -93,6 +122,7 @@ export async function readRememberedId(engine: RememberedIdEngine, providerId: s
  * is halved until it is one id. Few ids are ever removed, so most pages are one read.
  */
 export async function readRememberedIds(engine: RememberedIdEngine, providerId: string, accountIds: readonly string[]): Promise<Map<string, Date>> {
+  await assertOneKey(engine, providerId);
   const removed = new Map<string, Date>();
   const ask = async (page: ReadonlyArray<readonly [accountId: string, identifier: string]>): Promise<void> => {
     if (page.length === 0) return;

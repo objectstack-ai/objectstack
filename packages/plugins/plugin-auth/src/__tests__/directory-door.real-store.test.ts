@@ -186,6 +186,17 @@ async function created(s: Stack, id: string, name?: string): Promise<string> {
   return made.userId;
 }
 
+const removedIds = async (s: Stack, provider: string, ids: string[]) => {
+  const answer = await s.door.removedIds(provider, ids);
+  if (!answer.ok) throw new Error(answer.message);
+  return answer.removed;
+};
+const boundPeople = async (s: Stack) => {
+  const answer = await s.door.boundPeople(CORP);
+  if (!answer.ok) throw new Error(answer.message);
+  return answer.people;
+};
+
 async function expectRefused(answer: Promise<{ ok: boolean }>, refused: DirectoryRefusal) {
   expect(await answer).toMatchObject({ ok: false, refused });
 }
@@ -337,6 +348,11 @@ describe('where the door does not run (rules 2, 7, 12)', () => {
     resetCloudManagedForTesting();
     try {
       await expectRefused(s.door.createPerson(person('m-1')), 'host_managed');
+      const by: DirectoryActor = { kind: 'administrator', userId: s.admin.id };
+      await expectRefused(s.door.boundPeople(CORP), 'host_managed');
+      await expectRefused(s.door.removedIds(CORP, ['m-1']), 'host_managed');
+      await expectRefused(s.door.allowRemovedId(target('m-1', by)), 'host_managed');
+      await expectRefused(s.door.dropRemovedIds({ providerId: CORP, by }), 'host_managed');
     } finally {
       vi.stubEnv('OS_CLOUD_MANAGED', undefined);
       resetCloudManagedForTesting();
@@ -380,14 +396,14 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     await s.engine.delete('sys_account', { where: { user_id: userId }, multi: true, context: { isSystem: true } } as never);
     await s.engine.delete('sys_user', { where: { id: userId }, context: { isSystem: true } } as never);
     expect(await s.door.createPerson(person('secret-id'))).toMatchObject({ ok: false, refused: 'remembered', removedAt: expect.any(Date) });
-    expect([...(await s.door.removedIds(CORP, ['secret-id', 'other'])).keys()]).toEqual(['secret-id']);
+    expect([...(await removedIds(s, CORP, ['secret-id', 'other'])).keys()]).toEqual(['secret-id']);
     // Neither the vendor's id nor whose it was is stored.
     expect(JSON.stringify(await s.knex('sys_verification').select('*'))).not.toMatch(/secret-id/);
 
     await expectRefused(s.door.allowRemovedId(target('secret-id')), 'not_an_administrator');
     expect(await s.door.allowRemovedId(target('secret-id', { kind: 'administrator', userId: s.admin.id }))).toEqual({ ok: true });
     expect(await s.door.createPerson(person('secret-id'))).toMatchObject({ ok: true, created: true });
-    expect((await s.door.removedIds(CORP, ['secret-id'])).size).toBe(0);
+    expect((await removedIds(s, CORP, ['secret-id'])).size).toBe(0);
   });
 
   it('a deletion that is rolled back leaves no record; an administrator drops all of a provider\'s', async () => {
@@ -399,11 +415,40 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
       await s.engine.delete('sys_account', { where: { id: row.id }, context: { isSystem: true } } as never);
       throw new Error('undo');
     }, undefined, { require: true })).rejects.toThrow('undo');
-    expect((await s.door.removedIds(CORP, ['m-1'])).size).toBe(0);
+    expect((await removedIds(s, CORP, ['m-1'])).size).toBe(0);
     await s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never);
-    expect((await s.door.removedIds(CORP, ['m-1', 'm-2'])).size).toBe(2);
+    expect((await removedIds(s, CORP, ['m-1', 'm-2'])).size).toBe(2);
     expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
-    expect((await s.door.removedIds(CORP, ['m-1', 'm-2'])).size).toBe(0);
+    expect((await removedIds(s, CORP, ['m-1', 'm-2'])).size).toBe(0);
+  });
+
+  it('allowing one and dropping all are each in the audit log, without the id', async () => {
+    const s = await boot();
+    const by: DirectoryActor = { kind: 'administrator', userId: s.admin.id };
+    await created(s, 'secret-id');
+    await s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never);
+    await s.door.allowRemovedId(target('secret-id', by));
+    await s.door.dropRemovedIds({ providerId: CORP, by });
+    const rows = (await audits(s.knex)).filter((a: any) => a.action === 'delete');
+    expect(rows.map((a: any) => [a.metadata.event, a.actor, a.object_name, a.record_id]))
+      .toEqual(['directory.removed_id_allowed', 'directory.removed_ids_dropped'].map((e) => [e, s.admin.id, 'sys_verification', null]));
+    expect(JSON.stringify(rows)).not.toMatch(/secret-id/);
+  });
+
+  it('cannot be compared after the crypto key is replaced: nobody is created until an administrator drops the records', async () => {
+    const s = await boot();
+    await created(s, 'm-1');
+    await s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never);
+    const { createHmac } = await import('node:crypto');
+    s.engine.setCryptoProvider({ ...crypto, keyedDigest: async (plain: string) => createHmac('sha256', 'the next key').update(plain).digest('hex') } as never);
+    const before = await counts(s.knex);
+    await expectRefused(s.door.createPerson(person('m-1')), 'unreadable');
+    await expectRefused(s.door.createPerson(person('m-2')), 'unreadable');
+    await expectRefused(s.door.removedIds(CORP, ['m-1']), 'unreadable');
+    await expectRefused(s.door.allowRemovedId(target('m-1', { kind: 'administrator', userId: s.admin.id })), 'unreadable');
+    expect(await counts(s.knex)).toEqual(before);
+    expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+    expect(await s.door.createPerson(person('m-2'))).toMatchObject({ ok: true, created: true });
   });
 });
 
@@ -414,7 +459,7 @@ const adminUnlink = (s: Stack, userId: string, accountId: string) => runAdminUnl
 );
 
 describe('every removal leaves the record', () => {
-  const removed = async (s: Stack, id: string) => (await s.door.removedIds(CORP, [id])).size;
+  const removed = async (s: Stack, id: string) => (await removedIds(s, CORP, [id])).size;
   const bind = (s: Stack, userId: string, id: string) =>
     s.engine.insert('sys_account', { id: `row-${id}`, user_id: userId, provider_id: CORP, account_id: id } as never, { context: { isSystem: true } } as never);
 
@@ -584,6 +629,18 @@ describe('a hold (rule 10)', () => {
 });
 
 describe('a disable (rule 10)', () => {
+  it('decided by an administrator over a hold the sync placed is not the sync\'s to lift', async () => {
+    const s = await boot();
+    const leaver = await signUp(s.manager, s.knex, 'leaver@acme.example.test');
+    await s.engine.insert('sys_account', { id: 'b1', user_id: leaver.id, provider_id: CORP, account_id: 'm-1' } as never, { context: { isSystem: true } } as never);
+    const admin: DirectoryActor = { kind: 'administrator', userId: s.admin.id };
+    await s.door.hold(target('m-1'));
+    expect(await s.door.disable({ ...target('m-1', admin), kind: 'left' })).toMatchObject({ ok: true });
+    await expectRefused(s.door.restore(target('m-1')), 'held_by_administrator');
+    expect(banned(await userRow(s.knex, leaver.id))).toBe(true);
+    expect(await s.door.restore(target('m-1', admin))).toMatchObject({ ok: true, disableLifted: true });
+  });
+
   it('for "left": bans under the sync\'s cause, holds, ends the sessions, keeps the password; a return restores', async () => {
     const s = await boot();
     const leaver = await signUp(s.manager, s.knex, 'leaver@acme.example.test');
@@ -689,7 +746,7 @@ describe('a disable (rule 10)', () => {
     pass(1);
     expect(await s.door.disable(gone)).toMatchObject({ ok: true });
     // The ban stood during the hold, so the 30 days of a return run from the hold.
-    const [seen] = (await s.door.boundPeople(CORP)).filter((p) => p.userId === userId);
+    const [seen] = (await boundPeople(s)).filter((p) => p.userId === userId);
     expect(seen).toMatchObject({ disabledBySync: true, banInForce: true, hold: { automaticReturnUntil: new Date(held + 30 * DAY) } });
   });
 
@@ -704,7 +761,7 @@ describe('a disable (rule 10)', () => {
     pass(2 * DAY);
     const left = { ...target('m-1'), kind: 'left' as const };
     await expectRefused(s.door.disable(left), 'ban_lifted_by_hand');
-    expect((await s.door.boundPeople(CORP))[0]).toMatchObject({ hold: { banLiftedByHand: true } });
+    expect((await boundPeople(s))[0]).toMatchObject({ hold: { banLiftedByHand: true } });
     expect(await s.door.disable({ ...left, by: { kind: 'administrator', userId: s.admin.id } })).toMatchObject({ ok: true });
   });
 
@@ -750,7 +807,7 @@ describe('a disable (rule 10)', () => {
     expect(await s.door.disable(gone)).toMatchObject({ ok: true });
     pass(HOUR);
     await unban(s, userId);
-    expect((await s.door.boundPeople(CORP))[0]).toMatchObject({ banInForce: false, hold: { banLiftedByHand: false, disableLiftedAt: new Date() } });
+    expect((await boundPeople(s))[0]).toMatchObject({ banInForce: false, hold: { banLiftedByHand: false, disableLiftedAt: new Date() } });
     await expectRefused(s.door.disable(gone), 'notice_due');
     pass(HOUR);
     await s.door.noticeGiven(target('m-1'));
