@@ -48,6 +48,7 @@
  * is neither a shard file nor this one is refused loudly.
  */
 
+import './lint-root-preload.testkit.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

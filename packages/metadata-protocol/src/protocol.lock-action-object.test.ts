@@ -5,6 +5,7 @@
 // oracle are `lock-action-object.testkit.ts`; the doors themselves, on a real
 // kernel, are `packages/runtime/src/action-pair-lock-44622.integration.test.ts`.
 
+import './lint-root-preload.testkit.js';
 import { describe, expect, it, vi } from 'vitest';
 import { evaluateLockForDelete, evaluateLockForWrite } from '@objectstack/spec/kernel';
 import { lockedObjectOf, touchedByDelete, touchedByPublish, touchedByRollback, touchedBySave, type TouchedActionsReader } from './action-lock-object.js';
