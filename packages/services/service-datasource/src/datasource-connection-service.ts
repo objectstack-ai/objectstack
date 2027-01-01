@@ -658,7 +658,7 @@ export class DatasourceConnectionService {
       declared?: string;
     } = {},
   ): Promise<ConnectResult> {
-    await this.swapped(record.name);
+    while (this.swaps.has(record.name)) await this.swaps.get(record.name);
     // This connect is the one that counts now: a pending one of the same name
     // ends, unless its driver already serves and this one will only find it. The
     // name stays pending, so nothing is routed past it before this verdict.
@@ -696,11 +696,6 @@ export class DatasourceConnectionService {
         if (!slot.released) this.logger?.warn?.(`datasource '${name}': the connect failed: ${errMsg(err)}`);
       }
     });
-  }
-
-  /** Settles when no rebuild of `name` ({@link reconnect}) is under way: it holds the pool to put back. */
-  private async swapped(name: string): Promise<void> {
-    for (let swap = this.swaps.get(name); swap; swap = this.swaps.get(name)) await swap;
   }
 
   /** Settles when the connect of `name` that is under way has its verdict; `undefined` when none is pending. */
@@ -1388,7 +1383,8 @@ export class DatasourceConnectionService {
           'Pass the stored record as it was before this update.',
       );
     }
-    await this.swapped(name);
+    // Read again after each wait, in the same step that goes on: two edits never rebuild at once.
+    while (this.swaps.has(name)) await this.swaps.get(name);
     const engine = this.cfg.engine();
     const oldDriver = engine?.getDriverByName?.(name);
     if (!oldDriver || !engine || typeof engine.unregisterDriver !== 'function') {
