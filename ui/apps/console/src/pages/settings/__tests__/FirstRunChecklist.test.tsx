@@ -890,6 +890,16 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
     expect(r.textContent).not.toContain('United States');
   });
 
+  it('zh: a region takes its short name, as in the country lists (objectstack#47108)', async () => {
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    localizationValues = { ...ALL_KEYS_SET(), default_country: resolved('HK', 'tenant') };
+    renderChecklist(ADMIN, 'zh', 'popover');
+    await showDone();
+    const r = await screen.findByTestId('first-run-checklist-row-organization_basics');
+    expect(r.textContent).toContain('香港');
+    expect(r.textContent).not.toContain('特别行政区');
+  });
+
   it('CONTROL en: the same row names them in English', async () => {
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
     localizationValues = ALL_KEYS_SET();
