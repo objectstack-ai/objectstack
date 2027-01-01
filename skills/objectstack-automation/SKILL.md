@@ -111,9 +111,10 @@ fan-out.
 
 - **A failed node is routed by a `fault` edge**, `{ source, target, type: 'fault' }`.
   A `label: 'error'` alone does nothing: an ordinary edge traverses on SUCCESS.
-- **Writing a `readonly` field? Set `runAs: 'system'`.** Under the default
-  `runAs: 'user'` the engine **strips** it and the step succeeds. A button
-  starts a system flow only as `screen` / `api`, or through a `subflow` node.
+- **Writing a `readonly` field? Set `runAs: 'system'`** (no update stores a
+  roll-up). Under the default `runAs: 'user'` the engine **strips** it and the
+  step succeeds. A button starts a system flow only as `screen` / `api`, or
+  through a `subflow` node.
 - **Elevation stops at identity assignment**: a `runAs: 'system'` flow or a
   job writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
   or `sys_member` gets `PERMISSION_DENIED`, as does an update or delete on a

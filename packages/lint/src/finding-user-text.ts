@@ -83,6 +83,7 @@ import { CONNECTOR_CREDENTIAL_NAMES_USER_TEXT } from './validate-connector-crede
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
+import { BALANCE_SPLITS_USER_TEXT } from './validate-balance-splits.user-text.js';
 import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 import { APP_SHELL_REACH_USER_TEXT } from './validate-app-shell-reach.user-text.js';
 import { EXPRESSIONS_USER_TEXT } from './validate-expressions.user-text.js';
@@ -228,6 +229,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   PREDICATE_PATH_REFS_USER_TEXT,
   // The dataset writes: the member-vocabulary advisory.
   DATASET_MEMBER_VOCABULARY_USER_TEXT,
+  // The writes of everything that draws a dataset: a balance no query answers.
+  BALANCE_SPLITS_USER_TEXT,
   // The app writes: the empty-menu advisory.
   APP_SHELL_REACH_USER_TEXT,
   // The flow writes: a variable name no text can read.

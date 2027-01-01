@@ -410,11 +410,16 @@ export const PipelineCoverageReport = defineReport({
 > measure the report selects (anything else is an authoring error). A selected
 > date dimension already sorts ASCENDING, so a month-bucketed matrix reads
 > left-to-right with no `order`; list the `columns` key first when the
-> across-axis sequence matters. A `joined` report orders per block
-> (`blocks[].order`), never on the container.
+> across-axis sequence matters.
+> **`hideSubtotals: true`** draws a `summary` with two or more `rows` as one line per
+> group and the grand total, with no heading and subtotal per outer level. Set it
+> when the further `rows` only describe the first, one value each, such as an item's
+> code and unit: `rows: ['item', 'item_code', 'unit'], hideSubtotals: true`.
 > **`hideZeroRows: true`** leaves out the rows whose every number is 0, on the page and
-> in the export, never by a filter of your own; totals and subtotals do not change. A
-> `joined` report sets it per block, and it is refused beside `chart.showEmptyGroups`.
+> in the export, never by a filter of your own; totals and subtotals do not change.
+> Refused beside `chart.showEmptyGroups`.
+> A `joined` report sets `order`, `hideSubtotals` and `hideZeroRows` per block
+> (`blocks[].order`), never on the container.
 > **`exportOptions`** declares the download, never who may download — that is the
 > base object's permission-set `allowExport`.
 > **`userFilters: { dimensions: ['warehouse', 'item_group'] }`** gives the reader a
