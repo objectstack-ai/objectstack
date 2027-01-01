@@ -214,7 +214,7 @@ export const SysShareLink = ObjectSchema.create({
 
     expires_at: Field.datetime({
       label: 'Expires At',
-      description: 'When set, resolveToken returns null after this timestamp',
+      description: 'From this time on, the link no longer works. Empty means it does not expire.',
       group: 'Access Policy',
     }),
 
@@ -272,7 +272,7 @@ export const SysShareLink = ObjectSchema.create({
     last_used_at: Field.datetime({
       label: 'Last Used At',
       readonly: true,
-      description: 'Stamped by resolveToken; used by the dashboard to highlight active links',
+      description: 'When the shared content was last viewed through this link. Empty if the link was never used.',
       group: 'Lifecycle',
     }),
 
@@ -280,7 +280,7 @@ export const SysShareLink = ObjectSchema.create({
       label: 'Use Count',
       defaultValue: 0,
       readonly: true,
-      description: 'Incremented by resolveToken on every successful resolution',
+      description: 'How many times the shared content was viewed through this link.',
       group: 'Lifecycle',
     }),
   },

@@ -108,7 +108,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Business Unit",
-        help: "Assignment-level BU anchor: where this position assignment applies. Depth anchor for readScope/writeScope, delegated-admin boundary, and audit fact. Null = no unit: the depth applies in the business units the person belongs to; delegated admins MUST anchor assignments inside their subtree. A business unit that still anchors an assignment cannot be deleted until the assignment is moved to another unit or removed."
+        help: "The business unit this position applies in. If the position's permissions limit reading or changing to the records of a business unit, this is that unit; when this is empty, it is the units the person belongs to. Delegated administrators must choose a unit they manage. A business unit that an assignment still uses cannot be deleted until the assignment is moved to another unit or removed."
       },
       organization_id: {
         label: "Organization",
