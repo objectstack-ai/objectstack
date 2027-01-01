@@ -8,6 +8,11 @@
  *
  * It is a line and not a header button, because a phone draws no header row.
  *
+ * A type whose items have an on/off switch is the exception to "in Studio"
+ * (objectstack#47125): only its environment-scope list draws the switch and
+ * Clone, and that list is a Setup page for whoever may open Setup. The line
+ * leads there, and then does not say "App Studio".
+ *
  * Two kinds of page draw it:
  * - Assignment Rules, through `installedItemsNote.tsx`, which counts the rules
  *   installed apps have in force;
@@ -28,9 +33,11 @@ import { Link, useLocation } from 'react-router-dom';
 import { useSetupAccessNamespace } from '@object-ui/i18n/namespaces/setup-access';
 import { usePermissions } from '@object-ui/permissions';
 import { useInSetupApp } from '../../console/setupApp.js';
+import { ENVIRONMENT_SCOPE_QUERY, SETUP_CATALOG_TYPES } from '../metadata-admin/catalog-scope.js';
 import { StudioReturnButton, useStudioReturnPath } from '../StudioReturnButton.js';
 import { setupArrival } from '../studio-design/setupCounterpart.js';
-import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from '../studio-design/studioAddress.js';
+import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataAreaAddress } from '../studio-design/studioAddress.js';
+import { accessDirectoryPath, holdsSetupAccess } from './accessDirectory.js';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -43,10 +50,24 @@ export function useOpensStudio(): boolean {
   return isLoaded && systemPermissions?.includes(STUDIO_ENTRY_CAPABILITY) === true;
 }
 
+/**
+ * The list of `type` across packages that offers what can be done with an
+ * item. For a type with a switch that is the environment scope's: Setup's own
+ * page, or the same scope in Studio for a reader who may not open Setup, as
+ * Studio's menu decides it (`studioMenuModel.ts`).
+ */
+function useTypeList(type: string): { to: string; inSetup: boolean } {
+  const { systemPermissions } = usePermissions();
+  const switchable = (SETUP_CATALOG_TYPES as readonly string[]).includes(type);
+  if (switchable && holdsSetupAccess(systemPermissions)) return { to: accessDirectoryPath(type), inSetup: true };
+  const query = switchable ? ENVIRONMENT_SCOPE_QUERY : null;
+  return { to: studioMetadataAreaAddress(STUDIO_ALL_PACKAGES_SEGMENT, encodeURIComponent(type), { query }), inSetup: false };
+}
+
 export interface StudioCounterpartLineProps {
-  /** What Studio holds, in one sentence; `null` while its words load. */
+  /** What the other list holds, in one sentence; `null` while its words load. */
   text: string | null;
-  /** The Studio metadata type whose list the link opens, across packages. */
+  /** The metadata type whose list the link opens, across packages. */
   type: string;
   t: Translate;
   'data-testid': string;
@@ -55,6 +76,7 @@ export interface StudioCounterpartLineProps {
 /** The line itself; a reader who may not open Studio reads the sentence alone. */
 export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: StudioCounterpartLineProps): React.ReactElement {
   const opensStudio = useOpensStudio();
+  const list = useTypeList(type);
   const back = useStudioReturnPath();
   const { pathname, search } = useLocation();
   return (
@@ -69,12 +91,12 @@ export function StudioCounterpartLine({ text, type, t, 'data-testid': testId }: 
           <>
             {' '}
             <Link
-              to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, type)}
-              state={setupArrival(`${pathname}${search}`)}
+              to={list.to}
+              state={list.inSetup ? undefined : setupArrival(`${pathname}${search}`)}
               className="whitespace-nowrap font-medium text-primary underline-offset-4 hover:underline"
               data-testid={`${testId}-link`}
             >
-              {t('topbar.viewInStudio')}
+              {t(list.inSetup ? 'list.viewAll' : 'topbar.viewInStudio')}
             </Link>
           </>
         )}

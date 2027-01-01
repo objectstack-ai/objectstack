@@ -58,6 +58,7 @@ import {
   ACTION_PARAM_FIELD_TYPES,
   OBJECTUI_LOCAL_PARAM_FIELD_TYPES,
   type ActionParam,
+  type ActionParamFieldType,
   type ResolvableParamFieldType,
 } from '@object-ui/types';
 import {
@@ -83,6 +84,7 @@ import {
 } from './_shared.js';
 import { useObjectOptions } from '../previews/useObjectOptions.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
+import { fieldTypeName } from '../previews/fieldTypeName.js';
 import { useMetaOptions } from '../previews/useMetaOptions.js';
 import { ConditionBuilder, CLIENT_CONDITION_ROOTS } from './ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from './expression-envelope.js';
@@ -243,23 +245,11 @@ function writeScriptBody(body: Record<string, unknown>, change: Record<string, u
   return next;
 }
 
-/*
- * `satisfies`, not a bare literal: every spelling this dropdown offers must be
- * one the published `ActionParam.type` admits. The eight below are spec
- * `FieldType` members, and the check is what stops a ninth from being added in
- * a dialect the server's `.strict()` `ActionParamSchema` would reject on save —
- * the way `long_text` reached `ActionPreview` while the local `type?: string`
- * was still in force (objectui#6329).
+/**
+ * The everyday input types, first in the list and under this panel's own words.
+ * Every other offered type follows by its field type name.
  */
-/*
- * Exported for objectui#6538's pin, which compares what this dropdown OFFERS
- * against what `ActionPreview` draws — and reads the eight from here by
- * reference rather than restating them, so a ninth entry has to fail that pin.
- * A hand-kept copy of the vocabulary could not. The cost is this panel's fast
- * refresh, which the directive below accepts by name.
- */
-// eslint-disable-next-line react-refresh/only-export-components -- see above
-export const PARAM_TYPE_OPTS = [
+const COMMON_PARAM_TYPES = [
   { value: 'text', labelKey: 'engine.inspector.action.paramType.text' },
   { value: 'textarea', labelKey: 'engine.inspector.action.paramType.textarea' },
   { value: 'number', labelKey: 'engine.inspector.action.paramType.number' },
@@ -268,7 +258,38 @@ export const PARAM_TYPE_OPTS = [
   { value: 'date', labelKey: 'engine.inspector.action.paramType.date' },
   { value: 'datetime', labelKey: 'engine.inspector.action.paramType.datetime' },
   { value: 'lookup', labelKey: 'engine.inspector.action.paramType.lookup' },
-] satisfies { value: ResolvableParamFieldType; labelKey: string }[];
+] satisfies { value: ActionParamFieldType; labelKey: string }[];
+
+/**
+ * Types the spec accepts and the input dialog draws with nothing to fill in:
+ * three the platform computes, and a vector. Not offered (objectstack#46171).
+ */
+const UNFILLABLE_PARAM_TYPES: ReadonlySet<string> = new Set<ActionParamFieldType>(['formula', 'summary', 'autonumber', 'vector']);
+
+/**
+ * The Type list of an input: every spec type a person can fill in, taken from
+ * the spec's own list, so a type it adds is offered without an edit here.
+ * Exported for `ActionDesigner.paramVocabulary.test.tsx`, which holds it to the
+ * spec's enum and to what the preview draws; the cost is this panel's fast
+ * refresh, which the directive below accepts by name.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- see above
+export const PARAM_TYPE_OPTS: ReadonlyArray<{ value: ActionParamFieldType; labelKey?: string }> = [
+  ...COMMON_PARAM_TYPES,
+  ...ACTION_PARAM_FIELD_TYPES
+    .filter((type) => !UNFILLABLE_PARAM_TYPES.has(type) && !COMMON_PARAM_TYPES.some((o) => o.value === type))
+    .map((value) => ({ value })),
+];
+
+/**
+ * {@link PARAM_TYPE_OPTS} in the designer locale. A stored type that is not
+ * offered but that the spec accepts is listed by its name while the input holds
+ * it: it exists, so "not found" would be false.
+ */
+function paramTypeOptions(stored: string | undefined, locale: SupportedLocale): Array<{ value: string; label: string }> {
+  const options = PARAM_TYPE_OPTS.map((o) => ({ value: o.value as string, label: o.labelKey ? t(o.labelKey, locale) : fieldTypeName(o.value, locale) }));
+  return stored && UNFILLABLE_PARAM_TYPES.has(stored) ? [...options, { value: stored, label: fieldTypeName(stored, locale) }] : options;
+}
 
 /**
  * Every `type` spelling an authored param may carry, as a runtime set — the
@@ -294,13 +315,16 @@ function asParamFieldType(value: string): ResolvableParamFieldType | undefined {
 }
 
 /**
- * The types whose inline param must name its object: `ActionParamSchema`
- * refuses one without `reference` (objectstack#46170), and requires it on no
- * other type this panel offers.
+ * The types whose inline param names its object. `ActionParamSchema` refuses
+ * `lookup` and `master_detail` without `reference` (objectstack#46170); it
+ * accepts `tree` without one, but the dialog then draws a record-id text box.
  */
 function namesReferenceObject(type: string | undefined): boolean {
-  return type === 'lookup' || type === 'master_detail';
+  return type === 'lookup' || type === 'master_detail' || type === 'tree';
 }
+
+/** The types whose dialog control offers the param's own `options`. */
+const CHOICE_PARAM_TYPES: ReadonlySet<string> = new Set<ActionParamFieldType>(['select', 'multiselect', 'radio', 'checkboxes']);
 
 /**
  * Friendly labels for the spec's action locations, as catalogue keys read in
@@ -591,7 +615,7 @@ function FieldPicker({ label, objectName, value, onCommit, disabled }: {
 type ActionParamOption = NonNullable<ActionParam['options']>[number];
 
 /**
- * Options editor for a `select` param — the choices the dialog will offer.
+ * Options editor for a choice param ({@link CHOICE_PARAM_TYPES}) — the choices the dialog will offer.
  *
  * ## Why this exists (objectui#6538)
  *
@@ -609,12 +633,11 @@ type ActionParamOption = NonNullable<ActionParam['options']>[number];
  * designer", which is the designer conceding it cannot author its own offered
  * type. So: a control.
  *
- * ## Scoped to `select`, deliberately
+ * ## Scoped to the choice types, deliberately
  *
- * `select` is the only spelling among the eight whose runtime widget reads
- * `options` (`SelectField`). A `text` param carrying `options` is not an
- * author's mistake to be enabled here — `TextField` ignores them, which is
- * exactly what the preview now shows.
+ * Only their runtime widgets read `options`. A `text` param carrying `options`
+ * is not an author's mistake to be enabled here — `TextField` ignores them,
+ * which is exactly what the preview shows; the dialog's tag box ignores them too.
  *
  * Localised labels: an option label committed here is written as a plain
  * string, flattening an authored `{ en, fr-FR }` map — the same trade the
@@ -1217,15 +1240,14 @@ export function ActionDefaultInspector({
               )}
               <InspectorTextField label={tr('engine.inspector.action.paramLabel')} value={localize(p.label)} onCommit={(v) => patchParam(i, { label: v })} disabled={readOnly} />
               {!p.field && (
-                <InspectorSelectField label={tr('engine.inspector.action.paramTypeLabel')} value={p.type || undefined} options={localizeOptions(PARAM_TYPE_OPTS, locale)} onCommit={(v) => patchParam(i, { type: asParamFieldType(v), ...(p.reference !== undefined && !namesReferenceObject(v) ? { reference: undefined } : {}) })} disabled={readOnly} />
+                <InspectorSelectField label={tr('engine.inspector.action.paramTypeLabel')} value={p.type || undefined} options={paramTypeOptions(p.type, locale)} onCommit={(v) => patchParam(i, { type: asParamFieldType(v), ...(p.reference !== undefined && !namesReferenceObject(v) ? { reference: undefined } : {}) })} disabled={readOnly} />
               )}
               {!p.field && namesReferenceObject(p.type) && (
                 <SharedObjectPicker label={tr('designer.field.relatedObject')} value={p.reference ?? ''} onCommit={(v) => patchParam(i, { reference: v || undefined })} placeholder={tr('designer.field.objectNamePlaceholder')} disabled={readOnly} locale={locale} objectsOnly />
               )}
-              {/* `select` is the one offered spelling whose runtime widget reads
-                  `options` — see ParamOptionsEditor for why this is a control
+              {/* The choice types' runtime widgets read `options` — see ParamOptionsEditor for why this is a control
                   and not a pointer (objectui#6538). */}
-              {!p.field && p.type === 'select' && (
+              {!p.field && p.type && CHOICE_PARAM_TYPES.has(p.type) && (
                 <ParamOptionsEditor
                   options={p.options}
                   onCommit={(next) => patchParam(i, { options: next.length > 0 ? next : undefined })}
