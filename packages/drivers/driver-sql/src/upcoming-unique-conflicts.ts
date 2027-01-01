@@ -23,7 +23,7 @@
  */
 
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { renamedFromOf, type DeclaredRenamePlan } from './declared-rename.js';
+import { renamedFromOf } from './declared-rename.js';
 import { expectedIndexes, fieldHasColumn, UNIQUE_PROBE_GROUP_LIMIT, type ManagedDriftEntry } from './schema-drift.js';
 import { emitsDeclaredColumnDefault } from './sql-driver-schema-sync.js';
 import { isMultiValuedColumn, type SqlDriver } from './sql-driver.js';
@@ -41,21 +41,28 @@ export interface UpcomingUniqueConflict {
   uniqueConflict: NonNullable<ManagedDriftEntry['uniqueConflict']>;
 }
 
-/** The `SqlDriver` members {@link upcomingUniqueConflicts} reads. */
-export interface UpcomingUniqueConflictsHost {
+/** The `SqlDriver` members {@link upcomingUniqueConflicts} reads, three of them protected on the class. */
+interface UpcomingUniqueConflictsHost {
   count: SqlDriver['count'];
   introspectColumns: SqlDriver['introspectColumns'];
-  planDeclaredRenames(table: string, object: UpcomingObject): Promise<DeclaredRenamePlan>;
+  planDeclaredRenames: SqlDriver['planDeclaredRenames'];
   probeNullSafeUniqueDuplicates: SqlDriver['probeNullSafeUniqueDuplicates'];
   resolveTenantField: SqlDriver['resolveTenantField'];
 }
 
-/** The body of `SqlDriver#upcomingUniqueConflicts`; the method's docblock there is its contract. */
+/**
+ * The body of `SqlDriver#upcomingUniqueConflicts`. Reads only. `rule` is the
+ * declaration that carries the rules asked about (`fields` and `indexes`, as
+ * `detectManagedDrift` takes them), `object` the whole object as the sync will
+ * find it. Every member is called on the driver itself, so a subclass's own
+ * (the remote face's) is the one reached.
+ */
 export async function upcomingUniqueConflicts(
-  host: UpcomingUniqueConflictsHost,
+  driver: SqlDriver,
   rule: UpcomingObject & { name: string },
   object: UpcomingObject,
 ): Promise<UpcomingUniqueConflict[]> {
+  const host = driver as unknown as UpcomingUniqueConflictsHost;
   const table = StorageNameMapping.resolveTableName(rule);
   const fields = object.fields ?? {};
   const physical = new Set((await host.introspectColumns(table)).map((column) => column.name));
