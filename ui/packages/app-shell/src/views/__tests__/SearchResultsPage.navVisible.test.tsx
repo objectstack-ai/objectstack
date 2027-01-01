@@ -57,6 +57,7 @@ vi.mock('../../providers/MetadataProvider', () => ({
         navigation: [
           { id: 'nav_shown', type: 'object', objectName: 'account', label: 'Accounts', visible: true },
           { id: 'nav_plain', type: 'page', pageName: 'home', label: 'Team Home' },
+          { id: 'nav_today', type: 'object', objectName: 'account', label: 'Due today', filters: { due_date: '{today}' } },
           { id: 'nav_hidden_leaf', type: 'object', objectName: 'payroll', label: 'Payroll', visible: false },
           {
             id: 'grp_hidden',
@@ -125,5 +126,14 @@ describe('SearchResultsPage lists only the navigation entries the sidebar shows'
   it('the record search is scoped to the object entries shown, not the hidden ones', () => {
     render(<SearchResultsPage />);
     expect([...recordSearch.objectNames].sort()).toEqual(['account', 'deal']);
+  });
+});
+
+describe('SearchResultsPage leaves out an entry that names a value which does not exist (objectstack#47788)', () => {
+  it('lists the entries around it and not the one that would open every record', () => {
+    cleanup();
+    render(<SearchResultsPage />);
+    expect(titles()).toContain('Accounts');
+    expect(titles()).not.toContain('Due today');
   });
 });

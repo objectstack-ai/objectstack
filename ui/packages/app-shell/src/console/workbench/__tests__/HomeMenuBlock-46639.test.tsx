@@ -143,3 +143,15 @@ describe('the phone home menu block', () => {
     expect(runAction).toHaveBeenCalledWith(expect.objectContaining({ id: 'act' }));
   });
 });
+
+describe('an entry that names a value which does not exist (objectstack#47788)', () => {
+  it('is a greyed tile that opens nothing, with the reason under the grid', async () => {
+    draw([{ ...TASKS, id: 'nav_today', label: 'Due today', filters: { due_date: '{today}' } }, TASKS]);
+    const tile = screen.getByRole('button', { name: 'Due today' });
+    expect(tile).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: 'Due today' })).toBeNull();
+    expect(await screen.findByText(/This menu item can't be opened/)).toBeVisible();
+    expect(tile).toHaveAccessibleDescription(/Due today This menu item can't be opened/);
+    expect(screen.getByRole('link', { name: 'Tasks' })).toBeInTheDocument();
+  });
+});

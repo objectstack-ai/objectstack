@@ -264,3 +264,20 @@ describe('AppContent — the Studio app root lands on its first navigation entry
     expect(screen.queryByTestId('metadata-directory-page')).not.toBeInTheDocument();
   });
 });
+
+describe('AppContent: an entry that names a value which does not exist is no landing (objectstack#47788)', () => {
+  it('the root lands on the next entry, not on the whole list', async () => {
+    metadataApps = [
+      {
+        name: 'desk',
+        label: 'Desk',
+        navigation: [
+          { id: 'nav_today', type: 'object', objectName: 'task', label: 'Due today', filters: { due_date: '{today}' } },
+          { id: 'nav_tools', type: 'component', label: 'Tools', componentRef: 'developer:api-console' },
+        ],
+      },
+    ];
+    renderConsoleAt('/apps/desk');
+    expect(await screen.findByTestId('component-nav-view')).toHaveTextContent('developer:api-console');
+  });
+});

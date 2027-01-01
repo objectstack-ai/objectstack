@@ -35,7 +35,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 vi.mock('../../providers/MetadataProvider', async () => {
   const { servedAccountApp } = await import('./accountMenu.harness');
-  const apps = [servedAccountApp()];
+  const broken = { id: 'nav_today', type: 'object', label: 'Due today', objectName: 'task', filters: { due_date: '{today}' } };
+  const apps = [servedAccountApp({ menu: [broken] })];
   return { useMetadata: () => ({ apps }) };
 });
 
@@ -89,5 +90,17 @@ describe("the account menu draws a host's entries (objectstack#39042)", () => {
     const menu = openAccountMenu();
     expect(within(menu).queryByTestId('host-entry')).toBeNull();
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toContain('Account Settings');
+  });
+});
+
+describe('a declared row that names a value which does not exist (objectstack#47788)', () => {
+  it('is greyed with its reason, and choosing it opens nothing and keeps the menu', async () => {
+    mount('avatar', null);
+    const menu = openAccountMenu();
+    const row = within(menu).getByTestId('account-menu-item-nav_today');
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(row).toHaveTextContent("Due todayThis menu item can't be opened: its settings use “today”, which doesn't exist."));
+    fireEvent.click(row);
+    expect(screen.queryByRole('menu')).not.toBeNull();
   });
 });
