@@ -96,7 +96,7 @@ describe('the two edges', () => {
 });
 
 describe('a setting that leaves the outcome with the platform', () => {
-  it.each([[undefined, []], ['platform', []], ['nobody', []], ['flow_on_approve', ['review approve']], ['flow_on_reject', ['review reject']]])(
+  it.each<[string | undefined, string[]]>([[undefined, []], ['platform', []], ['nobody', []], ['flow_on_approve', ['review approve']], ['flow_on_reject', ['review reject']]])(
     '%s', (setting, expected) => {
       expect(untold(oneStep(setting, null, null))).toEqual(expected);
     });
@@ -231,7 +231,7 @@ describe('the doors', () => {
   const ours = <F extends { rule: string; severity: string }>(findings: readonly F[]): string[] =>
     findings.filter((f) => f.rule === FLOW_APPROVAL_OUTCOME_UNTOLD).map((f) => f.severity);
 
-  it.each(['validate', 'compile', 'lint'] as const)('warns once for each outcome at `os %s`', (command) => {
+  it.each(['validate', 'build', 'lint'] as const)('warns once for each outcome at `os %s`', (command) => {
     const stack = { flows: [oneStep('flow', null, null)] };
     expect(ours(runAuthoringRules(command, { normalized: stack, parsed: stack }))).toEqual(['warning', 'warning']);
   });
