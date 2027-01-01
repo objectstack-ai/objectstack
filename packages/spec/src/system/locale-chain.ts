@@ -28,7 +28,7 @@ function sameLanguageTag(a: string, b: string): boolean {
  * `resolveBundleLocale` applies, and two spellings of one platform table
  * language are one locale (#39867).
  */
-function isAuthoredLocale(locale: string, authored: string): boolean {
+export function isAuthoredLocale(locale: string, authored: string): boolean {
   return locale.toLowerCase() === authored.toLowerCase() || sameLanguageTag(locale, authored);
 }
 

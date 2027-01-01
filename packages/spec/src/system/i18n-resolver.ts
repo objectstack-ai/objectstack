@@ -501,6 +501,21 @@ export interface TranslateDocumentOptions extends ResolveOptions {
    * Absent or empty, every translator answers exactly as it does without it.
    */
   patchBundles?: ReadonlyArray<{ readonly patchedBase: unknown; readonly bundle: TranslationBundle }>;
+  /**
+   * [#46993] The translations an organization stored in the environment, for
+   * the reader's own language alone (keyed by `locale`): `bundle` holds them
+   * merged with every shipped one, and cannot say which is which.
+   *
+   * Only {@link translateObject} reads it, and only for a text the served
+   * object changed against {@link packagedBase}: a stored translation is that
+   * customer's own word for the thing in that language, so it is shown instead
+   * of the changed text, while a shipped one translates the text that is gone.
+   * It ranks below {@link pairBundle} and above {@link patchBundles}.
+   *
+   * Built by `itemTranslateOptions`, which leaves it out for a reader of the
+   * language the object is written in. Absent, a changed text stands.
+   */
+  storedBundle?: TranslationBundle;
 }
 
 /**
@@ -584,6 +599,29 @@ function labelCatalogs(
   return { unchanged: unchanged as TranslationBundle, changed: pair };
 }
 
+/**
+ * [#46993] `catalog` with the stored translations
+ * ({@link TranslateDocumentOptions.storedBundle}) laid over it in the reader's
+ * own language, and the pair's kept first. For a CHANGED text only.
+ */
+function withStoredTranslations(
+  catalog: TranslationBundle | undefined,
+  opts: TranslateDocumentOptions | undefined,
+): TranslationBundle | undefined {
+  const stored = opts?.storedBundle;
+  if (!stored) return catalog;
+  const [own, ...others] = localeChain(opts);
+  const next: Record<string, TranslationData> = {
+    [own]: overlayTranslationData(
+      overlayTranslationData(pickData(catalog, own), pickData(stored, own)),
+      pickData(opts?.pairBundle, own),
+    ) ?? {},
+  };
+  // `{}` for a language the catalog does not hold, as in `labelCatalogs`.
+  for (const code of others) next[code] = pickData(catalog, code) ?? {};
+  return next as TranslationBundle;
+}
+
 /** The catalog a string is read from: {@link labelCatalogs}' rule, by whether the override changed it. */
 function catalogFor(catalogs: LabelCatalogs, changed: boolean): TranslationBundle | undefined {
   return changed ? catalogs.changed : catalogs.unchanged;
@@ -595,7 +633,8 @@ function catalogFor(catalogs: LabelCatalogs, changed: boolean): TranslationBundl
  * reads — the pair's translations laid over that package's, locale by locale
  * along the chain, as {@link labelCatalogs} lays the pair over the deployment
  * catalog (so the pair keeps its first rank, and a pair that ships only `en`
- * never displaces the package's `zh-CN`).
+ * never displaces the package's `zh-CN`). The stored translations sit between
+ * the two ({@link withStoredTranslations}).
  */
 interface PatchCatalog {
   readonly base: Record<string, unknown>;
@@ -614,7 +653,7 @@ function patchCatalogsOf(opts: TranslateDocumentOptions | undefined): readonly P
   for (const source of sources) {
     const base = asRecord(source?.patchedBase);
     if (base === undefined) continue;
-    out.push({ base, catalog: labelCatalogs(source.bundle, opts).unchanged });
+    out.push({ base, catalog: withStoredTranslations(labelCatalogs(source.bundle, opts).unchanged, opts) });
   }
   return out;
 }
@@ -5278,17 +5317,17 @@ function builtinRowText(entry: Readonly<Record<string, string>>, opts?: ResolveO
  * and returned in the refusal of a write by `@objectstack/objectql`'s rule
  * evaluator, and both apply the catalog only while the served message still
  * equals the packaged rule's of the same name (ADR-0029 D9.2a). The evaluator
- * asks through this export, with the packaged RULE as `base`, so a tenant's
- * rewrite is judged by one comparison on both readers and the two keep
- * answering one sentence. The key is the only thing it adds: the three edges
- * above hold for it unchanged.
+ * translates through {@link translateObject}, with the packaged RULE in its
+ * `packagedBase`, so a tenant's rewrite is judged by one comparison on both
+ * readers and the two keep answering one sentence. The key is the only thing
+ * it adds: the three edges above hold for it unchanged.
  *
  * ## `summary` — an activity milestone's, judged on the feed reader
  *
  * The audit plugin's feed translates a packaged milestone's `summary` only
  * while the served milestone's still equals the packaged one of the same
  * `field` + `value` pair (ADR-0029 D9.2a), asking through this export with the
- * packaged MILESTONE as `base`, as the evaluator asks with the packaged rule.
+ * packaged MILESTONE as `base`.
  */
 export function scalarOverridesPackagedBase(
   base: unknown,
@@ -5575,7 +5614,8 @@ const MAX_VALIDATION_DEPTH = 10;
  *
  * The catalog translates the PACKAGED rule, so a served message that diverged
  * from the packaged rule of the same name — a tenant overlay that kept the
- * rule and reworded it — is authored data and keeps its text, judged by
+ * rule and reworded it — is authored data and keeps its text, unless a
+ * translation of it is stored in the reader's language (#46993), judged by
  * {@link valueOverridesPackagedBase} (⛔ never a second comparison) against
  * the rule in {@link TranslateDocumentOptions.packagedBase}'s `validations`,
  * a `conditional` branch by its own name.
@@ -5596,11 +5636,11 @@ const MAX_VALIDATION_DEPTH = 10;
  */
 function translateObjectValidations(
   validations: unknown,
-  bundle: TranslationBundle | undefined,
+  catalogs: LabelCatalogs,
   objectName: string,
   opts: TranslateDocumentOptions | undefined,
 ): unknown {
-  if (!Array.isArray(validations) || !bundle) return validations;
+  if (!Array.isArray(validations) || !(catalogs.unchanged ?? catalogs.changed)) return validations;
   const packaged = packagedRulesByName(opts?.packagedBase);
   const translateRule = (raw: unknown, depth: number): unknown => {
     const rule = asRecord(raw);
@@ -5616,12 +5656,12 @@ function translateObjectValidations(
       };
     }
     if (typeof rule.name !== 'string' || rule.name.length === 0) return raw;
-    if (valueOverridesPackagedBase(packaged.get(rule.name), 'message', rule.message)) return raw;
+    const catalog = catalogFor(catalogs, valueOverridesPackagedBase(packaged.get(rule.name), 'message', rule.message));
     const path = objectValidationMessageKey(objectName, rule.name).split('.');
     for (const code of localeChain(opts)) {
       const candidate = path.reduce<unknown>(
         (cur, part) => asRecord(cur)?.[part],
-        pickData(bundle, code),
+        pickData(catalog, code),
       );
       if (typeof candidate === 'string' && candidate.length > 0) {
         return candidate === rule.message ? raw : { ...rule, message: candidate };
@@ -5692,7 +5732,7 @@ function translateObjectRelatedLists(
   objectName: string,
   opts: TranslateDocumentOptions | undefined,
 ): unknown {
-  if (!Array.isArray(relatedLists) || !catalogs.unchanged) return relatedLists;
+  if (!Array.isArray(relatedLists) || !(catalogs.unchanged ?? catalogs.changed)) return relatedLists;
   const base = asRecord(opts?.packagedBase);
   // The base's own object-form entries — `[]` when the base is known but
   // declares none, so every labelled entry on the served document then counts
@@ -5812,6 +5852,13 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * overlay or a tenant-provenance extension authored); the
  * built-in system-field labels apply only where the catalog may.
  *
+ * [#46993] One catalog does translate a changed text: what an organization
+ * stored in the environment for the reader's language
+ * ({@link TranslateDocumentOptions.storedBundle}). Renaming a field and
+ * translating the new name are two halves of one wish, so a reader of that
+ * language gets the stored name and every other reader the changed one. It
+ * holds for every text below that is judged against the packaged base.
+ *
  * [#33952] A changed field slot is not left to its served text alone when a
  * code package's `fieldPatches` wrote it: if the served value is exactly what
  * one entry of {@link TranslateDocumentOptions.patchBundles} writes on that
@@ -5900,8 +5947,13 @@ export function translateObject<T extends ObjectLike>(
   // [#8284] `catalog ?? document`, EXCEPT where the document's own value has
   // diverged from the packaged declaration — there the document is authored
   // data and the deployment catalog yields to it (the pair's own catalog
-  // still applies, ADR-0146 D2 — see `labelCatalogs`).
-  const catalogs = labelCatalogs(bundle, opts);
+  // still applies, ADR-0146 D2 — see `labelCatalogs`), and so do the
+  // translations stored in the environment (#46993).
+  const packagedCatalogs = labelCatalogs(bundle, opts);
+  const catalogs: LabelCatalogs = {
+    unchanged: packagedCatalogs.unchanged,
+    changed: withStoredTranslations(packagedCatalogs.changed, opts),
+  };
   const resolveScalar = (
     key: 'label' | 'pluralLabel' | 'description',
     authored: string | undefined,
@@ -6042,7 +6094,7 @@ export function translateObject<T extends ObjectLike>(
 
   const listViews = translateObjectListViews(doc.listViews, catalogs, objectName, opts);
   const authoredValidations = (doc as { validations?: unknown }).validations;
-  const validations = translateObjectValidations(authoredValidations, bundle, objectName, opts);
+  const validations = translateObjectValidations(authoredValidations, catalogs, objectName, opts);
   const authoredRelatedLists = (doc as { relatedLists?: unknown }).relatedLists;
   const relatedLists = translateObjectRelatedLists(authoredRelatedLists, catalogs, objectName, opts);
 
