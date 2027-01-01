@@ -2,17 +2,14 @@
  * useTenancyPosture — the deployment's tenancy posture (framework ADR-0105 D1),
  * read from the public auth config's `features.tenancyPosture`.
  *
- * Under `group` posture the active organization is only the WRITE target —
- * reads span every organization the member belongs to (the server enforces
- * `organization_id IN accessible_org_ids`; the client never filters for
- * security). Components use this hook to key the group-only affordances:
- * write-context labeling on the org switcher, the create-form target-org
- * badge, and org attribution columns in default list views.
+ * Components use this hook to key what they draw on whether an organization
+ * wall stands ({@link postureHasOrgWall}); the client never filters for
+ * security.
  *
  * Returns `undefined` until the config resolves, and stays `undefined` when
  * the server doesn't report a posture (older server) or reports an
- * unrecognized value — so every group affordance fails toward today's
- * rendering. The auth client caches the config fetch behind one promise, so
+ * unrecognized value — so every affordance keyed on it fails toward
+ * today's rendering. The auth client caches the config fetch behind one promise, so
  * concurrent mounts share a single request.
  */
 
@@ -67,7 +64,7 @@ export function useTenancyPosture(): TenancyPosture | undefined {
         }
       })
       .catch(() => {
-        /* config unavailable — leave undefined, group affordances stay off */
+        /* config unavailable — leave undefined, keyed affordances stay off */
       });
     return () => {
       cancelled = true;

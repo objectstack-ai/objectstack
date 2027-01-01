@@ -155,7 +155,6 @@ describe('[#43763] assignments in an organization the caller cannot write to', (
   };
   const getAuthConfig = vi.fn();
   const isolated = { multiOrgEnabled: true, tenancyPosture: 'isolated' };
-  const group = { multiOrgEnabled: true, tenancyPosture: 'group' };
   /** Mounted, with the served posture in. */
   const mountSignedIn = async () => {
     const onDone = mount(whileHeld);
@@ -193,15 +192,9 @@ describe('[#43763] assignments in an organization the caller cannot write to', (
     expect(deletes).toEqual([]);
   });
 
-  it('a group deployment: an organization the person belongs to can be written to, any other cannot', async () => {
+  it('another organization the person belongs to cannot be written to either', async () => {
     organizationOf = { b: 'also-mine' };
-    signedIn(group, ['here', 'also-mine']);
-    await mountSignedIn();
-    press();
-    await error();
-    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Remove 2 and delete');
-    cleanup();
-    organizationOf = { b: 'there' };
+    signedIn(isolated, ['here', 'also-mine']);
     await mountSignedIn();
     press();
     expect(await error()).toHaveTextContent('1 of its assignments is in another organization');

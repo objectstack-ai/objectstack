@@ -34,21 +34,18 @@ export function useOneOrganization(): boolean {
  * the organization of a row says nothing about it (objectstack#43763).
  *
  * A platform operator reads the assignments of every organization, and the
- * server still refuses their delete outside the ones a write reaches: under the
- * `isolated` posture the active organization, under `group` every organization
- * the person belongs to (ADR-0105 D2). `null` under `single`, where no wall
+ * server still refuses their delete outside the one a write reaches: under the
+ * `isolated` posture, the active organization (ADR-0105 D2). `null` under `single`, where no wall
  * stands, and while the posture or the active organization is not known: the
  * page then claims nothing, and the server answers each delete, as it does for
  * every row in any case.
  */
 export function useWritableOrganizations(): readonly string[] | null {
-  const { activeOrganization, organizations } = useAuth();
+  const { activeOrganization } = useAuth();
   const features = useServedFeatures();
   const active = activeOrganization?.id;
   const posture = features?.tenancyPosture;
   return React.useMemo(() => {
-    if (!active) return null;
-    if (posture === 'isolated') return [active];
-    return posture === 'group' ? [...new Set([active, ...(organizations ?? []).map((o) => o.id)])] : null;
-  }, [active, posture, organizations]);
+    return active && posture === 'isolated' ? [active] : null;
+  }, [active, posture]);
 }
