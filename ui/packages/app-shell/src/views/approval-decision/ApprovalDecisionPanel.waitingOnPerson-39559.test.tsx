@@ -29,6 +29,7 @@ vi.mock('../DeclaredActionsBar.js', () => ({
 }));
 
 import {
+  AdapterCtx,
   RecordContextProvider,
   RelatedRecordActionsProvider,
   SchemaRendererProvider,
@@ -137,5 +138,54 @@ describe('ApprovalDecisionPanel — "Waiting on" draws a pending person as a use
     expect(chip.textContent).toBe('Sales Manager');
     expect(chip.querySelector('a')).toBeNull();
     expect(chip.querySelector('[data-slot="unresolved-reference"]')).toBeNull();
+  });
+});
+
+describe('ApprovalDecisionPanel — two approvers of one name (objectstack#47141)', () => {
+  const USERS = [
+    { id: 'u_q1', name: 'QA Contributor', email: 'qa.one@example.com' },
+    { id: 'u_q2', name: 'QA Contributor', email: 'qa.two@example.com' },
+  ];
+  const slate = (pending: string[]) => requestRow({
+    pending_approvers: pending,
+    pending_approver_names: { u_q1: 'QA Contributor', u_q2: 'QA Contributor' },
+  });
+  function mountWith(data: Record<string, unknown>, thread: unknown[] = []) {
+    const adapter = {
+      find: vi.fn(async (object: string) => ({ data: object === 'sys_user' ? USERS : thread })),
+      findOne: vi.fn(async () => null),
+    };
+    render(
+      <I18nProvider instance={i18n}>
+        <AdapterCtx.Provider value={adapter as never}>
+          <RecordContextProvider objectName="sys_approval_request" recordId={data.id as string} data={data}>
+            <ApprovalDecisionRenderer />
+          </RecordContextProvider>
+        </AdapterCtx.Provider>
+      </I18nProvider>,
+    );
+    return adapter;
+  }
+  const chipTexts = () => screen.getAllByTestId('approver-chip').map((c) => c.textContent);
+
+  it('draws two people, told apart by their email', async () => {
+    mountWith(slate(['u_q1', 'u_q2']));
+    await waitFor(() => expect(chipTexts()).toEqual([
+      'QA Contributor· qa.one@example.com',
+      'QA Contributor· qa.two@example.com',
+    ]));
+  });
+
+  it('draws one person who fills several slots once, with the count', () => {
+    mountWith(slate(['u_q1', 'u_q1']));
+    expect(chipTexts()).toEqual(['QA Contributor· holds 2 approver slots']);
+  });
+
+  it('says which of the two approved and which is still waited on', async () => {
+    mountWith(slate(['u_q2']), [
+      { id: 'n1', request_id: 'areq_39559', action: 'approve', actor_id: 'u_q1', actor_name: 'QA Contributor', created_at: '2026-11-01T09:00:00Z' },
+    ]);
+    await waitFor(() => expect(chipTexts()).toEqual(['QA Contributor· qa.two@example.com']));
+    expect(screen.getByTestId('approval-action-actor-email').textContent).toBe('· qa.one@example.com');
   });
 });
