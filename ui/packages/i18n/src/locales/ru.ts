@@ -5162,6 +5162,7 @@ const ru = {
         placeholder: "Выберите поле",
         addLayer: "Добавить уровень",
         removeLayer: "Убрать этот уровень",
+        hideSubtotals: "Скрывать промежуточные итоги",
         hideZeroRows: "Скрывать строки, где все числа равны 0",
       },
       chart: {

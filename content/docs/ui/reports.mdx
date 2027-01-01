@@ -198,7 +198,9 @@ export const EffortListReport = defineReport({
 The report asks the server for the total alone, so a long report also answers sooner. The export
 and the phone draw the same lines. Only a `summary` report with two or more `rows` reads the
 switch: a `tabular` report has no totals, and a `matrix` keeps the totals of its rows and columns.
-On a `joined` report set it per block; the container refuses it.
+On a `joined` report set it per block; the container refuses it. The report builder shows
+**Hide subtotals** under the groupings once such a report has two of them, and the report panel has
+it for the reports the builder does not draw, on each block of a `joined` report too.
 
 ## Leaving out zero rows
 
