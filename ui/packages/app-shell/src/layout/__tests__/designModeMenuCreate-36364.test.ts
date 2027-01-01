@@ -102,6 +102,7 @@ function doors(opts: {
       return { basePackageId: base, packageId: `${base}.custom`, namespace: 'crm_custom', created: true, writable: opts.pairWritable ?? true };
     },
     client: {
+      list: async () => [],
       layered: async () => {
         const code = { name: 'crm', label: 'CRM', navigation: opts.stored ?? SERVED };
         return { code, effective: code };
@@ -354,6 +355,7 @@ describe('a new dashboard is created without a reminder that it is empty (object
     const consoleDoors: AppMenuSaveDoors = {
       ...d,
       client: {
+        list: async () => [],
         layered: d.client.layered,
         save: (...args) => client.save(...args),
         publish: (...args) => client.publish(...args),

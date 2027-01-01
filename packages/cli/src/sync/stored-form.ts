@@ -22,10 +22,11 @@ type Value = Record<string, unknown>;
 const isRecord = (v: unknown): v is Value => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sortedKeys = (_key: string, v: unknown): unknown => (isRecord(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
 
+/** A value as text, which is the same for the same value, whatever order its keys are written in. */
+export const valueText = (value: unknown): string | undefined => JSON.stringify(value, sortedKeys);
+
 /** Whether two values are the same, whatever order their keys are written in. */
-export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
-}
+export const sameValue = (a: unknown, b: unknown): boolean => valueText(a) === valueText(b);
 
 /** The maps whose order people see: an object's fields, and the list views of an object. */
 export const ORDERED = new Set(['fields', 'listViews']);

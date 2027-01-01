@@ -52,6 +52,11 @@ describe('two sides that changed values of their own', () => {
     expect(keysOf(mergeValues(base, from((d) => { d.fields.note.label = 'Reason'; }), from((d) => { delete d.fields.days; })))).toEqual(['name', 'note']);
   });
 
+  it('takes the keys of each side of what both made', () => {
+    const merged = mergeValues(base, from((d) => { d.fields.stand_in = text('Stand-in', { required: true }); }), from((d) => { d.fields.stand_in = text('Stand-in', { help: 'Who takes over' }); }));
+    expect(merged).toEqual(from((d) => { d.fields.stand_in = text('Stand-in', { required: true, help: 'Who takes over' }); }));
+  });
+
   it('takes an element of a named list from each side, also when one side added one', () => {
     const merged = mergeValues(base, from((d) => { d.navigation[1].label = 'Mine'; }), from((d) => { d.navigation[0].label = 'Theirs'; d.navigation.push({ id: 'c', label: 'C' }); }));
     expect(merged!.navigation).toEqual([{ id: 'a', label: 'Theirs' }, { id: 'b', label: 'Mine' }, { id: 'c', label: 'C' }]);
@@ -59,7 +64,7 @@ describe('two sides that changed values of their own', () => {
 });
 
 describe('what a person has to decide', () => {
-  it.each<[string, (d: any) => void, (d: any) => void]>([
+  const decisions: Array<[string, (d: any) => void, (d: any) => void]> = [
     ['one value changed to two', (d) => { d.fields.note.label = 'Reason'; }, (d) => { d.fields.note.label = 'Remark'; }],
     ['a field removed on one side and changed on the other', (d) => { delete d.fields.note; }, (d) => { d.fields.note.label = 'Remark'; }],
     ['a field of one name added on both sides', (d) => { d.fields.stand_in = text('A'); }, (d) => { d.fields.stand_in = text('B'); }],
@@ -72,8 +77,19 @@ describe('what a person has to decide', () => {
     ['another operator here, and another value for it there', (d) => { d.filter[0].operator = 'in'; }, (d) => { d.filter[0].value = 'closed'; }],
     ['a lookup to another object here, and its label changed there', (d) => { d.owner.reference = 'team'; }, (d) => { d.owner.label = 'Person'; }],
     ['a plain list changed on both sides', (d) => { d.columns.push('note'); }, (d) => { d.columns = ['name']; }],
-  ])('%s', (_what, ours, theirs) => {
+  ];
+
+  it.each(decisions)('%s', (_what, ours, theirs) => {
     expect(mergeValues(base, from(ours), from(theirs))).toBeNull();
     expect(mergeValues(base, from(theirs), from(ours))).toBeNull();
+  });
+
+  it.each(decisions)('with a side to take, that is as the side has it, and every other change is in: %s', (_what, ours, theirs) => {
+    // Each side changed something else too.
+    const here = from((d) => { ours(d); d.icon = 'sun'; });
+    const there = from((d) => { theirs(d); d.plural = 'Leave requests'; });
+    const both = (side: (d: any) => void): string => JSON.stringify(from((d) => { side(d); d.icon = 'sun'; d.plural = 'Leave requests'; }));
+    expect(JSON.stringify(mergeValues(base, here, there, 'ours'))).toBe(both(ours));
+    expect(JSON.stringify(mergeValues(base, here, there, 'theirs'))).toBe(both(theirs));
   });
 });
