@@ -969,7 +969,7 @@ jobs:
         if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         # ⛔ Keep this ref identical to the PR step's below. A rehearsal of a
         # different reader proves nothing about the one that runs.
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           cwd: ${{ runner.temp }}/changeset-read-rehearsal
           # Not a credential. The rehearsal only reads files.
@@ -1079,7 +1079,7 @@ jobs:
         # end to end on the next.0-shaped tree. A commit, not `@v2`: `v2` is a
         # BRANCH upstream, so a moving ref would change the bundled reader with
         # no diff here, and the read rehearsal above runs this same commit.
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           # ⛔ THERE IS NO `publish-script:` INPUT HERE, AND THAT IS THE FIX. ⛔
           #

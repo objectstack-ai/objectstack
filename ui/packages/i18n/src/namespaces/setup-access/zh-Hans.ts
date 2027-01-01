@@ -1114,6 +1114,11 @@ const zh = {
         editRights: "在权限集里查看这个字段的编辑权限",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "审批流程在应用搭建中设计。",
+      assignmentRule: "应用自带的规则都在应用搭建中设计。",
+    },
   },
 };
 

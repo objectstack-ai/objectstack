@@ -6,7 +6,7 @@
  *
  * `checkDocuments` holds a package to `defineStack`. A publish holds each item
  * to more: the author-time rules of `@objectstack/lint` that carry the
- * `runtime-publish` surface, and for an html page the compile of its code. The
+ * `runtime-publish` surface, and what its save door judges by itself. The
  * rules are asked here as that gate asks them, by the type of the item they
  * are about, so what is refused here is what a push would be refused for.
  *
@@ -25,8 +25,8 @@ import { SYNCED_TYPES } from './synced-types.js';
 
 type Rec = Record<string, unknown>;
 
-/** The server compiles an html page's code at its own save door, so this rule carries no runtime surface. */
-const PAGE_CODE_RULE = 'validateJsxPages';
+/** What the server's save door judges by itself, so these rules carry no runtime surface: the code of an html page, and a public address that another form holds. */
+const SAVE_DOOR_RULES = { page: 'validateJsxPages', form: 'validateFormPublicAddresses' };
 
 /** A field names an object that is not in the stack. Where the package declares dependencies, it may be one of theirs. */
 const UNKNOWN_OBJECT = 'object-reference-unknown';
@@ -57,7 +57,7 @@ export async function publishRefusals(source: PackageSource, projectRoot: string
   for (const type of new Set(docs.map((doc) => doc.type))) {
     for (const rule of runtimeAuthoringRulesFor(type)) take(type, rule.run(stack, { ...judge, runtimeWriteType: type }));
   }
-  take('page', AUTHORING_RULES.find((rule) => rule.name === PAGE_CODE_RULE)!.run(stack, judge));
+  for (const [type, name] of Object.entries(SAVE_DOOR_RULES)) take(type, AUTHORING_RULES.find((rule) => rule.name === name)!.run(stack, judge));
   return [...out.values()];
 }
 

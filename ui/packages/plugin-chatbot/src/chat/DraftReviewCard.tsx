@@ -24,7 +24,8 @@
  * `publishable` verdict; any other row shows it disabled with the reason, and
  * is published in Studio through the links. Each click's result stays on its
  * row: published, refused with the platform's code and sentence, or changed
- * since the turn. The agent is given no publish: the click is the person's.
+ * since the turn. A click the person took back (`cancelled`) leaves none. The
+ * agent is given no publish: the click is the person's.
  * Nothing is discarded from the card. It receives only the list
  * `extractDraftReview` lifted and draws it as it is.
  */
@@ -40,15 +41,17 @@ import { groupDraftsByPackage } from './draftReviewGroups';
  * `conflict` is the draft pin's refusal (`409 METADATA_CONFLICT`): the draft
  * changed after the turn saved it, and nothing was published. `refused` is
  * any other refusal, carried as the platform stated it, so the card shows it
- * instead of hiding it.
+ * instead of hiding it. `cancelled` is the person's own no to a question the
+ * host asked first: nothing was sent, and the row offers Publish again.
  */
 export type DraftReviewPublishResult =
   | { kind: 'published' }
   | { kind: 'conflict' }
+  | { kind: 'cancelled' }
   | { kind: 'refused'; code?: string; message?: string };
 
 /** A row's Publish state: in flight, or the last click's result. */
-type RowPublishState = { kind: 'publishing' } | DraftReviewPublishResult;
+type RowPublishState = { kind: 'publishing' } | Exclude<DraftReviewPublishResult, { kind: 'cancelled' }>;
 
 /** Why a row offers no Publish, or `null` when it does. */
 type PublishBlock = 'noVersion' | 'withheld' | 'refusals' | null;
@@ -140,7 +143,11 @@ export function HeldDraftReviewCard({
         ...(typeof raw?.message === 'string' ? { message: raw.message } : {}),
       };
     }
-    setPublishStates((prev) => ({ ...prev, [key]: result }));
+    setPublishStates((prev) => {
+      if (result.kind !== 'cancelled') return { ...prev, [key]: result };
+      const { [key]: _asked, ...rest } = prev;
+      return rest;
+    });
   };
 
   const publishControl = (draft: DraftReviewItemParsed, shown: string) => {
