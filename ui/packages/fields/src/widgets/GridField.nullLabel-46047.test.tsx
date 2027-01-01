@@ -48,6 +48,8 @@ describe('a cell in the editing grid (objectstack#46047)', () => {
     const root = draw({ ...limit, uiReadonly: true }, stored);
     expect(screen.getByLabelText('Limit')).toBeDisabled();
     expect(placeholder()).toBe('Unlimited');
+    // A word longer than the column is cut with an ellipsis and read whole on hover.
+    expect(screen.getByLabelText('Limit')).toHaveAttribute('title', 'Unlimited');
     expect(root.querySelector('bdi')).toBeNull();
   });
 

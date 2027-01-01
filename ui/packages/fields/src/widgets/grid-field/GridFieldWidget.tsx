@@ -2357,9 +2357,11 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
               PHONE_TOUCH_HEIGHT,
               insetClass,
               isNumeric(c.type) && 'text-right tabular-nums',
-              // No spinner, as in a list's cell: it would lie on the number.
-              c.type === 'number' && '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+              // No spinner, as in a list's cell: it would lie on the number, or
+              // take the room of the word (objectstack#46047).
+              (c.type === 'number' || nullWord !== undefined) && '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
               restText !== null && 'peer [&:not(:focus)]:text-transparent',
+              nullWord !== undefined && 'text-ellipsis',
             )}
             type={c.type === 'time' ? 'time' : isNumeric(c.type) ? 'number' : 'text'}
             step={isNumeric(c.type) ? c.step ?? 'any' : undefined}
@@ -2368,6 +2370,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             // the date types read through their adapters above (objectui#3566).
             value={typed}
             placeholder={nullWord}
+            title={nullWord}
             onChange={(e) => act.setCell(rowIdx, c, c.type === 'number' ? gridNumberStored(c, e.target.value) : e.target.value)}
             disabled={locked}
           />
