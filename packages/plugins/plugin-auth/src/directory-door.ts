@@ -58,6 +58,7 @@ import { runAttributedToUser } from './auth-actor-attribution.js';
 import { emitAuthSessionAuditEvent, type AuthEventAuditSurface } from './auth-session-audit.js';
 import { instantOf, runAsBanLiftHand } from './directory-ban-history.js';
 import { creatingSources, type CreatingSource } from './directory-creating-sources.js';
+import { waysIn } from './directory-hold.js';
 import { directorySyncPrincipal, runAsDirectorySync } from './directory-sync-actor.js';
 import { forgetId, forgetProvidersIds, readRememberedId, readRememberedIds, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
 import type { EnvironmentUserHostAccessor } from './environment-user-host.js';
@@ -397,8 +398,8 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     const ids = await reading('The platform administrators', () => administrators(engine));
     if (ids.length === 0) refuse('no_platform_administrator', 'This deployment has no platform administrator.');
     const ways = await reading('The platform administrators\' ways in', () =>
-      findAll(engine, ACCOUNT, { user_id: { $in: ids }, provider_id: { $ne: providerId } }, ['id', 'provider_id', 'held_at']));
-    if (!ways.some((way) => way.provider_id !== providerId && !instantOf(way.held_at))) {
+      findAll(engine, ACCOUNT, { user_id: { $in: ids }, provider_id: { $ne: providerId } }, ['id', 'user_id', 'provider_id', 'held_at']));
+    if (!waysIn(ways).some((way) => way.provider_id !== providerId)) {
       refuse('no_other_way_in', 'No platform administrator has a way to sign in other than this provider.');
     }
   };
@@ -456,10 +457,13 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
   };
 
   /**
-   * Hold the oldest account until the unit of work ends, the same one in every unit, so
-   * that two acts of this door come one after the other. What they judge is
-   * about other people's rows (the last local password, another way in, the
-   * ceiling), and two at once could each rely on what the other takes away.
+   * Hold the oldest account until the unit of work ends, so that two acts of
+   * this door come one after the other. What they judge is about other people's
+   * rows (the last local password, another way in, the ceiling), and two at
+   * once could each rely on what the other takes away. Every act that writes a
+   * binding takes it, and takes it first, so that no two of them lock in
+   * opposite orders. It orders nothing written elsewhere: a deletion of that
+   * oldest person may still meet an act about them, and the store ends one.
    */
   const takeTurn = (engine: DoorEngine): Promise<unknown> =>
     reading('The people here', () =>
@@ -558,7 +562,8 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
         return answer.ok;
       };
       if (await check(() => assertServed(providerId))) {
-        await check(async () => { await unit(engineOf(), async () => undefined); });
+        // Every act begins so, and a store may open a unit of work and lock no row.
+        await check(async () => { await unit(engineOf(), () => takeTurn(engineOf())); });
         await check(() => assertSoleSource(engineOf()));
         await check(() => assertAdministratorCanSignInOtherwise(engineOf(), providerId));
       }
@@ -794,6 +799,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertServed(input.providerId);
       const engine = engineOf();
       const kept = await runAsDirectorySync(input.providerId, () => unit(engine, async () => {
+        await takeTurn(engine);
         const { binding, person } = await lockedTarget(engine, input);
         if (!binding.heldAt) refuse('not_held', 'The sign-in method is not held.');
         const now = clock();
@@ -810,6 +816,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       const engine = engineOf();
       await assertActor(engine, by);
       const landed = await acting(providerId, by, () => unit(engine, async () => {
+        await takeTurn(engine);
         const { binding, person } = await lockedTarget(engine, input);
         assertNotOwn(by, binding.userId);
         const disabled = Boolean(person.banned) && isDirectorySyncBan(person);
@@ -845,6 +852,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       const administrator = (by as { userId: string }).userId;
       return runAttributedToUser(administrator, async () => {
         const userId = await unit(engine, async () => {
+          await takeTurn(engine);
           const { binding } = await lockedTarget(engine, input);
           assertNotOwn(by, binding.userId);
           await withoutRememberingIds(() => engine.delete(ACCOUNT, { where: { id: binding.id }, ...SYSTEM }));

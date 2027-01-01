@@ -27,13 +27,14 @@ import '@objectstack/core/egress';
 import { AuthManager } from '../auth-manager.js';
 import { registerDirectoryBanHistory } from '../directory-ban-history.js';
 import type { DirectoryActor, DirectoryDoor, DirectoryRefusal } from '../directory-door.js';
-import { registerRememberedIds } from '../directory-remembered-ids.js';
+import { recordOperatorRemovals, registerRememberedIds } from '../directory-remembered-ids.js';
 import { SIGN_IN_METHOD_HELD } from '../directory-hold.js';
 import { resetCloudManagedForTesting } from '@objectstack/core';
 import { bindTestSecurityCatalog } from './security-catalog.testkit.js';
 import { registerLastAdminGuard } from '../last-admin-guard.js';
 import { authIdentityObjects } from '../manifest.js';
 import { runAdminUnlinkAccount } from '../admin-unlink-account.js';
+import { revokeSessionsAndApiKeys } from '../forced-reset-revocation.js';
 import { runInVendorEndpointScope } from '../vendor-endpoint-scope.js';
 import { applyUserBan, applyUserUnban, engineUserBanWriter } from '../user-ban-write.js';
 
@@ -111,7 +112,7 @@ const crypto = {
   digest: (plain: string) => `d${plain.length}`,
   keyedDigest: async (plain: string) => {
     const { createHmac } = await import('node:crypto');
-    return createHmac('sha256', 'test-key').update(plain).digest('hex');
+    return `hmac-sha256:${createHmac('sha256', 'test-key').update(plain).digest('hex')}`;
   },
 };
 
@@ -367,6 +368,14 @@ describe('where the door does not run (rules 2, 7, 12)', () => {
     expect(await counts(s.knex)).toEqual(before);
   });
 
+  it('on a store that can lock no row, which readiness says before a run starts', async () => {
+    const s = await boot();
+    const driver = (s.engine as any).getDriver('sys_user');
+    vi.spyOn(driver, 'supports', 'get').mockReturnValue({ ...driver.supports, lockRows: false });
+    expect(await s.door.readiness(CORP)).toMatchObject({ ready: false, reasons: [{ refused: 'unreadable', message: expect.stringContaining('lock') }] });
+    await expectRefused(s.door.createPerson(person('m-1')), 'unreadable');
+  });
+
   it('beside another source that creates people, which readiness names', async () => {
     const other = { providerId: 'open-idp', clientId: 'x', clientSecret: 'y', authorizationUrl: `${IDP}/o`, tokenUrl: `${IDP}/t` };
     const base = (await boot()).manager as any;
@@ -440,7 +449,7 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     await created(s, 'm-1');
     await s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never);
     const { createHmac } = await import('node:crypto');
-    s.engine.setCryptoProvider({ ...crypto, keyedDigest: async (plain: string) => createHmac('sha256', 'the next key').update(plain).digest('hex') } as never);
+    s.engine.setCryptoProvider({ ...crypto, keyedDigest: async (plain: string) => `hmac-sha256:${createHmac('sha256', 'the next key').update(plain).digest('hex')}` } as never);
     const before = await counts(s.knex);
     await expectRefused(s.door.createPerson(person('m-1')), 'unreadable');
     await expectRefused(s.door.createPerson(person('m-2')), 'unreadable');
@@ -449,6 +458,35 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     expect(await counts(s.knex)).toEqual(before);
     expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
     expect(await s.door.createPerson(person('m-2'))).toMatchObject({ ok: true, created: true });
+  });
+});
+
+describe('the operator\'s reset, in a process with no auth plugin', () => {
+  /** The same database as a server with no hook of its own saw it: the command's registration alone. */
+  const operator = async (key: unknown) => {
+    const s = await boot();
+    for (const id of ['m-1', 'm-2']) await created(s, id);
+    s.engine.unregisterHooksByPackage('test.removed-ids');
+    s.engine.setCryptoProvider(key as never);
+    recordOperatorRemovals(s.engine as never);
+    await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: 'm-1' }, multi: true, context: { isSystem: true } } as never);
+    expect(await binding(s.knex, 'm-1')).toBeUndefined();
+    s.engine.setCryptoProvider(crypto as never);
+    return s;
+  };
+
+  it('leaves the record a server reads, made with the same key', async () => {
+    const s = await operator(crypto);
+    await expectRefused(s.door.createPerson(person('m-1')), 'remembered');
+    expect(await s.door.createPerson(person('m-3'))).toMatchObject({ ok: true, created: true });
+  });
+
+  it('removes the link without a key too, and then nobody is created until an administrator drops the records', async () => {
+    const s = await operator(undefined);
+    await expectRefused(s.door.createPerson(person('m-1')), 'unreadable');
+    await expectRefused(s.door.createPerson(person('m-3')), 'unreadable');
+    expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+    expect(await s.door.createPerson(person('m-3'))).toMatchObject({ ok: true, created: true });
   });
 });
 
@@ -480,7 +518,6 @@ describe('every removal leaves the record', () => {
     expect(await removed(s, 'by-admin')).toBe(1);
 
     await bind(s, member.id, 'by-reset');
-    const { revokeSessionsAndApiKeys } = await import('../forced-reset-revocation.js');
     await revokeSessionsAndApiKeys(s.engine as never, member.id, { auditActorId: s.admin.id });
     expect(await removed(s, 'by-reset')).toBe(1);
   });
@@ -503,6 +540,15 @@ describe('every removal leaves the record', () => {
     expect([own.status, await own.json()]).toMatchObject([503, { code: 'SERVICE_UNAVAILABLE' }]);
     const answer = await adminUnlink(s, member.id, 'row-m-1');
     expect(answer).toMatchObject({ status: 503, body: { error: { code: 'SERVICE_UNAVAILABLE', message: expect.stringContaining('was not removed') } } });
+    expect(await binding(s.knex, 'm-1')).toBeDefined();
+  });
+
+  it('a forced reset with no crypto provider sets the password, keeps the link and says it is not complete', async () => {
+    const s = await boot();
+    const member = await signUp(s.manager, s.knex, 'member@acme.example.test');
+    await bind(s, member.id, 'm-1');
+    vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(undefined);
+    expect(await revokeSessionsAndApiKeys(s.engine as never, member.id, {})).toMatchObject({ complete: false });
     expect(await binding(s.knex, 'm-1')).toBeDefined();
   });
 
@@ -560,6 +606,14 @@ describe('a hold (rule 10)', () => {
     await expectRefused(s.door.disable({ ...target('m-1'), kind: 'left' }), 'no_other_way_in');
     expect(banned(await userRow(s.knex, userId))).toBe(false);
     expect((await binding(s.knex, 'm-1')).held_at).toBeNull();
+  });
+
+  it('counts an administrator\'s other link of a provider as no way in while one of them is held', async () => {
+    const s = await boot();
+    await created(s, 'm-1');
+    await s.knex('sys_account').where({ user_id: s.admin.id }).update({ provider_id: 'other-im', account_id: 'a', held_at: new Date().toISOString() });
+    await s.engine.insert('sys_account', { id: 'b', user_id: s.admin.id, provider_id: 'other-im', account_id: 'b' } as never, { context: { isSystem: true } } as never);
+    await expectRefused(s.door.hold(target('m-1')), 'no_other_way_in');
   });
 
   it('closes the person\'s other link of that provider too, so that one is no way in either', async () => {

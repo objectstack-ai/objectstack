@@ -21,6 +21,10 @@
  * then fails, the record stands beside a binding that is still there; the door
  * asks for the binding first, so that is inert.
  *
+ * The operator's reset (`os user set-password`) deletes the rows in a process of
+ * its own, which mounts no auth plugin and so no hook: the command registers the
+ * record itself ({@link recordOperatorRemovals}).
+ *
  * ## What is kept
  *
  * One `sys_verification` row per id, as the unlink record is kept
@@ -36,6 +40,10 @@
  * also carries a mark of the key, and while a provider has a record under
  * another mark its ids cannot be read: the door creates nobody until a platform
  * administrator drops that provider's records.
+ *
+ * A removal by the operator's reset where no key can be resolved leaves one
+ * record under no key, which has the same effect. It is what a locked-out
+ * deployment gets in place of a refused reset.
  *
  * ## What ends it
  *
@@ -82,8 +90,15 @@ async function identifierFor(engine: RememberedIdEngine, providerId: string, acc
   return `${providerPrefix(providerId)}${await keyMark(digest)}:${await digest(JSON.stringify([PREFIX, providerId, accountId]))}`;
 }
 
-/** What tells one digest key from another: the start of the digest of a fixed text. */
-const keyMark = async (digest: (plain: string) => Promise<string>): Promise<string> => (await digest(`${PREFIX}:key`)).slice(0, 12);
+/** Stands where the mark of the key stands in a record of a removal made with no key. No key's mark has a hyphen. */
+const NO_KEY = 'no-key';
+
+/**
+ * What tells one digest key from another: the end of the digest of a fixed
+ * text. Its start names the algorithm (`ICryptoProvider.keyedDigest`) and is
+ * the same under every key.
+ */
+const keyMark = async (digest: (plain: string) => Promise<string>): Promise<string> => (await digest(`${PREFIX}:key`)).slice(-12);
 
 /** Throws while the provider has a record another key wrote; see the head of this file. */
 async function assertOneKey(engine: RememberedIdEngine, providerId: string): Promise<void> {
@@ -98,7 +113,7 @@ async function assertOneKey(engine: RememberedIdEngine, providerId: string): Pro
   ));
   if (other.length > 0) {
     throw new Error(
-      `the ids removed from '${providerId}' were recorded under another crypto key and cannot be compared any more; `
+      `the ids removed from '${providerId}' were recorded under another crypto key, or under none, and cannot be compared any more; `
         + 'a platform administrator has to drop these records (dropRemovedIds) and confirm the next list of people',
     );
   }
@@ -149,7 +164,15 @@ export async function readRememberedIds(engine: RememberedIdEngine, providerId: 
 
 /** Record the id, unless it is recorded already. Throws when it cannot. */
 export async function rememberId(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<void> {
-  const identifier = await identifierFor(engine, providerId, accountId);
+  await writeRecord(engine, providerId, await identifierFor(engine, providerId, accountId));
+}
+
+/** Record that an id of this provider was removed with no key to say which; see the head of this file. */
+async function rememberWithoutKey(engine: RememberedIdEngine, providerId: string): Promise<void> {
+  await writeRecord(engine, providerId, `${providerPrefix(providerId)}${NO_KEY}:`);
+}
+
+async function writeRecord(engine: RememberedIdEngine, providerId: string, identifier: string): Promise<void> {
   const standing = rows(await engine.find(VERIFICATION, { where: { identifier }, fields: ['id'], limit: 1 }, SYSTEM));
   if (standing.length > 0) return;
   const now = new Date();
@@ -205,9 +228,11 @@ export const REMOVAL_NOT_RECORDED_MESSAGE =
   'This sign-in method was not removed, because the system could not record the removal. Ask whoever runs this system to read its log.';
 
 /**
- * The refusal of a removal, as the vendor's own error, so that every door that
- * deletes the row answers 503 with a sentence. What to do is in the log: the
- * person who asked can rarely do it.
+ * The refusal of a removal, as the vendor's own error, so that both unlink doors
+ * and a deletion of the person answer 503 with a sentence. A reset has set the
+ * password by then: the person's own answers this error and ends no further
+ * link, an administrator's reports itself incomplete. What to do is in the log:
+ * the person who asked can rarely do it.
  */
 async function unrecorded(
   engine: RememberedIdEngine,
@@ -275,5 +300,31 @@ export function registerRememberedIds(
       }
     },
     options,
+  );
+}
+
+/**
+ * The same record for the operator's reset, in a process that runs no server.
+ *
+ * That process reads no sign-in configuration, so it cannot tell which
+ * providers are bind-only and records every link it removes; the door reads
+ * only those of the provider it serves. Nor may a missing key keep the operator
+ * from cutting a link off, so without one the record is the one under no key.
+ */
+export function recordOperatorRemovals(engine: {
+  registerHook(event: string, handler: (ctx: unknown) => Promise<void>, options?: { object?: string; packageId?: string }): void;
+}): void {
+  const store = engine as typeof engine & RememberedIdEngine;
+  store.registerHook(
+    'beforeDelete',
+    async (raw) => {
+      const ctx = raw as HookContext;
+      if (ctx.object !== ACCOUNT) return;
+      const { provider_id: providerId, account_id: accountId } = (ctx.previous ?? {}) as Record<string, unknown>;
+      if (typeof providerId !== 'string' || typeof accountId !== 'string' || !accountId || providerId === 'credential') return;
+      if (store.getKeyedDigest?.()) await rememberId(store, providerId, accountId);
+      else await rememberWithoutKey(store, providerId);
+    },
+    { object: ACCOUNT, packageId: 'com.objectstack.plugin-auth.operator-removed-ids' },
   );
 }

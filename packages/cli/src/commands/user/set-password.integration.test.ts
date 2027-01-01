@@ -41,7 +41,7 @@ import '@objectstack/spec/migrations';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
 const CASE_TIMEOUT_MS = 120_000;
-const OVERRIDING_ENV = ['OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME'] as const;
+const OVERRIDING_ENV = ['OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'OS_SECRET_KEY', 'OS_DEV_CRYPTO_KEY'] as const;
 const SYSTEM = { context: { isSystem: true } };
 const EMAIL = 'admin@example.com';
 const OLD_PASSWORD = 'Old!Passw0rd-seeded';
@@ -143,10 +143,12 @@ function prepareCase(): string {
 }
 
 beforeAll(async () => {
-  for (const key of [...OVERRIDING_ENV, 'NODE_ENV', 'OS_SEED_ADMIN_PASSWORD'] as const) savedEnv[key] = process.env[key];
+  for (const key of [...OVERRIDING_ENV, 'NODE_ENV', 'HOME', 'OS_SEED_ADMIN_PASSWORD'] as const) savedEnv[key] = process.env[key];
   for (const key of [...OVERRIDING_ENV, 'OS_SEED_ADMIN_PASSWORD'] as const) delete process.env[key];
   process.env.NODE_ENV = 'production';
   dir = mkdtempSync(join(tmpdir(), 'os-user-set-password-'));
+  // The data key file is looked for in the home directory: none there either.
+  process.env.HOME = dir;
   mkdirSync(join(dir, 'data'), { recursive: true });
   templateDb = join(dir, 'data', 'template.db');
   process.chdir(dir);
@@ -212,6 +214,39 @@ describe('os user set-password', () => {
     expect(none.exitCode, none.out).toBe(0);
     expect(none.out).toContain('0 session(s) ended');
     expect(none.out).not.toContain('OS_AUTH_SESSION_READ_CACHE_TTL_MS');
+  }, CASE_TIMEOUT_MS);
+
+  it('removes a linked sign-in and leaves a record of it, keyed where the host has a data key', async () => {
+    const records = async (key: string | undefined) => {
+      const dbFile = prepareCase();
+      const withDb = async <T>(read: (ql: any) => Promise<T>): Promise<T> => {
+        const stack = await bootIdentity(dbFile);
+        try {
+          return await read(stack.kernel.getService('objectql'));
+        } finally {
+          await stack.shutdown();
+        }
+      };
+      await withDb(async (ql) => {
+        const [user] = await ql.find('sys_user', { where: { email: EMAIL } }, SYSTEM);
+        await ql.insert('sys_account', { user_id: user.id, provider_id: 'corp-im', account_id: 'm-1' }, SYSTEM);
+      });
+      if (key === undefined) delete process.env.OS_SECRET_KEY;
+      else process.env.OS_SECRET_KEY = key;
+      const result = await run([EMAIL, '--password-stdin', '--database-url', `file:${dbFile}`], `${NEW_PASSWORD}\n`);
+      expect(result.exitCode, result.out).toBe(0);
+      expect(result.out).toContain('1 linked sign-in account(s) unlinked');
+      return withDb(async (ql) => {
+        const count = async (identifier: unknown) => (await ql.find('sys_verification', { where: { identifier } }, SYSTEM)).length;
+        return {
+          links: (await ql.find('sys_account', { where: { provider_id: 'corp-im' } }, SYSTEM)).length,
+          keyed: await count({ $startsWith: 'directory-id-removed:corp-im:', $contains: ':hmac-sha256:' }),
+          withoutKey: await count({ $startsWith: 'directory-id-removed:corp-im:no-key:' }),
+        };
+      });
+    };
+    expect(await records('ab'.repeat(32))).toEqual({ links: 0, keyed: 1, withoutKey: 0 });
+    expect(await records(undefined)).toEqual({ links: 0, keyed: 0, withoutKey: 1 });
   }, CASE_TIMEOUT_MS);
 
   it('refuses the development seed password and writes nothing', async () => {

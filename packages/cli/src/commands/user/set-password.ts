@@ -75,7 +75,7 @@ export default class UserSetPassword extends Command {
     printHeader('User · set password');
     printStep('Booting…');
 
-    const { createIdentityObjectsPlugin, findAccountByEmail, operatorPasswordRefusal, setOperatorPassword } =
+    const { createIdentityObjectsPlugin, findAccountByEmail, operatorPasswordRefusal, recordOperatorRemovals, setOperatorPassword } =
       await import('@objectstack/plugin-auth');
 
     let stack;
@@ -108,6 +108,15 @@ export default class UserSetPassword extends Command {
         if ('refused' in given || refusal !== undefined) {
           failure = refusal;
         } else {
+          // Each link the reset removes leaves a keyed record, so that a
+          // directory sync does not create the person again (ADR-0166 D8 rule
+          // 5). A key the server does not use, or none, is no reason to refuse:
+          // the record then stops that sync's creations until an administrator
+          // has looked.
+          const { resolveExistingDataKey } = await import('../../utils/one-shot-settings.js');
+          const { provider } = await resolveExistingDataKey();
+          if (provider) engine.setCryptoProvider(provider);
+          recordOperatorRemovals(engine);
           const outcome = await setOperatorPassword(engine, { email: args.email, password: given.password }, {
             logger: { warn: (message: string) => printWarning(message) },
           });

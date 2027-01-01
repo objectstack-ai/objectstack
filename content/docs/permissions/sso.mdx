@@ -1364,7 +1364,11 @@ sync ships with the platform. What an administrator sees of it:
   it. This holds for every link of a `linkByIdentity` provider, with a sync or without one, so
   removing one needs a crypto provider on the data engine, as secret fields do. `os serve` supplies
   it; a host that composes the kernel in code calls `engine.setCryptoProvider(provider)`. Without
-  one the removal is refused with `503 SERVICE_UNAVAILABLE`.
+  one an unlink and a deletion are refused with `503 SERVICE_UNAVAILABLE`. A password reset still
+  sets the new password and the link stays: an administrator's reset answers
+  `revoked.complete: false`, and a person's own answers the `503`. `os user set-password` removes the
+  link with or without a key; without the server's key, the sync creates nobody for that provider
+  until a platform administrator drops its records.
 - **One source creates people.** The door creates nobody while SCIM is switched on and one of its
   credentials is in force, or while another provider creates accounts on first sign-in, and no SCIM credential can be minted
   while a sync is on (`409 RESOURCE_CONFLICT`).

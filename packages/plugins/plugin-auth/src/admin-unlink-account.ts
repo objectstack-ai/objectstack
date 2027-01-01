@@ -20,7 +20,7 @@
  * the provider's account id). Other keys are not read. A success answers
  * `200 { userId, accountId, providerId, notified }`.
  *
- * ## Refusals — standard codes only, nothing written by any but the last
+ * ## Refusals — standard codes only, nothing written by any but the last two
  *
  * | refusal                                                     | status | code                  | details.reason        |
  * |-------------------------------------------------------------|--------|-----------------------|-----------------------|
@@ -32,12 +32,14 @@
  * | the platform identity row (`objectstack-cloud`)             | 409    | `RESOURCE_CONFLICT`   | `platform_identity`   |
  * | the person's last sign-in way                               | 409    | `RESOURCE_CONFLICT`   | `last_sign_in_method` |
  * | the unlink record cannot be written                         | 503    | `SERVICE_UNAVAILABLE` | —                     |
+ * | the record of the removal cannot be written                 | 503    | `SERVICE_UNAVAILABLE` | —                     |
  * | a host `account.delete.before` hook kept the row            | 409    | `RESOURCE_CONFLICT`   | `kept_by_host`        |
  *
  * `kept_by_host` is read back after the delete, so the unlink record written
  * before it is already there and stays: the binding still signs the person
  * in, and the provider does not link them again on its own once it goes.
- * No audit row and no notice are written for it.
+ * No audit row and no notice are written for it. The same record stays where
+ * the record a directory sync reads (`directory-remembered-ids.ts`) is refused.
  *
  * - **Self.** An administrator's own binding is removed through their own
  *   Linked accounts page (the vendor route), whose fresh-session rule this

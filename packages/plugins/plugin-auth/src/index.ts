@@ -111,6 +111,9 @@ export {
   type OperatorPasswordResetOutcome,
   type OperatorPasswordResetRefusalReason,
 } from './operator-password-reset.js';
+// [ADR-0166 D8 rule 5] What that reset leaves of each link it removes; the
+// command registers it, because its process mounts no auth plugin.
+export { recordOperatorRemovals } from './directory-remembered-ids.js';
 export * from './admin-user-endpoints.js';
 export * from './admin-ban-endpoints.js';
 export * from './platform-admin-gate.js';

@@ -65,7 +65,7 @@ export async function refuseHeldSignIn(
 }
 
 /** The rows that sign someone in. A held one closes the other bindings of its provider too, as {@link refuseHeldSignIn} does. */
-function waysIn(rows: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
+export function waysIn(rows: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
   const method = (row: Record<string, unknown>): string => JSON.stringify([row.user_id, row.provider_id]);
   const closed = new Set(rows.filter(isHeld).map(method));
   return rows.filter((row) => !closed.has(method(row)));
