@@ -50,10 +50,9 @@
 // harness that could not find its subject has verified nothing at all.
 //
 // Assertion 0 is the compile. github-script compiles the whole block as ONE
-// AsyncFunction body, and the sibling harness next door
-// (`check-cross-repo-closer-outcome.mjs`) records a real incident of a workflow
-// script that never ran at all because of a duplicate declaration -- a failure
-// class no outcome assertion can see.
+// AsyncFunction body, and on 2026-08-02 a workflow script of this repository
+// never ran at all because of a duplicate declaration -- a failure class no
+// outcome assertion can see.
 //
 // ## What is asserted
 //

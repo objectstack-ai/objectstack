@@ -29,7 +29,13 @@ const SCHEMA = {
   },
 };
 
-async function insertedBy(source: Record<string, unknown>, overrides?: Record<string, unknown>): Promise<Record<string, unknown>> {
+type Insertable = (object: string, operation: string, context: unknown, data: Record<string, unknown>) => Promise<boolean>;
+
+async function insertedBy(
+  source: Record<string, unknown>,
+  overrides?: Record<string, unknown>,
+  caller: { context?: unknown; canWriteObject?: Insertable } = {},
+): Promise<Record<string, unknown>> {
   const insert = vi.fn(async (_object: string, data: any) => ({ id: 'copy', ...data }));
   const engine = {
     registry: { getObject: (n: string) => (n === SCHEMA.name ? SCHEMA : undefined) },
@@ -39,8 +45,10 @@ async function insertedBy(source: Record<string, unknown>, overrides?: Record<st
       return { id: 'src', ...source };
     }),
   };
-  const protocol = new ObjectStackProtocolImplementation(engine as any);
-  await protocol.cloneData({ object: SCHEMA.name, id: 'src', overrides } as any);
+  const protocol = new ObjectStackProtocolImplementation(
+    engine as any, () => new Map<string, any>([['security', { canWriteObject: caller.canWriteObject }]]),
+  );
+  await protocol.cloneData({ object: SCHEMA.name, id: 'src', overrides, context: caller.context } as any);
   expect(insert).toHaveBeenCalledTimes(1);
   return insert.mock.calls[0][1];
 }
@@ -63,5 +71,40 @@ describe('cloneData leaves the columns the source left empty out of the insert',
   it('carries whatever overrides name, null included', async () => {
     expect(await insertedBy({ title: 'T', grade: null, score: 1 }, { grade: null, score: null }))
       .toEqual({ title: 'T', grade: null, score: null });
+  });
+});
+
+// [#46725] The one text `''` left out: the write door refuses this caller the field.
+describe('cloneData asks the write door about a text empty string', () => {
+  const context = { userId: 'u1' };
+  const lockedOut = (...locked: string[]) =>
+    vi.fn<Insertable>(async (_object, _operation, _context, data) => !locked.some((f) => f in data));
+
+  it('leaves it out where the caller may not write the field, and keeps it where they may', async () => {
+    const canWriteObject = lockedOut('grade');
+    expect(await insertedBy({ title: '', grade: '', memo: 'm' }, undefined, { context, canWriteObject }))
+      .toEqual({ title: '', memo: 'm' });
+  });
+
+  it('asks once, with the payload of the insert, when the caller may write it whole', async () => {
+    const canWriteObject = lockedOut();
+    const copy = { title: 'Copy', grade: '' };
+    expect(await insertedBy({ title: 'T', grade: '' }, { title: 'Copy' }, { context, canWriteObject })).toEqual(copy);
+    expect(canWriteObject.mock.calls).toEqual([[SCHEMA.name, 'insert', context, copy]]);
+  });
+
+  it('still sends a locked field that holds a value, or that overrides name as empty', async () => {
+    const canWriteObject = lockedOut('grade');
+    expect(await insertedBy({ title: 'T', grade: 'A' }, undefined, { context, canWriteObject })).toEqual({ title: 'T', grade: 'A' });
+    expect(await insertedBy({ title: 'T', grade: 'A' }, { grade: '' }, { context, canWriteObject })).toEqual({ title: 'T', grade: '' });
+    expect(canWriteObject, 'no copied empty string, nothing to ask').not.toHaveBeenCalled();
+  });
+
+  it('keeps it when nobody can be asked: no context, or a service without the method', async () => {
+    const held = { title: 'T', grade: '' };
+    const canWriteObject = lockedOut('grade');
+    expect(await insertedBy(held, undefined, { canWriteObject })).toEqual(held);
+    expect(canWriteObject).not.toHaveBeenCalled();
+    expect(await insertedBy(held, undefined, { context })).toEqual(held);
   });
 });

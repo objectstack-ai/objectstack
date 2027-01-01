@@ -782,7 +782,7 @@ organization the send resolves to, `tenancy.defaultOrgId()`:
 
 - Under the `single` posture that is the Default Organization, so the Default
   Organization's row is used.
-- Under `isolated` and `group` it resolves to no organization: no row is read
+- Under `isolated` it resolves to no organization: no row is read
   and the built-in text is sent, so one organization's row never decides the
   text another organization's user receives.
 
@@ -1324,11 +1324,24 @@ administrator may and a delegated admin, who assigns inside a subtree only, is
 refused with `INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. The invite dialogs ask for
 a unit whenever a position is chosen.
 
+Each name in `positions` must be the name of a position that exists, as in an
+assignment made by hand. Otherwise no invitation is stored and no mail is sent:
+the request is refused with `400 VALIDATION_FAILED`, and `fields` names each
+unknown position. The issuer's authority is checked first, so an issuer who may
+not place people is refused with `INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. So is an
+organization administrator or a delegated admin who names an unknown position,
+because it cannot be shown to be inside what they may hand out.
+
+An invitation that is already stored is not checked again. If it carries the name
+of a position that does not exist, it can still be accepted: the person joins the
+organization, and the assignment is written but grants nothing.
+
 On acceptance the person becomes a member of the unit, where one is named (a
 `sys_business_unit_member` row), and the positions become real
 `sys_user_position` rows. The unit is their primary one when they have no
 primary unit in that organization, or only one whose membership has ended;
-otherwise their primary unit stays as it is.
+otherwise their primary unit stays as it is. A person who is in the unit already
+keeps that membership as it is, primary or not.
 An invitation that names a unit and no position, or positions and no unit, is
 authorized again at this point, on what its issuer may do now; one with both is
 not.
@@ -1340,7 +1353,8 @@ invitation, the person, the unit, the positions and every reason. Nothing retrie
 it: add what is missing by hand. A unit that was switched off after the invitation was sent is
 refused at this point: the person joins the organization, and neither the unit
 nor the positions are written. A person whose earlier membership of the unit has
-ended is reported the same way: change its end date to place them again.
+ended gets the positions but not the unit, and the log says so: change its end
+date to place them in the unit again.
 
 <Callout type="warn">
 Earlier releases registered every declared position and permission-set name as
@@ -1592,8 +1606,8 @@ const response = await fetch('http://localhost:3000/api/v1/auth/admin/create-use
 // → { success, data: { user, organizationId?, membershipCreated, temporaryPassword? } }
 ```
 
-**Which organization the user joins.** Under a walled posture (`group` /
-`isolated`) the new user joins the calling administrator's **current**
+**Which organization the user joins.** Under the walled posture
+(`isolated`) the new user joins the calling administrator's **current**
 (active) organization as `member`, in the same step as the account — the
 organization the administrator has switched to in the console. There is no
 organization choice: to add someone to another organization, switch to it
@@ -1771,7 +1785,7 @@ every row through better-auth so the accounts are login-capable:
   writes (`banned`, for example), a field added through the interface, `image`
   and `locale` on a new user, and the `email` of a user matched by phone.
 - **Which organization the rows join** follows [Create a User Directly](#create-a-user-directly):
-  under a walled posture (`group` / `isolated`) every imported user joins your
+  under the walled posture (`isolated`) every imported user joins your
   **current** organization as `member`, each row in the same step as its
   account, so the `positions` column validates against that organization. A row
   the organization refuses (its membership limit, say) is failed on its row

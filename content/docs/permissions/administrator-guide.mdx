@@ -539,7 +539,7 @@ value stays in force whatever a later version of the app declares.
   keeps the platform's value.
 - **Sharing rules are re-evaluated after the save**, so when an object turns
   private its rules share what they say on the records that already exist.
-- **Under the `group` or `isolated` tenancy posture** every organization
+- **Under the `isolated` tenancy posture** every organization
   shares the apps' settings, so only the platform operator changes them. An
   organization's administrator is refused, and the page says so in one
   sentence.
@@ -580,7 +580,7 @@ Content-Type: application/json
   notification. The server log still lists the value at every start. With
   nothing stored, it is refused `400 VALIDATION_FAILED` naming `acknowledge`.
 - A caller without `manage_metadata` is refused `403`, the read included. So
-  is an organization's administrator under `group` or `isolated`.
+  is an organization's administrator under `isolated`.
 
 The value is stored as `sharingModel` on the object's extension in the app's
 paired `.custom` package, which the first save creates when the app has none.
@@ -705,7 +705,7 @@ place (Step 5).
 | Sharing rules, record shares | Setup → Access & Sharing → Sharing Rules / Sharing Details |
 | Password policy, MFA, lockout, SSO | Setup → Login & Security → Sign-in Methods / SSO Providers |
 | Company info, localization, branding | Setup → Users & Organization → Company Information; Setup → Company Settings → Language & Region / Branding |
-| Sessions, notification events, notification deliveries, audit logs | Setup → Login & Security → Active Sessions; Setup → Notifications → Notification Events / Delivery Log; Setup → Audit & Data → Audit Log |
+| Sessions, notification events, notification deliveries, audit logs | Setup → Login & Security → Sessions; Setup → Notifications → Notification Events / Delivery Log; Setup → Audit & Data → Audit Log |
 | Send an in-app message to the organization | Setup → Notifications → Notification Events |
 | Explain access | Studio → a permission set, or **Default sharing** |
 

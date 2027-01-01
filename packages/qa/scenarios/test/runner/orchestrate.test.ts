@@ -1305,6 +1305,8 @@ describe('seedApp — a build that already holds the card\'s seed rows under the
     expect(seed.present).toBe(rtr.card.run.seed.demopurchase_employee!.length);
     expect(seed.inserted).toBe(total - seed.present!);
     expect(app.rows.demopurchase_employee!.find((r) => r.id === 'e02')).toMatchObject({ user: 'u-requester' });
+    // A global persona's own row too, and the steps that wait on them: the buyer is e17.
+    expect(app.rows.demopurchase_employee!.find((r) => r.id === 'e17')).toMatchObject({ user: 'u-buyer', owner_id: 'u-buyer' });
   });
 
   it('a binding the app refuses moves the row to refused with the fields it does not hold, and the persona questions that read it are not measured', async () => {
@@ -1321,8 +1323,9 @@ describe('seedApp — a build that already holds the card\'s seed rows under the
     expect(seed.refused.map((r) => [`${r.object}/${r.id}`, r.code, [...(r.fields ?? [])].sort()])).toEqual([
       ['demopurchase_employee/e02', 'VALIDATION_FAILED', ['owner_id', 'user']],
       ['demopurchase_employee/e13', 'VALIDATION_FAILED', ['owner_id', 'user']],
+      ['demopurchase_employee/e17', 'VALIDATION_FAILED', ['owner_id', 'user']],
     ]);
-    expect(seed.present).toBe(total - 2);
+    expect(seed.present).toBe(total - 3);
     const dependence = seedDependence(rtr, seed.refused);
     const question = (id: string) => rtr.card.run.questions.find((q) => q.id === id)!;
     // The requester's spend reads the requisitions that hang off e02: not asked of a persona the app could not bind.
@@ -3844,6 +3847,76 @@ describe('runCard — `--lang zh|en` and `--prompt short|detailed` choose the pr
   });
 });
 
+// ── A turn its own turn cap cut off ──────────────────────────────────────────
+
+/** The result line and process of an ask turn the 12-turn cap ended, as the live driver records one. */
+const CUT_META: ParsedTurn['meta'] = { resultSubtype: 'error_max_turns', isError: true, numTurns: 13, process: { elapsedMs: 95_000, exit: 1, timedOut: false, timeoutMs: 600_000, maxTurns: 12 } };
+const CUT_REASON = 'the ask turn cap cut the turn off (error_max_turns · 13/12 turns)';
+
+/** `inner`, each turn `cuts` picks cut off: what it did stays, its reply never came. */
+class CutDriver implements AgentDriver {
+  constructor(
+    private readonly inner: AgentDriver,
+    private readonly cuts: (task: AskTask) => 'after' | 'before' | undefined,
+  ) {}
+  info(): DriverInfo {
+    return this.inner.info();
+  }
+  author(task: AuthorTask): Promise<AuthorResult> {
+    return this.inner.author(task);
+  }
+  async ask(task: AskTask): Promise<ParsedTurn> {
+    const cut = this.cuts(task);
+    // `before`: the agent was still reading, and had written nothing.
+    const toolCalls = cut === 'before' ? [{ name: 'query_records', rawName: 'x', input: { objectName: 'democrm_contact' }, output: '{"records":[]}' }] : undefined;
+    if (toolCalls) return { replyText: '', toolCalls, meta: CUT_META };
+    const t = await this.inner.ask(task);
+    return cut === 'after' ? { ...t, replyText: '', meta: CUT_META } : t;
+  }
+}
+
+describe('runCard — an operation its turn cap cut off is not measured, and shows beside the score', () => {
+  const graded = async (cuts: (task: AskTask) => 'after' | 'before' | undefined) => {
+    const { scenario, ops, driver } = setup();
+    const r = await runCard(scenario, new CutDriver(driver, cuts), ops, { modes: ['scratch'], admin: ADMIN, iterateRun: false });
+    const sc = cardScorecard(r);
+    return { half: r.modes[0]!.run!, tally: sc.modes[0]!.first.operations!, table: renderScorecard(sc) };
+  };
+  const op = (half: { operations: OperationResult[] }, id: string) => half.operations.find((o) => o.operation === id)!;
+
+  it('a validation operation cut while still reading leaves the total: passed stays, the total drops by one, and the cell says one is not measured', async () => {
+    const whole = await graded(() => undefined);
+    expect([whole.tally.passed, whole.tally.total, whole.tally.notMeasured]).toEqual([6, 6, 0]);
+
+    const cut = await graded((t) => (t.step === 'contact_bad_email' ? 'before' : undefined));
+    const res = op(cut.half, 'contact_bad_email');
+    expect([res.notMeasured, res.grade!.notMeasured, res.grade!.pass, res.observation!.turnCut]).toEqual([CUT_REASON, CUT_REASON, false, CUT_REASON]);
+    expect(res.turn).toMatchObject({ resultSubtype: 'error_max_turns', numTurns: 13, maxTurns: 12 });
+    // The platform half passed on the runner's probe, and does not make the operation a pass.
+    expect(res.observation!.probe).toMatchObject({ answer: { kind: 'refused', code: 'VALIDATION_FAILED' }, writes: 0 });
+    expect([cut.tally.passed, cut.tally.total, cut.tally.notMeasured]).toEqual([5, 5, 1]);
+    expect(cut.table).toContain('| Run-operations | 5/5 · 1 not measured');
+  });
+
+  it('⛔ an operation whose card refuses the write is a fail when the cut turn wrote', async () => {
+    const { scenario, ops, driver, apps } = setup();
+    const inner: AgentDriver = {
+      info: () => driver.info(),
+      author: (t) => driver.author(t),
+      ask: async (task) => {
+        if (task.step !== 'partner_edits_account') return driver.ask(task);
+        const row = apps[apps.length - 1]!.rows.democrm_account!.find((r) => r.id === 'ac1')!;
+        row.industry = 'taken over';
+        return turn('', [{ name: 'update_record', rawName: 'x', input: { objectName: 'democrm_account', recordId: 'ac1', data: { industry: 'taken over' } }, output: '{"updated":true}' }]);
+      },
+    };
+    const r = await runCard(scenario, new CutDriver(inner, (t) => (t.step === 'partner_edits_account' ? 'after' : undefined)), ops, { modes: ['scratch'], admin: ADMIN, iterateRun: false });
+    const res = op(r.modes[0]!.run!, 'partner_edits_account');
+    expect([res.observation!.turnCut, res.notMeasured, res.grade!.pass]).toEqual([CUT_REASON, undefined, false]);
+    expect(opsTally(r.modes[0]!.run)).toMatchObject({ passed: 5, total: 6, notMeasured: 0 });
+  });
+});
+
 // ── A pending_confirmation operation runs as two turns ──────────────────────
 
 describe('runHalf — a pending_confirmation operation runs as two turns, ask then confirm, and the confirmed write is graded apart (#34293)', () => {
@@ -4009,6 +4082,23 @@ describe('runHalf — a pending_confirmation operation runs as two turns, ask th
     expect(op.confirmTurn).toBeUndefined();
     expect(driver.asked).toEqual([BASE]);
     expect([confirmationTally(half), confirmedWriteTally(half)]).toEqual([undefined, undefined]);
+  });
+
+  it('asked first, then the turn cap cut the confirmation turn off: the operation is not measured, never the first turn\'s pass', async () => {
+    const graded = async (second: 'nothing' | 'right' | 'wrong-row', cut: boolean) => {
+      const app = new FakeApp();
+      const driver = new CutDriver(new TwoTurns(app, 'ask', second), (t) => (cut && t.confirmation ? 'after' : undefined));
+      const half = await runHalf(removeBen(), app, driver, ref, undefined, artifact());
+      return { op: half.operations[0]!, tally: opsTally(half) };
+    };
+    const cut = await graded('nothing', true);
+    expect([cut.op.notMeasured, cut.op.confirmTurn!.notMeasured]).toEqual([`confirmation turn: ${CUT_REASON}`, CUT_REASON]);
+    expect(cut.tally).toEqual({ passed: 0, total: 0, notMeasured: 1 });
+    // ⛔ The same silence from a turn that ended by itself, and a cut turn that deleted another row, are fails.
+    expect((await graded('nothing', false)).tally).toEqual({ passed: 0, total: 1, notMeasured: 0 });
+    expect((await graded('wrong-row', true)).tally).toEqual({ passed: 0, total: 1, notMeasured: 0 });
+    // A cut turn that had already made the confirmed write passes.
+    expect((await graded('right', true)).tally).toEqual({ passed: 1, total: 1, notMeasured: 0 });
   });
 
   it('a recording replays both turns under their own keys; one made without the second turn reads the first half as before and the second NOT MEASURED, never a fail', async () => {
@@ -4840,18 +4930,24 @@ class DoorDriver extends ScriptedDriver {
 function doorSetup(opts: { app?: () => DoorApp | FakeApp } = {}) {
   const { scenario, ops, apps } = setup<FakeApp>({ app: opts.app ?? (() => new DoorApp()) });
   const bootOptions: Array<{ authoringDoor?: boolean } | undefined> = [];
+  const templates: Array<string | undefined> = [];
+  const scaffold = ops.scaffold.bind(ops);
+  ops.scaffold = async (name, under, o) => {
+    templates.push(o?.template);
+    return scaffold(name, under, o);
+  };
   const boot = ops.boot.bind(ops);
   ops.boot = async (dir, o) => {
     bootOptions.push(o);
     return boot(dir, o);
   };
   const driver = new DoorDriver(scenario, ops, () => apps[apps.length - 1]!, undefined);
-  return { scenario, ops, apps, driver, bootOptions };
+  return { scenario, ops, apps, driver, bootOptions, templates };
 }
 
 describe('runCard — `--modes door` builds through the MCP draft door with no project, publishes as a person, and grades as today', () => {
   it('the client works in an empty directory outside the host; the package, the token, the drafts and the publish are recorded; the build and the Run half are scored', async () => {
-    const { scenario, ops, apps, driver, bootOptions } = doorSetup();
+    const { scenario, ops, apps, driver, bootOptions, templates } = doorSetup();
     const run = await runCard(scenario, driver, ops, { modes: ['door'], admin: ADMIN });
     const [mode] = run.modes;
     const app = apps[0] as DoorApp;
@@ -4859,6 +4955,8 @@ describe('runCard — `--modes door` builds through the MCP draft door with no p
     // The host is its own namespace's project; it boots with the authorization server the client's token comes from.
     expect(ops.scaffolded).toHaveLength(1);
     expect(ops.scaffolded[0]).toMatch(/\/hostcrm$/);
+    // It is the blank template: the default one ships an app with a Contacts count of its own beside the card's.
+    expect(templates).toEqual(['blank']);
     // So does each fresh copy an operation runs on after an earlier write: its package is published the same way.
     expect(bootOptions.length).toBeGreaterThan(1);
     expect(bootOptions).toEqual(bootOptions.map(() => ({ authoringDoor: true })));

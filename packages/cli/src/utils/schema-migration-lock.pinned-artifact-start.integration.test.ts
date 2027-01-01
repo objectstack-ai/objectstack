@@ -149,8 +149,9 @@ if (!PG_URL) {
         expect(tookMs).toBeLessThan(2 * WAIT_MS);
         expect([await validity('code'), await validity('stage')]).toEqual([false, null]);
         expect(gate).toHaveLength(3);
-        expect(gate[0]).toMatch(/index put off, because an older database transaction is still open: index '\w*code\w*' on "os46946_gate"\./);
-        expect(gate[1]).toContain(`migrated relax_not_null on ${T}.stage`);
+        expect(gate[0]).toContain(`migrated relax_not_null on ${T}.stage`);
+        // The one the sync waited for, which its build left INVALID, and the one it never began.
+        expect(gate[1]).toMatch(/index put off, because an older database transaction is still open: .*'\w*code\w*'.* INVALID/);
         expect(gate[2]).toMatch(/index put off, because an older database transaction is still open: .*'\w*stage\w*'/);
         expect(gate[2]).toContain(`The next start builds it, or 'os migrate apply' does.`);
       } finally {

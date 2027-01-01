@@ -130,3 +130,31 @@ describe('os package install — the organization customization package', () => 
     expect(out).not.toContain('installed-packages');
   });
 });
+
+// Each kind of install answers the unique rules stored rows keep out of force
+// in one list, `advisories`; the command says them whichever kind it was.
+describe('os package install — a unique rule the runtime left off', () => {
+  const ADVISORY = {
+    rule: 'unique-rule-not-in-force', severity: 'warning', where: 'object "crm_lead" · field "phone"',
+    path: 'objects.crm_lead.fields.phone', message: 'the rule text of the runtime', hint: 'the remedy text of the runtime',
+  };
+  const answered = { version: '0.1.0', versionId: 'local', installedAt: '2026-12-16T00:00:00.000Z', advisories: [ADVISORY] };
+
+  it.each([
+    ['a pair', { manifestId: PAIR, customizationPair: { basePackageId: 'com.example.showcase', packageId: PAIR, created: false, writable: true } }],
+    ['the organization customization', {
+      manifestId: 'com.objectstack.organization-customization',
+      organizationCustomization: { packageId: 'com.objectstack.organization-customization', namespace: 'org_customization', created: false, writable: true },
+    }],
+    ['an unmanaged copy', { manifestId: 'com.acme.crm', installMode: 'unmanaged', targetPackageId: 'com.acme.crm.base', copiedCount: 1, copied: [] }],
+    ['a package installed as code', { manifestId: 'com.acme.crm', hotLoaded: true }],
+  ])('%s: its rule, message and remedy, and the install still succeeds', async (_kind, data) => {
+    const exported = writePairExport();
+    dir = exported.dir;
+    stubRuntime({ ...answered, ...data });
+    const { out, exit } = await runInstall([exported.file]);
+    expect(exit).toBeUndefined();
+    expect(out).toContain(`${ADVISORY.rule}: ${ADVISORY.message}`);
+    expect(out).toContain(ADVISORY.hint);
+  });
+});

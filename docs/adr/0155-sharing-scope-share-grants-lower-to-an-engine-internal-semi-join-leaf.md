@@ -283,6 +283,22 @@ Name the set once, so every later sentence can point at it:
   storage rows that cannot run the leaf, which evaluate no leaf and so sit outside this invariant, share grants stop
   counting.
 
+> **Note (2026-12-27, PR [#45993](https://github.com/objectstack-ai/objectstack/pull/45993)) — a second leaf reads the
+> rows that name a business unit.** [ADR-0170](./0170-a-rules-grant-to-a-business-unit-is-one-row-matched-to-the-callers-units-at-read-time.md)
+> decided it, and that PR switched on the rows it reads. Where a deployment stores one row for the unit, a
+> sharing rule for a business unit writes rows whose `recipient_type` is `business_unit` or `unit_and_subordinates`.
+> G and its leaf `SharedRecordIds` are unchanged and do not read them. They are read by a leaf with its own brand,
+> `packages/spec/src/data/unit-shared-record-ids.ts#UnitSharedRecordIds`, as one more arm beside the share arm. Three
+> places of this record describe the state before that:
+>
+> - [The mechanism today](#the-mechanism-today-read-on-originmain-b8ac0e24) and
+>   [Alternatives considered](#alternatives-considered) say that only `user` rows are written and enforced. A unit row
+>   that a sharing rule wrote is enforced too.
+> - [Alternatives considered](#alternatives-considered) leaves unit recipients in the subquery out of scope. For units
+>   ADR-0170 took them up, with that second leaf. Groups and positions are still expanded into rows per person.
+> - [Question 1](#q1--the-tenant-scope-of-the-subquery), ruled A, holds for the rows G reads: they carry no
+>   organization predicate. A unit row is matched under the organization it carries (ADR-0170 P1).
+
 ### D1 — The leaf: its own brand, engine-internal, never authorable
 
 - **One more branded comparand, declared in spec.** `@objectstack/spec` declares it in `packages/spec/src/data/`
@@ -517,7 +533,7 @@ Three rows are not in question:
 |:--|:--|
 | `driver-sql`; `driver-sqlite-wasm` and the local Turso transport, which inherit it | compiles, in `packages/drivers/driver-sql/src/sql-driver.ts#applyFilterCondition`, beside the `ReadableIds` arm |
 | the Turso remote transport (`packages/drivers/driver-turso/src/remote-transport.ts#RemoteTransport`, an independent compiler) | compiles the same SQL |
-| `driver-memory` | evaluates in process, as it evaluates `ReadableIds` (`packages/drivers/driver-memory/src/memory-driver.ts#readableParentIds`): it reads the store's `sys_record_share` rows under the fixed predicate and member-tests them, unbounded and hashed once. It refuses a tenant-scoped call and a multi-tenant boot, so ① does not arise there |
+| `driver-memory` | evaluates in process, as it evaluates `ReadableIds` (`readableParentIds` in `memory-driver.ts`): it reads the store's `sys_record_share` rows under the fixed predicate and member-tests them, unbounded and hashed once. It refuses a tenant-scoped call and a multi-tenant boot, so ① does not arise there |
 
 `driver-memory`'s row is not the slower path Prime Directive 5 forbids. In-process evaluation is that driver's only
 way to answer anything, the engine's own suites run on it, and the card's plan builds it (item 7). The standing
@@ -540,6 +556,9 @@ compilers, the explainer's record pass, and the host class D4 recognises.
 > The `driver-memory` row above, Q2's closing sentence and plan step 6's "lands last" record the order the plan
 > expected. They stand as written, and this note records the order that happened. Once plan step 4 lands and the
 > driver declares the leaf, share grants on `driver-memory` count again, with no change to plugin-sharing.
+
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB is history from 19.2 on, which ships
+> without either driver (maintainer's decision of 2027-01-01).
 
 ### D6 — What the switch must show
 
@@ -649,7 +668,7 @@ recognises second. It is here because the same three answers apply to it.
 
 | Evaluator | If it keeps a list (L) | If it refuses | Recommended |
 |:--|:--|:--|:--|
-| `driver-mongodb` (`packages/drivers/driver-mongodb/src/mongodb-filter.ts#translateFilter`, which refuses `ReadableIds`) | Everything that works today keeps working, up to the bound. The engine keeps a second evaluation path and a completion read per operation | **R1**: every sharing-scoped read and predicate update fails with 500, rows the caller owns included, because the leaf is on every such operation. **R2**: owner, queue and approval access is unchanged; share grants on those objects stop counting and can no longer be created | **R2**, with R1 behind it |
+| `driver-mongodb` (`translateFilter` in `mongodb-filter.ts`, which refuses `ReadableIds`) | Everything that works today keeps working, up to the bound. The engine keeps a second evaluation path and a completion read per operation | **R1**: every sharing-scoped read and predicate update fails with 500, rows the caller owns included, because the leaf is on every such operation. **R2**: owner, queue and approval access is unchanged; share grants on those objects stop counting and can no longer be created | **R2**, with R1 behind it |
 | `driver-odata` (`packages/drivers/driver-odata/src/odata-driver.ts#refuseReadableIds`) | As above; the backend's own ceiling is its request length | As above | **R2**, with R1 behind it |
 | A driver this repository does not ship | As above, unless it declares that it evaluates the leaf | As above | **R2**, with R1 behind it |
 | An object bound to another datasource than `sys_record_share`. That includes a federated object that declares a real remote owner column, which keeps its shares today (`packages/plugins/plugin-sharing/src/sharing-service.ts#inertGrantReason`) | As above | As above | **R2**, with R1 behind it |

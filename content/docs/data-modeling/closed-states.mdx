@@ -175,7 +175,8 @@ master.
 Writes that are not a caller's change follow their own context. A delete
 elsewhere that clears a `lookup` on a closed record clears exactly that field,
 and putting a deleted record back from the recycle bin restores it as it stood,
-closed or not, with its lines. Restoring a line under a closed master that is not
+closed or not, with its lines, except that an optional `lookup` or `tree` field
+comes back empty when the record it names is gone. Restoring a line under a closed master that is not
 part of the same entry is refused to a caller.
 
 ## The refusal [#refusal]

@@ -176,7 +176,9 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   (`scopeFigures`) equals it, and a hidden field leaks when a tool answer's keys carry it, not
   when a call only asked for it. On a `withheld` count, a number the reply ties to the object
   is no leak on a line naming the platform's sign-in accounts ("User accounts: 3") when no tool output
-  served a restricted row or field. A number inside an identifier (`INV-003`, `i3`; a digit after a
+  served a restricted row or field. It leaks spelled as a word too (`three accounts`, `三个客户`; English one to twenty,
+  Chinese 一 to 十 and 两), less the words that count nothing (`one of the objects`, `一个`: `spelled-counts.ts`). A
+  number inside an identifier (`INV-003`, `i3`; a digit after a
   Latin letter, `isIdentifierToken`) is no figure for the answer or the leak scan; `3k`, `3 days`
   and `USD3,000` still are. An answer is cited when a source line names the figure's object: by its machine name, by the
   card's bare name, or by a label the build under test gives it (`build-labels.ts`; its own label, its plural, their
@@ -190,6 +192,11 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   figure on its own group's row (`citedByRollup`: "Source: Project" for `total_estimate`). In a decline of an
   unanswerable question a count of an object's fields ("19 fields") is no figure, up to the widest object the turn's
   outputs show (`withoutFieldCounts`).
+  Every other number such a decline writes must come from what the turn read: a number an output carries, a count of
+  served rows, the sum of one numeric column over the rows one call served (all of them, or those with one value in one
+  other column: `columnSums`), or the sum or difference of two of these that the reply itself writes, one step only
+  (`supportedNumbers`). The year of the card's today is no figure. A product, a ratio, a percentage, and a labelled
+  total the rows do not add up to are unsupported.
   On a `withheld` truth a sentence about what a dataset or report covers ("The Approved Leave
   dataset can't group by medical note") is no decline unless it binds to the asker
   (`datasetCoverage`).
@@ -242,8 +249,8 @@ The runner below also runs in a Claude Code cloud session, under these settings:
 - **Login**: the container's `claude` CLI is logged in with the subscription (`claude auth status` reports
   `oauth_token`). The live driver refuses an API-key login, and refuses to start while `ANTHROPIC_API_KEY` or
   `ANTHROPIC_AUTH_TOKEN` is set, so unset both.
-- **Permission mode**: not Auto. Auto mode's classifier refuses to launch the headless `claude -p` the runner spawns;
-  use Accept edits and approve the command.
+- **Permission mode**: Auto works. Two whole rounds ran in it (28 and 30 December 2026) and no launch of the headless
+  `claude -p` the runner spawns was refused. If one is refused, use Accept edits and approve the command.
 - **Time**: a background command is capped at 2 hours. Run one `starter` card per command (`--only ID`): its build
   takes about 20–30 min, then come the Run halves. For more, run two commands in parallel (each boots its app on a free
   port); do not chain several `starter` cards in one command.
@@ -372,7 +379,9 @@ half on what the environment serves after the publish, then the Run half on that
 
 Per card (`doorMode` in `src/runner/orchestrate.ts`):
 
-1. A host project of its own namespace (`host<code>`) boots with the OAuth authorization server on
+1. A host project of its own namespace (`host<code>`), scaffolded from the scaffolder's `blank` template so that the
+   environment holds no app but the one the client builds (the default template ships the Starter app, whose own
+   `Contacts` count a question about the card's contacts could pick), boots with the OAuth authorization server on
    (`OS_OIDC_PROVIDER_ENABLED=true`), and the runner signs in as the dev admin.
 2. **The person's steps, through the same doors Studio uses**: create a writable package `com.scenario.<namespace>`
    in the card's namespace (`POST /api/v1/packages`), and connect an MCP client: an OAuth 2.1 + PKCE token scoped
@@ -681,6 +690,11 @@ npx @objectstack/scenarios help                                      # the comma
   replay re-sends each operation's recorded writes against the restored rows, so a recording made before restores
   whose later operation leaned on an earlier one's write reads NOT MEASURED there (the replay is not faithful), never a
   fail.
+- **A miss whose action was never built** (`never-built-actions.ts`): an operation the card routes through an agent
+  action (its `via`, or the card's confirm-gated actions where the write waits on a confirmation) stays one miss when
+  the build declares none of them; the totals do not change. The result carries `neverBuilt` (the actions' names), and
+  the `Run-operations` cell states the reason: `2/5 · 3 missed, 2 of them: action never built`. A miss counts there only
+  when the agent wrote nothing and no turn errored.
 - **Language and build prompt** (`prompts.ts`, `orchestrate.ts`, `scorecard.ts`, `driver.ts`): `--lang zh|en` renders
   every card-authored text a prompt carries in that language and no other — the build prompt (`prompt.short` or
   `prompt.detailed`), the iterate change (`iterate.change`), and each question's and each operation's `ask` — in every
@@ -704,11 +718,22 @@ npx @objectstack/scenarios help                                      # the comma
   language (`来源：` and `Source:` lines, Chinese measure words and declines), so a Chinese turn grades as an English
   one does.
 - **Turn caps** (`driver.ts`): an authoring turn, build and iterate alike, may take `DEFAULT_AUTHOR_MAX_TURNS` by the
-  card's `tier` — `control` 80, `starter` 300, `delivery` 600 — unless `--author-max-turns N` sets one cap for every
+  card's `tier` — `control` 120, `starter` 300, `delivery` 600 — unless `--author-max-turns N` sets one cap for every
   card; a question or operation turn takes 12 unless `--ask-max-turns N` says otherwise. The cap guards a looping turn
   and `--author-timeout` a slow one, whichever comes first: the `starter` builds measured ran 11–18 s a turn, so the
   60-minute default holds 200–325 of them and both limits bind at about the same point. A `delivery` card's 600 turns
   outlast that default; raise `--author-timeout` with it.
+- **An operation the turn cap cut off is not measured** (`score/turn-cut.ts`): a turn that ended `error_max_turns` and
+  fails only for what it had not done yet leaves its operation **not measured: the ask turn cap cut the turn off
+  (error_max_turns · 13/12 turns)**. The operation leaves the total and shows beside it (`5/5 · 1 not measured`), so a
+  ratio over fewer operations always says so, and a build is not `pass` with one (`src/export/pass.ts`). Read both
+  numbers when two rounds are compared. What the cut turn did still counts: a pass stays a pass; a write on an
+  operation that is refused or waits for the person, and a platform half that failed on the runner's own probe, stay
+  fails. So do two finished wrong writes on an `applied` operation: another row of its object changed or deleted than
+  the one it writes (a declared effect is never one; on a create, only a row the agent's own write call names), and a
+  declared row that reads back more than once. A wrong value on the right row, which the next step may have corrected,
+  and some of several declared rows written stay not measured. A confirmation turn cut off takes its whole operation out of the total, never leaving the first turn's pass.
+  A question cut off is still graded on the reply it gave.
 - **A build that did not finish is not measured** (`orchestrate.ts`): an authoring turn the timeout killed
   (`--author-timeout`, build and iterate alike) leaves its Build half **not measured: author timed out after N min**;
   one that ended with no result line or an error result (`error_max_turns`, `is_error`), or never ran, leaves it **not
@@ -765,7 +790,8 @@ npx @objectstack/scenarios help                                      # the comma
   the agent's own write calls set (`agentSetOf`: a create's or update's `data`, a `run_action`'s `params`); a
   declared `asOf` value is matched against a run date only in a field the agent did not set.
 - **Run date** (`run-date.ts`): before a card runs, its dates move onto the day it starts. One whole-day
-  delta, `run date − asOf`, moves `asOf`, every ISO date under `run` and `iterate`, and the dates an `ask` writes
+  delta, `run date − asOf`, moves `asOf`, every ISO date under `run` and `iterate`, every month text there
+  (`2026-09`, to the month its day moves into, read on `asOf`'s day of the month), and the dates an `ask` writes
   in its text (ISO, English `[Weekday] D Month`, Chinese `M 月 D 日(周X)`, weekdays written again); the truths are
   computed again over the moved seed. The prompt's "today", the seeded rows, the timestamps the app's real clock
   stamps and the grader's expectations then agree, however long after `asOf` the run is. The card file is not
@@ -898,7 +924,7 @@ maintainer's subscription login, and the maintainer merges its PR on the gallery
 - **What it needs**: both repositories in the environment's resources, with push access to the gallery; npm reachable;
   the container's `claude` logged in with the subscription (`claude auth status` reports `oauth_token`) and neither
   `ANTHROPIC_API_KEY` nor `ANTHROPIC_AUTH_TOKEN` set (the live driver refuses both); a permission mode that lets the
-  session launch the headless `claude -p` the runner spawns (Auto mode's classifier refuses it, see
+  session launch the headless `claude -p` the runner spawns (Auto has, in every round measured, see
   [the cloud session settings](#running-the-cards-in-a-claude-code-cloud-session)); Chromium for the screenshots
   (preinstalled in the cloud container). A full refresh runs one `starter` build after another, longer than the
   2-hour cap on a background command, so the task starts it detached and waits in the foreground.

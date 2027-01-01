@@ -272,4 +272,28 @@ describe('the sharing plugin binds the guard on the table it registers (composed
     expectLoopRefusal(await setParent(engine, 'bu_root', 'bu_leaf').catch((e) => e));
     expect(await tree(engine)).toEqual({ bu_root: null, bu_leaf: 'bu_root' });
   });
+
+  it('a loop written while the plugins start, as seed data is, is refused with the same sentence', async () => {
+    let refused: unknown;
+    kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+    await kernel.use(sqliteDriverPlugin());
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.use({
+      name: 'test.seed', version: '1.0.0', dependencies: ['com.objectstack.engine.objectql'],
+      async init() {},
+      async start(ctx: PluginContext) {
+        const engine = ctx.getService<ObjectQL>('objectql');
+        // As the seed loader writes two rows that name each other: the first without its parent, which it gets last.
+        await engine.insert(BU, unit('bu_a', null), { context: SYS });
+        await engine.insert(BU, unit('bu_b', 'bu_a'), { context: SYS });
+        refused = await setParent(engine, 'bu_a', 'bu_b').catch((e) => e);
+      },
+    } as Plugin);
+    await kernel.bootstrap();
+
+    expectLoopRefusal(refused);
+    expect((refused as Error).message).toContain("Business unit 'bu_b' sits below 'bu_a'");
+    expect(await tree(kernel.getService<ObjectQL>('objectql'))).toEqual({ bu_a: null, bu_b: 'bu_a' });
+  });
 });

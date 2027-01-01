@@ -23,11 +23,7 @@
  * refused it, correctly. That gate is what still refuses it: the census is
  * #5704/#6664's and it outlived the freeze.
  *
- * The disposition taken was MIGRATE, not ledger. The two consumers a maintainer
- * ruled permanent are both kept because nothing can stand in for them: one needs
- * the SCHEMALESS arm of a divergence pin, the other needs a driver whose
- * `supports = {}` hands autonumber seeding back to the engine. Neither shape is
- * what this file needs. What it needs is a seam whose `execute()` RETURNS
+ * The disposition taken was MIGRATE, not ledger. What this file needs is a seam whose `execute()` RETURNS
  * without answering — one return value, not a capability profile — and
  * `packages/objectql/src/protocol-recorded-by-null.test.ts` already models
  * exactly that with a local `makeStubDriver` carrying `async execute() { return

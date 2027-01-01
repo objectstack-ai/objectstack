@@ -78,6 +78,7 @@
 // The repo's one notion of "blank" (`source.trim()`), shared with the evaluated
 // slots — never a second hand-written one here.
 import { NON_BLANK_STRING } from '../shared/refinement-projection';
+import type { AtRestToleratedRuleId } from './at-rest-tolerance';
 
 /**
  * The dialect a declared expression slot takes — and therefore what, if
@@ -1196,7 +1197,11 @@ export type StructuralConditionRefusal = FlowSlotRefusalOf<StructuralConditionRe
  * `config` it is anchored at, in the ledger's spelling (`conditions[0].label`,
  * `fields[1].options[0].value`, `collection`).
  */
-export type FlowNodeConfigRefusal = FlowSlotRefusalOf<FlowNodeConfigRefusalCode> & { readonly path: string };
+export type FlowNodeConfigRefusal = FlowSlotRefusalOf<FlowNodeConfigRefusalCode> & {
+  readonly path: string;
+  /** The rule of `AT_REST_TOLERATED_RULES` this refusal falls under, when it is one. */
+  readonly atRestRule?: AtRestToleratedRuleId;
+};
 
 /**
  * Keyed by code so the compiler holds {@link FLOW_SLOT_REFUSAL_CODES} equal to

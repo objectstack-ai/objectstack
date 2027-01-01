@@ -36,7 +36,11 @@ const compileFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
 
 describe('action-body-does-not-compile · the wrapper is the runtime\'s', () => {
   it('compiles the body inside `(async (input, ctx) => { SOURCE })`, source on the first line', () => {
-    expect(actionBodyFunctionExpression('return 1;')).toBe('(async (input, ctx) => { return 1; })');
+    expect(actionBodyFunctionExpression('return 1;')).toBe('(async (input, ctx) => { return 1;\n})');
+  });
+
+  it('accepts a source that ends in a line comment, which does not comment out the closing brace', () => {
+    expect(validateActionBodyCompiles({ actions: [scriptAction('close', 'return input.a;\n// done')] })).toEqual([]);
   });
 
   it('refuses the card\'s body: `input` declared again is a SyntaxError in that wrapper', () => {

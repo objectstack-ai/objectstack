@@ -18,7 +18,7 @@
     },
     "defaultDatasource": {
       "status": "live",
-      "evidence": "packages/objectql/src/engine.ts#resolveDatasourceBinding (limb 4 of the routing precedence — `const packageDatasource = manifest?.defaultDatasource`, taken only when the object declares none of its own and no mapping or lifecycle rule already claimed it, and only when a driver of that name is registered)",
+      "evidence": "packages/objectql/src/engine.ts#resolveDatasourceBinding (limb 4 of the routing precedence — `const packageDatasource = manifest?.defaultDatasource`, taken only when the object declares none of its own and no mapping or lifecycle rule already claimed it, and only when a driver of that name is registered, or its connect is under way, failed or refused by policy, where the package's objects are refused)",
       "verifiedAt": "2026-08-28",
       "evidenceScope": "in-repo",
       "note": "2026-08-28: RE-ANCHORED (commit 9ee2dcfbd) and REPOINTED — `engine.ts:6337` is in range of this 13593-line file and lands in a docblock about secret-field resolution for privileged server-side consumers, ~400 lines short of the read. The consuming symbol is the same `resolveDatasourceBinding` the `object.datasource` entry was re-anchored to in batch 1 of this card: one precedence function reads the object key at limb 1 and this manifest key at limb 4, which the two rotted lines obscured by pointing at unrelated places in different files. Re-closed by hand against c459da6bc."

@@ -2107,6 +2107,7 @@ const zhHant = {
         placeholder: '選一個欄位',
         addLayer: '再分一層',
         removeLayer: '去掉這一層',
+        hideSubtotals: '不顯示小計',
         hideZeroRows: '不列出所有數字都為 0 的行',
       },
       chart: {
@@ -5176,6 +5177,7 @@ const zhHant = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: '確定要刪除此記錄嗎？',
     restoredNamed: '{{label}}“{{name}}”已恢復',
+    restoredEmptied: '以下欄位中指向已刪除記錄的關聯已清除：{{fields}}。',
     restoreSuccess: '{{label}}已恢復',
     restoreFailed: '恢復{{label}}失敗',
     deleteConfirmTitle: '刪除{{label}}“{{name}}”？',
@@ -5838,42 +5840,6 @@ const zhHant = {
       productionLimitBody:
         '每個組織只有一個系統。如果還需要，可以新建一個組織，或者聯絡我們瞭解企業版方案。',
       contactSalesCta: '聯絡銷售',
-    },
-  },
-  cloudConnection: {
-    checking: '正在檢查連線…',
-    retry: '重試',
-    errors: {
-      expired: '請求在獲批前已過期，請重新開始。',
-      accessDenied: '連線請求已被拒絕，請重新開始。',
-      bindFailed: '繫結失敗。',
-      deviceCodeFailed: '裝置碼請求失敗。',
-    },
-    waiting: {
-      popupOpened: '請在剛開啟的視窗中批准此連線——本頁面會自動更新。',
-      polling: '正在等待雲端控制台批准…',
-      openApproval: '開啟批准頁面',
-      copy: '複製',
-      copied: '已複製',
-      codePrefilled: '批准頁面已自動填入該程式碼。',
-      openItHere: '視窗沒有出現？點此開啟',
-      cancel: '取消',
-    },
-    bound: {
-      title: '已連線到 ObjectOS Cloud',
-      runtime: '執行環境',
-      organization: '組織',
-      approvedBy: '批准人',
-      runtimeId: '執行環境 ID',
-      environment: '系統',
-      since: '連線於',
-      privatePackages: '組織的私有包現已顯示在應用市場的「你的組織」分類下。',
-      disconnect: '斷開連線',
-    },
-    unbound: {
-      title: '未連線',
-      body: '此執行環境尚未連線到控制平面。點選「連線」會在新視窗中開啟你的雲賬戶，只需點選一次即可批准連線——無需在本頁面輸入任何 ID 或憑據。',
-      connect: '連線',
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace

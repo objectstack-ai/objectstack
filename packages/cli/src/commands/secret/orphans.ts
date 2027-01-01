@@ -18,6 +18,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { oneShotSettingsPlugins } from '../../utils/one-shot-settings.js';
 import { absentTableReads, secretUnionReadView } from '../../utils/absent-table-reads.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -237,8 +238,10 @@ export default class SecretOrphans extends Command {
         // takes: `deferSchemaDdl` holds schema DDL back on every SQL
         // datasource, and `readOnlyProbe` keeps a missing sqlite file from
         // being created. `--delete` keeps the plain boot: it deletes rows.
-        ...(flags.delete ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        // A remote libSQL database has a boot of its own: see `previewedBoot`.
+        ...previewedBoot(flags.delete),
       });
+      await settleMissingSchema(stack, { write: flags.delete, json: json, flag: '--delete' });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (json) { await emitJson({ error: 'boot_failed', message, ...errorCodeFields(error) }, 1, { compact: true }); return; }

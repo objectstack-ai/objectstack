@@ -160,7 +160,7 @@ jobs:
       # convention ("first claim comment wins") already in .claude/skills/.
       #
       # Scope: same-repo references only (bare `#N` and qualified `<this repo>#N`).
-      # Cross-repo references are the cross-repo-issue-closer's territory, and a
+      # An issue of another repository is closed by hand, with a link to the fix; a
       # duplicate across repos cannot be resolved by failing one side's CI anyway.
       #
       # Gated to the pull_request leg: a merge-queue event carries no pull request,

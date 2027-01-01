@@ -19,7 +19,7 @@ import type {
     HttpResponseObserver,
     HttpResponseObservation,
 } from '@objectstack/core';
-import type { Logger } from '@objectstack/spec/contracts';
+import type { Logger, RequestIdOptions } from '@objectstack/spec/contracts';
 import type { Context } from 'hono';
 import {
     currentPerfTiming,
@@ -58,6 +58,7 @@ import {
 } from './body-limit';
 import { compressResponse } from './response-compression';
 import { installApiNoindex } from './api-noindex';
+import { installRequestId, type RequestIds } from './request-id';
 import { installCredentialedAnswerCache, type ApiNamespaceReach } from './credentialed-answer-cache';
 // The ADR-0112 wire vocabulary, read as DATA rather than restated: `ErrorCode`
 // is the closed union (`StandardErrorCode` ∪ `ERROR_CODE_LEDGER`) a registered
@@ -832,6 +833,8 @@ export class HonoHttpServer implements IHttpServer {
     private maxRequestBodyBytes: number = resolveMaxRequestBodyBytes();
     /** The reach of the credentialed-answer lane, fed by {@link addApiNamespace}. */
     private readonly credentialedAnswerReach: ApiNamespaceReach;
+    /** The id of each request, and how ids are named and made (`./request-id.ts`). */
+    private readonly requestIds: RequestIds;
 
     constructor(
         private port: number = 3000,
@@ -856,6 +859,8 @@ export class HonoHttpServer implements IHttpServer {
         this.installErrorEnvelopeSeam();
         this.installResponseCompressionSeam();
         this.installSessionReadIsolationSeam();
+        // Ahead of every gate and route, so a refusal carries the id too.
+        this.requestIds = installRequestId(this.app);
         // Inside the compression seam, ahead of every other middleware and
         // route, so every reader of a request body reads through the limit.
         installRequestBodyLimit(this.app, () => this.maxRequestBodyBytes);
@@ -882,6 +887,13 @@ export class HonoHttpServer implements IHttpServer {
      */
     addApiNamespace(prefix: string): void {
         this.credentialedAnswerReach.add(prefix);
+    }
+
+    /** `IHttpServer.configureRequestId`: the id's header name and generator, for every route. */
+    configureRequestId(options: RequestIdOptions): void {
+        if (!this.requestIds.configure(options)) {
+            this.logger.warn('The configured request id header is not a valid header name; X-Request-Id is used instead', { header: options.header });
+        }
     }
 
     /**
@@ -1121,6 +1133,7 @@ export class HonoHttpServer implements IHttpServer {
              * deliberately, never substitute a header.
              */
             remoteAddress: readRemoteAddress(c),
+            requestId: this.requestIds.of(c),
         };
 
         let capturedResponse: any;
@@ -1908,6 +1921,7 @@ export class HonoHttpServer implements IHttpServer {
                  * consumers must treat it as optional.
                  */
                 remoteAddress: readRemoteAddress(c),
+                requestId: this.requestIds.of(c),
             } as any;
 
             let responded = false;
@@ -2259,7 +2273,7 @@ export class HonoHttpServer implements IHttpServer {
         if (!outgoing) return answer;
         if (!(answer instanceof Promise)) return this.noteAnswer(answer, outgoing);
         return new Promise<Response>((resolve, reject) => {
-            this.windowRefusals.set(outgoing, () => resolve(drainWindowRefusal()));
+            this.windowRefusals.set(outgoing, () => resolve(this.requestIds.stamp(request, drainWindowRefusal())));
             answer.then(
                 (response) => {
                     this.windowRefusals.delete(outgoing);

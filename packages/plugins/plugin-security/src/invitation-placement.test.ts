@@ -462,6 +462,36 @@ describe("assertIssuable — an organization administrator's invitation stays in
     expect(err.message).toMatch(/position 'plant_superuser' carries permission set 'admin_full_access'.*by name/);
   });
 
+  it('a position the security catalog does not hold: refused once by name past the gate, and a stored one is still applied', async () => {
+    const svc = makeOrganizationService();
+    const issue = (actorUserId: string, positions: string[]) => svc
+      .assertIssuable({ intent: { businessUnitId: 'bu_plant_a', positions }, actorUserId, organizationId: 'org_1' })
+      .then(() => null, (e: any) => e);
+
+    // An issuer the gate lets through (a platform administrator).
+    const admitted = makeService({ ql: bindTestSecurityCatalog(organizationStore(), { positions: [{ name: 'qc_inspector' }] }) });
+    const err: any = await admitted.svc
+      .assertIssuable({ intent: { businessUnitId: null, positions: ['qc_inspector', 'nope', 'nope'] }, organizationId: 'org_1' })
+      .then(() => null, (e) => e);
+    expect(err?.code).toBe('VALIDATION_FAILED');
+    expect(err.fields).toEqual([expect.objectContaining({ field: 'positions', code: 'reference_not_found', value: 'nope' })]);
+
+    // The gate answers first, as it does for the assignment itself: an
+    // organization administrator and a delegate may hand out only what is shown
+    // to be inside their bounds, and a person with no scope is told the same of
+    // any name.
+    expect((await issue('u_org_admin', ['nope']))?.code).toBe('PERMISSION_DENIED');
+    const delegate = await issue('u_delegate', ['nope']);
+    expect(delegate?.code).toBe('DELEGATION_SCOPE_VIOLATION');
+    const [known, unknown] = [await issue('u_nobody', ['qc_inspector']), await issue('u_nobody', ['nope'])];
+    expect(known?.code).toBe('PERMISSION_DENIED');
+    expect([unknown?.code, unknown?.message]).toEqual([known.code, known.message]);
+
+    const stored = { businessUnitId: 'bu_plant_a', positions: ['nope'] };
+    expect(await svc.apply({ intent: stored, userId: 'u', organizationId: 'org_1', grantedBy: 'u_org_admin' }))
+      .toEqual({ created: 1, skipped: 0 });
+  });
+
   it('a unit with no position: its own organization is issuable, another is refused', async () => {
     const invite = (businessUnitId: string) => makeOrganizationService().assertIssuable({
       intent: { businessUnitId, positions: [] },

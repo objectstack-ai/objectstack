@@ -27,7 +27,6 @@
  * | approval-expression-invalid                | error/info | #3447 P2 closed-root expressions |
  * | approval-expression-no-empty-policy        | info     | #3447 P2 empty-slate policy |
  * | approval-decision-outputs-reserved         | error    | #3447 P2 resume envelope   |
- * | approval-approver-cross-org-unsupported    | error    | ADR-0105 D9 targeting      |
  * | approval-approver-platform-admin-authored  | error    | save door only (see below) |
  * | approval-detail-editable-while-pending     | warning  | detail-row lock follows master_detail only |
  * | approval-exclude-field-unknown             | error    | excludeUsersInFields names no stored field (#46497) |
@@ -50,7 +49,6 @@ import {
   APPROVAL_NODE_TYPE,
   DEPRECATED_APPROVER_TYPES,
   APPROVER_VALUE_BINDINGS,
-  approverTypeIsOrgScoped,
   canonicalApproverType,
   normalizeDecisionOutputs,
 } from '@objectstack/spec/automation';
@@ -72,7 +70,6 @@ export const APPROVAL_APPROVERS_MAY_RESOLVE_EMPTY = 'approval-approvers-may-reso
 export const APPROVAL_EXPRESSION_INVALID = 'approval-expression-invalid';
 export const APPROVAL_EXPRESSION_NO_EMPTY_POLICY = 'approval-expression-no-empty-policy';
 export const APPROVAL_DECISION_OUTPUTS_RESERVED = 'approval-decision-outputs-reserved';
-export const APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED = 'approval-approver-cross-org-unsupported';
 export const APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED = 'approval-approver-platform-admin-authored';
 /** [#46497] `excludeUsersInFields` names a field the record does not have: the approval node would refuse to open. */
 export const APPROVAL_EXCLUDE_FIELD_UNKNOWN = 'approval-exclude-field-unknown';
@@ -736,31 +733,6 @@ export function validateApprovalApprovers(
               `Route to people the engine can expand: ` +
               `{ type: ${EXPANDABLE_GROUP_TYPES.map((t) => `'${t}'`).join(' | ')}, ... }.`,
             userTextParams: { flow: flowLabel, node: nodeLabel, type, routes: EXPANDABLE_GROUP_TYPES.join(', ') },
-          });
-        }
-
-        // [ADR-0105 D9] Cross-organization targeting on a type that has no
-        // organization-scoped directory. `user` / `field` / `manager` name a
-        // person outright and `team` membership carries no organization, so the
-        // declaration cannot narrow anything — it is a misunderstanding of what
-        // the field does, and the runtime refuses it. Error, not warning: this
-        // is a certain authoring mistake with a certain fix, and letting it
-        // reach the runtime turns author time into an incident.
-        const declaredOrg = (a as AnyRec).organization;
-        if (typeof declaredOrg === 'string' && declaredOrg.trim() !== ''
-          && ApproverType.options.includes(canonical as never)
-          && !approverTypeIsOrgScoped(canonical)) {
-          findings.push({
-            severity: 'error',
-            rule: APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
-            where,
-            path: `${path}.organization`,
-            message:
-              `approver type '${type}' does not resolve through an organization directory, so ` +
-              `'organization: ${declaredOrg}' has no effect (ADR-0105 D9) — the runtime refuses it.`,
-            hint:
-              `Drop 'organization' here. Cross-organization targeting applies to ` +
-              `'position', 'org_membership_level', 'department', 'queue' and 'expression' approvers.`,
           });
         }
       }

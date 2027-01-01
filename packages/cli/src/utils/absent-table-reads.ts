@@ -17,7 +17,8 @@ import type { SecretReferenceEngineLike } from './secret-reference-union.js';
  * does not exist stores nothing, so the true answer to a read of it is no rows.
  *
  * This is the one place a door asks. It wraps {@link SchemaStack.tableAbsent}:
- * ⛔ it recognises no refused read of an ordinary table, so a table that exists
+ * ⛔ on a boot that measured its tables it recognises no refused read of an
+ * ordinary table (for one that did not, see the last section), so a table that exists
  * but lacks a column (`add_columns`), or any other refused read, is still issued
  * and still reported as it always was. A write mode that
  * boots plain measures nothing, so every read is real there.
@@ -35,6 +36,15 @@ import type { SecretReferenceEngineLike } from './secret-reference-union.js';
  * the read is issued, and only its missing-table refusal, recognised with the
  * shared `isMissingTableError` predicate for that object alone, reads as no
  * rows. The caller says which objects those are with `schemaOf`.
+ *
+ * ## The boot that measures nothing: a skipped schema sync
+ *
+ * On the Turso REMOTE transport a boot may skip the schema sync instead of
+ * holding it back (`SchemaStack.schemaSync` `'skipped'`), and then no table is
+ * measured. A command that answers a missing table with no rows on a local
+ * database, and whose `--apply` creates the tables it reads or which has none,
+ * asks for `whereUnmeasured`: there every read is issued, and its missing-table
+ * refusal reads as no rows, as for a rotation-managed object ([#47324]).
  */
 export interface AbsentTableReads {
   /**
@@ -45,8 +55,9 @@ export interface AbsentTableReads {
   absent(object: string): boolean;
   /**
    * Issue `read` for `object`, or answer no rows for it without issuing it
-   * ({@link absent}), or, for a rotation-managed object only, answer no rows
-   * for the refusal of a table that is not there.
+   * ({@link absent}), or, for a rotation-managed object and with
+   * `whereUnmeasured`, answer no rows for the refusal of a table that is not
+   * there.
    */
   rows<T>(object: string, read: () => Promise<T[]>): Promise<T[]>;
   /** The line naming every table that was read as no rows, or `null` when none was. */
@@ -66,11 +77,14 @@ export function isRotationManaged(schema: unknown): boolean {
 }
 
 export function absentTableReads(
-  stack: Pick<SchemaStack, 'tableAbsent'>,
+  stack: Pick<SchemaStack, 'tableAbsent'> & Partial<Pick<SchemaStack, 'schemaSync'>>,
   /** The registered schema of an object, when the caller can look one up. */
   schemaOf?: (object: string) => unknown,
+  /** Where the boot skipped the schema sync: read any missing table as no rows (see above). */
+  options: { readonly whereUnmeasured?: boolean } = {},
 ): AbsentTableReads {
   const notRead = new Set<string>();
+  const unmeasured = options.whereUnmeasured === true && stack.schemaSync === 'skipped';
   const rotationManaged = (object: string): boolean => {
     try {
       return isRotationManaged(schemaOf?.(object));
@@ -92,7 +106,7 @@ export function absentTableReads(
     absent,
     rows: async (object, read) => {
       if (absent(object)) return [];
-      if (!rotationManaged(object)) return read();
+      if (!unmeasured && !rotationManaged(object)) return read();
       try {
         return await read();
       } catch (error) {

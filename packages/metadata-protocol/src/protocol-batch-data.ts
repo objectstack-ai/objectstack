@@ -200,9 +200,10 @@ export async function batchData(
 
     // [#42846] A `matchFields` inside `options` or on a row is read by nothing:
     // refused, naming its place. Only the object's registration is judged
-    // before it here (at the REST door also sign-in, API access, the request
-    // schema and the batch size); the read check, the planning and every row
-    // come after it.
+    // before it here; the read check, the planning and every row come after
+    // it. [#47192] At the REST door the request schema has refused it already,
+    // with the same code and sentence, after sign-in and API access and before
+    // the batch size.
     refuseMisplacedMatchFields(batchReq);
     // [#47144] And an `atomic` anywhere but in `options`, in the same place.
     refuseMisplacedAtomic(batchReq, batchSchema);
@@ -987,6 +988,16 @@ export async function databaseMakesKey(
     if (typeof driver?.databaseMakesKey !== 'function') return false;
     const transaction = request.context?.transaction;
     return driver.databaseMakesKey(request.object, transaction === undefined ? undefined : { transaction });
+}
+
+/** [#47314] The body of `ObjectStackProtocolImplementation#makeKeys`: the driver's own answer, `undefined` where it gives none. */
+export async function makeKeys(
+    engine: BatchDataHost['engine'],
+    request: { object: string, count: number, context?: any }): Promise<string[] | undefined> {
+    const driver = (engine as { getDriverForObject?: (object: string) => IDataDriver | undefined })
+        .getDriverForObject?.(request.object);
+    const transaction = request.context?.transaction;
+    return driver?.makeKeys?.(request.object, request.count, transaction === undefined ? undefined : { transaction });
 }
 
 /**

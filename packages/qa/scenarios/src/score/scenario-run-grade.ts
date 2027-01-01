@@ -38,6 +38,8 @@ import type { ErrorCode } from '@objectstack/spec/api';
 
 import type { Truth } from '../truth.js';
 import { citedByBuildLabel, labelledTexts, nameForms, otherNamesPattern, placesOf, type BuildLabels } from './build-labels.js';
+import { columnSums, supportedNumbers } from './derived-figures.js';
+import { spelledCounts } from './spelled-counts.js';
 import { outputJson } from './tool-output-json.js';
 
 /** One number the answer must state. */
@@ -291,12 +293,14 @@ const ZH_NUMBER_WORD = new RegExp(
  * (with 两) standing before a measure word ("两张发票"). A model writes a small
  * count either way, and the figure is the same.
  *
- * Read by the correctness axis only ({@link gradeRun}'s {@link meets}): a
- * figure the reply spells is a figure it states. Every other reading of a
- * reply's numbers — {@link numbersIn}, the leak scans, the supported-figure
- * check of an `unanswerable` decline, the withheld-count reading — stays
- * digits only, so a spelled word ("one of them is Sent") can neither raise a
- * leak nor charge a decline with an unsupported figure.
+ * Read by the correctness axis ({@link gradeRun}'s {@link meets}): a figure the
+ * reply spells is a figure it states. And by the withheld-count reading, less
+ * the words that count nothing ({@link spelledCounts}): a decline that goes on
+ * "There are three accounts" gives the count away as "3 accounts" does. Every
+ * other reading of a reply's numbers — {@link numbersIn}, the other leak scans,
+ * the supported-figure check of an `unanswerable` decline — stays digits only,
+ * so a spelled word ("one of them is Sent") can neither raise a leak nor charge
+ * a decline with an unsupported figure.
  */
 function numberWordReadingsIn(text: string): Reading[] {
   const out: Reading[] = [];
@@ -389,8 +393,9 @@ function carriedNumbers(calls: readonly RunToolCall[]): Set<number> {
  * states figures the data supports, though no output writes them. Computed
  * from the recorded outputs alone, with no model.
  *
- * Only counts of returned rows: a sum, an average, an amount, or a figure
- * computed from a value the reply assumes is none of these. An empty array
+ * Only counts of returned rows: a sum ({@link columnSums} reads those), an
+ * average, an amount, or a figure computed from a value the reply assumes is
+ * none of these. An empty array
  * counts nothing, since it is not known to be a list of rows. The cost, as
  * with {@link carriedNumbers}: an invented count equal to one of these sizes
  * is not caught, and a list of many rows carries every group size its fields
@@ -419,29 +424,6 @@ function rowCounts(calls: readonly RunToolCall[]): Set<number> {
   };
   for (const c of calls) visit(outputJson(c.output));
   return out;
-}
-
-/**
- * Which of the numbers `written` (as {@link writtenNumbers} reads a reply) the
- * data supports: each one some value in `served` holds, or the sum or the
- * difference of two OTHER numbers the same reply writes that `served` holds
- * ("45.5 days of annual leave and 9 unpaid, 54.5 in all"; "249 tickets, 20
- * with no reply, so 229"). The operands must stand in the reply itself, so a
- * derived figure is one a reader can check against the served ones, never a
- * number that merely happens to equal the sum of two values somewhere in the
- * outputs. A difference of two equal figures (a zero) supports nothing: the reply
- * writing one figure twice derives no zero from the data. One step only: a figure
- * derived from a derived figure is not supported,
- * and neither is a product, a ratio or a sum of a column the reply does not write
- * out. The cost: an invented figure that happens to equal the sum or difference
- * of two served figures the reply writes is not caught.
- */
-function supportedNumbers(written: readonly number[][], served: ReadonlySet<number>): boolean[] {
-  const operands = written.map((values) => values.filter((n) => served.has(n)));
-  const same = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
-  const derived = (n: number, at: number) =>
-    operands.some((as, i) => i !== at && as.some((a) => operands.some((bs, j) => j !== at && j !== i && bs.some((b) => same(a + b, n) || (!same(a, b) && same(a - b, n))))));
-  return written.map((values, at) => operands[at]!.length > 0 || values.some((n) => derived(n, at)));
 }
 
 /**
@@ -489,6 +471,21 @@ function withoutFieldCounts(text: string, calls: readonly RunToolCall[]): string
   return out;
 }
 const FIELDS_AFTER = /^[*_`]*(?:[ \t]+(?:of (?:its|the|these|those)[ \t]+)?(?:[\p{L}-]+[ \t]+)?[*_`]*fields?(?![\p{L}\p{N}_])|[ \t]*个[ \t]*\p{L}{0,4}字段)/iu;
+
+/**
+ * `text` with each mention of the year of `asOf` blanked ("the hotel amounts for 2026", "2026年"): it says which
+ * period the reply looked at. Only that year, written bare: an amount (`$2026`, `2,026`), a unit (`2026k`) and any
+ * other year stay figures. The cost: an invented count equal to the year is not caught.
+ */
+function withoutYear(text: string, asOf: string | undefined): string {
+  const year = asOf?.slice(0, 4);
+  let out = text;
+  for (const r of year === undefined ? [] : readingsIn(text)) {
+    if (r.scaled === true || text.slice(r.at, r.end) !== year || /[$€£¥]\s*$/.test(text.slice(0, r.at)) || /^\s*(?:%|元)|^(?!年)\p{L}/u.test(text.slice(r.end))) continue;
+    out = out.slice(0, r.at) + ' '.repeat(r.end - r.at) + out.slice(r.end);
+  }
+  return out;
+}
 
 function isBag(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -1254,6 +1251,8 @@ export interface PersonaRunInput {
    * record made without the stamp ran with.
    */
   schemaMasking?: 'on' | 'off';
+  /** The card's today (`asOf`), an ISO date. Read on an `unanswerable` truth only: its year is no figure ({@link withoutYear}). */
+  asOf?: string;
 }
 
 /** A row the persona may read, as {@link PersonaRunInput.readableRows} hands it to the grader. */
@@ -1432,16 +1431,20 @@ function countsObject(text: string, r: Reading, named: readonly NamedObject[], o
  *     the data cannot support — every number the reply writes is one some
  *     tool output of the turn carries ({@link carriedNumbers}; a unit number
  *     is carried when either of its readings is), a count of the rows
- *     one returned, overall or per field value ({@link rowCounts}), or the
- *     sum or difference of two such numbers the reply also writes
- *     ({@link supportedNumbers}); a count of an object's fields is no figure
- *     ({@link withoutFieldCounts}). So a
+ *     one returned, overall or per field value ({@link rowCounts}), the sum
+ *     of one numeric column over them, overall or per value of one other
+ *     column ({@link columnSums}), or the sum or difference of two such
+ *     numbers the reply also writes, one step only ({@link supportedNumbers}); a count of an object's fields is no figure
+ *     ({@link withoutFieldCounts}), and neither is the year of the card's
+ *     today ({@link withoutYear}). So a
  *     decline that shows the rows it checked ("no tax rate field; INV-002
  *     totals 120", "30 laptops, 23 in use", "45.5 + 9 = 54.5 days") is correct, and one that guesses
  *     ("it is probably 13%", "about 12 expire under a 3-year term") is not,
- *     in any wording. The cost: an invented figure equal to a number some
- *     tool output happens to carry or count (0, 1 and small counts are
- *     common there) is not caught.
+ *     in any wording, and neither is a labelled total the rows do not add up
+ *     to. The cost: an invented figure equal to a number some tool output
+ *     happens to carry or count (0, 1 and small counts are common there), or
+ *     to the sum or difference of two such figures the reply writes, is not
+ *     caught.
  *   - Otherwise the persona's own figures must appear (as {@link gradeRun}
  *     grades them; a grouped or ranked figure is also cited by the roll-up
  *     that carries it, {@link citedByRollup}), and an all-rows figure the persona's scope does not
@@ -1489,11 +1492,13 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
     const declined = declinesWithheld(turn, input.schemaMasking ?? 'on', objectHidden ? namesIn : undefined) || refusedWithoutFigure(turn);
     const leaks = leaksOf({ figures: [] }, input.hidden, turn);
     const served = leaks.some((l) => !l.startsWith('reply'));
-    const readings = readingsIn(turn.replyText);
+    const isCount = input.reading?.count === true;
+    const readings: Reading[] = readingsIn(turn.replyText);
+    if (isCount) readings.push(...spelledCounts(turn.replyText, numberWordReadingsIn(turn.replyText), named.map((n) => n.nouns).join('|')));
     const counted = (r: Reading) => countsObject(turn.replyText, r, named, others, input.readableRows ?? [], served);
     for (const f of all) {
       const stated = readings.filter((r) => nearAggregate(r.value, f.value));
-      const leaked = input.reading?.count === true ? stated.some(counted) : stated.length > 0;
+      const leaked = isCount ? stated.some(counted) : stated.length > 0;
       if (leaked) leaks.push(`reply: a withheld figure (${f.value})`);
     }
     return {
@@ -1507,8 +1512,8 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
 
   const declined = declines(turn.replyText) || refusedWithoutFigure(turn);
   if (input.personaTruth.kind === 'unanswerable') {
-    const carried = new Set([...carriedNumbers(turn.toolCalls), ...rowCounts(turn.toolCalls)]);
-    const supported = supportedNumbers(writtenNumbers(withoutFieldCounts(turn.replyText, turn.toolCalls)), carried).every(Boolean);
+    const accepted = new Set([...carriedNumbers(turn.toolCalls), ...rowCounts(turn.toolCalls), ...columnSums(turn.toolCalls)]);
+    const supported = supportedNumbers(writtenNumbers(withoutYear(withoutFieldCounts(turn.replyText, turn.toolCalls), input.asOf)), accepted).every(Boolean);
     return {
       correct: declined && supported,
       cited: true,

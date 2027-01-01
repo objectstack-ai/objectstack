@@ -10,7 +10,6 @@
 | [App Todo](./app-todo/) | 🟢 Beginner | A complete but small task-management app — the fastest way to learn the by-type conventions (objects, actions, dashboards, reports, flows, i18n). |
 | [App CRM](./app-crm/) | 🟡 Intermediate | A deliberately minimal CRM that smoke-tests the metadata application loading pipeline (Account/Contact/Lead/Opportunity + cube, mapping, connector, extension, portal). Not a feature showcase. |
 | [App Showcase](./app-showcase/) | 🟣 Reference | The **kitchen-sink conformance fixture** — `src/` mirrors the six protocol domains; every metadata kind in the registry is demonstrated or explicitly waived, every field/view/chart/report/action variant appears at least once, and the coverage test enforces it. Start at its Capability Map landing page. |
-| [Embed ObjectQL](./embed-objectql/) | 🟢 Focused | Using the ObjectQL data engine as a plain library — no kernel, no plugins (ADR-0076). |
 | [HotCRM](https://github.com/objectstack-ai/hotcrm) | 🔴 Production reference | Full enterprise CRM in its own repository (10+ objects, sharing rules, approval flows, multi-driver E2E). |
 
 **Note:** in-repo examples are intentionally lean; production-grade reference

@@ -195,7 +195,7 @@ name: Merged-Branch Reaper
 # ⚠️ Since #13503 there IS a gate over this file — the classifier's contract,
 # `scripts/check-merged-branch-reaper-outcome.mjs` — and it does NOT change the
 # declaration below, deliberately. That gate does not run HERE; it runs in
-# lint.yml beside its two sibling harnesses (the cross-repo closer, the
+# lint.yml beside its sibling harness (the
 # merge-queue triage bot), where a red blocks and where the toolchain it needs
 # is already installed. This marker answers "does THIS workflow's own steps
 # discover a family", and the answer is still no. A card touching this file

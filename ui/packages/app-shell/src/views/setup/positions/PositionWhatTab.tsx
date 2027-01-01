@@ -78,7 +78,7 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
   const { items: objectItems } = useMetadataType('object');
   // The capability labels Setup's permission-set page shows (`GET /meta/capability`).
   const { items: capabilityItems } = useMetadataType('capability');
-  // A platform capability is named from the locale pack, any other by its registry label (objectstack#41608).
+  // A platform capability is named from the locale pack, any other by its served label, in the reader's language when its app translates it (objectstack#41608, #47663).
   const capabilityLabel = useCapabilityLabel();
 
   const objectLabels = React.useMemo(() => {

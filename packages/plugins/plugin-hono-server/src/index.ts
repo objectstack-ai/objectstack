@@ -7,6 +7,7 @@ export * from './pattern-matcher';
 export * from './cors-admission';
 export * from './route-pattern';
 export { installApiNoindex } from './api-noindex';
+export { installRequestId, type RequestIds } from './request-id';
 export {
     CREDENTIALED_ANSWER_CACHE_CONTROL,
     CREDENTIAL_REQUEST_HEADERS,

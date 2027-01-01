@@ -19,7 +19,7 @@
  * One resolution order, two shapes of answer.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ObjectSchema } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
 
@@ -188,6 +188,55 @@ describe('resolveEffectiveDatasource — one name per routing step (#5288)', () 
     // store, and that is what both the driver lookup and the name report.
     expect(engine.resolveEffectiveDatasource('invoice')).toBeUndefined();
     expect(engine.getDriverForObject('invoice')).toBe(primary);
+  });
+
+  // ── [#47568] A package default whose connect failed, or that a policy blocks ──
+
+  const led = (manifest: Record<string, unknown> = {}) => engine.registerApp({
+    id: 'com.example.led', name: 'led', defaultDatasource: 'ledger', objects: [{ name: 'led_note', fields: {} }], ...manifest,
+  });
+  const asSystem = { context: { isSystem: true } } as never;
+
+  it.each(['failed', 'blocked'] as const)('[#47568] refuses a package\'s objects while its default datasource is %s, and the default driver is never asked', async (kind) => {
+    const asked = ['find', 'findOne', 'create', 'update', 'delete', 'count', 'bulkCreate', 'bulkUpdate', 'bulkDelete']
+      .map((method) => vi.spyOn(primary, method));
+    led();
+    engine.markDatasourceUnavailable({ name: 'ledger', kind });
+
+    expect(engine.resolveEffectiveDatasource('led_note')).toBe('ledger');
+    expect(engine.getDriverForObject('led_note')).toBeUndefined();
+    const doors: Array<[string, () => Promise<unknown>]> = [
+      ['find', () => engine.find('led_note', asSystem)],
+      ['findOne', () => engine.findOne('led_note', { where: { id: '1' }, ...(asSystem as object) } as never)],
+      ['count', () => engine.count('led_note', asSystem)],
+      ['aggregate', () => engine.aggregate('led_note', { aggregations: [{ function: 'count', alias: 'n' }], ...(asSystem as object) } as never)],
+      ['insert', () => engine.insert('led_note', { id: '1' }, asSystem)],
+      ['insert of a batch', () => engine.insert('led_note', [{ id: '1' }, { id: '2' }] as never, asSystem)],
+      ['update', () => engine.update('led_note', { id: '1' }, asSystem)],
+      ['delete', () => engine.delete('led_note', { where: { id: '1' }, ...(asSystem as object) } as never)],
+    ];
+    for (const [door, call] of doors) {
+      await expect(call(), door).rejects.toMatchObject({ code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', kind });
+    }
+    for (const method of asked) expect(method).not.toHaveBeenCalled();
+
+    // It serves again on its own datasource, and is not refused twice.
+    engine.registerDriver(stubDriver('ledger'));
+    expect(engine.getDriverForObject('led_note')).toBe(engine.getDriverByName('ledger'));
+  });
+
+  it('[#47568] leaves the platform\'s own packages on the default driver in that state', async () => {
+    led({ scope: 'system', defaultDatasource: 'cloud' });
+    engine.markDatasourceUnavailable({ name: 'cloud', kind: 'failed' });
+    expect(engine.getDriverForObject('led_note')).toBe(primary);
+    await expect(engine.find('led_note', asSystem)).resolves.toEqual([]);
+  });
+
+  it('[#47568] leaves a package whose default is the main database there, whatever else is unavailable', async () => {
+    led({ defaultDatasource: 'default' });
+    engine.markDatasourceUnavailable({ name: 'ledger', kind: 'failed' });
+    expect(engine.getDriverForObject('led_note')).toBe(primary);
+    await expect(engine.find('led_note', asSystem)).resolves.toEqual([]);
   });
 
   // ── Step 5 / no routing at all: unchanged, and deliberately `undefined` ─────

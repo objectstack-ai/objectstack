@@ -86,10 +86,31 @@
  * unmoved, and a set holding only such fields expands to an `$or` with no arm,
  * which is FALSE (`FILTER_LOGIC_CASES`): no rows, never an error, never every
  * row. ⛔ No second type list: the verdict is the spec's.
+ *
+ * A `phone` field is matched by its DIGITS: a typed number and a stored one
+ * that differ only in spaces, hyphens, brackets, dots and a leading `+` or `00`
+ * find each other. The clause is `$icontains` with a `PhoneDigits` comparand
+ * (`@objectstack/spec/data`, `phone-digits.ts`), which the driver compares with
+ * the stored text without its signs, so a record stored before this is found in
+ * the spelling it has. It is written only for a driver that declares
+ * `DriverCapabilities.phoneDigitsMatch` ({@link ExpandSearchOptions.matchesPhoneDigits});
+ * elsewhere a `phone` field stays plain text. A term with a character that a
+ * telephone number has not (`x12`, a letter), or with fewer than three digits, is
+ * plain text everywhere.
+ *
+ * A number typed WITH spaces arrives as several terms, and terms are AND-ed one
+ * by one: `(202) 555 0133` would also find the digits of another number in
+ * another order, and miss where a term is a bare `-` or the `00` of a prefix.
+ * So a run of two or more consecutive terms that hold telephone characters only
+ * is ALSO looked for as one number, OR-ed with the run read term by term. What
+ * term by term finds today it still finds, so the run only adds rows.
  */
 
 import {
   isMultiValueField,
+  isPhoneText,
+  PhoneDigits,
+  phoneDigitsOfText,
   resolveSearchFields,
   SEARCHABLE_ENUM_TYPES,
   textOperatorDoorVerdict,
@@ -136,6 +157,12 @@ export interface ExpandSearchOptions extends SearchFieldResolutionOptions {
    * Absent or empty = nothing withheld.
    */
   withheldFields?: ReadonlySet<string>;
+  /**
+   * The driver that will run the filter declares
+   * `DriverCapabilities.phoneDigitsMatch`, so a `phone` field is matched by its
+   * digits (see the module header). Absent = it is matched as plain text.
+   */
+  matchesPhoneDigits?: boolean;
 }
 
 export interface NormalizedSearch {
@@ -194,6 +221,39 @@ function neverHoldsText(meta: SearchFieldMeta): boolean {
   if (typeof type !== 'string') return false;
   const declared = typeof returnType === 'string' ? { type, returnType } : { type };
   return textOperatorDoorVerdict(declared) === 'door-refusal';
+}
+
+/**
+ * The fewest digits looked for as digits. Without signs `+1 202…` holds `12`,
+ * so one or two digits would find most numbers of a country; they stay text.
+ */
+const MIN_PHONE_DIGITS = 3;
+
+/** The fewest digits a single word of a run must hold to be a whole number on its own. */
+const WHOLE_NUMBER_DIGITS = 7;
+
+/**
+ * The digits one term is looked for by on a `phone` field, or `null` for the
+ * plain text clause. Inside a run (`inRun`) only a term that is a whole number
+ * by itself qualifies: the run is looked for joined as well, and a short piece
+ * of it matched by digits alone would find the pieces in any order.
+ */
+function phoneDigitsForTerm(term: string, inRun: boolean): string | null {
+  const digits = phoneDigitsOfText(term);
+  return digits !== null && digits.length >= (inRun ? WHOLE_NUMBER_DIGITS : MIN_PHONE_DIGITS) ? digits : null;
+}
+
+/** The terms, with each run of consecutive telephone-only terms kept together. */
+function phoneRuns(terms: readonly string[]): string[][] {
+  const runs: string[][] = [];
+  let open = false;
+  for (const term of terms) {
+    const phone = isPhoneText(term);
+    if (phone && open) runs[runs.length - 1]!.push(term);
+    else runs.push([term]);
+    open = phone;
+  }
+  return runs;
 }
 
 function fieldClausesForTerm(field: string, term: string, meta: SearchFieldMeta): any[] {
@@ -334,12 +394,32 @@ export function expandSearchToFilter(raw: unknown, opts: ExpandSearchOptions): a
   // `searchFields` — see `companionWithinSearchFields`.
   const withCompanion = !!opts.fields[SEARCH_COMPANION_FIELD]
     && companionWithinSearchFields(searchFields, opts);
-  const andClauses = terms.map((term) => {
-    const clauses = searchFields.flatMap((f) => fieldClausesForTerm(f, term, opts.fields[f] || {}));
+  const phoneFields = opts.matchesPhoneDigits === true
+    ? new Set(searchFields.filter((f) => opts.fields[f]?.type === 'phone'))
+    : new Set<string>();
+  const clauseForTerm = (term: string, inRun: boolean) => {
+    const digits = phoneFields.size > 0 ? phoneDigitsForTerm(term, inRun) : null;
+    const clauses = searchFields.flatMap((f) => digits !== null && phoneFields.has(f)
+      ? [{ [f]: { $icontains: PhoneDigits.of(digits) } }]
+      : fieldClausesForTerm(f, term, opts.fields[f] || {}));
     if (withCompanion && isCompanionMatchableTerm(term)) {
       clauses.push({ [SEARCH_COMPANION_FIELD]: { $contains: term.toLowerCase() } });
     }
     return { $or: clauses };
+  };
+  // Without a `phone` field to match by digits, every term stands alone, as ever.
+  const runs = phoneFields.size > 0 ? phoneRuns(terms) : terms.map((term) => [term]);
+  const andClauses = runs.flatMap((run): any[] => {
+    if (run.length === 1) return [clauseForTerm(run[0]!, false)];
+    const termByTerm = run.map((term) => clauseForTerm(term, true));
+    const joined = phoneDigitsOfText(run.join(''));
+    if (joined === null || joined.length < MIN_PHONE_DIGITS) return termByTerm;
+    return [{
+      $or: [
+        ...[...phoneFields].map((f) => ({ [f]: { $icontains: PhoneDigits.of(joined) } })),
+        { $and: termByTerm },
+      ],
+    }];
   });
 
   if (andClauses.length === 0) return null;

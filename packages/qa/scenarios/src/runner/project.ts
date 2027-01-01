@@ -56,6 +56,8 @@ export interface ProjectOptions {
   createCommand?: readonly string[];
   /** The `create-objectstack` version; default `latest`. */
   version?: string;
+  /** The scaffolder's `--template`; absent ⇒ none is named, and it lays down its default. */
+  template?: string;
   /** Added to the scaffolder's environment (`--packages workspace` points its install at the packed workspace). */
   env?: Readonly<Record<string, string>>;
 }
@@ -63,7 +65,7 @@ export interface ProjectOptions {
 /** `npm create objectstack <name>` in `parent`; answers the project directory. */
 export async function scaffold(parent: string, name: string, opts: ProjectOptions = {}): Promise<{ dir: string; result: CommandResult }> {
   const cmd = opts.createCommand ?? ['npx', '-y', `create-objectstack@${opts.version ?? 'latest'}`];
-  const result = await runCommand(cmd[0]!, [...cmd.slice(1), name], parent, undefined, opts.env);
+  const result = await runCommand(cmd[0]!, [...cmd.slice(1), name, ...(opts.template !== undefined ? ['--template', opts.template] : [])], parent, undefined, opts.env);
   return { dir: join(parent, name), result };
 }
 

@@ -60,7 +60,7 @@ function makeDatabase(capability: Capability) {
   };
   let made = 0;
   /** Runs once, right after the next read of lines that asks for a lock, or for none where none can be held. */
-  const pause: { afterNote?: () => void; failWrite?: Error; afterMiss?: () => void; countsChangesOnly?: boolean } = {};
+  const pause: { afterNote?: () => void; failWrite?: Error; afterMiss?: () => void; countsChangesOnly?: boolean; refuseMany?: Error[] } = {};
   /** A write by condition that found no line: what happens before the next statement. */
   const missed = (object: string, count: number) => { if (object === 'line' && count === 0) { const run = pause.afterMiss; pause.afterMiss = undefined; run?.(); } return count; };
   const driver: any = {
@@ -88,6 +88,8 @@ function makeDatabase(capability: Capability) {
     },
     async updateMany(object: string, ast: any, data: Row, options: any) {
       note('updateMany', object, options);
+      const refused = object === 'line' && pause.refuseMany?.shift();
+      if (refused) throw refused;
       const rows = matching(object, ast);
       for (const row of rows) rowsOf(object).set(row.id, { ...row, ...data });
       const changed = rows.filter((row) => Object.keys(data).some((key) => (row as Row)[key] !== data[key]));
@@ -339,7 +341,7 @@ describe('[#46847] a line another save moved, and this save does not know', () =
   });
 
   for (const then of ['moved again', 'deleted'] as const) {
-    it.each(COMPARES)(`%s, and ${then} after the statement that did not find it: one more write, one pass of the hooks, the right answer`, async (_how, work, { answer, gone }) => {
+    it.each(COMPARES)(`%s, and ${then} after the statement that did not find it: at most one more write, one pass of the hooks, the right answer`, async (_how, work, { answer, gone }) => {
       const s = await scene();
       const heard: string[] = [];
       for (const event of ['beforeUpdate', 'beforeDelete', 'afterUpdate', 'afterDelete']) s.engine.registerHook(event, async (ctx: any) => { heard.push(`${event} ${ctx.input.id}`); }, { object: 'line' });
@@ -352,7 +354,8 @@ describe('[#46847] a line another save moved, and this save does not know', () =
       if (then === 'deleted') expect(done).toEqual(gone);
       else if (typeof answer === 'object') expect(done).toMatchObject(answer as Row);
       else expect(done).toEqual(answer);
-      expect(s.log.filter((entry) => /^(update|delete)/.test(entry))).toHaveLength(2);
+      // By a condition nothing is sent for a line that is gone ([#47657]).
+      expect(s.log.filter((entry) => /^(update|delete)/.test(entry))).toHaveLength(then === 'deleted' && gone === 0 ? 1 : 2);
       expect(heard.map((entry) => entry.slice(0, 5))).toEqual(then === 'deleted' && gone !== null ? ['befor'] : ['befor', 'after']);
       // The parent it left last is recomputed by the save that moved it, which is not played here.
       if (then === 'moved again') expect(s.totals()).toMatchObject({ x: s.right().x, z: s.right().z });
@@ -469,7 +472,6 @@ describe('[#46847] what it costs', () => {
   it.each<[string, (engine: ObjectQL) => Promise<unknown>, string[]]>([
     ['an update', (e) => saveWhere(e, { batch: 'one' }, { qty: 5 }), LOCKED('read_committed', 'updateMany')],
     ['an update that names the parent they have', (e) => saveWhere(e, { batch: 'one' }, { shelf: 'x', qty: 5 }), LOCKED('read_committed', 'updateMany')],
-    ['an update that matches nothing', (e) => saveWhere(e, { batch: 'none' }, { shelf: 'z' }), LOCKED('read_committed', 'updateMany')],
     ['a delete', (e) => removeWhere(e, { batch: 'one' }), LOCKED('undefined', 'deleteMany')],
   ])('by a condition without hooks the read is the same one, in a unit with the write: %s', async (_how, work, expected) => {
     expect(await cost(work)).toEqual(expected);
@@ -480,5 +482,86 @@ describe('[#46847] what it costs', () => {
     s.meanwhile(() => save(s.other, 'm', { shelf: 'y' }));
     await remove(s.engine, 'm');
     expect(s.log.slice(0, s.log.indexOf('commit') + 1)).toEqual(['deleteMany', ...LOCKED('read_committed', 'delete')]);
+  });
+});
+
+describe('[#47657] a write by condition reaches no row that it does not hold', () => {
+  const late = (s: Awaited<ReturnType<typeof scene>>) => { s.pause.afterNote = () => { s.rowsOf('line').set('late', { id: 'late', shelf: 'y', qty: 0, batch: 'none' }); }; };
+
+  it.each<[string, Row, (engine: ObjectQL, options?: Row) => Promise<unknown>]>([
+    ['an update', { shelf: 'y', qty: 0 }, (e, o) => saveWhere(e, { batch: 'none' }, { qty: 5 }, o)],
+    ['a move', { shelf: 'y', qty: 0 }, (e, o) => saveWhere(e, { batch: 'none' }, { shelf: 'z' }, o)],
+    ['a delete', { shelf: 'y', qty: 0 }, (e, o) => removeWhere(e, { batch: 'none' }, o)],
+  ])('%s whose locked read found none sends nothing and answers 0; a row that comes to match right then is left', async (_how, left, work) => {
+    for (const followed of [false, true]) for (const within of [false, true]) {
+      const s = await scene();
+      if (followed) for (const event of ['afterUpdate', 'afterDelete']) s.engine.registerHook(event, async () => {}, { object: 'line' });
+      late(s);
+      expect(await (within ? s.engine.transaction((context: any) => work(s.engine, { context })) : work(s.engine))).toBe(0);
+      expect(s.log.filter((entry) => /^(update|delete)/.test(entry))).toEqual([]);
+      expect(s.rowsOf('line').get('late')).toMatchObject(left);
+      expect(s.totals()).toEqual({ x: 13, y: 1, z: 0 });
+    }
+  });
+
+  /** The driver's own text (`sql-driver-lock-conflict.ts`); the live test of `@objectstack/rest` holds the two together. */
+  const DEADLOCK = 'The database stopped this operation because it and another one were each waiting for a row the other had locked.';
+  const conflict = (message: string) => Object.assign(new Error(message), { code: 'LOCK_CONFLICT', status: 409 });
+  /** More lines than one statement names, so the condition runs alone. */
+  const many = async () => {
+    const s = await scene();
+    for (let i = 0; i < 501; i++) s.rowsOf('line').set(`l_${i}`, { id: `l_${i}`, shelf: 'y', qty: 1, batch: 'many' });
+    return s;
+  };
+  for (const followed of [false, true]) {
+    it(`the unit is run again when the database ended it for another one${followed ? ', an after hook' : ''}: each row counted once, hooks run once`, async () => {
+      const s = await many();
+      let after = 0;
+      if (followed) s.engine.registerHook('afterUpdate', async () => { after += 1; }, { object: 'line' });
+      s.pause.refuseMany = [conflict(DEADLOCK), conflict(DEADLOCK)];
+      expect(await saveWhere(s.engine, { batch: 'many' }, { qty: 2 })).toBe(501);
+      expect(s.log.filter((entry) => entry.startsWith('updateMany'))).toHaveLength(3);
+      expect(s.log.filter((entry) => entry === 'rollback')).toHaveLength(2);
+      expect(s.totals()).toEqual({ x: 13, y: 1003, z: 0 });
+      expect(after).toBe(followed ? 501 : 0);
+    });
+  }
+
+  for (const followed of [false, true]) {
+    it(`a row that the last try did not write is not counted as written${followed ? ', an after hook' : ''}`, async () => {
+      const s = await many();
+      s.rowsOf('line').set('left', { id: 'left', shelf: 'z', qty: 1, batch: 'many' });
+      const after: string[] = [];
+      if (followed) s.engine.registerHook('afterUpdate', async (ctx: any) => { after.push(String(ctx.input.id)); }, { object: 'line' });
+      // The first try holds it, and it is gone before the second.
+      s.pause.refuseMany = [conflict(DEADLOCK)];
+      const rollback = s.driver.rollback;
+      s.driver.rollback = async () => { await rollback(); s.rowsOf('line').delete('left'); };
+      const recomputed: unknown[] = [];
+      const recompute = (s.engine as any).recomputeSummaries;
+      (s.engine as any).recomputeSummaries = function (...args: any[]) { recomputed.push(...[args[1], args[2]].flat()); return recompute.apply(this, args); };
+      expect(await saveWhere(s.engine, { batch: 'many' }, { qty: 2 })).toBe(501);
+      expect(recomputed.length).toBeGreaterThanOrEqual(501);
+      if (!followed) expect(recomputed.filter((row: any) => row?.shelf === 'z')).toEqual([]);
+      expect(after).not.toContain('left');
+      expect(s.totals()).toEqual({ x: 13, y: 1003, z: 0 });
+    });
+  }
+
+  it('it ends after three tries, and is not run again after a lock wait, for another error, or in the transaction of the caller', async () => {
+    const tries = async (errors: Error[], within = false) => {
+      const s = await many();
+      s.pause.refuseMany = errors;
+      const work = (options?: Row) => saveWhere(s.engine, { batch: 'many' }, { qty: 2 }, options);
+      // What the caller gets is what the driver gave.
+      const [refusal] = errors as [Error & { code?: string }];
+      await expect(within ? s.engine.transaction((context: any) => work({ context })) : work()).rejects.toMatchObject({ message: refusal.message, ...(refusal.code && { code: refusal.code, status: 409 }) });
+      expect(s.totals().y).toBe(1);
+      return s.log.filter((entry) => entry.startsWith('updateMany')).length;
+    };
+    expect(await tries(Array.from({ length: 9 }, () => conflict(DEADLOCK)))).toBe(3);
+    expect(await tries([conflict('This operation timed out waiting for a row')])).toBe(1);
+    expect(await tries([new Error('disk')])).toBe(1);
+    expect(await tries([conflict(DEADLOCK)], true)).toBe(1);
   });
 });

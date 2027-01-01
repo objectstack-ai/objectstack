@@ -1325,7 +1325,7 @@ export class AuthPlugin implements Plugin {
               {
                 app: 'setup',
                 // [#39058] Login & Security, beside Sign-in Methods, Access
-                // policy and Active Sessions (platform-objects, 100): an SSO
+                // policy and Sessions (platform-objects, 100): an SSO
                 // provider is a way to sign in, and a SCIM credential is how
                 // the identity provider that signs people in provisions them.
                 // Named directly (epic #39050 ruling D1): the retired
@@ -6368,7 +6368,7 @@ export class AuthPlugin implements Plugin {
     // ────────────────────────────────────────────────────────────────────
     // Revoke ONE session, named by its `sys_session.id` — the door behind the
     // `sys_session` Revoke Session row action (in Setup at
-    // Setup → Login & Security → Active Sessions, and Account → Active
+    // Setup → Login & Security → Sessions, and Account → Active
     // Sessions). The server resolves the session from the id, so the
     // session token never travels to or from the console. The owner lane
     // re-dispatches to better-auth's own `/revoke-session`; another user's

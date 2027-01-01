@@ -97,6 +97,12 @@ function fieldAfter(field: unknown, to: ReadonlyMap<string, string>): unknown {
     };
 }
 
+/** The declared indexes after the renames: each keyed on its columns' new names. */
+const indexesAfter = (indexes: unknown, to: ReadonlyMap<string, string>): unknown => (Array.isArray(indexes)
+    ? indexes.map((index) => (isRecord(index) && Array.isArray(index.fields)
+        ? { ...index, fields: index.fields.map((column) => to.get(column) ?? column) } : index))
+    : indexes);
+
 /** Read the declared renames of a save of `object`: `prev` as it is served, `next` as this save leaves it. */
 export async function declaredRenamesOf(
     engine: RenamingEngine | undefined,
@@ -144,7 +150,7 @@ export async function declaredRenamesOf(
         return { ...finding, message: `${finding.message} If ${names} is its new name, declare \`renamedFrom: ['${finding.field}']\` on that field, and the values move with it.` };
     };
     return {
-        prev: carried.size > 0 ? { ...(prev as AnyRec), fields } : prev,
+        prev: carried.size > 0 ? { ...(prev as AnyRec), fields, indexes: indexesAfter((prev as AnyRec).indexes, carried) } : prev,
         explain: (findings) => findings.map(explain),
     };
 }

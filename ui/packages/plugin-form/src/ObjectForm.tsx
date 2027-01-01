@@ -57,7 +57,7 @@ import { formSlotGroup, formSlotRow, placeFormSlots, type FormSlotHandoff } from
 import { underLineHeader, type LineHeaderHandoff } from './lineHeader';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { mergeCustomFields } from './customFieldsMerge';
-import { hasSectionGroupReference, resolveSectionGroupReferences } from './sectionGroups';
+import { hasSectionGroupReference, resolveSectionGroupReferences, unresolvedGroupHandoff } from './sectionGroups';
 import {
   snapshotLoadedRecord,
   advanceLoadedRecord,
@@ -488,6 +488,7 @@ const ObjectFormBody: React.FC<ObjectFormComponentProps> = ({
             // failure this line exists to fix.
             visibleWhen: s.visibleWhen,
             visibleWhenFault: s.visibleWhenFault,
+            ...unresolvedGroupHandoff(s),
             // ⛔ `className` / `gridClassName` are DELIBERATELY not copied here
             // or at any of the six sibling sites below — objectstack#13626,
             // maintainer ruling 2026-09-01 (director decision batch C):

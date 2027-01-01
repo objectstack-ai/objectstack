@@ -75,7 +75,8 @@ type SaveMetaItemRequest = {
      *    that is stored or packaged already, written by an install, a package
      *    copy, a migration pass or the default-visibility write. Read by the
      *    unique rule check (`uniqueOverDuplicatesFindings`), which is for an
-     *    author's own save.
+     *    author's own save: an install is not asked, whoever wrote the file,
+     *    and names the rules it leaves off (`uniqueRulesNotInForce`).
      *
      * Every other judge still runs. ⛔ Never derived from `force`. Set by
      * server code only; no HTTP, SDK or MCP door forwards it.

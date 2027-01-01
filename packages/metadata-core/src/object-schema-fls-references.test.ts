@@ -325,9 +325,29 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
                     { name: 'unlowered', type: 'script', handler: 'secret_score', capabilities: ['secret_score'], timeoutMs: 1000, memoryMb: 64 },
                     { name: 'body_as_text', type: 'script', body: 'record.secret_score' },
                     { name: 'body_keyed', type: 'script', body: { secret_score: true } },
+                    { name: 'checked', type: 'script', handlerReads: { secret_score: 'The answer does not name secret_score.' } },
                 ],
             });
-            expect(served.actions.map((a: any) => a.name)).toEqual(['unlowered', 'body_as_text', 'body_keyed']);
+            expect(served.actions.map((a: any) => a.name)).toEqual(['unlowered', 'body_as_text', 'body_keyed', 'checked']);
+        });
+
+        it('[#47065] `handlerReads` changes neither which actions are served nor which fields', () => {
+            const source = 'return { ok: ctx.record.secret_score > 0 };';
+            const handlerReads = { secret_score: 'The answer is a yes or no, never secret_score itself.' };
+            const served = (mark: Record<string, unknown>) => mask({
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [
+                    script('reads_it', source, mark),
+                    script('visible_reads', source, { visible: 'record.secret_score > 0', ...mark }),
+                    script('param_field', source, { params: [{ field: 'secret_score' }], ...mark }),
+                ],
+            });
+            const marked = served({ handlerReads });
+            expect(marked.actions.map((a: any) => a.name)).toEqual(['reads_it']);
+            expect(marked.actions.map((a: any) => a.name)).toEqual(served({}).actions.map((a: any) => a.name));
+            expect(marked.fields).toEqual(served({}).fields);
+            expect(marked.fields).not.toHaveProperty('secret_score');
         });
 
         it('still withholds the action for each position the caller would be served', () => {

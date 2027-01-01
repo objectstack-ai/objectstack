@@ -2039,6 +2039,7 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'picklist',
   'position',
   'permission',
+  'capability',
   'queue',
   'knowledge_source',
   'report',
@@ -2067,6 +2068,10 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // whole wiring.
   position: translatePosition,
   permission: translatePermissionSet,
+  // The permission-set editors, the position page and every capability picker
+  // read `GET /meta/capability`, so registering here (and in the name list) is
+  // the whole wiring.
+  capability: translateCapability,
   // Every console queue picker, the change-owner dialog and a queue member's
   // label read the declared queues from `GET /meta/queue`, so registering
   // here (and in the name list) is the whole wiring.
@@ -2955,10 +2960,10 @@ export function translateDataset<T extends DatasetLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Security catalog resolvers (position / permission set / queue: label + description)
+// Security catalog resolvers (position / permission set / capability / queue: label + description)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Minimal shape of a security-catalog document — a position, a permission set or a declared queue. */
+/** Minimal shape of a security-catalog document — a position, a permission set, a capability or a declared queue. */
 export interface SecurityCatalogItemLike {
   name: string;
   label?: string;
@@ -2970,7 +2975,7 @@ export interface SecurityCatalogItemLike {
  * The bundle groups addressing a security-catalog document, by its own name,
  * and the one other group of the same face (`label` and `description`).
  */
-type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues' | 'knowledgeSources';
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'capabilities' | 'queues' | 'knowledgeSources';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -3040,6 +3045,24 @@ export function translatePermissionSet<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('permissions', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a capability — its `label` and `description`
+ * against `capabilities.<name>.label` / `.description`. Same posture as
+ * {@link translatePosition}: no mutation, the same reference when nothing
+ * matched, and registered so `GET /meta/capability` is localized at the REST
+ * boundary.
+ *
+ * The console names the platform's own capabilities from its locale packs
+ * (#41608) and reads the served text only for the rest.
+ */
+export function translateCapability<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('capabilities', doc, bundle, opts);
 }
 
 /**

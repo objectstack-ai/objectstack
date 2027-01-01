@@ -379,6 +379,7 @@ import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
+import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
@@ -1352,7 +1353,7 @@ interface UnrunnableCode {
      * this deployment's walled tenancy posture (`collectPullJobsWithoutOrganization`); absent when none owes one.
      */
     pullsWithoutOrganization?: string;
-    hooks: ReadonlyArray<{ name: string; handler?: string }>;
+    hooks: ReadonlyArray<{ name: string; handler?: string; bodyRefusal?: string }>;
 }
 
 /** `'name' (handler 'fn')` / `'name' (no handler)`, comma-joined. */
@@ -1367,8 +1368,8 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * one clause per kind — a job name two enabled jobs share, a job with no
  * `body`, a job whose `body` the declaration refuses, a job whose `pull` does
  * not bind, a pull job that declares no organization where the tenancy posture
- * requires one, a hook with no `body` — in one answer, so the author fixes them all
- * in one pass. Each names the item and the function its `handler` declares (or
+ * requires one, a hook with no `body`, a hook whose `body` does not bind — in one
+ * answer, so the author fixes them all in one pass. Each names the item and the function its `handler` declares (or
  * the refusal of its `body` or its `pull`); a shared name is named by the
  * binder's own refusal of it, quoted whole, so its jobs and their holders are
  * the words the bind would have logged.
@@ -1427,15 +1428,28 @@ function describeUnrunnable(manifestId: string, what: UnrunnableCode): string {
         // The runtime's sentence whole: the boot refuses the same package in the same words.
         clauses.push(what.pullsWithoutOrganization);
     }
-    if (what.hooks.length > 0) {
-        const one = what.hooks.length === 1;
+    const hooksWithoutBody = what.hooks.filter((h) => h.bodyRefusal === undefined);
+    const hooksWithBadBody = what.hooks.filter((h) => h.bodyRefusal !== undefined);
+    if (hooksWithoutBody.length > 0) {
+        const one = hooksWithoutBody.length === 1;
         clauses.push(
-            `${one ? 'its hook' : `${what.hooks.length} of its hooks`} ${describeNamedHandlers(what.hooks)} `
+            `${one ? 'its hook' : `${hooksWithoutBody.length} of its hooks`} ${describeNamedHandlers(hooksWithoutBody)} `
             + `${one ? 'has' : 'have'} no \`body\`, so this install door cannot run ${one ? 'it' : 'them'}. `
             + "A hook's `handler` names a function, which is code: it travels in the artifact's runtime module, never in "
             + "the package JSON this door installs, so this door can never bind it to the package's own code. "
             + 'Give the hook a `body` (sandboxed JS, the form actions and jobs use, which travels with the package and '
             + 'runs on every door), or boot the artifact with `os start --artifact`, which loads its runtime module.',
+        );
+    }
+    if (hooksWithBadBody.length > 0) {
+        const one = hooksWithBadBody.length === 1;
+        const list = hooksWithBadBody.map((h) => `'${h.name}' (${h.bodyRefusal})`).join('; ');
+        clauses.push(
+            `${one ? 'its hook' : `${hooksWithBadBody.length} of its hooks`} ${list} `
+            + `${one ? 'has' : 'have'} a \`body\` that does not bind, so this install door cannot run ${one ? 'it' : 'them'}: `
+            + 'the hook would be installed and never fire. Correct the hook as the refusal says; `os validate` reports '
+            + 'the same. If the package was exported and the `source` is missing, export it again as a user who may '
+            + 'read the code of its hooks.',
         );
     }
     return `Package ${manifestId} was not installed: ${clauses.map((c, i) => (i === 0 ? c : capitalize(c))).join(' ')}`;
@@ -3969,6 +3983,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //         not declare, one with no `connectorSource`): judged by the
         //         binder's own `judgeJobPull` — it used to install and never be
         //         scheduled.
+        //     …and a hook whose `body` does not bind (no `source`, as in an
+        //     export by someone who may not read it, or a target or a grant the
+        //     bind refuses), judged by the bind's own `judgeHookBody` — it used
+        //     to install and never fire.
         //     [#32572, ADR-0150 D3] …and a job name two or more ENABLED jobs
         //     share: the binder refuses the name at bind (the job service keys
         //     a job by its name and would keep only the later), schedules none
@@ -3996,7 +4014,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     gated, for the id gate's reason: an entry an older build installed
         //     still rehydrates — its unrunnable job is reported, not run (an
         //     unbindable `pull` is warned by the binder and NOT scheduled), and
-        //     its hook with no `body` is warned and NOT bound
+        //     its hook with no `body`, or one that does not bind, is logged and NOT bound
         //     ({@link bindArtifactHandlers}).
         //     [#34574] The binder's judgements read every package body of a
         //     composed bundle through the artifact resolver, so over a runtime
@@ -4821,6 +4839,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const advisories = [
             ...closedSets,
             ...storedExpressionAdvisories,
+            // A hot load that failed synced no schema: nothing was built, so there is nothing to name.
+            ...(hotLoadError === undefined ? await uniqueRuleAdvisories(ctx, manifestId, bodyDeclarations(converted)) : []),
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
         ];
 
@@ -4880,7 +4900,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
                 // `advisories`, same rule ids and element shape — and one more
-                // when the package's agents will not run here (step 7b). First,
+                // when the package's agents will not run here (step 7b), and one
+                // per unique rule the stored rows keep out of force. First,
                 // each permission set this upgrade leaves granting nothing
                 // (step 2c, `closedSetAdvisories`).
                 // Omitted when there is none, so that answer's key set is
@@ -6939,9 +6960,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     reason: 'an unmanaged install copies metadata, not data: the package\'s sample data was not loaded',
                 }
                 : undefined;
+        const advisories = await uniqueRuleAdvisories(ctx, manifestId, copiedDeclarations(ctx, result.copied));
         return c.json({
             success: true,
             data: {
+                // Each unique rule the database does not keep because stored rows
+                // repeat the key. Omitted when there is none.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
                 versionId,
@@ -7507,9 +7532,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
+        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
         return c.json({
             success: true,
             data: {
+                // Each unique rule the database does not keep because stored rows
+                // repeat the key. Omitted when there is none.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
                 versionId,
@@ -7769,9 +7798,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `${created ? ', created by its ensure door,' : ''}: ${written.length} item(s) written through the save door`
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`,
         );
+        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
         return c.json({
             success: true,
             data: {
+                // Each unique rule the database does not keep because stored rows
+                // repeat the key. Omitted when there is none.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 manifestId,
                 version,
                 versionId,
@@ -9261,8 +9294,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *   - [ADR-0153 D8] the enabled pull jobs that declare no `organization`
      *     under a walled tenancy posture (`collectPullJobsWithoutOrganization`),
      *     judged whatever the scheduled-work switch says;
-     *   - the hooks with no `body` (`collectHooksWithoutBody`, the judgement the
-     *     binder withholds by on this door's rehydrate).
+     *   - the hooks with no `body`, or with a `body` that does not bind
+     *     (`collectHooksWithoutBody`, which judges presence as the binder
+     *     withholds by on this door's rehydrate, and a body by the judgement the
+     *     body runner binds by).
      *
      * Every judgement is the runtime binder's own, so the door and the binder
      * cannot disagree about what this door can run. A runtime that predates a
@@ -9308,7 +9343,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!collectHooks) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] this runtime has no collectHooksWithoutBody — the hooks of ${manifestId} are not judged, `
-                + 'so a hook with no `body` installs. Upgrade @objectstack/runtime alongside @objectstack/cloud-connection.',
+                + 'so a hook with no runnable `body` installs. Upgrade @objectstack/runtime alongside @objectstack/cloud-connection.',
             );
         }
         return {

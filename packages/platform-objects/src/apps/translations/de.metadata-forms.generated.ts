@@ -1043,7 +1043,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       referenceNameVisible: {
         label: "Namen bei fehlender Leseberechtigung zeigen",
-        helpText: "Lässt einen Leser dieses Datensatzes den Namen des referenzierten Datensatzes als einfachen Text ohne Link sehen, auch wenn er diesen Datensatz nicht öffnen darf. Sonst wird nichts davon angezeigt, und eine Regel auf Feldebene für den Namen gilt weiterhin (der Name lautet dann Datensatz # und die ID). Nicht gesetzt: Eine solche Referenz wird als eingeschränkter Datensatz angezeigt."
+        helpText: "Lässt einen Leser dieses Datensatzes den Namen des referenzierten Datensatzes als einfachen Text ohne Link sehen, auch wenn er diesen Datensatz nicht öffnen darf. Sonst wird nichts davon angezeigt, und eine Regel auf Feldebene für den Namen gilt weiterhin (der Name lautet dann Datensatz # und die ID). Auch wenn dies aktiviert ist, erscheint ein Datensatz einiger Plattformtabellen für Leser, die ihn nicht öffnen dürfen, als Datensatz # und die ID: Aktivitätsfeed, Kommentare und ihre Reaktionen, Anhänge und ihre Versionen, gesendete und empfangene E-Mails und ihre Zuordnungen zu Datensätzen, In-App-Benachrichtigungen sowie die Geräte und Chat-Workspace-Verknüpfungen einer Person. Nicht gesetzt: Eine solche Referenz wird als eingeschränkter Datensatz angezeigt."
       },
       deleteBehavior: {
         label: "Verhalten beim Löschen",

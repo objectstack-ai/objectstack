@@ -199,4 +199,16 @@ describe('[#25229] the page window on both list doors — sqlite', () => {
     const zeroSkip = await list({ $skip: '0', $top: '1' });
     expect(labelsOf(zeroSkip.body)).toEqual(['a']);
   });
+
+  it('[#47409] `limit: 0` on a grouped query answers no group and the count of them all', async () => {
+    const grouped = { groupBy: ['label'], aggregations: [{ function: 'count', alias: 'n' }] };
+    for (const extra of [{}, { orderBy: [{ field: 'n', order: 'desc' }, { field: 'label', order: 'asc' }] }]) {
+      const zero = await query({ orderBy: undefined, ...grouped, ...extra, limit: 0 });
+      expect(zero.status, JSON.stringify(zero.body)).toBe(200);
+      expect(zero.body).toMatchObject({ records: [], total: LABELS.length, hasMore: true });
+      const one = await query({ orderBy: undefined, ...grouped, ...extra, limit: 1 });
+      expect(one.body).toMatchObject({ total: LABELS.length, hasMore: true });
+      expect(labelsOf(one.body)).toEqual(['a']);
+    }
+  });
 });

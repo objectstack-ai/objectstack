@@ -41,7 +41,8 @@ export interface ClusterServicePluginOptions {
  * await cluster.pubsub.publish('metadata.changed', payload);
  * ```
  *
- * The plugin closes the cluster on kernel shutdown.
+ * The plugin closes the cluster on kernel shutdown, once the plugins that
+ * came after it are destroyed.
  *
  * @example default memory driver
  *   kernel.use(new ClusterServicePlugin());
@@ -63,6 +64,7 @@ export class ClusterServicePlugin implements Plugin {
     private cluster?: IClusterService;
     private owned = false;
     private heartbeat?: ClusterMembershipHeartbeat;
+    private logger?: PluginContext['logger'];
 
     constructor(options: ClusterServicePluginOptions = {}) {
         this.options = options;
@@ -107,13 +109,26 @@ export class ClusterServicePlugin implements Plugin {
             // Stop beating before the cluster closes, so the last act on the
             // store is deleting this replica's member key.
             await this.heartbeat?.stop();
-            if (this.owned && this.cluster) {
-                try {
-                    await this.cluster.close();
-                } catch (err) {
-                    ctx.logger.error('ClusterServicePlugin: close error', err as Error);
-                }
-            }
         });
+        this.logger = ctx.logger;
+    }
+
+    /**
+     * Close the cluster here, not at `kernel:shutdown`: that hook runs before
+     * any plugin's `destroy()`, and a plugin may still need its lock to finish
+     * in its own (the audit sealer's pass). Plugins are destroyed in reverse
+     * order, so every plugin that came after this one has stopped by now. A
+     * boot that fails runs no shutdown hook, so the heartbeat is stopped here
+     * too; stopping it twice does nothing.
+     */
+    async destroy(): Promise<void> {
+        await this.heartbeat?.stop();
+        const cluster = this.owned ? this.cluster : undefined;
+        this.cluster = undefined;
+        try {
+            await cluster?.close();
+        } catch (err) {
+            this.logger?.error('ClusterServicePlugin: close error', err as Error);
+        }
     }
 }

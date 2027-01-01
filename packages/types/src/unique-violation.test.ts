@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isUniqueViolationError, uniqueViolationColumn, uniqueViolationColumns, uniqueViolationField } from './unique-violation.js';
+import { isUniqueViolationError, uniqueViolationColumn, uniqueViolationColumns, uniqueViolationField, uniqueViolationIndex } from './unique-violation.js';
 
 describe('isUniqueViolationError — input shapes', () => {
     it('accepts a bare string, for callers that already unwrapped `err.message`', () => {
@@ -381,5 +381,28 @@ describe('uniqueViolationColumns — the composite key the store named', () => {
         ['a NOT NULL refusal (gated on the predicate)', { message: 'NOT NULL constraint failed: t.plant' }],
     ])('names no columns for %s', (_label, error) => {
         expect(uniqueViolationColumns(error)).toBeUndefined();
+    });
+});
+
+describe('uniqueViolationIndex: the name of the index, where the database states one', () => {
+    it.each<[string, unknown]>([
+        ['SQLite', { message: "insert into `t` (`no`) values ('a') - UNIQUE constraint failed: index 'uniq_t_no'", code: 'SQLITE_CONSTRAINT_UNIQUE' }],
+        ['SQLite, with words after it', "UNIQUE constraint failed: index 'uniq_t_no' [statement and bound values redacted]"],
+        ['PostgreSQL, on its own field', { message: 'refused', code: '23505', constraint: 'uniq_t_no' }],
+        ['PostgreSQL, in its sentence', 'duplicate key value violates unique constraint "uniq_t_no"'],
+        ['MySQL', { message: "Duplicate entry 'o-c-a' for key 't.uniq_t_no'", code: 'ER_DUP_ENTRY', errno: 1062 }],
+        ['MariaDB', { message: "Duplicate entry 'o-c-a' for key 'uniq_t_no'", errno: 1062 }],
+        ['a wrapped error', { message: 'refused', cause: { message: "Duplicate entry 'a' for key 't.uniq_t_no'" } }],
+        ["a value that looks like one", "Duplicate entry 'x for key 'other'' for key 't.uniq_t_no'"],
+    ])('%s', (_label, error) => {
+        expect(uniqueViolationIndex(error)).toBe('uniq_t_no');
+        // It stays no answer to the question which COLUMN.
+        expect(uniqueViolationField(error)).toBeUndefined();
+    });
+
+    it('is absent where the database lists columns, and for any other refusal', () => {
+        expect(uniqueViolationIndex('UNIQUE constraint failed: t.no')).toBeUndefined();
+        expect(uniqueViolationIndex({ message: 'NOT NULL constraint failed: t.no', constraint: 'uniq_t_no' })).toBeUndefined();
+        expect(uniqueViolationIndex(undefined)).toBeUndefined();
     });
 });

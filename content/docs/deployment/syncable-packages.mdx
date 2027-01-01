@@ -235,7 +235,8 @@ export const CheckDaysHook: Data.Hook = {
 `os build` does for an app, and sends that. The rules are the same too: see
 [Hook bodies](/docs/automation/hook-bodies). A type error in `logic/` stops the push.
 `os generate types` writes the types of the package's objects too, so the name of an
-object or a field is checked, in the editor and by the push.
+object or a field is checked, in the editor and by the push. It needs no
+`objectstack.config.ts`.
 
 This script goes one way, from the files to the server:
 
@@ -413,6 +414,11 @@ A draft of anything else in the package stays a draft; the push names it. A
 change saved in Studio while the push runs stops it too, down to the moment it
 publishes: nothing is overwritten, and you are asked to pull.
 
+When a push is cut off, for example because the server restarted under it, push again,
+or pull first if you like. The next run finds out whether the changes went live, and the
+next push takes over the drafts that were left, or takes back those that your files no
+longer ask for.
+
 A change that would lose data, or hide it, such as a dropped field or a deleted
 object, is refused, and no item of the package changes. If it is meant, name it:
 `--allow-data-loss object/leave_request`. The push then lists what changes in that item and
@@ -449,6 +455,9 @@ edited that file since the last sync; then the file stays and is named.
 
 A file that only looks different since the last sync, after a formatter or with
 other line ends, stays the way it is now and takes the one change.
+
+You can go on editing while a pull runs. When a file was saved meanwhile, the pull reads
+the files again before it writes, and both changes are kept.
 
 Review the result with `git diff` and commit it as any other change.
 
@@ -550,6 +559,10 @@ commands go on when the files and the server hold the same. When they differ, th
 list the differences and stop, because they cannot tell which side is newer.
 `os pull --replace` then makes the files equal to the server, and
 `os push --replace` makes the server equal to the files. Both ask first.
+
+A record counts for the database it was made with. When another database answers at the
+same address, or an older copy of it after a backup was restored, the commands go on as on
+a machine with no record: an older version that it holds is not taken for a change.
 
 ## See also
 

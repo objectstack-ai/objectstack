@@ -74,6 +74,7 @@ import {
   scopeDeclaredConnects,
 } from './declared-default-database.js';
 import { reserveStdoutForJson } from './json-stdout.js';
+import { measureUnsyncedSchemaWork, syncUnsyncedObjects, type UnsyncedDriver } from './previewed-boot.js';
 import { acquireSchemaMigrationLock } from './schema-migration-lock.js';
 import { composeOwnershipQueueProvider } from './migrate-ownership-queue.js';
 import { measureInstalledAppsAlone } from './installed-packages-reading.js';
@@ -89,6 +90,7 @@ import {
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
 import { platformDataDirectory } from './platform-data-directory.js';
+import { bootWithoutUnusedLocalFile } from './unused-local-file.js';
 import { bootOverProjectDatabase, type UnbuiltProjectOption } from './unbuilt-stored-metadata.js';
 import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
@@ -236,7 +238,8 @@ export interface SchemaStack {
   kernel: any;
   /**
    * Create-table / add-column work the boot sync was held back from running
-   * (#3917). Always `[]` unless the stack was booted with `deferSchemaDdl`.
+   * (#3917), or ([#47324]) what a `'skip-and-measure'` boot read as missing.
+   * Always `[]` on a boot that did neither.
    */
   pendingSchemaWork: PendingSchemaWork[];
   /**
@@ -257,7 +260,7 @@ export interface SchemaStack {
    * when the held-back sync above would CREATE it (`create_table`), which the
    * driver decides with `hasTable` — a fact about the database, not a guess
    * from a failed read. Always `false` unless the stack was booted with
-   * `deferSchemaDdl`, and `false` again once {@link flushSchemaDdl} has run.
+   * `deferSchemaDdl`, or measured its skipped sync (`'skip-and-measure'`), and `false` again once {@link flushSchemaDdl} has run.
    *
    * What it is for: a read-only command does not read a table its own boot
    * deferred. A table that does not exist holds no rows, so the command
@@ -1310,20 +1313,29 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      *    only and print {@link SKIPPED_SCHEMA_SYNC_NOTE} (`--json`:
      *    `schemaSync: 'skipped'`). On this transport the serving boot creates
      *    what they do not, and their drift half is the only remedy a
-     *    destructive entry has there; the `--apply` run of a command that
-     *    rewrites sealed rows, which syncs the tables it writes itself
-     *    (`redaction-seal-boot.ts`); and the `--apply` run of the data commands
-     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), of which
-     *    `record-currency-codes`, `unit-codes`, `recompute-base-quantities` and
-     *    `recompute-home-amounts` print `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE`
-     *    (`--json`: `schemaSync: 'skipped'`); the other commands booted so do
-     *    not say it yet.
+     *    destructive entry has there; both modes of a command that
+     *    rewrites sealed rows, which says it and whose `--apply` syncs the
+     *    tables it writes itself (`redaction-seal-boot.ts`); `os audit verify`,
+     *    which says it; and both modes of the data commands
+     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), each of
+     *    which prints `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE` (`--json`:
+     *    `schemaSync: 'skipped'`).
+     *
+     *  - `'skip-and-measure'` ([#47324], `previewedBoot` in `./previewed-boot.ts`):
+     *    skip the sync as above, in a write mode that leaves
+     *    {@link deferSchemaDdl} off too, and read from the primary's catalog which
+     *    declared tables and columns are missing. {@link SchemaStack.pendingSchemaWork}
+     *    lists them and {@link SchemaStack.tableAbsent} answers from them, as on a
+     *    deferred boot, and {@link SchemaStack.flushSchemaDdl} creates exactly
+     *    them. On every other database it changes nothing: a write mode boots
+     *    plain and a dry run boots deferred. For a command whose dry run counts
+     *    what its write mode writes.
      *
      * Decided from the resolved URL before anything connects, never by catching
      * the driver's refusal, and only for the primary: any other datasource the
      * boot connects is still armed, and refuses as before if it cannot defer.
      */
-    deferredDdlUnsupported?: 'refuse' | 'skip-schema-sync';
+    deferredDdlUnsupported?: 'refuse' | 'skip-schema-sync' | 'skip-and-measure';
     /**
      * Boot WITHOUT BRINGING A DATABASE INTO EXISTENCE (#6743).
      *
@@ -1346,6 +1358,14 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      * discarded at disconnect, so `apply` keeps the default.
      */
     readOnlyProbe?: boolean;
+    /**
+     * [#47541] Create the local SQLite file even where the declared default
+     * datasource takes every object. Only for a command whose work is to create
+     * every table the deployment has, `sys_packages` in that file included: `os
+     * migrate apply`. For any other writing command the file would be a stray
+     * one, and it is not created (`./unused-local-file.ts`).
+     */
+    createsLocalFile?: boolean;
     /**
      * Project root the booted stack scopes its on-disk state to — the default
      * sqlite database and the metadata FileSystemRepository
@@ -1502,10 +1522,10 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
  */
 export async function bootSchemaStack(opts: SchemaStackBoot): Promise<SchemaStack> {
   loadProjectEnvFiles(opts.projectRoot ?? process.cwd(), { dev: opts.serveFlags?.dev === true });
-  return bootOverProjectDatabase(opts, bootStack);
+  return bootOverProjectDatabase(opts, (chosen) => bootWithoutUnusedLocalFile(chosen, bootStack));
 }
 
-async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
+async function bootStack(opts: SchemaStackBoot, absentPrimary: { inMemory?: boolean } = {}): Promise<SchemaStack> {
   // Taken BEFORE the first line the boot can print. `createStandaloneStack`
   // announces a missing compiled artifact on `console.log` before any plugin
   // is constructed, so a reservation installed one statement later already
@@ -1533,8 +1553,8 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
   const resolvedDatabase = resolveStandaloneDatabase(databaseInput);
 
   // [#23816] Deferred, skipped, or performed: see `deferredDdlUnsupported`.
-  const skipSchemaSync = opts.deferSchemaDdl === true
-    && opts.deferredDdlUnsupported === 'skip-schema-sync'
+  const skipSchemaSync = ((opts.deferSchemaDdl === true && opts.deferredDdlUnsupported === 'skip-schema-sync')
+      || opts.deferredDdlUnsupported === 'skip-and-measure')
     && (await transportRefusesDeferredDdl(resolvedDatabase));
   const defer = opts.deferSchemaDdl === true && !skipSchemaSync;
 
@@ -1557,7 +1577,8 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
     // / `--delete`: a write the operator never saw in the preview, riding along
     // with the one they confirmed. Seeding stays with the boots that serve.
     skipSeedData: true,
-    ...(opts.readOnlyProbe ? { sqliteAbsentFile: 'empty-in-memory' as const } : {}),
+    // [#47541] The second is the primary alone: a declared database that is a new file is created.
+    ...(opts.readOnlyProbe || absentPrimary.inMemory ? { sqliteAbsentFile: 'empty-in-memory' as const } : {}),
     // [#21391] No lifecycle sweep either. A one-shot boot used to arm it on an
     // unref'd timer whose first run is a minute out, so "it never sweeps" was
     // a timing fact. Not armed, it is a structural one.
@@ -1837,14 +1858,24 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
       pendingSchemaWork.push(work);
     }
   }
+  // [#47324] …and, where the boot skipped the primary's sync and was asked to
+  // measure it, what that sync would create there.
+  const unsynced = skipSchemaSync && opts.deferredDdlUnsupported === 'skip-and-measure'
+    ? await underLock(measureUnsyncedSchemaWork(driver as unknown as UnsyncedDriver))
+    : null;
+  for (const work of unsynced?.work ?? []) {
+    if (driver) pendingOwners.set(work, driver);
+    pendingSchemaWork.push(work);
+  }
   // [#23022] …and the one table outside the object set, `sys_packages`, which
   // no driver deferral can see. Read-only here; `flushSchemaDdl` creates it.
-  // Not on a skip-sync boot: the table lives on the primary, which held nothing back.
+  // Not on a skip-sync boot that measured nothing: the table lives on the primary,
+  // which held nothing back.
   // [#24059] The declaration itself is read on every boot, a skip-sync one
   // included: `nonObjectTables` below names the table from it whether or not
   // anything is planned for it.
   const packageStorage = findPackageStorage(kernel);
-  let packageTable = defer && packageStorage ? await underLock(planPackageTable(packageStorage, composition.notes)) : null;
+  let packageTable = (defer || unsynced !== null) && packageStorage ? await underLock(planPackageTable(packageStorage, composition.notes)) : null;
   if (packageTable) {
     pendingSchemaWork.push(packageTable.work);
     if (driver) pendingOwners.set(packageTable.work, driver);
@@ -1999,6 +2030,13 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
       for (const d of deferral?.drivers ?? []) {
         if (d.flushDeferredSchemaDdl) performed.push(...(await d.flushDeferredSchemaDdl()));
       }
+      // [#47324] What the primary lacks, where its sync was skipped and measured.
+      const syncedUnsynced = unsynced !== null && unsynced.work.length > 0;
+      if (unsynced && syncedUnsynced) {
+        performed.push(...await syncUnsyncedObjects(
+          kernel.getService('objectql') as unknown as Parameters<typeof syncUnsyncedObjects>[0], driver, unsynced.work.splice(0),
+        ));
+      }
       // [#23022] The package registry's own DDL — the statements its boot runs.
       if (packageTable) {
         await packageTable.storage.ensure();
@@ -2011,8 +2049,9 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
       // [#32164] The pass's DDL is done now, not at boot: what is built beside
       // it (the package-less grant guard) is built here. Only a deferred boot
       // held a pass back; a skip-sync boot ran none, and its primary is left
-      // to its serving boot (see `deferredDdlUnsupported`).
-      if (defer && deferral) {
+      // to its serving boot (see `deferredDdlUnsupported`), unless the objects it
+      // measured as lacking something were synced above.
+      if ((defer || syncedUnsynced) && deferral) {
         let engine: unknown;
         try {
           engine = (kernel as { getService?: (name: string) => unknown }).getService?.('objectql');
@@ -2023,9 +2062,12 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
       }
       // [ADR-0131 D10] The birth half the deferred boot could not run: only a
       // deferred boot holds DDL back, so only it can have created the store here.
-      if (deferral) await recordBirthOfFlushedStore(kernel, recordOrganizationOwnershipBirth, deferral.logger);
+      // [#47324] A measured boot synced only the objects that lacked something, so
+      // the driver counted no table it found: the birth is read off the catalog.
+      const mayBeBorn = deferral !== null && (unsynced === null || unsynced.empty);
+      if (deferral && mayBeBorn) await recordBirthOfFlushedStore(kernel, recordOrganizationOwnershipBirth, deferral.logger);
       // [ADR-0159 D7] …and the protocol-19 switch's, on the same counts.
-      if (deferral) await recordBirthOfFlushedStore(kernel, recordFormTypeSwitchBirth, deferral.logger, formTypeSwitchBirthFailure);
+      if (deferral && mayBeBorn) await recordBirthOfFlushedStore(kernel, recordFormTypeSwitchBirth, deferral.logger, formTypeSwitchBirthFailure);
       return sortPendingSchemaWork(performed);
     },
     composition,

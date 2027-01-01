@@ -2107,6 +2107,7 @@ const zh = {
         placeholder: '选一个字段',
         addLayer: '再分一层',
         removeLayer: '去掉这一层',
+        hideSubtotals: '不显示小计',
         hideZeroRows: '不列出所有数字都为 0 的行',
       },
       chart: {
@@ -5176,6 +5177,7 @@ const zh = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: '确定要删除此记录吗？',
     restoredNamed: '{{label}}“{{name}}”已恢复',
+    restoredEmptied: '以下字段中指向已删除记录的关联已清除：{{fields}}。',
     restoreSuccess: '{{label}}已恢复',
     restoreFailed: '恢复{{label}}失败',
     deleteConfirmTitle: '删除{{label}}“{{name}}”？',
@@ -5838,42 +5840,6 @@ const zh = {
       productionLimitBody:
         '每个组织只有一个系统。如果还需要，可以新建一个组织，或者联系我们了解企业版方案。',
       contactSalesCta: '联系销售',
-    },
-  },
-  cloudConnection: {
-    checking: '正在检查连接…',
-    retry: '重试',
-    errors: {
-      expired: '请求在获批前已过期，请重新开始。',
-      accessDenied: '连接请求已被拒绝，请重新开始。',
-      bindFailed: '绑定失败。',
-      deviceCodeFailed: '设备码请求失败。',
-    },
-    waiting: {
-      popupOpened: '请在刚打开的窗口中批准此连接——本页面会自动更新。',
-      polling: '正在等待云端控制台批准…',
-      openApproval: '打开批准页面',
-      copy: '复制',
-      copied: '已复制',
-      codePrefilled: '批准页面已自动填入该代码。',
-      openItHere: '窗口没有出现？点此打开',
-      cancel: '取消',
-    },
-    bound: {
-      title: '已连接到 ObjectOS Cloud',
-      runtime: '运行时',
-      organization: '组织',
-      approvedBy: '批准人',
-      runtimeId: '运行时 ID',
-      environment: '系统',
-      since: '连接于',
-      privatePackages: '组织的私有包现已显示在应用市场的「你的组织」分类下。',
-      disconnect: '断开连接',
-    },
-    unbound: {
-      title: '未连接',
-      body: '此运行时尚未连接到控制平面。点击「连接」会在新窗口中打开你的云账户，只需点击一次即可批准连接——无需在本页面输入任何 ID 或凭据。',
-      connect: '连接',
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace

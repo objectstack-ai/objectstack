@@ -133,6 +133,8 @@ export interface SharedFieldDisplay {
   /** A picklist's options: value, authored label and colour. */
   options?: Array<{ value: string; label: string; color?: string }>;
   multiple?: true;
+  /** The word the page shows where the value is `null` (objectstack#46047), in the request's locale. */
+  nullLabel?: string;
   /**
    * A currency field's currency. `currencyField` names a `record`-mode
    * amount's code field (ADR-0144 D2), present only when `record` carries it.

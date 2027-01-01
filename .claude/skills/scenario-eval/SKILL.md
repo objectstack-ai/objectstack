@@ -29,7 +29,7 @@ metadata:
 ## 0. 环境 —— 照 README〈Running the cards in a Claude Code cloud session〉
 
 - 订阅登录(`claude auth status` 答 `oauth_token`),`ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` 都 unset;
-  ⛔ 不用 API 计费的模型。权限模式非 Auto。前台命令有时限,一轮里每条 runner 命令都放后台。
+  ⛔ 不用 API 计费的模型。权限模式 Auto 可用(两整轮实测未拒启动),被拒再换 Accept edits。前台命令有时限,一轮里每条 runner 命令都放后台。
 - 先建依赖:`pnpm install && pnpm --filter '@objectstack/scenarios^...' build`;
   没建就跑会停在 `ERR_MODULE_NOT_FOUND`,那是环境,不是读数。
 - 记下 `claude --version`:effort 档位表随 CLI 版本变,记录的环境行要带它。

@@ -47,7 +47,7 @@ import {
 // [#25522 cut 1] The validation-message localisation helpers; the methods of the
 // same names below hand each body the members it reads (`ValidationMessageHost`).
 import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext } from './engine-validation-messages.js';
-import { isDatasourceConnecting } from './connecting-datasources.js';
+import { packageDefaultRefuses } from './package-default-datasource.js';
 // [#25522 cut 2] The datasource-routing bodies; the methods of the same names
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
@@ -4580,8 +4580,8 @@ export class ObjectQL implements IObjectQLEngine {
    * binds the header it leaves as `previousParent` for the ADR-0113
    * pre-check. A preview that bound neither refused, as unevaluable, rows the
    * write admits. So the preview binds both, from the same view and under the
-   * same gate as the write (an object with no parent-scoped `requiredWhen`
-   * reads no header). It reads the header under the caller's own access, as
+   * same gate as the write (an object with no parent-scoped `requiredWhen`,
+   * or lock on a sent field, reads no header). It reads the header under the caller's own access, as
    * the write does since #22519 ({@link resolvePreviewParents}): a header the
    * caller cannot read binds as a missing one. ⛔ Unlike the write, a header
    * column the read door served transformed or not at all is judged as empty.
@@ -6134,7 +6134,7 @@ export class ObjectQL implements IObjectQLEngine {
       get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; },
       getDriver: (...a) => engine.getDriver(...a),
-      isDatasourceConnecting: (name) => isDatasourceConnecting(engine, name),
+      packageDefaultRefuses: (name, manifest) => packageDefaultRefuses(engine, name, manifest),
       get logger() { return engine.logger; },
       get manifests() { return engine.manifests; },
       get relatedSchemaOf() { return engine.relatedSchemaOf; },

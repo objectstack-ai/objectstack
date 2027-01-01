@@ -18,11 +18,11 @@
 // `view_all_audit_log`, Sessions and Notification Events on the
 // `manage_platform_settings` the group carried. Since Setup was regrouped
 // (epic #39050, #39057) the three sit in three groups — Audit Log in Audit &
-// Data, Active Sessions in Login & Security, Delivery Log in Notifications —
+// Data, Sessions in Login & Security, Delivery Log in Notifications —
 // and each still carries its own gate. Read over the wire, per caller:
 //
 //   - `view_all_audit_log` alone        → Audit Log, only, in Audit & Data;
-//   - `manage_platform_settings` alone  → Active Sessions and Delivery Log, and
+//   - `manage_platform_settings` alone  → Sessions and Delivery Log, and
 //                                         NOT Audit Log (no entry reaches a
 //                                         member who lacks its own gate);
 //   - neither                           → none of the three;

@@ -229,6 +229,8 @@ export const SysWebhook = ObjectSchema.create({
       required: false,
       hidden: true,
       deleteBehavior: 'restrict',
+      // The Console's form also leaves out the top unit of a group, which no fixed filter can tell.
+      widget: 'record-company-choice',
       lookupFilters: [{ field: 'kind', operator: 'eq', value: 'company' }],
       description:
         'Send only the changes of records that belong to this company, not to the companies below it. Leave it '

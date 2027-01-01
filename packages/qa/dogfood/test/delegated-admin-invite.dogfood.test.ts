@@ -351,6 +351,117 @@ describe('#3697: delegated_admin may invite — as `member` only', () => {
     expect(await findRows(ql, 'sys_business_unit_member', { user_id: userId })).toEqual([]);
   }, 30_000);
 
+  it('a position no catalog entry carries is REFUSED by name, as the direct assignment is, with no invitation row and no mail', async () => {
+    const unknown = 'no_such_position_47127';
+    await ql.insert(
+      'sys_business_unit',
+      { id: 'bu_named_47127', name: 'Named Branch', kind: 'department', organization_id: orgId },
+      { context: SYSTEM_CTX },
+    );
+    const [owner] = await findRows(ql, 'sys_user', { email: 'admin@objectos.ai' }, 1);
+    const direct = await stack.apiAs(adminToken, 'POST', '/data/sys_user_position', {
+      user_id: owner.id,
+      position: unknown,
+      organization_id: orgId,
+    });
+    const directBody: any = await direct.json();
+    expect([direct.status, directBody?.error?.code ?? directBody?.code]).toEqual([400, 'VALIDATION_FAILED']);
+
+    const sent: unknown[] = [];
+    let live = true;
+    const auth = await stack.kernel.getServiceAsync<any>('auth');
+    auth.setEmailService({
+      isConfigured: () => live,
+      send: async () => ({ id: 'e', status: 'sent' }),
+      sendTemplate: async (input: unknown) => (sent.push(input), { id: `e${sent.length}`, status: 'sent' }),
+    });
+    // With a unit and without one; the real position beside it is not blamed.
+    for (const [email, unit] of [
+      ['invitee.unknown.47127@example.com', {}],
+      ['invitee.unknown.unit.47127@example.com', { businessUnitId: 'bu_named_47127' }],
+    ] as const) {
+      const res = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+        email,
+        role: 'member',
+        organizationId: orgId,
+        positions: ['showcase_contributor', unknown],
+        ...unit,
+      });
+      const body: any = await res.clone().json();
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(body?.code).toBe('VALIDATION_FAILED');
+      expect(body?.fields).toEqual([
+        expect.objectContaining({ field: 'positions', code: 'reference_not_found', value: unknown }),
+      ]);
+      expect(await findRows(ql, 'sys_invitation', { email }, 5)).toEqual([]);
+    }
+    expect(sent).toEqual([]);
+
+    // The delegate has no scope: refused on that, whether or not the name exists.
+    const asDelegate = async (position: string) => {
+      const res = await stack.apiAs(delegateToken, 'POST', '/auth/organization/invite-member', {
+        email: 'invitee.unknown.delegate.47127@example.com', role: 'member', organizationId: orgId, positions: [position],
+      });
+      return [res.status, await res.json()];
+    };
+    const refused = await asDelegate('showcase_contributor');
+    expect(refused).toMatchObject([403, { code: 'INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE' }]);
+    expect(await asDelegate(unknown)).toEqual(refused);
+
+    // The same request with the real position alone is stored, and its mail goes out.
+    const res = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+      email: 'invitee.known.47127@example.com', role: 'member', organizationId: orgId, positions: ['showcase_contributor'],
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(sent).toHaveLength(1);
+    live = false;
+  }, 30_000);
+
+  it('a position that is switched off is still a position: accepted, as the direct assignment accepts it', async () => {
+    const position = 'showcase_contributor';
+    const [owner] = await findRows(ql, 'sys_user', { email: 'admin@objectos.ai' }, 1);
+    const entry = await ql.insert(
+      'sys_metadata_activation',
+      { metadata_type: 'position', name: position, active: false },
+      { context: SYSTEM_CTX },
+    );
+    try {
+      const direct = await stack.apiAs(adminToken, 'POST', '/data/sys_user_position', {
+        user_id: owner.id, position, organization_id: orgId,
+      });
+      expect(direct.status, await direct.clone().text()).toBe(201);
+      const invite = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+        email: 'invitee.off.47127@example.com', role: 'member', organizationId: orgId, positions: [position],
+      });
+      expect(invite.status, await invite.clone().text()).toBe(200);
+    } finally {
+      await ql.delete('sys_metadata_activation', { where: { id: entry.id }, context: SYSTEM_CTX });
+    }
+  }, 30_000);
+
+  it('an invitation stored with an unknown position before the check existed is still sent again and accepted', async () => {
+    const email = 'invitee.stored.47127@example.com';
+    const userId = await inviteIntoUnitAndAccept(email, null, ['showcase_contributor'], async () => {
+      const [invitation] = await findRows(ql, 'sys_invitation', { email }, 5);
+      await ql.update('sys_invitation', { id: invitation.id, positions: ['gone_47127'] }, { context: SYSTEM_CTX });
+    });
+    expect(await findRows(ql, 'sys_member', { user_id: userId, organization_id: orgId })).toHaveLength(1);
+    expect((await findRows(ql, 'sys_invitation', { email }, 5))[0].status).toBe('accepted');
+    expect((await findRows(ql, 'sys_user_position', { user_id: userId })).map((r) => r.position)).toContain('gone_47127');
+
+    // Sent again while it is pending: renewed, its positions as they are.
+    const pending = 'invitee.resent.47127@example.com';
+    const invite = (extra: Record<string, unknown>) => stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+      email: pending, role: 'member', organizationId: orgId, ...extra,
+    });
+    expect((await invite({ positions: ['showcase_contributor'] })).status).toBe(200);
+    const [row] = await findRows(ql, 'sys_invitation', { email: pending }, 5);
+    await ql.update('sys_invitation', { id: row.id, positions: ['gone_47127'] }, { context: SYSTEM_CTX });
+    const resend = await invite({ resend: true });
+    expect(resend.status, await resend.clone().text()).toBe(200);
+    expect((await resend.json() as any).id).toBe(row.id);
+  }, 30_000);
+
   it('the same delegate naming positions and no unit is REFUSED, with no invitation row', async () => {
     const email = 'invitee.nounit.delegate.46626@example.com';
     const res = await stack.apiAs(delegateToken, 'POST', '/auth/organization/invite-member', {
