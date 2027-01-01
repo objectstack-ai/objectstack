@@ -21,6 +21,10 @@ export class Doors {
   /** Items a publish refuses. */
   readonly invalid = new Set<string>();
   readonly undeletable = new Set<string>();
+  /** Items whose new unique rule the stored rows break: `force` does not lift that. */
+  readonly repeated = new Set<string>();
+  /** Items of another package. */
+  readonly others = new Set<string>();
   /** A server that does not read which drafts a publish names: it publishes them all, unpinned. */
   publishesAll = false;
   /** What the publish door answers instead of publishing. */
@@ -76,8 +80,8 @@ export class Doors {
     }
     const key = `${type}/${name}`;
     if (type === '_drafts') return ok({ drafts: [...this.drafts.keys()].map((k) => ({ type: k.split('/')[0], name: k.split('/')[1] })) });
-    if (type === 'types') return ok({ types: [], entries: ['hook', 'action', 'view'].map((t) => ({ type: t, ...(this.unrun && t !== 'view' ? { runsAuthoredBodies: !this.unrun.includes(t) } : {}) })) });
-    if (!name) return ok({ items: [...this.items.keys()].filter((k) => k.startsWith(`${type}/`)).map((k) => ({ name: k.split('/')[1], _packageId: ID })) });
+    if (type === 'types') return ok({ types: [], entries: ['hook', 'action', 'flow', 'view'].map((t) => ({ type: t, ...(this.unrun && t !== 'view' ? { runsAuthoredBodies: !this.unrun.includes(t) } : {}) })) });
+    if (!name) return ok({ items: [...this.items.keys()].filter((k) => k.startsWith(`${type}/`)).map((k) => ({ name: k.split('/')[1], _packageId: this.others.has(k) ? 'com.acme.other' : ID })) });
     const [live, draft] = [this.items.get(key), this.drafts.get(key)];
     if (tail === 'layers') return ok({ overlay: live?.body, overlayVersion: live?.version, draft: draft?.body ?? null });
     if (method === 'GET') return ok({ version: draft?.version });
@@ -89,6 +93,7 @@ export class Doors {
       return ok({});
     }
     if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');
+    if (this.repeated.has(key)) return no(409, 'DESTRUCTIVE_CHANGE', [{ code: 'unique_over_duplicates', message: 'Two rows repeat it.' }]); // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
     const lost = type === 'object' && live && Object.keys(live.body.fields).find((f) => !body.fields[f]);
     if (lost && query.get('force') !== 'true') return no(409, 'DESTRUCTIVE_CHANGE', [{ message: `Field '${lost}' removed.` }]);
     this.drafts.set(key, { body: kept(key, body), version: `d${++this.n}` });

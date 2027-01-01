@@ -779,6 +779,15 @@ export type MetadataAuthoringClient = z.input<typeof MetadataAuthoringClientSche
  * of another object can be withheld from this caller by that object's
  * ADR-0106 mask, and an object read withholds no object.
  *
+ * [#47369] `clearedReferences` is its other half: the references the delete
+ * clears instead of following (`IObjectQLEngine.getClearedReferences`), so the
+ * confirmation can name what it unlinks. It takes the same positions, with one
+ * difference: it must name FIELDS of other objects, so it is filtered by each
+ * object's ADR-0106 mask for the caller. For that reason no protocol method
+ * serves it. The item answer both transports run adds it after the filter, so
+ * a door that does not filter has nothing to leak, and
+ * {@link GetMetaItemCachedResponseSchema} does not declare it.
+ *
  * [#24298] `draftChanges` is a pending draft's per-key provenance: for each
  * changed key path of the draft body, which authoring surface (`copilot`,
  * `mcp`, `studio`, `api`) last changed it, under which actor, and when. It is what
@@ -898,6 +907,22 @@ export const GetMetaItemResponseSchema = lazySchema(() => z.object({
     + 'keys it is published by the cached branch too, read live and folded into the ETag; it is absent on a '
     + 'draft read. Beside `item`, never inside it: it is derived from other objects\' definitions and is not '
     + 'authorable.',
+  ),
+  clearedReferences: z.array(z.object({
+    object: z.string().describe('The object, by name, whose records hold the reference.'),
+    field: z.string().describe('The field of `object` that holds it.'),
+  })).optional().describe(
+    'The references that deleting a record of this object clears: each field of another object (or of this '
+    + 'one) that points at it and is emptied by the delete, while the record that holds it stays. A `lookup` '
+    + 'or `tree` field by default. A `cascade` relation is not named (see `cascadeDeleteObjects`), nor a '
+    + '`restrict` one or a required single-value field, which refuse the delete instead. Read from the rule '
+    + 'the delete runs; it never says which records or how many, and covers the deleted record only, not the '
+    + 'records its cascade deletes. Filtered for the caller: a reference held in an object they may not read, '
+    + 'or in a field they may not read, is left out, and nothing says so. A list served, `[]` included, is '
+    + 'therefore what this caller may be told, not everything the delete clears. Present only where '
+    + '`cascadeDeleteObjects` is, and `[]` when there is nothing to name. Absent otherwise, also when the '
+    + 'caller\'s field permissions could not be evaluated; absence never means that nothing is cleared. '
+    + 'Beside `item`, never inside it, and not authorable.',
   ),
   draftChanges: z.array(z.object({
     path: z.array(z.string().min(1)).describe(
@@ -1561,7 +1586,8 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 /**
  * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` or an
  * `object_extension` save (the save door's destructive-change diff; an
- * extension save raises `field_removed` and `field_type_change` alone): an
+ * extension save raises `field_removed`, `field_type_change` and
+ * `unique_over_duplicates` alone): an
  * entry of the refusal's `issues[]`,
  * which every door relays verbatim beside the message — the REST `PUT` doors
  * as a top-level `issues`, the runtime dispatcher as `details.issues`, the MCP
@@ -1570,7 +1596,9 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
   code: z.string().describe(
     'What the save loses: `field_removed`, `field_type_change`, `field_required_no_default`, '
-    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`.',
+    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`; '
+    + 'or, where the save would lose nothing, `unique_over_duplicates`: a new unique rule the stored rows '
+    + 'already break, refused with `force` too, its message giving counts and no record value.',
   ),
   field: z.string().optional().describe('The field the finding is about.'),
   message: z.string().describe(

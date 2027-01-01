@@ -18,6 +18,7 @@ import {
   deletedChoices,
   deletedColumnOf,
   PLATFORM_LABELS,
+  nameClashes,
   draftColumns,
   proposeSource,
   stepOfRefusal,
@@ -261,6 +262,15 @@ describe('what the wizard proposes', () => {
     });
     const { fields } = tellApart(proposeSource(columns, ['code']), (label) => `${label} (source)`);
     expect(fields.map((f) => f.label)).toEqual(['Code', 'Created At (source)', 'Owner (source)', 'Order No', 'Order No (orderno)']);
+  });
+
+  it('names a publish refuses: the platform\'s in any language, and one name twice', () => {
+    const { fields } = proposeSource(columnsOf({
+      a: { type: 'text', label: ' 更新时间 ' }, b: { type: 'text', label: 'Owner' }, c: { type: 'text', label: 'Code' },
+      d: { type: 'text', label: 'Code ' }, e: { type: 'text', label: 'Title' }, f: { type: 'text', label: '' }, g: { type: 'text', label: '' },
+    }), []);
+    expect([...nameClashes(fields)]).toEqual([['a', 'platform'], ['b', 'platform'], ['c', 'column'], ['d', 'column']]);
+    expect(nameClashes(tellApart({ ...proposeSource([], []), fields: fields.slice(0, 5) }, (label) => `${label} (source)`).fields).size).toBe(0);
   });
 
   it('the platform\'s labels are those a reader is served, in each language', () => {

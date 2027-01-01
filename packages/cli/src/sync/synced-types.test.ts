@@ -24,9 +24,9 @@ import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, type SyncedType } from './synced-t
 /** The fixture's folder with a file of each type it does not hold itself. */
 const FOLDER = folderWith({
   'index.ts': (text) => text
-    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
+    .replace("import * as views", "import * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';\nimport * as forms from './forms/index.js';\nimport * as actions from './actions/index.js';\nimport * as views")
     .replace("import * as apps", "import * as datasets from './datasets/index.js';\nimport * as reports from './reports/index.js';\nimport * as dashboards from './dashboards/index.js';\nimport * as pages from './pages/index.js';\nimport * as apps")
-    .replace('  views:', '  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),\n  actions: exportsOf(actions),\n  views:')
+    .replace('  views:', '  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),\n  forms: exportsOf(forms),\n  actions: exportsOf(actions),\n  views:')
     .replace('  apps:', '  datasets: exportsOf(datasets),\n  reports: exportsOf(reports),\n  dashboards: exportsOf(dashboards),\n  pages: exportsOf(pages),\n  apps:')
     .replace("import * as translations", "import * as permissions from './permissions/index.js';\nimport * as positions from './positions/index.js';\nimport * as translations")
     .replace('  translations:', '  permissions: exportsOf(permissions),\n  positions: exportsOf(positions),\n  translations:'),
@@ -68,6 +68,25 @@ export const TellTeamFlow: Automation.Flow = {
     { id: 'e1', source: 'start', target: 'mark' },
     { id: 'e2', source: 'mark', target: 'end' }, // nothing after it
   ],
+};
+`,
+  'forms/index.ts': "export { LeaveRequestAskForm } from './leave_request.ask.form.js';\n",
+  'forms/leave_request.ask.form.ts': `import * as UI from '@objectstack/spec/ui';
+
+export const LeaveRequestAskForm: UI.Form = {
+  name: 'leave_request.ask',
+  object: 'leave_request',
+  label: 'Ask for leave',
+  sections: [
+    {
+      label: 'Your request',
+      fields: [
+        { field: 'name', required: true },
+        { field: 'days' }, // half days too
+      ],
+    },
+  ],
+  sharing: { enabled: false, allowAnonymous: true, publicLink: '/forms/ask-for-leave' },
 };
 `,
   'pages/index.ts': "export { RequestPage } from './request.page.js';\nexport { TeamBoardPage } from './team_board.page.js';\n",
@@ -202,12 +221,17 @@ const CASES: Record<SyncedType, Case> = {
     file: 'objects/leave_request.object.ts', item: 'object/leave_request',
     change: (b) => { b.fields.days.label = 'Length'; },
     line: ["days: Field.number({ label: 'Days', scale: 1 }),", "days: Field.number({ label: 'Length', scale: 1 }),"],
-    needs: ['hooks/check_days.hook.ts', 'actions/approve_leave.action.ts', 'flows/tell_team.flow.ts', 'pages/request.page.ts', 'permissions/staff.permission.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
+    needs: ['hooks/check_days.hook.ts', 'forms/leave_request.ask.form.ts', 'actions/approve_leave.action.ts', 'flows/tell_team.flow.ts', 'pages/request.page.ts', 'permissions/staff.permission.ts', 'views/leave_request.view.ts', 'apps/leave_app.app.ts', 'datasets/leave_numbers.dataset.ts', 'reports/leave_by_type.report.ts', 'dashboards/leave_overview.dashboard.ts'],
   },
   hook: {
     file: 'hooks/check_days.hook.ts', item: 'hook/check_days',
     change: (b) => { b.body.source = b.body.source.replace('days < 0.5', 'days < 1'); },
     line: ['days < 0.5', 'days < 1'],
+  },
+  form: {
+    file: 'forms/leave_request.ask.form.ts', item: 'form/leave_request.ask',
+    change: (b) => { b.sections[0].fields[1].label = 'How many days'; },
+    line: ["{ field: 'days' }, // half", "{ field: 'days', label: 'How many days' }, // half"],
   },
   action: {
     file: 'actions/approve_leave.action.ts', item: 'action/approve_leave',
@@ -373,7 +397,7 @@ it('are the types a server names on a syncable package, from which Studio warns 
 });
 
 it('names every type in one sentence', () => {
-  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, flows, actions, list views, datasets, reports, dashboards, pages, apps, permission sets, positions and translations');
+  expect(SYNCED_TYPES_IN_WORDS).toBe('objects with their fields, hooks, flows, forms, actions, list views, datasets, reports, dashboards, pages, apps, permission sets, positions and translations');
 });
 
 it('says in the plan which scripts are new or changed, and what each may do', async () => {
@@ -415,6 +439,40 @@ it('says in the plan which page runs code in the browser, and which flow runs as
   const system = swap(flow, "  status: 'active',", "  status: 'active',\n  runAs: 'system',");
   expect(await push(system)).toEqual(["change flow 'tell_team' (it runs as the system)"]);
   expect(await push(swap(flow, "status: 'told'", "status: 'known'", system))).toEqual(["change flow 'tell_team' (it runs as the system)"]);
+});
+
+it('says in the plan when a form takes submissions from people who are not signed in, and when it stops', async () => {
+  const file = 'forms/leave_request.ask.form.ts';
+  const withForm = (...changes: Array<[string, string]>): FolderFiles => new Map(FOLDER).set(file, changes.reduce((text, [from, to]) => {
+    expect(text).toContain(from);
+    return text.replace(from, to);
+  }, FOLDER.get(file)!));
+  const on: [string, string] = ['enabled: false', 'enabled: true'];
+  expect(await push(FOLDER)).toContain("add form 'leave_request.ask'");
+  expect(await push(withForm(on))).toEqual(["change form 'leave_request.ask' (anyone who has the address /forms/ask-for-leave can submit it, without signing in)"]);
+  expect(await push(withForm(on, ['Ask for leave', 'Ask']))).toEqual(["change form 'leave_request.ask'"]);
+  expect(await push(withForm(on, ['forms/ask-for-leave', 'forms/leave']))).toEqual([
+    "change form 'leave_request.ask' (anyone who has the address /forms/leave can submit it, without signing in; /forms/ask-for-leave takes no more submissions)",
+  ]);
+  expect(await push(FOLDER)).toEqual(["change form 'leave_request.ask' (/forms/leave takes no more submissions)"]);
+
+  // Deleted while it is open.
+  await push(withForm(on));
+  const without = new Map(FOLDER).set('index.ts', FOLDER.get('index.ts')!.replace(/^.*\bforms\b.*\n/gm, ''));
+  for (const name of [file, 'forms/index.ts']) without.delete(name);
+  expect(await push(without)).toEqual(["delete form 'leave_request.ask' (/forms/ask-for-leave takes no more submissions)"]);
+});
+
+it('holds a form to its name, its object and its file', async () => {
+  const file = 'forms/leave_request.ask.form.ts';
+  const said = async (from: string, to: string): Promise<string[]> => {
+    expect(FOLDER.get(file)).toContain(from);
+    return (await checkPackageSource(readPackageSource(reader, ID, new Map(FOLDER).set(file, FOLDER.get(file)!.replace(from, to))))).map((f) => `${f.file}:${f.line} ${f.message}`);
+  };
+  expect(await said("name: 'leave_request.ask'", "name: 'ask'")).toEqual([`${file}:3 It must name its form: \`name: 'leave_request.ask'\`.`]);
+  expect(await said("name: 'leave_request.ask'", "name: 'leave_request.new'")).toEqual([`${file}:4 Its name is 'leave_request.new', so the file must be named \`leave_request.new\` too.`]);
+  expect(await said("object: 'leave_request'", "object: 'sys_user'")).toEqual([`${file}:5 It names the object 'sys_user', which is not in this package.`]);
+  expect(await said("object: 'leave_request'", "object: 'leave_type'")).toEqual([expect.stringMatching(/^forms\/leave_request\.ask\.form\.ts:4 .*names the object 'leave_request', but the form is bound to 'leave_type'/)]);
 });
 
 it('says in the plan what a permission set and a position give and take', async () => {
@@ -517,7 +575,7 @@ it('refuses a step that calls the server\'s own code, inside a loop too, at its 
     return (await checkPackageSource(readPackageSource(reader, ID, files))).map(({ file: where, line, message }) => `${where}:${line} ${message}`);
   };
   expect(await at(`${step('mark')},`)).toEqual([
-    "flows/tell_team.flow.ts:11 The step 'mark' calls a function of the server's own code, which cannot be synced. Use another step, or a hook or an action with a script, or keep this flow in `src/`.",
+    "flows/tell_team.flow.ts:11 The step 'mark' calls a function of the server's own code, which cannot be synced. Write the script in the step, in `body`, or name a function of the package's `logic/` in `handler`.",
   ]);
   expect(await at(`{ id: 'mark', type: 'loop', label: 'Each', config: { collection: 'rows', body: {
       nodes: [

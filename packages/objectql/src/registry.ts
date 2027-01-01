@@ -1709,6 +1709,13 @@ export class ObjectOwnershipConflictError extends Error {
  * holds before it is deleted: its own export door. The class keeps its name
  * because ADR-0141 and ADR-0146 cite it as the anchor of this family.
  *
+ * [#46686] That door answers a loaded package only, and `deletePackage` also
+ * asks with the pair's STORED row laid over this registry. Such a row says so
+ * in its `status`, and the advice names what works for it: `installing`, the
+ * server loads it at its next start, so restart, then export; `error`, the boot
+ * refused it and a restart alone refuses it again, so publish a version the
+ * server can load first.
+ *
  * ⛔ Unexported, like its siblings: a consumer compares `code`, never
  * `instanceof` (see the note over the `*_CODE` constants).
  */
@@ -1733,6 +1740,7 @@ class PackageUninstallExtendedError extends Error {
     packageId: string,
     extendedObjects: readonly ExtendedObjectOfUninstall[],
     customizationPackage?: string,
+    customizationPackageStatus?: InstalledPackage['status'],
   ) {
     const extenders = [...new Set(extendedObjects.flatMap((o) => o.extenders))];
     const listed = extendedObjects
@@ -1746,9 +1754,17 @@ class PackageUninstallExtendedError extends Error {
       `${listed.join('; ')}${more > 0 ? `; and ${more} more extended object${more === 1 ? '' : 's'}` : ''}`;
     // The pair's step names its own export door, so "export it or delete it"
     // is one instruction: export to keep what it holds, then delete it.
+    const pairExport = `GET /api/v1/packages/${customizationPackage}/export`;
+    const pairKeep = customizationPackageStatus === 'installing'
+      ? `restart the server and export it before that: it is stored and the running server has not loaded it, so ` +
+        `${pairExport} answers after the restart`
+      : customizationPackageStatus === 'error'
+        ? `publish a version of it that this server can load, restart the server and export it before that: the ` +
+          `server refused to load the stored one, so ${pairExport} does not answer for it, and ` +
+          `GET /api/v1/packages/${customizationPackage} gives the reason as errorMessage`
+        : `export it before that: ${pairExport}`;
     const pairStep = customizationPackage === undefined ? undefined :
-      `the customization package "${customizationPackage}" first (to keep its customizations, export it ` +
-      `before that: GET /api/v1/packages/${customizationPackage}/export)`;
+      `the customization package "${customizationPackage}" first (to keep its customizations, ${pairKeep})`;
     const extendersReason = 'a package cannot be uninstalled while another package extends an object it owns ' +
       '(objectExtensions, ADR-0029)';
     const pairReason = 'while its paired customization package is installed, which would strand every ' +
@@ -3856,7 +3872,8 @@ export class SchemaRegistry {
       (id) => customizationBasePackageId(id) === packageId && this.getPackage(id) !== undefined,
     );
     if (extended.length > 0 || installedPair !== undefined) {
-      throw new PackageUninstallExtendedError(packageId, extended, installedPair);
+      const pairStatus = installedPair === undefined ? undefined : this.getPackage(installedPair)?.status;
+      throw new PackageUninstallExtendedError(packageId, extended, installedPair, pairStatus);
     }
   }
 

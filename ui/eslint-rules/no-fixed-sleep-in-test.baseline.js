@@ -187,7 +187,7 @@ export default {
   "packages/app-shell/src/layout/__tests__/SidebarItemMenu.designOpensStudio-12520.test.tsx": ["de6fedf821"],
   "packages/app-shell/src/layout/__tests__/UnifiedSidebar.conversationFavorites-37863.test.tsx": ["90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","cb7282e5a7"],
   "packages/app-shell/src/layout/__tests__/UnifiedSidebar.docAudience-10188.test.tsx": ["475c24de30"],
-  "packages/app-shell/src/layout/__tests__/UnifiedSidebar.favoritesMenu-12427.test.tsx": ["90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","cb7282e5a7"],
+  "packages/app-shell/src/layout/__tests__/UnifiedSidebar.favoritesMenu-12427.test.tsx": ["90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","90ba26b5fb","cb7282e5a7"],
   "packages/app-shell/src/layout/__tests__/UnifiedSidebar.hiddenCollapse-35062.test.tsx": ["de6fedf821","de6fedf821"],
   "packages/app-shell/src/layout/__tests__/UnifiedSidebar.labelReadsByName-29235.test.tsx": ["847853bf56","847853bf56","847853bf56","a2281f26af"],
   "packages/app-shell/src/layout/__tests__/UnifiedSidebar.objectReadGate-12109.test.tsx": ["475c24de30"],

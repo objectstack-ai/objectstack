@@ -1105,6 +1105,10 @@ const ko = {
         columnEveryTable: "선택한 모든 테이블에 이 열이 있어야 합니다.",
       },
     },
+    assignmentRule: {
+      objectFirst: "먼저 개체를 선택하세요.",
+      fieldsMissing: "이 개체에는 다음 필드가 없습니다: {{fields}}. 저장하기 전에 조건을 변경하세요.",
+    },
     sharingRule: {
       record_unit: "레코드의 사업부",
       record_unit_and_below: "레코드의 사업부 및 하위 사업부",
@@ -1129,6 +1133,11 @@ const ko = {
         decides: "\"{{field}}\"을(를) 편집할 수 있는 사람이 그 레코드를 누가 볼지 결정합니다.",
         editRights: "권한 집합에서 이 필드의 편집 권한 보기",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "승인 플로우는 App Studio에서 디자인합니다.",
+      assignmentRule: "앱에 포함된 배정 규칙은 App Studio에서 디자인합니다.",
     },
   },
 };

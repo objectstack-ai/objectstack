@@ -30,6 +30,9 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
+// The page reaches `import('@objectstack/formula/eval-permissions')` (ExpressionProvider's loader); its first
+// load is paid here, at module top, never inside a clocked `it`.
+import '@objectstack/formula/eval-permissions';
 
 const navigate = vi.fn();
 vi.mock('react-router-dom', () => ({
@@ -112,6 +115,7 @@ vi.mock('../marketplaceApi', () => ({
       upgradedFrom: null,
     };
   },
+  dryRunInstallLocal: async () => undefined,
   uninstallLocal: async () => ({}),
   listCloudEnvironments: async () => [],
   listInstallableOrgIds: async () => new Set<string>(),

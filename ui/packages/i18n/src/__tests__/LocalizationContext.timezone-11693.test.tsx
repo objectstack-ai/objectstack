@@ -98,4 +98,18 @@ describe('LocalizationProvider hands the time zone to the date faces (objectui#1
       expect(screen.getByTestId('org')).toHaveTextContent(expected);
     });
   });
+
+  // objectstack#47387: the organization's language beside the viewer's.
+  it.each<[string, LocalizationValue, string]>([
+    ['stated: each reads back as given', { locale: 'en-US', organizationLocale: 'zh-CN' }, 'en-US|zh-CN'],
+    ['not stated: the viewer\'s language does not stand in for it', { locale: 'en-US' }, 'en-US|∅'],
+  ])('organizationLocale, %s', (_label, value, expected) => {
+    function LocaleProbe() {
+      const { locale, organizationLocale } = useLocalization();
+      return <span data-testid="org-locale">{`${locale ?? '∅'}|${organizationLocale ?? '∅'}`}</span>;
+    }
+    const { rerender } = render(<LocalizationProvider value={{ locale: value.locale }}><LocaleProbe /></LocalizationProvider>);
+    rerender(<LocalizationProvider value={value}><LocaleProbe /></LocalizationProvider>);
+    expect(screen.getByTestId('org-locale')).toHaveTextContent(expected);
+  });
 });

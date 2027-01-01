@@ -118,9 +118,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Entrega de notificación",
-    pluralLabel: "Entregas de notificación",
-    description: "Bandeja de salida persistente de entregas por destinatario × canal.",
+    label: "Registro de envíos",
+    pluralLabel: "Registro de envíos",
+    description: "A quién se envió cada notificación, por qué canal y si el envío se completó. Lo escribe el sistema; solo lectura.",
     fields: {
       id: {
         label: "ID de entrega"
@@ -208,7 +208,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Recientes",
         emptyState: {
           title: "Sin envíos",
-          message: "Todavía no se ha enviado nada a nadie."
+          message: "Cada notificación añade una fila por cada persona y canal al que se envía. Ven aquí cuando alguien diga que no le llegó una notificación."
         }
       }
     }
@@ -231,19 +231,19 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "Tema",
-        help: "El tema con el que se envían las notificaciones: el tema que indica el paso de notificación de un flujo, o uno que envía la plataforma, como approval.requested o collab.mention. Escriba * para todos los temas. Un tema que nadie envía no coincide con nada."
+        help: "De qué tratan las notificaciones. Elija un tema de la lista o «Todos los temas» para abarcarlo todo. También puede escribir el tema que usa el paso de notificación de un flujo. Un tema que nadie envía no tiene efecto."
       },
       channel: {
         label: "Canal",
-        help: "El canal: inbox (notificaciones dentro de la aplicación, siempre disponible), email (una vez configurado un servicio de correo electrónico), sms (una vez configurado un servicio de SMS), push (una vez configurado un servicio push, a los dispositivos registrados del usuario) o el id de un canal que añada un plugin instalado. Escriba * para todos los canales. Un id que ningún canal usa no coincide con nada."
+        help: "Cómo se entregan las notificaciones: dentro de la aplicación, por correo electrónico, por SMS o como notificación push en los dispositivos del usuario. La lista también muestra los canales que añaden los plugins y señala los que aún no están configurados. Elija «Todos los canales» para abarcarlos todos."
       },
       enabled: {
         label: "Habilitada",
-        help: "Si es false, esta combinación (usuario, tema, canal) está silenciada."
+        help: "Desactívela para silenciar el tema elegido en el canal elegido."
       },
       digest: {
         label: "Resumen",
-        help: "Agrupa estas notificaciones en un único resumen en lugar de enviar cada una al llegar: daily lo envía a medianoche, weekly el lunes a medianoche y none envía cada una de inmediato. Las notificaciones críticas siempre se envían al momento. Se aplica en una preferencia cuyo canal es * (todos los canales). Si se deja vacío, decide la siguiente preferencia: la predeterminada para todos los usuarios y, después, none.",
+        help: "Agrupa estas notificaciones en un único resumen en lugar de enviar cada una al llegar. El resumen diario se envía a medianoche y el semanal, el lunes a medianoche. Elija «Ninguno» para enviar cada una de inmediato. Las notificaciones críticas siempre se envían al momento. Solo se aplica cuando el canal es «Todos los canales». Si se deja vacío, se aplica el valor predeterminado para todos los usuarios.",
         options: {
           none: "Ninguno",
           daily: "Diario",
@@ -252,7 +252,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "Horario de silencio",
-        help: "Una franja diaria en la que las notificaciones se retienen y se entregan al terminar, por ejemplo { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. Las horas son HH:MM en esa zona horaria (UTC si se omite tz) y la franja puede pasar de medianoche. Las notificaciones críticas no se retienen. Se aplica en una preferencia cuyo canal es * (todos los canales). { \"off\": true } significa sin horario de silencio; si se deja vacío, decide la siguiente preferencia: la predeterminada para todos los usuarios y, después, ninguno."
+        help: "Una franja diaria en la que las notificaciones se retienen y se entregan al terminar, por ejemplo de 22:00 a 7:00. Puede pasar de medianoche. Las notificaciones críticas no se retienen. Solo se aplica cuando el canal es «Todos los canales». Si se deja vacío, se aplica el valor predeterminado para todos los usuarios."
       },
       created_at: {
         label: "Creado el"
@@ -284,22 +284,22 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "Canal",
-        help: "Qué canal usa esta plantilla: email o sms; cualquier otro valor se rechaza. La bandeja de entrada de la aplicación nunca la usa; para el contenido de la aplicación, escribe una plantilla de correo electrónico e indícala en el template de un paso de notificación."
+        help: "Cómo se envía este texto: por correo electrónico o por SMS. Las notificaciones dentro de la aplicación nunca lo usan; para redactar su texto, use una plantilla de correo electrónico."
       },
       locale: {
         label: "Idioma",
-        help: "Código de idioma BCP-47, p. ej. 'en' / 'en-US' / 'zh-CN'."
+        help: "El idioma en que está escrito este texto. Cada persona recibe la plantilla en su propio idioma cuando existe. Una plantilla nueva empieza en el idioma de su organización."
       },
       version: {
         label: "Versión"
       },
       subject: {
         label: "Asunto / Título",
-        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Variables: {{ topic }}, cada valor que envía el tema elegido como {{ name }} o {{ payload.name }} (el selector de temas los enumera) y, en los temas enviados como notificaciones, {{ title }} y {{ body }} (el título y el texto de la propia notificación)."
+        help: "El asunto del correo electrónico, por ejemplo «Se necesita su aprobación». Un SMS solo lo usa cuando el cuerpo está vacío. Los valores que puede insertar aparecen debajo del tema."
       },
       body: {
         label: "Cuerpo",
-        help: "Cuerpo de la plantilla, interpretado según `format`. Variables: {{ topic }}, cada valor que envía el tema elegido como {{ name }} o {{ payload.name }} (el selector de temas los enumera) y, en los temas enviados como notificaciones, {{ title }} y {{ body }} (el título y el texto de la propia notificación)."
+        help: "El texto del mensaje, escrito en el formato elegido en «Formato del cuerpo». Los valores que puede insertar aparecen debajo del tema."
       },
       format: {
         label: "Formato del cuerpo",
@@ -312,7 +312,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "Activa",
-        help: "Al representar el mensaje solo se seleccionan las plantillas activas."
+        help: "Desactívela para dejar de usar la plantilla sin eliminarla."
       },
       created_at: {
         label: "Creado el"
@@ -339,7 +339,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "Entrega HTTP",
     pluralLabel: "Entregas HTTP",
-    description: "Llamadas HTTP salientes de los webhooks y los flujos, una fila por llamada, con su estado de entrega.",
+    description: "Llamadas a sistemas externos de los webhooks y de los pasos de flujo que envían en segundo plano, y si cada una se completó. Lo escribe el sistema; solo lectura.",
     fields: {
       id: {
         label: "ID de entrega",
@@ -453,7 +453,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recientes"
+        label: "Recientes",
+        emptyState: {
+          title: "Aún no hay llamadas salientes",
+          message: "Aparecen filas cuando un webhook, o un paso de flujo que envía en segundo plano, llama a un sistema externo. Ven aquí cuando ese sistema diga que no recibió nada."
+        }
       },
       failures: {
         label: "Fallidas"

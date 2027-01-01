@@ -61,6 +61,7 @@ export interface SecretsAndRoutingHost {
   readonly defaultDriver: ObjectQL['defaultDriver'];
   readonly drivers: ObjectQL['drivers'];
   getDriver: ObjectQL['getDriver'];
+  isDatasourceConnecting(datasource: string): boolean;
   readonly logger: ObjectQL['logger'];
   readonly manifests: ObjectQL['manifests'];
   readonly relatedSchemaOf: ObjectQL['relatedSchemaOf'];
@@ -212,11 +213,14 @@ export class SecretsAndRoutingFacet {
    * they are BINDINGS, and `getDriver` stops there (it throws rather than
    * falling through — #4462). Steps 3-5 answer only when their driver is
    * registered, because that registration is what turns each of them on.
+   * One exception: a package's `defaultDatasource` whose connect is still under
+   * way answers too, and `getDriver` refuses the request
+   * (`connecting-datasources.ts`).
    *
    * `undefined` means nothing routes the object anywhere: no binding, and no
    * global default driver to fall back to.
    */
-  static resolveDatasourceBinding(this: Pick<SecretsAndRoutingHost, '_registry' | 'defaultDriver' | 'drivers' | 'manifests' | 'resolveDatasourceFromMapping'>, objectName: string): {
+  static resolveDatasourceBinding(this: Pick<SecretsAndRoutingHost, '_registry' | 'defaultDriver' | 'drivers' | 'isDatasourceConnecting' | 'manifests' | 'resolveDatasourceFromMapping'>, objectName: string): {
     datasource: string;
     via: 'explicit' | 'mapping' | 'lifecycle' | 'package' | 'default';
     /** Owning package, on `via: 'package'` only — for the debug line. */
@@ -270,7 +274,8 @@ export class SecretsAndRoutingFacet {
     if (owner?.packageId) {
       const manifest = this.manifests.get(owner.packageId);
       const packageDatasource = manifest?.defaultDatasource;
-      if (packageDatasource && packageDatasource !== 'default' && this.drivers.has(packageDatasource)) {
+      if (packageDatasource && packageDatasource !== 'default'
+        && (this.drivers.has(packageDatasource) || this.isDatasourceConnecting(packageDatasource))) {
         return { datasource: packageDatasource, via: 'package', packageId: owner.packageId };
       }
     }

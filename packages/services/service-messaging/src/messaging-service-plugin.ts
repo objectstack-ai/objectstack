@@ -47,6 +47,12 @@ import {
     unbindTemplateHolePlacement,
     type PlacementHookEngine,
 } from './notification-template-placement.js';
+import {
+    bindTemplateLocale,
+    readTemplateLocale,
+    unbindTemplateLocale,
+    type TemplateLocaleHookEngine,
+} from './notification-template-locale.js';
 import { NotificationTextRenderer, type NotificationTextI18n } from './notification-text.js';
 import { installInboxOrganizationReadGate, type InboxOrganizationReadGateEngine } from './inbox-organization-read-gate.js';
 import { installInboxReaderLocale, type InboxReaderLocaleEngine } from './inbox-reader-locale.js';
@@ -299,6 +305,8 @@ export class MessagingServicePlugin implements Plugin {
     private httpDispatcher?: HttpDispatcher;
     /** The engine the template placement hooks are bound to — unbound on teardown. */
     private placementEngine?: PlacementHookEngine;
+    /** The engine the template language hook is bound on (#47387) — unbound on teardown. */
+    private templateLocaleEngine?: TemplateLocaleHookEngine;
     /** The engine the unset-digest hook is bound on (#35123; kept for databases that still carry the old column default). */
     private digestUnsetEngine?: PreferenceDigestHookEngine;
     /** The engine the Slack link removal triggers are bound to — unbound on teardown. */
@@ -547,6 +555,16 @@ export class MessagingServicePlugin implements Plugin {
             ctx.logger.warn(
                 '[messaging] no ObjectQL engine with a hook registry — a sys_notification_template save is NOT judged '
                 + 'for where its body places a hole',
+            );
+        }
+        // [#47387] A template saved without a language is stored in the
+        // organization's. See notification-template-locale.ts.
+        if (bindTemplateLocale(engine, (organizationId) => readTemplateLocale((name) => ctx.getService(name), organizationId))) {
+            this.templateLocaleEngine = engine;
+        } else {
+            ctx.logger.warn(
+                '[messaging] no ObjectQL engine with a hook registry: a sys_notification_template saved without a '
+                + "language is refused as incomplete instead of taking the organization's",
             );
         }
         // [ruling 7073270426 on #35123] An insert that leaves
@@ -1153,6 +1171,8 @@ export class MessagingServicePlugin implements Plugin {
     async destroy(): Promise<void> {
         unbindTemplateHolePlacement(this.placementEngine);
         this.placementEngine = undefined;
+        unbindTemplateLocale(this.templateLocaleEngine);
+        this.templateLocaleEngine = undefined;
         unbindPreferenceDigestUnset(this.digestUnsetEngine);
         this.digestUnsetEngine = undefined;
         unbindSlackLinkRemovalTriggers(this.slackTriggerEngine);

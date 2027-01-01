@@ -151,6 +151,8 @@ function permissions(systemPermissions: string[]): MePermissionsAuthenticatedRes
 const getObjectSchema = vi.fn();
 let assistants: unknown[];
 let created: unknown[];
+/** The people the server answers hold a position now; each is a plain member. */
+let positionHolders: string[];
 /** What the current mount's adapter was asked. */
 let adapterReads: { list: ReturnType<typeof vi.fn>; find: ReturnType<typeof vi.fn> };
 
@@ -161,13 +163,14 @@ function reads() {
   return {
     settings: fetchMock.mock.calls.filter(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET') === 'GET').length,
     colleagues: AUTH.getMembers.mock.calls.length + AUTH.listInvitations.mock.calls.length + getObjectSchema.mock.calls.length,
+    positions: finds('sys_user_position'),
     assistant: list.mock.calls.length + finds('sys_api_key'),
     firstRecord: finds('sys_activity'),
   };
 }
-const NONE = { settings: 0, colleagues: 0, assistant: 0, firstRecord: 0 };
-/** list + localization + mail; members + invitations + `sys_user`; clients + keys; the activity feed. */
-const EVERY = { settings: 3, colleagues: 3, assistant: 2, firstRecord: 1 };
+const NONE = { settings: 0, colleagues: 0, positions: 0, assistant: 0, firstRecord: 0 };
+/** list + localization + mail; members + invitations + `sys_user`; the assignments; clients + keys; the activity feed. */
+const EVERY = { settings: 3, colleagues: 3, positions: 1, assistant: 2, firstRecord: 1 };
 
 async function settle() {
   await act(async () => {
@@ -185,7 +188,12 @@ async function load({
   fetchMock.mockClear();
   for (const fn of [AUTH.getMembers, AUTH.listInvitations, getObjectSchema]) fn.mockClear();
   const list = vi.fn(async () => ({ clients: assistants, truncated: false }));
-  const find = vi.fn(async (object: string) => ({ data: object === 'sys_activity' ? created : [] }));
+  const find = vi.fn(async (object: string) => {
+    if (object === 'sys_activity') return { data: created };
+    if (object === 'sys_user_position') return { data: positionHolders.map((user_id) => ({ user_id })) };
+    if (object === 'sys_member') return { data: positionHolders.map((user_id) => ({ user_id, role: 'member' })) };
+    return { data: [] };
+  });
   adapterReads = { list, find };
   SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find, getObjectSchema };
   const tree = () => (
@@ -209,7 +217,7 @@ async function load({
   return { rerender: () => view.rerender(tree()) };
 }
 
-// Managed: basics, invite, assistant, the first app (in from the start) and the first record; mail only once done.
+// Managed: basics, invite, positions, assistant, the first app (in from the start) and the first record; mail only once done.
 const count = () => screen.queryByTestId('first-run-checklist-pill-count')?.textContent ?? null;
 const openPill = async () => {
   fireEvent.click(screen.getByTestId('first-run-checklist-pill'));
@@ -230,6 +238,7 @@ beforeEach(() => {
   holdMail = null;
   assistants = [];
   created = [];
+  positionHolders = [];
   AUTH.user = { id: 'u_admin' };
   AUTH.activeOrganization = { id: 'org_1', name: 'Default Organization' };
   AUTH.activeMember = { id: 'm_1', organizationId: 'org_1', userId: 'u_admin', role: 'owner' };
@@ -270,7 +279,7 @@ describe('a second load while the checklist is unfinished', () => {
     // CONTROL: the first load asks every question, so the counts below can see one.
     expect(reads()).toEqual(EVERY);
     const first = count();
-    expect(first).toBe('1/5');
+    expect(first).toBe('1/6');
     const card = screen.getByTestId('first-run-checklist').textContent;
 
     await load({ card: 'top' });
@@ -285,19 +294,19 @@ describe('a second load while the checklist is unfinished', () => {
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
     await load();
     expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues });
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
   });
 
   it('a mail page that could not be read is not kept as "no mail row"', async () => {
-    // Self-hosted, where the mail row is drawn before it is done; no first-record row there.
+    // Self-hosted, where the mail row is drawn before it is done; no first-record row there, and the first app is in.
     AUTH.getAuthConfig.mockResolvedValue({ features: { cloudManaged: false } });
     mailFails = true;
     await load();
-    expect(count()).toBe('0/3');
+    expect(count()).toBe('1/5');
     mailFails = false;
     await load();
     expect(reads()).toEqual({ ...NONE, settings: EVERY.settings });
-    expect(count()).toBe('0/4');
+    expect(count()).toBe('1/6');
   });
 
   it('storage that cannot be written costs the reads, never the checklist', async () => {
@@ -312,7 +321,7 @@ describe('a second load while the checklist is unfinished', () => {
     await load();
     await load();
     expect(reads()).toEqual(EVERY);
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
   });
 });
 
@@ -325,11 +334,11 @@ describe('when a kept answer is asked again: the list is opened', () => {
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
     await load();
     expect(reads()).toEqual(NONE);
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
 
     await openPill();
     expect(reads()).toEqual(EVERY);
-    expect(count()).toBe('3/5');
+    expect(count()).toBe('3/6');
 
     // Closed and opened again on the same load: already read.
     fireEvent.click(screen.getByTestId('first-run-checklist-pill'));
@@ -372,12 +381,13 @@ describe('when a kept answer is asked again: the list is opened', () => {
     fireEvent.click(screen.getByTestId('first-run-checklist-continue'));
     await settle();
     expect(reads()).toEqual(EVERY);
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
   });
 
   it("the one line above Home's page asks as Show completed opens the card", async () => {
     // Two rows left: the basics and the assistant.
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    positionHolders = ['u_2'];
     created = [{ id: 'act_1' }];
     await load({ card: 'top' });
     await load({ card: 'top' });
@@ -407,14 +417,14 @@ describe('when a kept answer is asked again: the list is opened', () => {
     fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
     await settle();
     expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')).toHaveLength(1);
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
 
     answerMail();
     holdMail = null;
     await settle();
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
     await load({ card: 'top' });
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
   });
 
   it('a read that finds the checklist is no longer this session\'s takes it away, and the next load asks nothing', async () => {
@@ -434,17 +444,34 @@ describe('when a kept answer is asked again: the list is opened', () => {
 });
 
 describe("when a kept answer is asked again: a write to the row's source", () => {
-  it.each(['sys_user', 'sys_member', 'sys_invitation'])('%s: the invite row is read again, and no other', async (objectName) => {
+  // A membership also decides who holds a position, so that one question goes out with it.
+  it.each([
+    ['sys_user', 0],
+    ['sys_member', 1],
+    ['sys_invitation', 0],
+  ])('%s: the invite row is read again, and no row it does not decide', async (objectName, positions) => {
     await load();
     await load();
     AUTH.listInvitations.mockResolvedValue([{ id: 'i_1', status: 'pending' }]);
     act(() => notifyDataChanged({ objectName }));
     await settle();
-    expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues });
-    expect(count()).toBe('2/5');
+    expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues, positions });
+    expect(count()).toBe('2/6');
     await load();
     expect(reads()).toEqual(NONE);
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
+  });
+
+  it('sys_user_position: the assign-positions row is read again, and no other (objectstack#47491)', async () => {
+    await load();
+    await load();
+    positionHolders = ['u_2'];
+    act(() => notifyDataChanged({ objectName: 'sys_user_position' }));
+    await waitFor(() => expect(count()).toBe('2/6'));
+    expect(reads()).toEqual({ ...NONE, positions: 1 });
+    await load();
+    expect(reads()).toEqual(NONE);
+    expect(count()).toBe('2/6');
   });
 
   it.each(['sys_api_key', 'sys_oauth_consent'])('%s: the assistant row is read again, and no other', async (objectName) => {
@@ -454,10 +481,10 @@ describe("when a kept answer is asked again: a write to the row's source", () =>
     act(() => notifyDataChanged({ objectName }));
     await settle();
     expect(reads()).toEqual({ ...NONE, assistant: EVERY.assistant });
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
     await load();
     expect(reads()).toEqual(NONE);
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
   });
 
   it("a record of the environment's own app: the first-record row is read again; done, it is never asked again", async () => {
@@ -467,7 +494,7 @@ describe("when a kept answer is asked again: a write to the row's source", () =>
     act(() => notifyDataChanged({ objectName: 'deal', recordId: 'd1' }));
     await settle();
     expect(reads()).toEqual({ ...NONE, firstRecord: 1 });
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
 
     // Not by the next record, not by age, not by opening the list.
     act(() => notifyDataChanged({ objectName: 'deal', recordId: 'd2' }));
@@ -478,7 +505,7 @@ describe("when a kept answer is asked again: a write to the row's source", () =>
     await load();
     await openPill();
     expect(reads()).toEqual({ ...EVERY, firstRecord: 0 });
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
   });
 
   it('CONTROL: a record of another object asks nothing', async () => {
@@ -504,15 +531,15 @@ describe("when a kept answer is asked again: a write to the row's source", () =>
     await load({ settingsPage: 'mail' });
     mail = { provider: resolved('smtp'), from_email: resolved('a@b.co', 'global') };
     const field = (await screen.findByLabelText(/SMTP host/)) as HTMLInputElement;
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
     fireEvent.change(field, { target: { value: 'mx.acme.co' } });
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
-    await waitFor(() => expect(count()).toBe('2/6'));
+    await waitFor(() => expect(count()).toBe('2/7'));
     expect({ ...reads(), settings: 0 }).toEqual(NONE);
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/settings')).toHaveLength(1);
     await load();
     expect(reads()).toEqual(NONE);
-    expect(count()).toBe('2/6');
+    expect(count()).toBe('2/7');
   });
 
   it('CONTROL: a save on a settings page no row reads asks nothing', async () => {
@@ -548,10 +575,10 @@ describe('when a kept answer is asked again: a write on a page that mounts no ch
   }
 
   it("a colleague invited on the organization's members page: the next load reads the invite row, and no other", async () => {
-    // Self-hosted: a managed environment's members page invites nobody. No first-app or first-record row there.
+    // Self-hosted: a managed environment's members page invites nobody. No first-record row there, and the first app is in.
     AUTH.getAuthConfig.mockResolvedValue({ features: { cloudManaged: false } });
     await load();
-    expect(count()).toBe('0/4');
+    expect(count()).toBe('1/6');
     AUTH.inviteMember.mockResolvedValue({ id: 'i_1', email: 'b@acme.co', status: 'pending' });
     AUTH.describeDelegableScope.mockResolvedValue(null);
     await visit(<DefaultMembersPage />);
@@ -564,14 +591,14 @@ describe('when a kept answer is asked again: a write on a page that mounts no ch
     AUTH.listInvitations.mockResolvedValue([{ id: 'i_1', status: 'pending' }]);
     await load();
     expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues });
-    expect(count()).toBe('1/4');
+    expect(count()).toBe('2/6');
   });
 
   it('the one invitation cancelled on the invitations page: the next load reads the row as not done', async () => {
     const pending = { id: 'i_1', email: 'b@acme.co', role: 'member', status: 'pending', expiresAt: '2099-01-01T00:00:00.000Z' };
     AUTH.listInvitations.mockResolvedValue([pending]);
     await load();
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
     AUTH.cancelInvitation.mockResolvedValue(undefined);
     await visit(<DefaultInvitationsPage />);
     fireEvent.click(within(screen.getByTestId('invitation-row-i_1')).getByRole('button', { name: /cancel/i }));
@@ -582,15 +609,15 @@ describe('when a kept answer is asked again: a write on a page that mounts no ch
     AUTH.listInvitations.mockResolvedValue([]);
     await load();
     expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues });
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
   });
 
   it.each([
-    ['Authorize', '2/5', EVERY.assistant],
-    ['Deny', '1/5', 0],
+    ['Authorize', '2/6', EVERY.assistant],
+    ['Deny', '1/6', 0],
   ])('%s on the consent page: the next load draws %s', async (decision, expected, asked) => {
     await load();
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
     const routed = fetchMock.getMockImplementation()!;
     const plain = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -635,7 +662,7 @@ describe('every read waits for the first paint (objectui#12980)', () => {
     } finally {
       splash.remove();
     }
-    await waitFor(() => expect(count()).toBe('1/5'));
+    await waitFor(() => expect(count()).toBe('1/6'));
     expect(reads()).toEqual({ ...EVERY, settings: 0 });
   });
 });
@@ -671,7 +698,7 @@ describe('whose answers they are', () => {
   const firstHasAColleague = async () => {
     AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
     await load();
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
     AUTH.getMembers.mockResolvedValue([{ id: 'm_x' }]);
   };
 
@@ -680,7 +707,7 @@ describe('whose answers they are', () => {
     asOther('u_two', 'org_1');
     await load();
     expect(reads()).toEqual(EVERY);
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
   });
 
   it('another organization of the same user reads for itself, and the first one keeps its own', async () => {
@@ -688,17 +715,17 @@ describe('whose answers they are', () => {
     asOther('u_admin', 'org_2');
     await load();
     expect(reads()).toEqual(EVERY);
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
     asOther('u_admin', 'org_1');
     await load();
     expect(reads()).toEqual(NONE);
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
   });
 
   it('signing out draws nothing, and the next user signed in on the same page never sees the first count', async () => {
     await firstHasAColleague();
     const page = await load();
-    expect(count()).toBe('2/5');
+    expect(count()).toBe('2/6');
 
     AUTH.user = null;
     AUTH.activeOrganization = null;
@@ -713,7 +740,7 @@ describe('whose answers they are', () => {
     expect(count()).toBeNull();
     await settle();
     expect(reads()).toEqual(EVERY);
-    expect(count()).toBe('1/5');
+    expect(count()).toBe('1/6');
   });
 
   it('a changed capability set reads again, and a former administrator is drawn nothing from the record', async () => {

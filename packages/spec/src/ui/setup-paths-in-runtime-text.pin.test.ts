@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
 // ─── Runtime text names the Setup path Setup shows ──────────────────────────
 //
 // Refusals, boot banners and help text send authors and administrators to a
-// place in Setup ("Setup → Audit & Data → File Storage"). Setup was regrouped:
-// groups were renamed and the settings hub left the nav, so a path written
+// place in Setup ("Setup → Integrations & Developer → File Storage"). Setup was
+// regrouped: groups were renamed and the settings hub left the nav, so a path written
 // before the regroup sends the reader somewhere that no longer exists.
 //
 // This pin lists every location that names a Setup path and holds two rules
@@ -465,7 +465,7 @@ describe('runtime text names the Setup path Setup shows', () => {
     for (const control of controls) {
       expect(staleSetupPaths(control, groupLabels, entryLabels), control).toHaveLength(1);
     }
-    expect(staleSetupPaths('Setup → Audit & Data → File Storage (which', groupLabels, entryLabels)).toEqual([]);
+    expect(staleSetupPaths('Setup → Integrations & Developer → File Storage (which', groupLabels, entryLabels)).toEqual([]);
   });
 
   it('fails on a localized path that names the retired localization page or the settings hub', () => {

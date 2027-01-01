@@ -43,6 +43,8 @@ import {
   readBrowserAnswers,
   unsetCurrencySuggestion,
 } from './firstRunChecklistLogic';
+import { RetentionShortenDialog } from './RetentionShortenDialog';
+import { LIFECYCLE_NAMESPACE, RETENTION_OVERRIDES_KEY, useRetentionPage, type ShortenedWindow } from './retentionWindows';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
 import { useFirstRunChecklistEntry } from './firstRunChecklistState';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
@@ -107,6 +109,9 @@ function clientAddressNote(
     ? t('console.settingsView.clientAddressViaProxy', { address: judged.clientAddress })
     : t('console.settingsView.clientAddressDirect', { address: judged.clientAddress });
 }
+
+/** The specifiers before a payload is in hand: one array, so a hook keyed on it stays put. */
+const NO_SPECIFIERS: readonly Specifier[] = [];
 
 /** `{ ...rest }` without `key`, returned as a new object so React sees the change. */
 function omitKey<T>(map: Record<string, T>, key: string): Record<string, T> {
@@ -573,6 +578,15 @@ export function SettingsView() {
   /** i18n helpers bound to this settings namespace. */
   const labels = useSettingsLabel(namespace);
 
+  /** The Data Retention page's facts about its objects (objectstack#47390); inert elsewhere. */
+  const retention = useRetentionPage(
+    namespace,
+    payload?.manifest.specifiers ?? NO_SPECIFIERS,
+    liveValues[RETENTION_OVERRIDES_KEY],
+  );
+  /** The periods the pending save would shorten, while the page asks about them. */
+  const [shortening, setShortening] = useState<ShortenedWindow[] | null>(null);
+
   // objectui#13163 — leaving the page asks first while it holds edits. Armed
   // exactly while the "N unsaved changes" bar is drawn: a loaded page, not the
   // skeleton or the error card. A draft outlives its page only across a
@@ -770,6 +784,23 @@ export function SettingsView() {
       }
       return;
     }
+    // objectstack#47390 — a shorter retention erases records at the next
+    // cleanup, so it is asked about before anything is sent.
+    if (namespace === LIFECYCLE_NAMESPACE && RETENTION_OVERRIDES_KEY in draft) {
+      setSaving(true);
+      const shortened = await retention
+        .shortenedBy(values[RETENTION_OVERRIDES_KEY]?.value, draft[RETENTION_OVERRIDES_KEY])
+        .finally(() => setSaving(false));
+      if (shortened.length > 0) {
+        setShortening(shortened);
+        return;
+      }
+    }
+    await storeDraft();
+  };
+
+  /** Sends the page's edits, past every question asked before a save. */
+  const storeDraft = async () => {
     setSaving(true);
     // Each attempt re-derives the refusal from scratch, so the panel always
     // reflects THIS save's verdict rather than a stale one from a previous try.
@@ -1028,6 +1059,7 @@ export function SettingsView() {
                 labels={labels}
                 error={key ? fieldErrors[key]?.message : undefined}
                 errorAt={key ? fieldErrors[key]?.at : undefined}
+                mapFacts={retention.factsFor(spec)}
                 note={
                   judgedAddress &&
                   clientAddressRouteOf(namespace) !== undefined &&
@@ -1081,6 +1113,16 @@ export function SettingsView() {
             ) : row;
           })}
       </div>
+
+      <RetentionShortenDialog
+        shortened={shortening}
+        page={retention}
+        onCancel={() => setShortening(null)}
+        onConfirm={() => {
+          setShortening(null);
+          void storeDraft();
+        }}
+      />
 
       {dirtyKeys.length > 0 ? (
         // objectstack#39802 — sticky to the bottom of the settings pane, not

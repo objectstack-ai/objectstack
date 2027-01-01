@@ -13,7 +13,7 @@ export const ko: PlatformTranslationData = {
   settings: {
     mail: {
       title: '이메일 채널',
-      description: 'SMTP 및 트랜잭션 이메일 공급자 설정입니다.',
+      description: '이 시스템의 이메일을 보내는 서버 또는 공급자입니다. 초대, 비밀번호 재설정, 알림 메일을 보내려면 먼저 여기를 설정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         provider: { title: '공급자', description: '이 시스템이 발신 이메일을 보내는 방식을 선택합니다.' },
         smtp: { title: 'SMTP' },
@@ -51,7 +51,7 @@ export const ko: PlatformTranslationData = {
     },
     sms: {
       title: 'SMS 채널',
-      description: 'OTP 로그인, 초대, 알림에 쓰는 SMS 공급자 설정입니다.',
+      description: '이 시스템의 문자 메시지를 보내는 공급자입니다. 로그인 코드, 초대, 알림을 문자로 보내려면 설정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         provider: { title: '공급자', description: '이 시스템이 발신 SMS를 보내는 방식을 선택합니다.' },
         aliyun: { title: 'Aliyun SMS' },
@@ -104,7 +104,7 @@ export const ko: PlatformTranslationData = {
     },
     company: {
       title: '회사 정보',
-      description: '법인 정보 — 등록 상호, 주소, 세금 ID, 주요 연락처입니다.',
+      description: '회사의 등록 상호, 주소, 세금 ID, 주요 연락처입니다. 시스템을 처음 설정할 때 입력하고, 바뀌면 수정하세요. 이 조직에만 적용됩니다.',
       groups: {
         identity: { title: '법인 정보' },
         address: { title: '등록 주소' },
@@ -132,7 +132,7 @@ export const ko: PlatformTranslationData = {
     },
     localization: {
       title: '언어 및 지역',
-      description: '기본 시간대, 언어, 국가, 통화, 회계연도입니다.',
+      description: '이 조직의 기본 시간대, 언어, 국가, 통화, 회계연도입니다. 날짜와 금액이 이 설정을 따르므로 처음 설정할 때 확인하세요. 이 조직에만 적용됩니다.',
       groups: {
         region: { title: '지역' },
         finance: { title: '재무' },
@@ -140,7 +140,7 @@ export const ko: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '기본 시간대',
-          help: '수식에서 "오늘"이 언제인지, 보고서가 날짜를 어떻게 묶는지, 날짜와 시간을 어떻게 표시하는지를 정합니다. 모든 IANA 시간대 이름(예: Asia/Seoul)을 사용할 수 있습니다.',
+          help: '수식에서 "오늘"이 언제인지, 보고서가 날짜를 어떻게 묶는지, 날짜와 시간을 어떻게 표시하는지를 정합니다. 도시 이름이나 IANA 시간대 이름(예: Asia/Seoul)으로 검색할 수 있습니다.',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 로스앤젤레스',
@@ -204,7 +204,7 @@ export const ko: PlatformTranslationData = {
     },
     auth: {
       title: '로그인 방법',
-      description: '로그인, 가입, 기본 제공 인증 기능을 제어합니다.',
+      description: '가입과 로그인 방법, 비밀번호와 세션 규칙입니다. 로그인을 더 열거나 더 엄격하게 할 때 변경하세요. 시스템 전체의 모든 사람에게 적용됩니다.',
       groups: {
         email_password: { title: '이메일 및 비밀번호', description: '로컬 이메일/비밀번호 로그인과 셀프 가입을 제어합니다.' },
         membership: { title: '멤버십', description: '새로 만든 사용자가 무엇에 가입되는지 정합니다. 위의 셀프 가입과 함께 설정합니다.' },
@@ -368,7 +368,7 @@ export const ko: PlatformTranslationData = {
 
     storage: {
       title: '파일 저장소',
-      description: '첨부 파일, 내보내기, 사용자 업로드에 쓰는 백엔드입니다.',
+      description: '첨부 파일 등 업로드한 파일을 보관하는 곳입니다. 이 서버의 디스크 또는 개체 스토리지 중에서 고릅니다. 파일 업로드가 시작되기 전에 정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         adapter: { title: '백엔드', description: '업로드한 파일을 저장할 위치를 선택합니다.' },
         local: { title: '로컬' },
@@ -403,7 +403,7 @@ export const ko: PlatformTranslationData = {
     },
     ai: {
       title: 'AI 모델 서비스',
-      description: '플랫폼 AI 서비스가 쓰는 LLM 공급자, 모델, 자격 증명입니다.',
+      description: '플랫폼 AI가 쓰는 공급자, 모델, 키입니다. AI 기능을 쓰기 전에 설정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         provider: { title: '공급자',
           description: '모델을 사용할 수 있는 공급자를 각각 켭니다. 기본 공급자는 항상 켜져 있습니다.' },
@@ -591,33 +591,34 @@ export const ko: PlatformTranslationData = {
     },
     lifecycle: {
       title: '데이터 보존',
-      description: '시스템 데이터를 얼마나 보관할지 정합니다. 보존 기간을 재정의하고, 테이블별 행 수를 제한하며, 테이블이 예상 밖으로 커지면 알림을 받습니다. 플랫폼은 주기적인 정리 작업 때 이를 적용합니다.',
+      description: '시스템 레코드를 얼마나 보관할지, 늘어나는 테이블을 언제 알릴지 정합니다. 플랫폼은 정리를 실행할 때마다 이 설정을 적용합니다.',
       keys: {
         enabled: {
-          label: '수명 주기 정책 적용',
-          help: '주기적 정리 작업의 마스터 스위치입니다. 끄면 선언된 보존/TTL/교체 정책이 더 이상 적용되지 않습니다(데이터가 다시 무제한으로 늘어남).',
+          label: '만료된 레코드 정리',
+          help: '끄면 정리가 실행되지 않습니다. 레코드가 지워지거나 보관소로 옮겨지지 않고 테이블이 계속 커집니다.',
         },
         retention_overrides: {
-          label: '보존 기간 재정의',
-          help: '객체별 보존 기간 재정의입니다. 기간 단위는 h/d/w/y입니다. 조직별로 설정하므로 규제 대상 조직은 수년, 개발용 조직은 며칠만 보관할 수 있습니다. 플랫폼 기능에 필요한 최소 기간(예: 작업 대기열의 중복 감지 기간)보다 짧은 재정의는 무시되고 오류로 기록되며, 기본 기간이 계속 적용됩니다.',
+          label: '개별 보관 기간',
+          help: '한 객체의 레코드를 보관하는 기간으로, 기본값을 대신합니다. 여기에 행이 없는 객체는 기본값을 따릅니다. 기간이 지난 레코드는 영구히 지워지며, 보관소가 있는 객체는 보관소로 옮겨집니다. 조직별로 설정하므로 규제 대상 조직은 수년, 개발용 조직은 며칠만 보관할 수 있습니다. 플랫폼 기능에 필요한 최소 기간(예: 작업 대기열의 중복 확인)보다 짧은 기간은 적용되지 않고 기본값이 유지됩니다.',
           keyColumn: { label: '객체' },
-          columns: { maxAge: { label: '행 보존 기간' }, expireAfter: { label: '행 만료 기간' } },
+          columns: { maxAge: { label: '생성일부터 보관' }, expireAfter: { label: '다른 날짜부터 보관' } },
         },
         quotas: {
-          label: '행 할당량',
-          help: '객체별 최대 행 수입니다. 초과하면 거버넌스 알림이 발생하며, 할당량은 선언된 정책을 넘어 데이터를 삭제하지 않습니다.',
+          label: '레코드 수 한도',
+          help: '객체가 가질 수 있는 최대 레코드 수입니다. 넘으면 서버 로그에 경고를 남기며 레코드는 지우지 않습니다.',
           keyColumn: { label: '객체' },
-          columns: { max_rows: { label: '최대 행 수' } },
+          columns: { max_rows: { label: '최대 레코드 수' } },
         },
         quota_defaults: {
-          label: '클래스별 기본 할당량',
-          help: '수명 주기 클래스별 대체 할당량입니다 (telemetry, transient, event, audit).',
-          keyColumn: { label: '수명 주기 클래스' },
-          columns: { max_rows: { label: '최대 행 수' } },
+          label: '기본 레코드 수 한도',
+          help: '위에 행이 없는 객체에 데이터 종류별로 적용하는 한도입니다.',
+          keyColumn: { label: '데이터 종류' },
+          columns: { max_rows: { label: '최대 레코드 수' } },
+          options: { audit: '감사 레코드', telemetry: '실행 및 활동 로그', transient: '임시 레코드', event: '이벤트 메시지' },
         },
         growth_alert_rows: {
-          label: '증가 알림 임계값(정리당 행 수)',
-          help: '수명 주기가 선언된 테이블이 두 번의 정리 사이에 이 행 수보다 많이 늘어나면 알립니다. 0이면 증가 알림을 끕니다.',
+          label: '증가 경고(정리 사이에 늘어난 레코드 수)',
+          help: '두 번의 정리 사이에 테이블의 레코드가 이 수보다 많이 늘어나면 서버 로그에 경고를 남깁니다. 0이면 끕니다.',
         },
       },
     },

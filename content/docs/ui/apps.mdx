@@ -940,7 +940,11 @@ On a desktop (a window from 1024 px wide) its left menu holds, from the top:
   of every app they may open: a search field, the product apps, then the
   platform's own apps (Setup, Studio) under **Platform**. Someone who may add
   apps also finds **New blank app** and **Install from Marketplace** there.
-- **Favorites**, from every app.
+- **Favorites**: the menu items the person starred in each app, up to eight,
+  each on a tile in its app's colour. Only entries they can still see in that app
+  are listed. **All favorites** below them opens every favorite, starred records
+  and other content included, grouped by app; a menu item that is gone or no
+  longer shown to them is dimmed there and can be removed.
 
 The home page has **Customize home** at its top right for the administrators
 who may customize the workbench: it opens the home page in Studio's page editor.
@@ -1266,11 +1270,11 @@ then these anchors, in this order:
 | `group_apps_ai` | Packages and the marketplace | `group_apps` |
 | `group_routing_approvals` | Approvals inbox, requests, history, delegations | `group_approvals` |
 | `group_audit_data` | Sessions, notification events, audit log | `group_diagnostics` |
-| `group_company` | Settings, localization, exchange rates, working calendars, authentication, email, storage, AI, branding | `group_configuration` |
+| `group_company` | Settings, localization, exchange rates, working calendars, authentication, email, AI, branding | `group_configuration` |
 | `group_currency_units` | Currency and unit settings | |
 | `group_notifications` | Notification settings | |
 | `group_login_security` | Login and security settings | |
-| `group_integrations_dev` | Webhooks, cloud connection, OAuth applications | `group_integrations`, `group_advanced` |
+| `group_integrations_dev` | Webhooks, cloud connection, OAuth applications, search terms, knowledge sync status, data retention, file storage | `group_integrations`, `group_advanced` |
 
 The first five start expanded and the last five collapsed. The retired
 `group_overview` has no successor: the dashboard it held is pinned at the top,

@@ -18,6 +18,9 @@
  * Mounted through the registered `object-metric` block, the path an author
  * reaches. The filter is each preset's own window, read from the spec table
  * the dashboard filter bar lowers presets through.
+ *
+ * The clock is fixed: the label names the calendar unit a window happens to be,
+ * so it depends on the day (objectstack#47565).
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -28,43 +31,53 @@ import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/data';
 // (object-ui/no-dynamic-import-in-test-hook).
 import '../index';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
-const iso = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const today = new Date();
-const addDays = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
-const quarterStart = (offset: number) =>
-  new Date(today.getFullYear(), Math.floor(today.getMonth() / 3) * 3 + offset * 3, 1);
-
-/** Each forward preset: its own first day, and the first and last day of the window before it. */
+/** Each forward preset on a day: its own first day, and the first and last day of the window before it. */
 const CASES = [
   {
     preset: 'next_month' as const,
-    currentFrom: iso(new Date(today.getFullYear(), today.getMonth() + 1, 1)),
-    previous: [iso(new Date(today.getFullYear(), today.getMonth(), 1)), iso(new Date(today.getFullYear(), today.getMonth() + 1, 0))],
+    today: new Date(2026, 4, 13, 12),
+    currentFrom: '2026-06-01',
+    previous: ['2026-05-01', '2026-05-31'],
     label: /vs previous month/i,
     staleLabel: /vs last month/i,
   },
   {
     preset: 'next_quarter' as const,
-    currentFrom: iso(quarterStart(1)),
-    previous: [iso(quarterStart(0)), iso(new Date(quarterStart(1).getFullYear(), quarterStart(1).getMonth(), 0))],
+    today: new Date(2026, 4, 13, 12),
+    currentFrom: '2026-07-01',
+    previous: ['2026-04-01', '2026-06-30'],
     label: /vs previous quarter/i,
     staleLabel: /vs last quarter/i,
   },
   {
     // Today and the 30 days after it, 31 days, against the 31 days that end yesterday.
     preset: 'next_30_days' as const,
-    currentFrom: iso(today),
-    previous: [iso(addDays(-31)), iso(addDays(-1))],
+    today: new Date(2026, 4, 13, 12),
+    currentFrom: '2026-05-13',
+    previous: ['2026-04-12', '2026-05-12'],
     label: /vs previous period/i,
+    staleLabel: /vs yesterday/i,
+  },
+  {
+    // From the first day of a 31-day month the same 31 days are that whole month.
+    preset: 'next_30_days' as const,
+    today: new Date(2027, 0, 1, 12),
+    currentFrom: '2027-01-01',
+    previous: ['2026-12-01', '2026-12-31'],
+    label: /vs previous month/i,
     staleLabel: /vs yesterday/i,
   },
 ];
 
 describe('object-metric compareTo on a forward preset window (#30140)', () => {
-  it.each(CASES)('$preset compares with the window just before it', async ({ preset, currentFrom, previous, label, staleLabel }) => {
+  it.each(CASES)('$preset from $currentFrom compares with the window just before it', async ({ preset, today, currentFrom, previous, label, staleLabel }) => {
+    // `Date` alone: `waitFor` and `findBy*` keep their real timers.
+    vi.useFakeTimers({ toFake: ['Date'], now: today });
     const [start, end] = DATE_RANGE_PRESET_MACRO_WINDOWS[preset];
     const aggregate = vi.fn(async (_object: string, q: any) => {
       const window = q?.filter?.close_date ?? {};

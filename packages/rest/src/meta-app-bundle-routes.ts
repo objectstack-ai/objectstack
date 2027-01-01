@@ -403,6 +403,10 @@ export const BUNDLE_MEMO_PORTS: {
     metaListSource: { kinds: ['stamp'], by: 'the protocol list read: overlay generation, objectRevision, registry.revision, metadata service revision' },
     sendMetaReadRefusal: { kinds: ['not-read'], by: 'answers a refused app, which is never remembered' },
     // The item answer ports.
+    resolveClearedReferences: {
+        kinds: ['stamp'],
+        by: 'the engine identity and the registry objectRevision its list is computed from; the filter asks resolveObjectMasker, whose row covers the caller',
+    },
     resolveCaller: { kinds: ['key'], by: 'callerMemoKey: the whole resolved context, the user always in it' },
     resolveSecurityService: { kinds: ['stamp'], by: 'the service identity and the engine write epoch its permission memo keys on; a security service with no epoch to read declines' },
     resolveAudienceSystemPermissions: { kinds: ['declines'], by: 'no counter; RestServer provides none, and a source that does declines' },
@@ -461,7 +465,18 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                 const maskedObjects = new Set<string>();
                 const recordedSourcesFor = (type: string): MetaItemAnswerSources => {
                     const sources = sourcesFor(type);
-                    return { ...sources, serviceProbe: (caller) => recordingProbe(sources.serviceProbe(caller), witnesses) };
+                    return {
+                        ...sources,
+                        serviceProbe: (caller) => recordingProbe(sources.serviceProbe(caller), witnesses),
+                        // [#47369] An object's `clearedReferences` ask about the objects that hold them.
+                        resolveObjectMasker: async () => {
+                            const masker = await maskerFor('object');
+                            return (objectName) => {
+                                maskedObjects.add(objectName);
+                                return masker(objectName);
+                            };
+                        },
+                    };
                 };
 
                 // One masker per type, resolved once per request, as the list

@@ -53,6 +53,7 @@ import type { ApprovalSubject } from './approver-company-levels.js';
 import type { ApproverHolders } from './approver-holders.js';
 import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
+import type { AddressedAccount } from './person-address.js';
 import { csvSplit } from './rows.js';
 
 /**
@@ -68,6 +69,12 @@ import { csvSplit } from './rows.js';
  * after a failed read.
  */
 export class UnanswerableApproverError extends Error {}
+
+/** A person an authored value names: `slot` as the slate stores them, `asked` as a look-up by user id takes them. */
+interface NamedPerson {
+  readonly slot: string;
+  readonly asked: string;
+}
 
 /** What `ApprovalService` hands its one {@link ApproverResolver}. */
 export interface ApproverResolverDeps {
@@ -290,10 +297,12 @@ export class ApproverResolver {
       // warns and adds no slot, so a slate it leaves empty reaches the node's
       // onEmptyApprovers; a failed read keeps the slot.
       const slots: Array<{ id: string }> = [];
-      const membership = await this.membershipOf(raw, organizationId);
-      for (const id of raw) {
-        const routed = await this.applyOooDelegation(
-          id, now, organizationId, substitutions, membership, slotsFollowDelegation,
+      const named = await this.namedPeople(raw);
+      const membership = await this.membershipOf(named.map(({ asked }) => asked), organizationId);
+      for (const person of named) {
+        const id = person.slot;
+        const routed = await this.routeOf(
+          person, now, organizationId, substitutions, membership, slotsFollowDelegation,
         );
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
@@ -436,7 +445,8 @@ export class ApproverResolver {
     for (let hop = 0; hop < OOO_MAX_CHAIN; hop++) {
       const del = await this.lookupActiveDelegation(current, now, organizationId);
       if (!del) break;
-      const to = String(del.delegate_id ?? '').trim();
+      const named = String(del.delegate_id ?? '').trim();
+      const to = (await this.accountForEmail(named))?.email ?? named;
       if (!to || to === current || visited.has(to)) break; // no-op / self / cycle
       if (!readsAsPlatformAdminAddress(to) && await this.isOutsideSlateOrganization(to, membership)) {
         this.logger?.warn?.(
@@ -503,7 +513,7 @@ export class ApproverResolver {
    */
   private async isOutsideSlateOrganization(value: string, membership: SlateMembership): Promise<boolean> {
     if (!membership.organizationId || value.includes(':')) return false;
-    const person = value.includes('@') ? await this.accountIdForEmail(value) : value;
+    const person = value.includes('@') ? (await this.accountForEmail(value))?.id : value;
     return person !== undefined && membership.isOutside(person);
   }
 
@@ -517,19 +527,48 @@ export class ApproverResolver {
   }
 
   /**
-   * The id of the one `sys_user` row whose email is `value`, or `undefined`
-   * when `value` is not an email, no account carries it, or the read fails —
-   * the addressing path fails open, so a failed read leaves the value as is.
+   * The account the email `value` names, in any letter case
+   * ({@link ApproverHolders.accountOfAddress}), or `undefined` when `value` is
+   * not an email, names no one account, or the read fails: the addressing path
+   * fails open, so a failed read leaves the value as is.
    */
-  async accountIdForEmail(value: string): Promise<string | undefined> {
-    if (!value.includes('@') || value.includes(':')) return undefined;
-    try {
-      const rows = await this.engine.find('sys_user', {
-        where: { email: value }, fields: ['id'], limit: 1, context: this.systemContext,
-      } satisfies EngineQueryOptions);
-      const id = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
-      return id || undefined;
-    } catch { return undefined; }
+  async accountForEmail(value: string): Promise<AddressedAccount | undefined> {
+    try { return await this.holders.accountOfAddress(value); } catch { return undefined; }
+  }
+
+  /**
+   * The people `values` name, each as its slot stores it and as a look-up asks
+   * for it: an email is stored in the spelling of the account it names, and
+   * asked as that account's id. Everything else is both as written.
+   */
+  private async namedPeople(values: readonly string[]): Promise<NamedPerson[]> {
+    const out: NamedPerson[] = [];
+    for (const value of values) {
+      const account = await this.accountForEmail(value);
+      out.push(account ? { slot: account.email, asked: account.id } : { slot: value, asked: value });
+    }
+    return out;
+  }
+
+  /**
+   * Where the slot of `person` goes ({@link ApproverResolver.applyOooDelegation}).
+   * A delegation names its delegator by user id, so an email is asked as the
+   * id of the account carrying it; a route that ends on that id (no
+   * delegation, or one that routes back) keeps the address, in the account's
+   * own spelling: every reader of a slot compares it by exact text.
+   */
+  private async routeOf(
+    person: NamedPerson,
+    now: number,
+    organizationId: string | null | undefined,
+    collector: OooSubstitution[] | undefined,
+    membership: SlateMembership | undefined,
+    slotsFollowDelegation: boolean,
+  ): Promise<string[]> {
+    const routed = await this.applyOooDelegation(
+      person.asked, now, organizationId, collector, membership, slotsFollowDelegation,
+    );
+    return routed.map((id) => (id === person.asked ? person.slot : id));
   }
 
   /**
@@ -856,7 +895,7 @@ export class ApproverResolver {
       // #27397: the value is the slot only when an account carries it — asked
       // through the ONE "does this address resolve to a person" predicate the
       // reassign door asks ({@link ApproverHolders.reassignTargetRefusal}): a `sys_user` row
-      // carries the id (or the email, as stored). Asked with NO organization,
+      // carries the id (or the email, in any letter case). Asked with NO organization,
       // so it asks about the account alone: whether that person is a current
       // member of the request's organization is judged with the hop, in
       // {@link ApproverResolver.applyOooDelegation}, for this type as for every
@@ -872,15 +911,9 @@ export class ApproverResolver {
       // open, never empty a live slate on a hiccup). A value spelled as a
       // `type:value` literal is not asked: `slateNamesAPerson` already reads it
       // as naming no one.
-      // A delegation names its delegator by user id, so an email value is
-      // asked as the id of the account carrying it; a route that ends on that
-      // id (no delegation, or one that routes back) keeps the value as written.
-      const value = String(a.value);
-      const delegator = (await this.accountIdForEmail(value)) ?? value;
-      const routed = (await this.applyOooDelegation(
-        delegator, now, organizationId, substitutions, undefined, slotsFollowDelegation,
-      ))
-        .map((id) => (id === delegator ? value : id));
+      const [person] = await this.namedPeople([String(a.value)]);
+      const value = person.slot;
+      const routed = await this.routeOf(person, now, organizationId, substitutions, undefined, slotsFollowDelegation);
       // No route: the person is not a member here, so the value names no one
       // who could decide, as one no account carries.
       if (routed.length) {
@@ -899,10 +932,11 @@ export class ApproverResolver {
       // `user` does and adds no slot, so a slate it leaves empty reaches the
       // node's onEmptyApprovers; a failed read keeps the slot.
       const out: string[] = [];
-      const ids = csvSplit((record as any)[a.value]);
-      const membership = await this.membershipOf(ids, organizationId);
-      for (const id of ids) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership, slotsFollowDelegation);
+      const named = await this.namedPeople(csvSplit((record as any)[a.value]));
+      const membership = await this.membershipOf(named.map(({ asked }) => asked), organizationId);
+      for (const person of named) {
+        const id = person.slot;
+        const routed = await this.routeOf(person, now, organizationId, substitutions, membership, slotsFollowDelegation);
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
             `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `

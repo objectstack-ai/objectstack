@@ -33,8 +33,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import type { DataSource } from '@object-ui/types';
 
@@ -61,6 +61,12 @@ vi.mock('./ReportConfigPanel', () => ({ ReportConfigPanel: () => null }));
 
 const meta = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('../providers/MetadataProvider', () => ({ useMetadata: () => meta.value }));
+
+const recents = vi.hoisted(() => ({ items: [] as unknown[], remove: vi.fn() }));
+vi.mock('../context/RecentItemsProvider', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useRecentItems: () => ({ recentItems: recents.items, removeRecentItem: recents.remove }),
+}));
 
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ reportName: 'srm_delivery_scorecard' }),
@@ -116,12 +122,12 @@ const PLAIN_REPORT = { ...MAP_REPORT, ...PLAIN };
 type Lang = 'en' | 'zh-CN';
 const pick = (map: Record<string, string>, lang: Lang) => (lang === 'zh-CN' ? map['zh-CN'] : map.en);
 
-function renderReport(report: Record<string, unknown>, lang: Lang) {
+function renderReport(report: Record<string, unknown> | null, lang: Lang, status = 'ready') {
   meta.value = {
     apps: [],
     objects: [],
     dashboards: [],
-    reports: [report],
+    reports: report ? [report] : [],
     pages: [],
     loading: false,
     error: null,
@@ -130,7 +136,7 @@ function renderReport(report: Record<string, unknown>, lang: Lang) {
     ensureType: async () => [],
     getItem: vi.fn(async () => null),
     getItemsByType: () => [],
-    getTypeStatus: () => 'ready',
+    getTypeStatus: () => status,
   };
   const dataSource = { find: vi.fn(async () => ({ data: [] })) } as unknown as DataSource;
   return render(
@@ -171,5 +177,37 @@ describe.each<Lang>(['en', 'zh-CN'])('objectui#13470 — a report with inline lo
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(PLAIN.label);
     expect(readDescription()).toHaveTextContent(PLAIN.description);
     expect(await screen.findByTestId('drill-title')).toHaveTextContent(PLAIN.label);
+  });
+});
+
+/**
+ * objectstack#47411: the shell records an address in Recent before anything
+ * knows whether it exists. The view takes it out again once the list has
+ * loaded without it, and only then.
+ */
+describe('ReportView: a report that does not exist leaves Recent (objectstack#47411)', () => {
+  const opened = { id: 'report:srm_delivery_scorecard', type: 'report', name: 'srm_delivery_scorecard' };
+  const kept = { id: 'report:other', type: 'report', name: 'other' };
+
+  beforeEach(() => {
+    recents.items = [opened, kept];
+    recents.remove.mockClear();
+  });
+  afterEach(() => {
+    recents.items = [];
+  });
+
+  const arrive = (status: string) => renderReport(null, 'en', status);
+
+  it('the list has loaded without it: the entry is taken out', async () => {
+    arrive('ready');
+    await waitFor(() => expect(recents.remove).toHaveBeenCalledWith('report:srm_delivery_scorecard'));
+    expect(recents.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['error', 'loading'])('a list whose status is "%s" keeps the entry', async (status) => {
+    const { container } = arrive(status);
+    await waitFor(() => expect(container).not.toBeEmptyDOMElement());
+    expect(recents.remove).not.toHaveBeenCalled();
   });
 });

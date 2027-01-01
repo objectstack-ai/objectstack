@@ -20,7 +20,7 @@ const BYPASS = { bypassTenantAudit: true } as never;
 const refused = (code: string) => ({ code: 'VALIDATION_FAILED', status: 400, fields: [expect.objectContaining({ field: 'id', code })] });
 
 /** Each key column with the trigger that fills it, if any: how a create without a key ends, and who an import is told makes the key. */
-const KEYS: Record<string, { ddl: string; trigger?: string; create: RegExp | 'required' | 'invalid_number'; maker: string }> = {
+const KEYS: Record<string, { ddl: string; trigger?: string; create: RegExp | 'required'; maker: string }> = {
   auto: { ddl: 'bigint auto_increment', create: /^\d+$/, maker: 'database' },
   auto_trigger: { ddl: 'bigint auto_increment', trigger: 'set new.k = 700 + (select count(*) from os47224_other)', create: /^70\d$/, maker: 'database' },
   text: { ddl: 'varchar(16)', create: /^[\w-]{16}$/, maker: 'none' },
@@ -42,8 +42,9 @@ const KEYS: Record<string, { ddl: string; trigger?: string; create: RegExp | 're
   year: { ddl: 'year', create: 'required', maker: 'none' },
   date: { ddl: 'date', create: 'required', maker: 'none' },
   choice: { ddl: "enum('a', 'b')", create: 'required', maker: 'none' },
-  // Filled by nothing that is seen: the driver's own id is refused as no number.
-  number: { ddl: 'bigint', create: 'invalid_number', maker: 'none' },
+  // [#47122] Filled by nothing that is seen.
+  number: { ddl: 'bigint', create: 'required', maker: 'none' },
+  number_decimal: { ddl: 'decimal(20,0)', create: 'required', maker: 'none' },
 };
 
 declareDialectCell(MYSQL_CELL, 'a key left out', (cell) => {
@@ -101,7 +102,7 @@ declareDialectCell(MYSQL_CELL, 'a key left out', (cell) => {
         });
 
       it('one row without a key refuses its batch, whatever the others carry', async () => {
-        for (const shape of ['literal', 'expression', 'trigger', 'year']) {
+        for (const shape of ['literal', 'expression', 'trigger', 'year', 'number']) {
           await expect(driver.bulkCreate(shape, [{ id: 2001, title: 'a' }, { title: 'b' }], BYPASS)).rejects.toMatchObject(refused('required'));
           expect(await count(shape)).toBe(0);
         }
@@ -134,6 +135,11 @@ declareDialectCell(MYSQL_CELL, 'a key left out', (cell) => {
           ]) await expect(write()).rejects.toMatchObject(refused('max_length'));
           expect(await count(shape)).toBe(0);
         }
+        // [#47122] A key that is no number is still refused as one, and only a missing one as missing.
+        await expect(driver.create('number', { id: 'abc', title: 'a' }, BYPASS)).rejects.toMatchObject(refused('invalid_number'));
+        await expect(driver.upsert('number', { id: 'abc', title: 'a' }, undefined, BYPASS)).rejects.toMatchObject(refused('invalid_number'));
+        for (const id of [null, '']) await expect(driver.create('number', { id, title: 'a' }, BYPASS)).rejects.toMatchObject(refused('required'));
+        expect(String((await driver.create('number', { id: 12, title: 'a' }, BYPASS)).id)).toBe('12');
         expect((await driver.create('short_varchar', { id: '\u{1F600}'.repeat(15), title: 'a' }, BYPASS)).id).toBe('\u{1F600}'.repeat(15));
       });
 
@@ -172,7 +178,8 @@ describe('[#47224] what is made of the catalog of MySQL, without a server', () =
     ['AUTO_INCREMENT beside a trigger', { ...NUMBER, extra: 'auto_increment', triggered: 1 }, 'database'],
     ['a literal default', { ...NUMBER, preset: '7' }, 'unreported'],
     ['a trigger', { ...NUMBER, triggered: '1' }, 'unreported'],
-    ["MariaDB's spelling of no default", { ...NUMBER, preset: 'NULL' }, 'nanoid'],
+    ["MariaDB's spelling of no default", { ...NUMBER, preset: 'NULL' }, 'unset'],
+    ['a number nothing fills', NUMBER, 'unset'],
     ['a short text', { ...TEXT, length: '15' }, 'unfit'],
     ['a short text with a default', { ...TEXT, length: 15, preset: '' }, 'unfit'],
     ['a date with a trigger', { ...NUMBER, type: 'date', triggered: 1 }, 'unfit'],
@@ -186,7 +193,7 @@ describe('[#47224] what is made of the catalog of MySQL, without a server', () =
       physicalTableByObject: { ext: 'orders' }, remoteColumn: () => 'order_no', getBuilder: () => ({ client, _single: { table: 'orders' } }),
     } as unknown as InsertKeyHost;
     expect(await insertKeyReading(host, 'ext')).toBe(reading);
-    const refuses = reading === 'unreported' || reading === 'unfit';
+    const refuses = ['unreported', 'unset', 'unfit'].includes(reading);
     if (refuses) await expect(insertKeySource(host, 'ext')).rejects.toMatchObject(refused('required'));
     else expect(await insertKeySource(host, 'ext')).toBe(reading);
     expect(await newKeyMaker({ client, raw: client.raw } as never, ['orders'], 'order_no'))

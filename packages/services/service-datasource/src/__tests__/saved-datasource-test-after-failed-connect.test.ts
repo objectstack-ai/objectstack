@@ -155,10 +155,10 @@ describe('Test on a datasource whose connect failed', () => {
     const test = await call('POST', '/crm_pg/test');
     expect(test.status).toBe(200);
     expect(test.body.success).toBe(true);
-    // The held verdict, verbatim: one message, the one the create served.
-    expect(test.body.data).toEqual({ ok: false, error: statusReason });
+    // The held verdict, worded for the person testing (#47393): the failure the create served.
+    expect(test.body.data).toEqual({ ok: false, error: expect.stringContaining('Connection refused (127.0.0.1:1)') });
     expect(test.body.data.error).not.toContain('no registered driver');
-    // …and the one the admin list serves for the same datasource.
+    // The admin list keeps the driver's own text for the same datasource.
     expect((await listed(call, 'crm_pg')).statusReason).toBe(statusReason);
   });
 
@@ -183,7 +183,7 @@ describe('Test on a datasource whose connect failed', () => {
     expect(fresh).toContain('127.0.0.1:2');
 
     const test = await call('POST', '/crm_pg/test');
-    expect(test.body.data).toEqual({ ok: false, error: fresh });
+    expect(test.body.data).toEqual({ ok: false, error: expect.stringContaining('Connection refused (127.0.0.1:2)') });
     expect(connection.getConnectionState('crm_pg')?.reason).toBe(fresh);
   });
 
@@ -299,11 +299,13 @@ describe('[#46597] a server that cannot be reached is never reported as connecte
     expect(statusReason).toMatch(/127\.0\.0\.1|ECONNREFUSED/);
 
     expect(await listed(call, 'erp')).toMatchObject({ status: 'error', statusReason });
-    expect((await call('POST', '/erp/test')).body.data).toEqual({ ok: false, error: statusReason });
+    // The Test names the same server, worded for the person testing (#47393).
+    const test = (await call('POST', '/erp/test')).body.data;
+    expect(test).toEqual({ ok: false, error: expect.stringMatching(new RegExp(`127\\.0\\.0\\.1( port |:)${deadPort}`)) });
     const tables = await call('GET', '/erp/remote-tables');
     expect(tables.status).toBe(400);
     expect(tables.body.error.message).toContain(statusReason);
-    expect(JSON.stringify([created.body, tables.body])).not.toContain('s3cret-46597');
+    expect(JSON.stringify([created.body, test, tables.body])).not.toContain('s3cret-46597');
   });
 
   it('at boot the dead datasource is degraded and the healthy one serves', async () => {
@@ -328,7 +330,7 @@ describe('[#46597] a Test of a live datasource moves its sign', () => {
     const driver = ql.getDriverByName('warehouse')!;
     const read = vi.spyOn(driver as Required<typeof driver>, 'introspectSchema').mockRejectedValue(new Error('server closed the connection'));
 
-    expect((await call('POST', '/warehouse/test')).body.data).toEqual({ ok: false, error: 'server closed the connection' });
+    expect((await call('POST', '/warehouse/test')).body.data).toEqual({ ok: false, error: 'Connection test failed: server closed the connection' });
     expect(await listed(call, 'warehouse')).toMatchObject({ status: 'error', statusReason: 'server closed the connection' });
     expect(ql.getDriverByName('warehouse')).toBe(driver);
 
@@ -375,7 +377,7 @@ describe('[#46597] a Test of a live datasource moves its sign', () => {
 
     fail(new Error('the old server did not answer'));
     // The caller still gets the answer to the question it asked.
-    expect((await test).body.data).toEqual({ ok: false, error: 'the old server did not answer' });
+    expect((await test).body.data).toEqual({ ok: false, error: 'Connection test failed: the old server did not answer' });
     const reported = connection.listReportedStates().filter((s) => s.name === 'warehouse').map((s) => s.availability);
     expect(reported).toEqual(change === 'edit' ? ['available'] : []);
   });

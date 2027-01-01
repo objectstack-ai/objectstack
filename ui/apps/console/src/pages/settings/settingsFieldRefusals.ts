@@ -12,9 +12,13 @@
  * it in its own words, in the reader's language, naming the setting by the
  * label the page draws. The server's sentence ends with the specifier's
  * description as a hint; the console's ends with the same description as the
- * field draws it (`fieldHelp`), translated where a bundle carries it. Every
- * other code keeps the server's sentence: it names the allowed set or the rule
- * the server judged, which the console does not know better.
+ * field draws it (`fieldHelp`), translated where a bundle carries it.
+ *
+ * A value outside the setting's declared `valueDomain` (`code: 'value_domain'`)
+ * is the same mistake to the reader, refused in the same English
+ * (objectstack#47383), so it gets the same sentences. Every other code keeps the
+ * server's: it names the allowed set or the rule the server judged, which the
+ * console does not know better.
  *
  * `extractFieldErrors` reads each refusal's `field` and `message` and drops its
  * `code`, so the code is read here from the same `details.fields` array the
@@ -33,6 +37,9 @@ import type { MapRefusalAt } from './SettingsMapField';
 
 /** The machine code of a refusal for a value that misses its declared `pattern`. */
 export const INVALID_FORMAT_CODE = 'invalid_format';
+
+/** The machine code of a refusal for a value outside its declared `valueDomain`. */
+export const VALUE_DOMAIN_CODE = 'value_domain';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -80,14 +87,15 @@ export interface FieldWording {
 }
 
 /**
- * The console's sentence for a value that misses its format: for a picker
- * (a `select` that offers options) it says to pick from the list, which is how
- * the value is entered; for any other field it names the setting and, when the
+ * The console's sentence for a value that misses its format or domain: for a
+ * picker (a `select` that offers options) it says to pick from the list, which
+ * is how the value is entered. A currency's list is a short one the setting
+ * accepts more than, so it is not a picker here. For any other field it names the setting and, when the
  * field has a help line, repeats it, because the refusal takes the help line's
  * place under the input.
  */
 export function invalidFormatMessage(spec: Specifier | undefined, field: FieldWording, t: Translate): string {
-  const picker = spec?.type === 'select' && (spec.options?.length ?? 0) > 0;
+  const picker = spec?.type === 'select' && (spec.options?.length ?? 0) > 0 && spec.valueDomain !== 'iso_4217_currency';
   if (picker) return t('console.settingsView.invalidFormatPick', { setting: field.label });
   const help = field.help?.trim();
   return help
@@ -111,8 +119,10 @@ export function settingsFieldRefusals(
   const pointers = mapRefusalPointers(apiError);
   return perField.map(({ field, message }) => {
     const at = pointers.get(field);
-    if (codes.get(field) !== INVALID_FORMAT_CODE) return at ? { field, message, at } : { field, message };
     const spec = specifiers.find((s) => s.key === field);
+    const code = codes.get(field);
+    const reworded = code === INVALID_FORMAT_CODE || (code === VALUE_DOMAIN_CODE && spec?.valueDomain !== undefined);
+    if (!reworded) return at ? { field, message, at } : { field, message };
     return { field, message: invalidFormatMessage(spec, wordingOf(field, spec), t) };
   });
 }

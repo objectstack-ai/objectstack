@@ -48,6 +48,9 @@
 // is paid here, at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -164,7 +167,7 @@ const rootOf = (subject: string) => subject.split('.')[0];
 /**
  * Open the subject dropdown inside the condition group and read what it offers.
  *
- * The subject `Select` is the first combobox in the row; Radix renders its items
+ * The subject picker is the first combobox in the row; Radix renders its items
  * into a portal, so the options are read off the document rather than the group.
  */
 async function offeredSubjects(): Promise<string[]> {
@@ -321,6 +324,7 @@ describe('the generic condition mount names a field subject by its label (object
     const group = await screen.findByRole('group', { name: /Run only when/ });
     await userEvent.click(within(group).getAllByRole('combobox')[0]);
     const option = await screen.findByRole('option', { name: 'record.code' });
-    expect(option.querySelector('.font-mono')).toBeNull();
+    expect(option).toHaveTextContent(/^record\.code$/);
+    expect(option.querySelector('.text-muted-foreground')).toBeNull();
   });
 });

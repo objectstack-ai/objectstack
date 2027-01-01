@@ -12,9 +12,8 @@
  * Driven through the dialog the console mounts for More actions > Edit — the
  * global `ModalForm`, whose body is a real `SchemaRenderer` form — with the
  * real registered widgets and a click on the real submit button. The click
- * matters: `fireEvent.submit` dispatches the submit event directly and skips
- * the browser's constraint validation, which is the channel the refusal below
- * travels on, so a pin that submitted that way could not see the refusal.
+ * matters: it is the path a person takes. The refusal below travels on the
+ * control's own validity, which the form reads when it is submitted.
  *
  * ## What the base commit did
  *
@@ -179,6 +178,11 @@ describe('a json field in the record Edit dialog (objectui#11448)', () => {
 
     await clickUpdate();
     expect(ds.update).not.toHaveBeenCalled();
+    // The form counts the refusal and leaves the sentence to the widget: the
+    // form's own line is for screen readers alone.
+    await waitFor(() => expect(document.querySelector('[data-testid="form-error-count"]')?.textContent).toContain('1'));
+    const said = [...document.querySelectorAll('[data-field="f_json"] p')].filter((p) => p.textContent?.includes('Invalid JSON'));
+    expect(said.map((p) => p.classList.contains('sr-only')).sort()).toEqual([false, true]);
 
     // The same click path is live: correct the text and the save goes through.
     await type(json, '{"a":2}');

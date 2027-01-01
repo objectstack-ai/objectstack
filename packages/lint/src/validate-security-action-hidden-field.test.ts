@@ -6,13 +6,20 @@
  * withheld for it. Each case beside its control.
  */
 
-import { describe, expect, it } from 'vitest';
+import { applyObjectSchemaMask } from '@objectstack/metadata-core';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
   SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
 } from './validate-security-action-hidden-field.js';
 import { validateSecurityPosture } from './validate-security-posture.js';
+
+/** The real mask, counted: what this rule hands it decides what a publish costs. */
+vi.mock('@objectstack/metadata-core', async (load) => {
+  const real = await load<typeof import('@objectstack/metadata-core')>();
+  return { ...real, applyObjectSchemaMask: vi.fn(real.applyObjectSchemaMask) };
+});
 
 type AnyRec = Record<string, unknown>;
 
@@ -181,5 +188,35 @@ describe('security-action-withheld-by-hidden-field', () => {
   it('is silent for a set that cannot run the action', () => {
     const gated = script('settle', source, { visible: 'record.bill > 0', requiredPermissions: ['settle_invoices'] });
     expect(notes({ objects: [invoice([gated])], permissions: [member()] })).toEqual([]);
+  });
+});
+
+describe('what the rule asks the mask', () => {
+  const wide = (actions: AnyRec[]): AnyRec => {
+    const object = invoice(actions);
+    const more = Array.from({ length: 40 }, (_, i) => [`extra_${i}`, { type: 'text', label: `Extra ${i}` }]);
+    return { ...object, fields: { ...(object.fields as AnyRec), ...Object.fromEntries(more) } };
+  };
+  const asked = (actions: AnyRec[]): AnyRec[] => {
+    const mask = vi.mocked(applyObjectSchemaMask);
+    mask.mockClear();
+    notes({ objects: [wide(actions)], permissions: [member()] });
+    return mask.mock.calls.map(([document]) => document as AnyRec);
+  };
+
+  it('asks once about an action the mask serves, with the hidden field alone', () => {
+    const probes = asked([script('settle', 'return 1;', { visible: 'record.total > 0', params: [{ field: 'total' }] })]);
+    expect(probes).toHaveLength(1);
+    expect(Object.keys(probes[0]!.fields as AnyRec)).toEqual(['bill']);
+  });
+
+  it('asks key by key only about an action it withholds', () => {
+    const settle = script('settle', 'return 1;', { visible: 'record.bill > 0' });
+    expect(asked([settle])).toHaveLength(1 + Object.keys(settle).length);
+  });
+
+  it('notes an action whose own name is the hidden field', () => {
+    const found = notes({ objects: [invoice([script('bill', 'return 1;')])], permissions: [member()] });
+    expect(found.map((f) => f.message)).toEqual([expect.stringContaining('names in `name`:')]);
   });
 });

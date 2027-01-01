@@ -496,6 +496,7 @@ describe('DbJobAdapter — readArming (#25235)', () => {
       active: true,
       schedule: { type: 'cron', expression: '0 8 * * *' },
       lastAliveAt: '2026-10-21T08:00:01.000Z',
+      countsFrom: '2026-10-21T07:00:00.000Z',
     });
 
     // A deliberate unbind is not a silence.

@@ -469,6 +469,15 @@ export function describeSource(
   return entry ? describeEntry(entry) : undefined;
 }
 
+/** The source whose index is held under `key`, the id of its `sys_knowledge_sync_state` row. */
+export function describeIndexedSource(
+  this: Pick<KnowledgeSourcesHost, 'registry'>,
+  key: string,
+): KnowledgeSourceDescription | undefined {
+  const entry = this.registry.byIndexKey(key);
+  return entry ? describeEntry(entry) : undefined;
+}
+
 /** The handed source held under an index key. */
 export function handed(this: Pick<KnowledgeSourcesHost, 'registry'>, key: string): KnowledgeSource | undefined {
   return this.registry.byIndexKey(key)?.handed;

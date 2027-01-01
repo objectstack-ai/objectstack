@@ -47,6 +47,7 @@ import {
 // [#25522 cut 1] The validation-message localisation helpers; the methods of the
 // same names below hand each body the members it reads (`ValidationMessageHost`).
 import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext } from './engine-validation-messages.js';
+import { isDatasourceConnecting } from './connecting-datasources.js';
 // [#25522 cut 2] The datasource-routing bodies; the methods of the same names
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
@@ -2955,34 +2956,31 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#28001] `IObjectQLEngine.getCascadeDeleteObjects`: the objects a delete
    * of a record of `object` can cascade into, which the metadata read serves
-   * beside the object as `cascadeDeleteObjects` so a delete confirmation can
-   * name them (ruling B on #28001: the client gets the list from the server,
-   * never from a second copy of the engine rule).
+   * beside the object so a delete confirmation can name them (ruling B on
+   * #28001: the client gets the list from the server, never from a second
+   * copy of the engine rule).
    *
-   * Read from the rule the delete runs: breadth-first through the relations
-   * whose resolved behaviour is `cascade` ({@link cascadeRelationBehavior},
-   * through the same scan {@link collectCascadeDeleteSet} makes at each
-   * depth), so a `master_detail` child is named by default and a lookup only
-   * when it declares `deleteBehavior: 'cascade'`. A child's own cascading
-   * children are named too, since the delete reaches them through it. Each
-   * object once, in the order the walk first reaches it; `object` itself only
-   * when a cascading relation leads back to it.
-   *
-   * It is object-level, and that is the whole of its disclosure: it reads the
-   * registry and no row, so it says what a delete MAY remove, never which
-   * records or how many. {@link inspectCascadeDelete} is the record-level
-   * reading, as SYSTEM, for the operator's command, and is not served.
-   *
-   * What it leaves out is what removes nothing: a `restrict` relation (it
-   * refuses the delete) and a `set_null` one (it clears the reference),
-   * as {@link inspectCascadeDelete} leaves them out.
-   *
-   * `undefined` when the registry does not hold `object`: the read then
-   * serves no key, rather than `[]`, which says nothing cascades.
+   * Breadth-first through the relations whose resolved `deleteBehavior` is
+   * `cascade` ({@link cascadeRelationBehavior}, through the same scan
+   * {@link collectCascadeDeleteSet} makes at each depth), each object once, in
+   * the order the walk first reaches it; `object` itself only when a cascading
+   * relation leads back to it. Object-level: it reads the registry and no row
+   * ({@link inspectCascadeDelete} is the record-level reading, not served).
+   * `undefined` when the registry does not hold `object`, never `[]`.
    */
   getCascadeDeleteObjects(object: string): string[] | undefined {
     // [#29986 codemod] The body moved to `engine-references-and-master-detail.ts` (see `ReferencesAndMasterDetailHost`).
     return ReferencesAndMasterDetailFacet.getCascadeDeleteObjects.call(referencesAndMasterDetailHost.of(this), object);
+  }
+
+  /**
+   * [#47369] `IObjectQLEngine.getClearedReferences`, whose docblock is the
+   * contract: the references a delete of a record of `object` clears, from the
+   * same rule. ⛔ It names FIELDS of other objects, which their field
+   * permissions can withhold: a door that serves it filters it first.
+   */
+  getClearedReferences(object: string): Array<{ object: string; field: string }> | undefined {
+    return ReferencesAndMasterDetailFacet.getClearedReferences.call(referencesAndMasterDetailHost.of(this), object);
   }
 
   /**
@@ -6084,6 +6082,7 @@ export class ObjectQL implements IObjectQLEngine {
       set homeLocalizationResolver(v) { engine.homeLocalizationResolver = v; },
       get i18nService() { return engine.i18nService; },
       set i18nService(v) { engine.i18nService = v; },
+      isTenantColumnSetNull: (...a) => engine.isTenantColumnSetNull(...a),
       get logger() { return engine.logger; },
       masterDeclaredFields: (...a) => engine.masterDeclaredFields(...a),
       masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a),
@@ -6135,6 +6134,7 @@ export class ObjectQL implements IObjectQLEngine {
       get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; },
       getDriver: (...a) => engine.getDriver(...a),
+      isDatasourceConnecting: (name) => isDatasourceConnecting(engine, name),
       get logger() { return engine.logger; },
       get manifests() { return engine.manifests; },
       get relatedSchemaOf() { return engine.relatedSchemaOf; },

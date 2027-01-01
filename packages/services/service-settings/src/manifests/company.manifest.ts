@@ -70,7 +70,7 @@ export const companySettingsManifest: SettingsManifest = {
   version: 1,
   label: 'Company',
   icon: 'Building2',
-  description: 'Legal entity identity — registered name, address, tax IDs, and primary contact.',
+  description: "Your company's legal name, registered address, tax IDs and main contact. Fill it in when you first set up, and update it when they change. It affects this organization only.",
   scope: 'tenant',
   readPermission: 'setup.access',
   writePermission: 'setup.write',

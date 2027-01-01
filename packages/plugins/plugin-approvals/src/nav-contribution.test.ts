@@ -84,7 +84,7 @@ describe('ApprovalsServicePlugin schema + nav contribution (ADR-0029 K2.b)', () 
     }
   });
 
-  // Setup → Approvals → Requests is an administrator's page. When a route names
+  // Setup → Routing & Approvals → Approval Requests is an administrator's page. When a route names
   // no view, the console opens the object's FIRST declared list view, so two
   // things must hold: the first declared view is not filtered to the caller,
   // and the Setup entry does not depend on that order at all. The merged-app

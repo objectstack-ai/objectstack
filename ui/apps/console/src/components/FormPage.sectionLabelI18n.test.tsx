@@ -82,7 +82,6 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createI18n } from '@object-ui/i18n';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
 import { FormPage } from './FormPage';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -420,15 +419,14 @@ describe('a form entry\'s own label wins over the bundle\'s object-field transla
     await rowLabels();
     await userEvent.click(document.body.querySelector('button[type="submit"]') as HTMLButtonElement);
 
-    // The banner/toast frame names every refused row by the label on screen.
-    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled());
-    const calls = vi.mocked(toast.error).mock.calls;
-    const msg = String(calls[calls.length - 1]?.[0]);
-    expect(msg).toContain(ENTRY_NAME_SERVED);
-    expect(msg).not.toContain(AGENT_NAME_TRANSLATED);
-    expect(msg).toContain(AGENT_EMAIL_TRANSLATED);
+    // Every refused row is named by the label on screen.
+    await waitFor(() => expect(document.querySelectorAll('[id$="-error"]')).toHaveLength(2));
+    const said = [...document.querySelectorAll('[id$="-error"]')].map((el) => el.textContent).join(' ');
+    expect(said).toContain(ENTRY_NAME_SERVED);
+    expect(said).not.toContain(AGENT_NAME_TRANSLATED);
+    expect(said).toContain(AGENT_EMAIL_TRANSLATED);
 
-    // The per-row message the name input points at says the same.
+    // And it is the message the name input points at.
     const input = screen.getByLabelText(new RegExp(ENTRY_NAME_SERVED));
     await waitFor(() => expect(input.getAttribute('aria-describedby')).toBeTruthy());
     const rowMsg = (input.getAttribute('aria-describedby') ?? '')

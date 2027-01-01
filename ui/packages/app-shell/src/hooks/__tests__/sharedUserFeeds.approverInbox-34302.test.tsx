@@ -32,6 +32,13 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: userFixture }),
 }));
 
+/** The UI language of the session under test. */
+let languageFixture = 'en';
+vi.mock('@object-ui/i18n', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useObjectTranslation: () => ({ t: (key: string) => key, language: languageFixture }),
+}));
+
 /** Nothing here reads the adapter; stubbed so the module graph stays cheap. */
 vi.mock('../../providers/AdapterProvider', () => ({
   useAdapter: () => ({ find: async () => ({ data: [] }), getClient: () => undefined }),
@@ -158,5 +165,62 @@ describe('objectstack#34302 — the approvals feed asks for the caller\'s own in
     const { result } = await mount();
     expect(requested).toEqual([]);
     expect(result.current).toBe(0);
+  });
+});
+
+/**
+ * objectstack#47411 — the server writes a request's texts in the language the
+ * read states, and the store outlives the console's language remount: a switch
+ * reads again, and rows read in the old language are never shown in the new.
+ */
+describe('objectstack#47411 — a language switch reads the approvals again', () => {
+  const flush = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  const page = (label: string) => ({ data: [{ id: 'req_1', process_label: label }], total: 1 });
+
+  beforeEach(() => {
+    userFixture = PLATFORM_ADMIN;
+    languageFixture = 'en';
+  });
+  afterEach(() => {
+    languageFixture = 'en';
+  });
+
+  it('asks once more, for the same inbox, and shows only the new answer', async () => {
+    served = page('Expense sign-off');
+    const { result, rerender } = renderHook(() => useSharedPendingApprovalRequests());
+    await flush();
+    expect(JSON.stringify(result.current.value)).toContain('Expense sign-off');
+
+    served = page('费用签批');
+    languageFixture = 'zh-Hans';
+    rerender();
+    expect(JSON.stringify(result.current.value)).not.toContain('Expense sign-off');
+    await flush();
+    expect(JSON.stringify(result.current.value)).toContain('费用签批');
+    expect(requested).toHaveLength(2);
+    expect(sentIdentities()).toEqual(['u_admin']);
+  });
+
+  it('an answer still out under the old language is dropped, and the new one is asked for', async () => {
+    const answers: Array<(body: unknown) => void> = [];
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+      answers.push((body) => resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })));
+    })));
+    const { result, rerender } = renderHook(() => useSharedPendingApprovalRequests());
+    await flush();
+    languageFixture = 'zh-Hans';
+    rerender();
+    await flush();
+    expect(answers).toHaveLength(1);
+
+    answers[0](page('Expense sign-off'));
+    await flush();
+    expect(result.current.value.requests).toEqual([]);
+    expect(answers).toHaveLength(2);
+
+    answers[1](page('费用签批'));
+    await flush();
+    expect(JSON.stringify(result.current.value)).toContain('费用签批');
+    expect(result.current.status).toBe('ready');
   });
 });

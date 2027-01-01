@@ -129,7 +129,7 @@ describe('[#42403] /auth/me/localization adds no sys_user read to an identity ro
     expect(round.userReads).toBeGreaterThan(0);
     const answer = await r.localization();
     expect(answer.userReads).toBe(round.userReads);
-    expect(answer.body).toEqual({ authenticated: true, currency: null, locale: 'zh-CN', timezone: 'UTC' });
+    expect(answer.body).toEqual({ authenticated: true, currency: null, locale: 'zh-CN', timezone: 'UTC', organizationLocale: null });
 
     // The language the user just changed is the next answer, unset included.
     await r.setLocale('fr-FR');

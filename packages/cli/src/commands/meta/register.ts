@@ -6,6 +6,7 @@ import type { MetadataValidationResult } from '@objectstack/spec/kernel';
 import { printError, printInfo, printSuccess, printWarning, emitJson, errorCodeFields } from '../../utils/format.js';
 import { createApiClient, requireAuth } from '../../utils/api-client.js';
 import { formatOutput } from '../../utils/output-formatter.js';
+import { hasUnforceableIssue } from '../../sync/server.js';
 import { studioChangesReviewLink } from '@objectstack/types';
 
 /**
@@ -57,14 +58,15 @@ export const DESTRUCTIVE_CHANGE_FORCE_HINT =
  * [#23480] The remedy line a failed save earns, or `undefined` when it earns
  * none. Only a refusal carrying the ADR-0112 code `DESTRUCTIVE_CHANGE`, on a
  * run without `--force`, has one; every other failure is reported exactly as
- * before.
+ * before. ⛔ Nor has one with a `unique_over_duplicates` finding: `--force` does
+ * not lift it, and the server's message names what does.
  */
 export function metaRegisterRefusalHint(
   error: unknown,
   flags: { force?: boolean },
 ): string | undefined {
   if (flags.force === true) return undefined;
-  return errorCodeFields(error).code === 'DESTRUCTIVE_CHANGE'
+  return errorCodeFields(error).code === 'DESTRUCTIVE_CHANGE' && !hasUnforceableIssue((error as { details?: { issues?: unknown } }).details?.issues)
     ? DESTRUCTIVE_CHANGE_FORCE_HINT
     : undefined;
 }
@@ -278,7 +280,8 @@ export default class MetaRegister extends Command {
       description:
         'Apply the save even when it drops or transforms existing data (a removed field, an '
         + 'incompatible field type change). Without it the server refuses such a change with '
-        + '409 DESTRUCTIVE_CHANGE and writes nothing.',
+        + '409 DESTRUCTIVE_CHANGE and writes nothing. It does not lift the refusal of a new unique '
+        + 'rule over records that repeat the value.',
       default: false,
     }),
     // [#34777] The lifecycle the save writes into, forwarded as

@@ -133,6 +133,21 @@ describe('a syncable package takes', () => {
     expect((await generate('object', 'third', '--package', ID)).said).toContain("Every member holds set 'leave_staff' once an administrator accepts it in Setup");
   });
 
+  it('a form with the flow that tells somebody about a submission, or neither', async () => {
+    const { exit, said } = await generate('form', 'ask', '--object', 'request', '--notify', '--package', ID);
+    expect(exit).toBe(0);
+    expect(said).toContain("the flow 'leave_ask_notify' tells the organization's owners");
+    expect(read('forms/leave_request.ask.form.ts')).toContain('export const AskForm: UI.Form = {');
+    expect(read('flows/leave_ask_notify.flow.ts')).toContain('export const AskNotifyFlow: Automation.Flow = {');
+    expect(read('flows/index.ts')).toBe("export { AskNotifyFlow } from './leave_ask_notify.flow.js';\n");
+    await passes();
+    // The flow is there already, so the second form is not written either.
+    rmSync(join(project, 'packages', ID, 'forms'), { recursive: true });
+    writeFileSync(join(project, 'packages', ID, 'index.ts'), read('index.ts').replace(/^.*forms.*\n/gm, ''));
+    expect(await refused('form', 'ask', '--object', 'request', '--notify', '--package', ID)).toContain('flows/leave_ask_notify.flow.ts exists already');
+    expect(existsSync(join(project, 'packages', ID, 'forms'))).toBe(false);
+  });
+
   it('a file without a flag when the project is that one package', async () => {
     await generate('object', 'extra');
     expect(read('objects/leave_extra.object.ts')).toContain("name: 'leave_extra'");
@@ -158,6 +173,69 @@ describe('a syncable package takes', () => {
     expect(said).not.toContain('defineDataset');
     expect((await generate('object', 'extra', '--dry-run')).said).toContain("name: 'leave_extra'");
     expect(tree()).toEqual(before);
+  });
+});
+
+describe('a new syncable package', () => {
+  const NEW = 'com.acme.help-desk';
+  const fileOf = (file: string): string => readFileSync(join(project, 'packages', NEW, file), 'utf8');
+
+  it('holds an object, its list view and an app that opens it, and is what `os push` takes', async () => {
+    const { exit, said } = await generate('package', NEW, '--object', 'ticket');
+    expect(exit).toBe(0);
+    expect(said).toContain(`\`os push ${NEW}\` sends it to the server.`);
+    expect(said).toContain(`g permission NAME --object help_desk_ticket --package ${NEW}`);
+    expect(readdirSync(join(project, 'packages', NEW), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort())
+      .toEqual(['help_desk_app.app.ts', 'help_desk_ticket.object.ts', 'help_desk_ticket.view.ts', 'index.ts', 'index.ts', 'index.ts', 'index.ts']);
+    expect(fileOf('index.ts')).toContain(`  manifest: {
+    id: '${NEW}',
+    namespace: 'help_desk',
+    version: '1.0.0',
+    type: 'app',
+    name: 'Help Desk',
+    syncable: true,
+  },
+  objects: exportsOf(objects),
+  views: exportsOf(views),
+  apps: exportsOf(apps),
+`);
+    expect(fileOf('apps/help_desk_app.app.ts')).toContain("objectName: 'help_desk_ticket',");
+    expect(fileOf('views/help_desk_ticket.view.ts')).toContain("object: 'help_desk_ticket',");
+    await passes();
+    // The next scaffold goes into it.
+    expect((await generate('permission', 'agent', '--object', 'ticket', '--package', NEW)).exit).toBe(0);
+    await passes();
+  });
+
+  it('names its object `item` when no name is given, and a preview writes nothing', async () => {
+    const before = tree();
+    const { said } = await generate('package', NEW, '--dry-run');
+    expect(said).toContain(`packages/${NEW}/objects/help_desk_item.object.ts`);
+    expect(said).toContain("name: 'help_desk_item',");
+    expect(tree()).toEqual(before);
+  });
+
+  it('is refused, with nothing written, when its id or its namespace is no good or is taken', async () => {
+    expect(await refused('package')).toContain('a new package needs an id');
+    expect(await refused('package', 'help_desk')).toContain("'help_desk' is not a package id");
+    expect(await refused('package', 'com.acme.x')).toContain("no namespace can be made of 'com.acme.x'");
+    expect(await refused('package', 'com.acme.system')).toContain("makes the namespace 'system', which no package may take");
+    expect(await refused('package', 'com.acme.trigger')).toContain("Namespace 'trigger' spells a literal segment");
+    expect(await refused('package', ID)).toContain(`packages/${ID} exists already`);
+    expect(await refused('package', 'com.other.leave')).toContain(`the namespace 'leave' is taken by ${ID}`);
+    hostConfig();
+    expect(await refused('package', 'com.acme.host')).toContain("'com.acme.host' is the id of this project's own package");
+    expect(await refused('package', 'com.other.host')).toContain("the namespace 'host' is taken by this project's own package");
+  });
+
+  it('is refused, with nothing written, when its object can have no such name, or with a flag it has no use for', async () => {
+    expect(await refused('package', NEW, '--object', '2nd')).toContain('`2nd` is not a name for an object');
+    expect(await refused('package', NEW, '--object', 'a__b')).toContain('`a__b` is not a name for an object');
+    // The file imports `Field`, so it cannot export one.
+    expect(await refused('package', NEW, '--object', 'field')).toContain('`field` cannot name the first object');
+    for (const flag of [['--dir', 'src'], ['--output', 'x.ts'], ['--package', ID], ['--flow', 'f'], ['--notify']]) {
+      expect(await refused('package', NEW, ...flag)).toContain(`takes no ${flag[0]}`);
+    }
   });
 });
 

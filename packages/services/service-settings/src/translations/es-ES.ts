@@ -19,7 +19,7 @@ export const esES: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'Canal de correo',
-      description: 'Configuración de SMTP y del proveedor de correo transaccional.',
+      description: 'El servidor o proveedor que envía el correo de este sistema. Configúrelo para que salgan las invitaciones, los restablecimientos de contraseña y las notificaciones. Afecta a todo el sistema.',
       groups: {
         provider: { title: 'Proveedor', description: 'Elige cómo envía correo saliente este sistema.' },
         smtp: { title: 'SMTP' },
@@ -98,7 +98,7 @@ export const esES: PlatformTranslationData = {
 
     auth: {
       title: 'Métodos de inicio de sesión',
-      description: 'Inicio de sesión, registro y controles de las funciones de autenticación integradas.',
+      description: 'Cómo se registran e inician sesión las personas, y las reglas de contraseñas y sesiones. Cámbielo para abrir o restringir el acceso. Afecta a todas las personas de todo el sistema.',
       groups: {
         email_password: {
           title: 'Correo y contraseña',
@@ -275,7 +275,7 @@ export const esES: PlatformTranslationData = {
 
     sms: {
       title: 'Canal de SMS',
-      description: 'Configuración del proveedor de SMS para inicio de sesión con OTP, invitaciones y notificaciones.',
+      description: 'El proveedor que envía los SMS de este sistema. Configúrelo si quiere enviar por SMS códigos de inicio de sesión, invitaciones o notificaciones. Afecta a todo el sistema.',
       groups: {
         provider: { title: 'Proveedor', description: 'Elige cómo envía este sistema los SMS salientes.' },
         aliyun: { title: 'Aliyun SMS' },
@@ -311,7 +311,7 @@ export const esES: PlatformTranslationData = {
 
     company: {
       title: 'Información de la empresa',
-      description: 'Identidad de la entidad legal: nombre registrado, dirección, identificadores fiscales y contacto principal.',
+      description: 'Nombre legal, domicilio, identificadores fiscales y contacto principal de su empresa. Rellénelo al poner en marcha el sistema y actualícelo cuando cambien. Solo afecta a esta organización.',
       groups: {
         identity: { title: 'Identidad' },
         address: { title: 'Domicilio registrado' },
@@ -340,7 +340,7 @@ export const esES: PlatformTranslationData = {
 
     localization: {
       title: 'Idioma y región',
-      description: 'Zona horaria, idioma, país, moneda y año fiscal predeterminados.',
+      description: 'Zona horaria, idioma, país, moneda y año fiscal predeterminados de esta organización. Revíselos al poner en marcha el sistema: las fechas y los importes dependen de ellos. Solo afecta a esta organización.',
       groups: {
         region: { title: 'Región' },
         finance: { title: 'Finanzas' },
@@ -348,7 +348,7 @@ export const esES: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Zona horaria predeterminada',
-          help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid).',
+          help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Busque por ciudad o por nombre de zona horaria IANA (p. ej. Europe/Madrid).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Ángeles',
@@ -457,7 +457,7 @@ export const esES: PlatformTranslationData = {
 
     storage: {
       title: 'Almacenamiento de archivos',
-      description: 'Backend usado para adjuntos, exportaciones y subidas de usuarios.',
+      description: 'Dónde se guardan los adjuntos y los demás archivos subidos: en el disco de este servidor o en un almacenamiento de objetos. Decídalo antes de las primeras subidas. Afecta a todo el sistema.',
       groups: {
         adapter: { title: 'Backend', description: 'Elige dónde se almacenan los archivos subidos.' },
         local: { title: 'Local' },
@@ -497,8 +497,7 @@ export const esES: PlatformTranslationData = {
 
     ai: {
       title: 'Servicio de modelos de IA',
-      description:
-        'Proveedor de LLM, modelo y credenciales usados por el servicio de IA de la plataforma.',
+      description: 'El proveedor, el modelo y la clave que usa la IA de la plataforma. Configúrelo antes de usar las funciones de IA. Afecta a todo el sistema.',
       groups: {
         provider: { title: 'Proveedores',
           description: 'Activa cada proveedor cuyos modelos se puedan usar. El proveedor predeterminado está siempre activado.' },
@@ -672,36 +671,34 @@ export const esES: PlatformTranslationData = {
 
     lifecycle: {
       title: 'Retención de datos',
-      description: 'Cuánto tiempo se conservan los datos del sistema: sustituye las ventanas de retención, limita el número de filas por tabla y recibe una alerta cuando una tabla crece de forma inesperada. La plataforma los aplica en su barrido de limpieza periódico.',
+      description: 'Cuánto tiempo se conservan los registros del sistema y cuándo se avisa de que una tabla crece. La plataforma aplica estos ajustes en cada limpieza.',
       keys: {
         enabled: {
-          label: 'Aplicar las políticas de ciclo de vida',
-          help: 'Interruptor general del barrido periódico. Desactivado, las políticas de retención, TTL y rotación declaradas dejan de aplicarse (los datos vuelven a crecer sin límite).',
+          label: 'Limpiar los registros caducados',
+          help: 'Si está desactivado, la limpieza no se ejecuta: no se borra ni se archiva nada y las tablas siguen creciendo.',
         },
         retention_overrides: {
-          label: 'Sustituciones de retención',
-          help: 'Sustituciones de la ventana por objeto. Las duraciones usan h/d/w/y. '
-            + 'Se define por organización, de modo que una organización regulada puede conservar años y una de desarrollo, días. '
-            + 'Una sustitución más corta que el mínimo que necesita una función de la plataforma (por ejemplo, la ventana de detección de duplicados de la cola de trabajos) '
-            + 'se ignora y se registra como error, y se sigue aplicando la ventana predeterminada.',
+          label: 'Conservación personalizada',
+          help: 'Cuánto tiempo se conservan los registros de un objeto, en lugar de su plazo predeterminado. Un objeto sin fila aquí mantiene el predeterminado. Pasado el plazo, los registros se borran definitivamente o pasan al archivo si el objeto tiene uno. Se define por organización, de modo que una organización regulada puede conservar años y una de desarrollo, días. Un plazo más corto que el mínimo que necesita una función de la plataforma (por ejemplo, la comprobación de duplicados de la cola de trabajos) no se aplica y sigue en vigor el predeterminado.',
           keyColumn: { label: 'Objeto' },
-          columns: { maxAge: { label: 'Conservar filas durante' }, expireAfter: { label: 'Caducar filas tras' } },
+          columns: { maxAge: { label: 'Conservar desde la creación' }, expireAfter: { label: 'Conservar desde otra fecha' } },
         },
         quotas: {
-          label: 'Cuotas de filas',
-          help: 'Número máximo de filas por objeto. Superarlo genera una alerta de gobernanza: las cuotas nunca eliminan más allá de la política declarada.',
+          label: 'Límites de registros',
+          help: 'Número máximo de registros que debería tener un objeto. Al superarlo se escribe un aviso en el registro del servidor y no se borra nada.',
           keyColumn: { label: 'Objeto' },
-          columns: { max_rows: { label: 'Máx. de filas' } },
+          columns: { max_rows: { label: 'Máx. de registros' } },
         },
         quota_defaults: {
-          label: 'Cuotas predeterminadas por clase',
-          help: 'Cuotas de respaldo por clase de ciclo de vida (telemetry, transient, event, audit).',
-          keyColumn: { label: 'Clase de ciclo de vida' },
-          columns: { max_rows: { label: 'Máx. de filas' } },
+          label: 'Límites de registros predeterminados',
+          help: 'El límite de los objetos sin fila arriba, según el tipo de datos que contienen.',
+          keyColumn: { label: 'Tipo de datos' },
+          columns: { max_rows: { label: 'Máx. de registros' } },
+          options: { audit: 'Registros de auditoría', telemetry: 'Registros de ejecución y actividad', transient: 'Registros temporales', event: 'Mensajes de eventos' },
         },
         growth_alert_rows: {
-          label: 'Umbral de alerta de crecimiento (filas por barrido)',
-          help: 'Avisa cuando una tabla con ciclo de vida declarado crece más de este número de filas entre dos barridos. 0 desactiva las alertas de crecimiento.',
+          label: 'Aviso de crecimiento (registros nuevos entre limpiezas)',
+          help: 'Escribe un aviso en el registro del servidor cuando una tabla gana más de este número de registros entre dos limpiezas. 0 lo desactiva.',
         },
       },
     },

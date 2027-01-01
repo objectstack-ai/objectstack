@@ -63,6 +63,13 @@ export const SYNCED_TYPES = [
     // Not the object of a step, nor the flow of a `subflow` or `map` step: either may be another package's.
   },
   {
+    type: 'form', folder: 'forms', ending: '.form.ts', words: 'forms',
+    describe: (name) => `form '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Form' },
+    exportName: endingIn('Form'),
+    names: { object: 'object' },
+  },
+  {
     type: 'action', folder: 'actions', ending: '.action.ts', words: 'actions',
     describe: (name) => `action '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.Action' },

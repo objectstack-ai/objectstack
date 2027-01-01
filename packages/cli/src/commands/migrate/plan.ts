@@ -239,6 +239,8 @@ export default class MigratePlan extends Command {
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        // Composes the config itself, says when it does not load, and lists the tables an empty database lacks.
+        unbuiltProject: 'caller-asks',
         deferSchemaDdl: true,
         // [#23848] …and where the primary's transport cannot defer DDL (the
         // Turso REMOTE transport), boot with schema sync skipped instead of

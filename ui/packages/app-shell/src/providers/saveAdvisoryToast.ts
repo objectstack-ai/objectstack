@@ -198,7 +198,7 @@ export function emitSaveAdvisories(
   sink: SaveAdvisorySink,
 ): void {
   if (!event.advisories || event.advisories.length === 0) return;
-  const ev = withoutExpected(event);
+  const ev = withoutTips(withoutExpected(event));
   if (ev.advisories.length === 0) return;
   if (heldBack(ev, t, sink)) return;
 
@@ -216,6 +216,19 @@ export function emitSaveAdvisories(
       duration: ADVISORY_TOAST_MS,
     },
   );
+}
+
+/**
+ * Findings the item's own editor shows as an optional tip beside the input
+ * they are about, so a save does not repeat them (objectstack#47371):
+ * `dataset-member-no-vocabulary` asks for words that only help an AI find a
+ * dataset member, and `DatasetMemberVocabulary` says so where they are typed.
+ */
+const TIPS_IN_THE_EDITOR: ReadonlySet<string> = new Set(['dataset-member-no-vocabulary']);
+
+function withoutTips(ev: MetadataSaveAdvisoryEvent): MetadataSaveAdvisoryEvent {
+  const advisories = ev.advisories.filter((f) => !TIPS_IN_THE_EDITOR.has(f.rule));
+  return advisories.length === ev.advisories.length ? ev : { ...ev, advisories };
 }
 
 /** One item's save in flight, and whether its findings were toasted ({@link watchingAdvisories}). */

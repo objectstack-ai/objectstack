@@ -3030,6 +3030,9 @@ importers:
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../platform-objects
+      '@objectstack/plugin-audit':
+        specifier: workspace:*
+        version: link:../plugins/plugin-audit
       '@objectstack/plugin-hono-server':
         specifier: workspace:*
         version: link:../plugins/plugin-hono-server

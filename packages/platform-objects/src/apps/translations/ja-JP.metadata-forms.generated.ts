@@ -4563,11 +4563,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       description: {
         label: "説明",
-        helpText: "Setup に表示される説明文。"
+        helpText: "セットアップに表示される説明文。"
       },
       isDefault: {
         label: "既定の権限セット",
-        helpText: "組み込みの everyone ポジションを通じて、サインインするすべてのユーザーにこのセットを付与します。アプリ自身が宣言したセットは起動時に付与され、インストールしたパッケージのセットは管理者が Setup で確認する提案になります。高権限を含むセットはこの方法では付与されません。既定は false です。"
+        helpText: "組み込みの everyone ポジションを通じて、サインインするすべてのユーザーにこのセットを付与します。アプリ自身が宣言したセットは起動時に付与され、インストールしたパッケージのセットは管理者がセットアップで確認する提案になります。高権限を含むセットはこの方法では付与されません。既定は false です。"
       },
       packageId: {
         label: "所属パッケージ ID",

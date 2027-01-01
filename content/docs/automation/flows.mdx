@@ -555,6 +555,10 @@ written: on the `email` channel to the address itself, and on any other
 channel to the member of the notification's organization who holds it, the
 node failing when no member does.
 
+Letter case does not matter in an address: `Mail@Example.com` names the user
+whose account has `mail@example.com`. An account stored in mixed case, which
+sign-up never writes, is sure to be found by its exact spelling only.
+
 **A CRUD node's filter: each operand computes before the query, and the query
 placeholders stay.** In a `get_record`, `update_record` or `delete_record`
 `filter`, each **operand** — a field's value, an operator's comparand, each
@@ -2576,6 +2580,31 @@ loaded again at its turn. An `id` is text or a whole number, which is read as it
 text, and the child gets it as text; any other value under that key fails the
 step.
 
+**An approver who adds a note.** Somebody who sends values while the run is under
+way is asked only where those values can be in the list. The approver of item one
+who writes a note does not have to be able to read item two. They are asked where
+the list reads the answered step or what a called flow puts out, and where a step
+that can still run after their answer sets a variable the list reads, whatever it
+sets it to. What cannot be told counts: a list that reads `vars[name]` or
+`current_user`, a `script` step with a `function`, a `connector_action` or a step
+a plugin brings that can still run, a flow with a built-in step type that a plugin
+replaced, a definition that changed under the run and is gone. A plugin that brings
+its own `approval` step is taken at its word: that step counts as writing only what
+an approval writes.
+
+- Load the list before the first approval of the flow. A `get_record` that loads
+  it after an approval with a note asks that approver about every item. A
+  `connector_action` after the approval does the same, whatever the list reads:
+  its connector is handed the variables of the run. Put it before the approval
+  where you can.
+- An answer that only decides which way the run goes, or how often a step runs on a
+  record that is fixed without it, asks nobody: a `decision` on the answer that
+  leads to one of two steps whose ids are fixed, for example. Which ways a run can
+  go is yours to say.
+- The one who started the run, or whose write started it, is always asked. A flow
+  that a step calls begins with everybody its caller had by then: a `map` in it
+  asks them all.
+
 - A child that runs as the system gets the row as its own `get_record` would,
   with the fields the starter does not see. Any other child gets it as the one
   who started the run sees it.
@@ -2620,6 +2649,11 @@ each item. The called flow may set it to a variable first (`assignment`).
   able to read each of those rows, whatever `runAs` says. One row that is not
   delivered fails the step with `RECORD_NOT_FOUND`; a `map` asks for its whole
   list before an item starts, and again at each item's turn after a pause.
+- Somebody who sent values while the run was under way is asked about an input only
+  where those values can be in it, input by input, as
+  [for the list of a `map`](#batch-approval--a-map-node-one-item-at-a-time): a note
+  handed on beside an id asks nobody about the id. An input of a `map` that reads
+  the item or its position reads what the list does.
 - Where the called flow and every flow it calls in turn run as the user, each
   reads the row as that user itself, so the run's own user is not asked.
   Everybody else who supplied values is. Where one of these flows holds an
@@ -4288,6 +4322,10 @@ export const contractExpirationCheck: Flow = {
 };
 ```
 
+A schedule can also be an interval, `{ type: 'interval', intervalMs: 3600000 }`.
+Its runs count from the moment the flow's job was first registered, and a restart
+does not start them over: see [Schedule forms](/docs/automation/jobs#schedule-forms).
+
 ### Time-relative flow (declarative date sweep)
 
 Instead of hand-writing the "find records, then act" query above — and far more
@@ -4538,6 +4576,14 @@ flows: [
   },
 ],
 ```
+
+In Studio, the start condition of a flow that runs on an update offers two
+operators for this, so no expression is needed: **becomes** (for example
+"Stage becomes Closed won") and **changed**. "Equals" is true again at every
+later edit of the record, so a flow that sends a notification on it sends one
+for each of those edits; "becomes" is true only for the write that sets the
+value. A record created with the value counts as "becomes" too, which matters on
+a "created or updated" trigger.
 
 ### Create-or-update flow (`record-after-write`)
 

@@ -305,3 +305,94 @@ describe('an unparseable date() input in a formula field is a reported fault, an
     expect(r).toEqual({ ok: true, value: false });
   });
 });
+
+/**
+ * #47410 — a date the formula computes, and a date of a list row, ordered beside
+ * `today()`. Each faulted: the formula field read null with a fault line, and a
+ * validation rule that has it refused every create. #47500: so did a subtraction.
+ */
+describe('a computed date beside today(), ordered and subtracted', () => {
+  const formula = (name: string, source: string) => [name, { name, label: name, type: 'formula' as const, expression: { dialect: 'cel', source } }];
+  const OVERDUE = 'coalesce(record.due, record.start) < today()';
+  const ANY_LATE = 'record.visits.exists(v, v.on < today())';
+
+  const LATE_BY = '(today() - coalesce(record.due, record.start)).getHours()';
+  const PLAIN_LATE_BY = '(today() - record.start).getHours()';
+  const LONG_AGO = 'today() - coalesce(record.due, record.start) > duration("72h")';
+
+  async function makeOrderRig(condition?: string) {
+    const { logger, warns } = makeRecordingLogger();
+    const engine = new ObjectQL({ logger });
+    engine.registerDriver(makeStubDriver().driver as never, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'fx_order',
+      label: 'Order Probe',
+      fields: {
+        id: { name: 'id', label: 'ID', type: 'text', primaryKey: true },
+        due: { name: 'due', label: 'Due', type: 'date' },
+        start: { name: 'start', label: 'Start', type: 'date' },
+        visits: { name: 'visits', label: 'Visits', type: 'json' },
+        ...Object.fromEntries([formula('overdue', OVERDUE), formula('any_late', ANY_LATE), formula('late_by', LATE_BY), formula('plain_late_by', PLAIN_LATE_BY)]),
+      },
+      ...(condition ? { validations: [{ type: 'script', name: 'not_past', message: 'In the past.', condition }] } : {}),
+    } as never, 'test');
+    return { engine, warns };
+  }
+
+  const PAST = '2000-01-01';
+  const FUTURE = '2999-01-01';
+
+  it('a formula field answers, on the write response and on a read, without a fault line', async () => {
+    const { engine, warns } = await makeOrderRig();
+    for (const [day, late] of [[PAST, true], [FUTURE, false]] as const) {
+      const row = await engine.insert('fx_order', { start: day, visits: [{ on: FUTURE }, { on: day }] }) as Rec;
+      expect(row).toMatchObject({ overdue: late, any_late: late });
+      expect(await engine.findOne('fx_order', { where: { id: row.id } } as never)).toMatchObject({ overdue: late, any_late: late });
+      // The length of time the field itself gives.
+      expect(Math.sign(row.late_by as number)).toBe(late ? 1 : -1);
+      expect(row.late_by).toBe(row.plain_late_by);
+    }
+    expect(warns.filter((w) => w.meta?.object === 'fx_order')).toEqual([]);
+  });
+
+  it.each([OVERDUE, ANY_LATE, LONG_AGO])('a validation rule on create, %s, refuses what it says and nothing else', async (condition) => {
+    const { engine } = await makeOrderRig(condition);
+    const write = (day: string) => engine.insert('fx_order', { start: day, visits: [{ on: day }] });
+    await expect(write(FUTURE)).resolves.toMatchObject({ start: FUTURE });
+    await expect(write(PAST)).rejects.toMatchObject({ code: 'VALIDATION_FAILED', message: expect.stringContaining('In the past.') });
+  });
+
+  it('a field whose whole value is a length of time stays empty with a fault line, and its record is saved', async () => {
+    const { logger, warns } = makeRecordingLogger();
+    const engine = new ObjectQL({ logger });
+    engine.registerDriver(makeStubDriver().driver as never, true);
+    await engine.init();
+    const SPAN = { dialect: 'cel' as const, source: 'today() - coalesce(record.due, record.start)' };
+    const STORED = ['text', 'textarea', 'number', 'date', 'json'] as const;
+    engine.registry.registerObject({
+      name: 'fx_span',
+      label: 'Span Probe',
+      fields: {
+        id: { name: 'id', label: 'ID', type: 'text', primaryKey: true },
+        due: { name: 'due', label: 'Due', type: 'date' },
+        start: { name: 'start', label: 'Start', type: 'date' },
+        span: { name: 'span', label: 'Span', type: 'formula', expression: SPAN },
+        ...Object.fromEntries(STORED.map((type) => [`s_${type}`, { name: `s_${type}`, label: type, type, expression: SPAN }])),
+      },
+    } as never, 'test');
+    const empty = Object.fromEntries(['span', ...STORED.map((type) => `s_${type}`)].map((name) => [name, null]));
+    const row = await engine.insert('fx_span', { start: PAST }) as Rec;
+    expect(row).toMatchObject(empty);
+    await engine.update('fx_span', { id: row.id, start: FUTURE } as never);
+    expect(await engine.findOne('fx_span', { where: { id: row.id } } as never)).toMatchObject({ ...empty, start: FUTURE });
+    const lines = warns.filter((w) => w.meta?.object === 'fx_span');
+    for (const name of Object.keys(empty)) expect(JSON.stringify(lines), name).toContain(name);
+    expect(JSON.stringify(lines)).toContain('daysBetween(a, b)');
+  });
+
+  it.each([OVERDUE, LONG_AGO])('a record without the date is still refused by such a rule, %s, as before', async (condition) => {
+    const { engine } = await makeOrderRig(condition);
+    await expect(engine.insert('fx_order', { visits: [] })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});

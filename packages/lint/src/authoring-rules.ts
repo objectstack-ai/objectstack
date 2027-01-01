@@ -97,7 +97,7 @@
 // Imported per-module, never through `./index.js`: the barrel would make this
 // file a cycle partner of its own package entry, and the runtime surface
 // (`./runtime.js`) needs a graph it can reason about rule by rule.
-import { runStackExpressionPasses } from './validate-expressions.js';
+import { EXPRESSION_INVALID, runStackExpressionPasses } from './validate-expressions.js';
 import { validateListViewMode } from './validate-list-view-mode.js';
 import { validateFunctionalCompleteness } from './validate-functional-completeness.js';
 import { validateManagedApiMethods } from './validate-managed-api-methods.js';
@@ -845,12 +845,7 @@ const RUNTIME_JUDGED_BY_PARSE_OR_MERGE =
   'registry judges an extension\'s against the object it extends at every merge, builds no index for ' +
   'it and names it. The rule gates `os lint`, which never parses.';
 
-/**
- * `ExprIssue` is the one rule finding that carries no rule id of its own — it
- * predates the `{ rule, path, hint }` shape every other rule settled on. Given
- * one here so `os lint --json` and the docs can name it like any other.
- */
-export const EXPRESSION_INVALID = 'expression-invalid';
+export { EXPRESSION_INVALID };
 
 /** The write types {@link runStackExpressionPasses} runs a narrower set of passes for, or judges whole. */
 const STACK_EXPRESSION_WRITE_TYPES = [
@@ -881,6 +876,7 @@ function stackExpressionFindings(stack: AnyRec, ctx: AuthoringRuleContext): Auth
     // none to print rather than a quote dressed as one.
     message: i.source.trim() ? `${i.message} — source: \`${i.source}\`` : i.message,
     hint: '',
+    ...(i.userTextParams !== undefined ? { userTextParams: i.userTextParams } : {}),
   }));
 }
 
@@ -4394,9 +4390,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   },
   // An action open to AI whose own declaration deletes (a `delete` /
   // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
-  // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
-  // runs it without holding the call for a person. ADVISORY: a delete that
-  // needs no person is legitimate. Runs on the runtime `action` door and on
+  // `mode: 'delete'`), or that its author marks `variant: 'danger'`, without
+  // `ai.requiresConfirmation: true`: `run_action` runs it without holding the
+  // call for a person. ADVISORY: one that needs no person is legitimate. Runs on the runtime `action` door and on
   // the `object` door, whose write carries inline `actions[]`; that is what puts
   // it in a draft's publish verdict, the one an agent building over MCP reads.
   // A tool record that binds such an action opens it too; no write at those

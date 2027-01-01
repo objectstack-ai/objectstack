@@ -14,6 +14,7 @@ import {
   checklistProfileFor,
   hasOwnApp,
   isProfileOptionalRow,
+  marketplacePath,
   profileDrawsRow,
   readFirstRecordCreated,
 } from '../firstRunChecklistProfile';
@@ -27,10 +28,11 @@ describe('the served flag selects the profile', () => {
     }
   });
 
-  it('the self-hosted profile changes nothing', () => {
-    expect(SELF_HOSTED_PROFILE.addedRows).toEqual([]);
+  it('the self-hosted profile adds the first app as an optional row, and changes nothing else (objectstack#47491)', () => {
+    expect(SELF_HOSTED_PROFILE.addedRows).toEqual(['first_app']);
     expect(SELF_HOSTED_PROFILE.hiddenUntilDone).toEqual([]);
-    expect(SELF_HOSTED_PROFILE.optionalRows).toEqual([]);
+    expect(SELF_HOSTED_PROFILE.optionalRows).toEqual(['first_app']);
+    expect(isProfileOptionalRow(SELF_HOSTED_PROFILE, 'first_app')).toBe(true);
     expect(profileDrawsRow(SELF_HOSTED_PROFILE, 'mail', false)).toBe(true);
     expect(isProfileOptionalRow(SELF_HOSTED_PROFILE, 'mail')).toBe(true);
     expect(isProfileOptionalRow(SELF_HOSTED_PROFILE, 'first_record')).toBe(false);
@@ -59,6 +61,23 @@ describe('the served flag selects the profile', () => {
     });
     // CONTROL: without the profile the record row is required.
     expect(checklistCompletion(rows).complete).toBe(false);
+  });
+});
+
+describe('where the marketplace opens (objectstack#47491)', () => {
+  const entry = { id: 'nav_marketplace_browse', type: 'url', url: '/apps/setup/system/marketplace', requiredPermissions: ['manage_metadata'] };
+  const setup = (children: unknown[]) => [{ name: 'crm', navigation: [entry] }, { name: 'setup', navigation: [{ type: 'group', id: 'group_apps_ai', children }] }];
+
+  it("the served Setup entry's own address, for a viewer who holds what the entry asks", () => {
+    expect(marketplacePath(setup([entry]), ['setup.access', 'manage_metadata'])).toBe('/apps/setup/system/marketplace');
+    expect(marketplacePath(setup([{ ...entry, requiredPermissions: undefined }]), [])).toBe('/apps/setup/system/marketplace');
+  });
+
+  it('none for a viewer who does not hold it, and none where no marketplace is mounted', () => {
+    expect(marketplacePath(setup([entry]), ['setup.access', 'setup.write'])).toBeUndefined();
+    expect(marketplacePath(setup([]), ['manage_metadata'])).toBeUndefined();
+    expect(marketplacePath([], ['manage_metadata'])).toBeUndefined();
+    expect(marketplacePath(undefined, ['manage_metadata'])).toBeUndefined();
   });
 });
 

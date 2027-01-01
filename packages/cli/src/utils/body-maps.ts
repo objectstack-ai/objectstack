@@ -54,7 +54,7 @@ export interface LocatedBody {
   places: string[] | undefined;
 }
 
-const AT_RE = /\b(?:hook|action|job) '[^']*' line \d+, column \d+(?: \(called from [^)]*\))?/;
+const AT_RE = /\b(?:hook|action|job|flow) '[^']*' line \d+, column \d+(?: \(called from [^)]*\))?/;
 const CHECKSUM_RE = /\bchecksum\W{1,5}([0-9a-f]{12})\b/;
 
 /** Every failed body that `log` names, once each, in the log's order. */

@@ -86,7 +86,7 @@ describe('ObjectValidationsPanel', () => {
     expect(onPatch).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /\(name\)$/ }));
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad move' },
     });
     // It runs on Create, so it also waits for the states a record may start in.
@@ -514,7 +514,7 @@ describe('a State machine rule names the states a record may start in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'State machine — allowed transitions' }));
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: field }));
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad move' },
     });
   }
@@ -789,5 +789,24 @@ describe('a server refusal shows at the input it names (objectstack#43492)', () 
     expect(screen.getAllByTestId('cel-server-error').map((e) => e.textContent)).toEqual([findings[0]!.message]);
     expect(screen.getAllByTestId('rule-server-error').map((e) => e.textContent)).toEqual([findings[1]!.message]);
     expect(screen.queryByText('Valid CEL')).toBeNull();
+  });
+});
+
+describe('the example in the Format rule (objectstack#47536)', () => {
+  it('is a pattern that works as shown', () => {
+    render(
+      <ObjectValidationsPanel
+        draft={{
+          name: 'order',
+          fields: { code: { type: 'text', label: 'Code' } },
+          validations: [{ type: 'format', name: 'code_format', message: 'No', severity: 'error', field: 'code' }],
+        }}
+        onPatch={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByText('code_format'));
+    const example = (screen.getByLabelText('Regex pattern') as HTMLInputElement).placeholder;
+    expect(new RegExp(example).test('AB1234')).toBe(true);
+    expect(new RegExp(example).test('AB12')).toBe(false);
   });
 });

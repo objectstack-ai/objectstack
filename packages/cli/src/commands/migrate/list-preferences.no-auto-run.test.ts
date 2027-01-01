@@ -63,6 +63,8 @@ const COMMAND = 'commands/migrate/list-preferences.ts';
 const PLAN = 'utils/list-preference-sweep.ts';
 /** The one-shot boot family's enumeration pin RUNS every bootSchemaStack caller's modes; a test, never a boot path. */
 const FAMILY_PIN = 'utils/schema-migrate.one-shot-family.integration.test.ts';
+/** The file that holds what the command reads on a declared default datasource (#47322). */
+const DECLARED_DEFAULT_PIN = 'utils/schema-migration-lock.declared-datasource-commands.integration.test.ts';
 
 describe('[#35955] the scanner works (positive controls)', () => {
   it('finds the CLI’s own boot path reaching the kernel:ready migration gate — a DYNAMIC import', () => {
@@ -80,11 +82,11 @@ describe('[#35955] the scanner works (positive controls)', () => {
 });
 
 describe('[#35955] nothing on a boot, upgrade, migrate or lifecycle path invokes this command', () => {
-  it('no source file imports the command — its own tests and the family pin are the only readers', () => {
+  it('no source file imports the command — its own tests and the two family pins are the only readers', () => {
     const importers = importersOf(COMMAND);
     expect(importers.filter((p) => !isTestFile(p))).toEqual([]);
     expect(
-      importers.every((p) => p.startsWith('commands/migrate/list-preferences.') || p === FAMILY_PIN),
+      importers.every((p) => p.startsWith('commands/migrate/list-preferences.') || p === FAMILY_PIN || p === DECLARED_DEFAULT_PIN),
       importers.join(', '),
     ).toBe(true);
   });

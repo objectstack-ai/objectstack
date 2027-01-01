@@ -8,13 +8,15 @@
  * `source`, `status` and `enabled`, the server's `writable`, `disableable` and
  * `uninstallable` and, on a package that restricts its types,
  * `admittedTypes`, or on a syncable one `syncedTypes`, instead of the full list, which carries every manifest
- * whole. Two shapes of one read:
+ * whole. Three shapes of one read:
  *
  *  - {@link fetchPackageSummaries}: the packages offered to an author, the
  *    kernel ones left out, as `fetchPackages` answers them;
  *  - {@link fetchListedPackageSummaries}: every listed package by id, the
  *    kernel ones included. Whether an id is installed, what an open package
- *    is, and what a base's pair or version is are asked of it.
+ *    is, and what a base's pair or version is are asked of it;
+ *  - {@link fetchUnloadedPackageSummaries}: the packages the server stores and
+ *    has not loaded, which the other two leave out (objectstack#46686).
  *
  * A page that needs a `description` or a manifest whole reads
  * `fetchListedPackageManifests` (`packages-io.ts`), whose docblock names each.
@@ -41,6 +43,7 @@ import {
   type ListedPackageSummary,
   type PkgEntry,
 } from './packages-io.js';
+import { parseUnloadedPackages, type UnloadedPackage } from './packageNotLoaded.js';
 
 /** Rejects with the server's sentence, or `HTTP <status>` when the answer carries none. */
 export async function fetchPackageSummaries(): Promise<PkgEntry[]> {
@@ -50,4 +53,9 @@ export async function fetchPackageSummaries(): Promise<PkgEntry[]> {
 /** Every listed package by id, off the request {@link fetchPackageSummaries} shares; rejects as it does. */
 export async function fetchListedPackageSummaries(): Promise<ReadonlyMap<string, ListedPackageSummary>> {
   return parseListedPackageManifests(await readPackageSummaryPayload());
+}
+
+/** The packages that wait for a restart, or were refused, by id, off the same request; rejects as the two above. */
+export async function fetchUnloadedPackageSummaries(): Promise<ReadonlyMap<string, UnloadedPackage>> {
+  return parseUnloadedPackages(await readPackageSummaryPayload());
 }

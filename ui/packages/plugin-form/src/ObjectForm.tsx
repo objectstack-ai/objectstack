@@ -830,7 +830,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // (objectui#10715). Dirtiness is read from the form renderer's existing
   // `onDirtyChange` channel; nothing new is declared on any schema.
   const readsRecord = !!schema.recordId && schema.mode !== 'create' && !hasInlineFields;
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, readsRecord);
   // The same verdict reaches a hosting master-detail form, when one provides a
   // reporter (`formDirtyReport.ts`): its close guard counts the header's input.
@@ -1247,14 +1247,14 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   const isCreateForm = isCreateFormMode(schema);
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
   // field opens on in create mode.
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   // [#5683] `currentUserId` lets the one client-resolvable token
   // (`current_user`) pre-fill with the id the server would stamp anyway;
   // null/unloaded seeds nothing and keeps the omit-and-let-the-engine-resolve
   // contract above.
   const schemaDefaults = React.useMemo(
-    () => (isCreateForm ? schemaDefaultValues(objectSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone }) : {}),
-    [objectSchema, isCreateForm, perms.userId, homeCurrency, homeTimeZone],
+    () => (isCreateForm ? schemaDefaultValues(objectSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone, homeLocale }) : {}),
+    [objectSchema, isCreateForm, perms.userId, homeCurrency, homeTimeZone, homeLocale],
   );
 
   // What the form OPENS with: the seeded defaults, overlaid with the caller's
@@ -1397,6 +1397,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           recordId: schema.recordId,
           payload: writePayload,
           baseRecord: initialData,
+          onLoadTheirs: loadStoredRecord,
         });
         if (outcome.status === 'cancelled') return;
         result = outcome.result;
@@ -1557,7 +1558,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       
       throw err;
     }
-  }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, t, pageCreate, recordCreated]);
+  }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, loadStoredRecord, t, pageCreate, recordCreated]);
 
   // What the `form` node calls: on a page's create form, one write per entry
   // however often the button is pressed (`usePageCreate`).

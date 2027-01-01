@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { listToolbarDrawsAction, resolveManagedByEmptyState } from '../managedByEmptyState';
+import { listToolbarDrawsAction, resolveManagedByEmptyState, safeFirstStep } from '../managedByEmptyState';
 
 // Mirror the real i18n fallback: return the English `defaultValue` baked into
 // the helper. The en.ts bundle mirrors these strings verbatim, so asserting on
@@ -172,5 +172,21 @@ describe('resolveManagedByEmptyState', () => {
       expect(listToolbarDrawsAction(undefined, allowAll, {})).toBe(false);
       expect(listToolbarDrawsAction([], allowAll, {})).toBe(false);
     });
+  });
+});
+
+describe('safeFirstStep (objectstack#47492)', () => {
+  const preview = { name: 'preview_terms', locations: ['list'] };
+  const issue = { name: 'mint_credential', locations: ['list'] };
+
+  it('names Preview Terms on Search Terms, as the object declares it', () => {
+    expect(safeFirstStep('sys_search_term', [issue, preview])).toBe(preview);
+  });
+
+  it('names nothing elsewhere, nor an action the object no longer puts on its list', () => {
+    expect(safeFirstStep('sys_scim_connection_credential', [issue])).toBeUndefined();
+    expect(safeFirstStep('sys_record_share', [preview])).toBeUndefined();
+    expect(safeFirstStep('sys_search_term', [{ ...preview, locations: ['record_row'] }])).toBeUndefined();
+    expect(safeFirstStep('sys_search_term', undefined)).toBeUndefined();
   });
 });

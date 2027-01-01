@@ -229,7 +229,7 @@ class MyBusinessPlugin implements Plugin {
 #### Methods
 - `use(plugin: Plugin)`: Register a plugin
 - `bootstrap()`: Initialize and start all plugins
-- `shutdown()`: Stop all plugins in reverse order
+- `shutdown()`: Stop all plugins in reverse order, the database last
 - `getService<T>(name: string)`: Get a service from registry
 - `isRunning()`: Check if kernel is running
 - `getState()`: Get current kernel state

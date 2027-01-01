@@ -98,7 +98,7 @@ function makeDataSource(fields: Record<string, unknown>, rows: any[]) {
  * `cell(row, header)` returns `null` when that column is absent, so a caller
  * can tell "the column was pruned" apart from "the cell drew nothing".
  */
-async function mountGrid(fields: Record<string, unknown>, rows: any[]) {
+async function mountGrid(fields: Record<string, unknown>, rows: any[], columns?: string[]) {
   const { container } = render(
     <RelatedList
       title="Lines"
@@ -107,6 +107,7 @@ async function mountGrid(fields: Record<string, unknown>, rows: any[]) {
       objectName="line"
       referenceField="invoice"
       parentId="INV-1"
+      columns={columns}
       dataSource={makeDataSource(fields, rows) as any}
     />,
   );
@@ -141,6 +142,18 @@ describe('RelatedList — column pruning and the cell placeholder agree (#8459)'
     // Controls — without these, a grid that rendered nothing passes the line above.
     expect(headers(), 'CONTROL: the grid did render columns').toContain('Product');
     expect(cell(0, 'Product'), 'CONTROL: a real value reached a cell').toBe('Widget');
+  });
+
+  it('AN AUTHORED COLUMN STAYS while every row is empty in it, and draws the em-dash (objectstack#47394)', async () => {
+    const { headers, cell } = await mountGrid(
+      TEXT_FIELDS,
+      [{ id: 'l1', product: 'Widget', note: null }, { id: 'l2', product: 'Gadget' }],
+      ['product', 'note', 'invoice'],
+    );
+    // The key back to the parent record is still left out.
+    expect(headers().filter((h) => h === 'Product' || h === 'Note' || /invoice/i.test(h))).toEqual(['Product', 'Note']);
+    expect(cell(0, 'Note')).toBe(EM_DASH);
+    expect(cell(1, 'Note')).toBe(EM_DASH);
   });
 
   it('A SURVIVING WHITESPACE-ONLY CELL DRAWS THE EM-DASH', async () => {
