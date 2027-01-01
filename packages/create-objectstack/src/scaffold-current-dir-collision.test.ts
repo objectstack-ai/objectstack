@@ -90,7 +90,7 @@ describe('scaffold into the current directory', () => {
       expect(out).toMatch(/^\s+README\.md$/m);
       expect(out).toMatch(/^\s+package\.json$/m);
       expect(out).not.toMatch(/^\s+notes\.txt$/m);
-      expect(out).not.toContain('Environment created!');
+      expect(out).not.toContain('Project created!');
     }, 30_000);
   }
 
@@ -102,7 +102,7 @@ describe('scaffold into the current directory', () => {
     const { status, out } = run(projectDir, []);
 
     expect(status).toBe(0);
-    expect(out).toContain('Environment created!');
+    expect(out).toContain('Project created!');
     expect(out).toContain('the directory already had contents');
     expect(JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')).name).toBe(
       'my-app',

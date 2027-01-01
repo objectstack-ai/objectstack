@@ -607,7 +607,7 @@
       "title": "The published first-run closes: create-objectstack scaffold → install → validate → build → boot → health, with the skills boundary holding",
       "since": "v15",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["new user (published-registry consumer)"],
@@ -624,7 +624,7 @@
         ]
       },
       "steps": [
-        "in a scratch dir: `npx -y create-objectstack@latest qa-first-run -t blank --skip-skills; echo $?` (or the repo's bin against the local registry, for the pre-release variant in fixtures.requires) — the scaffolder runs the install ITSELF (pnpm when its probe finds pnpm, npm otherwise), so its install output is the install step's evidence — its exit code is not: an install that fails prints '⚠ Dependency installation failed. Run `PM install` manually.', then '✓ Environment created!', and exits 0 with no node_modules (deliberate, packages/create-objectstack/src/index.ts; QA run #26468 met it with an unreachable registry). Score the install on node_modules/@objectstack/cli being present and no 'Dependency installation failed' line. ⛔ Do not follow it with a second `npm install`: on a pnpm-installed scaffold that fails (17.6.0 and 17.7 alike) and the failure is the extra step's, not the product's",
+        "in a scratch dir: `npx -y create-objectstack@latest qa-first-run -t blank --skip-skills; echo $?` (or the repo's bin against the local registry, for the pre-release variant in fixtures.requires) — the scaffolder runs the install ITSELF (pnpm when its probe finds pnpm, npm otherwise), so its install output is the install step's evidence — its exit code is not: an install that fails prints '⚠ Dependency installation failed. Run `PM install` manually.', then '✓ Project created!', and exits 0 with no node_modules (deliberate, packages/create-objectstack/src/index.ts; QA run #26468 met it with an unreachable registry). Score the install on node_modules/@objectstack/cli being present and no 'Dependency installation failed' line. ⛔ Do not follow it with a second `npm install`: on a pnpm-installed scaffold that fails (17.6.0 and 17.7 alike) and the failure is the extra step's, not the product's",
         "cd qa-first-run && npm run validate; echo $? — then npm run build; echo $?",
         "boot from the artifact exactly as the workflow does: `npx os start --artifact ./dist/objectstack.json --port 8080 > server.log 2>&1 &`, poll /api/v1/health up to 60s, then `curl -fsS http://localhost:8080/api/v1/ready`",
         "repeat scaffold + validate + build across the template matrix (variants — `starter` and `blank` since revision 9: create-objectstack's catalog, packages/create-objectstack/src/template-registry.ts, holds two bundled templates, `starter` the default and `blank` the empty project, with no app and no objects); run validate where the script exists",
@@ -706,6 +706,12 @@
           "date": "2026-12-25",
           "change": "steps[3] and acceptance[1].verify call `blank` an empty project, with no app and no objects, no longer 'an empty app': #45318 took the Blank's one app (src/apps/main.app.ts) out of the template, on the maintainer's decision. A project scaffolded from the PR's tree with `-t blank` and installed at 19.0.0 validated and built with exit 0 (validate warns that the stack defines no objects and no apps, by design). Published create-objectstack 19.0.0 still ships the app. No clause's assertion changed",
           "ref": "#45318"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-01",
+          "change": "steps[0] quotes the scaffolder's success line as '✓ Project created!': #47337 makes create-objectstack call the folder it writes a project, not an environment. A published create-objectstack up to 19.1.0 still prints '✓ Environment created!'. No clause's assertion changed",
+          "ref": "#47337"
         }
       ]
     },
@@ -1430,7 +1436,7 @@
       "title": "os migrate duplicates: a read-only JSON inventory of identifiers minted across partitions — within-partition repeats excluded, nothing written, the live two-counter condition reported, and runnable BEFORE the #8686 repair destroys the evidence",
       "since": "v17",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "cli",
       "personas": ["operator (local shell, pre-repair audit)"],
@@ -1449,7 +1455,7 @@
         "boot the scratch app once with `os dev -d file:/tmp/<run>/dup.db` so the base schema exists; stop it",
         "seed via direct SQL per the fixture recipe: the cross-partition duplicate, the within-partition repeat, an organizations row for '<org>' and one for '<org2>', and the paired sequence counters",
         "dump the DB's CONTENT before the run — every user table's rows (sqlite3 <db> '.dump' with the CREATE lines aside, or one ordered SELECT * per table), `SELECT * FROM _objectstack_sequences ORDER BY 1`, and `SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name` — and checksum each dump; run `os migrate duplicates > report.json; echo $?`; dump and checksum again and byte-compare the three pairs. ⛔ Do not use the whole-file md5 as the oracle: it is not what the read-only contract promises (rows, counters and schema)",
-        "jq the report: .report/.reportVersion/.generatedAt/.database/.globalPartition/.filter/.counters/.scanned/.skipped/.duplicates/.liveConditions/.runtimeIndexPreflight/.summary",
+        "jq the report: .report/.reportVersion/.generatedAt/.database/.globalPartition/.filter/.installedPackages/.incomplete/.counters/.scanned/.skipped/.duplicates/.liveConditions/.runtimeIndexPreflight/.summary",
         "seed the kernel:ready blocker too (#8725). sys_metadata carries NO organization_id column: the runtime index is idx_sys_metadata_overlay_active ON sys_metadata (type, name, COALESCE(package_id, ''), COALESCE(bundle_member, '')) WHERE state = 'active', and the declared NULL-distinct fallback an untightened install has is UNIQUE (type, name, package_id, bundle_member) (sys-metadata.object.ts). Read the index's current SQL first; if it is the tightened form, put the declared one back (DROP INDEX idx_sys_metadata_overlay_active, then CREATE UNIQUE INDEX idx_sys_metadata_overlay_active ON sys_metadata (type, name, package_id, bundle_member)). Then insert two ACTIVE sys_metadata rows with the SAME type and name and package_id and bundle_member both NULL — legal under the NULL-distinct form, colliding under the COALESCE one — and jq .runtimeIndexPreflight and .summary.runtimeIndexesBlocked. Seed a metadata body the spec accepts for that type — for a view, identity keys alone ({ name, label, object }) are refused 'Not a `view` body: no recognized `view` key' (packages/spec/src/ui/view.zod.ts assertViewIdentity), so carry a container slot such as list: { columns: ['name'] } — or expect a [metadata_spec_invalid] hydration line naming the row on any later boot or plan (the boot reading it, not a report finding)",
         "run `os migrate duplicates --object <the-object>` and `--object <an-object-with-no-findings>` — capture .filter in both payloads",
         "run `os migrate duplicates --database-url file:/tmp/<run>/dup.db` and confirm it reaches the same DB (the flag also honors OS_DATABASE_URL)",
@@ -1459,7 +1465,7 @@
       ],
       "acceptance": [
         {
-          "clause": "the report is the declared machine-readable contract on stdout: report 'duplicate-identifiers', reportVersion 2, generatedAt, database, globalPartition, filter, counters {table, status read|absent}, scanned[], skipped[], duplicates[], liveConditions[], runtimeIndexPreflight[], summary {…, runtimeIndexesBlocked, runtimeIndexBlockingRows} — and each duplicate carries object/field/value/holderCount/partitions plus per-holder id/organization/partition/createdAt (createdAt null when the object has no such column, never a failed probe)",
+          "clause": "the report is the declared machine-readable contract on stdout: report 'duplicate-identifiers', reportVersion 3, generatedAt, database, globalPartition, filter, installedPackages (null where no install record was looked at), incomplete (null, or the reason the scan does not cover the whole deployment), counters {table, status read|absent}, scanned[], skipped[], duplicates[], liveConditions[], runtimeIndexPreflight[], summary {…, runtimeIndexesBlocked, runtimeIndexBlockingRows} — and each duplicate carries object/field/value/holderCount/partitions plus per-holder id/organization/partition/createdAt (createdAt null when the object has no such column, never a failed probe)",
           "oracle": "log",
           "verify": "jq walks every declared key of the seeded run's payload; shape pinned by duplicates.contract.test.ts — cite its pass for the full-shape guarantee, drive the CLI for the instance",
           "evidence": "report.json + the jq walk"
@@ -1565,6 +1571,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[1], steps[1] and acceptance[3].clause re-pointed (row 36 of ledger 6896511848 on #33761; QA run #33829 at a557fa38). (1) The cross-partition duplicate asked for an organization_id NULL row, which a table this release creates cannot hold (the tenant column is NOT NULL, ADR-0131 D1); the run used a second organization, which is the report's own question (one identifier across more than one organization partition). (2) acceptance[3] counted three pre-flight entries; runtimeIndexProbes lists seven from six migrations at base 0ac112fc, and the clause now names them and says to read the count off the list. The duplicates.ts docblock that still says four is code, outside this file. No clause weakened",
           "ref": "#34004"
+        },
+        {
+          "revision": 12,
+          "date": "2027-01-01",
+          "change": "steps[3] and acceptance[0].clause re-pointed to the report the code writes: reportVersion is 3, which adds `installedPackages` and `incomplete` and changes no earlier field (duplicates.ts DuplicateIdentifierReport, read at base d36d2dbb). The clause said 2, so a correct run would have been scored FAIL. No clause weakened",
+          "ref": "#45747"
         }
       ]
     },

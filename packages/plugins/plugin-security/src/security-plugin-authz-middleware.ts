@@ -184,6 +184,7 @@ import {
   predicateWriteFloorDropIds,
 } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsReadingThroughReferences } from './field-masker.js';
+import { isMalformedId } from './security-plugin-addressed-writes.js';
 import { composeByIdWrite, type ByIdWriteQuestion } from './by-id-write-composition.js';
 
 /**
@@ -2033,10 +2034,15 @@ export function registerAuthzMiddleware(
           // of the re-read (a policy predicate the driver will not compile, a
           // refusal of the re-read alone) keeps the record-level 403 below,
           // one answer for every id, as before.
+          // [#47118] But for an id that no record of the object can have: it is
+          // answered the read door's 400.
           if (!visible && addressedId !== undefined) {
             if (reRead.refused) {
               const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
-              if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
+              if (asked.refused) {
+                if (declaredHttpStatus(asked.error) === 403) throw asked.error;
+                if (await isMalformedId.call(this, opCtx, addressedId, asked.error)) throw asked.error;
+              }
             } else if (await this.callerCannotReadAddressedRow(opCtx, addressedId)) {
               throw await this.refusalOfUnreadableRow(opCtx, addressedId, recordAccessDenied(targetId));
             }
@@ -2063,6 +2069,7 @@ export function registerAuthzMiddleware(
           const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
           if (asked.refused) {
             if (declaredHttpStatus(asked.error) === 403) throw asked.error;
+            if (await isMalformedId.call(this, opCtx, addressedId, asked.error)) throw asked.error;
             throw recordAccessDenied(targetId);
           }
           if (asked.value == null) {
