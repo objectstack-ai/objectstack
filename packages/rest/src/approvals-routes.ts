@@ -381,11 +381,11 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
         // invents one. The decide refusal of a submitter's own approval is
         // its producer, in the decider's language.
         const marked = declaredUserMessage(err);
-        const refusal = approvalRefusalOf(err);
-        if (refusal) {
-            res.status(refusal.status).json({
-                code: refusal.code,
-                error: refusal.message,
+        const declared = approvalRefusalOf(err);
+        if (declared) {
+            res.status(declared.status).json({
+                code: declared.code,
+                error: declared.message,
                 ...(marked !== undefined ? { userMessage: marked } : {}),
                 // Anchored to the code the envelope describes, for the
                 // same reason the strip of that code is: these four facts
@@ -399,7 +399,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                 // and every flow door's `FLOW_FAILED` already use. Both
                 // are present only when the producer attached them and
                 // the recogniser accepted them.
-                ...(refusal.code === 'RESUME_FAILED' && stranded ? stranded : {}),
+                ...(declared.code === 'RESUME_FAILED' && stranded ? stranded : {}),
             });
             return true;
         }
