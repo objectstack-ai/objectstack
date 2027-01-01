@@ -46,10 +46,18 @@ import { isMissingTableError } from '@objectstack/types';
 /** The seed created it, somebody else did, or neither can be shown. */
 export type SampleOrigin = 'sample' | 'not-sample' | 'unclear';
 
-/** One row that carries the key of these seed records (one per dataset that names the key, e.g. per language). */
+/** One row to judge. */
 export interface SampleCandidate {
     id: string;
-    seeds: Array<{
+    /**
+     * The seed records whose key the row carries (one per dataset that names the
+     * key, e.g. per language). Without them, for a caller that holds ids only, a
+     * row is judged by its recorded id and the audit log: one with no recorded
+     * id and nobody named as its creator is `unclear`. That includes samples
+     * that were loaded before the id was kept, by a seed publish, in a database
+     * with no organization, or by a load that could not write the id.
+     */
+    seeds?: Array<{
         record: Record<string, unknown>;
         keyFields: string[];
         /** The key's values as the row stores them: a reference by its target's id. */
@@ -108,18 +116,25 @@ function creationOf(entry: Record<string, any>): Creation {
  * The origin of each of `candidates`, all rows of `object`, by row id. Reads
  * only, as the system. `unread` says which record could not be read: the rows
  * it would have judged are `unclear`.
+ *
+ * ⛔ Delete a row on `sample` only. Under an organization wall, pass the
+ * organization whose rows these are. `references` and `referencedId` serve the
+ * comparison with {@link SampleCandidate.seeds}. Without both, a seed record
+ * that names another record compares unequal: its row, with no recorded id and
+ * nobody named as its creator, is `unclear`. With `references` alone, a
+ * reference is left out of the comparison.
  */
 export async function readSampleOrigins(input: {
     engine: SampleOriginEngine;
     object: string;
     candidates: readonly SampleCandidate[];
     /** The fields of `object` that reference a record, by name. */
-    references: ReadonlySet<string>;
+    references?: ReadonlySet<string>;
     /** The id of the row a reference names by its natural key, when this package seeds the target. */
-    referencedId: (field: string, naturalKey: string) => string | undefined;
+    referencedId?: (field: string, naturalKey: string) => string | undefined;
     organizationId?: string;
 }): Promise<{ origins: Map<string, SampleOrigin>; unread?: string }> {
-    const { engine, object, candidates, references, referencedId, organizationId } = input;
+    const { engine, object, candidates, references = new Set<string>(), referencedId = () => undefined, organizationId } = input;
     const origins = new Map<string, SampleOrigin>(candidates.map(({ id }) => [id, 'unclear']));
     if (candidates.length === 0) return { origins };
 
@@ -141,9 +156,9 @@ export async function readSampleOrigins(input: {
     /** The rows whose key has another row's id recorded. */
     const replaced: SampleCandidate[] = [];
     for (const candidate of candidates) {
-        const named = ({ keyFields, keyValues }: SampleCandidate['seeds'][number]) =>
+        const named = ({ keyFields, keyValues }: NonNullable<SampleCandidate['seeds']>[number]) =>
             keysWithId.has(seedLandedKey(Object.fromEntries(keyFields.map((field, i) => [field, keyValues[i]])), keyFields));
-        if (!recordedAt.has(candidate.id) && candidate.seeds.some(named)) replaced.push(candidate);
+        if (!recordedAt.has(candidate.id) && candidate.seeds?.some(named)) replaced.push(candidate);
         else undecided.push(candidate);
     }
 
@@ -202,7 +217,7 @@ export async function readSampleOrigins(input: {
             origins.set(id, 'not-sample');
         } else if (recordedAt.has(id)) {
             origins.set(id, 'sample');
-        } else if (creation.values && seeds.some(({ record, keyFields }) =>
+        } else if (creation.values && seeds?.some(({ record, keyFields }) =>
             isSeedRecordAsCreated({ record, created: creation.values!, definition, keyFields, references, referencedId }))) {
             origins.set(id, 'sample');
         }
