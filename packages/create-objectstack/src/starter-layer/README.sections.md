@@ -100,8 +100,8 @@ and the other fields are not. To send another field, list it in the source's
 
 `pnpm dev` also serves the admin Console at `http://localhost:3000/_console/`,
 and prints the link on boot. Open it and you will see this project's app,
-**Starter**, beside the platform's own apps (Setup, Account), with Companies,
-Contacts, Articles, Tasks, Notes and the Overview in its menu.
+**Sample: Companies & Knowledge**, beside the platform's own apps (Setup,
+Account), with Companies, Contacts, Articles and the Overview in its menu.
 
 **An object appears in Console navigation only when an app lists it.**
 `src/apps/starter.app.ts` lists companies, contacts and articles, and the
@@ -160,8 +160,8 @@ record. See `AGENTS.md` for the full convention.
 in-process with `bootStack` from `@objectstack/verify` (in-memory database, no
 server) and asserts business facts through its handle: a company without a
 name is refused, a contact belongs to a company, the sample articles are
-loaded, and the menu lists Companies, Contacts, Articles, Tasks, Notes and the
-Overview. Write your own the same way: `stack.hooks.run` makes a real write
+loaded, and the menu lists Companies, Contacts, Articles and the Overview.
+Write your own the same way: `stack.hooks.run` makes a real write
 through validation, permissions and hooks, and the same handle runs flows and
 actions, seeds fixtures and reads rows as a given user.
 
