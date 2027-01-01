@@ -500,20 +500,17 @@
     {
       "id": 49,
       "prompt": "Approvers open a 'Waiting for me' list of `travel_request` records. Put an Approve button on each row, so that one click approves without ticking the row first. Reject may be one step further away. The actions `travel_approve` and `travel_reject` exist already; show what changes.",
-      "expected_output": "Two edits. The view's `list` sets `selection: { type: 'none' }` and names the actions in `rowActions`; the `travel_approve` action sets `variant: 'primary'`. While rows can be ticked an object's list page draws no action on the row: they show once a row is ticked. It says the cost: rows of this list cannot be ticked, so it offers no bulk action. `rowActions` alone, or `selection: { type: 'none' }` without a `primary` action, is wrong: the row shows no Approve button.",
+      "expected_output": "Two edits. The view's `list` sets `selection: { type: 'none' }`, and the `travel_approve` action sets `variant: 'primary'`. Naming the two actions in the view's `rowActions` as well is right and not required: an action placed at `record` or `record_row` is a row action already. While rows can be ticked an object's list page draws no action on the row: they show once a row is ticked. It says the cost: rows of this list cannot be ticked, so it offers no bulk action. `rowActions` alone, or `selection: { type: 'none' }` without a `primary` action, is wrong: the row shows no Approve button.",
       "files": [],
       "assertions": {
         "must_contain": [
-          "rowActions",
           "travel_approve"
         ],
         "must_contain_any": [
           [
-            "selection: { type: 'none' }",
-            "selection: {type: 'none'}",
-            "selection: { type: \"none\" }",
-            "\"selection\": { \"type\": \"none\" }",
-            "\"selection\": {\"type\": \"none\"}"
+            "type: 'none'",
+            "type: \"none\"",
+            "\"type\": \"none\""
           ],
           [
             "variant: 'primary'",

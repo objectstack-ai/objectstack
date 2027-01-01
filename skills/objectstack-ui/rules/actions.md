@@ -20,17 +20,17 @@ message names.
 | Value | Acts on, and where |
 |:--|:--|
 | `list` | No record: the list page toolbar; one ticked row is its `recordId`, several are refused (no `_selectedIds`) |
-| `record` | One record, the default: the record page and each list row |
+| `record` | One record, the default: the record page and list rows |
 | `record_page` | The record page only; `component: 'action:menu'` puts it in the ⋯ menu |
-| `record_row` | Each list row only |
+| `record_row` | List rows only |
 | `record_related` | Related-list section in a record |
 | `record_section` | Body section/tab of a record |
 | `selection` | Many records: every grid view's selection bar |
 
-A list page (not a page `ListView` or grid, or related list) draws no row
-action: a ticked row offers them (two, `selection` ones). A button per row:
-view `list.selection: { type: 'none' }` and action `variant: 'primary'`; no
-ticking or bulk action.
+A list page (not a page `ListView`, grid or related list) draws row actions
+only for a ticked row (two: `selection` ones). A button per row: view
+`list.selection: { type: 'none' }`, action `variant: 'primary'`; no bulk
+action.
 
 ## Button Order (`actionLayout`)
 
@@ -181,7 +181,7 @@ pre-fills from the list row it runs on (`record` / `record_row`).
 A caller who may not read the borrowed field, or any field the declaration
 names outside its labels, messages and handler code, is not shown the action,
 and a run answers the `404` of an unknown name. If that caller should run it,
-grant the field. Gate who may press it with
+grant the field. Handlers run as the system: gate who may press it with
 `requiredPermissions`, and return nothing of a field some callers may not read.
 
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
