@@ -823,8 +823,8 @@ export class MCPServerPlugin implements Plugin {
       // window closes, and it can never outlive the boot — which is the whole
       // of what this card is about.
       let bindWindowClosed = false;
-      let localizationOnce: { readonly postBind: boolean; readonly value: Promise<EntryLocalization> } | undefined;
-      const resolveLocalizationFresh = (): Promise<EntryLocalization> => {
+      let localizationOnce: { readonly postBind: boolean; readonly value: ReturnType<typeof resolveLocalizationContext> } | undefined;
+      const resolveLocalizationFresh = (): ReturnType<typeof resolveLocalizationContext> => {
         let settingsService: unknown;
         try {
           settingsService = ctx.getService('settings');
@@ -838,7 +838,7 @@ export class MCPServerPlugin implements Plugin {
           userId: initial.userId,
         });
       };
-      const localizationForRead = (): Promise<EntryLocalization> => {
+      const localizationForRead = (): ReturnType<typeof resolveLocalizationContext> => {
         // Reusable only while the memo is as authoritative as a fresh
         // resolution would be right now: a post-bind answer always is, a
         // pre-bind one only while the window it was taken in is still open.
@@ -901,6 +901,13 @@ export class MCPServerPlugin implements Plugin {
           // registered during `init()`, so an absence now is final (ADR-0116),
           // and the tools must be registered before the transport attaches.
           datasetTools: datasetToolsService(ctx),
+          // [#47750] The reading `ExecutionContext.currency` is filled from, so
+          // a tool names the currency its columns do; `null` is said only of a
+          // read that succeeded.
+          organizationCurrency: async () => {
+            const localization = await localizationForRead();
+            return localization.currency ?? (localization.readFailed ? undefined : null);
+          },
           // [ADR-0149 D2] Read on the same schedule: `search_knowledge`
           // registers only where the kernel holds a knowledge service.
           knowledgeTools: knowledgeToolsService(ctx),

@@ -39,13 +39,12 @@ import {
   fetchDeploymentLocales,
   labelLanguageOf,
   menuTranslationName,
-  type AppMenuSaveDoors,
   type DeploymentLocales,
 } from '../layout/designModeMenuSave.js';
 import { languageName } from './metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { tFormat, type SupportedLocale } from './metadata-admin/i18n.js';
 import { isRecord, isTextItemType, translationNodePath, withTextEdits, type TextItemType, type TextPath } from './itemTextSlots.js';
-import { translationItemName, writeTranslationItem, type TranslationItemTexts } from './metadata-admin/translationItemWrite.js';
+import { translationItemName, writeTranslationItem, type TranslationItemDoors, type TranslationItemTexts } from './metadata-admin/translationItemWrite.js';
 import { isLabel, sameLabel } from './studio-design/servedNavText.js';
 
 /** The types whose names the design mode's commit splits. */
@@ -192,7 +191,7 @@ export async function writeItemTexts(
   write: { readonly type: ItemTextType; readonly name: string; readonly locale: string; readonly edits: ItemTextEdits },
   target: string,
   texts: TranslationItemTexts,
-  doors: Pick<AppMenuSaveDoors, 'client'>,
+  doors: TranslationItemDoors,
 ): Promise<void> {
   await writeTranslationItem(
     {

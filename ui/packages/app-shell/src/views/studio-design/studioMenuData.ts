@@ -18,18 +18,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  useGlobalDiagnostics,
   useMetadataClient,
   useMetadataTypes,
   type RichMetadataTypeEntry,
 } from "../metadata-admin/useMetadata.js";
 import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
 import { useAiServiceState, withoutAiServiceTypes } from "../../hooks/useAiService.js";
-import { customizationBasePackageId, customizationPackageId } from "@objectstack/spec/browser-safe";
-import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
-import { fetchListedPackageSummaries } from "./packageSummaryRead.js";
-import { countsWithPairAdditions, countsWithoutOverrides } from "./studioMenuPairCounts.js";
-import { platformObjectCountOf } from "./platformObjects.js";
+import { usePackageDiagnostics } from "./packageDiagnostics.js";
 import { useMetadataRefreshNonce } from "./useMetadataRefreshNonce.js";
 import {
   STUDIO_MENU_ALWAYS_TYPES,
@@ -95,32 +90,6 @@ export interface StudioMenuData {
 }
 
 /**
- * objectstack#42003 — the directory rule lists a package's types from the
- * sweep's `packagesByType`, which names the package an item is bound to. The
- * pair's items are bound to the pair, so a type only the pair holds (the
- * extension types live there) was never listed on the base, while the base's
- * count of it, and its list, included them. A type whose count the pair adds
- * to (`countsWithPairAdditions`) is listed on the base as well. Pure, so the
- * rule is pinned without a render.
- */
-export function packagesByTypeWithPairAdditions(
-  packagesByType: Readonly<Record<string, readonly string[]>>,
-  packageId: string,
-  baseCounts: Readonly<Record<string, number>>,
-  counts: Readonly<Record<string, number>>,
-): Readonly<Record<string, readonly string[]>> {
-  let out: Record<string, readonly string[]> | null = null;
-  for (const [type, n] of Object.entries(counts)) {
-    if (n <= (baseCounts[type] ?? 0)) continue;
-    const listed = packagesByType[type] ?? [];
-    if (listed.includes(packageId)) continue;
-    out ??= { ...packagesByType };
-    out[type] = [...listed, packageId];
-  }
-  return out ?? packagesByType;
-}
-
-/**
  * objectstack#42003 — the types Studio lists but never writes, each with the
  * Setup page that writes them: a permission set's adjustments
  * (`permission_extension`, ruling 7865852152 on objectstack#42121) and a
@@ -160,22 +129,12 @@ export function studioMenuEntryWithSetupPointer(
   return to ? { ...entry, to, setup: true } : entry;
 }
 
-/** A counter that moves each time this tab announces that the package list changed. */
-function usePackagesChangedNonce(): number {
-  const [nonce, setNonce] = React.useState(0);
-  React.useEffect(() => {
-    const changed = () => setNonce((n) => n + 1);
-    window.addEventListener("objectui:packages-changed", changed);
-    return () =>
-      window.removeEventListener("objectui:packages-changed", changed);
-  }, []);
-  return nonce;
-}
-
 /**
  * The menu's served data: the registry's type entries, scoped by the
- * directory's rule, and each type's item count from the diagnostics sweep the
- * directory reads. Read again on the metadata-refresh pulse (a publish, a new
+ * directory's rule, and each type's item count, both from the package's
+ * numbers the directory reads too (`usePackageDiagnostics`). The `.custom`
+ * pair's additions are not waited for: the package's own counts stand until
+ * they arrive. Read again on the metadata-refresh pulse (a publish, a new
  * item), so the counts follow.
  */
 export function useStudioMenuTypes(segment: string): StudioMenuData {
@@ -184,12 +143,12 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
   const client = useMetadataClient();
   const { entries, loading: typesLoading } = useMetadataTypes(client);
   const {
-    countsByType,
+    countsByType: counts,
     packagesByType,
     loading: sweepLoading,
     error: sweepError,
     reload,
-  } = useGlobalDiagnostics(client, "error", packageId ?? undefined);
+  } = usePackageDiagnostics(client, "error", packageId);
   const refresh = useMetadataRefreshNonce();
   const reloadRef = React.useRef(reload);
   React.useLayoutEffect(() => {
@@ -198,120 +157,12 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
   React.useEffect(() => {
     if (refresh > 0) reloadRef.current();
   }, [refresh]);
-  // objectstack#41215 — the pair's own items are on the base's lists, so on
-  // its menu too (`studioMenuPairCounts.ts`). A refused or failed read adds
-  // nothing: the base's counts stand as before.
-  // objectstack#43260 — the pair is read only when the package list names it:
-  // a base nobody customized has none, and a sweep scoped to a package that is
-  // not installed is a full sweep the server then refuses. The base's own
-  // counts wait for none of this. The list is asked again on the two pulses
-  // that can bring a pair: `objectui:packages-changed` (the ensure door made
-  // it in this tab) and the metadata refresh (made elsewhere, a copilot's).
-  // It is the request the surface and the switcher already share
-  // (`packages-io.ts`).
-  const packagesChanged = usePackagesChangedNonce();
-  const pairId = React.useMemo(() => {
-    if (!packageId) return null;
-    const pair = customizationPackageId(packageId);
-    return pair.ok ? pair.value : null;
-  }, [packageId]);
-  const [pairRead, setPairRead] = React.useState<{
-    pairId: string;
-    counts: Record<string, number>;
-    overrides: Array<{ type: string }>;
-  } | null>(null);
-  React.useEffect(() => {
-    if (!pairId || !packageId) return undefined;
-    let cancelled = false;
-    fetchListedPackageSummaries()
-      .then((listed) =>
-        cancelled || !listed.has(pairId)
-          ? null
-          : Promise.all([
-              client.diagnostics({ severity: "error", packageId: pairId }),
-              fetchPackageCustomizations(packageId),
-            ]),
-      )
-      .then(
-        (answer) => {
-          if (cancelled) return;
-          if (!answer) {
-            setPairRead(null);
-            return;
-          }
-          const [sweep, read] = answer;
-          const counts: Record<string, number> = {};
-          for (const [t, s] of Object.entries(sweep.stats ?? {}))
-            counts[t] = s.count;
-          setPairRead({ pairId, counts, overrides: read.overrides });
-        },
-        () => {
-          if (!cancelled) setPairRead(null);
-        },
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [client, pairId, packageId, refresh, packagesChanged]);
-  // objectstack#42846 — on the pair's own menu, the overrides its sweep counts
-  // are on none of its lists: they are served as the base's items. The base's
-  // customization read names them; until it answers, and where it fails, the
-  // sweep's counts stand.
-  const baseId = packageId ? customizationBasePackageId(packageId) : null;
-  const [ownOverrides, setOwnOverrides] = React.useState<{
-    baseId: string;
-    overrides: Array<{ type: string }>;
-  } | null>(null);
-  React.useEffect(() => {
-    if (!baseId) return undefined;
-    let cancelled = false;
-    fetchPackageCustomizations(baseId).then(
-      (read) => {
-        if (!cancelled) setOwnOverrides({ baseId, overrides: read.overrides });
-      },
-      () => {
-        if (!cancelled) setOwnOverrides(null);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [baseId, refresh, packagesChanged]);
-  const counts = React.useMemo(() => {
-    if (pairRead && pairRead.pairId === pairId)
-      return countsWithPairAdditions(
-        countsByType,
-        pairRead.counts,
-        pairRead.overrides,
-      );
-    if (ownOverrides && ownOverrides.baseId === baseId)
-      return countsWithoutOverrides(countsByType, ownOverrides.overrides);
-    // objectstack#44452 — the organization customization package's object list
-    // is the platform's extensible objects, never an object of its own. The
-    // sweep counts the ones it already extends, so the count is not a sum.
-    const platformObjects = platformObjectCountOf(packageId, "object");
-    return platformObjects > 0 ? { ...countsByType, object: platformObjects } : countsByType;
-  }, [countsByType, pairRead, pairId, ownOverrides, baseId, packageId]);
-  // objectstack#42003 — a type only the pair holds (an extension type: the
-  // pair is where they live) is listed on the base too, as its count is.
-  const scopedPackagesByType = React.useMemo(
-    () =>
-      packageId
-        ? packagesByTypeWithPairAdditions(
-            packagesByType,
-            packageId,
-            countsByType,
-            counts,
-          )
-        : packagesByType,
-    [packagesByType, packageId, countsByType, counts],
-  );
   // objectstack#42404 — the AI-service types are not listed where the deployment serves no AI.
   const aiServiceAbsent = useAiServiceState().absent;
   const types = scopeDirectoryEntries(withoutAiServiceTypes(entries, aiServiceAbsent), {
     environment: scope.kind !== "package",
     packageId,
-    packagesByType: scopedPackagesByType,
+    packagesByType,
     always: STUDIO_MENU_ALWAYS_TYPES,
   });
   const settled = !typesLoading && !sweepLoading;

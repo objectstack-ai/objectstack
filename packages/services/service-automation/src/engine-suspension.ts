@@ -514,8 +514,8 @@ export class SuspensionModule {
     }
 
     /** `SuspendedRunsModule#isSuspendedRunReadyToContinue`; the method's docblock there is its contract. */
-    isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string): Promise<boolean> {
-        return this.parked.isSuspendedRunReadyToContinue(runId, screenNodeId);
+    isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string, screenVisitId?: string): Promise<boolean> {
+        return this.parked.isSuspendedRunReadyToContinue(runId, screenNodeId, screenVisitId);
     }
 
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */

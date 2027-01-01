@@ -7,9 +7,17 @@
  * | The record's claim | scheduled sweep, `trigger()` | `replay()` | `replay({ force: true })` |
  * |:---|:---|:---|:---|
  * | none | runs | runs | runs |
+ * | `waiting` | skipped | skipped, and named | skipped, and named |
  * | `succeeded` | skipped | skipped | skipped |
  * | `failed` | left behind | runs | runs |
  * | no outcome | left behind | left behind | runs |
+ *
+ * `waiting` is a run that has paused, for a person, a timer or an event. It may
+ * wait for days, so a sweep passes it without a word, and no replay starts a
+ * second run beside it. The engine settles the claim when the run ends; from
+ * then on the record is delivered or failed like any other. A run that fails
+ * after its pause is also named once on the next job run
+ * (`paused-run-failures.ts`), whose window need not reach the record any more.
  *
  * A failed run may have sent something before it failed, so only a person's
  * replay repeats it, never a timer. A claim with no outcome is a run that is
@@ -20,7 +28,10 @@
  */
 
 import type { FlowDispatchClaimSurface } from './time-relative-trigger.js';
-import type { ScheduleDispatchOutcome, TriggerLogger } from './schedule-trigger.js';
+import type { FlowTriggerDispatch, ScheduleDispatchClaim, ScheduleDispatchOutcome, TriggerLogger } from './schedule-trigger.js';
+
+/** What a record's claim says: how its run ended, that it waits, or nothing. */
+export type RecordOutcome = ScheduleDispatchClaim['outcome'];
 
 /** The two keys one record is claimed under; `legacyKey` is null where there is none. */
 export interface RecordKeys {
@@ -35,7 +46,7 @@ export interface LocalClaim {
 }
 
 /** The outcomes of a sweep's records: `null` is a claim with none, an absent key is no claim. */
-export type RecordOutcomes = ReadonlyMap<string, ScheduleDispatchOutcome | null>;
+export type RecordOutcomes = ReadonlyMap<string, RecordOutcome>;
 
 const errMessage = (err: unknown): string => (err as Error)?.message ?? String(err);
 
@@ -48,19 +59,19 @@ export class SweepClaims {
     ) {}
 
     /**
-     * How each record ended, by its `claimKey`, in one read. Delivered under
-     * either of a record's keys is delivered. `null` when the claims cannot be
+     * How each record ended, by its `claimKey`, in one read. Waiting under
+     * either of a record's keys is waiting, and then delivered is delivered. `null` when the claims cannot be
      * read; `claim()` then still refuses a claimed record.
      */
     async read(flowName: string, records: readonly RecordKeys[]): Promise<RecordOutcomes | null> {
         const keys = records.flatMap((r) => (r.legacyKey ? [r.claimKey, r.legacyKey] : [r.claimKey]));
         const held = await this.outcomesOf(flowName, keys);
         if (!held) return null;
-        const byRecord = new Map<string, ScheduleDispatchOutcome | null>();
+        const byRecord = new Map<string, RecordOutcome>();
         for (const { claimKey, legacyKey } of records) {
             const found = [claimKey, legacyKey].filter((k): k is string => k !== null && held.has(k)).map((k) => held.get(k));
             if (found.length === 0) continue;
-            byRecord.set(claimKey, found.includes('succeeded') ? 'succeeded' : found.includes('failed') ? 'failed' : null);
+            byRecord.set(claimKey, (['waiting', 'succeeded', 'failed'] as const).find((outcome) => found.includes(outcome)) ?? null);
         }
         return byRecord;
     }
@@ -73,6 +84,16 @@ export class SweepClaims {
         const surface = this.getSurface();
         if (typeof surface?.claim !== 'function') return true;
         return typeof surface.settleDispatch === 'function' && typeof surface.readDispatches === 'function';
+    }
+
+    /**
+     * What the engine is told of a record's claims, so that it follows them past
+     * a pause. Nothing where the claims are this trigger's own: nobody would
+     * settle those later.
+     */
+    dispatchOf(keys: RecordKeys | null): FlowTriggerDispatch | undefined {
+        if (!keys || typeof this.getSurface()?.claim !== 'function') return undefined;
+        return { claimKeys: keys.legacyKey ? [keys.claimKey, keys.legacyKey] : [keys.claimKey] };
     }
 
     private async outcomesOf(flowName: string, keys: string[]): Promise<RecordOutcomes | null> {
@@ -116,6 +137,8 @@ export class SweepClaims {
 /** The records a sweep found claimed today, not delivered, and did not run. */
 export interface LeftBehind {
     readonly failed: string[];
+    /** Its run has paused and not ended: only a replay names these. */
+    readonly waiting: string[];
     readonly unsettled: string[];
     /** Claimed, and how the run ended cannot be read: only a replay names these. */
     readonly unread: string[];
@@ -138,7 +161,7 @@ function named(ids: readonly string[]): string {
  * was left behind. "Run Again" on that run (#45722) is a plain replay, so it is
  * named where one helps; only a developer can replay with `force`.
  */
-export function leftBehindNote({ failed, unsettled, unread, unrecorded, unchecked }: LeftBehind): string | undefined {
+export function leftBehindNote({ failed, waiting, unsettled, unread, unrecorded, unchecked }: LeftBehind): string | undefined {
     const parts: string[] = [];
     if (failed.length > 0) {
         const one = failed.length === 1;
@@ -146,6 +169,14 @@ export function leftBehindNote({ failed, unsettled, unread, unrecorded, unchecke
             `${one ? '1 record' : `${failed.length} records`} failed earlier today and ${one ? 'was' : 'were'} not ` +
                 `tried again: ${named(failed)}. The runs of the flow in Studio say why. Run Again on this job run runs ` +
                 `${one ? 'it' : 'them'} again, if it is pressed today.`,
+        );
+    }
+    if (waiting.length > 0) {
+        const one = waiting.length === 1;
+        parts.push(
+            `${one ? '1 record was' : `${waiting.length} records were`} not run again, because the run started for ` +
+                `${one ? 'it' : 'each'} earlier has paused and is still waiting: ${named(waiting)}. It goes on from there, and ` +
+                `no replay starts a second one beside it, not even with force.`,
         );
     }
     if (unsettled.length > 0) {

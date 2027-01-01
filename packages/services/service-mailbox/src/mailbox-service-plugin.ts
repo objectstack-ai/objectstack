@@ -189,15 +189,16 @@ export class MailboxServicePlugin implements Plugin {
   }
 
   /**
-   * The kernel's teardown hook: cancel the sync job and close any IMAP
-   * session a run still holds, so nothing outlives the kernel.
+   * The kernel's teardown hook: take the sync job off this server and close any
+   * IMAP session a run still holds, so nothing outlives the kernel.
    */
   async destroy(): Promise<void> {
-    const jobs = this.jobs;
+    // `DbJobAdapter.disarmHere`: a `cancel` switches the job off for the other servers too.
+    const jobs: (IJobService & { disarmHere?(name: string): Promise<void> }) | undefined = this.jobs;
     this.jobs = undefined;
     if (jobs) {
       try {
-        await jobs.cancel(MAILBOX_SYNC_JOB);
+        await (jobs.disarmHere?.(MAILBOX_SYNC_JOB) ?? jobs.cancel(MAILBOX_SYNC_JOB));
       } catch {
         /* the job service is going down too */
       }

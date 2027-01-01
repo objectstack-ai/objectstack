@@ -1131,7 +1131,9 @@ unknown name beside a repeated one answers `INVALID_REQUEST`. An installed packa
 no items answers zero counts, not a refusal.
 
 The response carries `entries` (each `{ type, name, diagnostics }`), `total`,
-`scannedTypes`, `scannedItems` and per-type `stats`. `stats` and each entry's `type` use
+`scannedTypes`, `scannedItems` and per-type `stats`. With `package`, `stats` counts only the items
+that package owns, while `scannedItems` and `entries` also cover the items of other packages it
+extends or overrides. `stats` and each entry's `type` use
 the canonical type name: `type=views` answers under `stats.view`, exactly as `type=view`
 does. `total === 0` is a usable CI gate against a running server: a misspelled `type` or
 `package` answers the 400, never an empty sweep that reads as `total === 0`. Add
