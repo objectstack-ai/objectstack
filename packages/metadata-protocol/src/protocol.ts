@@ -9889,6 +9889,8 @@ export class ObjectStackProtocolImplementation implements
         registryQuestion: RegistryQuestion;
         /** [#32396] Judge every refusal, write nothing: the answer then carries no `result`. */
         judgeOnly?: boolean;
+        /** What the draft's new unique rules break, when a package publish asked already (`protocol-publish-unique-rules.ts`). */
+        uniqueFindings?: import('./protocol-publish-unique-rules.js').UniqueFindings;
     }): Promise<{
         singularType: string;
         /**

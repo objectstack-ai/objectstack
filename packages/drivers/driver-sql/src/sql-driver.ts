@@ -172,6 +172,7 @@ import {
 // [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
 // [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
+import { upcomingUniqueConflicts, type UpcomingUniqueConflict } from './upcoming-unique-conflicts.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
@@ -5644,6 +5645,29 @@ export class SqlDriver implements IDataDriver {
       get managedObjectIndexes() { return readManagedObjectIndexes(); },
     };
     return detectManagedDrift.call(host, objects);
+  }
+
+  /**
+   * The unique indexes of `rule` over a column the table does not have yet, and
+   * that the stored rows will break once the schema is synced to `object`: a
+   * column whose declared DEFAULT the database writes into every row, or one
+   * the sync renames from an earlier column. {@link detectManagedDrift} reads
+   * the table as it is and says nothing of them. Reads only. `rule` is the
+   * declaration that carries the rules asked about (`fields` and `indexes`, as
+   * {@link detectManagedDrift} takes them), `object` the whole object as the
+   * sync will find it. See `upcoming-unique-conflicts.ts`.
+   */
+  upcomingUniqueConflicts(
+    rule: { name: string; fields?: Record<string, any>; indexes?: any[] },
+    object: { fields?: Record<string, any>; indexes?: any[] },
+  ): Promise<UpcomingUniqueConflict[]> {
+    return upcomingUniqueConflicts({
+      count: (...a) => this.count(...a),
+      introspectColumns: (...a) => this.introspectColumns(...a),
+      planDeclaredRenames: (...a) => this.planDeclaredRenames(...a),
+      probeNullSafeUniqueDuplicates: (...a) => this.probeNullSafeUniqueDuplicates(...a),
+      resolveTenantField: (...a) => this.resolveTenantField(...a),
+    }, rule, object);
   }
 
   /**
