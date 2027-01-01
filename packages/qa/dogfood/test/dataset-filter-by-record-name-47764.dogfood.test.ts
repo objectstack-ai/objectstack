@@ -16,13 +16,17 @@
 //   2. SECURITY: for a record the member cannot read, its id, its name and a
 //      made-up value get one note, word for word; so for an object the member
 //      may not read at all; and a name the member may not read offers no id;
-//   3. an id the caller can read, and no value at all, get no note.
+//   3. an id the caller can read, and no value at all, get no note;
+//   4. [#47902] `query_records` and `aggregate_records` give the note
+//      `query_dataset` gives, word for word, on the HTTP and the stdio door, and
+//      hold the same line on a hidden record.
 //
 // CONTROL: the hidden record is there at rest, and rows hold its id.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
-import { MCPServerPlugin } from '@objectstack/mcp';
+import { MCPServerPlugin, type MCPServerRuntime } from '@objectstack/mcp';
+import type { PluginContext } from '@objectstack/core';
 import { defineStack } from '@objectstack/spec';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
@@ -82,22 +86,77 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
   let admin: string;
   let member: string;
   const id: Record<string, string> = {};
+  const stdioPlugins: MCPServerPlugin[] = [];
 
-  const ask = async (token: string, runtimeFilter: Record<string, unknown>) => {
+  type Call = (tool: string, args: Record<string, unknown>) => Promise<any>;
+  const answerOf = (rpc: any) => {
+    const text = String(rpc.result?.content?.[0]?.text ?? JSON.stringify(rpc.error));
+    expect(rpc.result?.isError === true, text).toBe(false);
+    return JSON.parse(text);
+  };
+  const overHttp = (token: string): Call => async (name, args) => {
     const res = await stack.api('/mcp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: { name: 'query_dataset', arguments: { datasetName: 'rfn_spend', selection: { measures: ['total'], runtimeFilter } } },
-      }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
-    const rpc: any = await res.json();
-    const text = String(rpc.result?.content?.[0]?.text ?? JSON.stringify(rpc.error));
-    expect(rpc.result?.isError === true, text).toBe(false);
-    const answer = JSON.parse(text);
+    return answerOf(await res.json());
+  };
+  /** The stdio door as the person `token` signs in as: its own plugin over this kernel's services, on an in-process transport. */
+  const overStdio = async (token: string): Promise<Call> => {
+    const minted: any = await (await stack.apiAs(token, 'POST', '/keys', { name: 'record-name-filter' })).json();
+    const local = new Map<string, unknown>();
+    const register = (name: string, service: unknown) => { local.set(name, service); };
+    const ctx = {
+      registerService: register,
+      replaceService: register,
+      getService: (name: string) => local.get(name) ?? stack.kernel.getService<unknown>(name),
+      hook: () => {},
+      trigger: async () => {},
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      getKernel: () => stack.kernel,
+    } as unknown as PluginContext;
+    vi.stubEnv('OS_MCP_STDIO_API_KEY', String(minted.data.key));
+    const plugin = new MCPServerPlugin({ autoStart: true });
+    await plugin.init(ctx);
+    const runtime = local.get('mcp') as MCPServerRuntime;
+    // `start()` would claim this process's own stdin and stdout.
+    vi.spyOn(runtime, 'start').mockResolvedValue(undefined);
+    await plugin.start(ctx);
+    stdioPlugins.push(plugin);
+    vi.unstubAllEnvs();
+    const waiting = new Map<number, (frame: unknown) => void>();
+    const transport: any = {
+      async start() {},
+      async close() {},
+      async send(frame: any) { waiting.get(frame?.id)?.(frame); },
+    };
+    await runtime.server.connect(transport);
+    let next = 1;
+    const rpc = (method: string, params: unknown) => new Promise<any>((resolve) => {
+      waiting.set(next, resolve);
+      transport.onmessage({ jsonrpc: '2.0', id: next++, method, params });
+    });
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'record-name-filter', version: '0.0.0' } });
+    transport.onmessage({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    return async (name, args) => answerOf(await rpc('tools/call', { name, arguments: args }));
+  };
+
+  const ask = async (token: string, runtimeFilter: Record<string, unknown>) => {
+    const answer = await overHttp(token)('query_dataset', { datasetName: 'rfn_spend', selection: { measures: ['total'], runtimeFilter } });
     return { total: answer.rows[0].total as number, note: answer.notAnOption, sentence: answer.ifNotAnOption as string | undefined };
   };
+  /** One expense filter on each object tool: the figure, and the note beside it. */
+  const askObjectTools = async (call: Call, where: Record<string, unknown>) => {
+    const records = await call('query_records', { objectName: 'rfn_expense', where });
+    const groups = await call('aggregate_records', { objectName: 'rfn_expense', where, aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }] });
+    const noteOf = (answer: any) => ({ note: answer.notAnOption, sentence: answer.ifNotAnOption as string | undefined });
+    return [
+      { tool: 'query_records', total: records.records.reduce((sum: number, row: any) => sum + row.amount, 0), ...noteOf(records) },
+      { tool: 'aggregate_records', total: groups.rows[0].total ?? 0, ...noteOf(groups) },
+    ];
+  };
+  const doorsOf = async (token: string) => [['HTTP', overHttp(token)], ['stdio', await overStdio(token)]] as const;
 
   beforeAll(async () => {
     stack = await bootStack(app as never, {
@@ -130,6 +189,8 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
   }, 300_000);
 
   afterAll(async () => {
+    for (const plugin of stdioPlugins) await plugin.destroy().catch(() => {});
+    vi.restoreAllMocks();
     await stack?.stop?.();
   });
 
@@ -177,5 +238,50 @@ describe('[#47764] query_dataset says that a filter value is no record the calle
     expect((await ask(member, { unit: SALES })).note).toEqual([{ field: 'unit', values: [{ value: SALES, storedValue: id.sales }], reference: 'rfn_department' }]);
     expect((await ask(member, { client: 'Acme' })).note).toEqual([{ field: 'client', values: [{ value: 'Acme' }], reference: 'rfn_client' }]);
     expect((await ask(member, { client: id.client })).note).toBeUndefined();
+  });
+
+  it('[#47902] query_records and aggregate_records give the note query_dataset gives, on both doors, and that id answers', async () => {
+    const dataset = await ask(admin, { unit: SALES });
+    for (const [door, call] of await doorsOf(admin)) {
+      for (const answer of await askObjectTools(call, { unit: SALES })) {
+        expect(answer, door).toEqual({ tool: answer.tool, total: 0, note: dataset.note, sentence: dataset.sentence });
+      }
+      for (const [where, total, note] of [
+        [{ unit: id.sales }, 10, undefined],
+        // Negated, a name keeps every row.
+        [{ unit: { $ne: SALES } }, 15, dataset.note],
+        [{ unit: 'Twin' }, 0, [{ field: 'unit', values: [{ value: 'Twin' }], reference: 'rfn_department' }]],
+        // The related record's own field: answered right, and not noted.
+        [{ unit: { name: SALES } }, 10, undefined],
+        [{ owner_id: '{current_user_id}' }, 15, undefined],
+        [{ name: 'Flight' }, 10, undefined],
+      ] as const) {
+        for (const answer of await askObjectTools(call, where)) {
+          expect([answer.total, answer.note], `${door} ${answer.tool} ${JSON.stringify(where)}`).toEqual([total, note]);
+        }
+      }
+    }
+  });
+
+  it('[#47902] SECURITY: on the object tools too, a hidden record\'s id, its name and a made-up value get the same note', async () => {
+    for (const [door, call] of await doorsOf(member)) {
+      for (const [field, hiddenId, hiddenName] of [['unit', id.hidden, 'Night shift'], ['vault', id.vault, 'North vault']]) {
+        const dataset = await ask(member, { [field]: 'made_up_value' });
+        for (const value of [hiddenId, hiddenName, 'made_up_value']) {
+          for (const { tool, note, sentence } of await askObjectTools(call, { [field]: value })) {
+            expect(JSON.parse(JSON.stringify({ note, sentence }).replaceAll(value, 'made_up_value')), `${door} ${tool} ${field}`)
+              .toEqual({ note: dataset.note, sentence: dataset.sentence });
+          }
+        }
+      }
+      for (const [where, note] of [
+        [{ unit: SALES }, [{ field: 'unit', values: [{ value: SALES, storedValue: id.sales }], reference: 'rfn_department' }]],
+        // The name of a client is withheld from the member, so it offers no id.
+        [{ client: 'Acme' }, [{ field: 'client', values: [{ value: 'Acme' }], reference: 'rfn_client' }]],
+        [{ client: id.client }, undefined],
+      ] as const) {
+        for (const answer of await askObjectTools(call, where)) expect(answer.note, `${door} ${answer.tool}`).toEqual(note);
+      }
+    }
   });
 });

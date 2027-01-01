@@ -152,6 +152,19 @@ describe('[#45413] query_dataset — the filter values that are none of their fi
     expect((await ask({ 'account.tier': 'Key Account' })).note).toEqual([{ field: 'account.tier', values: [{ value: 'Key Account', storedValue: 'key_account' }] }]);
   });
 
+  it('[#47902] a field filtered under its dimension\'s name gets the note its own spelling gets, and only a caller told of the field does', async () => {
+    const named = (value: string, rest: object) => [{ field: 'tier', values: [{ value, ...rest }], ...('storedValue' in rest ? {} : { options: FIELDS[ACCOUNT].tier.options }) }];
+    const byLabel = await ask({ tier: 'Key Account' });
+    expect([byLabel.count, byLabel.note]).toEqual([0, named('Key Account', { storedValue: 'key_account' })]);
+    expect(byLabel.sentence).toBe((await ask({ 'account.tier': 'Key Account' })).sentence);
+    expect((await ask({ tier: 'gone' })).note).toEqual(named('gone', {}));
+    expect((await ask({ tier: 'key_account' })).note).toBeUndefined();
+    for (const caller of [NARROW, MASKED, NO_LINK]) {
+      const { count, out } = await ask({ $or: [{}, { tier: 'Key Account' }] }, caller);
+      expect([count, Object.keys(out).includes('notAnOption')], String(caller.userId)).toEqual([3, false]);
+    }
+  });
+
   it('says nothing for a filter that names options as stored, a field without options, or no filter', async () => {
     for (const filter of [{ stage: 'closed_won' }, { stage: { $in: ['prospecting', 'closed_won'] } }, { stage: { $ne: null } }, { title: 'Closed Won' }, undefined]) {
       const { out } = await ask(filter);
