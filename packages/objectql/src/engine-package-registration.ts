@@ -117,7 +117,8 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
  *
  * The other packages stand beside it with their object half, as stored, for an
  * entry that has to see the whole app: the ones that move a child's layout keys
- * do it only where a package of the app defines the parent. They are read,
+ * do it only where a package of the app defines the parent, and a page's detail
+ * entry gets the column to sum from the child's object. They are read,
  * never written: of each call only the one package whose range opened the
  * window is kept, and only its notices.
  *

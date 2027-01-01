@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { MetadataConversion } from '../../types.js';
+import type { ConversionApplication, ConversionContext, MetadataConversion } from '../../types.js';
 import { mapPageComponents } from '../../walk.js';
 import { type Dict, isDict } from '../shared.js';
+import { inPackage, packageBodiesOf, readApp, withPackageBodies } from './app-packages.js';
 import { findPlacingGroup, groupAt } from './field-inline-grid-keys-to-placing-group.js';
 
 /** A key that names something: a non-empty string. */
@@ -210,6 +211,96 @@ function loneEmptyIsAbsent(stack: Dict, entry: Dict, parentObject: unknown): boo
 }
 
 /**
+ * The `details[]` of one `object-master-detail-form` node, each entry resolved
+ * against the objects and extensions of `reads`. Any other component comes back
+ * by reference. `admits` narrows the entries to the ones a caller answers for.
+ */
+function convertDetails(
+  component: Dict,
+  path: string,
+  reads: Dict,
+  emit: (detail: ConversionApplication) => void,
+  context: ConversionContext | undefined,
+  admits: (entry: Dict, parentObject: unknown) => boolean = () => true,
+): Dict {
+  const properties = component.properties;
+  if (component.type !== 'object-master-detail-form' || !isDict(properties) || !Array.isArray(properties.details)) return component;
+  let changed = false;
+  const details = (properties.details as unknown[]).map((entry, i) => {
+    if (!isDict(entry) || !admits(entry, properties.objectName)) return entry;
+    const at = `${path}.properties.details[${i}]`;
+    if (emptyAmountField(entry)) {
+      if (!loneEmptyIsAbsent(reads, entry, properties.objectName)) {
+        context?.reportTodo?.({
+          path: `${at}.amountField`,
+          from: "''",
+          reason:
+            'The entry names an empty `amountField`, which the parse refuses. Its renderer kept the empty '
+            + "string, so the column the parent's placing field group or the child's relationship field may "
+            + 'declare was not read and no running total was drawn; deleting it could start one, and this stack '
+            + 'does not prove that neither declares one. Delete `amountField` (a declared running total is then drawn), or name the '
+            + 'numeric child column to sum.',
+        });
+        return entry;
+      }
+      changed = true;
+      emit({ from: "''", to: '(deleted)', path: `${at}.amountField` });
+      return withoutAmountField(entry);
+    }
+    if (!owesAmountField(entry)) return entry;
+    const column = summedColumn(reads, entry, properties.objectName, context?.atRest === true);
+    if (column === undefined) {
+      context?.reportTodo?.({
+        path: `${at}.totalField`,
+        from: JSON.stringify({ totalField: entry.totalField }),
+        reason:
+          "The entry saves a parent total and names no `amountField`. Its renderer summed the `inlineAmountField` "
+          + "the child's relationship field declares, else the child column `amount`, and this stack does not "
+          + 'carry the child object, its relationship field cannot be named, an extension of the child adds '
+          + 'or replaces that field, or, read at rest, that field declares no `inlineAmountField` and the child '
+          + 'declares no `amount` field (a stored child re-saved after a one-row read may have lost the key), '
+          + 'so the column is not proven. '
+          + 'Set `amountField` to the numeric child column to sum, or delete `totalField`.',
+      });
+      return entry;
+    }
+    changed = true;
+    emit({ from: JSON.stringify(entry.amountField ?? '(omitted)'), to: JSON.stringify(column), path: `${at}.amountField` });
+    return { ...entry, amountField: column };
+  });
+  if (!changed) return component;
+  return { ...component, properties: { ...properties, details } };
+}
+
+/**
+ * [#47556] An app of several packages at rest (`packages[]`): the detail
+ * entries whose child or parent object a SISTER package of the page's defines,
+ * resolved against the whole app by the same rules. Runs on the definition
+ * root and writes the page in its own body, nowhere else; each body's own pass
+ * converts the rest. An entry the app does not prove either is left to that
+ * pass, which reports it. `record:line_items` reads no object, so no node of it
+ * is answered here.
+ *
+ * The child's `inlineAmountField` is read before
+ * `field-inline-grid-keys-to-placing-group` takes it off, and where it already
+ * stands on the parent's placing group, in whichever package holds that group,
+ * it is read there ({@link declaredInlineAmountField}).
+ */
+function convertWithinApp(stack: Dict, emit: (detail: ConversionApplication) => void, context: ConversionContext): Dict {
+  const bodies = packageBodiesOf(stack);
+  if (bodies.length === 0) return stack;
+  const app = readApp(bodies);
+  const inSister = (name: unknown, body: number): boolean => {
+    const at = app.indexOf(name);
+    return at !== -1 && app.where('objects', at).body !== body;
+  };
+  const after = bodies.map((body, at) => body && mapPageComponents(body, (component, path) =>
+    convertDetails(component, path, app.stack, inPackage(at, emit), { atRest: context.atRest }, (entry, parentObject) =>
+      inSister(entry.childObject, at) || inSister(parentObject, at))));
+  return withPackageBodies(stack, bodies, after);
+}
+
+/**
  * A master-detail entry that saves a parent total (`totalField`) with no
  * `amountField` gets the child column its renderer summed written as its
  * `amountField` (protocol 19, #41466: maintainer choice B under ruling
@@ -236,7 +327,8 @@ function loneEmptyIsAbsent(stack: Dict, entry: Dict, parentObject: unknown): boo
  *
  * **Deliberately narrow.** A detail entry whose column depends on a child
  * object this stack does not carry (a stored page row carries the stored
- * object rows beside it, never a code-defined object), whose relationship
+ * object rows beside it, never a code-defined object; a package of an app at
+ * rest is read with its sister packages, {@link convertWithinApp}), whose relationship
  * field cannot be named, or whose relationship an extension
  * of the child in the stack adds or replaces, or, at rest, whose FK declares
  * no `inlineAmountField` and whose child declares no `amount` field, is NOT
@@ -279,7 +371,8 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
     + '`totalField` is written `amount`, the column summed for it; alone it is deleted where it reads as absent '
     + '(a `record:line_items` node, or a detail entry whose stack proves no `inlineAmountField` is resolved in its '
     + 'place), else left for the author',
-  apply(stack, emit, context) {
+  apply(input, emit, context) {
+    const stack = context?.atRest === true ? convertWithinApp(input, emit, context) : input;
     return mapPageComponents(stack, (component, path) => {
       const properties = component.properties;
       if (!isDict(properties)) return component;
@@ -294,52 +387,7 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
         return { ...component, properties: { ...properties, amountField: 'amount' } };
       }
 
-      if (component.type !== 'object-master-detail-form' || !Array.isArray(properties.details)) return component;
-      let changed = false;
-      const details = (properties.details as unknown[]).map((entry, i) => {
-        if (!isDict(entry)) return entry;
-        const at = `${path}.properties.details[${i}]`;
-        if (emptyAmountField(entry)) {
-          if (!loneEmptyIsAbsent(stack, entry, properties.objectName)) {
-            context?.reportTodo?.({
-              path: `${at}.amountField`,
-              from: "''",
-              reason:
-                'The entry names an empty `amountField`, which the parse refuses. Its renderer kept the empty '
-                + "string, so the column the parent's placing field group or the child's relationship field may "
-                + 'declare was not read and no running total was drawn; deleting it could start one, and this stack '
-                + 'does not prove that neither declares one. Delete `amountField` (a declared running total is then drawn), or name the '
-                + 'numeric child column to sum.',
-            });
-            return entry;
-          }
-          changed = true;
-          emit({ from: "''", to: '(deleted)', path: `${at}.amountField` });
-          return withoutAmountField(entry);
-        }
-        if (!owesAmountField(entry)) return entry;
-        const column = summedColumn(stack, entry, properties.objectName, context?.atRest === true);
-        if (column === undefined) {
-          context?.reportTodo?.({
-            path: `${at}.totalField`,
-            from: JSON.stringify({ totalField: entry.totalField }),
-            reason:
-              "The entry saves a parent total and names no `amountField`. Its renderer summed the `inlineAmountField` "
-              + "the child's relationship field declares, else the child column `amount`, and this stack does not "
-              + 'carry the child object, its relationship field cannot be named, an extension of the child adds '
-              + 'or replaces that field, or, read at rest, that field declares no `inlineAmountField` and the child '
-              + 'declares no `amount` field (a stored child re-saved after a one-row read may have lost the key), '
-              + 'so the column is not proven. '
-              + 'Set `amountField` to the numeric child column to sum, or delete `totalField`.',
-          });
-          return entry;
-        }
-        changed = true;
-        emit({ from: JSON.stringify(entry.amountField ?? '(omitted)'), to: JSON.stringify(column), path: `${at}.amountField` });
-        return { ...entry, amountField: column };
-      });
-      if (!changed) return component;
-      return { ...component, properties: { ...properties, details } };
+      return convertDetails(component, path, stack, emit, context);
     });
   },
   fixture: {

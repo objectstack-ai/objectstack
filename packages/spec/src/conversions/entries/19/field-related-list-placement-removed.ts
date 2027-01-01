@@ -543,6 +543,8 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
       // place in groups starts to apply.
       const placedNowApply = !placedGroupsApply(groups) && placesInGroups(extensions);
       nextObjects[pIndex] = { ...parentDef, fieldGroups: nextGroups };
+      // The start log finds a value left behind by this text: `from` is the site it left, a colon and a space,
+      // then the value (`warnLeftBehind`, `engine-package-registration.ts` in `@objectstack/objectql`).
       emit({
         from: `${site.ownerPath}.fields.${site.field}.relatedList: 'primary'`,
         to: `{ key: '${key}', relatedList: '${entry}' } ${addedGroupEffects(site.parent, ungrouped, placedNowApply)}`,

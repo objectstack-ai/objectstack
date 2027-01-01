@@ -135,12 +135,14 @@
  * reaches `packages[i].manifest` from the definition root itself, which runs
  * first; a body has no `manifest` key for it to read again.
  *
- * Four entries read across packages from the definition root
+ * Some entries read across packages from the definition root
  * ({@link CROSS_PACKAGE_ENTRIES}: a child's layout keys move beside a parent a
- * sister package defines), and each has to find every body as ALL the entries
- * before it leave it, the other three included: a former `relatedList:
+ * sister package defines, and a page's detail entry gets the column a child
+ * there declares), and each has to find every body as ALL the entries
+ * before it leave it, the others of them included: a former `relatedList:
  * 'primary'` gives a parent a field group, whose list the page draws first,
- * and the grid keys and the title land on that group. Where the artifact
+ * and the grid keys and the title land on that group, and the page reads the
+ * child's `inlineAmountField` before the grid keys move. Where the artifact
  * carries several bodies, the one walk is therefore cut before each of them:
  * a stretch runs over the root, then over every body, and only then does the
  * next one start. The stretches are the registry's list, cut, so the root and
@@ -771,6 +773,7 @@ function holdsSeveralBodies(definition: Record<string, unknown>): boolean {
 const CROSS_PACKAGE_ENTRIES: ReadonlySet<string> = new Set([
   'field-related-list-placement-removed',
   'field-related-list-columns-to-parent',
+  'master-detail-amount-field-defaulted',
   'field-inline-grid-keys-to-placing-group',
   'field-title-keys-to-parent',
 ]);
