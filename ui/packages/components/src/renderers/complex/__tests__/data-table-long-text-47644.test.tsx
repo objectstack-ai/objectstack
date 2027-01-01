@@ -62,6 +62,16 @@ describe('data-table long-text columns (objectstack#47644)', () => {
     expect(drawn('channel')).toHaveClass('truncate');
   });
 
+  it('short values keep the floor at the width estimated for them, long ones at 200', () => {
+    draw([{ header: 'Memo', accessorKey: 'channel' }, BODY], ['channel', 'body']);
+    // 'Email' over ~8px a character and 48px of padding.
+    for (const cell of [head('channel'), cellOf('channel')]) {
+      expect(cell.style.width).toBe('50%');
+      expect(cell.style.minWidth).toBe('88px');
+    }
+    expect(head('body').style.minWidth).toBe('200px');
+  });
+
   it('two named columns share what is left', () => {
     draw([BODY, NOTE, CHANNEL], ['body', 'note']);
     expect(head('body').style.width).toBe('50%');

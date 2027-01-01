@@ -749,8 +749,9 @@ by status draws no footer row.
 
 A long-text column of a related list (`textarea`, `markdown`, `html`,
 `richtext`) is sized after the other columns: it takes the width they leave,
-at least 200 px, and its cells show at most two lines. This holds for the tab
-and for a list in the page's body, with nothing to set. A width the reader
+at least 200 px, or the width its values need where that is less, and its
+cells show at most two lines. This holds for the tab and for a list in the
+page's body, with nothing to set. A width the reader
 dragged wins, and so do a `width` and a `wrap` set on a column of a
 `record:related_list` block. An object's list page keeps every column at its
 estimated width, on one line.

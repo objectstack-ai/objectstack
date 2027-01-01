@@ -9,14 +9,16 @@
 /**
  * How a data-table draws the long-text columns its host named
  * (`GridLongTextProvider`, objectstack#47644): the other columns are sized
- * first, a long text takes what is left, never less than
- * {@link LONG_TEXT_MIN_WIDTH}, and its cell shows at most two lines.
+ * first, a long text takes what is left, over a floor, and its cell shows at
+ * most two lines. The floor is {@link LONG_TEXT_MIN_WIDTH}, or the width the
+ * table estimates for the column where that is less: short values ask for no
+ * more room than they need.
  */
 
 import type { CSSProperties } from 'react';
 import type { TableColumn } from '@object-ui/types';
 
-/** The narrowest a long text is drawn, in px: about a short sentence over its two lines. */
+/** The narrowest a column of long values is drawn, in px: about a short sentence over its two lines. */
 export const LONG_TEXT_MIN_WIDTH = 200;
 
 /**
@@ -54,11 +56,11 @@ export function longTextColumnStyles(
   columns: readonly TableColumn[],
   named: readonly string[],
   draggedWidths: Readonly<Record<string, number>>,
+  estimatedWidths: Readonly<Record<string, number>>,
 ): Readonly<Record<string, CSSProperties>> {
   const yielding = columns.filter((col) => isLongTextColumn(col, named) && !col.width && !draggedWidths[col.accessorKey]);
-  return Object.fromEntries(yielding.map((col) => [col.accessorKey, {
-    width: `${100 / yielding.length}%`,
-    minWidth: LONG_TEXT_MIN_WIDTH,
-    maxWidth: LONG_TEXT_MIN_WIDTH,
-  }]));
+  return Object.fromEntries(yielding.map((col) => {
+    const floor = Math.min(LONG_TEXT_MIN_WIDTH, estimatedWidths[col.accessorKey] ?? LONG_TEXT_MIN_WIDTH);
+    return [col.accessorKey, { width: `${100 / yielding.length}%`, minWidth: floor, maxWidth: floor }];
+  }));
 }

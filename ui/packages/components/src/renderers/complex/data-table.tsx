@@ -2121,7 +2121,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     return Math.max(base ?? 0, floor);
   };
 
-  const longTextStyles = longTextColumnStyles(columns, longTextKeys, columnWidths);
+  const longTextStyles = longTextColumnStyles(columns, longTextKeys, columnWidths, autoSizedWidths);
 
   // Sticky-left offsets for the leading pinned cells (checkbox, row number,
   // frozen data columns), measured from the REAL rendered header-cell widths.
