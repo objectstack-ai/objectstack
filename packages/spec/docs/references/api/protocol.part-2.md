@@ -6,6 +6,16 @@
 
 ---
 
+## GetLocalesRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+
+
+---
+
 ## GetLocalesResponse
 
 ### Properties
