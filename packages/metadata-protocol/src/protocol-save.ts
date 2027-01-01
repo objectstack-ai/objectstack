@@ -61,6 +61,7 @@ import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-fiel
 import { flowVerdictBody, storableFlowBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
+import { declaredRenamesOf } from './protocol-destructive-renames.js';
 import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
 import { objectExtensionLoss } from './protocol-destructive-extension.js';
 import { withStillShownBy } from './destructive-still-shown-by.js';
@@ -1421,12 +1422,15 @@ export class ProtocolSaveFacet {
                     // is not persisted; the body this save writes is the
                     // owner's own.
                     const next = extensionLoss?.next ?? host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
+                    // A declared rename whose column moves is no removal; the
+                    // driver that would move it says which do.
+                    const renames = await declaredRenamesOf(singularType === 'object' ? host.engine : undefined, request.name, prev, next);
                     // [#28665, ADR-0055 §1] The master of a `controlled_by_parent`
                     // detail made required: its finding names how many stored rows
                     // hold no master, since those stop serving everyone. One count
                     // per such finding, none on any other save; see the module.
                     const counted = extensionLoss?.findings ?? await withNullMasterRowCounts(
-                        detectDestructiveObjectChanges(prev, next), next, request.name,
+                        renames.explain(detectDestructiveObjectChanges(renames.prev, next)), next, request.name,
                         (field) => host.engine.count(request.name, { where: { [field]: { $null: true } }, context: { isSystem: true } }),
                     );
                     // A removed or retyped field names the items that still

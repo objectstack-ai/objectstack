@@ -11,7 +11,7 @@ const manifest = {
   version: 1,
   label: 'SMS Delivery',
   icon: 'MessageSquare',
-  description: 'SMS provider configuration for OTP sign-in, invitations and notifications.',
+  description: "Which provider sends this system's text messages. Set it up when you want sign-in codes, invitations or notifications sent by text message. It affects the whole system.",
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',

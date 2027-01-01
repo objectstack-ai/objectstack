@@ -100,6 +100,14 @@ export interface ListEmptyStateProps {
    */
   link?: AuthoredEmptyState['link'];
   /**
+   * objectstack#47492 — an action the HOST draws here, after the add-record
+   * action (`ListView`'s `emptyStateAction`): a first step that is safe to take
+   * on an empty list. Like the four authored members it is about a list that is
+   * empty without the reader's query, so it is not drawn while
+   * {@link hasUserQuery} is true. Absent, nothing changes.
+   */
+  hostAction?: React.ReactNode;
+  /**
    * The USER applied a query: the search box, or user-filter chips and
    * filter-panel rows that differ from the ones the view opens with. Only then
    * is the user told to adjust or clear their filters, and then always: the
@@ -157,6 +165,7 @@ export function ListEmptyState({
   message: declaredMessage,
   icon: declaredIcon,
   link: declaredLink,
+  hostAction: givenHostAction,
   hasUserQuery,
   hasBaseFilter,
   baseFilterNamesCurrentUser = false,
@@ -179,6 +188,7 @@ export function ListEmptyState({
   const authoredMessage = hasUserQuery ? undefined : declaredMessage;
   const icon = hasUserQuery ? undefined : declaredIcon;
   const link = hasUserQuery ? undefined : declaredLink;
+  const hostAction = hasUserQuery ? undefined : givenHostAction;
   // ⛔ The `Inbox` fallback stays here, at the surface — an empty state always
   // shows a glyph, and that is this surface's decision, not the icon seam's
   // (objectui#5935, maintainer ruling 2026-09-03, option C).
@@ -266,9 +276,9 @@ export function ListEmptyState({
       {t('list.clearSearch')}
     </Button>
   ) : undefined;
-  // One action draws bare, as before; two or more (or the authored link,
-  // which always sat in this row) share one wrapping row.
-  const grouped = !!link || (!!clearAction && !!addRecordAction);
+  // One action draws bare, as before; two or more (or the authored link and
+  // the host's action, which always sit in this row) share one wrapping row.
+  const grouped = !!link || !!hostAction || (!!clearAction && !!addRecordAction);
   return (
     <DataEmptyState
       data-testid="empty-state"
@@ -281,6 +291,7 @@ export function ListEmptyState({
         <div className="flex flex-wrap items-center justify-center gap-2">
           {clearAction}
           {addRecordAction}
+          {hostAction}
           {link && <EmptyStateLink link={link} displayLocale={displayLocale} />}
         </div>
       ) : (clearAction ?? addRecordAction)}

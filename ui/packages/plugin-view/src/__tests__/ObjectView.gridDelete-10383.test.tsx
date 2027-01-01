@@ -95,7 +95,7 @@ import { toast } from '@object-ui/components';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
-import { attachCascadeDeleteObjects } from '@object-ui/core';
+import { attachCascadeDeleteObjects, attachClearedReferences } from '@object-ui/core';
 import type { DataSource, ObjectViewSchema } from '@object-ui/types';
 import { ObjectView } from '../ObjectView';
 import { installExplainDouble } from './explainDouble';
@@ -319,6 +319,31 @@ describe('objectstack#45418 — the question names the objects whose records go 
     selectRows(['Alice', 'Bob']);
     fireEvent.click(await screen.findByTestId('bulk-action-delete'));
     expect(await confirmDialog()).toHaveTextContent(`Delete 2 selected records? ${SENTENCE}`);
+  });
+
+  it('and the references the delete clears: counted for one row, by object for the selection (objectstack#47369)', async () => {
+    const ds = makeDataSource();
+    const own = ds.getObjectSchema.getMockImplementation()!;
+    ds.getObjectSchema.mockImplementation((async (name: string) =>
+      name === 'visit'
+        ? { name, label: 'Visit', fields: { person: { type: 'lookup', label: 'Person' } } }
+        : attachClearedReferences(await own(), [{ object: 'visit', field: 'person' }])) as never);
+    const rows = ds.find.getMockImplementation() as (...args: unknown[]) => Promise<unknown>;
+    ds.find.mockImplementation((async (name: string, ...rest: unknown[]) =>
+      name === 'visit' ? { data: [{ id: 'v1' }], total: 4, hasMore: true } : rows(name, ...rest)) as never);
+    renderView(ds);
+    await settled();
+    await userEvent.click((await openRowMenu('Alice'))!);
+    const dialog = await confirmDialog();
+    expect(dialog).toHaveTextContent(
+      'Are you sure you want to delete this record? This also clears the link to it in: Visit (Person): 4. Counts include only the records you can see.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    selectRows(['Alice', 'Bob']);
+    fireEvent.click(await screen.findByTestId('bulk-action-delete'));
+    await waitFor(async () => expect(await confirmDialog()).toHaveTextContent(
+      'Delete 2 selected records? This also clears the links to them in: Visit.',
+    ));
   });
 
   it('says nothing of them where the server sends no list', async () => {

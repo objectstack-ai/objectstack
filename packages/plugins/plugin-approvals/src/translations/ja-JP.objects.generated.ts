@@ -18,7 +18,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "承認リクエスト",
     pluralLabel: "承認リクエスト",
-    description: "送信ごとに追跡されるライブ承認インスタンス",
+    description: "提出されたすべての承認。誰が提出し、どのステップにあり、誰を待っているか。承認フローによって作成されます。",
     fields: {
       id: {
         label: "リクエスト ID"
@@ -145,7 +145,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "すべて"
+        label: "すべて",
+        emptyState: {
+          title: "承認リクエストはまだありません",
+          message: "承認が必要なレコードを誰かが提出すると、ここに表示されます。承認が止まっていて、誰を待っているのか知りたいときに確認します。"
+        }
       },
       my_pending: {
         label: "承認待ち",
@@ -421,7 +425,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "有効",
         emptyState: {
           title: "委任はありません",
-          message: "不在時の委任を登録すると、不在の間の承認が代理人に回ります。"
+          message: "各自が不在になる前に自分で設定します。管理者が代わりに設定することはできません。誰の承認が誰に回るかを確認するときに使います。"
         }
       },
       mine: {

@@ -82,8 +82,8 @@ export const SysExchangeRate = ObjectSchema.create({
   // column (an omitted one takes the default, `manual`).
   userActions: { import: true },
   description:
-    "Exchange rates from the organization's home currency to a foreign currency, by effective date — " +
-    'the rates foreign-currency amounts are converted to the home currency with.',
+    "Rates that convert foreign-currency amounts into your organization's home currency, one row per effective date. " +
+    'A change applies to amounts saved afterwards.',
   displayNameField: 'currency',
   nameField: 'currency', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['currency', 'rate', 'effective_date', 'source'],
@@ -163,7 +163,8 @@ export const SysExchangeRate = ObjectSchema.create({
       emptyState: {
         title: 'No exchange rates yet',
         message:
-          'Add one row per currency for each date its rate changes, for example one row per currency at the start of each month.',
+          'Needed only when you use foreign currencies. ' +
+          'Add one row per currency for each date its rate changes, for example at the start of each month.',
       },
     },
   },

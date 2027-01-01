@@ -138,6 +138,8 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   'setupAccess.permissionSets.adj.cell.wholeField': '{{obj}} · {{field}} — an object and one of its fields, two holes and a middle dot (objectstack#44832).',
   'grid.import.scopeEntry': 'Import Wizard scope entry — the column label and the row\'s cell in quotes, a format string with no word to translate; de, es, fr, ja, ru and ar use their own quotes, zh-Hans, zh-Hant and ko keep the straight quotes their `grid.import.*` lines use (objectstack#36794).',
   'console.changeOwner.cascadeOption': 'Change Owner cascade tick — the related object and its reference field, the field in parentheses, a format string with no word to translate; zh-Hans, zh-Hant and ja use fullwidth parentheses (objectstack#35315).',
+  'objectActions.deleteClearsEntry': 'Delete question entry — an object and its reference field, the field in parentheses, a format string with no word to translate; zh-Hans, zh-Hant and ja use fullwidth parentheses, ko sets no space before them (objectstack#47369).',
+  'objectActions.deleteClearsEntryCounted': 'The same entry with its record count after a colon, no word to translate; zh-Hans, zh-Hant, ja and ko add their counter word (objectstack#47369).',
 
   // Loanwords these packs have adopted as their OWN vocabulary (checked against
   // their neighbours: zh writes `Logo 链接` / `Logo 已上传…`, ru writes `Email подтверждён`).

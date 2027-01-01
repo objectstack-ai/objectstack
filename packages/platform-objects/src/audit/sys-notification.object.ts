@@ -42,7 +42,9 @@ export const SysNotification = ObjectSchema.create({
   },
   // Admin-facing copy. The design reference (one row per `emit()`, the
   // ADR-0030 Layer 2 ingress) lives in the docblock above.
-  description: 'Every notification the platform sent, one row per event.',
+  description:
+    'Every notification the system sent, one row per event. ' +
+    'See Delivery Log for who each one went to and whether sending succeeded.',
   displayNameField: 'topic',
   nameField: 'topic', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['topic', 'severity', 'source_object', 'created_at'],
@@ -56,7 +58,12 @@ export const SysNotification = ObjectSchema.create({
       columns: ['topic', 'severity', 'actor_id', 'source_object', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 50 },
-      emptyState: { title: 'No events', message: 'No notification events have been emitted.' },
+      emptyState: {
+        title: 'No events',
+        message:
+          'Each notification the system sends gets a row here. ' +
+          'To tell everyone about something such as planned downtime, use Send In-App Message.',
+      },
     },
     by_topic: {
       type: 'grid',

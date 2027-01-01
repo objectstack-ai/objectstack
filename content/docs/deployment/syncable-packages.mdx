@@ -370,6 +370,12 @@ object, is refused, and no item of the package changes. If it is meant, name it:
 asks on a terminal, on a local server too, and `--yes` does not answer that question. Deleting an object
 takes it out of the app and leaves its table and records in the database.
 
+A new field name is read as one field dropped and another added, so it is refused too.
+Declare the old name on the field, `deputy: Field.text({ renamedFrom: ['stand_in'] })`, and
+the push goes through: the server renames the column, and every record keeps its value.
+Change the places that name the field, such as a view, in the same push. A rename that
+the database cannot carry out is still refused, with the reason.
+
 A change of the manifest in `index.ts` is sent first and by itself. It stays when
 the items are refused after it.
 

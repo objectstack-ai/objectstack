@@ -21,6 +21,8 @@
  *    asked; everybody else is. They are asked where one of these flows has a
  *    step that a service alone lets go on, as `approval` has: the run goes on
  *    from there as the person that service names.
+ *  - Somebody who came after the run's start is asked about an input only where
+ *    their values can be in it (`value-reach.ts`), input by input.
  *  - A run whose every supplier is nobody, on a positive mark, asks nobody.
  *    Where nobody is asked, the inputs go on as they are.
  *  - An input the called flow reads ids in at more places than the walk follows
@@ -45,10 +47,11 @@ import { mergeValueSuppliers, valueSupplierOf, type ValueSupplier } from '@objec
 import type { ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import { flowRunKey } from './flow-slots.js';
-import { runValueSuppliers } from './run-value-suppliers.js';
+import { runValueSuppliers, suppliersWhoCanReach } from './run-value-suppliers.js';
 import { subflowTargets } from './subflow-guards.js';
 import { holdsNoId, inputWithAnItemId, type ItemIds, type ItemStart } from './handed-on-item-ids.js';
 import { readForSuppliers, rowIdOf, type HandedRecordRefusal, type SupplierReadsHost } from './supplier-record-reads.js';
+import { inputReads, listReads } from './value-reach.js';
 
 const notReadable = (object: string) =>
     `an input names a record of '${object}' that a person who supplied values to this run cannot read, or that does not exist.`;
@@ -73,6 +76,8 @@ export interface HandedOnStep {
     label: string;
     /** The called flow, as the step names it. */
     flowName: string;
+    /** The step's config: its `input`, and for a `map` its `collection`. */
+    config: Readonly<Record<string, unknown>>;
     /** For a `map` that names no object for its items: their ids, and what it hands on. */
     items?: ItemIds;
 }
@@ -80,7 +85,7 @@ export interface HandedOnStep {
 /** One start of the called flow; `item` is the item of a `map` step it is for. */
 export type HandedOn = ItemStart;
 
-/** Rows the step has read already for every supplier of the run's values. */
+/** Rows the step has read already for everybody whose values can be in its list. */
 export interface ReadRows { object: string; ids: { has(id: string): boolean } }
 
 /** The question a step asks about the inputs it hands on, for one entry of the step. */
@@ -115,6 +120,12 @@ export function handedOnRecordIds(
         return { of, reads: of.length === 0 ? [] : reads };
     })();
 
+    const isAmong = (all: readonly ValueSupplier[]) => (supplier: ValueSupplier): boolean => mergeValueSuppliers(all, [supplier]).length === all.length;
+    /** Those asked whose values can be in the input `input`. */
+    const askedOf = (input: string): readonly ValueSupplier[] => askedBy.get(input) ?? askedBy
+        .set(input, readsToAsk().of.filter(isAmong(suppliersWhoCanReach(context, inputReads(step.config, input))))).get(input)!;
+    const askedBy = new Map<string, readonly ValueSupplier[]>();
+
     /** What the definition of the flow the step is in makes of its items' ids. */
     let slots: ReturnType<typeof madeOfItemIds> | undefined;
     const madeOf = (input: string) => {
@@ -128,23 +139,28 @@ export function handedOnRecordIds(
         async admit(starts, known) {
             const params = starts.map((start) => start.params);
             if (suppliers.length === 0) return { params };
-            /** The ids to read, by object. */
-            const wanted = new Map<string, Set<string>>();
+            /** The ids to read, by object and by whom they are asked of. */
+            const wanted = new Map<string, { object: string; ids: Set<string>; of: readonly ValueSupplier[] }>();
             let bad: FlowRecordRead | undefined;
-            const { reads, of } = readsToAsk();
+            const { reads } = readsToAsk();
+            const knownBy = known && isAmong(suppliersWhoCanReach(context, listReads(step.config)));
             for (const read of reads) {
                 if (read.unfollowed) {
                     if (params.every((bag) => bag[read.input] === undefined || bag[read.input] === null || bag[read.input] === '')) continue;
                     return { refused: { success: false, error: `${label}: ${(read.ways ? tooManyWays : tooManyPlaces)(step.flowName, read.input)}` } };
                 }
-                const ids = wanted.get(read.object) ?? wanted.set(read.object, new Set<string>()).get(read.object)!;
+                const asks = askedOf(read.input);
+                const key = JSON.stringify([read.object, asks]);
+                const { ids } = wanted.get(key) ?? wanted.set(key, { object: read.object, ids: new Set<string>(), of: asks }).get(key)!;
+                // Somebody whose values are in this input, and not in the list, was not asked yet.
+                const isRead = known?.object === read.object && asks.every(knownBy!) ? known.ids : undefined;
                 const visit = (value: unknown): unknown => {
                     if (value === undefined || value === null || value === '') return value;
                     // A lookup field of a screen may hold several.
                     if (read.screenField && Array.isArray(value)) return value.map(visit);
                     const id = rowIdOf(value);
                     if (id === undefined) bad ??= read;
-                    else if (known?.object !== read.object || !known.ids.has(id)) ids.add(id);
+                    else if (!isRead?.has(id)) ids.add(id);
                     return id ?? value;
                 };
                 for (const [at, bag] of params.entries()) {
@@ -158,7 +174,7 @@ export function handedOnRecordIds(
                 const found = inputWithAnItemId(starts, step.items, reads, madeOf);
                 if (found) return { refused: { success: false, error: `${label}: ${needsAnObject(found.input, found.via)}` } };
             }
-            for (const [object, ids] of wanted) {
+            for (const { object, ids, of } of wanted.values()) {
                 const answer = await readForSuppliers(host, context, { label, object, ids: [...ids], suppliers: of, notReadable: notReadable(object) });
                 if ('refused' in answer) return answer;
             }

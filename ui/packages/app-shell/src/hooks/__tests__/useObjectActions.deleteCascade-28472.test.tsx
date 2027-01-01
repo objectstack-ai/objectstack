@@ -24,7 +24,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
-import { attachCascadeDeleteObjects, type ConfirmationHandler } from '@object-ui/core';
+import { attachCascadeDeleteObjects, attachClearedReferences, type ConfirmationHandler } from '@object-ui/core';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
@@ -33,7 +33,7 @@ vi.mock('sonner', () => ({
 import { useObjectActions } from '../useObjectActions';
 
 type Pack = {
-  objectActions: { deleteConfirmQuestion: string; deleteCascade: string };
+  objectActions: Record<'deleteConfirmQuestion' | 'deleteCascade' | 'deleteClears' | 'deleteClearsEntryCounted' | 'deleteClearsEntry' | 'deleteClearsCountNote' | 'bulkDeleteClears', string>;
   console: { objectView: { bulkDeleteQuestion_other: string } };
 };
 const EN = builtInLocales.en as unknown as Pack;
@@ -134,5 +134,60 @@ describe('console row Delete names the cascade objects (objectstack#28472)', () 
     expect(message).toBe(
       `${fill(EN.console.objectView.bulkDeleteQuestion_other, { count: 2 })} ${fill(EN.objectActions.deleteCascade, { objects: 'Campaign Member' })}`,
     );
+  });
+});
+
+/**
+ * objectstack#47369 — the same question says which links the delete clears on
+ * records that stay, with how many the caller can see.
+ */
+describe('console Delete names the references it clears (objectstack#47369)', () => {
+  const CONTACT = { name: 'contact', label: 'Contact', fields: { lead: { type: 'lookup', reference: 'crm_lead', label: 'Company' } } };
+
+  function mountClearing(find: () => Promise<unknown>, language: 'en' | 'zh' = 'en') {
+    const dataSource = {
+      delete: vi.fn(async () => ({})),
+      find: vi.fn(find),
+      getObjectSchema: vi.fn(async (name: string) =>
+        name === 'contact' ? CONTACT : attachClearedReferences(structuredClone(LEAD), [{ object: 'contact', field: 'lead' }])),
+    };
+    const onConfirm = vi.fn<ConfirmationHandler>(async () => true);
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={['/apps/crm/crm_lead']}>
+          <Harness dataSource={dataSource} onConfirm={onConfirm} />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return { dataSource, onConfirm };
+  }
+
+  it.each([['en', EN], ['zh', ZH]] as const)('a row says the contact count that will be unlinked (%s)', async (language, pack) => {
+    const { dataSource, onConfirm } = mountClearing(async () => ({ data: [{ id: 'c1' }], total: 12, hasMore: true }), language);
+    const words = pack.objectActions;
+    expect(await askedMessage(onConfirm, 'row-delete')).toBe(
+      `${words.deleteConfirmQuestion} ${fill(words.deleteClears, {
+        references: fill(words.deleteClearsEntryCounted, { object: 'Contact', field: 'Company', total: 12 }),
+      })} ${words.deleteClearsCountNote}`,
+    );
+    expect(dataSource.find).toHaveBeenCalledWith('contact', expect.objectContaining({ $filter: { lead: 'l1' } }));
+  });
+
+  it('a failed count leaves the number out, and the delete still runs', async () => {
+    const { dataSource, onConfirm } = mountClearing(async () => Promise.reject(new Error('503')));
+    expect(await askedMessage(onConfirm, 'row-delete')).toBe(
+      `${EN.objectActions.deleteConfirmQuestion} ${fill(EN.objectActions.deleteClears, {
+        references: fill(EN.objectActions.deleteClearsEntry, { object: 'Contact', field: 'Company' }),
+      })}`,
+    );
+    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledTimes(1));
+  });
+
+  it('a selection names the objects and counts nothing', async () => {
+    const { dataSource, onConfirm } = mountClearing(async () => ({ data: [], total: 12 }));
+    expect(await askedMessage(onConfirm, 'bulk-delete')).toBe(
+      `${fill(EN.console.objectView.bulkDeleteQuestion_other, { count: 2 })} ${fill(EN.objectActions.bulkDeleteClears, { objects: 'Contact' })}`,
+    );
+    expect(dataSource.find).not.toHaveBeenCalled();
   });
 });

@@ -105,11 +105,11 @@ export const zhCN: TranslationData = {
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
-        nav_approval_requests: { label: '审批申请' },
+        nav_approval_requests: { label: '审批请求', keywords: ['审批申请'] },
         nav_approval_actions: { label: '审批历史' },
         // `审批委派` is sys_approval_delegation's object label, the page the entry
-        // opens (epic #39050); the former 「（外出）」 qualifier stays a search word.
-        nav_approval_delegations: { label: '审批委派', keywords: ['外出'] },
+        // opens (epic #39050); the former name stays a search word, shown as 「原名 …」.
+        nav_approval_delegations: { label: '审批委派', keywords: ['审批委派（外出）'] },
         nav_settings_localization: { label: '语言与区域', keywords: ['本地化'] },
         nav_exchange_rates: { label: '汇率' },
         nav_units_of_measure: { label: '计量单位' },

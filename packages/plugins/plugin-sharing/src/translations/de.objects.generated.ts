@@ -18,7 +18,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Freigabedetails",
     pluralLabel: "Freigabedetails",
-    description: "Über den Eigentümer hinaus geteilte Datensätze, eine Zeile pro Gewährung.",
+    description: "Welche Datensätze über den Eigentümer hinaus geteilt sind und mit wem, eine Zeile pro Gewährung. Nur zur Ansicht: Die Zeilen entstehen durch das Teilen eines Datensatzes oder durch eine Freigaberegel.",
     fields: {
       id: {
         label: "Freigabe-ID"
@@ -89,7 +89,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "Alle"
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine geteilten Datensätze",
+          message: "Zeilen erscheinen, wenn jemand einen Datensatz teilt oder eine Freigaberegel greift. Hier sehen Sie, mit wem und wodurch ein Datensatz geteilt ist."
+        }
       },
       granted_to_me: {
         label: "Mir gewährt"

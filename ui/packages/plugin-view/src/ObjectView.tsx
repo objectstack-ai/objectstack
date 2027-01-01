@@ -101,7 +101,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
 import { useFormSaveFeedback } from './formSaveFeedback';
-import { useCascadeDeleteLabels } from './cascadeDeleteLabels';
+import { useCascadeDeleteLabels, type DeleteEffects } from './cascadeDeleteLabels';
 
 /**
  * The create / edit form, loaded the first time one opens (objectstack#37444).
@@ -688,6 +688,12 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'console.objectView.bulkDeleteQuestion_one': 'Delete {{count}} selected record?',
   'console.objectView.bulkDeleteQuestion_other': 'Delete {{count}} selected records?',
   'objectActions.deleteCascade': 'This also deletes their related records in: {{objects}}.',
+  'objectActions.deleteClears': 'This also clears the link to it in: {{references}}.',
+  'objectActions.deleteClearsEntry': '{{object}} ({{field}})',
+  'objectActions.deleteClearsEntryCounted': '{{object}} ({{field}}): {{total}}',
+  'objectActions.deleteClearsCountNote': 'Counts include only the records you can see.',
+  'objectActions.deleteClearsMany': 'Links to what you delete are also cleared on other records.',
+  'objectActions.bulkDeleteClears': 'This also clears the links to them in: {{objects}}.',
   'actions.undo': 'Undo',
   'objectActions.restoredNamed': '{{label}} "{{name}}" restored',
   'objectActions.restoreSuccess': '{{label}} restored',
@@ -1941,24 +1947,23 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // principal's `can(object, 'delete')`, the object's bucket / `userActions` /
   // API operations and the per-record explain verdict), exactly as it is for
   // the console list, which does not gate its handlers either.
-  const [deleteRequest, setDeleteRequest] = useState<{
+  const [deleteRequest, setDeleteRequest] = useState<({
     open: boolean;
     records: Record<string, unknown>[];
     bulk: boolean;
-    cascadeLabels: readonly string[];
-  } | null>(null);
-  const withCascadeLabels = useCascadeDeleteLabels(schema.objectName, objectSchema, dataSource);
+  } & DeleteEffects) | null>(null);
+  const withDeleteEffects = useCascadeDeleteLabels(schema.objectName, objectSchema, dataSource);
 
   const handleDelete = useCallback((record: Record<string, unknown>) => {
     if (record?.id == null) return;
-    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: [record], bulk: false, cascadeLabels }));
-  }, [withCascadeLabels]);
+    withDeleteEffects(record.id, (effects) => setDeleteRequest({ open: true, records: [record], bulk: false, ...effects }));
+  }, [withDeleteEffects]);
 
   const handleBulkDelete = useCallback((records: Record<string, unknown>[]) => {
     const valid = records.filter((r) => r?.id != null);
     if (valid.length === 0) return;
-    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: valid, bulk: true, cascadeLabels }));
-  }, [withCascadeLabels]);
+    withDeleteEffects(undefined, (effects) => setDeleteRequest({ open: true, records: valid, bulk: true, ...effects }));
+  }, [withDeleteEffects]);
 
   /**
    * A write THIS host made — a form save or a delete — reported to both
@@ -3523,7 +3528,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   const deleteLabel = (objectSchema?.label as string) || schema.objectName;
   const deleteCopy = deleteRequest
     ? recordDelete.confirmCopy(
-        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema, cascadeLabels: deleteRequest.cascadeLabels },
+        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema, cascadeLabels: deleteRequest.cascadeLabels, clears: deleteRequest.clears },
         deleteRequest.bulk
           ? { count: deleteRequest.records.length }
           : { record: deleteRequest.records[0] },
