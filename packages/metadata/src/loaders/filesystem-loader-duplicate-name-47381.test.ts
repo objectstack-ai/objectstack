@@ -14,6 +14,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+// The plugin imports this inside a function: its first load is paid here, not in a case.
+import '@objectstack/metadata-fs';
 import { NodeMetadataManager } from '../node-metadata-manager.js';
 import { MetadataPlugin } from '../plugin.js';
 import { FilesystemLoader } from './filesystem-loader.js';
