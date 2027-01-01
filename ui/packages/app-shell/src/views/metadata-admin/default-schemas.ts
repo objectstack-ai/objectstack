@@ -19,7 +19,7 @@
  * trip untouched.
  */
 
-import { EXTENSION_DOOR_TYPES, ExtensionCreateRedirect } from './extensionDoor.js';
+import { EXTENSION_DOOR_TYPES, ExtensionCreateRedirect } from './extensionDoorTypes.js';
 import { registerMetadataResource } from './registry.js';
 
 /** Shared header fields every metadata item has. */
