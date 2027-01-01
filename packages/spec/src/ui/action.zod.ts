@@ -99,6 +99,7 @@ import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-o
 import { refuseDeclarativeUpdateContradictions, type DeclarativeUpdateSurface } from './action-declarative-update';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { NOTICES_WITHOUT_DIALOG_REFUSAL, actionNoticesSchema, declaresNoticesWithoutDialog } from './action-notices';
+import { ACTION_HANDLER_READS_DESCRIBE, ActionHandlerReadsSchema } from './action-handler-reads';
 // [#40960] The toast tone per outcome, beside `outcomeMessages`: its own module (ruling B, record 7636978050).
 import { ACTION_OUTCOME_SEVERITY_DESCRIBE, ActionOutcomeSeveritySchema, refuseStrayOutcomeSeverity } from './action-outcome-severity';
 import { navigationTargetRefusal } from './navigation-target';
@@ -1850,6 +1851,14 @@ const actionObject = () => strictObject({
    * Refused without a function.
    */
   memoryMb: handlerScriptMemoryMb,
+
+  /**
+   * The hidden fields the handler was checked for, each with the reason its
+   * answer shows nothing of it (#47065). Shape and rationale live in
+   * `action-handler-reads.ts`. Read at build time by `@objectstack/lint`; no
+   * runtime acts on it, and it is served with the handler's source alone.
+   */
+  handlerReads: ActionHandlerReadsSchema.optional().describe(ACTION_HANDLER_READS_DESCRIBE),
 
   /**
    * Action Body (L1 expression or L2 sandboxed JS).

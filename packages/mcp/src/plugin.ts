@@ -29,6 +29,7 @@ import {
   type UserAuthGateSource,
 } from '@objectstack/core';
 import { readEnvWithDeprecation, isMcpServerEnabled, resolveMcpStdioAutoStart } from '@objectstack/types';
+import { StandardErrorCode } from '@objectstack/spec/api';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import type { IAIService, IAuthService, IDataEngine, IMetadataService } from '@objectstack/spec/contracts';
@@ -294,6 +295,29 @@ function stdioAuthGateRefusal(gate: AuthGate): Error & { code: string; status: n
   const err = new Error(gate.message) as Error & { code: string; status: number };
   err.code = gate.code;
   err.status = AUTH_GATE_REFUSAL_STATUS;
+  return err;
+}
+
+/**
+ * [#47409] The refusal a stdio call gets when the key no longer resolves to a
+ * person: the owner was banned or removed, or their last membership ended,
+ * after the transport started. `401 UNAUTHENTICATED`, which is what REST
+ * answers the same key with. A bare `Error` left this door as
+ * `500 INTERNAL_ERROR`, which reads as a server fault and tells nobody to look
+ * at the key.
+ *
+ * It names no cause: the shared admission answers a banned owner's key as a key
+ * that does not exist, and this sentence tells no more than that. A key its own
+ * lifecycle refuses (revoked, expired, inactive) never gets here; it raises its
+ * own `403`.
+ */
+function stdioIdentityNotAcceptedRefusal(): Error & { code: string; status: number } {
+  const err = new Error(
+    'The identity of this MCP connection is no longer valid: its API key no longer signs anyone in. '
+      + 'Ask an administrator to check the account the key belongs to.',
+  ) as Error & { code: string; status: number };
+  err.code = StandardErrorCode.enum.UNAUTHENTICATED;
+  err.status = 401;
   return err;
 }
 
@@ -857,7 +881,7 @@ export class MCPServerPlugin implements Plugin {
           resolveStdioUserAuthGates(ctx),
           resolveStdioApiKeyLifecycle(ctx),
         );
-        if (!ec) throw new Error('MCP stdio identity is no longer valid (key revoked or expired)');
+        if (!ec) throw stdioIdentityNotAcceptedRefusal();
         // No request path: no stdio call is a remediation or bootstrap route,
         // and an empty path earns no allow-list exemption (#7898).
         const gate = evaluateAuthGate(ec, '');

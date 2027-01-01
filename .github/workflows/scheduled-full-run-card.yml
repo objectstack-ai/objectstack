@@ -159,8 +159,13 @@ jobs:
     #   event == 'schedule'  — a push, PR or merge_group run of these workflows
     #     is read by branch protection and by merge-queue-triage.yml. Filing on
     #     those would mint a card for every red PR in the repo.
-    #   conclusion in (failure, timed_out, cancelled) — NOT `!= 'success'`:
-    #     `skipped` is not a red. `cancelled` is TWO different things, and only
+    #   conclusion in (failure, timed_out, startup_failure, cancelled) — NOT
+    #     `!= 'success'`: `skipped` is not a red. A run that never started ends
+    #     `startup_failure`, without a job: what it checks has no result, and the
+    #     card says that it never started. The step says so of every run without
+    #     a job, whatever its conclusion. A run that a person cancels before its
+    #     first job counts as one: GitHub keeps no reason for it.
+    #     `cancelled` is TWO different things, and only
     #     the step can tell them apart (#46113). GitHub gives that conclusion to
     #     a run whose job reached its own `timeout-minutes`: nobody cancelled
     #     it, what the job checks has no result, and it files the card. `UI
@@ -179,6 +184,7 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'startup_failure' ||
        github.event.workflow_run.conclusion == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10

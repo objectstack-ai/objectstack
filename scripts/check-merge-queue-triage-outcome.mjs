@@ -71,8 +71,8 @@
 // job, a second github-script step, an empty `script:` -- each exits non-zero,
 // because a harness that could not find its subject has verified nothing.
 // Assertion C0 is the compile itself: github-script builds the whole block as
-// one AsyncFunction body, and the sibling closer harness records a real
-// 2026-08-02 run where that is what failed.
+// one AsyncFunction body, and on 2026-08-02 a workflow script of this
+// repository never ran at all because of a duplicate declaration.
 //
 // ## The corpus, and where every byte of it came from
 //
@@ -117,10 +117,9 @@
 // There is no network in this file. `github` is a Proxy over hand-written
 // stubs; an API the harness does not model is RECORDED and thrown, and `judge`
 // fails the scenario on that record regardless of what the scenario's own
-// assertions say -- the sibling closer harness measured why: an unstubbed
-// method throws INSIDE the script's own `try` and is absorbed by whichever
-// degradation branch is nearest, leaving a green assertion about a path the
-// script no longer takes. That guard is also the enforcement of this
+// assertions say: an unstubbed method throws INSIDE the script's own `try` and
+// is absorbed by whichever degradation branch is nearest, leaving a green
+// assertion about a path the script no longer takes. That guard is also the enforcement of this
 // workflow's stated boundary: if the script ever grows a call that re-queues,
 // labels, or dispatches anything, no scenario has to anticipate it -- the
 // unmodelled access fails the battery by itself.

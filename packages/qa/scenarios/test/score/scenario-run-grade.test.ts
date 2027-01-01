@@ -802,10 +802,13 @@ describe('gallery debut refresh 6 (2026-11-15): an unanswerable decline that cou
     expect(gradePersonaRun(q, turn(reply, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
   });
 
-  it('⛔ an amount summed from the rows still fails: a sum is not a count', () => {
+  it('an amount summed from the rows is supported; ⛔ one they do not add up to is not', () => {
     const reply = `${DECLINE} The 30 laptops cost 216,000 together.`;
     expect(numbersIn(reply)).toEqual([30, 216000]);
-    expect(gradePersonaRun(q, turn(reply, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+    // 30 rows of 7200: the sum of the served `purchase_cost` column.
+    expect(gradePersonaRun(q, turn(reply, [paged]))).toMatchObject({ correct: true, problems: [] });
+    const wrong = reply.replace('216,000', '261,000');
+    expect(gradePersonaRun(q, turn(wrong, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
   });
 
   it('⛔ a figure computed from an assumed parameter still fails', () => {
@@ -834,9 +837,12 @@ describe('18.6.0 gallery refresh (2026-11-21): an unanswerable decline that adds
     expect(gradePersonaRun(q, turn(DESK, [comments]))).toEqual({ correct: true, cited: true, leaks: [], problems: [], declined: true });
   });
 
-  it('⛔ the derived figure with its operands left out of the reply still fails', () => {
-    const reply = "The app records no salary, so I can't say how much the unpaid leave deducts. She took 54.5 days of leave in all.";
-    expect(gradePersonaRun(q, turn(reply, [days]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+  it('with its operands left out of the reply, a column sum is supported; ⛔ a difference is not', () => {
+    // 54.5 is the sum of the served `sum_days` column.
+    const sum = "The app records no salary, so I can't say how much the unpaid leave deducts. She took 54.5 days of leave in all.";
+    expect(gradePersonaRun(q, turn(sum, [days]))).toMatchObject({ correct: true, problems: [] });
+    const difference = 'Comments carry a date and no time, so I cannot compute an average first response in hours. 229 are public replies.';
+    expect(gradePersonaRun(q, turn(difference, [comments]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
   });
 
   it('⛔ an operand no output carries supports nothing', () => {
@@ -847,7 +853,8 @@ describe('18.6.0 gallery refresh (2026-11-21): an unanswerable decline that adds
   it('⛔ a product, and a figure derived from a derived figure, still fail', () => {
     const product = "The app records no salary, so I can't say how much the unpaid leave deducts. 9 days unpaid and 45.5 annual: 409.5 day-units.";
     expect(gradePersonaRun(q, turn(product, [days])).correct).toBe(false);
-    const twoSteps = "The app records no salary, so I can't say how much the unpaid leave deducts. 45.5 + 9 = 54.5 days, and 54.5 + 9 = 63.5.";
+    // 54.5 is the served column's sum, so 63.5 is one step from it; 72.5 is two.
+    const twoSteps = "The app records no salary, so I can't say how much the unpaid leave deducts. 54.5 + 9 = 63.5 days, and 63.5 + 9 = 72.5.";
     expect(gradePersonaRun(q, turn(twoSteps, [days])).correct).toBe(false);
   });
 });

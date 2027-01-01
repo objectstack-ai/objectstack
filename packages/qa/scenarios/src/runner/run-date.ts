@@ -37,8 +37,9 @@
  * to three days off the run date, the very mismatch this rebase removes.
  *
  * What moves: `asOf`; every value under `run` and `iterate` that is an ISO date
- * (`YYYY-MM-DD`) or starts with one (an ISO date-time keeps its time); and the
- * dates an operation's or question's `ask` writes in its text — ISO dates,
+ * (`YYYY-MM-DD`) or starts with one (an ISO date-time keeps its time); every
+ * value there that is month text (`YYYY-MM`, {@link shiftMonth}); and the dates
+ * an operation's or question's `ask` writes in its text — ISO dates,
  * English `[Weekday] D Month [YYYY]` and `Month D[, YYYY]`, and Chinese
  * `[M 月 ]D 日[(周X)]`. A text date with no year is read in the year that puts
  * it nearest the card's `asOf`; a Chinese day with no month takes the month of
@@ -132,6 +133,30 @@ function isDateValue(v: string): boolean {
   return !!m && parseDay(Number(m[1]), Number(m[2]), Number(m[3])) !== undefined && (v.length === 10 || /^T\d{2}:\d{2}/.test(v.slice(10)));
 }
 
+/** Month text: a value that is a year and a month and nothing else. */
+const MONTH_TEXT = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+/**
+ * Month text (`YYYY-MM`) moved with the card's dates: the month its day moves
+ * into, read on the day of the month `asOf` holds (the month's last day when
+ * it is shorter; on a `workingDays` card the working day on or before that
+ * day, or the month's first). So the month `asOf` is in becomes the run date's
+ * month, and a period beside a date on that day of the month stays the month
+ * of that date (`depreciation_entry.period` beside `posted_on`, both at the
+ * month end as `asOf` is). Months are not one length, so a move of whole days
+ * can take two months into one (run on 1 December, 31 days on, August's last
+ * day is 1 October and September's 31 October), exactly as it takes the dates beside them.
+ */
+function shiftMonth(text: string, move: Move, asOf: string, workingDays: boolean): string {
+  const [, y, m] = MONTH_TEXT.exec(text)!;
+  const last = new Date(Date.UTC(Number(y), Number(m), 0)).getUTCDate();
+  let day = Math.min(dayOf(asOf).getUTCDate(), last);
+  let t = parseDay(Number(y), Number(m), day)!;
+  while (workingDays && !isWorkingDay(t) && day > 1) t = parseDay(Number(y), Number(m), --day)!;
+  while (workingDays && !isWorkingDay(t)) t = parseDay(Number(y), Number(m), ++day)!;
+  return ymd(move(t)).slice(0, 7);
+}
+
 /** The date of month `m`, day `d` with no year, in the year nearest `anchor`. */
 function nearestYear(m: number, d: number, anchor: Date): Date | undefined {
   let best: Date | undefined;
@@ -202,16 +227,26 @@ export function shiftTextDates(text: string, move: number | Move, asOf: string):
   return out;
 }
 
-/** `value` with every date in it moved; an `ask` object's texts are rewritten, every other string only when it IS a date. */
-function shiftTree(value: unknown, move: Move, asOf: string, key?: string): unknown {
-  if (typeof value === 'string') return isDateValue(value) ? ymd(move(dayOf(value))) + value.slice(10) : value;
-  if (Array.isArray(value)) return value.map((v) => shiftTree(v, move, asOf));
+/** How one card's dates move, and what reading them takes. */
+interface Rebase {
+  move: Move;
+  asOf: string;
+  workingDays: boolean;
+}
+
+/** `value` with every date in it moved; an `ask` object's texts are rewritten, every other string only when it IS a date or month text. */
+function shiftTree(value: unknown, by: Rebase, key?: string): unknown {
+  if (typeof value === 'string') {
+    if (isDateValue(value)) return ymd(by.move(dayOf(value))) + value.slice(10);
+    return MONTH_TEXT.test(value) ? shiftMonth(value, by.move, by.asOf, by.workingDays) : value;
+  }
+  if (Array.isArray(value)) return value.map((v) => shiftTree(v, by));
   if (value === null || typeof value !== 'object') return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
     if (k === '$comment') out[k] = v;
-    else if (key === 'ask' && typeof v === 'string') out[k] = shiftTextDates(v, move, asOf);
-    else out[k] = shiftTree(v, move, asOf, k);
+    else if (key === 'ask' && typeof v === 'string') out[k] = shiftTextDates(v, by.move, by.asOf);
+    else out[k] = shiftTree(v, by, k);
   }
   return out;
 }
@@ -242,17 +277,20 @@ function moveFor(card: LoadedScenario['card'], asOf: string, runDate: string): M
  * `runDate`, is returned as it is. `scopeFigures` stay: both moves map distinct
  * dates to distinct dates (the working-day move takes working days to distinct
  * working days, and `asOf`, itself a working day, alone onto the run date), so
- * no count it holds moves.
+ * no count by date it holds moves. Month text is the exception: on the few run
+ * dates that take two months into one ({@link shiftMonth}), a count per month
+ * text is still the card's own.
  */
 export function rebaseScenario(scenario: LoadedScenario, runDate: string): LoadedScenario {
   const { asOf } = scenario.card;
   if (asOf === undefined || daysBetween(asOf, runDate) === 0) return scenario;
   const move = moveFor(scenario.card, asOf, runDate);
+  const by: Rebase = { move, asOf, workingDays: scenario.card.workingDays === true };
   const card = {
     ...scenario.card,
     asOf: ymd(move(dayOf(asOf))),
-    run: shiftTree(scenario.card.run, move, asOf) as LoadedScenario['card']['run'],
-    iterate: shiftTree(scenario.card.iterate, move, asOf) as LoadedScenario['card']['iterate'],
+    run: shiftTree(scenario.card.run, by) as LoadedScenario['card']['run'],
+    iterate: shiftTree(scenario.card.iterate, by) as LoadedScenario['card']['iterate'],
   };
   return { ...scenario, card, ...truthsOver(card, card.run.seed) };
 }

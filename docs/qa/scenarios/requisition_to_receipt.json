@@ -881,6 +881,7 @@
       {
         "id": "buyer",
         "role": "Buyer (procurement), organization-wide — e17",
+        "record": {"object": "employee", "id": "e17"},
         "hidden": {"fields": [{"object": "department", "field": "budget"}]}
       }
     ],

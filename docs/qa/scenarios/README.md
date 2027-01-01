@@ -201,7 +201,8 @@ declared lookup or select, or a field no seed row carries.
 is the seed row that is this person (an employee, an agent, a customer); the loader refuses
 one naming no seeded row. It is required on a persona with a `scope`, unless that persona is
 named through a handle instead (a direct scope rule on a declared user-handle field,
-`owner: u_sam`, as on the three controls), and optional on a global one. The person object's
+`owner: u_sam`, as on the three controls). A global one takes it too when its role names a seeded
+person (`Buyer … — e17`): without it no row of the seed is that user's. The person object's
 user field is `user`, fixed by name: no card chooses it. The runner loads that row's `user` with the
 persona's user id, and owns (`owner_id`) a seed row by a persona's user only when the row is that
 persona's `record`, a declared lookup on it holds the record's id, or a handle field on it holds the

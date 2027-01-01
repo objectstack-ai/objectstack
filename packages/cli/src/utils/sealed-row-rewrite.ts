@@ -4,7 +4,7 @@ import type { AuditRedactionSeal, RedactionAmender } from '@objectstack/plugin-a
 import { composeRedactionSeal } from './audit-redaction-seal.js';
 import { underAuditSealLock } from './audit-seal-lock.js';
 import { buildDataMigrationPlugins } from './data-migration-plugins.js';
-import { sealedRewriteBoot, syncRewrittenTables, type RedactionSigning } from './redaction-seal-boot.js';
+import { sealedRewriteBoot, skippedSyncOfSealedRewrite, type RedactionSigning } from './redaction-seal-boot.js';
 import { composeProviderForDeclarations } from './schema-migration-plugins.js';
 import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
 
@@ -116,6 +116,8 @@ export async function bootForSealedObjects<T>(
     ...(options.everyObject ? { connectInstalledDatasources: true } : {}),
   });
   try {
+    const skippedSync = skippedSyncOfSealedRewrite(stack, apply, objects);
+    if (skippedSync !== null) warn(skippedSync);
     const engine = stack.kernel.getService('objectql') as Engine & { getObject(name: string): unknown };
     const missing = objects.filter((object) => !declaresSeal(engine.getObject(object)));
     if (missing.length > 0) {
@@ -123,7 +125,6 @@ export async function bootForSealedObjects<T>(
     }
     const seal = await redaction.seal(stack.kernel, engine);
     const signing = redaction.signing(seal, stack.composition);
-    if (apply) await syncRewrittenTables(engine, objects);
     const amender = new RedactionAmender(seal, command, { warn });
     const { result, lostLock } = await underAuditSealLock(
       engine,

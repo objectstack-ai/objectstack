@@ -142,7 +142,7 @@ export const ar: TranslationData = {
         nav_notification_preferences: { label: 'تفضيلات الإشعارات' },
         nav_notification_templates: { label: 'قوالب الإشعارات' },
 
-        nav_sessions: { label: 'الجلسات النشطة', keywords: ['الجلسات'] },
+        nav_sessions: { label: 'الجلسات', keywords: ['الجلسات النشطة'] },
         nav_audit_logs: { label: 'سجل التدقيق' },
         nav_notifications: { label: 'سجل الإرسال', keywords: ['الإشعارات'] },
         nav_notification_events: { label: 'أحداث الإشعارات' },

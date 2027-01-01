@@ -977,7 +977,7 @@ export class DeleteAndAggregateFacet {
                    noting: { keys: summaryKeyColumns, noted: parentsAtDelete },
                    write: (reach, reachOptions) => writeNotingParents<unknown>({
                      driver, schema: deleteSchema, keys: summaryKeyColumns, payload: {}, read: keysAsRead,
-                     target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtDelete, every: true,
+                     target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtDelete, every: true, unmatched: 0,
                      ...(bulkPerRowRows?.length === 1 && {
                        compare: async (links: Readonly<Record<string, unknown>>) => await driver.deleteMany!(object, holdingLinks(reach, links), reachOptions) || undefined,
                      }),

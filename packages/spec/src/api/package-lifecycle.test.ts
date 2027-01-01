@@ -352,6 +352,7 @@ describe('PackageExportManifestSchema.leftOut names what the package holds and t
         { type: 'external_catalog', count: 1, reason: 'database_snapshot' },
         { type: 'functions', count: 1, names: ['syncDeals'], reason: 'code' },
         { type: 'email', count: 1, reason: 'deployment_settings' },
+        { type: 'skill', count: 1, names: ['crm_help'], reason: 'served_in_part' },
       ],
     };
     const result = PackageExportManifestSchema.safeParse(manifest);

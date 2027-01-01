@@ -12,11 +12,10 @@
 // object declares is the key the table enforces — and whether the boot really
 // runs the backfill after the holder seal, on the real showcase registry. So:
 //
-//  - the key, on both drivers the harness boots (`sqlite-wasm`, the SQL
-//    driver, and `memory`): two packages may each hold a row of one name, one
-//    package may not hold two; and, on the SQL driver, rows naming no package
-//    stay one per name, which the boot's package-less index enforces;
-//  - the backfill, on the SQL driver across restarts of one database file: a
+//  - the key: two packages may each hold a row of one name, one package may
+//    not hold two; and rows naming no package stay one per name, which the
+//    boot's package-less index enforces;
+//  - the backfill, across restarts of one database file: a
 //    row written with no package for a showcase flow names the showcase
 //    package after the next boot, a position row stays as it is (positions are
 //    environment-wide, ADR-0150 D7), and a third boot writes nothing.
@@ -59,62 +58,55 @@ async function refusalOf(write: Promise<unknown>): Promise<{ code?: unknown; sta
     }
 }
 
-for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
-    describe(`the ledger's unique key is (metadata_type, package_id, name) — ${databaseDriver} driver`, () => {
-        let stack: VerifyStack;
-        let ql: Engine;
-        const NAME = `probe_key_${databaseDriver.replace(/-/g, '_')}`;
-        const row = (packageId: string) => ({ metadata_type: 'flow', name: NAME, package_id: packageId, active: false });
+describe('the unique key of the ledger is (metadata_type, package_id, name)', () => {
+    let stack: VerifyStack;
+    let ql: Engine;
+    const NAME = 'probe_key';
+    const row = (packageId: string) => ({ metadata_type: 'flow', name: NAME, package_id: packageId, active: false });
 
-        beforeAll(async () => {
-            stack = await bootShowcase({ databaseDriver });
-            ql = await engineOf(stack);
-        }, 180_000);
+    beforeAll(async () => {
+        stack = await bootShowcase();
+        ql = await engineOf(stack);
+    }, 180_000);
 
-        afterAll(async () => {
-            await stack?.stop();
-        });
-
-        it('two packages may each hold a row for an item of the same name', async () => {
-            expect(await refusalOf(ql.insert(LEDGER, row('com.acme.alpha'), { context: SYSTEM_CTX }))).toBe('accepted');
-            expect(await refusalOf(ql.insert(LEDGER, row('com.acme.beta'), { context: SYSTEM_CTX }))).toBe('accepted');
-
-            const rows = await ql.find(LEDGER, { where: { metadata_type: 'flow', name: NAME }, context: SYSTEM_CTX });
-            expect(rows.map((r) => r.package_id).sort()).toEqual(['com.acme.alpha', 'com.acme.beta']);
-        });
-
-        it('one package may not hold two rows for one name: the second insert is refused as a duplicate', async () => {
-            const refusal = await refusalOf(ql.insert(LEDGER, row('com.acme.alpha'), { context: SYSTEM_CTX }));
-            expect(refusal).toEqual({ code: 'DUPLICATE_RECORD', status: 409 });
-
-            const rows = await ql.find(LEDGER, {
-                where: { metadata_type: 'flow', name: NAME, package_id: 'com.acme.alpha' },
-                context: SYSTEM_CTX,
-            });
-            expect(rows).toHaveLength(1);
-        });
-
-        // Rows naming no package are exempt from the NULL-distinct declared key;
-        // on SQL the boot's package-less index (metadata-protocol) keeps them to
-        // one per (metadata_type, name). The memory driver enforces declared
-        // indexes only — single-process, never multi-replica — so it is not
-        // asked here (a stated gap, PR body).
-        it.skipIf(databaseDriver === 'memory')(
-            'a second row naming no package for one (metadata_type, name) is refused — written past the store, straight to the engine',
-            async () => {
-                const bare = { metadata_type: 'flow', name: `${NAME}_bare`, active: false };
-                expect(await refusalOf(ql.insert(LEDGER, bare, { context: SYSTEM_CTX }))).toBe('accepted');
-                expect(await refusalOf(ql.insert(LEDGER, { ...bare, active: true }, { context: SYSTEM_CTX })))
-                    .toEqual({ code: 'DUPLICATE_RECORD', status: 409 });
-
-                const rows = await ql.find(LEDGER, { where: { metadata_type: 'flow', name: `${NAME}_bare` }, context: SYSTEM_CTX });
-                expect(rows).toHaveLength(1);
-            },
-        );
+    afterAll(async () => {
+        await stack?.stop();
     });
-}
 
-describe('a row with no package takes its one holder at the next boot (SQL driver, one database file)', () => {
+    it('two packages may each hold a row for an item of the same name', async () => {
+        expect(await refusalOf(ql.insert(LEDGER, row('com.acme.alpha'), { context: SYSTEM_CTX }))).toBe('accepted');
+        expect(await refusalOf(ql.insert(LEDGER, row('com.acme.beta'), { context: SYSTEM_CTX }))).toBe('accepted');
+
+        const rows = await ql.find(LEDGER, { where: { metadata_type: 'flow', name: NAME }, context: SYSTEM_CTX });
+        expect(rows.map((r) => r.package_id).sort()).toEqual(['com.acme.alpha', 'com.acme.beta']);
+    });
+
+    it('one package may not hold two rows for one name: the second insert is refused as a duplicate', async () => {
+        const refusal = await refusalOf(ql.insert(LEDGER, row('com.acme.alpha'), { context: SYSTEM_CTX }));
+        expect(refusal).toEqual({ code: 'DUPLICATE_RECORD', status: 409 });
+
+        const rows = await ql.find(LEDGER, {
+            where: { metadata_type: 'flow', name: NAME, package_id: 'com.acme.alpha' },
+            context: SYSTEM_CTX,
+        });
+        expect(rows).toHaveLength(1);
+    });
+
+    // Rows naming no package are exempt from the NULL-distinct declared key;
+    // the boot's package-less index (metadata-protocol) keeps them to one per
+    // (metadata_type, name).
+    it('a second row naming no package for one (metadata_type, name) is refused — written past the store, straight to the engine', async () => {
+        const bare = { metadata_type: 'flow', name: `${NAME}_bare`, active: false };
+        expect(await refusalOf(ql.insert(LEDGER, bare, { context: SYSTEM_CTX }))).toBe('accepted');
+        expect(await refusalOf(ql.insert(LEDGER, { ...bare, active: true }, { context: SYSTEM_CTX })))
+            .toEqual({ code: 'DUPLICATE_RECORD', status: 409 });
+
+        const rows = await ql.find(LEDGER, { where: { metadata_type: 'flow', name: `${NAME}_bare` }, context: SYSTEM_CTX });
+        expect(rows).toHaveLength(1);
+    });
+});
+
+describe('a row with no package takes its one holder at the next boot (one database file)', () => {
     let stack: VerifyStack | undefined;
     let prevCwd: string;
     let dir: string;

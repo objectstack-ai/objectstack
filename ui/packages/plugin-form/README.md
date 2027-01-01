@@ -782,6 +782,15 @@ This matters because react-hook-form only validates the fields currently
 step nobody opened used to be absent from the payload with nothing on screen
 saying so (#2959's validation half, in a wizard).
 
+### Sections closed to the reader
+
+A section whose every field is closed to the reader gets no tab and no step: the
+tabs and the step numbers count what is left. A section that is empty for another
+reason stays: one its author gave no fields, such as a closing review step, and one
+naming a field or a group that does not exist, for a reader who is served the
+object's whole definition. A wizard's `onStepChange` still reports the step's index
+in `sections`.
+
 ### Split field layout (`fieldPanes`)
 
 The same rule for side-by-side panels: the `<form>` wraps the whole panel group

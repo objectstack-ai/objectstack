@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack contributors. Apache-2.0 license.
 
 /**
- * create-objectstack — scaffold a new ObjectStack environment.
+ * create-objectstack — scaffold a new ObjectStack project.
  *
  * Two templates, one shell. `blank` is the bundled template at
  * `dist/templates/blank/` (copied from `src/templates/blank/` by tsup
@@ -35,7 +35,7 @@
  * The template's own `manifest.description` is DROPPED from both
  * objectstack.manifest.json and objectstack.config.ts rather than carried
  * over unrewritten (#9263): it describes the bundled template ("Companies,
- * contacts and help articles, with tasks and notes from the platform in the menu."), not the project
+ * contacts and help articles, with an overview dashboard."), not the project
  * being scaffolded, and there is nothing but the project name to derive a
  * replacement from — which would only restate `name`/`displayName`. `os
  * validate` already omits the description line entirely when the field is
@@ -78,7 +78,9 @@ import { fileURLToPath } from 'node:url';
 import { syncObjectStackDeps } from './pkg-utils.js';
 import { copyDir, findTemplateCollisions } from './template-copy.js';
 import {
+  SCAFFOLD_NAMESPACE_MAX_LENGTH,
   deriveManifestId,
+  isNamespaceShortened,
   sanitizeNamespace,
   readTemplateNamespace,
   rewriteObjectNamePrefix,
@@ -225,7 +227,7 @@ function rewriteProjectIdentity(
   // file refuses each, and publish refuses `category` and `visibility` — the
   // list is RETIRED_TEMPLATE_MANIFEST_KEYS in rewrite-identity.ts), and DROP
   // .description (#9263). The template ships a generic line describing
-  // ITSELF ("Companies, contacts and help articles, with tasks and notes from the platform in the menu."),
+  // ITSELF ("Sample companies, contacts and help articles, with an overview dashboard."),
   // not the project being scaffolded, and there is nothing but the project
   // name to derive a replacement from — a name-derived sentence would be a
   // bare restatement of `name`/`displayName` (e.g. "Support Desk — an
@@ -552,9 +554,9 @@ function describeLocales(locales: readonly string[], available: readonly Templat
 
 const program = new Command()
   .name('create-objectstack')
-  .description('Create a new ObjectStack environment')
+  .description('Create a new ObjectStack project')
   .version(readCliVersion())
-  .argument('[name]', 'Environment name (defaults to current directory name)')
+  .argument('[name]', 'Project name (defaults to current directory name)')
   .option(
     '-t, --template <template>',
     `Template: ${templateNames().join(', ')}. Asked on a terminal when absent; ${DEFAULT_TEMPLATE} otherwise`,
@@ -575,7 +577,7 @@ const program = new Command()
     console.log('');
     for (const line of renderVersionBanner(readCliVersion())) console.log(line);
 
-    printHeader('New Environment');
+    printHeader('New Project');
 
     // A run that names no template is asked on a terminal, after every
     // refusal that needs no answer; anywhere else it gets the Starter, the
@@ -672,8 +674,19 @@ const program = new Command()
       locales = verdict.locales;
     }
 
-    printKV('Environment', projectName);
+    printKV('Project', projectName);
     printKV('Namespace', namespace);
+    // A cut namespace prefixes every object name and reads as a typo unless
+    // the run says why. The remedy is the project name, not the config line:
+    // the files written below already carry the prefix.
+    if (isNamespaceShortened(projectName)) {
+      console.log(
+        chalk.dim(
+          `    shortened: a namespace holds at most ${SCAFFOLD_NAMESPACE_MAX_LENGTH} characters; ` +
+            'a shorter project name is kept whole',
+        ),
+      );
+    }
     if (!askTemplate) printKV('Template', `${options.template} — ${template.description}`);
     printKV('Directory', targetDir);
     if (availableLocales.length > 0 && !askLanguages) printKV('Languages', describeLocales(locales, availableLocales));
@@ -838,26 +851,26 @@ const program = new Command()
 
       printCreatedSummary(targetDir, { wasEmpty: targetWasEmpty, skillPaths });
 
-      printSuccess('Environment created!');
+      printSuccess('Project created!');
       console.log('');
 
       // What the project holds on day one, so the first `dev` run is not a
       // surprise. The Starter: the platform's Starter app as source, with its
-      // sample rows and its dashboard, and the platform's tasks and notes in
-      // its menu; the Blank: nothing of its own, so the block names the two
-      // commands that put a first object in the Console. `scaffold-description.test.ts`
-      // holds the Starter's block to its object files: an object added there
-      // fails it until a line here names it.
+      // sample rows and its dashboard; the Blank: nothing of its own, so the
+      // block names the commands that put a first object in the Console, with
+      // its list. `scaffold-description.test.ts` holds the Starter's block to
+      // its object files: an object added there fails it until a line here
+      // names it.
       console.log(chalk.bold('  Your project starts with:'));
       if (template.starterApp) {
         console.log(chalk.dim('    Companies and Contacts   src/objects/, with their lists in src/views/ and sample rows in src/data/'));
         console.log(chalk.dim('    Articles                 src/objects/ and src/views/, with sample help articles in src/data/'));
         console.log(chalk.dim('    Overview                 a dashboard of companies and contacts, in src/dashboards/'));
-        console.log(chalk.dim("    Tasks and Notes          the platform's own, in the menu of src/apps/starter.app.ts"));
       } else {
-        console.log(chalk.dim('    Nothing of its own: no app and no objects yet. Add an object, then an app that lists it:'));
+        console.log(chalk.dim('    Nothing of its own: no app and no objects yet. Add an object, an app that lists it, and its list view:'));
         console.log(chalk.dim('      npx objectstack generate object NAME'));
         console.log(chalk.dim('      npx objectstack generate app NAME --object OBJECT'));
+        console.log(chalk.dim('      npx objectstack generate view OBJECT'));
       }
       console.log('');
 

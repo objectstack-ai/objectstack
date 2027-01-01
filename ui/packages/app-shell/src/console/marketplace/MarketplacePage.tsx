@@ -65,7 +65,7 @@ import { appRouteSegment, filterActiveApps } from '../../utils/index.js';
 import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { splitPackageSuffix } from './middleTruncate.js';
 import { useInstallRefusal, type InstallRefusal } from './installRefusal.js';
-import { InstallRefusalText } from './InstallRefusalNote.js';
+import { InstallRefusalText, VersionUnfitBadge } from './InstallRefusalNote.js';
 import { ServerTextDisclosure } from './ServerTextDisclosure.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
@@ -75,7 +75,7 @@ import { packagesHref } from '../../views/metadata-admin/packageSource.js';
 import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { MarketplaceFacetFilters } from './MarketplaceFacetFilters.js';
 import { CardLanguagesLine } from './MarketplaceLanguages.js';
-import { indexInstalls, updateTarget, type InstallIndex } from './installState.js';
+import { indexInstalls, offerOf, type InstallIndex } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { ClosedSetsNote } from './ClosedSetsNote.js';
 import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
@@ -1033,11 +1033,7 @@ function MarketplacePageBody() {
           {shown.map(({ it: pkg, taxonomy }) => {
             const primaryFunction = taxonomy.businessFunctions[0];
             const installEntry = installIndex.installed.get(pkg.manifest_id);
-            // The package page's update rule, for a loaded install only: a
-            // refused one reads "Not loaded", which Details explains.
-            const updateTo = installEntry && !installEntry.notLoaded
-              ? updateTarget(installEntry.version, pkg.latest_version?.version)
-              : null;
+            const { updateTo, unfit } = offerOf(installEntry, pkg.latest_version);
             const loc = localizePackage(pkg, language);
             return (
               <Card
@@ -1102,6 +1098,7 @@ function MarketplacePageBody() {
                         {t('marketplace.versionBadge', { version: pkg.latest_version.version })}
                       </Badge>
                     )}
+                    {unfit && <VersionUnfitBadge />}
                     {/* The primary business function — the first the
                         listing names — and Beta for a beta package. */}
                     {primaryFunction && (

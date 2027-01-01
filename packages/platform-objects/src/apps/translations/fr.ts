@@ -143,7 +143,7 @@ export const fr: TranslationData = {
         nav_notification_preferences: { label: 'Préférences de notification' },
         nav_notification_templates: { label: 'Modèles de notification' },
 
-        nav_sessions: { label: 'Sessions actives', keywords: ['Sessions'] },
+        nav_sessions: { label: 'Sessions', keywords: ['Sessions actives'] },
         nav_audit_logs: { label: 'Journal d’audit' },
         nav_notifications: { label: 'Journal des envois', keywords: ['Notifications'] },
         nav_notification_events: { label: 'Événements de notification' },

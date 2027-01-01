@@ -75,7 +75,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DuplicateRecordError, HookConditionError, ValidationError } from '@objectstack/objectql';
+import { DatasourceUnavailableError, DuplicateRecordError, HookConditionError, ValidationError } from '@objectstack/objectql';
 import { ConcurrentUpdateError } from '@objectstack/metadata-protocol';
 import {
     mapDataError,
@@ -514,11 +514,11 @@ const CASES: readonly Case[] = [
         },
     },
     {
-        // The third control: a 5xx ARM. Its producer declares no `status`
-        // either, so both doors reach it today; §4 pins that it can never
+        // The third control: a 5xx ARM, met without a `status`. §4 holds the
+        // engine's own error, which declares the arm's 503, and that it can never
         // displace a status a producer DID declare.
         covers: ['ERR_DATASOURCE_UNAVAILABLE'],
-        what: "objectql's DatasourceUnavailableError — declares no `status` (control)",
+        what: "objectql's DatasourceUnavailableError, as a producer that declares no `status` (control)",
         error: () => {
             const err: any = new Error("Datasource 'warehouse' is declared but not connected");
             err.code = 'ERR_DATASOURCE_UNAVAILABLE';
@@ -644,7 +644,7 @@ describe('#14541 · structured arms are consulted by BOTH doors', () => {
             // 503 (single) and 400 (bulk) for this one error, because the
             // `structured.status < 500` guard existed only in
             // `resolveErrorResponse`. `fiveXxArmDisplacesDeclared4xx` is now
-            // asked at both. No producer declares a status on this code, so
+            // asked at both. No producer declares a 4xx on this code, so
             // nothing moves on the wire.
             const err: any = new Error("Datasource 'warehouse' is declared but not connected");
             err.code = 'ERR_DATASOURCE_UNAVAILABLE';
@@ -665,6 +665,16 @@ describe('#14541 · structured arms are consulted by BOTH doors', () => {
             // too, and the pin says so rather than describing a closed gap.
             expect(single.body).toHaveProperty('object', 'account');
             expect(bulk.body).toEqual(single.body);
+        });
+
+        it('[#47409] CONVERGED: the producer declares the arm\'s own 503, and both doors keep the arm\'s whole body', () => {
+            const err = new DatasourceUnavailableError('warehouse', 'account', 'blocked');
+            const bulk = bulkDoor(err, 'account');
+            expect(bulk).toEqual(singleDoor(err, 'account'));
+            expect(bulk).toMatchObject({
+                status: 503,
+                body: { error: err.message, code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'warehouse', reason: 'blocked', object: 'account' },
+            });
         });
 
         it('CONVERGED: the arm still answers 503 when the producer declared NO status', () => {

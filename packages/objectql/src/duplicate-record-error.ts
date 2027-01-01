@@ -1,7 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { renderOperationMessage } from '@objectstack/spec/system';
-import { isUniqueViolationError, uniqueViolationColumns, uniqueViolationField } from '@objectstack/types';
+import { isUniqueViolationError, uniqueViolationColumns, uniqueViolationField, uniqueViolationIndex } from '@objectstack/types';
+import { buildIndexName, companyKeyColumns, isFederatedObject, resolveTenantFieldName } from '@objectstack/core';
+import { isCompanyUnique } from '@objectstack/spec/data';
+import { SystemFieldName, renderOperationMessage } from '@objectstack/spec/system';
 import { objectDisplayLabel } from './engine-validation-messages.js';
 import { resolveFieldLabel, type ValidationMessageContext } from './validation/record-validator.js';
 
@@ -71,6 +73,10 @@ import { resolveFieldLabel, type ValidationMessageContext } from './validation/r
  *    retry does not read this `field`: it asks `uniqueViolationColumn` of the
  *    driver error on `cause`, whose composite answer stays `undefined`.
  *    On an external object it is the FIELD the store's column is mapped to.
+ *    [#47219] The key of a `unique: 'company'` holds an expression, so the store
+ *    names its index, or the expression, and no column list this can read. Its
+ *    fields are then those of the company key the object DECLARES under exactly
+ *    that index name (`declaredCompanyKey`), the company itself left out.
  *  - **`developerMessage`** — the remedy half, split off exactly as the
  *    engine's `DELETE_RESTRICTED` refusal splits it: `message` is the sentence
  *    a user-facing surface renders, `developerMessage` is the one addressed to
@@ -308,8 +314,9 @@ export function envelopeUniqueViolation(
   if (error instanceof DuplicateRecordError) return error;
   if (!isUniqueViolationError(error)) return error;
   const column = uniqueViolationField(error);
-  const field = column === undefined ? undefined : fieldOfColumn(schema, column);
-  const uniqueFields = field ? undefined : declaredCompositeIndex(schema, uniqueViolationColumns(error)?.map((c) => fieldOfColumn(schema, c)));
+  const companyKey = column === undefined ? declaredCompanyKey(schema, object, uniqueViolationIndex(error)) : undefined;
+  const field = column !== undefined ? fieldOfColumn(schema, column) : companyKey?.length === 1 ? companyKey[0] : undefined;
+  const uniqueFields = field ? undefined : companyKey ?? declaredCompositeIndex(schema, uniqueViolationColumns(error)?.map((c) => fieldOfColumn(schema, c)));
   return new DuplicateRecordError(object, error, field, {
     ...displayLabels(schema, object, field, messages),
     ...(uniqueFields ? { uniqueFields: uniqueFields.map((name) => ({ name, label: fieldDisplayLabel(schema, object, name, messages) })) } : {}),
@@ -357,6 +364,28 @@ function declaredCompositeIndex(schema: unknown, columns: readonly string[] | un
     }
   }
   return undefined;
+}
+
+/**
+ * [#47219] The fields the author declared for the `unique: 'company'` key whose
+ * index the store names, or `undefined` when no declared company key has exactly
+ * that name. ⛔ Nothing is read out of the name. The organization and the company
+ * are the scope of the key and are left out, unless they are all it lists.
+ */
+function declaredCompanyKey(schema: unknown, object: string, indexName: string | undefined): readonly string[] | undefined {
+  if (indexName === undefined || isFederatedObject(schema)) return undefined;
+  const { fields, indexes } = (schema ?? {}) as { fields?: Record<string, { unique?: unknown } | undefined>; indexes?: unknown };
+  const tenantField = resolveTenantFieldName(schema);
+  const declared: Array<{ listed: string[]; name?: string }> = Object.entries(fields ?? {})
+    .filter(([, field]) => isCompanyUnique(field?.unique)).map(([name]) => ({ listed: [name] }));
+  for (const index of Array.isArray(indexes) ? indexes as Array<{ name?: unknown; fields?: unknown; unique?: unknown } | null> : []) {
+    if (!isCompanyUnique(index?.unique) || !Array.isArray(index?.fields)) continue;
+    const listed = index.fields.filter((f): f is string => typeof f === 'string' && f !== '');
+    if (listed.length > 0) declared.push({ listed, ...(typeof index.name === 'string' && index.name.trim() ? { name: index.name.trim() } : {}) });
+  }
+  const key = declared.find(({ listed, name }) => (name ?? buildIndexName(object, companyKeyColumns(listed, tenantField), true)) === indexName);
+  const own = key?.listed.filter((f) => f !== tenantField && f !== SystemFieldName.OWNING_COMPANY_ID);
+  return own && own.length > 0 ? own : key?.listed;
 }
 
 /**

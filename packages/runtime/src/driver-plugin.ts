@@ -12,8 +12,8 @@ import { Plugin, PluginContext } from '@objectstack/core';
  * Services: driver.{name}
  * 
  * @example
- * const memoryDriver = new InMemoryDriver();
- * const driverPlugin = new DriverPlugin(memoryDriver, 'memory');
+ * const sqliteDriver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+ * const driverPlugin = new DriverPlugin(sqliteDriver, 'sqlite');
  * kernel.use(driverPlugin);
  */
 export class DriverPlugin implements Plugin {

@@ -19,9 +19,11 @@
  * pushed the rows out from under the pointer. So on the page that is open when
  * the answer arrives it lies over the page's lower part, out of the flow, and
  * steps aside at the first press or typing in the page, so no control stays
- * under it. From the next page on it stands above the page, in the flow from
- * that page's first frame. ⛔ Never hold its place while the reads are pending:
- * every administrator of an app with nothing to say would get the empty strip.
+ * under it. A phone has no room beside the rows, so there it is not drawn on
+ * that page at all (objectstack#47411). From the next page on it stands above
+ * the page, in the flow from that page's first frame. ⛔ Never hold its place
+ * while the reads are pending: every administrator of an app with nothing to
+ * say would get the empty strip.
  *
  * 「Don't show again」 is kept in this browser for this person, organization
  * and app, by the names of the positions listed at the time: a position a
@@ -165,14 +167,16 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
         role="status"
         data-testid="unheld-positions-notice"
         data-package={packageId}
+        // The print stylesheet takes it off paper, where it lay on the rows of every sheet.
+        data-print-hide=""
         className={cn(
           'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-sm',
           over === null
             ? 'border-b bg-muted/40'
             : // Above what a page keeps at its bottom edge (a list's record count, a form's or a
-              // record's Save bar, the phone's own bar), clear of the phone's 「New」 button at the
-              // end side and of the sidebar at the start, and under every dialog.
-              'fixed bottom-20 start-4 end-20 z-30 rounded-lg border bg-background shadow-lg md:end-auto md:start-[calc(var(--sidebar-width)+1rem)] md:max-w-xl',
+              // record's Save bar), clear of the sidebar at the start, and under every dialog.
+              // ⛔ Not below `md`, where it lies on the rows and takes their press.
+              'max-md:hidden fixed bottom-20 start-[calc(var(--sidebar-width)+1rem)] max-w-xl z-30 rounded-lg border bg-background shadow-lg',
         )}
       >
         <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">

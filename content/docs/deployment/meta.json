@@ -4,6 +4,7 @@
     "self-hosting",
     "production-readiness",
     "backup-restore",
+    "move-from-mongodb",
     "tenancy-modes",
     "seed-tenancy-repair",
     "stored-forms-upgrade",

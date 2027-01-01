@@ -622,6 +622,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'app-automation-append-only-insert-refused',
       'application-code-roll-up-update-not-stored',
+      'approval-approver-organization-retired',
       'approval-restore-prior-values-default-on',
       'flow-cel-days-in-the-organization-zone',
       'flow-concurrent-branch-durable-pause-refused',

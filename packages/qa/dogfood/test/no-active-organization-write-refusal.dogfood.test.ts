@@ -160,6 +160,18 @@ describe('[ADR-0123 D2 / #8208] a tenant-scoped write with no active organizatio
     expect(rows, 'no row may exist for the refused write').toHaveLength(0);
   });
 
+  it('[#47409] PATCH names the missing organization too, for a stored row and for an id no row carries', async () => {
+    await ql.insert(LOCAL, { id: 'note_47409', title: '#47409 hidden', body: 'b', organization_id: 'org_47409_other' }, { context: SYS });
+    for (const id of ['note_47409', 'no_such_note_47409']) {
+      const res = await stack.apiAs(adminToken, 'PATCH', `/data/${LOCAL}/${id}`, { title: '#47409 changed' });
+      const body = await res.json() as { error?: string; code?: string };
+      expect({ id, status: res.status, code: body.code }).toEqual({ id, status: 403, code: 'PERMISSION_DENIED' });
+      expect(body.error ?? '').toMatch(/no active organization/i);
+    }
+    const rows = rowsOf(await ql.find(LOCAL, { where: { id: 'note_47409' }, limit: 5, context: SYS }));
+    expect(rows.map((r) => r.title)).toEqual(['#47409 hidden']);
+  });
+
   // ── the decisive control: ONE fact differs ──────────────────────────────
 
   it('CONTROL: the SAME caller, object and route SUCCEED once a membership exists', async () => {

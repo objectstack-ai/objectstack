@@ -767,8 +767,10 @@ export function isOAuthEligibleBaseUrl(url: string): boolean {
 export interface InvitationPlacementServiceLike {
   /**
    * Refuses with the gate's `PermissionDeniedError` (`code: 'PERMISSION_DENIED'`)
-   * when the issuer may not place this invitation. Any other throw is a failure
-   * to reach that verdict, such as a store that could not answer.
+   * when the issuer may not place this invitation, and with `VALIDATION_FAILED`
+   * and its `fields` when a position names nothing in the security catalog. Any
+   * other throw is a failure to reach a verdict, such as a store that could not
+   * answer.
    */
   assertIssuable(args: {
     intent: { businessUnitId: string | null; positions: string[] };

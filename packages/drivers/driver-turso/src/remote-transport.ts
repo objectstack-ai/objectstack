@@ -62,8 +62,8 @@ import {
 // [ADR-0139 D3] The walk that finds a `ReadableIds` leaf this compiler will not
 // evaluate and the one refusal every driver answers it with, shared with the
 // local face (`SqlDriver.applyFilters`), `driver-memory` and `driver-mongodb`.
-import { findMisplacedReadableIds, readableIdsDriverRefusal } from '@objectstack/core';
-import { isComposedReadableIds, type FilterCondition } from '@objectstack/spec/data';
+import { findMisplacedReadableIds, phoneDigitsMatchSql, readableIdsDriverRefusal } from '@objectstack/core';
+import { isComposedReadableIds, isPhoneDigits, type FilterCondition } from '@objectstack/spec/data';
 // [#37345] A declared field's column DEFAULT, from the local face's own rule
 // and SQLite text: which fields get one (`emitsDeclaredColumnDefault`, the
 // question `SqlDriver.createColumn` asks) and what it says
@@ -4069,6 +4069,16 @@ export class RemoteTransport {
             // `pushLike`, so the escape rule cannot fork between the two; the
             // fold is applied to BOTH operands (see {@link pushLike}).
             case '$icontains': {
+              // The digits `$search` looks for on a `phone` field, by the same
+              // core table the local face compiles them with.
+              if (isPhoneDigits(opValue)) {
+                if (this.pushTextOverNonTextColumn(clauses, object, key, op)) break;
+                clauses.push(phoneDigitsMatchSql('sqlite', opValue, {
+                  column: () => column,
+                  value: (v) => { args.push(v); return '?'; },
+                }));
+                break;
+              }
               if (typeof opValue !== 'string' || opValue === '') {
                 // [#20039] The comparand when it is an object, else the operator map.
                 throw this.icontainsComparand(object, key, opValue, refusalNode(opValue, value));

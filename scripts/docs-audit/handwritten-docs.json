@@ -106,6 +106,7 @@
     "content/docs/deployment/index.mdx",
     "content/docs/deployment/install-modes.mdx",
     "content/docs/deployment/marketplace-handbook.mdx",
+    "content/docs/deployment/move-from-mongodb.mdx",
     "content/docs/deployment/production-readiness.mdx",
     "content/docs/deployment/publish-and-preview.mdx",
     "content/docs/deployment/seed-tenancy-repair.mdx",

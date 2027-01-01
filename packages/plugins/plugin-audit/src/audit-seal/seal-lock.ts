@@ -194,7 +194,7 @@ export async function holdAuditSealLock(engine: AuditSealLockEngine, options: Au
         'lifecycle.seal, and the database that holds its rows offers no session lock to exclude the audit sealer ' +
         'with (only Postgres and MySQL do), so a sealer pass of a running server could seal a row while this run ' +
         'rewrites it. Stop every server that seals this database, then re-run with --sealer-stopped. ' +
-        'This run changed nothing.',
+        'The rewrite did not start and changed nothing.',
     );
   };
   try {
@@ -222,7 +222,7 @@ export async function holdAuditSealLock(engine: AuditSealLockEngine, options: Au
         refuse: (lockName) => new Error(
           `Refusing to rewrite ${named(objects)}: a sealer pass or another run of ${AUDIT_SEAL_LOCK_REWRITE_COMMANDS} ` +
             `still held the audit seal lock ('${lockName}') on ${where} after ${waitMs} ms, so this run ` +
-            'changed nothing. Run it again once that has finished.',
+            'changed nothing in their rows. Run it again once that has finished.',
         ),
       });
       if (lock) cover.add(lock, objects);

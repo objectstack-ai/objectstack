@@ -224,12 +224,15 @@ the floor path the evaluator is handed `$in: S` and answers exactly as today. â›
 | `driver-sql`; `driver-sqlite-wasm` and the local Turso transport, which inherit it | compiles, in `packages/drivers/driver-sql/src/sql-driver.ts#applyFilterCondition`, with no tenant scope on the subquery (D-b) |
 | the Turso remote transport (`packages/drivers/driver-turso/src/remote-transport.ts`) | compiles (the same SQL) |
 | `driver-memory` | evaluates in process: reads the organization's `sys_member` rows with the guard and member-tests them, unbounded |
-| `driver-mongodb` (`packages/drivers/driver-mongodb/src/mongodb-filter.ts#translateFilter`, which refuses `ReadableIds`) | **floor**; a `$lookup` compilation is a follow-up card (O2) |
+| `driver-mongodb` (`translateFilter` in `mongodb-filter.ts`, which refuses `ReadableIds`) | **floor**; a `$lookup` compilation is a follow-up card (O2) |
 | `driver-odata` (`packages/drivers/driver-odata/src/odata-driver.ts`, which refuses `ReadableIds`) | **floor** |
 | a driver this repository does not ship | **floor**, unless it declares that it compiles the leaf |
 | an outer object bound to another datasource than `sys_member` | **floor**: no driver evaluates a subquery across two datasources (ADR-0139 D5.3's reason) |
 | the in-process judges, the plugin-security callers of `packages/formula/src/matches-filter.ts#matchesFilterCondition` that judge a compiled RLS predicate: the write gate's `check` (`packages/plugins/plugin-security/src/rls-check-stored-form.ts`, `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts`), a field permission's `when` (`packages/plugins/plugin-security/src/security-plugin-object-inputs.ts`) and the explainer (`packages/plugins/plugin-security/src/explain-engine.ts`) | **floor** |
 | the analytics native-SQL read-scope compiler, `packages/services/service-analytics/src/read-scope-sql.ts#compileScopedFilterToSql`, which compiles `getReadFilter`'s answer into its own SQL. Today it binds one parameter per `$in` member, throws on a non-array `$in` and refuses a `ReadableIds` leaf at entry | **floor**, chosen up front like every other row. Handed the leaf, it would refuse every analytics read of `sys_user` (and of any object whose RLS names `org_user_ids`) that answers today, the narrowing this record forbids. Compiling the subquery in its own dialect is a later card in that package's lane; until then the floor holds |
+
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB is history from 19.2 on, which ships
+> without either driver (maintainer's decision of 2027-01-01).
 
 - **Chosen up front.** The engine picks the leaf or the floor before the driver call, from a declaration the driver
   makes and the engine consults. â›” It never catches a refusal and retries with the array (ADR-0139 D5: "the probe is

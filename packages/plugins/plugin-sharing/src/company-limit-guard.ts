@@ -50,18 +50,12 @@
  * ## Two writes at the same moment
  *
  * Bound with `requireTransaction`, the guard runs in the transaction of the
- * write and first locks the organization's row, where the driver has row locks.
- * A second write that could add a company waits there until the first has
- * committed. The engine reads at READ COMMITTED, so it then counts the company
- * the first one added. SQLite has one writer.
+ * write and first holds the organization (`organization-hold.ts`). A second
+ * write that could add a company waits there until the first has committed, and
+ * then counts the company the first one added.
  *
  * Each write counts by itself, and the log says so once, where nothing can be
- * held: a write of a unit that has no transaction, a driver with no row locks, a
- * unit stored with no organization, seed data written while the server starts, a
- * deployment with no organization records, an organization that is not found, and
- * one on another datasource than its units. A write has no transaction where the
- * driver has none, and where the units are not on the default datasource, the
- * only one the engine opens a transaction on.
+ * held: that file lists the cases.
  *
  * ## When it is bound
  *
@@ -79,12 +73,12 @@ import {
 import type { IMultiCompanyGate } from '@objectstack/spec/contracts';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import { validationFailure } from '@objectstack/types';
+import { organizationHold, type OrganizationHoldEngine, type OrganizationHoldOptions } from './organization-hold.js';
 
 export const COMPANY_LIMIT_GUARD_PACKAGE = 'plugin-sharing:company-limit-guard';
 export const COMPANY_LIMIT_REACHED = 'COMPANY_LIMIT_REACHED';
 
 const UNIT_OBJECT = 'sys_business_unit';
-const ORGANIZATION_OBJECT = 'sys_organization';
 const PARENT_FIELD = 'parent_business_unit_id';
 const ORGANIZATION_FIELD = 'organization_id';
 const COMPANY = 'company';
@@ -100,7 +94,7 @@ const SCOPE_KEY = '__companyLimitGuard';
 type Row = Record<string, unknown>;
 
 /** The engine as far as the guard uses it. */
-export interface CompanyLimitEngine {
+export interface CompanyLimitEngine extends OrganizationHoldEngine {
   registerHook(
     event: string,
     handler: (ctx: any) => Promise<void>,
@@ -113,21 +107,13 @@ export interface CompanyLimitEngine {
     },
   ): void;
   unregisterHooksByPackage(packageId: string): number;
-  find(object: string, query?: any, options?: { lockRows?: boolean }): Promise<any[]>;
-  getSchema?(object: string): unknown;
-  getDriverForObject?(object: string): unknown;
   systemWriteOrganization?(): Promise<{ kind: string; organizationId?: string }>;
 }
 
-export interface CompanyLimitGuardOptions {
+export interface CompanyLimitGuardOptions extends OrganizationHoldOptions {
   /** The registered gate, looked up at every question: `undefined` where none is, a throw where one is and cannot be had. */
   readonly gate: () => Promise<IMultiCompanyGate | undefined>;
-  /** Run the guard in the transaction of the write. Only where `canRequireTransaction` answers `true`. */
-  readonly requireTransaction?: boolean;
-  /** Bound for the writes made while the server starts, before it is known whether the database has transactions. */
-  readonly starting?: boolean;
   readonly translator?: () => ValidationMessageTranslator | undefined;
-  readonly logger?: Partial<Record<'warn' | 'info' | 'debug', (message: string, meta?: Record<string, unknown>) => void>>;
 }
 
 /** How many companies are allowed, or that nobody could say. */
@@ -273,43 +259,10 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
     ...(ctx?.transaction != null ? { transaction: ctx.transaction } : {}),
   });
 
-  const unheld = new Set<string>();
-  /** Say once per binding that companies were counted with nothing holding their organization, and why. */
-  const countedWithoutHold = (level: 'warn' | 'info' | 'debug', reason: string, organizationId: string | null): void => {
-    if (unheld.has(reason)) return;
-    unheld.add(reason);
-    options.logger?.[level]?.(
-      `[company-limit] The companies of an organization were counted without a lock: ${reason}. `
-      + 'Two writes at the same moment may each add one.',
-      { organizationId },
-    );
-  };
-
-  /** Hold the organization's row until the write commits: see "Two writes at the same moment". */
-  const holdOrganization = async (ctx: any, organizationId: string | null): Promise<void> => {
-    if (organizationId === null) return countedWithoutHold('debug', 'the unit is stored with no organization', organizationId);
-    if (options.requireTransaction !== true) {
-      return options.starting === true
-        ? countedWithoutHold('debug', 'the server is starting', organizationId)
-        : countedWithoutHold('info', 'a write of a business unit has no transaction here', organizationId);
-    }
-    if (!engine.getSchema?.(ORGANIZATION_OBJECT)) {
-      return countedWithoutHold('debug', 'this deployment has no organization records', organizationId);
-    }
-    const driver = engine.getDriverForObject?.(ORGANIZATION_OBJECT) as { supports?: { lockRows?: boolean } } | undefined;
-    if (driver !== engine.getDriverForObject?.(UNIT_OBJECT)) {
-      return countedWithoutHold('warn', 'the organization is on another datasource than its business units', organizationId);
-    }
-    if (driver?.supports?.lockRows !== true) return countedWithoutHold('info', 'the database has no row locks', organizationId);
-    const held = await engine.find(
-      ORGANIZATION_OBJECT,
-      { where: { id: organizationId }, fields: ['id'], context: contextFor(ctx, organizationId) },
-      { lockRows: true },
-    );
-    if (!Array.isArray(held) || held.length === 0) {
-      countedWithoutHold('warn', 'the organization the unit names was not found', organizationId);
-    }
-  };
+  /** See "Two writes at the same moment". */
+  const holdOrganizations = organizationHold(engine, options, (reason) =>
+    `[company-limit] The companies of an organization were counted without a lock: ${reason}. `
+    + 'Two writes at the same moment may each add one.');
 
   /**
    * The organization a new unit that names none is stored in: the engine's own
@@ -383,16 +336,13 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
 
     await landAll(ctx, state, unit);
     // A unit that changes organization can add a company to the one it leaves too: a group whose only company it takes
-    // out of the tree is a company itself again. One order for both, so that two such writes never hold one each.
+    // out of the tree is a company itself again.
     const organizations = [idOf(unit.organization_id)];
     if (!insert && changes(ORGANIZATION_FIELD)) organizations.push(idOf(before[ORGANIZATION_FIELD]));
     for (const organizationId of organizations) refuseElsewhere(ctx, organizationId);
-    organizations.sort((a, b) => ((a ?? '') < (b ?? '') ? -1 : 1));
-    for (const organizationId of organizations) {
-      if (state.stored.has(organizationId)) continue;
-      await holdOrganization(ctx, organizationId);
-      state.stored.set(organizationId, new StoredUnits(read(organizationId), organizationId));
-    }
+    const unread = organizations.filter((organizationId) => !state.stored.has(organizationId));
+    await holdOrganizations(ctx, unread);
+    for (const organizationId of unread) state.stored.set(organizationId, new StoredUnits(read(organizationId), organizationId));
     const next = new Map(state.written).set(id, unit);
     for (const organizationId of organizations) {
       const stored = state.stored.get(organizationId)!;

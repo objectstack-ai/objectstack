@@ -41,6 +41,9 @@
  *   `$ne`, a single value), or a bound by another field of the record
  *   (`{ $field }`): no one start and end can be read from it.
  *
+ * [#47078] One condition whose own two bounds are the wrong way round is refused
+ * as such a `dateRange` is ({@link assertBalancePeriodInOrder}).
+ *
  * ## The cube door
  *
  * `POST /analytics/query` and `/analytics/sql` address the registered cube and
@@ -57,6 +60,7 @@ import type { Cube, FilterCondition } from '@objectstack/spec/data';
 import type { Dataset } from '@objectstack/spec/ui';
 import { datasetInvalidError, invalidMemberError } from './dataset-refusal.js';
 import type { BalanceAxis } from './balance-buckets.js';
+import { assertWindowInOrder } from './date-range-order.js';
 import { cubeMemberColumn } from './filter-axis-bounds.js';
 import { scopedMeasureKey } from './scoped-measure-key.js';
 import { lowerAnalyticsWhere } from './strategies/filter-normalizer.js';
@@ -269,6 +273,46 @@ export function balanceQueryOf(
     read,
   };
 }
+
+/**
+ * [#47078] Refuse a filter whose period for one of these balances is the wrong
+ * way round, as `assertDateRangesInOrder` refuses such a `dateRange`. Without a
+ * balance the filter matches nothing and its answer says so; a balance answers
+ * a believable number at each end.
+ *
+ * Judged are the two bounds of ONE condition (`{ $gte, $lte }`, `$between`),
+ * which somebody wrote together. Two conditions that do not meet are two
+ * periods, a widget's and its dashboard's, and are answered.
+ *
+ * ⛔ Ask it of the filter as it arrived, its date macros still written: once they
+ * are read, a period that is only empty today looks like two days typed wrong.
+ */
+export function assertBalancePeriodInOrder(cube: Cube, balances: readonly BalanceMeasureSpec[], runtimeFilter: unknown): void {
+  const columns = new Set(balances.map((balance) => cubeMemberColumn(cube, balance.dimension)));
+  const judged = new Set<string>();
+  const walk = (node: Record<string, unknown>): void => {
+    for (const [key, value] of Object.entries(node)) {
+      if (key === '$and' && Array.isArray(value)) {
+        for (const member of value) if (isPlainObject(member)) walk(member);
+      } else if (!key.startsWith('$') && isPlainObject(value) && columns.has(cubeMemberColumn(cube, key))) {
+        const bounds: Record<'lower' | 'upper', unknown[]> = { lower: [], upper: [] };
+        for (const [op, operand] of Object.entries(value)) {
+          if (op in BOUND_SIDE) bounds[BOUND_SIDE[op as BalanceBound['op']]].push(operand);
+          else if (op === '$between' && Array.isArray(operand) && operand.length === 2) {
+            bounds.lower.push(operand[0]);
+            bounds.upper.push(operand[1]);
+          }
+        }
+        for (const lower of bounds.lower) for (const upper of bounds.upper) assertWindowInOrder(asWritten(lower), asWritten(upper), judged);
+      }
+    }
+  };
+  const lowered = lowerAnalyticsWhere({ where: runtimeFilter });
+  if (lowered) walk(lowered);
+}
+
+/** A bound given in-process as a `Date`, as the text a request spells it in. */
+const asWritten = (bound: unknown) => (bound instanceof Date && !Number.isNaN(bound.getTime()) ? bound.toISOString() : bound);
 
 /** The `AnalyticsQuery` key that says the bounds of its balance measures are in its `where`. */
 const ANALYTICS_BALANCE_APPLIED: unique symbol = Symbol.for('objectstack.analytics.balanceApplied');

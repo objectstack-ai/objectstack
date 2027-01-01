@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { retiredKey } from '../shared/retired-key';
 import { strictObject } from '../shared/strict-object';
 import { WORK_CALENDAR_CODE_PATTERN } from '../data/work-calendar';
 import { APPROVER_VALUE_SOURCES } from './approver-value-sources';
@@ -258,50 +259,36 @@ export {
 } from './approver-value-sources';
 
 // ==========================================================================
-// [ADR-0105 D9] Cross-organization approver targeting
+// [ADR-0105 D9] An approver's `organization`, retired
 // ==========================================================================
 
 /**
- * Symbolic organization references usable as an approver's `organization`
- * (ADR-0105 D9).
+ * The prescription for an approver's retired `organization` key.
  *
- * Flow metadata is PORTABLE — the same flow deploys to dev, staging and every
- * customer environment — while an organization id is DATA, minted per
- * deployment. A literal id in a flow is therefore unportable by construction,
- * and an AI author cannot know one at authoring time. These symbols express
- * the two common intents against the D6 grouping tree instead, so the usual
- * cases need no deployment knowledge at all:
+ * ADR-0105 D9's cross-organization look-up worked under the `group` tenancy
+ * posture, which no deployment can request any more, and in a stack that runs
+ * without a tenancy service. Without it every
+ * approver is looked up in the request's own organization, so the key is
+ * refused wherever it is written: it is never dropped in silence, and nothing
+ * removes it automatically, because an approver that asked another
+ * organization's people has to be named again by somebody who knows the
+ * process. Hence no D2 conversion, and no migrate command in this sentence.
  *
- *   - `$root`   — the group organization: walk `parent_organization_id` up from
- *                 the request's organization to the top. "Escalate to group."
- *   - `$parent` — exactly one level up. Division-level sign-off in a three-tier
- *                 group (group → division → plant).
- *
- * A slug (any other value) names a specific organization and covers the shapes
- * the symbols cannot: a SIBLING org, e.g. a shared-services centre that
- * approves payables for every plant. That is also why D9's legality rule is
- * "shares a root", not "is an ancestor".
+ * Said by the tombstone on {@link ApprovalNodeApproverSchema}, by the retired
+ * `org` spelling of the key, and by the approval node at run time when it
+ * looks up an approver that carries the key.
  */
-export const APPROVER_ORG_SYMBOLS = ['$root', '$parent'] as const;
-export type ApproverOrgSymbol = (typeof APPROVER_ORG_SYMBOLS)[number];
+export const APPROVER_ORGANIZATION_RETIRED =
+  '`ApprovalNodeApprover.organization` was removed in @objectstack/spec 19.2.0 (ADR-0105 D9) — '
+  + 'an approver is always looked up in the organization the request belongs to, and cannot be taken from '
+  + 'another one. Delete `organization` from this approver, and check that its `type` and `value` name somebody '
+  + 'of that organization. To have one company\'s request approved by somebody at the group, keep the companies '
+  + 'as business units of one organization and name the group\'s position as the approver.';
 
 /**
- * Whether an approver type resolves people through an ORGANIZATION-SCOPED
- * directory — i.e. whether `organization` (ADR-0105 D9) means anything for it.
- *
- * `user` / `field` / `manager` name a person directly or derive one from the
- * record, so they are org-agnostic: an `organization` on them is not a narrower
- * routing, it is a misunderstanding, and the lint says so rather than silently
- * ignoring it. `team` is org-agnostic for RETARGETING too — it consults no
- * org-scoped directory, so an `organization` on it has nothing to redirect and
- * is refused the same way (unlike position / membership-tier / department,
- * which all do); its expansion is nonetheless screened to the REQUEST's
- * organization on the team's own `sys_team.organization_id` (#10230), so this
- * flag is about targeting, not tenancy.
- *
- * `satisfies` keeps this exhaustive for the same reason
- * {@link APPROVER_VALUE_BINDINGS} is: a new {@link ApproverType} must state
- * whether cross-org targeting applies to it, or this file fails to compile.
+ * Which approver types the retired `organization` key applied to. Nothing reads
+ * it any more: it goes with the last slice of the retirement, where the rest of
+ * the vocabulary and the ADR-0142 line that names it change together.
  */
 export const APPROVER_ORG_SCOPED = {
   user: false,
@@ -312,18 +299,10 @@ export const APPROVER_ORG_SCOPED = {
   department: true,
   manager: false,
   field: false,
-  // [ADR-0142 D6] A queue is an organization's: it resolves, and its members
-  // expand, in the request's organization or the one `organization` targets.
   queue: true,
   expression: true,
-  // No directory and no organization: platform standing is deployment-wide.
   platform_admin: false,
 } as const satisfies Record<z.infer<typeof ApproverType>, boolean>;
-
-/** Does `organization` (ADR-0105 D9) apply to this approver type? */
-export function approverTypeIsOrgScoped(type: string): boolean {
-  return (APPROVER_ORG_SCOPED as Record<string, boolean>)[canonicalApproverType(type)] ?? false;
-}
 
 // ==========================================================================
 // Approval as a Flow Node (ADR-0019, canonical)
@@ -436,10 +415,12 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
     aliases: {
       approver: 'value',
       userid: 'value',
-      org: 'organization',
       grouplabel: 'group',
       expandas: 'resolveAs',
     },
+    // The short spelling answered `organization`; with that key retired it
+    // answers what the key does.
+    guidance: { org: APPROVER_ORGANIZATION_RETIRED },
     history:
       'Until this shape was closed, these were dropped silently — the approver still parsed, so the ' +
       'request could route to the wrong slate without a diagnostic.',
@@ -550,48 +531,8 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
     + 'step needs approval from every group (e.g. "legal", "finance"). Read only when approvers combine '
     + 'per group.',
   ),
-  /**
-   * [ADR-0105 D9] Which organization's directory this approver is resolved
-   * AGAINST. Default (omitted): the request's own organization — today's
-   * behaviour, unchanged.
-   *
-   * This separates two things one organization id used to do at once: WHERE
-   * THE REQUEST LIVES and WHERE ITS APPROVERS ARE LOOKED UP. A group CFO holds
-   * her `cfo` position in the GROUP organization while the purchase order
-   * lives in the PLANT organization; without this field
-   * `expandPositionUsers('cfo', <plant>)` finds nobody and the slot routes
-   * into `onEmptyApprovers`.
-   *
-   * Declared per APPROVER, not per node, so one node can require a plant
-   * manager AND a group CFO in parallel (`behavior: 'per_group'`). A node-level
-   * default is a strict special case of this and can be added later as sugar;
-   * the reverse is not true.
-   *
-   * Values: `$root` / `$parent` (see {@link APPROVER_ORG_SYMBOLS}) or an
-   * organization SLUG. Slugs are used rather than ids because flow metadata is
-   * portable across environments and ids are not.
-   *
-   * Bounded, not free: the target must share a `parent_organization_id` root
-   * with the request's organization (ADR-0105 D6 grouping metadata), so this is
-   * a route WITHIN one group — never a channel to an unrelated tenant. Applies
-   * only to org-scoped approver types ({@link APPROVER_ORG_SCOPED}) and only
-   * under the `group` tenancy posture; elsewhere the runtime refuses rather
-   * than silently ignoring, so a posture migration cannot quietly reroute
-   * approvals.
-   *
-   * The description below is the Organization column's help in the Studio
-   * inspector, so it opens with what the setting does to the request, in the
-   * admin's words; the decision id lives here, never in that string.
-   */
-  organization: z.string().optional().meta({
-    description:
-      "Look this approver up in another organization of the same group instead of the request's own, "
-      + 'for example a group CFO approving a plant\'s purchase order. Leave it empty to use the request\'s '
-      + 'organization. To look elsewhere, name the top organization of the group (written `$root`), the '
-      + "organization directly above the request's own (written `$parent`), or one particular organization "
-      + 'by its slug.',
-    xRef: { kind: 'organization', symbols: [...APPROVER_ORG_SYMBOLS] },
-  }),
+  /** Retired: see {@link APPROVER_ORGANIZATION_RETIRED}. */
+  organization: retiredKey(APPROVER_ORGANIZATION_RETIRED),
 }));
 export type ApprovalNodeApprover = z.input<typeof ApprovalNodeApproverSchema>;
 

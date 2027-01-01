@@ -1870,11 +1870,11 @@ export const FlowSchema = lazySchema(() => strictObject(
       const type: unknown = (node as { type?: unknown } | null)?.type;
       if (typeof type !== 'string') return;
       for (const refusal of flowNodeConfigRefusals(type, (node as { config?: unknown }).config)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [...graph.path, 'nodes', index, 'config', ...ledgerPathSegments(refusal.path)],
-          message: refusal.message,
-        });
+        const path = [...graph.path, 'nodes', index, 'config', ...ledgerPathSegments(refusal.path)];
+        // A flow already published or stored loads past a tolerated rule with a
+        // finding; every other parse refuses it, as it refuses the rest.
+        if (refusal.atRestRule) reportAtRestToleratedRule(ctx, refusal.atRestRule, { path, message: refusal.message });
+        else ctx.addIssue({ code: 'custom', path, message: refusal.message });
       }
     });
   }

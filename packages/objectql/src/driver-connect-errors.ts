@@ -291,6 +291,12 @@ export const DATASOURCE_UNAVAILABLE_CODE = 'ERR_DATASOURCE_UNAVAILABLE' as const
  */
 export class DatasourceUnavailableError extends Error {
   readonly code = DATASOURCE_UNAVAILABLE_CODE;
+  /**
+   * [#47409] The status half of the ADR-0112 envelope. Without it only a door
+   * that knows this code by name answered `503`; every other one (both
+   * analytics doors among them) read an undeclared fault and answered `500`.
+   */
+  readonly status = 503;
 
   constructor(
     public readonly datasource: string,

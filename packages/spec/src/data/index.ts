@@ -305,6 +305,9 @@ export * from './autonumber-format';
 export * from './url-value';
 // The shape of a `phone` field's value, one pattern for the server and the forms.
 export * from './phone-value';
+// The branded `$icontains` comparand `$search` writes on a `phone` field: the
+// digits, compared without the signs of either spelling.
+export * from './phone-digits';
 export * from './validation.zod';
 export * from './hook.zod';
 export * from './hook-body.zod';

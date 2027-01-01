@@ -2107,6 +2107,7 @@ const zh = {
         placeholder: '选一个字段',
         addLayer: '再分一层',
         removeLayer: '去掉这一层',
+        hideSubtotals: '不显示小计',
         hideZeroRows: '不列出所有数字都为 0 的行',
       },
       chart: {

@@ -107,7 +107,7 @@ import {
   computeStoredExpressions, declaredDatetimeLowering, foldEngineOptionAliases, formulaValuesFor, hydrateWriteFormulas,
   lowerWhereFilterArray, masterIdOf, planFormulaProjection, planStoredExpressions, rejectUnknownEngineOptions,
   storedExpressionsReading,
-  replacedStoredExpressionFields, settleBulkStoredExpressions, shouldSkipStateMachine, staticReadonlyStoredView,
+  replacedStoredExpressionFields, servedAsStored, settleBulkStoredExpressions, shouldSkipStateMachine, staticReadonlyStoredView,
   stripComputedWriteFields, undeclaredWriteFieldErrors, updateStaticReadonlySubject, writeFailureLogMeta,
   callerInputRefusalLogMeta,
 } from './engine-top-level.js';
@@ -2030,11 +2030,13 @@ export class UpdateFacet {
                }
                // [#46080][#46864] The judgement put off above, on the value stored and still ahead of the strict
                // verdict. As on the predicate branch: on a copy in the stored list form, and not where the row
-               // holds the value already, unless the caller sent one.
+               // holds the value already, unless the caller sent one. [#46958] A list is compared by its
+               // members, and one value an earlier release stored bare counts as the list it stands for.
                if (computedNames.size > 0) {
                  const stored = hookContext.input.data as Record<string, unknown>;
+                 const held = inStoredMultiValueShape(priorRecord ?? {});
                  judgeValues(inStoredMultiValueShape(stored), (name) => computedNames.has(name)
-                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !Object.is(stored[name], priorRecord?.[name])));
+                   && (Object.prototype.hasOwnProperty.call(suppliedValues, name) || !servedAsStored(stored[name], held[name])));
                }
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
@@ -2927,6 +2929,7 @@ export class UpdateFacet {
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
                          // [#46847] The count names no row. `updateEach` runs this on a stand-in, which holds the row and takes one write.
                          every: !fresh,
+                         unmatched: 0,
                          ...(bulkPerRowRows?.length === 1 && driver === this.facade['getDriver'](object) && {
                            compare: async (links: Readonly<Record<string, unknown>>) =>
                              await driver.updateMany!(object, holdingLinks(reach, links), hookContext.input.data as Record<string, unknown>, reachOptions) || undefined,

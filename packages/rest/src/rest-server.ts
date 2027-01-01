@@ -6491,8 +6491,8 @@ export class RestServer {
 
         let permitted: ReadonlySet<string> | undefined;
         let projection: TemplateProjectionSource = 'none';
+        const security = await this.resolveSecurityService(environmentId, req);
         if (!explicitFields || explicitFields.length === 0) {
-            const security = await this.resolveSecurityService(environmentId, req);
             const answer = await resolveTemplateProjection(security, objectName, context);
             if (answer.source === 'unanswered') {
                 // Declared 5xx: a fault, sanitised and logged — never read
@@ -6540,8 +6540,21 @@ export class RestServer {
             ? await this.resolveMessageTranslator(environmentId, req).catch(() => undefined)
             : undefined;
         const unitName = readsUnitNames ? (code: string) => importUnitName(code, context?.locale, translate) : undefined;
+        // The help text is shown for a field the caller may read, as the object's
+        // own definition is (ADR-0106). No answer, or a failed one, shows none
+        // and the file is served.
+        let describable: ReadonlySet<string> | undefined;
+        if (security) {
+            try {
+                describable = new Set(await security.getReadableFields?.(objectName, context) ?? []);
+            } catch (error) {
+                logWarn('The fields the caller may read could not be determined: the import template is served without the help text of its fields.',
+                    { object: objectName, error: error instanceof Error ? error.message : String(error) });
+                describable = new Set();
+            }
+        }
         const label = typeof schema.label === 'string' && schema.label.length > 0 ? schema.label : objectName;
-        return { schema, label, projection, columns: describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName }) };
+        return { schema, label, projection, columns: describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName, describable }) };
     }
 
     /**
