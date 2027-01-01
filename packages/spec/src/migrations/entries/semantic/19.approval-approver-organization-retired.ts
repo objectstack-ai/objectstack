@@ -21,8 +21,8 @@ export const entry: SemanticMigration = {
     + 'the companies as business units of one organization and name the group\'s position: '
     + '`{ type: \'position\', value: \'cfo\', organization: \'$root\' }` becomes `{ type: \'position\', value: \'cfo\' }`.',
   reason:
-    'The key looked an approver up in another organization of the same group, which only the `group` tenancy '
-    + 'posture allowed, and no deployment can request that posture any more. Under `single` and `isolated` the '
+    'The key looked an approver up in another organization of the same group, under the `group` tenancy '
+    + 'posture, which no deployment can request any more, and in a stack that runs without a tenancy service. Under `single` and `isolated` the '
     + 'step fails when it looks up an approver that carries it. Now a check, a build, a save and a publish refuse the key too. A flow '
     + 'already stored or installed keeps running: it loads with one finding for each such approver, and only the '
     + 'step that carries the key fails, when it looks up that approver. Nothing deletes the key: without it the step asks people of another '

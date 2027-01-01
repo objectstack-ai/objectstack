@@ -104,7 +104,7 @@ describe('jsonSchemaToFlowFields', () => {
     ]);
   });
 
-  it('gives a retired item key (`{ not: {} }`) no column, and keeps its siblings', () => {
+  it('marks a retired item key (`{ not: {} }`) as retired, and leaves its siblings alone', () => {
     const fields = jsonSchemaToFlowFields({
       type: 'object',
       properties: {
@@ -121,7 +121,9 @@ describe('jsonSchemaToFlowFields', () => {
         },
       },
     })!;
-    expect(fields.find((f) => f.id === 'rows')!.columns!.map((c) => c.key)).toEqual(['value', 'group']);
+    expect(fields.find((f) => f.id === 'rows')!.columns!.map((c) => [c.key, c.kind, c.retired])).toEqual([
+      ['value', 'text', undefined], ['organization', 'text', true], ['group', 'text', undefined],
+    ]);
   });
 
   it('maps an array-of-object into an objectList with columns', () => {

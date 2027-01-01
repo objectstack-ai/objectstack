@@ -111,8 +111,8 @@ describe('an approver\'s `organization`: a flow already stored', () => {
     );
   });
 
-  it('any other finding beside it still refuses the flow at rest', () => {
-    for (const config of [{ ...carrying, bogus: 1 }, { approvers: [{ ...CFO, org: '$root' }] }]) {
+  it('any other finding beside it, or a value that is not text, still refuses the flow at rest', () => {
+    for (const config of [{ approvers: [{ ...CFO, organization: 42 }] }, { approvers: [{ ...CFO, organization: null }] }, { ...carrying, bogus: 1 }, { approvers: [{ ...CFO, org: '$root' }] }]) {
       expect(parseAtRest(FlowSchema, flowWith(config)).success).toBe(false);
     }
   });

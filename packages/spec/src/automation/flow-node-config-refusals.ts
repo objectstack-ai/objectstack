@@ -215,14 +215,20 @@ function ledgerPathOf(path: ReadonlyArray<PropertyKey>): string {
  * builtin, only where {@link builtinValueJudged} holds (#21898).
  */
 function absentAt(config: Readonly<Record<string, unknown>>, path: ReadonlyArray<PropertyKey>): boolean {
-  let parent: unknown = config;
-  for (const segment of path.slice(0, -1)) {
-    if (parent === null || typeof parent !== 'object') return false;
-    parent = (parent as Record<PropertyKey, unknown>)[segment as PropertyKey];
-  }
+  const parent = valueAt(config, path.slice(0, -1));
   if (parent === null || typeof parent !== 'object') return false;
   const last = path[path.length - 1] as PropertyKey;
   return (parent as Record<PropertyKey, unknown>)[last] === undefined;
+}
+
+/** The authored value at a path, `undefined` where the path leaves the objects. */
+function valueAt(config: unknown, path: ReadonlyArray<PropertyKey>): unknown {
+  let value = config;
+  for (const segment of path) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = (value as Record<PropertyKey, unknown>)[segment];
+  }
+  return value;
 }
 
 /**
@@ -520,10 +526,11 @@ function isRetiredKeyIssue(issue: { readonly code: string }): boolean {
  * raises such a refusal through `reportAtRestToleratedRule`, so a flow already
  * published or stored loads past it with a finding, and every other parse
  * refuses it. Read off the contract's own issue, a tombstone's with that key's
- * sentence, so no second reading of where an approver may sit exists here.
+ * sentence, so no second reading of where an approver may sit exists here. Only
+ * text is tolerated: the key never took another kind of value.
  */
-function atRestRuleOfIssue(issue: { readonly code: string; readonly message: string }): AtRestToleratedRuleId | undefined {
-  return isRetiredKeyIssue(issue) && issue.message === APPROVER_ORGANIZATION_RETIRED
+function atRestRuleOfIssue(issue: { readonly code: string; readonly message: string }, value: unknown): AtRestToleratedRuleId | undefined {
+  return typeof value === 'string' && isRetiredKeyIssue(issue) && issue.message === APPROVER_ORGANIZATION_RETIRED
     ? APPROVER_ORGANIZATION_RULE_ID
     : undefined;
 }
@@ -651,19 +658,24 @@ type RefusalClosing = 'value' | 'key' | 'none';
  * body-less legacy `loop` (#21982): the run would not fail there, but nothing
  * reads the key, and `registerFlow` refused the flow on it before the build
  * doors did, so the sentence says that instead.
+ *
+ * `lookedUp` is an approver's retired `organization`: the step carries it past
+ * that parse and fails only when it looks that approver up, so that is said.
  */
 function nodeConfigRefusedByContractMessage(
   nodeType: string,
   key: string,
   contractMessage: string,
   closing: RefusalClosing,
-  parsedAtRun = true,
+  parsedAtRun: boolean | 'lookedUp' = true,
 ): string {
   const reason = contractMessage.trim();
   return (
     `This \`${nodeType}\` node's config is refused at \`${key}\` by the ${nodeType} contract: `
     + `${/[.!?]$/.test(reason) ? reason : `${reason}.`} `
-    + (parsedAtRun
+    + (parsedAtRun === 'lookedUp'
+      ? 'The step fails when it looks this approver up; the config is metadata, and re-running changes nothing.'
+      : parsedAtRun
       ? 'Its executor parses the config against that contract before it does anything else and refuses the '
         + 'node on any finding, so every run that reached this node would fail there; the config is metadata, '
         + 'and re-running changes nothing.'
@@ -922,11 +934,11 @@ export function flowNodeConfigRefusals(nodeType: string, config: unknown): FlowN
     if (!absent) {
       // A tombstone's own sentence is the remedy: no value is accepted there.
       const closing = issue.code !== 'custom' && !isRetiredKeyIssue(issue) ? 'value' : 'none';
-      const atRestRule = atRestRuleOfIssue(issue);
+      const atRestRule = atRestRuleOfIssue(issue, valueAt(authored, issue.path));
       out.push({
         code: 'node-config-refused-by-contract',
         params: { nodeType, key },
-        message: nodeConfigRefusedByContractMessage(nodeType, key, issue.message, closing),
+        message: nodeConfigRefusedByContractMessage(nodeType, key, issue.message, closing, atRestRule ? 'lookedUp' : true),
         source: '',
         path: key,
         ...(atRestRule ? { atRestRule } : {}),

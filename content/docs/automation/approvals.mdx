@@ -264,8 +264,8 @@ the approval step that carries the key fails, when it looks up that approver. A
 request that is already open keeps its approvers and can be decided.
 
 Take `organization` off the approver, then check that its `type` and `value` name
-somebody of the request's own organization. In Studio, remove the approver and add
-it again.
+somebody of the request's own organization. In Studio, clear **Organization** on
+the approver; it is shown only where it is still set.
 
 To have one company's request signed off by somebody at the group, model the
 companies as [business units of one organization](/docs/permissions/group-of-companies)
@@ -562,9 +562,8 @@ its members can do with the records parked in it, is in
 [Queues and assignment rules](/docs/automation/queues-and-assignment-rules). `field`, `manager`, and `expression` resolve against the record's
 **live** state at node entry; `manager` additionally depends on
 `sys_user.manager_id`, which a platform admin sets from **Setup → Users → ⋯ →
-Set Manager** — see [the `manager` callout above](#3-the-approval-node). `position`, `department`,
-`org_membership_level`, `queue` and `expression` may additionally name which
-organization's directory resolves them — see
+Set Manager** — see [the `manager` callout above](#3-the-approval-node). Every approver is
+looked up in the organization the request belongs to — see
 [Approving across organizations](#cross-org-approvers).
 
 A `position` or `queue` name is not checked when the flow is saved: positions and

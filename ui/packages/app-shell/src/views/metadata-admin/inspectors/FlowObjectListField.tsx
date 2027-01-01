@@ -115,6 +115,16 @@ function numberCell(raw: string): number | '' {
   return Number.isFinite(n) ? n : '';
 }
 
+/**
+ * Does this row draw this column? A retired key is drawn only where the stored
+ * item has a value: nothing new is authored there, and a value that is there is
+ * shown, kept by an edit beside it, and cleared by the author.
+ */
+function showsColumn(col: FlowConfigColumn, row: Row): boolean {
+  const stored = row.source[col.key];
+  return !col.retired || (stored != null && stored !== '');
+}
+
 /** One column's cell, read from a stored item's value for that column. */
 function cellOf(col: FlowConfigColumn, v: unknown): Cell {
   if (col.kind === 'boolean') return v === true;
@@ -727,7 +737,7 @@ export function FlowObjectListField({
               </Button>
             </div>
             <div className="space-y-2 px-2.5 pb-2.5 pt-2">
-              {bodyCols.map((col) => {
+              {bodyCols.filter((col) => showsColumn(col, row)).map((col) => {
                 const cellRequired = requiredColumns?.has(col.key) === true;
                 return (
                   <div key={col.key} role="group" aria-label={col.label} className="space-y-1">
@@ -785,7 +795,7 @@ export function FlowObjectListField({
               </Button>
             </div>
             <div className="space-y-1.5">
-              {columns.map((col) => {
+              {columns.filter((col) => showsColumn(col, row)).map((col) => {
                 // A nested-list column (repeater-in-repeater) renders full-width
                 // as its own list editor, set off with a left rule. `stringList` /
                 // `numberList` reuse FlowStringListField; `objectList` recurses.

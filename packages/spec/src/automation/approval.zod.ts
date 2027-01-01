@@ -266,7 +266,8 @@ export {
  * The prescription for an approver's retired `organization` key.
  *
  * ADR-0105 D9's cross-organization look-up worked under the `group` tenancy
- * posture only, which no deployment can request any more. Without it every
+ * posture, which no deployment can request any more, and in a stack that runs
+ * without a tenancy service. Without it every
  * approver is looked up in the request's own organization, so the key is
  * refused wherever it is written: it is never dropped in silence, and nothing
  * removes it automatically, because an approver that asked another

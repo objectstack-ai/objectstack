@@ -188,20 +188,15 @@ describe('a stored flow with the retired `organization` on one approver', () => 
     expect((await svc.decide(request.id, { decision: 'reject', actorId: 'boss', comment: 'no' }, BOSS)).request.status).toBe('rejected');
   });
 
-  it.each([
-    ['a fallback approver, once the approvers name nobody', {
+  it('the step fails on a fallback approver, once the approvers name nobody', async () => {
+    const body = withFirstStep({
       approvers: [{ type: 'expression', value: 'null' }], onEmptyApprovers: 'fallback',
       fallbackApprovers: [{ ...BOSS_ENTRY, organization: '$root' }],
-    }, 'Delete `organization` from this approver'],
-    ['an approver beside another error of the config', {
-      approvers: [{ ...BOSS_ENTRY, organization: 42 }],
-    }, "Approval node 'manager' has invalid config"],
-  ])('the step fails on %s', async (_where, config, sentence) => {
-    const body = withFirstStep(config);
+    });
     automation.registerFlow(FLOW, body, undefined, { posture: 'at-rest' });
     await data.insert('fin_claim', { id: 'c1', title: 'Taxi', organization_id: ORG }, { context: SUBMITTER as any });
     await until(async () => (await automation.listRuns(FLOW))[0]?.status === 'failed');
-    expect(JSON.stringify((await automation.listRuns(FLOW))[0])).toContain(sentence);
+    expect(JSON.stringify((await automation.listRuns(FLOW))[0])).toContain('Delete `organization` from this approver');
     expect(await requests()).toEqual([]);
   });
 
