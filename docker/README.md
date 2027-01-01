@@ -105,8 +105,12 @@ first, from the old container's `/home/node/.objectstack`: `OS_AUTH_SECRET` is
 the contents of `auth-secret`, `OS_SECRET_KEY` the contents of `dev-crypto-key`,
 and the data is `data/objectstack.db`. The refusal prints these paths.
 
-Full variable catalog and reverse-proxy / multi-node guidance:
+More on these three values:
 [Self-Hosted Deployment](https://objectstack.ai/docs/deployment/self-hosting#when-the-three-are-not-set).
+Every variable:
+[Environment Variables](https://objectstack.ai/docs/deployment/environment-variables).
+Running it in production (Compose, Kubernetes, reverse proxy, several replicas,
+upgrades): [Docker](https://docs.objectos.ai/docs/deploy/docker) in the ObjectOS docs.
 
 ## Local build of this image
 

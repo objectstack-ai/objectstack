@@ -95,7 +95,6 @@ export const en: TranslationData = {
         group_routing_approvals: { label: 'Routing & Approvals' },
         group_audit_data: { label: 'Audit & Data' },
         group_company: { label: 'Company Settings' },
-        group_currency_units: { label: 'Currency & Units' },
         group_notifications: { label: 'Notifications' },
         group_login_security: { label: 'Login & Security' },
         group_integrations_dev: { label: 'Integrations & Developer' },

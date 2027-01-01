@@ -222,8 +222,7 @@ export class ExtensionsModule {
      * @param seedRunVariables the evaluation module's run-variable seed, read by the record-update preview.
      * @param evaluateCondition the engine's condition evaluator, read by the preview.
      * @param subflowTargets the enablement module's subflow-call reader, read by the preview.
-     * @param resolveConnectorInstanceFor the engine's connector-name resolution for a caller package, called by {@link ExtensionsModule.resolveConnectorInstance}.
-     * @param flowCallerPackage the engine's reader of the package that ships a run's flow, read by the same resolution.
+     * @param resolveConnectorInstanceOfRun the slot module's connector-name resolution for a run's flow, called by {@link ExtensionsModule.resolveConnectorInstance}.
      */
     constructor(
         private readonly collaborators: EngineCollaborators,
@@ -266,8 +265,7 @@ export class ExtensionsModule {
         private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly subflowTargets: EnablementModule['subflowTargets'],
-        private readonly resolveConnectorInstanceFor: FlowSlotsModule['resolveConnectorInstanceFor'],
-        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly resolveConnectorInstanceOfRun: FlowSlotsModule['resolveConnectorInstanceOfRun'],
     ) {}
 
     /** The engine's logger, off the collaborators holder. */
@@ -1428,7 +1426,7 @@ export class ExtensionsModule {
 
     /** `AutomationEngine#resolveConnectorInstance`; the method's docblock there is its contract. */
     resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
-        return this.resolveConnectorInstanceFor(connectorId, this.flowCallerPackage(context));
+        return this.resolveConnectorInstanceOfRun(connectorId, context);
     }
 
     /** `AutomationEngine#getConnectorOrigin`; the method's docblock there is its contract. */

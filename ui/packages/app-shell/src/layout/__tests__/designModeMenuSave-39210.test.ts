@@ -11,6 +11,9 @@
  * still deleted.
  */
 
+// Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
@@ -29,6 +32,7 @@ async function saveOver(stored: Record<string, unknown>, labels: Record<string, 
   const saved: unknown[] = [];
   const doors: Pick<AppMenuSaveDoors, 'client'> = {
     client: {
+      list: async () => [],
       layered: async () => ({ code: stored, effective: stored, overlayVersion: 'v1' }),
       save: async (_type, _name, body) => {
         saved.push(body);

@@ -57,7 +57,7 @@ vi.mock('./marketplace-install-local-purge.js', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./marketplace-install-local-purge.js')>()),
     purgeSeedRows: async (args: any) => { purgeCalls.push(args); return { deleted: 1, skipped: 0, errors: [] }; },
     countSeedRows: async (args: any) => { countCalls.push(args); return { count: 1, unidentified: 0 }; },
-    matchSeedRows: async (args: any) => { matchCalls.push(args); return { rows: [{ id: 'r1' }] }; },
+    matchSeedRows: async (args: any) => { matchCalls.push(args); return { rows: [{ id: 'r1' }], unclear: [] }; },
 }));
 
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';

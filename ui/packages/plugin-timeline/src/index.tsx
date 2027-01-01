@@ -112,7 +112,7 @@ const TimelineTime = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <time
     ref={ref}
-    className={cn("text-sm font-normal text-gray-500 mb-2 block", className)}
+    className={cn("text-sm font-normal text-muted-foreground mb-2 block", className)}
     {...props}
   />
 ))
@@ -124,7 +124,7 @@ const TimelineDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn("text-base text-gray-700", className)}
+    className={cn("text-base text-foreground/80", className)}
     {...props}
   />
 ))
@@ -174,7 +174,7 @@ const TimelineGanttHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex border-b bg-gray-50", className)}
+    className={cn("flex border-b bg-muted/30", className)}
     {...props}
   />
 ))
@@ -186,7 +186,7 @@ const TimelineGanttRowLabels = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("w-48 border-e bg-white", className)}
+    className={cn("w-48 border-e bg-background", className)}
     {...props}
   />
 ))

@@ -1041,7 +1041,8 @@ holders:
 | Who names the connector | Which instance it means |
 |:---|:---|
 | A flow's `connector_action` (`connectorId`) | The flow's own package's instance, else the one holder in the package's declared dependencies; refused, naming every candidate, when its reach holds two or holds it only outside |
-| A flow the environment authored | The environment's own instance, else the one package holder; refused, naming both, when two packages hold it |
+| A flow made in Studio and stored in a package | The environment's own instance, else the one package holder; when two packages hold it, resolved as the row above from the package that stores the flow |
+| A flow the environment authored, in no package | The environment's own instance, else the one package holder; refused, naming both, when two packages hold it |
 | A connector pull (`mapping.connectorSource.connector`) | Resolved as a flow is, from the package that holds the mapping (an environment mapping: as the environment's flow). A refused name fails the pull `409` (`connector_name_refused`); a name that resolves to a package with no live instance is `connector_not_registered`, never another package's instance |
 | The connection door, `/api/v1/automation/connectors/NAME/connection` | The one holder of the name; `409` naming both when two packages hold it |
 | The connection door at the namespace address, `/api/v1/automation/connectors/NS/NAME/connection` | The instance of the package of namespace `NS`: connect, read and revoke each package's connection there |

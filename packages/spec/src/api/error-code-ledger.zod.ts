@@ -1803,7 +1803,7 @@ export const ERROR_CODE_LEDGER = {
     'AUTOMATION_UNSCOPED_RUN_DATA_ACCESS',
     'EXECUTION_ERROR',
     'INVALID_SCREEN_INPUT',       // [#21724] resume input violates the suspended screen's declared field contract (400, retryable)
-    'INVALID_SIGNAL',             // resume signal writes engine-internal variables
+    'INVALID_SIGNAL',             // resume signal refused with the run left parked (400): it writes an engine-internal variable or a reserved key, names a branch the parked node does not have, supplies what the step does not ask for, or sends an `output` key with too many parts or whose place the run already holds
     // [#21106] The connector sync executor (`connector-pull.ts`,
     // `pullConnectorSource`) stamps this row and `UNSUPPORTED_TRANSFORM` below
     // onto `ConnectorPullError.code` through its local `refuse(code, status,
