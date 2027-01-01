@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { randomUUID } from 'node:crypto';
 import { ActionSchema } from '@objectstack/spec/ui';
 import { ID } from './sync-46467.fixture.js';
 
@@ -33,10 +34,22 @@ export class Doors {
   unrun: readonly string[] | undefined;
   /** Whether the server's config turns flows on; `undefined` is a server that does not say. */
   automation: boolean | undefined;
+  /** The ids of the metadata history, an entry for each change of a published item. */
+  readonly history: string[] = [];
+  /** The request at which the line to the server goes dead, and whether the server still does it. No later request gets through. */
+  cut: { at: (method: string, path: string) => boolean; done: boolean } | undefined;
+  private dead = false;
   private n = 0;
 
   save(key: string, body: unknown): void {
     this.items.set(key, { body: kept(key, body), version: `p${++this.n}` });
+    this.history.push(`${key} ${randomUUID()}`);
+  }
+
+  /** The line is back after a {@link cut}. */
+  back(): void {
+    this.cut = undefined;
+    this.dead = false;
   }
 
   fetch = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
@@ -44,8 +57,12 @@ export class Doors {
     const method = init.method ?? 'GET';
     const path = decodeURIComponent(url.pathname.replace('/api/v1', ''));
     this.before(method, path);
+    const cut = !this.dead && this.cut?.at(method, path);
+    if (cut) this.dead = true;
+    if (this.dead && !(cut && this.cut!.done)) throw new TypeError('fetch failed');
     if (method !== 'GET') this.writes.push(`${method} ${path}${url.search.replace(/[?&]package=[^&]*/, '').replace(/^&/, '?')}`);
     const answer = this.answer(method, path, url.searchParams, init.body ? JSON.parse(String(init.body)) : undefined, new Headers(init.headers).get('If-Match'));
+    if (cut) throw new TypeError('fetch failed');
     return new Response(JSON.stringify(answer.body), { status: answer.status });
   };
 
@@ -55,6 +72,10 @@ export class Doors {
     const [, root, type, name, tail] = path.split('/');
     if (root === 'security') return ok({ data: {} });
     if (root === 'discovery') return ok({ data: { capabilities: this.automation === undefined ? {} : { automation: { enabled: this.automation } } } });
+    if (root === 'data') {
+      const filter = query.get('filter');
+      return ok({ records: (filter ? this.history.filter((id) => id === JSON.parse(filter)[2]) : this.history.slice(-1)).map((id) => ({ id })) });
+    }
     if (root === 'packages') {
       if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
       if (!this.manifest) return no(404, 'RESOURCE_NOT_FOUND');
@@ -90,6 +111,7 @@ export class Doors {
       if (map === this.items && this.undeletable.has(key)) return no(403, 'FORBIDDEN');
       if (map.get(key)?.version !== pin) return no(409, 'METADATA_CONFLICT');
       map.delete(key);
+      if (map === this.items) this.history.push(`${key} ${randomUUID()}`);
       return ok({});
     }
     if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');

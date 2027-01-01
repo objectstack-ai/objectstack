@@ -310,7 +310,7 @@ async function push(folder: FolderFiles): Promise<readonly string[]> {
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: false });
   const { adopted } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
-  await sendPush(plan, { id: ID, server, reader, source, folder, state, served, adopted, allowDataLoss: new Set(), record: (next) => { state = next; } });
+  await sendPush(plan, { id: ID, server, reader, source, folder, state, served, adopted, stale: [], allowDataLoss: new Set(), record: (next) => { state = next; }, note: () => undefined });
   return plan.lines;
 }
 
