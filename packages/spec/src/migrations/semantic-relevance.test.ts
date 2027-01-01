@@ -147,6 +147,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:form-page-predicates-option-label-refused': ['forms', 'pages'],
   '19:form-required-hidden-by-identity-visible-when': ['forms'],
   '19:form-required-in-gated-section': ['forms'],
+  '19:grid-column-condition-root-refused': ['objects', 'objectExtensions', 'pages'],
   '19:hook-action-body-system-identity-assignment-update-by-id-refused': ['hooks', 'actions', 'objects'],
   '19:hook-action-text-key-optional-call-refused': ['hooks'],
   '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],

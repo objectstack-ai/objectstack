@@ -121,6 +121,7 @@ import { validateNestedComponentNodes } from './validate-nested-component-nodes.
 import { validatePrintPageBlocks } from './validate-print-page-blocks.js';
 import { validatePageVariables } from './validate-page-variables.js';
 import { validatePagePredicateBounds } from './validate-page-predicate-bounds.js';
+import { validatePageGridColumnConditions } from './validate-page-grid-column-conditions.js';
 import { validateResponsiveStyles } from './validate-responsive-styles.js';
 import { validateJsxPages } from './validate-jsx-pages.js';
 import { validateReactPages } from './validate-react-pages.js';
@@ -2872,6 +2873,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['page'],
     run: (stack) => validatePagePredicateBounds(stack),
+  },
+  // #46579 — the `visibleWhen` / `readonlyWhen` / `requiredWhen` of a line
+  // grid column written in a page (`record:line_items` `columns`, an
+  // `object-master-detail-form` detail's `columns`), refused for what the same
+  // column on an object's field group is refused for. Gating: the grid can
+  // never evaluate such a condition. The header object's fields come with the
+  // write at the page door, as for the field bindings above.
+  {
+    name: 'validatePageGridColumnConditions',
+    tier: 'gating',
+    input: 'normalized',
+    commands: ALL,
+    source: 'packages/lint/src/validate-page-grid-column-conditions.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
+    run: (stack) => validatePageGridColumnConditions(stack),
   },
   // #1874 — flow authoring anti-patterns. Advisory by default; a finding marked
   // `error` gates. Three do today: `flow-runas-unscoped` (#3760 — metadata the

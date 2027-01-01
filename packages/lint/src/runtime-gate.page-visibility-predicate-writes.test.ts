@@ -159,6 +159,8 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       ...FAMILY,
       // #24953 / #25002 — the props-bag CEL slots' bounds refusal, after the family.
       'validatePagePredicateBounds',
+      // #46579 — the conditions of a line grid column written in the page.
+      'validatePageGridColumnConditions',
       // A line table's total over an amount some line editors may not read (a warning).
       'validateFormTotalVisibility',
       // #40293 — a `object-grid` / `object-kanban` / `list-view` block's

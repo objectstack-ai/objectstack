@@ -1005,6 +1005,13 @@ export {
 } from './validate-page-predicate-bounds.js';
 export type { PagePredicateBoundsFinding } from './validate-page-predicate-bounds.js';
 
+// #46579 — a condition of a page-written line grid column that the grid cannot evaluate.
+export {
+  validatePageGridColumnConditions,
+  PAGE_GRID_COLUMN_CONDITION_INVALID,
+} from './validate-page-grid-column-conditions.js';
+export type { PageGridColumnConditionFinding } from './validate-page-grid-column-conditions.js';
+
 export {
   validateChartBindings,
   CHART_DIMENSION_UNKNOWN,
