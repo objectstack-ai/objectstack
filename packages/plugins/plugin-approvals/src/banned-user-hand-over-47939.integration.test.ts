@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { countUserAssignedWork, transferUserAssignedWork } from '@objectstack/core';
+import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
@@ -34,7 +35,7 @@ describe('[#47939] the approvals waiting on a banned user, handed over in the ba
     object: 'crm_deal', recordId: id, runId: `run_${id}`, nodeId: 'review', flowName: 'deal_review',
     config: { approvers: [{ type: 'user', value: approver }], behavior: 'first_response', ...extra } as any,
     submitterId, record: { id, title: id }, organizationId: ORG,
-  }, as(submitterId))).id as string;
+  }, as(submitterId)) as ApprovalRequestRow).id;
   const slateOf = async (id: string) => (await svc.getRequest(id, ADMIN))?.pending_approvers;
 
   beforeAll(async () => {
