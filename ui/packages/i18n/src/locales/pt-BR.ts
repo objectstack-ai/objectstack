@@ -1604,7 +1604,7 @@ const pt = {
     related: "Relacionados",
     relatedRecords: "{{count}} registros",
     relatedRecordOne: "{{count}} registro",
-    noRelatedRecords: "Nenhum registro relacionado encontrado",
+    noRelatedRecords: "Nenhum registro que você possa ver",
     loading: "Carregando…",
     copyToClipboard: "Copiar para área de transferência",
     copied: "Copiado!",
@@ -4604,7 +4604,7 @@ const pt = {
     yourApps: "As suas aplicações",
     showMoreApps: "Mais",
     showLess: "Mostrar menos",
-    continueEmpty: "Os itens que abrir aparecerão aqui.",
+    continueEmpty: "Os registros que abrir aparecerão aqui.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -4886,6 +4886,7 @@ const pt = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "Excluir este registro?",
     restoredNamed: '{{label}} "{{name}}" restaurado',
+    restoredEmptied: "Os vínculos com registros excluídos foram removidos de: {{fields}}.",
     restoreSuccess: "{{label}} restaurado com sucesso",
     restoreFailed: "Não foi possível restaurar {{label}}",
     deleteConfirmTitle: "Excluir {{label}} \"{{name}}\"?",
@@ -5675,42 +5676,6 @@ const pt = {
       productionLimitTitle: "Sua organização já tem um sistema",
       productionLimitBody: "Cada organização tem exatamente um sistema. Crie uma organização separada para ter outro, ou fale conosco sobre um acordo Enterprise.",
       contactSalesCta: "Falar com vendas",
-    },
-  },
-  cloudConnection: {
-    checking: "Verificando a conexão…",
-    retry: "Tentar novamente",
-    errors: {
-      expired: "A solicitação expirou antes de ser aprovada. Comece novamente.",
-      accessDenied: "A solicitação de conexão foi recusada. Comece novamente.",
-      bindFailed: "Falha ao vincular.",
-      deviceCodeFailed: "Falha na solicitação do código do dispositivo.",
-    },
-    waiting: {
-      popupOpened: "Aprove a conexão na janela que acabou de abrir — esta página se atualiza sozinha.",
-      polling: "Aguardando a aprovação no console da nuvem…",
-      openApproval: "Abrir a página de aprovação",
-      copy: "Copiar",
-      copied: "Copiado",
-      codePrefilled: "O código já vem preenchido na página de aprovação.",
-      openItHere: "A janela não apareceu? Abra aqui",
-      cancel: "Cancelar",
-    },
-    bound: {
-      title: "Conectado ao ObjectOS Cloud",
-      runtime: "Runtime",
-      organization: "Organização",
-      approvedBy: "Aprovado por",
-      runtimeId: "ID do runtime",
-      environment: "Sistema",
-      since: "Desde",
-      privatePackages: "Os pacotes privados da sua organização agora aparecem no Marketplace em “Sua organização”.",
-      disconnect: "Desconectar",
-    },
-    unbound: {
-      title: "Não conectado",
-      body: "Este runtime não está conectado a nenhum plano de controle. “Conectar” abre sua conta da nuvem em uma nova janela, onde um único clique aprova a conexão — nenhum id ou credencial é digitado nesta página.",
-      connect: "Conectar",
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace

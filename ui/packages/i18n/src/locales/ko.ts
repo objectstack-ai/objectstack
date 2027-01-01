@@ -1568,7 +1568,7 @@ const ko = {
     related: "관련",
     relatedRecords: "{{count}}개 레코드",
     relatedRecordOne: "{{count}}개 레코드",
-    noRelatedRecords: "관련 레코드를 찾을 수 없습니다",
+    noRelatedRecords: "볼 수 있는 레코드가 없습니다",
     loading: "로딩 중…",
     copyToClipboard: "클립보드에 복사",
     copied: "복사됨!",
@@ -4504,7 +4504,7 @@ const ko = {
     yourApps: "내 앱",
     showMoreApps: "더 보기",
     showLess: "간략히",
-    continueEmpty: "열어본 항목이 여기에 표시됩니다.",
+    continueEmpty: "열어본 레코드가 여기에 표시됩니다.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -4779,6 +4779,7 @@ const ko = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "이 레코드를 삭제하시겠습니까?",
     restoredNamed: '{{label}} "{{name}}" 복원됨',
+    restoredEmptied: "삭제된 레코드에 대한 링크를 다음 필드에서 제거했습니다: {{fields}}.",
     restoreSuccess: "{{label}} 복원 성공",
     restoreFailed: "{{label}} 복원 실패",
     deleteConfirmTitle: "{{label}} \"{{name}}\"을(를) 삭제하시겠습니까?",
@@ -5556,42 +5557,6 @@ const ko = {
       productionLimitTitle: "조직에 이미 시스템이 있습니다",
       productionLimitBody: "조직마다 시스템은 하나만 있습니다. 하나 더 필요하면 별도의 조직을 만들거나 엔터프라이즈 계약에 대해 문의해 주세요.",
       contactSalesCta: "영업팀 문의",
-    },
-  },
-  cloudConnection: {
-    checking: "연결을 확인하는 중…",
-    retry: "다시 시도",
-    errors: {
-      expired: "승인되기 전에 요청이 만료되었습니다. 다시 시작하세요.",
-      accessDenied: "연결 요청이 거부되었습니다. 다시 시작하세요.",
-      bindFailed: "바인딩에 실패했습니다.",
-      deviceCodeFailed: "장치 코드 요청에 실패했습니다.",
-    },
-    waiting: {
-      popupOpened: "방금 열린 창에서 연결을 승인하세요. 이 페이지는 자동으로 업데이트됩니다.",
-      polling: "클라우드 콘솔에서의 승인을 기다리는 중…",
-      openApproval: "승인 페이지 열기",
-      copy: "복사",
-      copied: "복사됨",
-      codePrefilled: "승인 페이지에 코드가 미리 입력되어 있습니다.",
-      openItHere: "창이 나타나지 않았나요? 여기에서 열기",
-      cancel: "취소",
-    },
-    bound: {
-      title: "ObjectOS Cloud에 연결됨",
-      runtime: "런타임",
-      organization: "조직",
-      approvedBy: "승인자",
-      runtimeId: "런타임 ID",
-      environment: "시스템",
-      since: "연결 시각",
-      privatePackages: "조직의 비공개 패키지가 이제 마켓플레이스의 '내 조직'에 표시됩니다.",
-      disconnect: "연결 해제",
-    },
-    unbound: {
-      title: "연결되지 않음",
-      body: "이 런타임은 컨트롤 플레인에 연결되어 있지 않습니다. '연결'을 누르면 새 창에서 클라우드 계정이 열리고, 한 번의 클릭으로 연결을 승인할 수 있습니다. 이 페이지에 ID나 자격 증명을 입력할 필요가 없습니다.",
-      connect: "연결",
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace

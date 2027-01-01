@@ -245,7 +245,7 @@ export const NotificationDelivery = ObjectSchema.create({
         attempts: Field.number({ label: 'Attempts', defaultValue: 0 }),
         partition_key: Field.number({ label: 'Partition Key', defaultValue: 0 }),
 
-        claimed_by: Field.text({ label: 'Claimed By', description: 'Node id while in_flight' }),
+        claimed_by: Field.text({ label: 'Claimed By', description: 'ID of the server node that is sending this delivery now. Empty at all other times.' }),
         claimed_at: Field.number({ label: 'Claimed At (ms)' }),
         next_attempt_at: Field.number({ label: 'Next Attempt At (ms)' }),
         last_attempted_at: Field.number({ label: 'Last Attempted At (ms)' }),

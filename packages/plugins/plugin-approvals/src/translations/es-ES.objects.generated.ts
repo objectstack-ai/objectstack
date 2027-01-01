@@ -33,7 +33,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Origen",
-        help: "Origen de la solicitud — `flow:<flowName|nodeId>` para aprobaciones por nodo"
+        help: "De dónde viene la solicitud: `flow:` seguido del nombre del flujo o, si no se conoce, del ID del nodo."
       },
       process_package: {
         label: "Aplicación de origen",

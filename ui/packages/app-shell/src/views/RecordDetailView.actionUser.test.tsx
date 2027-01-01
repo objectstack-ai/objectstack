@@ -34,15 +34,18 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// Its first load is paid here, not inside a case's time limit.
+import '@objectstack/formula/eval-permissions';
 import { resolveActionUser } from './RecordDetailView';
 
-const user = { id: 'u1', name: 'Ada', image: 'https://cdn/a.png' };
+const user = { id: 'u1', name: 'Ada', email: 'ada@example.com', image: 'https://cdn/a.png' };
 
 describe('resolveActionUser — ADR-0066 D4 capability gate seeding (#3923)', () => {
   it('forwards loaded systemPermissions so the action gate can enforce', () => {
     expect(resolveActionUser(user, true, ['manage_platform_settings'])).toEqual({
       id: 'u1',
       name: 'Ada',
+      email: 'ada@example.com',
       avatar: 'https://cdn/a.png',
       systemPermissions: ['manage_platform_settings'],
     });
@@ -57,7 +60,7 @@ describe('resolveActionUser — ADR-0066 D4 capability gate seeding (#3923)', ()
 
   it('omits systemPermissions while permissions are still loading (fail-open)', () => {
     const resolved = resolveActionUser(user, false, []);
-    expect(resolved).toEqual({ id: 'u1', name: 'Ada', avatar: 'https://cdn/a.png' });
+    expect(resolved).toEqual({ id: 'u1', name: 'Ada', email: 'ada@example.com', avatar: 'https://cdn/a.png' });
     expect('systemPermissions' in resolved).toBe(false);
   });
 

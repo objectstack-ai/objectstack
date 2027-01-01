@@ -201,6 +201,7 @@ import { pickLocalized, recordSaveMessage, useObjectTranslation, useSafeFieldLab
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec } from '@object-ui/app-shell';
 import type { ObjectFormSection } from '@object-ui/types';
 import { thankYouRecordFieldNames } from '@objectstack/spec/browser-safe';
+import { PublicFormBrand } from './PublicFormBrand';
 import { resolveSubmitRedirect } from './submitRedirect';
 
 const API_BASE = (import.meta.env.VITE_SERVER_URL || '') + '/api/v1';
@@ -3758,6 +3759,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     );
   }
 
+  /** Whose form a visitor is on, above the form and every closing message. */
+  const brand = mode === 'public' ? <PublicFormBrand /> : null;
+
   // `created-record` reaches this branch only on the fallback path above (no
   // id in the response, or nowhere to land) — a successful redirect navigates
   // away instead. It carries no author-supplied title/message, so it renders
@@ -3769,6 +3773,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         : { title: undefined, message: undefined };
     return (
       <div className="mx-auto max-w-2xl p-6">
+        {brand}
         <div className="rounded-md border bg-card p-6 text-center">
           <h2 className="mb-2 text-lg font-semibold">
             {title ?? t('publicForm.thankYouTitle')}
@@ -3787,6 +3792,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     if (redirect?.kind === 'refused') {
       return (
         <div className="mx-auto max-w-2xl space-y-4 p-6">
+          {brand}
           <div className="rounded-md border bg-card p-6 text-center">
             <h2 className="mb-2 text-lg font-semibold">{t('publicForm.thankYouTitle')}</h2>
             <p className="text-sm text-muted-foreground">
@@ -3801,6 +3807,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     }
     return (
       <div className="mx-auto max-w-2xl p-6 text-center text-sm text-muted-foreground">
+        {brand}
         {t('publicForm.redirectPending')}
       </div>
     );
@@ -4089,6 +4096,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
 
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-6">
+      {brand}
       <header className="mb-6">
         <h1 className="text-xl font-semibold">
           {/*

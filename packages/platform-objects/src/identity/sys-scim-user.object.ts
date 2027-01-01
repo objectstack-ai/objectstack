@@ -103,7 +103,7 @@ export const SysScimUser = ObjectSchema.create({
       required: true,
       searchable: true,
       maxLength: 255,
-      description: 'SCIM userName as sent by the IdP',
+      description: 'The user name as the identity provider sends it.',
       group: 'Identity',
     }),
 
@@ -112,7 +112,7 @@ export const SysScimUser = ObjectSchema.create({
       required: true,
       readonly: true,
       maxLength: 512,
-      description: 'Derived case-folded userName uniqueness key maintained by @better-auth/scim; do not write directly.',
+      description: 'The user name without the difference between upper and lower case. The system uses it to prevent duplicate user names; do not edit it.',
       group: 'System',
     }),
 
@@ -191,7 +191,7 @@ export const SysScimUser = ObjectSchema.create({
       label: 'External ID',
       required: false,
       maxLength: 255,
-      description: 'IdP-assigned externalId, when the IdP sends one',
+      description: 'The ID the identity provider gives this user. Empty when it sends none.',
       group: 'Identity',
     }),
 
@@ -200,7 +200,7 @@ export const SysScimUser = ObjectSchema.create({
       required: false,
       readonly: true,
       maxLength: 512,
-      description: 'Derived externalId uniqueness key maintained by @better-auth/scim; do not write directly.',
+      description: 'Built from the external ID. The system uses it to prevent duplicate external IDs; do not edit it.',
       group: 'System',
     }),
 

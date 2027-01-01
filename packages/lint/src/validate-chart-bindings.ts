@@ -41,7 +41,7 @@
  *      binding shape as a list chart, but it arrives through the untyped
  *      `properties` bag.
  *
- * Not covered HERE: the react `<ObjectChart>` block. It arrives as JSX rather
+ * Not WALKED here: the react `<ObjectChart>` block. It arrives as JSX rather
  * than config, so it needs the TypeScript compiler this rule has no business
  * loading. The block binds two ways, and they fare differently:
  *
@@ -52,8 +52,11 @@
  *     convention `chartAggregateResultKeys` (`@objectstack/spec/ui`) pins down
  *     (#3701).
  *   - DATASET-bound (`dataset` + `dimensions` + `values`): the same binding
- *     shape as the surfaces above, and NO rule reads it. A dataset or member
- *     the stack does not declare passes. That is a gap, not a decision.
+ *     shape as surface 3, drawn by the same component. `validate-react-page-
+ *     props` lifts the props out of the source and judges them HERE, through
+ *     {@link reactChartBindingJudge}: same ids, severities and sentences. One
+ *     answer differs: a dataset that resolves nowhere and may come from a
+ *     package the command does not load is a `warning`, not an `error`.
  *
  * ## Which positions are BINDINGS, and which are presentation (#15575)
  *
@@ -224,6 +227,8 @@ export interface ChartBindingFinding {
 import { recordsOf, suggestName } from './object-graph.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
 import type { UserTextParams } from './finding-user-text.js';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import { readStackPackages } from './validate-page-object-bindings.js';
 import {
   datasetRefusalWording,
   datasetUnverifiedWording,
@@ -434,13 +439,21 @@ function selectionRoster(names: Iterable<string>): string {
   return all.length > 3 ? `${shown} and ${all.length - 3} more` : shown;
 }
 
-export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
-  const findings: ChartBindingFinding[] = [];
-  if (!stack || typeof stack !== 'object') return findings;
+/** The two sentences for a dataset name that resolves nowhere and is not judged. */
+type UnjudgedDataset = (dsName: string, declared: Iterable<string>) => { message: string; hint: string } | undefined;
 
+/**
+ * The judgement of one dataset binding over `stack`, apart from the walk that
+ * finds the bindings: {@link validateChartBindings} walks the config surfaces
+ * and {@link reactChartBindingJudge} is handed the props of a react page's
+ * chart. Findings are pushed to `findings`.
+ *
+ * `unjudged` is asked before a name that resolves NOWHERE is refused; an answer
+ * is reported as a `warning` in place of the refusal.
+ */
+function createBindingJudge(stack: AnyRec, findings: ChartBindingFinding[], unjudged?: UnjudgedDataset) {
   const resolution = indexArtifactDatasetResolution(stack);
   const datasets = indexDatasets(resolution);
-  if (datasets.size === 0 && !stack.reports && !stack.views && !stack.objects && !stack.pages) return findings;
 
   /**
    * Resolve one bound dataset NAME, reporting `chart-dataset-unknown` when it
@@ -481,6 +494,13 @@ export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
         ...(unverified
           ? datasetUnverifiedWording(resolution, dsName, reader)
           : datasetRefusalWording(resolution, dsName, reader)),
+      });
+      return undefined;
+    }
+    const notJudged = unjudged?.(dsName, datasets.keys());
+    if (notJudged) {
+      findings.push({
+        severity: 'warning', rule: CHART_DATASET_UNKNOWN, where, path: `${path}.dataset`, ...notJudged,
       });
       return undefined;
     }
@@ -631,6 +651,94 @@ export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
     if (!ds || !binding.dataset) return;
     checkAgainst(ds, binding.dataset, binding);
   };
+
+  return { datasets, resolveDataset, checkAgainst, check };
+}
+
+/**
+ * The binding of a dataset-bound chart COMPONENT, read from its props: the
+ * `properties` of a page's `object-chart`, or the attributes of a react page's
+ * `<ObjectChart>`, which the same renderer draws. Such a chart mixes the
+ * list-chart selection (`dataset`/`dimensions`/`values`) with ChartConfig-style
+ * axes (`yAxis: [{ field }]`), so both shapes are read here. `undefined` when
+ * the props name no dataset: an object-bound chart is not this rule's.
+ */
+function chartComponentBinding(
+  props: AnyRec,
+  where: string,
+  path: string,
+  at: (prop: string) => string,
+): ChartBinding | undefined {
+  const dataset = strName(props.dataset);
+  if (!dataset) return undefined;
+  const axisRefs = recordsOf(props.yAxis)
+    .map((a, ai) => ({ name: strName(a.field), path: `${at('yAxis')}[${ai}].field` }))
+    .filter((a): a is { name: string; path: string } => !!a.name);
+  const seriesRefs = recordsOf(props.series)
+    .map((s, si) => ({
+      name: strName(s.name),
+      path: `${at('series')}[${si}].name`,
+      kind: 'page-series' as const,
+    }))
+    .filter((s): s is { name: string; path: string; kind: 'page-series' } => !!s.name);
+  return {
+    dataset,
+    dimensions: [{ names: strList(props.dimensions), path: at('dimensions') }],
+    values: { names: strList(props.values), path: at('values') },
+    // #15575 — two limbs, not one concatenated `series` array: the pin
+    // refuses an axis `field` and a series `name` for different reasons.
+    axes: axisRefs,
+    series: seriesRefs,
+    where,
+    path,
+  };
+}
+
+/**
+ * The judgement {@link validateChartBindings} runs on a page's `object-chart`,
+ * for the `<ObjectChart>` of a react page. `validate-react-page-props` hands it
+ * the attributes it could read from the source; an attribute it could not read
+ * is absent, so a selection built at run time is not judged.
+ *
+ * `os validate` / `lint` / `build` see only the packages their config carries.
+ * A name that resolves nowhere is therefore refused only when nothing outside
+ * the stack can hold it: it is a `warning` while the stack declares a
+ * dependency or a plugin it does not carry, and for a name with a platform
+ * prefix (the platform ships datasets, `sys_user_metrics` among them).
+ */
+export function reactChartBindingJudge(
+  stack: AnyRec,
+): (props: AnyRec, where: string, path: string) => ChartBindingFinding[] {
+  const findings: ChartBindingFinding[] = [];
+  let unseen: string[] | undefined;
+  const unjudged: UnjudgedDataset = (dsName, declared) => {
+    unseen ??= readStackPackages(stack).unseen;
+    const sources = [
+      ...unseen.map((id) => `"${id}"`),
+      ...(hasPlatformObjectPrefix(dsName) ? ['the platform'] : []),
+    ].join(', ');
+    if (sources === '') return undefined;
+    return {
+      message:
+        `binds dataset "${dsName}", which this stack does not define. Not judged: it may come from ${sources}, which ` +
+        `this command does not load.`,
+      hint: `If it is defined there, nothing is wrong. Otherwise fix the name.${suggestName(dsName, declared)}`,
+    };
+  };
+  const { check } = createBindingJudge(stack, findings, unjudged);
+  return (props, where, path) => {
+    const binding = chartComponentBinding(props, where, path, (prop) => `${path} › ${prop}`);
+    if (binding) check(binding, 'page');
+    return findings.splice(0);
+  };
+}
+
+export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
+  const findings: ChartBindingFinding[] = [];
+  if (!stack || typeof stack !== 'object') return findings;
+
+  const { datasets, resolveDataset, checkAgainst, check } = createBindingJudge(stack, findings);
+  if (datasets.size === 0 && !stack.reports && !stack.views && !stack.objects && !stack.pages) return findings;
 
   // ── 1. Report charts (report.chart on a non-joined report) + every report
   //      surface's own selection, blocks included ──
@@ -793,31 +901,12 @@ export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
     const pageName = strName(page.name) ?? `#${pi}`;
     for (const { component, path } of walkPageComponents(page, `pages[${pi}]`)) {
       const props = isRec(component.properties) ? component.properties : undefined;
-      if (!props || !strName(props.dataset)) continue;
-      // A page chart mixes the list-chart selection (`dataset`/`dimensions`/
-      // `values`) with ChartConfig-style axes (`yAxis: [{ field }]`), so both
-      // shapes are read here.
-      const axisRefs = recordsOf(props.yAxis)
-        .map((a, ai) => ({ name: strName(a.field), path: `${path}.properties.yAxis[${ai}].field` }))
-        .filter((a): a is { name: string; path: string } => !!a.name);
-      const seriesRefs = recordsOf(props.series)
-        .map((s, si) => ({
-          name: strName(s.name),
-          path: `${path}.properties.series[${si}].name`,
-          kind: 'page-series' as const,
-        }))
-        .filter((s): s is { name: string; path: string; kind: 'page-series' } => !!s.name);
-      check({
-        dataset: strName(props.dataset),
-        dimensions: [{ names: strList(props.dimensions), path: `${path}.properties.dimensions` }],
-        values: { names: strList(props.values), path: `${path}.properties.values` },
-        // #15575 — two limbs, not one concatenated `series` array: the pin
-        // refuses an axis `field` and a series `name` for different reasons.
-        axes: axisRefs,
-        series: seriesRefs,
-        where: `page "${pageName}" · ${strName(component.type) ?? 'chart'}`,
-        path: `${path}.properties`,
-      }, 'page');
+      if (!props) continue;
+      const at = `${path}.properties`;
+      const binding = chartComponentBinding(
+        props, `page "${pageName}" · ${strName(component.type) ?? 'chart'}`, at, (prop) => `${at}.${prop}`,
+      );
+      if (binding) check(binding, 'page');
     }
   }
 

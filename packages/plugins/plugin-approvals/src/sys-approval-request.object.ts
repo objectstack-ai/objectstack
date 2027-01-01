@@ -275,7 +275,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       label: 'Source',
       required: true,
       maxLength: 100,
-      description: 'Origin of the request — `flow:<flowName|nodeId>` for node-driven approvals',
+      description: 'Where the request comes from: `flow:` followed by the name of the flow or, when that is not known, the ID of the node.',
       group: 'Target',
     }),
 
