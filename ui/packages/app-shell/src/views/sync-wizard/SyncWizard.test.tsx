@@ -394,6 +394,25 @@ describe('the sync wizard', () => {
     expect(screen.getByRole('button', { name: s('next') })).toBeEnabled();
   });
 
+  it('a deletion flag that is not brought in is marked where it is picked, when a field has its name', async () => {
+    await open('tickets');
+    click('next');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'is_deleted' }));
+    fireEvent.change(screen.getByLabelText(`${s('colName')}: voided`), { target: { value: 'Is Deleted' } });
+    // The flag is not read yet, so nothing clashes here.
+    click('next');
+    const create = () => screen.getByRole('button', { name: s('create') });
+    expect(create()).toBeEnabled();
+    fireEvent.click(screen.getByLabelText(s('deleted')));
+    fireEvent.click(await screen.findByRole('option', { name: s('mark') }));
+    expect(screen.getByRole('alert')).toHaveTextContent(tFormat('engine.studio.sync.nameTwice', L, { label: 'Is Deleted' }));
+    expect(create()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(s('flag')));
+    fireEvent.click(await screen.findByRole('option', { name: s('flagNone') }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(create()).toBeEnabled();
+  });
+
   it('a refused mapping goes back to its step, and creates nothing', async () => {
     client.publishPackageDrafts.mockResolvedValueOnce({ failed: [{ type: 'mapping', name: 'crm_orders_sync', error: 'refused', issues: [{ path: 'upsertKey', message: 'The key is not usable.' }] }] });
     const onCreated = await open('orders');
@@ -697,6 +716,16 @@ describe('the sync wizard on a web service', () => {
       { manifest: { id: 'com.acme.crm', name: 'CRM', version: '1.0.0', dependencies: { 'com.acme.lib': '*' } } }, { manifest: { id: 'com.acme.lib', name: 'Lib', version: '1.0.0' } },
     ];
     doors.connectors = [SERVICE, { ...SERVICE, packageId: 'com.acme.lib' }, { ...SERVICE, name: 'stock_api', label: 'Stock service', packageId: 'com.acme.lib' }];
+    render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
+    await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText(s('source')));
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP', 'Stock service']));
+  });
+
+  it('an App\'s customization package is offered the services of the packages the App brings, and no other package\'s', async () => {
+    const pkg = (id: string, type: string, ...on: string[]) => ({ manifest: { id, name: id, version: '1.0.0', type, dependencies: Object.fromEntries(on.map((dep) => [dep, '*'])) } });
+    doors.packages = [pkg('com.acme.crm', 'app'), pkg('com.acme.crm.custom', 'module', 'com.acme.crm'), pkg('com.acme.stock', 'module', 'com.acme.crm'), pkg('com.acme.other', 'app')];
+    doors.connectors = [{ ...SERVICE, name: 'stock_api', label: 'Stock service', packageId: 'com.acme.stock' }, { ...SERVICE, name: 'other_api', label: 'Other service', packageId: 'com.acme.other' }];
     render(<SyncWizard open onOpenChange={() => {}} onBack={() => {}} onConnect={() => {}} packageId="com.acme.crm.custom" namespace="crm_custom" target={vi.fn()} locale={L} onCreated={() => {}} />);
     await waitFor(() => expect(screen.queryByText(s('sourceHint'))).toBeInTheDocument());
     fireEvent.click(screen.getByLabelText(s('source')));
