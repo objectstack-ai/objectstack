@@ -19,7 +19,9 @@ import { ObjectQuerySourceSchema } from './object-query-source.zod';
  * datasets the caller may query, their dimensions and measures, each member's
  * business vocabulary, which of the caller's words matched which member, and,
  * for a word that matched nothing, the members offered as `candidates`; with
- * them `nextStep`, which case of the selection rule those words are in),
+ * them `nextStep`, which case of the selection rule those words are in, and a
+ * `short` entry in place of the members of a dataset the words lead to nothing
+ * in),
  * and `query_dataset` runs a `DatasetSelection` against one saved dataset and
  * answers rows plus a `provenance` block naming the dataset and the measures
  * used, with `sourceLine`, that source as one finished line. The shapes are
@@ -315,11 +317,14 @@ export const DatasetToolCatalogMeasureSchema = lazySchema(() => z.object({
 /**
  * One dataset the caller may query, with the members the caller may read.
  *
- * When `terms` were sent, a dataset they lead to nothing in comes back SHORT:
- * an entry with `short`. It has to stay in the answer, because a client names
- * it, its base object and its measures when it falls back to the records of
- * that object (ADR-0149 D3 rule 4), and reads it to see what else the
- * catalogue holds. Its member lists do not have to, and every question pays
+ * When `terms` were sent (an empty list counts as none), a dataset with no
+ * match, no entry in the answer's `candidates` and no measure `nextStep.note`
+ * names beside a field comes back SHORT: an entry with `short`. The answer's
+ * own lists decide, so a dataset whose possible reading fell past the cap of
+ * candidates per term is short too. It has to stay in the answer, because a
+ * client names it, its base object and its measures when it falls back to the
+ * records of that object (ADR-0149 D3 rule 4), and reads it to see what else
+ * the catalogue holds. Its member lists do not have to, and every question pays
  * for them. They are empty there, and `short` is what keeps an empty list, or
  * an absent `description`, from saying that the dataset has none.
  */
@@ -338,9 +343,10 @@ export const DatasetToolCatalogEntrySchema = lazySchema(() => z.object({
   short: z.object({
     measures: z.array(z.string()).describe('The label of each measure this caller may read, at the caller\'s locale'),
   }).optional().describe(
-    'Present when the entry is cut short: `terms` were sent, and none of them matched a member of this dataset, has a '
-    + 'candidate in it or names the field one of its measures aggregates. `dimensions` and `measures` are then empty '
-    + 'because they are left out, not because the dataset has none, and `description` is left out too. '
+    'Present when the entry is cut short: `terms` were sent (an empty list counts as none), and this '
+    + 'dataset has no match, no entry in the answer\'s `candidates` and no measure `nextStep.note` names beside a field. '
+    + 'A possible reading past the cap of candidates per term does not keep an entry whole. `dimensions` and '
+    + '`measures` are then empty because they are left out, not because the dataset has none, and `description` is left out too. '
     + '`list_datasets` without `terms` lists every entry whole. Absent on a whole entry',
   ),
   dimensions: z.array(DatasetToolCatalogDimensionSchema).describe(
