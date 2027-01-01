@@ -12,7 +12,7 @@
  * `registerExternalObject`.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import { SqlDriver } from './sql-driver.js';
 import { LIVE_CELL_TIMEOUT_MS, LIVE_DIALECT_CELLS, declareDialectCell } from './live-dialect-matrix.testkit.js';
@@ -156,6 +156,37 @@ for (const cell of LIVE_DIALECT_CELLS) {
         }
         expect(await loose()).toBe('00000101');
         await driver.delete(TABLE, 'l');
+      });
+
+      it.runIf(isPostgres)('a key and a value are judged by the new width once the column is widened, and no later than ten seconds after', async () => {
+        const knex = knexOf();
+        const WIDENED = `${TABLE}_w`;
+        await knex.raw(`drop table if exists ${WIDENED}`);
+        await knex.raw(`create table ${WIDENED} (id bit(8) primary key, bits bit(8), name varchar(20))`);
+        try {
+          await driver.registerExternalObject({
+            name: WIDENED, external: { remoteName: WIDENED, writable: true }, fields: { id: { type: 'text' }, bits: { type: 'text' }, name: { type: 'text' } },
+          } as never);
+          await driver.create(WIDENED, { id: '00000101', bits: '00000001', name: 'five' });
+          await knex.raw(`alter table ${WIDENED} alter column id type bit(10) using id::bit(10), alter column bits type bit(10) using bits::bit(10)`);
+          const ten = '0000010100';
+          const now = Date.now.bind(Date);
+          let later = 10_000;
+          const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + later);
+          try {
+            expect(await driver.update(WIDENED, ten, { name: 'V' })).toMatchObject({ id: ten, name: 'V' });
+            await knex.raw(`alter table ${WIDENED} alter column id type bit(12) using id::bit(12), alter column bits type bit(12) using bits::bit(12)`);
+            later += 10_000;
+            expect(await driver.update(WIDENED, `${ten}00`, { bits: '000000000011' })).toMatchObject({ bits: '000000000011' });
+            await knex.raw(`alter table ${WIDENED} alter column id type varchar(20) using 'k' || id::text`);
+            later += 10_000;
+            expect(await driver.delete(WIDENED, `k${ten}00`)).toBe(true);
+          } finally {
+            clock.mockRestore();
+          }
+        } finally {
+          await knex.raw(`drop table if exists ${WIDENED}`);
+        }
       });
 
       it('opens, changes and deletes a record keyed by bits', async () => {

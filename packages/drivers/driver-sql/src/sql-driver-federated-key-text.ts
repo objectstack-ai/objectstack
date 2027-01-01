@@ -94,6 +94,8 @@
  *
  * Only for a KEY: `id`, or a field holding a related record's id. Another
  * field's text is a quantity, and rounding is how a database compares one.
+ * [#47867] But in a row that is written, every text field over a PostgreSQL column
+ * of several bits is judged too.
  *
  *  - A filter is judged as it compiles ({@link assertExactKeyText}), so its
  *    refusal passes the withheld-diagnostic seam with every other one. The
@@ -112,11 +114,10 @@
  * costs that one read too. On SQL Server it is any text that is no uuid, and a
  * number, and one read more where such a value is to be refused by an older
  * reading (see "A uuid on SQL Server"). [#46821] For a key, it is any text on SQL
- * Server, and any but a plain whole number on PostgreSQL and Oracle; a value refused
+ * Server, and any but a plain whole number on Oracle; a value refused
  * by an older reading costs the same one read more on all three. A row that is
- * written follows the same rule elsewhere; on MySQL, SQL Server and Oracle its door
- * reads the catalog for every external table, once per table and knex client: on the
- * last two that reading is what a refused value is traced by (`sql-driver-federated-value-refusal.ts`).
+ * written reads the catalog for every external table, once per table and knex client:
+ * on SQL Server and Oracle that reading is what a refused value is traced by (`sql-driver-federated-value-refusal.ts`).
  * A read that fails, or finds no table, records nothing, so the next statement
  * asks again.
  *
@@ -971,6 +972,7 @@ export async function assertExactKeys(host: KeyDoorHost, object: string, ids: re
  * that as well. A row's own `id` is left to the database there. `write` says which
  * statement the door sends, since MySQL refuses some of them itself.
  * An insert is judged once its organization is stamped (`injectTenantOnInsert`).
+ * [#47867] On PostgreSQL so is every text field over a column of several bits.
  */
 export async function assertExactRowKeys(
   host: KeyDoorHost & { readonly valueShapeFields: SqlDriver['valueShapeFields'] },
@@ -1049,10 +1051,20 @@ async function assertExactValues(
   if (!reads && !sent.some(([, values]) => values.some((value) => asksForTypes(value, dialect) || (use === 'compared' && mayBeUnread(value, dialect))))) return;
   const judged = (columns: KeyColumns | undefined): KeyFinding[] => findingsOf(host, object, sent, use, dialect, columns, write, options);
   // [#45981] A refusal of a row on MySQL says to change the column, so it ends once that is done.
+  // [#47867] Nor is a key a bits column does not hold answered as no row by an old reading.
   const columns = await keyColumnsOf(host, object, options, (held) =>
+    (use === 'compared' && dialect === 'postgresql' && findsNoBits(host, object, sent, held)) ||
     (REFUSES_UNREAD.has(dialect) || (dialect === 'mysql' && use === 'stored')) && judged(held).length > 0);
   const findings = judged(columns);
   if (findings.length > 0) throw keyRefusal(object, findings);
+}
+
+/** [#47867] Whether a text of `sent` is compared with a bits column of `columns` that does not hold it. */
+function findsNoBits(host: KeyDoorHost, object: string, sent: ReadonlyArray<readonly [field: string, values: readonly unknown[]]>, columns: KeyColumns): boolean {
+  return columns.bits.size > 0 && sent.some(([field, values]) => {
+    const bits = columns.bits.get(unqualified(host.remoteColumn(object, field, field)));
+    return bits !== undefined && values.some((value) => typeof value === 'string' && !takesBits(bits, value));
+  });
 }
 
 /** What of `sent` is refused by `columns`, at most once a field. */
