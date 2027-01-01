@@ -750,7 +750,7 @@ function dropdownConditions(
  * names no choice, so its button adds no condition.
  */
 function toggleConditions(fields: DropdownFiltersProps['fields'], active: Iterable<string>): any[] {
-  return Array.from(active).flatMap(fieldName => {
+  return Array.from(active).flatMap((fieldName): unknown[][] => {
     const values = fields.find(fd => fd.field === fieldName)?.defaultValues;
     if (!values) return [[fieldName, '!=', null]];
     return values.length > 0 ? [[fieldName, 'in', values]] : [];
