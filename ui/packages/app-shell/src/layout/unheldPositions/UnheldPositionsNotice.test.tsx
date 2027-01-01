@@ -273,6 +273,15 @@ describe('the page under the line stays where it was drawn', () => {
     expect(line()).toHaveClass('fixed');
   });
 
+  // objectstack#47411 — no media query applies here: what is drawn on a phone is the live spec's to measure.
+  it('is not drawn over a phone\'s page, and is on the next one', async () => {
+    mount();
+    await readsDrawn();
+    expect(line()).toHaveClass('max-md:hidden');
+    await open('item/record/r1');
+    expect(line()).not.toHaveClass('max-md:hidden');
+  });
+
   it('stands above the next page the person opens, and above every page after it, with no further read', async () => {
     mount();
     await readsDrawn();

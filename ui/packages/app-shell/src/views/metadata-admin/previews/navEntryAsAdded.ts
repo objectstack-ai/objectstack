@@ -9,8 +9,9 @@
  * edit it or ask for a save.
  *
  * An entry is known by the object itself: every edit of a draft writes a new
- * object in its place and a move keeps it, so an entry that was edited, and
- * one that was read from the server or typed as source, is never in the set.
+ * object in its place, so an entry that was edited, and one that was read from
+ * the server or typed as source, is never in the set. A move keeps the object,
+ * unless it writes the entry a new `order`: that entry is judged from then on.
  *
  * @module
  */
