@@ -20,8 +20,8 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'No app declares a context selector with the id `data`, and `os validate` reports no issue at '
     + '`apps[].contextSelectors[].id`. After renaming, no navigation entry without a `dataSource` still writes '
-    + '`{data}` in `recordId`, `filters` or `params`: only the `recordId` spelling is refused, and a `{data}` left in '
-    + 'the other two resolves to nothing. Every other selector id parses byte-identically to before. Census at the '
+    + '`{data}` in `recordId`, `filters` or `params`: it is refused in `recordId`, in an `object` entry\'s `filters` and in '
+    + 'a `page` entry\'s `params` (see `nav-item-filters-params-data-refused`), and resolves to nothing elsewhere. Every other selector id parses byte-identically to before. Census at the '
     + 'time of the change: no app in this repository or in HotCRM declares a selector with that id.',
   relevantWhen: { kind: 'stack-declares', keys: ['apps'] },
 };
