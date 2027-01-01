@@ -93,7 +93,7 @@ import { setTimeout as sleepFor } from 'node:timers/promises';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { governedPathsIn, pullPathsFrom, repoIdForSlug } from '../pm/check-governed-merges.mjs';
-import { DEQUEUE_REQUEST_MS, DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
+import { DEQUEUE_POLL_MS, DEQUEUE_REQUEST_MS, DEQUEUE_WINDOW_MS, dequeueAction } from '../pm/fleet-write/execute.mjs';
 import { MAX_DEQUEUE_REASON_BYTES, OPS, RELAY_COMMENT_AUTHOR, VERSION_PACKAGES_HEAD_PREFIX, VERSION_PACKAGES_TITLE } from '../pm/fleet-write/ops.mjs';
 import { makeApi } from './cancel-stale-queue-runs.mjs';
 
@@ -504,11 +504,13 @@ const WORKFLOW_FILE = new URL('../../.github/workflows/merge-queue-eject.yml', i
 const REPLAYS_FILE = new URL('../fixtures/eject-own-failure/replays.json', import.meta.url);
 const REPO = 'objectstack-ai/objectstack';
 /** What the workflow must leave the removal. It took 10 s in the relay's run 43767458575, and it reads the queue back for up to `DEQUEUE_WINDOW_MS`. */
-const REMOVAL_MINUTES = 3;
+const REMOVAL_MINUTES = 4;
 /** `makeApi`'s three attempts at the judged branch, 20 s each, and their two waits. */
 const BRANCH_READ_MS = 63_000;
 /** Then `dequeueAction`: the pull request, the queue, the comment, the removal. */
 const REMOVAL_REQUESTS = 4;
+/** Then its read-back. The last round starts one interval after the window at most, and reads the queue, then the pull request twice, one interval apart. */
+const READ_BACK_MS = DEQUEUE_WINDOW_MS + 2 * DEQUEUE_POLL_MS + 3 * DEQUEUE_REQUEST_MS;
 const sha = (n) => String(n).padStart(40, '0');
 
 /** A straight queue of `prs`, front first; `jobs` is pull → what its J concluded (else success), `errors` pull → its first error. */
@@ -907,14 +909,14 @@ async function selfTest() {
     t(B, 'it checks out the default branch only', !/^\s+ref:/m.test(text) && text.includes('persist-credentials: false'));
     t(B, 'one look at a time, never stopped half way', /group: merge-queue-eject$/m.test(text) && text.includes('cancel-in-progress: false'));
     // The job's limit should not fall between the comment and the removal. So every step before them has its own limit,
-    // and every request up to the removal too; 30 s stay for the runner, which sets the job up on the same clock.
+    // and every request of the removal too; 30 s stay for the runner, which sets the job up on the same clock.
     const minutes = (part) => Number(/^\s+timeout-minutes: (\d+)$/m.exec(part)?.[1] ?? NaN);
     const [head, ...steps] = text.split(/^ {6}- /m);
     const before = steps.filter((s) => !s.includes('eject-own-failure.mjs remove'));
     const spent = before.reduce((sum, s) => sum + minutes(s), 0);
     t(B, 'every step before the removal has its own limit, and the removal is the last step', before.length === steps.length - 1 && !before.includes(steps.at(-1)) && before.every((s) => minutes(s) >= 1) && Number.isNaN(minutes(steps.at(-1))));
     t(B, `the job's limit (${minutes(head)} min) less those steps (${spent}) leaves the removal ${REMOVAL_MINUTES}, six times its read-back`, minutes(head) < 10 && minutes(head) - spent >= REMOVAL_MINUTES && REMOVAL_MINUTES * 60_000 >= 6 * DEQUEUE_WINDOW_MS);
-    t(B, 'and each request up to the removal ends inside that, all of them hanging', REMOVAL_MINUTES * 60_000 - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS);
+    t(B, 'and each request up to the removal, and the read-back after it, end inside that, all of them hanging', (minutes(head) - spent) * 60_000 - 30_000 >= BRANCH_READ_MS + REMOVAL_REQUESTS * DEQUEUE_REQUEST_MS + READ_BACK_MS);
     t(B, 'no event text reaches a shell line', !/run:.*\$\{\{/.test(text));
     t(B, 'the comment names the file that wrote it', WORKFLOW_FILE.pathname.endsWith(`/${ACTOR}`));
   }
