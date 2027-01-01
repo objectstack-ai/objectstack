@@ -16,4 +16,6 @@ An app made in Studio can hold a flow, page, action or hook under a name that an
 
 Neither names these items now. Nothing was deleted or switched off by either line, and no stored row changes. A row that really is not served is still named, with the same words. That line now comes at the end of the start, once every installed package is back.
 
+`@objectstack/plugin-security` now depends on `@objectstack/metadata-protocol`, which `@objectstack/objectql` already brings.
+
 `loadMetaFromDb` of `@objectstack/metadata-protocol` takes `{ holdSealedOverlayReport: true }`, for a host that registers packages after the load: the line is then not written by the load, and is returned as `sealedOverlayReport` for the host to call. Without the option nothing changes.
