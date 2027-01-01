@@ -307,3 +307,30 @@ describe('[#43800] a flow whose package declares no source language keeps its au
         expect(await refusalIn('en', 'zh-CN', '')).toBe(AUTHORED_FILLED);
     });
 });
+
+describe('[#47514] a flow in a language the project does not declare', () => {
+    const OWNER = 'com.objectstack.platform';
+    const refusals = (message: string) => ({ flows: { dedupe: { refusals: { finish: { message: `${message}: {{ record.name }}` } } } } });
+    const refusalIn = async (declared: string[], locale: string, sourceLocale?: string) => {
+        const i18n = i18nWith({ en: refusals('Refused'), 'zh-CN': refusals('已拒绝'), 'zh-Hant': refusals('已拒絕'), de: refusals('Abgelehnt') });
+        i18n.setDefaultLocale('en');
+        i18n.setFallbackLocale('en');
+        i18n.setSupportedLocales(declared);
+        i18n.setPackageSourceLocale(OWNER, sourceLocale);
+        const { engine } = engineWith(i18n);
+        engine.registerFlow('dedupe', { ...refusingFlow(), _packageId: OWNER } as never);
+        return (await engine.execute('dedupe', doorContext(locale))).refusalMessage;
+    };
+
+    it.each([
+        ['A, German', ['en'], 'de', 'Abgelehnt'],
+        ['B, Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '已拒絕'],
+        ['CONTROL, Simplified Chinese', ['en', 'zh-Hans'], 'zh-Hans', '已拒绝'],
+    ])('case %s: the platform\'s flow refuses in it', async (_case, declared, locale, said) => {
+        expect(await refusalIn(declared, locale)).toBe(`${said}: Acme Corp`);
+    });
+
+    it('CONTROL: a flow of a package that declares `i18n` keeps the related language the project declares', async () => {
+        expect(await refusalIn(['en', 'zh-Hans'], 'zh-Hant', 'en')).toBe('已拒绝: Acme Corp');
+    });
+});

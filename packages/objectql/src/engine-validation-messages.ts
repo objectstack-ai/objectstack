@@ -10,7 +10,7 @@
  *
  * A MOVE, not a redesign. Each function below is the body of the `ObjectQL`
  * method of the same name as it stood, re-indented one level and otherwise
- * unedited: the same negotiation through `resolveBundleLocale`, the same
+ * unedited: the same negotiation (`readerLocale`, #47514), the same
  * translation-bundle → declared label → API name ladder, the same two
  * `catch` blocks that keep a misbehaving i18n service from turning a write
  * into a 500.
@@ -58,12 +58,7 @@ import {
   type ValidationLabelTranslation,
   type ValidationMessageContext,
 } from './validation/record-validator.js';
-import {
-  objectTranslateOptions,
-  resolveBundleLocale,
-  type TranslateDocumentOptions,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { readerLocale, readerText, readerTranslation } from '@objectstack/types';
 
 /**
  * The `ObjectQL` members the functions below read — every one of them, and no
@@ -93,41 +88,33 @@ export function validationMessageContext(
   // resolved and the input-shaped envelope satisfy it.
   context?: { locale?: string },
 ): ValidationMessageContext & { objectName: string } {
-  const t = this.i18nService?.t;
   const packagedRule = packagedRuleLookup(this.registry, objectName);
   const locale = this.negotiatedMessageLocale(context?.locale);
   // [#34030] Built on the first label a refusal names, once per context; the
   // service is read then, through the getter, as `translate` reads it.
   // [#43800] The options are per object: a refusal may name a second one (the
   // child a delete is held by), which another package may own.
-  let labels: { value: LabelTranslationSource | undefined } | undefined;
+  let labels: { value: ReturnType<typeof labelTranslationOf> } | undefined;
   return {
     objectName,
     locale,
-    translate: t ? (key, locale, params) => t.call(this.i18nService, key, locale, params) : undefined,
+    translate: typeof this.i18nService?.t === 'function'
+      ? (key, locale, params) => readerText(this.i18nService, key, locale, params)
+      : undefined,
     labelTranslation: (named = objectName) => {
       labels ??= { value: labelTranslationOf(this.i18nService, this.registry, locale) };
-      const source = labels.value;
-      return source && { bundle: source.bundle, options: source.optionsFor(named) };
+      return labels.value?.(named);
     },
     ...(packagedRule !== undefined ? { packagedRule } : {}),
   };
 }
 
-/** {@link ValidationLabelTranslation} before it is known whose label is asked for. */
-interface LabelTranslationSource {
-  bundle: TranslationBundle | undefined;
-  optionsFor: (objectName: string) => TranslateDocumentOptions;
-}
-
 /**
- * [#34030] What a refusal's metadata labels are translated with: the bundle
- * the metadata route translates with — every locale the service holds, keyed
- * by locale — and the options that route builds (`metaItemTranslateOptions` in
- * rest, `readerOptionLabels` here): by the package that owns the object
- * (#43800), with its packaged base, so a label the tenant changed is named as
- * they wrote it (`objectTranslateOptions`, #45687). Built once per object the
- * refusal names.
+ * [#34030] What a refusal's metadata labels are translated with, for the
+ * object a refusal names: the table and the options the metadata route
+ * translates it with (`readerTranslation`, `@objectstack/types`), by the
+ * package that owns the object (#43800), with its packaged base, so a label
+ * the tenant changed is named as they wrote it (#45687). Built once per object.
  *
  * `undefined` — the declared labels stand — with no locale, or a service that
  * cannot hand its translations over (no `getLocales` / `getTranslations`). A
@@ -137,23 +124,14 @@ function labelTranslationOf(
   i18n: ValidationMessageHost['i18nService'],
   registry: ValidationMessageHost['registry'],
   locale: string | undefined,
-): LabelTranslationSource | undefined {
-  if (!locale || !i18n || typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') {
-    return undefined;
-  }
-  const bundle: Record<string, unknown> = {};
-  for (const code of i18n.getLocales()) {
-    const data = i18n.getTranslations(code);
-    if (data && typeof data === 'object') bundle[code] = data;
-  }
-  const byObject = new Map<string, TranslateDocumentOptions>();
-  return {
-    bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
-    optionsFor: (objectName) => {
-      let options = byObject.get(objectName);
-      if (options === undefined) byObject.set(objectName, options = objectTranslateOptions(i18n, locale, registry, objectName));
-      return options;
-    },
+): ((objectName: string) => ValidationLabelTranslation) | undefined {
+  const reader = locale ? readerTranslation(i18n, locale) : undefined;
+  if (reader === undefined) return undefined;
+  const byObject = new Map<string, ValidationLabelTranslation>();
+  return (objectName) => {
+    let translation = byObject.get(objectName);
+    if (translation === undefined) byObject.set(objectName, translation = reader.forObject(registry, objectName));
+    return translation;
   };
 }
 
@@ -237,43 +215,24 @@ function packagedRuleLookup(
  * dataset, view and object labels were Chinese, because those go through
  * `pickData` and `pickData` negotiates.
  *
- * ⛔ The rule is NOT re-implemented here. `resolveBundleLocale`
- * (`@objectstack/spec/system`) is the single negotiation rule the document
- * translators already run — `resolveLocaleAmong`'s five steps: exact →
- * case-insensitive → platform locale table language (`platformLocaleTagOf`,
- * which reaches `zh-CN` from `zh` and `zh-Hant` from `zh-TW`) → base
- * language → variant expansion (the first registered variant) — and
- * this asks it the same question about a different set of available locales:
- * the translators' set is the bundle's keys, and the service's set is what
- * `getLocales()` reports it holds. A second rule living here is the defect,
- * not the fix.
+ * ⛔ The rule is NOT re-implemented here: it is `readerLocale`
+ * (`@objectstack/types`), the one every server-side reader and the metadata
+ * route ask, over `resolveLocaleAmong`'s ladder. A second rule living here is
+ * the defect, not the fix.
+ *
+ * [#47514] A related language is not the reader's own: `zh-Hant` in a project
+ * that declares `zh-Hans` stays `zh-Hant`, so the platform's names are
+ * Traditional, and `readerText` still finds an override the project wrote in
+ * Simplified.
  *
  * Passes the requested tag through untouched whenever there is nothing to
  * negotiate against — no service, no `getLocales`, an empty or non-array
- * answer, a throwing one, or no match. Negotiation needs a list of what
- * EXISTS; inventing one is how a second rule gets born.
+ * answer, a throwing one, or no match.
  */
 export function negotiatedMessageLocale(
   this: Pick<ValidationMessageHost, 'i18nService'>,
   requested: string | undefined): string | undefined {
-  if (!requested) return requested;
-  const getLocales = this.i18nService?.getLocales;
-  if (typeof getLocales !== 'function') return requested;
-  let available: unknown;
-  try {
-    available = getLocales.call(this.i18nService);
-  } catch {
-    // A misbehaving i18n service must not turn a write into a 500.
-    return requested;
-  }
-  if (!Array.isArray(available) || available.length === 0) return requested;
-  // `resolveBundleLocale` matches against a bundle's KEYS; the offered
-  // locales are exactly that key set, with no data behind them.
-  const offered: Record<string, true> = {};
-  for (const code of available) {
-    if (typeof code === 'string' && code.length > 0) offered[code] = true;
-  }
-  return resolveBundleLocale(offered, requested) ?? requested;
+  return requested ? readerLocale(this.i18nService, requested) : requested;
 }
 
 /**

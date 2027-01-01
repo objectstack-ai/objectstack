@@ -81,8 +81,10 @@
  * The recipient's language is the ruled chain (#13881), resolved through
  * {@link resolveDeliveryLocale}: the recipient's own `sys_user.locale`, else
  * the deployment default. It is negotiated against the locales the `i18n`
- * service holds with `resolveBundleLocale` (`@objectstack/spec/system`), the
- * one negotiation rule, so a bare `zh` reaches a `zh-CN` pack.
+ * service holds with `readerLocale` (`@objectstack/types`), the one rule every
+ * server-side reader asks, so a bare `zh` reaches a `zh-CN` pack. A sentence
+ * asks the recipient's own platform language before a related one the project
+ * declares (`readerText`).
  *
  * ## Cost
  *
@@ -97,17 +99,14 @@
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import {
     itemOwnerPackageId,
-    itemTranslateOptions,
     registeredItemOwnerPackageId,
-    resolveBundleLocale,
     translateObject,
     translatePermissionSet,
     translatePosition,
     type ObjectLike,
-    type ResolveOptions,
     type SecurityCatalogItemLike,
-    type TranslationBundle,
 } from '@objectstack/spec/system';
+import { readerLocale, readerText, readerTranslation, type ReaderTranslation } from '@objectstack/types';
 import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveDeliveryLocale, type DeploymentDefaultLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import { DEFAULT_LOCALE } from './template-renderer.js';
@@ -646,11 +645,11 @@ export class NotificationTextRenderer {
         requested: string | undefined,
         announceMisses = true,
     ): RenderedNotificationText {
-        const locale = negotiatedLocale(i18n, requested ?? DEFAULT_LOCALE);
+        const locale = readerLocale(i18n, requested ?? DEFAULT_LOCALE);
         const params: Record<string, string> = {};
         // [#35384] Built on the first object label this render asks, once.
-        let translation: { value: MetaLabelTranslation | undefined } | undefined;
-        const meta = (): MetaLabelTranslation | undefined =>
+        let translation: { value: ReaderTranslation | undefined } | undefined;
+        const meta = (): ReaderTranslation | undefined =>
             (translation ??= { value: metaLabelTranslation(i18n, locale) }).value;
         const scalar = (param: NotificationScalarParam): string => {
             if (typeof param === 'string') return param;
@@ -701,7 +700,7 @@ export class NotificationTextRenderer {
      * knows the object, or a throw (a misbehaving service costs the language,
      * never the delivery).
      */
-    private objectLabel(translation: MetaLabelTranslation | undefined, objectName: string): string | undefined {
+    private objectLabel(translation: ReaderTranslation | undefined, objectName: string): string | undefined {
         if (!translation) return undefined;
         try {
             const data = this.opts.getData() as unknown as ObjectLabelSource | undefined;
@@ -709,8 +708,9 @@ export class NotificationTextRenderer {
             const served = labelText(def?.label);
             const doc: ObjectLike = { name: objectName, ...(served !== undefined ? { label: served } : {}) };
             const packagedBase = packagedBaseOf(data, objectName);
-            return labelText(translateObject(doc, translation.bundle, {
-                ...translation.optionsFor(itemOwnerPackageId(packagedBase, def)),
+            const { bundle, options } = translation.forItem(itemOwnerPackageId(packagedBase, def));
+            return labelText(translateObject(doc, bundle, {
+                ...options,
                 ...(packagedBase !== undefined ? { packagedBase } : {}),
             }).label);
         } catch {
@@ -725,7 +725,7 @@ export class NotificationTextRenderer {
      * code extension's rename included) with the object's packaged base, the
      * same reads {@link objectLabel} makes. `undefined` when nothing resolves.
      */
-    private fieldLabel(translation: MetaLabelTranslation | undefined, objectName: string, fieldName: string): string | undefined {
+    private fieldLabel(translation: ReaderTranslation | undefined, objectName: string, fieldName: string): string | undefined {
         if (!translation) return undefined;
         try {
             const data = this.opts.getData() as unknown as ObjectLabelSource | undefined;
@@ -733,8 +733,9 @@ export class NotificationTextRenderer {
             const served = labelText(servedFieldDef(def, fieldName)?.label);
             const doc: ObjectLike = { name: objectName, fields: { [fieldName]: served !== undefined ? { label: served } : {} } };
             const packagedBase = packagedBaseOf(data, objectName);
-            const translated = translateObject(doc, translation.bundle, {
-                ...translation.optionsFor(itemOwnerPackageId(packagedBase, def)),
+            const { bundle, options } = translation.forItem(itemOwnerPackageId(packagedBase, def));
+            const translated = translateObject(doc, bundle, {
+                ...options,
                 ...(packagedBase !== undefined ? { packagedBase } : {}),
             }).fields as Record<string, { label?: unknown }> | undefined;
             return labelText(translated?.[fieldName]?.label);
@@ -745,7 +746,7 @@ export class NotificationTextRenderer {
 
     /** {@link securityCatalogLabel}, by the package that ships the item. */
     private securityCatalogLabel(
-        translation: MetaLabelTranslation | undefined,
+        translation: ReaderTranslation | undefined,
         type: 'permission' | 'position',
         name: string,
         authored: string,
@@ -781,37 +782,16 @@ export class NotificationTextRenderer {
     }
 }
 
-/** What an object label is translated with: the bundle and the metadata route's `ResolveOptions`. */
-interface MetaLabelTranslation {
-    readonly bundle: TranslationBundle | undefined;
-    /** [#43800] The options for one item, by the package that owns it. */
-    readonly optionsFor: (ownerPackageId: string | undefined) => ResolveOptions;
-}
-
 /**
- * [#35384] What the metadata route (`GET /meta/object/:name`) translates an
- * object with, for a recipient in `locale`: the bundle, every locale `i18n`
- * holds keyed by locale (`translationBundleOf` in rest), and the
- * `ResolveOptions` that route builds, by the package that owns the item
- * (`itemTranslateOptions`, #43800). The locale is the negotiated one, as
- * objectql's refusal labels and the approvals reader hand it.
- *
- * `undefined` for a service that cannot hand its translations over (no
- * `getLocales` / `getTranslations`) or that throws: the param's fallback
- * stands.
+ * [#35384] What the labels one recipient reads are translated with: the table
+ * and the options the metadata route translates them with, by the package that
+ * owns each (`readerTranslation`, `@objectstack/types`). `undefined` for a
+ * service that cannot hand its translations over or that throws: the param's
+ * fallback stands.
  */
-function metaLabelTranslation(i18n: NotificationTextI18n, locale: string): MetaLabelTranslation | undefined {
-    if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
+function metaLabelTranslation(i18n: NotificationTextI18n, locale: string): ReaderTranslation | undefined {
     try {
-        const bundle: Record<string, unknown> = {};
-        for (const code of i18n.getLocales()) {
-            const data = i18n.getTranslations(code);
-            if (data && typeof data === 'object') bundle[code] = data;
-        }
-        return {
-            bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
-            optionsFor: (owner) => itemTranslateOptions(i18n, locale, owner),
-        };
+        return readerTranslation(i18n, locale);
     } catch {
         return undefined;
     }
@@ -854,7 +834,7 @@ function servedFieldDef(def: Record<string, unknown> | undefined, fieldName: str
  * there is no translation to resolve with, or a throw.
  */
 function securityCatalogLabel(
-    translation: MetaLabelTranslation | undefined,
+    translation: ReaderTranslation | undefined,
     type: 'permission' | 'position',
     name: string,
     authored: string,
@@ -864,7 +844,8 @@ function securityCatalogLabel(
     try {
         const doc: SecurityCatalogItemLike = { name, label: authored };
         const translate = type === 'permission' ? translatePermissionSet : translatePosition;
-        return labelText(translate(doc, translation.bundle, translation.optionsFor(owner)).label);
+        const { bundle, options } = translation.forItem(owner);
+        return labelText(translate(doc, bundle, options).label);
     } catch {
         return undefined;
     }
@@ -895,7 +876,7 @@ function lookup(
     params?: Record<string, string>,
 ): string | undefined {
     try {
-        const text = params && Object.keys(params).length > 0 ? i18n.t(key, locale, params) : i18n.t(key, locale);
+        const text = readerText(i18n, key, locale, params && Object.keys(params).length > 0 ? params : undefined);
         return typeof text === 'string' && text.trim().length > 0 && text !== key ? text : undefined;
     } catch {
         // A misbehaving i18n service costs the language, never the delivery.
@@ -911,30 +892,9 @@ function lookup(
  */
 function lookupSeparator(i18n: NotificationTextI18n, key: string, locale: string): string | undefined {
     try {
-        const text = i18n.t(key, locale);
+        const text = readerText(i18n, key, locale);
         return typeof text === 'string' && text.length > 0 && text !== key ? text : undefined;
     } catch {
         return undefined;
     }
-}
-
-/**
- * The locale `i18n` can ANSWER in, for the locale the recipient holds:
- * `resolveBundleLocale` over what `getLocales()` reports. The requested tag
- * passes through untouched when there is nothing to negotiate against.
- */
-function negotiatedLocale(i18n: NotificationTextI18n, requested: string): string {
-    if (typeof i18n.getLocales !== 'function') return requested;
-    let available: unknown;
-    try {
-        available = i18n.getLocales();
-    } catch {
-        return requested;
-    }
-    if (!Array.isArray(available) || available.length === 0) return requested;
-    const offered: Record<string, true> = {};
-    for (const code of available) {
-        if (typeof code === 'string' && code.length > 0) offered[code] = true;
-    }
-    return resolveBundleLocale(offered, requested) ?? requested;
 }
