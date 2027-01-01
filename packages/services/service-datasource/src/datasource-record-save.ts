@@ -21,6 +21,9 @@
  *    added for this door (ruling 7184753035, question 2 A).
  *  - **update** (an edit, a credential migration): saved where its row is
  *    stored, the row's own package stated, so the save never moves it.
+ *    Refused `409 RESOURCE_CONFLICT` when another save of the datasource came
+ *    first ({@link isConcurrentSave}): nothing stored, and the same request
+ *    can be sent again.
  *  - **an edit and a credential migration** send the body a read serves ({@link servedFormOf}; an
  *    edit's own `config` as it was sent, {@link editBodyOf}), never the record at
  *    rest: the kernel's schema judges what the author wrote,
@@ -235,9 +238,31 @@ export async function saveDatasourceRecord(args: {
         { cause: err },
       );
     }
+    if (!write?.create && isConcurrentSave(err)) {
+      throw Object.assign(
+        new Error(
+          `Datasource '${record.name}' was changed by another save at the same time. Nothing was saved: load it again and repeat your change.`,
+        ),
+        { code: 'RESOURCE_CONFLICT' as const, status: 409, cause: err },
+      );
+    }
     throw err;
   }
 }
+
+/**
+ * Did an update lose to another save of the same datasource? Where the store
+ * lets two saves read one version (MySQL takes no lock on a name, `#40196`),
+ * the later one is refused by the kernel's version check, or, when both passed
+ * that check, by the unique keys of the metadata history.
+ */
+function isConcurrentSave(err: unknown): boolean {
+  const e = err as { code?: unknown; object?: unknown } | null | undefined;
+  return isMetadataConflict(err) || (e?.code === 'DUPLICATE_RECORD' && e.object === METADATA_HISTORY_OBJECT);
+}
+
+/** Where the kernel's save records each version of an item. */
+const METADATA_HISTORY_OBJECT = 'sys_metadata_history';
 
 /** `409 METADATA_CONFLICT`, read from the ADR-0112 envelope, never from the sentence. */
 function isMetadataConflict(err: unknown): boolean {
