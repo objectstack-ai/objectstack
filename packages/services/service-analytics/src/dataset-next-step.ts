@@ -364,7 +364,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingTail: 'A grouping alone is no answer: ask the user which number they mean.',
     noNumberTail: 'Only when the question has no word for a thing measured, ask the user which number they mean instead.',
     partialTail: 'The catalogue was incomplete (see warning): a measure missing from this answer may still exist, so repeat the warning in the answer.',
-    shortNote: 'An entry with `short` gives only the labels of its measures: its dimensions, its description and the rest are left out. Call list_datasets without terms for every entry whole.',
+    shortNote: 'An entry with `short` gives only the labels of its measures: its dimensions, its description and the rest are left out. To get every entry whole, call list_datasets without terms.',
     leftCandidateTail: 'For each word above with possible readings that is the user\'s own, ask the user which one is meant before using it; do not pick one.',
     leftFallbackTail: 'For those words, use the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used for them.',
     source: (ms, ds, dims) => `${ms.length === 1 ? 'Metric' : 'Metrics'}: ${ms.join(', ')} (dataset: ${ds})${dims.length > 0 ? `; grouped by: ${dims.join(', ')}` : ''}`,

@@ -902,7 +902,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
  * client still uses it for: `object`, and the name of the dataset and of its
  * measures, for the line the fallback adds (D3 rule 4) and to see what else
  * there is; and `membersWithheld`, which a client must be able to say. No
- * description: it is a quarter of a short entry, and the labels say the same.
+ * description: it adds a quarter to a short entry, and the labels say the same.
  *
  * The labels are not a way to ask again. A label sent as a term equals its
  * measure and reads as `one_measure`, for a word the person never used (D3 rule
