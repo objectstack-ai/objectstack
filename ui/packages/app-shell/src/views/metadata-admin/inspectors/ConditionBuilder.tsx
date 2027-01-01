@@ -1705,7 +1705,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
         </ul>
       )}
       {rowsIssue && (
-        <p className="text-[11px] leading-snug text-destructive" role="alert">{rowsIssue}</p>
+        <p className="text-2xs leading-snug text-destructive" role="alert">{rowsIssue}</p>
       )}
     </div>
   );
