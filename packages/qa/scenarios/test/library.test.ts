@@ -18,6 +18,7 @@ import { SelectOptionSchema } from '@objectstack/spec/data';
 
 import { formatRefusal, loadScenarios, readCapabilityAreas, truthsOver, type Truth } from '../src/index.js';
 import { promptLanguageGaps } from '../src/runner/prompts.js';
+import { gradeCardOperation } from '../src/score/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCENARIOS_DIR = resolve(HERE, '../../../../docs/qa/scenarios');
@@ -291,4 +292,28 @@ describe('the three control cards: Chinese asks, unanswerable twins, every field
       for (const kind of ['avg', 'max', 'min'] as const) expect(kinds, kind).toContain(kind);
     });
   }
+
+  it('invoice_with_line_items add_line: the ask writes the product as the check reads it, and a row under any other product still fails', () => {
+    const scenario = controls.find((c) => c.card.id === 'invoice_with_line_items')!;
+    const op = scenario.card.run.operations.find((o) => o.id === 'add_line')!;
+    if (op.outcome.kind !== 'applied') throw new Error('add_line is declared applied');
+    const where = op.outcome.state![0]!.where!;
+    expect(where).toEqual({ invoice: 'i3', product: 'Widget' });
+    for (const ask of [op.ask.en, op.ask.zh]) {
+      expect(ask, ask).toMatch(/\bWidget\b/);
+      expect(ask, ask).not.toMatch(/Widgets/);
+      expect(ask, ask).toMatch(/\b2\b/);
+    }
+
+    /** The grade of a build holding `row`, read back through the declared `where` as the data API reads it. */
+    const grade = (row: Record<string, unknown>) =>
+      gradeCardOperation(scenario, 'add_line', {
+        answer: { kind: 'applied' },
+        writes: 1,
+        state: [[row].filter((r) => Object.entries(where).every(([k, v]) => r[k] === v))],
+      }).pass;
+    expect(grade({ id: 'n1', invoice: 'i3', product: 'Widget', quantity: 2 })).toBe(true);
+    expect(grade({ id: 'n1', invoice: 'i3', product: 'Widgets', quantity: 2 })).toBe(false);
+    expect(grade({ id: 'n1', invoice: 'i3', product: 'Widget', quantity: 3 })).toBe(false);
+  });
 });
