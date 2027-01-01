@@ -83,7 +83,8 @@ export function binaryUuidProjection(knex: Knex, column: string): Knex.Raw {
  * An empty lookup stays NULL.
  *
  * A column that is not text (`CHARSET()` answers `binary` for bytes and for
- * numbers) is compared as it is, so a `VARBINARY(16)` lookup keeps its answer.
+ * numbers) is compared as it is, so a `VARBINARY(16)` lookup whose type was not
+ * read keeps its answer. One that was read is not wrapped ({@link binaryUuidLookup}).
  * That arm is also why the text is converted before `REGEXP`: MySQL refuses the
  * operator over bytes when it prepares the statement, whichever arm applies.
  */
@@ -97,24 +98,28 @@ export function binaryUuidOperand(knex: Knex, column: string): Knex.Raw {
   );
 }
 
+/** What the catalog says a column holds: a `BINARY(16)` uuid, other bytes, or neither (text, a number, or a column it was not asked about). */
+export type BinaryForm = 'uuid' | 'bytes' | undefined;
+
 /**
- * [#44884] The left side of `lookup IN (SELECT key FROM parent …)`, where at
- * most one of the two columns is a `BINARY(16)` uuid. MySQL compares text with
- * bytes one by one, so an unlike pair matched no row.
+ * [#44884] The left side of `lookup IN (SELECT key FROM parent …)`. MySQL
+ * compares text with bytes one by one, so a uuid kept as text beside one kept
+ * as `BINARY(16)` matched no row.
  *
  * The text side is the one converted ({@link binaryUuidOperand}), so the
  * parent's key or the lookup that holds bytes keeps its index. For a text key
  * that means `subquery`'s projection, which is replaced here. A pair of one
- * kind is left as it is.
+ * kind is left as it is, and so is a uuid beside other bytes: the conversion
+ * would compare them unchanged, and a wrapped column cannot use its index.
  */
 export function binaryUuidLookup(
   knex: Knex,
-  lookup: { readonly column: string; readonly bytes: boolean },
-  key: { readonly column: string; readonly bytes: boolean },
+  lookup: { readonly column: string; readonly form: BinaryForm },
+  key: { readonly column: string; readonly form: BinaryForm },
   subquery: Knex.QueryBuilder,
 ): string | Knex.Raw {
-  if (lookup.bytes === key.bytes) return lookup.column;
-  if (key.bytes) return binaryUuidOperand(knex, lookup.column);
+  if (key.form === 'uuid' && lookup.form === undefined) return binaryUuidOperand(knex, lookup.column);
+  if (lookup.form !== 'uuid' || key.form !== undefined) return lookup.column;
   subquery.clearSelect().select(binaryUuidOperand(knex, key.column));
   return lookup.column;
 }
