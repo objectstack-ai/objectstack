@@ -44,13 +44,14 @@ vi.mock('./audit-writers.js', async (importOriginal) => {
  * [#24235] A notification title is written ONCE, at write time, so the
  * writer's held locale must not outlive a language change. Pinned on `ObjectKernel` +
  * `ObjectQLPlugin` + `AuditPlugin` over a real SQLite driver: the plugin's own
- * locale composition, the core resolver beneath it (which caches here, since
- * this engine carries the write epoch) and the engine's real hook dispatch.
+ * locale composition, core's reader of the organization's language beneath it
+ * and the engine's real hook dispatch.
  *
- * No settings service is registered, so the core resolver answers from the
- * tenant-scoped `sys_setting` rows directly, and the change is a write to
- * that store through the engine — the write `SettingsService` makes when it
- * persists, and the one a seeder makes without emitting any settings event.
+ * The settings service is a stand-in that reads the `sys_setting` rows through
+ * the engine on every call and answers the `en-US` placeholder when there is
+ * none, and the change is a write to that store through the engine — the write
+ * `SettingsService` makes when it persists, and the one a seeder makes without
+ * emitting any settings event.
  *
  * The clock is frozen from the first audited write on, so no case can pass by
  * the TTL running out: what retires the held locale here is the write, or
@@ -121,6 +122,13 @@ describe('audit writers — a localization change reaches the very next @mention
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(singlePostureTenancy());
     await kernel.use(new AuditPlugin());
+    kernel.registerService('settings', {
+      async get(namespace: string, key: string) {
+        const rows = await engine.find('sys_setting', { where: { namespace, key }, context: { isSystem: true } } as any);
+        const row = (rows as Array<{ value?: unknown }>)[0];
+        return row ? { value: row.value, source: 'tenant' } : { value: 'en-US', source: 'default' };
+      },
+    });
     await kernel.bootstrap();
 
     engine = kernel.getService<ObjectQL>('objectql');
@@ -161,15 +169,13 @@ describe('audit writers — a localization change reaches the very next @mention
   }, 30_000);
 
   it('pin: a settings-store write between two mentions; the second is titled in the new language', async () => {
-    // The precondition the whole case leans on: this engine carries the write
-    // epoch, so the core resolver beneath the writer caches as it does in a
-    // stock boot rather than declining to.
-    expect(typeof (engine as unknown as { writeEpoch?: { current?: unknown } }).writeEpoch?.current).toBe('number');
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-18T00:00:00Z'));
 
-    // No row yet: the built-in default (`en-US`), read once and held.
+    // No row yet, in an app that declares no default: English, read from the store and held.
+    const beforeFirst = settingsReads();
     expect(await mentionTitle()).toBe('Ada mentioned you');
+    expect(settingsReads() - beforeFirst).toBeGreaterThan(0);
 
     // CONTROL: a write with no settings change between is answered from the
     // held locale — not one settings read.
