@@ -20,7 +20,7 @@
  * same `translate(…)`); the digits are bound.
  */
 
-import { PHONE_SIGNS, type PhoneDigits } from '@objectstack/spec/data';
+import { PHONE_SIGNS } from '@objectstack/spec/data';
 import type { TextMatchDialect, TextMatchEmitters } from './text-match-sql.js';
 
 /** `expr` without any of {@link PHONE_SIGNS}, by nested `REPLACE`, which every dialect has. */
@@ -30,11 +30,12 @@ function withoutSignsByReplace(expr: string): string {
 
 /**
  * The predicate for `comparand` on `dialect`. The digits hold no wildcard, so
- * the `LIKE` arms need no `ESCAPE`.
+ * the `LIKE` arms need no `ESCAPE`. Only the digits are asked for, so a caller
+ * that reads the spec's CommonJS types may hand over the value it checked.
  */
 export function phoneDigitsMatchSql(
   dialect: TextMatchDialect,
-  comparand: PhoneDigits,
+  comparand: { readonly digits: string },
   emit: TextMatchEmitters,
 ): string {
   const pattern = `%${comparand.digits}%`;
