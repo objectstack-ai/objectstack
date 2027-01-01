@@ -33,6 +33,7 @@ import {
   ObjectIconTile,
   RecordHeaderBarContext,
   toast,
+  GridLongTextProvider,
 } from '@object-ui/components';
 import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, saveOutcomeMessage, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, serverFaultMessage, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
@@ -55,7 +56,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
 import type { LookupFilterEntry, RelatedListRecordLink } from '@objectstack/spec/data';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
-import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, ReferenceReadsContext, coerceToSafeValue, formatCurrency } from '@object-ui/fields';
+import { RICH_TEXT_FIELD_TYPES, getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, ReferenceReadsContext, coerceToSafeValue, formatCurrency } from '@object-ui/fields';
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
@@ -1064,6 +1065,16 @@ const BodyTableTotalsLine: React.FC<{ totals: readonly BodyTableTotal[]; omitted
     </div>
   );
 };
+
+/** The field types drawn as a long text (objectstack#47644): free text of any length, and the rich-content types. */
+const LONG_TEXT_FIELD_TYPES: ReadonlySet<unknown> = new Set(['textarea', ...RICH_TEXT_FIELD_TYPES]);
+
+/** The keys of a list's long-text columns, which give their width to the others (`GridLongTextProvider`). */
+function longTextColumnKeys(columns: readonly any[], fields: Record<string, { type?: unknown } | undefined> | undefined): string[] {
+  return columns
+    .map((col) => String(col?.accessorKey || columnIdentity(col) || ''))
+    .filter((key) => LONG_TEXT_FIELD_TYPES.has(fields?.[key]?.type));
+}
 
 /**
  * The width a body table's drawn column asks for: the inline width the table
@@ -4066,6 +4077,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#46172 — one frame per list: the card, or the frame round the
   // table when there is no card. A phone's row cards are frames already.
   const drawsTable = !schema && (type === 'grid' || type === 'table');
+  // A compact card draws one column, one line a row, so it names none.
+  const longTextKeys = drawsTable && !compact ? longTextColumnKeys(effectiveColumns, objectSchema?.fields) : [];
   const phoneCards = isMobile && drawsTable;
   const face = relatedListFace(variant, { lines: bodyTable, phoneCards });
   // Inside a card the table runs to the card's edges, and what is not the
@@ -4357,7 +4370,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           // (objectstack#46172); a `bare` list keeps the table's own.
           ...(bodyTable || flushTable ? { borderless: true } : {}),
           ...(bodyTable ? {
-            className: LINES_TABLE,
+            // Two lines of a long text keep off the row's lines: these cells have no padding above and below.
+            className: `${LINES_TABLE} [&_tbody_td>.line-clamp-2]:my-1`,
             onColumnHide: (key: string) => setReaderColumns({ of: drawnColumns, keys: shownColumnKeys.filter((shown) => shown !== key) }),
             onColumnsReorder: (columns: Array<{ accessorKey: string }>) => setReaderColumns({ of: drawnColumns, keys: columns.map((col) => col.accessorKey) }),
           } : {}),
@@ -5172,6 +5186,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           </div>
         ) : (
           <ReferenceReadsContext.Provider value={referenceReads}>
+          <GridLongTextProvider columns={longTextKeys}>
             {statusGroups ? (
               <RelatedStatusGroups
                 groups={statusGroups}
@@ -5237,6 +5252,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
               </div>
             )}
             {bodyTable && <BodyTableTotalsLine totals={bodyTotals} ruled />}
+          </GridLongTextProvider>
           </ReferenceReadsContext.Provider>
         )}
         {trailingDialogs}
@@ -5574,7 +5590,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             data-body-table-columns-omitted={bodyTableColumnsOmitted ? String(tableColumns.length - bodyTableColumnCap!) : undefined}
           >
             <ReferenceReadsContext.Provider value={referenceReads}>
-              <SchemaRenderer schema={viewSchema} {...(rowRecordLink && viewSchema?.type === 'object-gallery' ? { rowRecordLink } : {})} />
+              <GridLongTextProvider columns={longTextKeys}>
+                <SchemaRenderer schema={viewSchema} {...(rowRecordLink && viewSchema?.type === 'object-gallery' ? { rowRecordLink } : {})} />
+              </GridLongTextProvider>
             </ReferenceReadsContext.Provider>
           </div>
         )}
