@@ -99,8 +99,8 @@ import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-o
 import { refuseDeclarativeUpdateContradictions, type DeclarativeUpdateSurface } from './action-declarative-update';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { NOTICES_WITHOUT_DIALOG_REFUSAL, actionNoticesSchema, declaresNoticesWithoutDialog } from './action-notices';
-// [#40960] The toast tone per outcome, beside `outcomeMessages`: its own module (ruling B, record 7636978050).
 import { ACTION_HANDLER_READS_DESCRIBE, ActionHandlerReadsSchema } from './action-handler-reads';
+// [#40960] The toast tone per outcome, beside `outcomeMessages`: its own module (ruling B, record 7636978050).
 import { ACTION_OUTCOME_SEVERITY_DESCRIBE, ActionOutcomeSeveritySchema, refuseStrayOutcomeSeverity } from './action-outcome-severity';
 import { navigationTargetRefusal } from './navigation-target';
 import { misspeltBrowserTimeZoneHole, misspeltBrowserTimeZoneHoleRefusal } from './action-target-context';

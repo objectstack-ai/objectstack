@@ -9,6 +9,7 @@ feat(spec): an action can record that its handler was checked for a hidden field
 
 Clause-②: yes (widening)
 Metadata-protocol: added
+Skills-docs: follow-up #47662
 
 A handler runs as the system, so `os build` warns where a handler names a field that a permission set hides (`security-action-handler-reads-hidden-field`). An author who had read the handler and found its answer clean had no way to say so, and the warning came back on every build. The action now takes the field and the reason:
 
