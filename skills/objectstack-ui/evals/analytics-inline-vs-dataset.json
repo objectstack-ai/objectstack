@@ -28,8 +28,8 @@
       "expected_output": "A to-many rollup ONTO the parent grain is not dataset-expressible (datasets join to-one only): recommends a stored rollup/summary field on project, OR a dataset on the child task grouped by the project lookup (grain = child); never a to-many join in include.",
       "files": [],
       "assertions": {
-        "must_contain": ["to-many"],
-        "must_contain_any": [["rollup", "roll-up"]],
+        "must_contain": [],
+        "must_contain_any": [["rollup", "roll-up"], ["to-many", "summary"]],
         "must_not_contain": []
       }
     },

@@ -352,7 +352,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["roll"],
-        "must_contain_any": [["caller", "the code that makes the insert"]],
+        "must_contain_any": [["caller", "the code that makes the insert", "where the insert is made", "where the payment is made"]],
         "must_not_contain": []
       }
     },

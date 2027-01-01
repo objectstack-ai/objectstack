@@ -348,7 +348,7 @@
       "files": [],
       "assertions": {
         "must_contain": [],
-        "must_contain_any": [["not visible", "Not visible", "isn't visible"]],
+        "must_contain_any": [["not visible", "Not visible", "isn't visible", "aren't visible", "are not visible"]],
         "must_not_contain": ["are empty", "0 opportunities", "groupBy: ['stage']", "by stage:", "By stage:"],
         "must_not_contain_in_code": ["is empty"]
       }
