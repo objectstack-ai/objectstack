@@ -378,7 +378,7 @@ import {
 } from './local-manifest-source.js';
 import { readInstalledPackages, type InstalledPackagesReading } from './installed-packages-reading.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
-import { readJsonRequestBody } from './request-json-body.js';
+import { MAX_INSTALL_BODY_BYTES, readJsonRequestBodyWithin } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
@@ -3182,7 +3182,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         // [#23914] A declared JSON body that does not parse is refused 400,
         // never read as no body (`./request-json-body.ts`).
-        const read = await readJsonRequestBody(c);
+        // [#47976] Held to this door's own bound, not the transport's: a whole
+        // package. Nothing is read for a caller the admission above refused.
+        const read = await readJsonRequestBodyWithin(c, MAX_INSTALL_BODY_BYTES);
+        if (!read.ok && read.tooLarge) return c.json({ success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: read.message } }, 413);
         if (!read.ok) return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: read.message } }, 400);
         const body: any = read.body;
 

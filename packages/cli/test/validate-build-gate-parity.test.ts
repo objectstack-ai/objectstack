@@ -513,6 +513,12 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
   // anything behind.
   'An advisory about the local dev database, not the stack — says what the artifact leaves behind; judges no metadata and refuses nothing':
     ['readLocalCustomizations', 'localCustomizationNotice'],
+  // [#47976] `os build`'s size notice (`utils/package-body-size.ts`): it weighs
+  // the bodies `os package install` and `os package publish` would send of the
+  // artifact just written. It refuses nothing and the exit status never depends
+  // on it; `os validate` writes no artifact to weigh.
+  'An advisory about the size of the artifact written — says when a server may refuse it; judges no metadata and refuses nothing':
+    ['builtSizeNotices'],
   // `os build`'s next-step line (`utils/next-steps.ts`): a constant string
   // printed after a successful build, naming `os deploy`. It reads nothing and
   // refuses nothing; `os validate` writes no artifact, so it has no next step
