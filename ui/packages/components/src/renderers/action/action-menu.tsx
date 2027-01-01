@@ -157,9 +157,10 @@ export const ActionMenuItem: React.FC<{
             : false
       )}
       {...menuItemReasonAria(disabledReason)}
-      onSelect={(e) => {
-        e.preventDefault();
-        onExecute(action);
+      // Not `preventDefault`: a chosen entry closes the menu (objectstack#46991).
+      // The menu owns the run, so its dialogs and busy face outlive the item.
+      onSelect={() => {
+        void onExecute(action);
       }}
       className={cn(
         action.variant === 'danger' && 'text-destructive focus:text-destructive',

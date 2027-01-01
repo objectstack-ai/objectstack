@@ -276,8 +276,9 @@ export const DropdownActionItem: React.FC<{
       <DropdownMenuItem
         disabled={isDisabled}
         {...menuItemReasonAria(disabledReason)}
-        onSelect={async (e) => {
-          e.preventDefault();
+        // Not `preventDefault`: a chosen entry closes the menu, as in
+        // `action:menu` (objectstack#46991); the group owns the run.
+        onSelect={async () => {
           if (isDisabled) return;
           await onSelect(action);
         }}
