@@ -102,7 +102,7 @@ async function door(company: Company, ask: Ask = {}) {
         protocol: { getMetaItems: async ({ type }: { type: string }) => ({ type, items: items[type] ?? [] }) },
         analytics: await analyticsService(),
         settings,
-        objectql: { find, getSchema: () => undefined, registry: { getObject: () => undefined } },
+        objectql: { find, getSchema: (name: string) => (name === 'sys_user' ? { name } : undefined), registry: { getObject: () => undefined } },
         i18n: {
             getLocales: () => ['en', 'zh-Hans'],
             getTranslations: (locale: string) => (locale === 'zh-Hans' ? ZH_HANS : {}),

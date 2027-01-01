@@ -77,19 +77,30 @@ async function resolveDoorLocale(
     }
 }
 
+/** The request's data engine, or `undefined`: a host without one, or one that cannot be reached, holds no saved language. */
+async function dataEngine(deps: DomainHandlerDeps, context: HttpProtocolContext): Promise<any> {
+    try {
+        return (await deps.getObjectQL(context, context.environmentId))
+            ?? (await deps.resolveService(context, 'objectql', context.environmentId));
+    } catch {
+        return undefined;
+    }
+}
+
 /**
  * The language the caller saved for themselves, read by their own id under a
  * system context: the identity tables' row wall is not asked about the one
- * column a person may always see of themselves. A value that is no language tag
- * is no answer.
+ * column a person may always see of themselves. A host that declares no
+ * `sys_user` has nowhere to save one, and a value that is no language tag is no
+ * answer.
  */
 async function savedUserLocale(deps: DomainHandlerDeps, context: HttpProtocolContext): Promise<string | undefined> {
     const userId = context.executionContext?.userId;
     if (!userId) return undefined;
+    const ql = await dataEngine(deps, context);
+    if (typeof ql?.find !== 'function' || typeof ql.getSchema !== 'function') return undefined;
     try {
-        const ql: any = (await deps.getObjectQL(context, context.environmentId))
-            ?? (await deps.resolveService(context, 'objectql', context.environmentId));
-        if (typeof ql?.find !== 'function') return undefined;
+        if (!ql.getSchema(SystemObjectName.USER)) return undefined;
         const rows = await ql.find(SystemObjectName.USER, {
             where: { id: userId },
             fields: ['id', 'locale'],
