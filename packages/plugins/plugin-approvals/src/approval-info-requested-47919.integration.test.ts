@@ -12,7 +12,7 @@
  * node on a real `ObjectQL` over `SqlDriver` (better-sqlite3, in-memory).
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine, installBuiltinNodes } from '@objectstack/service-automation';
