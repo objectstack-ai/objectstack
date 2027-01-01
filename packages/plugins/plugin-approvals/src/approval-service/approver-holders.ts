@@ -15,7 +15,7 @@
 // service's declaration stays the only one.
 
 import {
-  hasPlatformAdminStanding, isGrantActive, isUnitMembershipActive, isUserBanInForce, readPrincipalRowsTogether, resolveUserAuthzGrants,
+  hasPlatformAdminStanding, isGrantActive, isUnitMembershipActive, isUserBanInForce, readAccountRow, readPrincipalRowsTogether, resolveUserAuthzGrants,
   UNIT_MEMBERSHIP_DATE_COLUMNS, USER_BAN_FIELDS,
 } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
@@ -720,10 +720,7 @@ export class ApproverHolders {
           cap: this.approverIndexCap, organizationId: org,
         });
       }
-      const listed = [...new Set(list.map((r) => String(r?.user_id ?? r?.userId ?? '')).filter(Boolean))];
-      // [#47939] A banned administrator is neither asked nor told.
-      const banned = await bannedAmong(this.membershipDeps, listed);
-      const members = listed.filter((id) => !banned.has(id));
+      const members = [...new Set(list.map((r) => String(r?.user_id ?? r?.userId ?? '')).filter(Boolean))];
       const administrators: string[] = [];
       // Their rows first, one read per object however many members: each
       // resolution below runs on them inside one inbound request.
@@ -734,7 +731,10 @@ export class ApproverHolders {
         const batch = members.slice(at, at + 8);
         const verdicts = await Promise.all(batch.map(async (userId) => {
           const grants = await resolveUserAuthzGrants(this.engine, userId, { tenantId: org });
-          return holdsTenantAdminRung(this.engine, grants);
+          if (!holdsTenantAdminRung(this.engine, grants)) return false;
+          // [#47939] A banned administrator is neither asked nor told. Judged on
+          // the account row the resolution above read, which the request holds.
+          return !isUserBanInForce(await readAccountRow(this.engine, userId));
         }));
         batch.forEach((userId, i) => { if (verdicts[i]) administrators.push(userId); });
       }
