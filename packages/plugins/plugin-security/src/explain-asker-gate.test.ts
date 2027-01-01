@@ -615,6 +615,25 @@ describe('the read question, engine level: who it is asked of, and how often', (
     }
   });
 
+  it('[#47971] a deps bag that gives `explainCompanies` alone gets the companies as before, and no reason of its own beside them', async () => {
+    const companies = (kind: 'none' | 'scope') => ({ record: null, counted: [], reason: { kind } });
+    for (const verb of WRITE_VERBS) {
+      const stories: Array<[string, string | undefined]> = [];
+      const bag = deps(door(EXPLAINED));
+      const input = { object: OBJECT, operation: verb, context: EXPLAINED, recordId: STORED.id };
+      const explainCompanies: ExplainEngineDeps['explainCompanies'] = async ({ opClass, unread }) => {
+        stories.push([opClass, unread]);
+        return companies(opClass === 'read' ? 'none' : 'scope');
+      };
+      const told = await explainFor({ ...bag, explainCompanies }, input, ASKER);
+      expect(told, verb).toEqual({ ...await explainFor(bag, input, ASKER), companies: companies('scope') });
+      expect(stories.at(-1), verb).toEqual(['write', 'row']);
+      // Given both, `explainStory` answers alone.
+      const both = await explainFor({ ...bag, explainCompanies, explainStory: async () => ({ reason: { kind: 'scope' } }) }, input, ASKER);
+      expect([both.reason, both.companies], verb).toEqual([{ kind: 'scope' }, undefined]);
+    }
+  });
+
   it('[ruling 6429330267] many records at once: each is told as it is told alone, one the principal cannot read and one it reads for itself alone, in either order', async () => {
     const [HIDDEN_ROW, FOR_ITSELF] = ['r_hidden', 'r_for_itself'];
     const d: ExplainEngineDeps = {

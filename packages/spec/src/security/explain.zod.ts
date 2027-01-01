@@ -711,7 +711,7 @@ export const ExplainDecisionSchema = lazySchema(() => z.object({
    * a principal that names no user or acts for one.
    */
   reason: ExplainReasonSchema.optional()
-    .describe("Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. Set for a singular record request whose record the asker reads, in every organization, a person who explains themselves included; never for a batch. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there. " +
+    .describe("Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. Set for a singular record request whose record the asker reads, in every organization, a person who explains themselves included; never for a batch. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there, and so does a row-level security rule that admits a record the person owns. " +
       'Absent where something else decided: a row-level security rule (one that narrows the default visibility included), the wall between organizations, an object right, or a check that failed; where the posts, units or memberships behind a record scope could not be read; where the report cannot name one way; and for a principal that names no user or acts for one.'),
   /**
    * [ADR-0117 D6/D7] The companies behind the record's answer. Read-only

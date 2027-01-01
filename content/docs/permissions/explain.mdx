@@ -130,11 +130,12 @@ a sharing rule opens it:
 
 Where several ways open a record, one is named. A record that follows another
 is `parent`, or `approval` where a pending approval opens it. Any other record
-names the owner first, then the default visibility, a share, View All, and a
-record scope last.
+names the owner first, then the default visibility, then a share, a sharing
+rule, an approval or a queue, then View All, and a record scope last.
 
 `record.decidedBy` names the layer the answer stopped at. That can be `rls`
-beside a reason, because the ownership floor of a write stands there.
+beside a reason: the ownership floor of a write stands there, and so does a
+row-level security rule that admits a record the person owns.
 
 A reason speaks of the record alone. An export and a transfer also take a right
 of their own, which the `object_crud` layer reports: the default visibility that
@@ -150,8 +151,8 @@ lets everyone see a record lets nobody export it.
   is such a case: not everyone gets in;
 - the person's posts, units or memberships could not be read, and a record scope
   may be what reached the record;
-- the report cannot name one way: a detail record whose parent reference is
-  empty, for example, or a share it cannot tie to the person;
+- the report cannot name one way, for example where a share to a team or a
+  position cannot be tied to the person;
 - the principal names no user, or is an agent that acts for one.
 
 ## Which company a record belongs to, and why that matters

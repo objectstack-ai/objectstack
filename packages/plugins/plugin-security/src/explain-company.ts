@@ -237,7 +237,7 @@ async function ruleOf(host: ExplainStoryHost, { rule = '', ruleId }: OpeningShar
  * own reason is the same one. The one difference: where the default visibility
  * opens the record and a row rule narrows it, only the companies say "by
  * default", and the decision's reason is absent, as another layer decided.
- * Nothing for a principal that is no person, or that acts for
+ * Nothing for a principal that names no user, or that acts for
  * one: two principals have to be let in there, and no one reason says both.
  */
 export async function explainStory(host: ExplainStoryHost, story: RecordStory): Promise<ToldStory> {

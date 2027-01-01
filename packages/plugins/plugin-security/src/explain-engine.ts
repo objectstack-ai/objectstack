@@ -98,7 +98,7 @@ import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-end
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { askedByAWrite, isAskedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
-import { openingShares, type RecordStory, type ToldStory } from './explain-company.js';
+import { openingShares, type ExplainCompanies, type RecordStory, type ToldStory } from './explain-company.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { OWN_COMPANY_NO_TRANSFER, ownCompanyAdmitsSentence, owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
@@ -661,6 +661,12 @@ export interface ExplainEngineDeps {
    * over only for a question about one record; without it the report has neither.
    */
   explainStory?: (story: RecordStory) => Promise<ToldStory>;
+  /**
+   * [ADR-0117 D7] The companies alone, for a deps bag built before
+   * `explainStory`: the report then has no `reason` of its own beside them. Not
+   * asked where `explainStory` is given, which answers both.
+   */
+  explainCompanies?: (story: RecordStory) => Promise<ExplainCompanies | undefined>;
   /**
    * [ADR-0168 D3.1] Does the object's default visibility admit the principal to
    * the record for the company it is marked with (`company`), or for everyone
@@ -4272,9 +4278,13 @@ async function explainRecordOnPass(
     deps: askerCannotRead || principalCannotRead || readsForItself ? { ...deps, fetchRecord: async () => null } : deps,
   });
   recordVerdict = out.record;
-  const tell = async (story: RowStory | undefined, unread?: RecordStory['unread']) => story && await deps.explainStory?.({
-    ...story, object, opClass: dataOp === 'find' ? 'read' : 'write', context, sets, isPrivate: pass.isPrivate, ...(unread ? { unread } : {}),
-  });
+  const tell = async (row: RowStory | undefined, unread?: RecordStory['unread']): Promise<ToldStory | undefined> => {
+    if (!row) return undefined;
+    const story: RecordStory = { ...row, object, opClass: dataOp === 'find' ? 'read' : 'write', context, sets, isPrivate: pass.isPrivate, ...(unread ? { unread } : {}) };
+    if (deps.explainStory) return deps.explainStory(story);
+    const companies = await deps.explainCompanies?.(story);
+    return companies && { companies };
+  };
   let told = await tell(out.story);
   if (principalCannotRead || readsForItself) {
     const readPass = { object, operation: 'read', context, recordId } as const;
@@ -4286,9 +4296,9 @@ async function explainRecordOnPass(
     // than the read the write stops at, so the write's own story is taken, on
     // layers of its own: the report's keep the read's. A story that cannot be
     // told leaves the reason and the companies out, and never fails the report.
-    if (deps.explainStory) {
+    if (deps.explainStory || deps.explainCompanies) {
       const write = await applyRecordAttribution({ ...attribution, deps, layers: layers.map((layer) => ({ ...layer })) }).catch(() => undefined);
-      const refusedByRow = principalCannotRead && read.reason?.kind === 'none';
+      const refusedByRow = principalCannotRead && (read.reason ?? read.companies?.reason)?.kind === 'none';
       told = await tell(write?.story, refusedByRow ? 'row' : 'other');
     }
     // A read story that reaches no refusal names no decider: the door's
