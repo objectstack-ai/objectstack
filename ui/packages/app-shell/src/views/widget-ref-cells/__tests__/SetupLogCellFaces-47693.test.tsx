@@ -104,7 +104,7 @@ describe('notification-topic', () => {
       expect(cell(i)).toHaveTextContent(stored);
       expect(cell(i).querySelector('[data-slot="unresolved-reference"]')).not.toBeNull();
     }
-    expect(cell(3)).toHaveTextContent('所有主题');
+    expect(cell(3)).toHaveTextContent('全部主题（*）');
     expect(mock).toHaveBeenCalledTimes(1);
     expect(String(mock.mock.calls[0][0])).toMatch(/\/api\/v1\/messaging\/preference-options$/);
     expect(new Headers(mock.mock.calls[0][1]?.headers).get('accept-language')).toMatch(/^zh/);
@@ -125,7 +125,7 @@ describe('notification-channel', () => {
     await waitFor(() => expect(tooltip(0)).toBe('站内 (inbox)'));
     expect(cell(0)).toHaveTextContent(/^站内$/);
     expect(cell(1)).toHaveTextContent('carrier_pigeon');
-    expect(cell(2)).toHaveTextContent('所有通道');
+    expect(cell(2)).toHaveTextContent('全部渠道（*）');
   });
 });
 
@@ -136,8 +136,8 @@ describe('approval-note', () => {
       { action: 'ooo_substitute', value: 'u_amy → u_bob — 休假' },
       { action: 'ooo_substitute', value: 'u_bob → u_amy' },
     ], 'zh-CN', ds);
-    await waitFor(() => expect(cell(0)).toHaveTextContent('从Amy Chen转给Bob Li — 休假'));
-    expect(cell(1)).toHaveTextContent('从Bob Li转给Amy Chen');
+    await waitFor(() => expect(cell(0)).toHaveTextContent('从 Amy Chen 转给 Bob Li — 休假'));
+    expect(cell(1)).toHaveTextContent('从 Bob Li 转给 Amy Chen');
     expect(tooltip(0)).not.toContain('u_amy');
     expect(ds.find).toHaveBeenCalledTimes(1);
   });
@@ -147,9 +147,9 @@ describe('approval-note', () => {
       { action: 'ooo_substitute', value: 'u_amy → u_gone' },
       { action: 'ooo_substitute', value: 'u_nameless → u_bob' },
     ], 'zh-CN');
-    await waitFor(() => expect(cell(0)).toHaveTextContent('从Amy Chen转给未知人员'));
-    await waitFor(() => expect(cell(1)).toHaveTextContent('从未知人员转给Bob Li'));
-    expect(tooltip(0)).toBe('从Amy Chen转给未知人员 (u_amy → u_gone)');
+    await waitFor(() => expect(cell(0)).toHaveTextContent('从 Amy Chen 转给未知人员'));
+    await waitFor(() => expect(cell(1)).toHaveTextContent('从未知人员转给 Bob Li'));
+    expect(tooltip(0)).toBe('从 Amy Chen 转给未知人员 (u_amy → u_gone)');
   });
 
   it('says what an SLA escalation does, and to whom by name', async () => {
@@ -166,8 +166,8 @@ describe('approval-note', () => {
       { action: 'escalate', value: 'reassign → position:gone' },
     ], 'zh-CN');
     const said = [
-      '转给Bob Li', '转给Finance Lead', '转给Finance Lead', '提醒审批人和Amy Chen', '提醒审批人', '自动通过', '自动拒绝',
-      '转给lee@example.com', '转给未知的人员或岗位 — not applied: nobody holds it.', '转给未知的人员或岗位',
+      '转给 Bob Li', '转给 Finance Lead', '转给 Finance Lead', '提醒审批人和 Amy Chen', '提醒审批人', '自动通过', '自动拒绝',
+      '转给 lee@example.com', '转给未知的人员或岗位 — not applied: nobody holds it.', '转给未知的人员或岗位',
     ];
     for (const [i, text] of said.entries()) await waitFor(() => expect(cell(i).textContent).toBe(text));
   });

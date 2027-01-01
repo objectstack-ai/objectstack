@@ -384,8 +384,9 @@ describe('objectui#8464 — the Badge-fit census: A is not free, and here is whi
     // `notification-template-preview` (objectstack#39569); 43 → 44:
     // `queue-ref`; 44 → 45: `sharing-rule-ref` (objectstack#39706); 45 → 46:
     // `setting-ref` (objectstack#41947); 46 → 47: `job-ref`
-    // (objectstack#45905).
-    expect(fitting.length, 'the fitting side is not empty').toBe(47);
+    // (objectstack#45905); 47 → 50: `notification-topic`,
+    // `notification-channel` and `approval-note` (objectstack#47693).
+    expect(fitting.length, 'the fitting side is not empty').toBe(50);
 
     for (const [type] of fitting) {
       const { container } = renderChip(type);
