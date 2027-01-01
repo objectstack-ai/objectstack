@@ -80,12 +80,15 @@ export function decidingSlateOf(raw: StoredRequest): string[] {
   return handingOn.length ? pendingSlateOf(raw).filter((slot) => !handingOn.includes(slot)) : pendingSlateOf(raw);
 }
 
-/** The stored config snapshot `json` with nobody left to hand the request on. */
-export function withNobodyHandingOn(json: unknown): string | undefined {
+/**
+ * The stored config snapshot `json` once `to` is handed a place: they decide
+ * it. Everybody else who is on the slate to hand the request on stays so.
+ */
+export function withReceiverDeciding(json: unknown, to: string): string | undefined {
   const snapshot = parseJson<Record<string, unknown> | null>(json, null);
-  if (!snapshot || !(HANDING_ON_SNAPSHOT_KEY in snapshot)) return undefined;
-  delete snapshot[HANDING_ON_SNAPSHOT_KEY];
-  return JSON.stringify(snapshot);
+  const handingOn = snapshot?.[HANDING_ON_SNAPSHOT_KEY];
+  if (!Array.isArray(handingOn) || !handingOn.includes(to)) return undefined;
+  return JSON.stringify({ ...snapshot, [HANDING_ON_SNAPSHOT_KEY]: handingOn.filter((slot) => slot !== to) });
 }
 
 /** How the approver index lists a stand-by approver's `address`. */

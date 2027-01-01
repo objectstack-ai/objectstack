@@ -64,6 +64,15 @@ const ApprovalRequestStandIn = ObjectSchema.create({
     pending_approvers: Field.textarea({ label: 'Pending approvers' }),
   },
 } as any);
+const ApprovalApproverStandIn = ObjectSchema.create({
+  name: 'sys_approval_approver',
+  label: 'Approval approver (stand-in)',
+  fields: {
+    id: Field.text({ label: 'ID', required: true }),
+    organization_id: Field.text({ label: 'Organization' }),
+    approver: Field.text({ label: 'Approver' }),
+  },
+} as any);
 
 const engines: ObjectQL[] = [];
 afterEach(async () => {
@@ -86,7 +95,7 @@ async function boot(): Promise<ObjectQL> {
     version: '1.0.0',
     type: 'plugin',
     scope: 'system',
-    objects: [SysUserPosition, SysMetadataActivation, SharingRuleStandIn, ApprovalRequestStandIn],
+    objects: [SysUserPosition, SysMetadataActivation, SharingRuleStandIn, ApprovalRequestStandIn, ApprovalApproverStandIn],
   } as any);
   await engine.syncSchemas();
   engines.push(engine);
@@ -319,12 +328,19 @@ describe('holders only: every other reference to an old name is named, never wri
       { id: 'a2', organization_id: 'org_b', status: 'approved', pending_approvers: 'position:sales_rep' },
       { id: 'a3', organization_id: 'org_b', status: 'pending', pending_approvers: 'position:sales_rep_lead' },
     ]);
+    // A stand-by approver's position is in the approver index alone.
+    await seed(engine, 'sys_approval_approver', [
+      { id: 'i1', organization_id: 'org_b', approver: 'position:sales_rep' },
+      { id: 'i2', organization_id: 'org_c', approver: 'standby:position:sales_rep' },
+      { id: 'i3', organization_id: 'org_c', approver: 'standby:position:sales_rep_lead' },
+    ]);
 
     const report = await carryRenamedPositionHolders(engine as any, { catalog: catalogOf(entry('crm_sales_rep', CRM, ['sales_rep'])) });
 
     expect((await positionsById(engine)).h1).toBe('crm_sales_rep');
     expect(report.leftBehind).toEqual([
       expect.objectContaining({ object: 'sys_sharing_rule', byName: { sales_rep: { rows: 1, organizations: ['org_a'] } } }),
+      expect.objectContaining({ object: 'sys_approval_approver', byName: { sales_rep: { rows: 2, organizations: ['org_b', 'org_c'] } } }),
       expect.objectContaining({ object: 'sys_approval_request', byName: { sales_rep: { rows: 1, organizations: ['org_b'] } } }),
     ]);
     const rule = (await engine.find('sys_sharing_rule', { where: { id: 'r1' }, context: SYSTEM_CTX })) as Array<Record<string, unknown>>;

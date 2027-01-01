@@ -542,8 +542,8 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   }
 
   const nodeConfig = withNewSlots();
-  /** Administrators of a step left to the approvers it names: they hand it on, and do not decide it. */
-  const toHandOn = new Set<string>(handingOn);
+  /** Administrators of a step left to the approvers it names: they hand it on, and do not decide it. One the step names now decides it. */
+  const toHandOn = new Set<string>(handingOn.filter((slot) => !(slot in fresh)));
   if (insteadFrom === 'administrators') for (const slot of Object.keys(fresh)) toHandOn.add(slot);
   if (asked) {
     nodeConfig[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
@@ -560,7 +560,8 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     }
   }
   if (cfg.namedApproversOnly === true) nodeConfig[HANDING_ON_SNAPSHOT_KEY] = next.filter((slot) => toHandOn.has(slot));
-  const added = next.filter((slot) => !pending.includes(slot));
+  // That is news to them, as being asked is to somebody added.
+  const added = next.filter((slot) => !pending.includes(slot) || (handingOn.includes(slot) && !toHandOn.has(slot)));
   const groupsIn = (snapshot: SlotSnapshot) => JSON.stringify(next.map((slot) => openGroupsOf(snapshot, slot).sort()));
   if (!added.length && next.length === pending.length && groupsIn(cfg) === groupsIn(nodeConfig)) return { ...unchanged, unplaced };
   // While somebody is not placed, a later pass reads the origins: they stay as the request stored them (see the header).
@@ -605,12 +606,13 @@ async function reresolve(
       actor_id: null, comment: COMMENT + (openPlacesOf(nodeConfig) ? PLACE_OPEN : ''), created_at: at,
     }), { context });
     for (const approver of added.filter((slot) => !slot.includes(':'))) {
+      const handsOn = !!(nodeConfig[HANDING_ON_SNAPSHOT_KEY] as string[] | undefined)?.includes(approver);
       await deps.notifier.notify({
         topic: 'approval.requested', organizationId: org, audience: [approver],
         source: { object: 'sys_approval_request', id: raw.id },
-        dedupKey: `approval-requested-${raw.id}-${approver}`,
+        dedupKey: `approval-${handsOn ? 'hand-on' : 'requested'}-${raw.id}-${approver}`,
         about: { object: String(raw.object_name), recordId: String(raw.record_id) },
-        text: (subject) => approvalNotificationText((nodeConfig[HANDING_ON_SNAPSHOT_KEY] as string[] | undefined)?.includes(approver)
+        text: (subject) => approvalNotificationText(handsOn
           ? { title: 'approvalHandOnTitle', body: 'approvalHandOnBody', params: subject }
           : { title: 'approvalRequestedTitle', body: 'approvalRequestedBody', params: subject }),
       });

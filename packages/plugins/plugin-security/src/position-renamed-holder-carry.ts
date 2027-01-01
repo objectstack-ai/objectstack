@@ -80,7 +80,7 @@
  * as it is and is listed by table, so an administrator can re-point it in
  * Setup: sharing-rule, queue-member and record-share recipients of type
  * `position`; pending approver slots `position:NAME` in
- * `sys_approval_approver` and in `sys_approval_request.pending_approvers`;
+ * `sys_approval_approver` (a stand-by approver's as `standby:position:NAME`) and in `sys_approval_request.pending_approvers`;
  * pending invitations whose `positions` name it; and activation-ledger rows.
  * A table this composition does not register is skipped; a read that fails
  * is reported as not read, never as "none".
@@ -510,8 +510,8 @@ const recipientSource = (object: string): ReferenceSource => ({
   names: (row, olds) => (typeof row.recipient_id === 'string' && olds.has(row.recipient_id) ? [row.recipient_id] : []),
 });
 
-/** `position:NAME` → NAME, for the approval slot spelling. */
-const slotName = (slot: string): string | null => (slot.startsWith('position:') ? slot.slice('position:'.length) : null);
+/** `position:NAME` → NAME, for the approval slot spelling; the approver index lists a stand-by approver's behind `standby:`. */
+const slotName = (slot: string): string | null => /^(?:standby:)?position:(.*)$/s.exec(slot)?.[1] ?? null;
 
 const REFERENCE_SOURCES: readonly ReferenceSource[] = [
   recipientSource('sys_sharing_rule'),
@@ -520,7 +520,7 @@ const REFERENCE_SOURCES: readonly ReferenceSource[] = [
   {
     object: 'sys_approval_approver',
     column: 'approver (position:NAME)',
-    where: (olds) => ({ approver: { $in: [...olds].map((o) => `position:${o}`) } }),
+    where: (olds) => ({ approver: { $in: [...olds].flatMap((o) => [`position:${o}`, `standby:position:${o}`]) } }),
     names: (row, olds) => {
       const n = typeof row.approver === 'string' ? slotName(row.approver) : null;
       return n !== null && olds.has(n) ? [n] : [];

@@ -910,6 +910,29 @@ describe('the steps pending when the second company starts to count', () => {
       expect(await canHandOn(rig, request.id)).toBe(true);
     });
 
+    it.each(['per_group', 'quorum'])('⭐ on a %s step, an administrator who stood in for a part and is named by the step now decides it', async (behavior) => {
+      const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']] });
+      await rig.deal('d1', 'coB');
+      await rig.engine.update('crm_deal', { id: 'd1', owner: 'u_named' }, SYS);
+      const request = await rig.open('d1', 'coB', [...POSITION('mgr', 'line'), { type: 'user', value: 'u_named', group: 'legal' }], {
+        ...NAMED, behavior, excludeUsersInFields: ['owner'], ...(behavior === 'quorum' ? { minApprovals: 2 } : {}),
+      });
+      expect([...request.pending_approvers].sort()).toEqual(['m_a', 'u_boss']);
+      const approve = () => rig.svc.decide(request.id, { decision: 'approve' } as any, boss);
+      await expect(approve()).rejects.toThrow(/^FORBIDDEN/);
+      await rig.post('mgr', 'u_boss', 'coB');
+      await makeSecond(rig);
+      expect(rig.errors).toEqual([]);
+      expect((await rig.stored(request.id)).slate).toEqual(['u_boss']);
+      expect((await rig.svc.getRequest(request.id, boss) as any).viewer).toMatchObject({ can_act: true, can_override_reassign: false });
+      expect(rig.emits.filter((e) => e.audience.includes('u_boss')).map((e) => e.payload.title)).toEqual(['Choose an approver', 'Approval requested']);
+      // Messaging drops a notice whose key it has sent: the second is its own.
+      expect(new Set(rig.emits.filter((e) => e.audience.includes('u_boss')).map((e) => e.dedupKey)).size).toBe(2);
+      expect(await rig.actions(request.id, 'approve')).toEqual([]);
+      await approve();
+      expect(await rig.actions(request.id, 'approve')).toHaveLength(1);
+    });
+
     it('⭐ one the look-up leaves with nobody goes to the administrators to hand on, and not to decide', async () => {
       const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']] });
       const request = await rig.open('d1', 'coB', POSITION('mgr'), NAMED);

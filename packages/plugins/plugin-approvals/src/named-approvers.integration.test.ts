@@ -351,6 +351,42 @@ describe('namedApproversOnly and standbyApprovers on an approval step', () => {
       expect((await refused(reassign(early.id, 'u_admin', 'u_ben', ADMIN))).message).toMatch(FORBIDDEN);
     });
 
+    it('handing one leaver\'s place on leaves those who stand in for the rest with theirs to hand on', async () => {
+      const { id, pending_approvers } = await open([user('u_ann', 'legal'), user('u_eng', 'tech')], {
+        ...NAMED, behavior: 'per_group', excludeUsersInFields: ['engineer'],
+      });
+      expect(pending_approvers).toEqual(['u_ann', 'u_admin']);
+      const ban = (banned: boolean) => engine.update('sys_user', { id: 'u_ann', banned }, { context: SYSTEM } as any);
+      await ban(true);
+      try {
+        await svc.reassign(id, { actorId: 'u_admin', from: 'u_ann', to: 'u_zoe' } as any, admin);
+      } finally {
+        await ban(false);
+      }
+      expect((await rowOf(id)).pending_approvers).toBe('u_admin,u_zoe');
+      expect(await viewerOf(id, admin)).toMatchObject({ can_act: false, can_override_reassign: true });
+      for (const verdict of ['approve', 'reject'] as const) {
+        expect((await refused(decide(id, 'u_admin', verdict, ADMIN))).message).toMatch(FORBIDDEN);
+      }
+      await decide(id, 'u_zoe', 'approve');
+      expect((await rowOf(id)).status).toBe('pending');
+      await reassign(id, 'u_admin', 'u_ben', ADMIN);
+      await decide(id, 'u_ben', 'approve');
+      expect((await rowOf(id)).status).toBe('approved');
+    });
+
+    it('an emailed link decides only for a slot that decides', async () => {
+      const { id } = await open([user('u_ann')], NAMED);
+      const { approve } = await svc.issueActionTokens(id, 'u_ann');
+      expect(await svc.peekActionToken(approve)).toMatchObject({ ok: true });
+      const config = JSON.parse((await rowOf(id)).node_config_json);
+      await engine.update('sys_approval_request', { id, node_config_json: JSON.stringify({ ...config, __handingOn: ['u_ann'] }) }, { context: SYSTEM } as any);
+      for (const use of [svc.peekActionToken(approve), svc.redeemActionToken(approve)]) {
+        expect(await use).toMatchObject({ ok: false, reason: 'not_approver' });
+      }
+      expect((await rowOf(id)).status).toBe('pending');
+    });
+
     it('a stored name written into the config is dropped, and with the option off they decide as before', async () => {
       const { id } = await open([user('u_ann')], { __handingOn: ['u_ann'] });
       await decide(id, 'u_ann', 'approve');

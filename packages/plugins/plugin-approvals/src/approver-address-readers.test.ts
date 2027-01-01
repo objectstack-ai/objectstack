@@ -178,9 +178,13 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: '[#47665] is the slot the call names on the slate; who may move it is asked before',
   },
-  'approval-service.ts · linkStanding · (request.pending_approvers ?? []).includes(token.approver_id)': {
+  'approval-service.ts · issueActionTokens · decidingSlateOf(raw).includes(approverId)': {
     role: 'slot-vs-slot',
-    why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
+    why: 'is the slot the server names for a link on the slate that decides; no caller identity is involved',
+  },
+  'approval-service.ts · linkStanding · decidingSlateOf(raw).includes(token.approver_id)': {
+    role: 'slot-vs-slot',
+    why: 'is the token\'s bound slot still on the slate that decides (ADR-0043 invalidation)',
   },
   "approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !slot.includes(':') && !byHand.has(slot) && !standIns.has(slot))": {
     role: 'slot-vs-slot',
@@ -242,7 +246,7 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
 };
 
 const MEMBERSHIP = new Set(['includes', 'indexOf', 'lastIndexOf', 'has', 'some', 'every', 'find', 'findIndex', 'filter']);
-const SLATE = /pending/i;
+const SLATE = /pending|decidingSlate/i;
 const SLOT_COLUMNS = new Set(['approver', 'acted_as', 'pending_approvers']);
 
 /** The person column of `sys_approval_action` (#21411). */

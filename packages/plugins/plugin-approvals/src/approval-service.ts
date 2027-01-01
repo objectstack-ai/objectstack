@@ -355,7 +355,7 @@ import {
   decidingSlateOf,
   handingOnOf,
   HANDING_ON_SNAPSHOT_KEY,
-  withNobodyHandingOn,
+  withReceiverDeciding,
   type NamedApproverFacts,
 } from './approval-service/named-approvers.js';
 import {
@@ -4643,7 +4643,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         audience: [approver],
         actorContext: context,
         source: { object: 'sys_approval_request', id },
-        dedupKey: `approval-requested-${id}-${approver}`,
+        dedupKey: `approval-${handingOn.includes(approver) ? 'hand-on' : 'requested'}-${id}-${approver}`,
         about: { object: input.object, recordId: input.recordId },
         // [#47665] Somebody who may only hand it on is asked for that.
         text: (subject) => approvalNotificationText(handingOn.includes(approver)
@@ -6776,8 +6776,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
     // (`approval-service/approver-groups.ts`).
-    // Whoever gets it decides it, somebody who was on the slate to hand it on too.
-    const settled = handedOn && withNobodyHandingOn(raw.node_config_json);
+    // Whoever gets it decides it, somebody who was on the slate to hand it on too. The others there for that still decide nothing.
+    const settled = handedOn && withReceiverDeciding(raw.node_config_json, to);
     const configPatch = {
       ...(settled !== undefined ? { node_config_json: settled } : {}),
       ...handedOnSnapshot(
@@ -7321,7 +7321,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return { ok: false, reason: 'not_pending' };
     }
     if (request.status !== 'pending') return { ok: false, reason: 'not_pending', request };
-    if (!(request.pending_approvers ?? []).includes(token.approver_id)) {
+    // The slate that decides: a slot on it only to hand the request on is no longer one a link decides for.
+    const [raw] = await this.engine.find('sys_approval_request', { where: { id: token.request_id }, limit: 1, context: SYSTEM_CTX });
+    if (!decidingSlateOf(raw).includes(token.approver_id)) {
       // Reassigned away / slot consumed by a unanimous round — the link died
       // with the slot (ADR-0043 invalidation row).
       return { ok: false, reason: 'not_approver', request };
