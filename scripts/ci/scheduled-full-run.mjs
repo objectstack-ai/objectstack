@@ -1263,9 +1263,10 @@ export const RELEASE_PUBLISH_JOB = 'publish';
 
 // How many first-parent commits the window spans, and how many pages of 100
 // runs, in every state, per event per workflow are read. Generous against the 4-hourly
-// schedule (#25771): every merge's own push run carries a verdict since #25373,
-// so the nearest verdict is normally a handful of commits back, and 300
-// schedule runs are 50 days of them. Neither number is a clock: the gate never
+// schedule (#25771). More than half of the push runs are replaced while they wait
+// (HALF 1) and carry no verdict, but the run that starts next does, so the nearest
+// verdict is normally a handful of commits back, and 300 schedule runs are 50 days
+// of them. Neither number is a clock: the gate never
 // asks how OLD the deciding run is, only that it is the nearest one at or
 // before the release commit -- so the cadence moved no freshness window here.
 export const RELEASE_GATE_WINDOW = 400;
@@ -1414,10 +1415,11 @@ export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEAS
     const place = (r) => `run ${r.id} (${r.event}, attempt ${r.run_attempt ?? 1}) on ${String(r.head_sha).slice(0, 10)}, ${distance} first-parent commit(s) before the release commit`;
     const where = `${place(run)}${run.stoppedTry ? `; its attempt ${run.stoppedTry} was cancelled` : ''}`;
     if (causeOwed(run)) {
-      // Distance zero asks for a green ON this commit. With no other run there, no
-      // reason for this cancel gives one, so it is not read: the snapshot lane walks
-      // past one replaced push after another.
-      if (requireDistanceZero && !selectFullBatteryRun({ history: [releaseCommit], runs: runs.filter((r) => r.id !== run.id), workflowFile: file })) {
+      // Distance zero asks for a green ON this commit. A cancelled run behind it, or
+      // one on its first try that is alone there, gives none whatever the reason, so
+      // the reason is not read: the snapshot lane walks past one replaced push after
+      // another. A later try on the commit is read: a green try before it stands (rule 5).
+      if (requireDistanceZero && (distance > 0 || !laterTry(run)) && !selectFullBatteryRun({ history: [releaseCommit], runs: runs.filter((r) => r.id !== run.id), workflowFile: file })) {
         refusals.push(`${name}: distance zero is required, and no run on the release commit has a verdict: the nearest one was cancelled -- ${where}`);
         continue;
       }
@@ -2083,7 +2085,7 @@ export async function readEarlierAnswer({ repo, token, runId, before, event, fet
       const conclusion = read.body?.conclusion;
       if (!conclusion) throw new Error(`GET ${url} answered no conclusion`);
       const stopped = NO_VERDICT_CONCLUSIONS.includes(conclusion);
-      const overLimit = stopped ? await overLimitOf({ repo, token, run: { ...read.body, id: runId, run_attempt: attempt, event }, fetchImpl, budget }) : [];
+      const overLimit = stopped ? await overLimitOf({ repo, token, run: { ...read.body, id: runId, run_attempt: attempt, event: event ?? read.body.event }, fetchImpl, budget }) : [];
       if (stopped && overLimit.length === 0) continue;
       const startedAt = read.body.run_started_at;
       if (!startedAt) throw new Error(`GET ${url} answered no start time`);
@@ -2101,7 +2103,10 @@ export const readGateRecord = (wanted) =>
 
 // Asks `decide(records)` until its answer lists no `pending` record, reading
 // each pending one once. Every round reads at least one new record, so it ends;
-// the cap turns a runaway into NOT MEASURED rather than a slow gate.
+// the cap turns a runaway into NOT MEASURED rather than a slow gate. What fills it on
+// an ordinary day is a line of pushes that were replaced while they waited, one record
+// each (rule 2). The way out: the line shortens when the run in progress ends, or a run
+// started again on the release commit itself decides without it.
 export const BORROW_RECORD_READS = 50;
 export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_READS) {
   const records = new Map();
@@ -2111,7 +2116,10 @@ export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_
     if ((result?.pending ?? []).length === 0) return { result, records };
     if (pending.length === 0) throw new Error('a record was read and is still pending');
     for (const wanted of pending) {
-      if (records.size >= cap) throw new Error(`more than ${cap} records would be read`);
+      if (records.size >= cap) throw new Error(
+        `more than ${cap} records would be read: too many cancelled runs stand between the release commit and the nearest answer, most often pushes ` +
+          'that were replaced while they waited. Try again when the run in progress on main has ended, or start the run on the release commit again'
+      );
       records.set(wanted.key ?? wanted.runId, await readRecord(wanted));
     }
   }
@@ -2436,9 +2444,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'release gate: the selection rule on synthetic runs': 31,
   'release gate: the read path retries a transient answer, inside one budget per run': 18,
   'release gate: release.yml wiring': 7,
-  'release gate: distance zero and the snapshot commit, machine-readable': 15,
+  'release gate: distance zero and the snapshot commit, machine-readable': 17,
   'the next snapshot card: identity, case and body': 14,
-  'release gate: a borrowed push verdict': 16,
+  'release gate: a borrowed push verdict': 18,
   'queue verdict: the push probe': 19,
   'push base: the commit a push run diffs from': 15,
 });
@@ -4353,7 +4361,30 @@ async function selfTest() {
     if (picked?.commit !== H[2]) throw new Error(`snapshot: a replaced push alone on its commit was asked for: ${JSON.stringify(picked?.pending)}`);
     const strict = releaseGateVerdict({ history: H, runsByWorkflow, requireDistanceZero: true });
     if (strict.ok || strict.pending.length !== 0 || !strict.refusals[0].includes('no run on the release commit has a verdict')) throw new Error(`distance zero: a cancelled run alone on the commit: ${JSON.stringify(strict)}`);
+    const behind = { ...runsByWorkflow, 'ci.yml': [run(9, 1, 'cancelled', { run_attempt: 2, overLimit: undefined })] };
+    if (releaseGateVerdict({ history: H, runsByWorkflow: behind, requireDistanceZero: true }).pending.length !== 0) throw new Error('distance zero: a later try behind the commit was asked for');
     if (releaseGateVerdict({ history: H, runsByWorkflow }).pending[0]?.key !== '8/cancelled') throw new Error('distance zero: the stable gate stopped asking why the nearest run was cancelled');
+  });
+  for (const event of FULL_BATTERY_EVENTS) await check(async () => {
+    // A later try alone on the head, cancelled, is read all the same: the green try before
+    // it stands (rule 5), and the head is named. In the live order, so both records are asked for.
+    const asked = [];
+    const { result } = await withBorrowRecords(
+      (borrowRecords) => selectSnapshotCommit({
+        history: H,
+        borrowRecords,
+        runsByWorkflow: {
+          'ci.yml': [run(1, 0, 'cancelled', { event, run_attempt: 2, overLimit: undefined }), run(2, 1, 'success')],
+          'lint.yml': [run(3, 0, 'success'), run(4, 1, 'success')].map((r) => ({ ...r, path: '.github/workflows/lint.yml' })),
+        },
+      }),
+      async (wanted) => {
+        asked.push(wanted.key ?? wanted.runId);
+        return wanted.run ? { overLimit: [] } : wanted.before ? GREEN_BEFORE : { record: 'full' };
+      }
+    );
+    const want = ['1/cancelled', '1/earlier', ...(event === 'push' ? [1] : [])];
+    if (result?.commit !== H[0] || asked.join() !== want.join()) throw new Error(`snapshot: a green before a cancelled ${event} try, alone on the head: named ${result?.commit?.slice(0, 4)}, asked for ${asked.join()}`);
   });
   await check(() => {
     // Two runs on the head, one tried again and cancelled: the newer answer names it or not.
@@ -4604,6 +4635,25 @@ async function selfTest() {
     const g = await liveGate((url) => (url.endsWith('/actions/runs/11/attempts/1') ? { body: { conclusion: 'success', run_started_at: '2026-10-12T01:00:00Z' } }
       : url.includes('/actions/runs/11/attempts/2/jobs?') ? { body: { jobs: [] } } : route(url)));
     if (g.exit !== 0 || g.verdict.chosen[0].attempt !== 1 || g.verdict.chosen[0].borrowedFrom !== 21 || !g.calls.some((u) => u.includes('/actions/runs/11/attempts/1/jobs'))) throw new Error(`borrowed live: a green first try before a cancelled one: exit ${g.exit}, ${g.lines.join(' | ')}`);
+  });
+  await check(async () => {
+    // A line of pushes that were replaced while they waited, one record each: as many as the
+    // cap are read and passed over, and one more is NOT MEASURED, with what fills it and the way out.
+    const inLine = (length) => {
+      const line = [H[0], ...Array.from({ length }, (_, i) => String(i + 1).padStart(40, 'a'))];
+      const replaced = line.slice(0, length).map((head_sha, i) => ({ ...pushRun(1000 + i, 0), head_sha, conclusion: 'cancelled' }));
+      return liveGate(liveRoute({ ciRuns: [...replaced, { ...run(1, 0, 'success'), head_sha: line[length] }], jobs: [] }), { readHistory: () => line });
+    };
+    const full = await inLine(BORROW_RECORD_READS);
+    if (full.exit !== 0 || full.verdict.chosen[0].distance !== BORROW_RECORD_READS) throw new Error(`cap: ${BORROW_RECORD_READS} replaced pushes: exit ${full.exit}, ${full.lines.join(' | ')}`);
+    const over = await inLine(BORROW_RECORD_READS + 1);
+    if (over.exit !== EXIT_PREREQUISITE_NOT_MET || !over.lines[0].includes('pushes that were replaced while they waited. Try again when the run in progress on main has ended')) throw new Error(`cap: one more: exit ${over.exit}, ${over.lines.join(' | ')}`);
+  });
+  await check(async () => {
+    // A caller that names no event gets the attempt's own: a push without a job was replaced.
+    const { fetchImpl } = stubApi((url) => ({ body: url.includes('/jobs?') ? { jobs: [] } : { conclusion: 'cancelled', event: 'push' } }));
+    const earlier = await readEarlierAnswer({ repo: 'o/r', token: 't', runId: 11, before: 2, fetchImpl });
+    if (earlier.attempt !== null) throw new Error(`borrowed live: an earlier attempt read without its event: ${JSON.stringify(earlier)}`);
   });
   await check(async () => {
     // The jobs read fails: REFUSED (exit 1, naming the read), not passed and not NOT MEASURED.
