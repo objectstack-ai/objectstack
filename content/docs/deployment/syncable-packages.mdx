@@ -493,8 +493,11 @@ the item on a terminal: `os sync --allow-data-loss object/leave_request`, or the
 `--yes` does not answer that question. Deleting an object takes it out of the app and
 leaves its table and records in the database.
 
-An object with no records, and with none in its recycle bin, has nothing to lose, so its
-fields and the object itself go without a question.
+An object with no records has nothing to lose, so its fields and the object itself go
+without a question. A deleted record counts for as long as it can be restored, and so does
+one that was deleted with another, as a line is with its document. Where the command
+cannot see every such record, as on a server that keeps several organizations apart, it
+waits for the flag.
 
 A new field name is read as one field dropped and another added, so it is refused too.
 Declare the old name on the field, `deputy: Field.text({ renamedFrom: ['stand_in'] })`, and

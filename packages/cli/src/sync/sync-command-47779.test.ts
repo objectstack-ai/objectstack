@@ -177,7 +177,7 @@ describe('sends nothing', () => {
 
 it('a loss of data goes with a yes on a terminal only, and a no sends nothing and is no failure', async () => {
   await begin();
-  doors.records.set('leave_request', { live: 1, deleted: 0 });
+  doors.records.set('leave_request', 1);
   put(folderWith({ [REQUEST]: (text) => text.replace(/^ {4}days: .*\n/m, '') }));
   const allow = ['--allow-data-loss', 'object/leave_request', '--yes'];
   expect(await sync(...allow)).toMatchObject({ exit: 1, said: expect.stringContaining('needs a yes on a terminal') });

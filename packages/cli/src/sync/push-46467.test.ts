@@ -150,6 +150,7 @@ describe('stops before it writes', () => {
   it('when no sync is recorded and both sides differ; `--replace` makes the server equal to the files', async () => {
     state = null;
     doors.save('object/leave_extra', { name: 'leave_extra', label: 'Extra', fields: {} });
+    doors.records.set('leave_extra', 0);
     expect(await stopped(push(edited))).toEqual(["app 'leave_app'", "object 'leave_extra'"]);
     expect((await push(edited, { replace: true })).lines).toEqual(["change app 'leave_app'", '  `label`: "Leave", now "Time off"', "delete object 'leave_extra' (its table and records stay in the database)"]);
     expect(doors.items.has('object/leave_extra')).toBe(false);
@@ -297,6 +298,7 @@ it('deletes last, and a delete that fails is owed to the next push', async () =>
     'translations/zh-Hans.translation.ts': null, 'translations/index.ts': 'export {};\n',
   });
   doors.undeletable.add('object/leave_type');
+  doors.records.set('leave_type', 0);
   doors.writes.length = 0;
   const outcome = await push(folder, { allow: ['object/leave_request'] });
   expect(outcome.undeleted).toMatchObject([{ what: "object 'leave_type'" }]);
@@ -318,6 +320,7 @@ it('the record keeps the file of the owed item alone, not of a sibling that was 
     'objects/index.ts': (t) => `${t}export { LeaveOne } from './leave_one.object.js';\nexport { LeaveTwo } from './leave_two.object.js';\n`,
   }));
   doors.undeletable.add('object/leave_one');
+  doors.records.set('leave_one', 0).set('leave_two', 0);
   await push(folderWith());
   expect([state!.files.has('objects/leave_one.object.ts'), state!.files.has('objects/leave_two.object.ts')]).toEqual([true, false]);
   expect(readPackageSource(reader, ID, state!.files).findings).toEqual([]);
