@@ -36,7 +36,11 @@ const PEOPLE: Array<[string, string | null, (true | string)?]> = [
   ['u_elsewhere', null, true],
   ['u_abroad', null],
   ['u_out', null],
+  ['u_out_elsewhere', null],
+  ['u_out_abroad', null],
   ['u_sub', 'u_gone'],
+  ['u_sub_elsewhere', 'u_elsewhere'],
+  ['u_sub_abroad', 'u_abroad'],
   ['u_sub_away', 'u_away'],
   ['u_sub_back', 'u_back'],
   ['u_sub_boss', 'u_boss'],
@@ -126,13 +130,14 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     }
     await put('sys_team', { id: 't_mixed', name: 'mixed', organization_id: ORG });
     await put('sys_team', { id: 't_gone', name: 'gone', organization_id: ORG });
-    for (const [team, user] of [['t_mixed', 'u_gone'], ['t_mixed', 'u_boss'], ['t_gone', 'u_gone']]) {
+    await put('sys_team', { id: 't_abroad', name: 'abroad', organization_id: ORG });
+    for (const [team, user] of [['t_abroad', 'u_elsewhere'], ['t_abroad', 'u_abroad'], ['t_mixed', 'u_gone'], ['t_mixed', 'u_boss'], ['t_gone', 'u_gone']]) {
       await put('sys_team_member', { id: `${team}_${user}`, team_id: team, user_id: user });
     }
     for (const [position, user] of [['mixed', 'u_gone'], ['mixed', 'u_boss'], ['gone', 'u_gone']]) {
       await put('sys_user_position', { id: `${position}_${user}`, position, user_id: user, organization_id: ORG });
     }
-    for (const [from, to] of [['u_away', 'u_cover'], ['u_out', 'u_gone']]) {
+    for (const [from, to] of [['u_away', 'u_cover'], ['u_out', 'u_gone'], ['u_out_elsewhere', 'u_elsewhere'], ['u_out_abroad', 'u_abroad']]) {
       await put('sys_approval_delegation', {
         id: `del_${from}`, delegator_id: from, delegate_id: to, organization_id: ORG,
         valid_from: '2026-10-01T00:00:00.000Z', valid_until: '2026-11-01T00:00:00.000Z',
@@ -262,7 +267,7 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     await whileDown((object, query) => object === 'sys_user' && query?.where?.id === next, () => expect(answer()).rejects.toThrow(unchecked));
   });
 
-  it.each(OUTSIDERS)('a hand-over whose memberships cannot be read is not judged by them (%s)', async (to) => {
+  it.each([...OUTSIDERS, 'u_gone'])('a hand-over whose memberships cannot be read is not judged by them (%s)', async (to) => {
     const row = await open([{ type: 'user', value: 'u_boss' }]);
     await whileDown((object, query) => object === 'sys_member' && query?.where?.user_id === to, async () => {
       const { request } = await svc.reassign(row.id, { actorId: 'u_owner', to }, OWNER);
@@ -277,6 +282,34 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     expect((await svc.getRequest(row.id, OWNER))?.pending_approvers).toEqual(['u_boss']);
     const acts: any[] = await engine.find('sys_approval_action', { where: { request_id: row.id, action: 'escalate' }, context: SYSTEM });
     expect(acts).toHaveLength(1);
+  });
+
+  const membershipsDown = (object: string) => object === 'sys_member';
+
+  it.each(['elsewhere', 'abroad'])('a step that opens while the memberships cannot be read keeps the people its entries name (%s)', async (who) => {
+    const person = `u_${who}`;
+    await whileDown(membershipsDown, async () => {
+      expect(await slate([{ type: 'user', value: person }], TO_COVER)).toEqual([person]);
+      expect(await slate([{ type: 'user', value: `${person}@example.com` }], TO_COVER)).toEqual([`${person}@example.com`]);
+      expect(await slate([{ type: 'expression', value: `'${person}'` }], TO_COVER)).toEqual([person]);
+      expect(await slate([{ type: 'user', value: `u_out_${who}` }], TO_COVER)).toEqual([person]);
+      expect(await slate([{ type: 'team', value: 't_abroad' }], TO_COVER)).toEqual(['u_abroad', 'u_elsewhere']);
+      expect(await slate([{ type: 'field', value: 'owner_id' }], TO_COVER, person)).toEqual([person]);
+    });
+  });
+
+  it('a manager keeps the slot while the memberships cannot be read', async () => {
+    await whileDown(membershipsDown, async () => {
+      expect(await slate(MANAGER, TO_COVER, 'u_sub_elsewhere')).toEqual(['u_elsewhere']);
+      expect(await slate(MANAGER, TO_COVER, 'u_sub_abroad')).toEqual(['u_abroad']);
+    });
+  });
+
+  it('an escalation whose memberships cannot be read hands the request on', async () => {
+    const row = await open([{ type: 'user', value: 'u_boss' }], { escalation: { timeoutHours: 1, action: 'reassign', escalateTo: 'u_gone' } });
+    await engine.update('sys_approval_request', { id: row.id, created_at: '2026-10-01T00:00:00.000Z' }, { context: SYSTEM } as any);
+    await whileDown((object, query) => object === 'sys_member' && query?.where?.user_id === 'u_gone', async () => { await svc.runEscalations(); });
+    expect((await svc.getRequest(row.id, OWNER))?.pending_approvers).toEqual(['u_gone']);
   });
 
   it('a request that is already open keeps its approver when they are banned', async () => {

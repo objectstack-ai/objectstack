@@ -34,7 +34,7 @@ import {
   holderReadRefusal,
   holdsTenantAdminRung,
 } from './approver-directory.js';
-import { bannedAmong, peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
+import { bannedAmong, membershipsUnread, peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
 import { teamOrganizationOf } from './ids.js';
 import { accountOfAddress, accountsOfAddress, type AddressedAccount } from './person-address.js';
 
@@ -103,7 +103,8 @@ export class ApproverHolders {
    * `group` names what was expanded, for the one warning the drop is logged at.
    * {@link peopleOutsideOrganization} says who is dropped and when nobody is.
    * A member whose ban is in force is left off with them
-   * ({@link ApproverHolders.notBannedAmong}).
+   * ({@link ApproverHolders.notBannedAmong}); where the memberships could not
+   * be read, nobody is.
    */
   async currentMembersAmong(
     userIds: string[],
@@ -111,6 +112,7 @@ export class ApproverHolders {
     group: string,
   ): Promise<string[]> {
     const outside = await peopleOutsideOrganization(this.membershipDeps, userIds, organizationId);
+    if (membershipsUnread(outside)) return userIds;
     if (!outside.size) return this.notBannedAmong(userIds, group);
     const dropped = userIds.filter((id) => outside.has(id));
     const org = String(organizationId);

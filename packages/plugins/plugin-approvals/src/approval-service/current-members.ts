@@ -39,6 +39,12 @@ function currentOrganizationOf(row: Record<string, unknown>, nowMs: number): str
 /** How many platform-standing resolutions run at a time. */
 const STANDING_BATCH = 8;
 
+/** What a failed membership read answers: nobody is reported, and nobody was judged. */
+const JUDGED_NOBODY: ReadonlyMap<string, readonly string[]> = new Map();
+
+/** Was this the answer of {@link peopleOutsideOrganization} to a read that failed, so nobody was judged? */
+export const membershipsUnread = (outside: ReadonlyMap<string, readonly string[]>): boolean => outside === JUDGED_NOBODY;
+
 /**
  * [ADR-0093 D8.1, as amended] The people of `userIds` who are NOT current
  * members of `organizationId`, each with the other organizations they are a
@@ -99,7 +105,7 @@ export async function peopleOutsideOrganization(
         + `resolved rather than risk dropping a person whose membership fell outside the read.`,
         { requestOrganizationId: org, rowsRead: list.length },
       );
-      return nobody;
+      return JUDGED_NOBODY;
     }
     if (!list.length && !await deploymentKeepsMemberships(deps)) return nobody;
     const nowMs = Date.now();
@@ -123,6 +129,7 @@ export async function peopleOutsideOrganization(
         + 'as it was resolved; each approver\'s membership is judged again when they act. Fix the read (see error).',
         { requestOrganizationId: org, error: err instanceof Error ? err.message : String(err) },
       );
+      return JUDGED_NOBODY;
     }
     return nobody;
   }
@@ -212,6 +219,7 @@ export async function holdsNoMembership(deps: CurrentMembersDeps, userId: string
  */
 export class SlateMembership {
   private readonly verdicts = new Map<string, boolean>();
+  private readonly unjudged = new Set<string>();
 
   constructor(
     private readonly deps: CurrentMembersDeps,
@@ -223,7 +231,16 @@ export class SlateMembership {
     const unread = [...new Set(userIds)].filter((id) => id && !this.verdicts.has(id));
     if (!unread.length) return;
     const outside = await peopleOutsideOrganization(this.deps, unread, this.organizationId);
-    for (const id of unread) this.verdicts.set(id, outside.has(id));
+    for (const id of unread) {
+      this.verdicts.set(id, outside.has(id));
+      if (membershipsUnread(outside)) this.unjudged.add(id);
+    }
+  }
+
+  /** Could the membership of `userId` be read? Where it could not, no ban of theirs is judged either. */
+  async isJudged(userId: string): Promise<boolean> {
+    await this.prime([userId]);
+    return !this.unjudged.has(userId);
   }
 
   /** Is `userId` outside the slate's organization, so no slot opens for them? */

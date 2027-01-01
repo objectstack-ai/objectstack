@@ -42,7 +42,7 @@ import {
   PERSON_APPROVER_TYPES,
 } from './approver-directory.js';
 import type { ApprovalSubject } from './approver-company-levels.js';
-import type { ApproverHolders } from './approver-holders.js';
+import { BANNED_TARGET_REFUSAL, type ApproverHolders } from './approver-holders.js';
 import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
 import type { AddressedAccount } from './person-address.js';
@@ -271,7 +271,7 @@ export class ApproverResolver {
         const routed = await this.routeOf(
           person, now, organizationId, substitutions, membership, slotsFollowDelegation,
         );
-        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
+        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id, membership)) {
           this.logger?.warn?.(
             `[approvals] approver 'expression' id '${id}' expanded to nobody — the slot names no one, so no `
             + `one is asked through it. Staff it or re-point the expression; a slate left naming no one is decided `
@@ -412,7 +412,7 @@ export class ApproverResolver {
       if (collector) collector.length = mark;
       return [start];
     }
-    if (current !== start && !current.includes(':') && await this.namesNoAccount(current)) {
+    if (current !== start && !current.includes(':') && await this.namesNoAccount(current, membership)) {
       this.logger?.warn?.(
         `[approvals] out-of-office delegate '${current}' of '${start}' expanded to nobody — the delegation `
         + `names no account that can sign in, so the slot stays with '${start}'. Point the delegation at a current user, or `
@@ -453,10 +453,16 @@ export class ApproverResolver {
    * the account is banned ([#47939]). The
    * {@link ApproverHolders.reassignTargetRefusal} predicate asked with NO
    * organization, as a `user` approver asks it (#27397). A failed read proves
-   * nothing, so it answers `false`.
+   * nothing, so it answers `false`; a ban counts only where `membership`, the
+   * slate's one reading, could be read.
    */
-  async namesNoAccount(value: string): Promise<boolean> {
-    try { return (await this.holders.reassignTargetRefusal(value, null)) !== undefined; } catch { return false; }
+  async namesNoAccount(value: string, membership: SlateMembership): Promise<boolean> {
+    try {
+      const why = await this.holders.reassignTargetRefusal(value, null);
+      if (why !== BANNED_TARGET_REFUSAL) return why !== undefined;
+      const person = value.includes('@') ? (await this.accountForEmail(value))?.id : value;
+      return person !== undefined && await membership.isJudged(person);
+    } catch { return false; }
   }
 
   /**
@@ -828,12 +834,13 @@ export class ApproverResolver {
       // as naming no one.
       const [person] = await this.namedPeople([String(a.value)]);
       const value = person.slot;
-      const routed = await this.routeOf(person, now, organizationId, substitutions, undefined, slotsFollowDelegation);
+      const membership = this.holders.slateMembership(organizationId);
+      const routed = await this.routeOf(person, now, organizationId, substitutions, membership, slotsFollowDelegation);
       // No route: the person is not a member here, so the value names no one
       // who could decide, as one no account carries.
       if (routed.length) {
         if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
-        if (!await this.namesNoAccount(value)) return routed;
+        if (!await this.namesNoAccount(value, membership)) return routed;
       }
     }
     if (type === 'field' && record) {
@@ -852,7 +859,7 @@ export class ApproverResolver {
       for (const person of named) {
         const id = person.slot;
         const routed = await this.routeOf(person, now, organizationId, substitutions, membership, slotsFollowDelegation);
-        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
+        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id, membership)) {
           this.logger?.warn?.(
             `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `
             + `one is asked through it. Staff it or re-point the approver; a slate left naming no one is decided `
@@ -896,13 +903,14 @@ export class ApproverResolver {
         managerSubject = subject;
         if (subject) {
           const mgr = await this.holders.lookupManager(String(subject), organizationId);
+          const membership = this.holders.slateMembership(organizationId);
           const routed = mgr ? await this.applyOooDelegation(
-            mgr, now, organizationId, substitutions, undefined, slotsFollowDelegation,
+            mgr, now, organizationId, substitutions, membership, slotsFollowDelegation,
           ) : [];
           // [#47939] Judged where the route ends, as for a `user`: a banned
           // manager who set a delegate is covered by them, one who set none
           // opens no slot.
-          if (routed.length && !(routed[0] === mgr && await this.holders.isBanned(mgr))) return routed;
+          if (routed.length && !(routed[0] === mgr && await membership.isJudged(mgr) && await this.holders.isBanned(mgr))) return routed;
         }
       }
     } catch (err) {
