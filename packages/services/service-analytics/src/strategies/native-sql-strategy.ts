@@ -80,6 +80,7 @@ import {
   hasWindow,
   takeGroupCount,
 } from '../dataset-group-count.js';
+import { answerRelatedReach } from '../dataset-row-restriction.js';
 // [#20889] What each aggregate function ANSWERS, and the `'number'` presenter —
 // the rule `driver-sql`'s own `aggregate()` applies, defined once in core.
 import { AGGREGATE_ANSWER_KIND, presentAsNumber, presentRecordKey } from '@objectstack/core';
@@ -1657,11 +1658,15 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     }
 
     // [#46536] After the presenters: the bucket's name is no value of the column.
+    const unreached = new Set<string>();
     for (const row of Array.isArray(rows) ? rows : []) {
       for (const [dimension, column] of reachedColumns) {
         const reached = Number(row[column]);
         delete row[column];
-        if (reached === REACHED.notReachedFirst || reached === REACHED.notReachedLast) row[dimension] = RESTRICTED_BUCKET;
+        if (reached === REACHED.notReachedFirst || reached === REACHED.notReachedLast) {
+          row[dimension] = RESTRICTED_BUCKET;
+          unreached.add(dimension);
+        }
       }
     }
 
@@ -1680,6 +1685,12 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     } else if (groupCount && !hasWindow(query)) {
       answerWholeGrid(rows, groupCount);
     }
+    // [#47765] A page says nothing about the groups it left out, so the answer
+    // needs them all: no window, or a count that says the page held every one.
+    const whole = Array.isArray(rows) && (!hasWindow(query) || groupCount?.outcome?.groupCount === rows.length);
+    answerRelatedReach((ctx as DatasetScopedStrategyContext).relatedReach, (dimension) => (
+      whole && reachedColumns.has(dimension) && !unreached.has(dimension)
+    ));
     // [#47027] The same proof for a total built from these rows. A duration is
     // no measure of the cube, so it names no aggregate here.
     if (!hasWindow(query)) {
