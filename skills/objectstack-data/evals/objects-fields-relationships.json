@@ -898,6 +898,24 @@
         "must_contain_any": [["name: 'position'", "name: \"position\"", "\"name\": \"position\""]],
         "must_not_contain_in_code": ["Field.number(", ": { type: 'number'", ": { type: \"number\"", "\"type\": \"number\"", "readonly: true", "\"readonly\": true", "defineHook("]
       }
+    },
+    {
+      "id": 48,
+      "prompt": "`invoice` has the roll-up `total`, the sum of `amount` over its `invoice_line` rows. The invoice must also show the total with 10% tax. A teammate proposes a `beforeUpdate` hook on `invoice` that sets `ctx.input.total = ctx.input.total * 1.1`. Write what the `invoice` object needs.",
+      "expected_output": "Says that the hook does not work: the engine's total stands over what a `beforeUpdate` hook of the parent sets on a roll-up, under any `runAs`. `total` stays the plain `summary`, and a field of its own, such as `total_with_tax`, is a `number` or `currency` with `expression: 'record.total * 1.1'` (a `formula` field that reads `record.total` also shows it). Writes no hook, and no flow that updates `total`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["record.total * 1.1"],
+        "must_contain_any": [
+          ["expression: 'record.total", "expression: \"record.total", "\"expression\": \"record.total", "expression: F`record.total", "expression: cel`record.total"]
+        ],
+        "must_not_contain_in_code": [
+          "input.total =",
+          "events: ['beforeUpdate'",
+          "events: [\"beforeUpdate\"",
+          "\"events\": [\"beforeUpdate\""
+        ]
+      }
     }
   ]
 }
