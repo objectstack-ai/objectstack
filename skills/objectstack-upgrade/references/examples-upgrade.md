@@ -129,7 +129,7 @@ add `?mode=draft`, for one listed with `package=ID`, `?package=ID`: without
 it an override of an installed package's item is refused. A row over such
 a package's permission set cannot be saved. Deleting it puts the package's
 own set in force, without the row's grants and rules: make the rule the owner
-chooses again in an adjustment or in a copy of the set.
+chooses again in a copy of the set (an adjustment holds none).
 
 ## 2 · Semantic residue
 
@@ -261,7 +261,7 @@ evidence that no retired key survives in typed sources.
 The same tombstone rejects at parse time, and the rejection carries the
 prescription rather than a generic "unrecognized key". This is the channel that
 catches metadata `tsc` cannot see: JSON files, database rows, anything built at
-runtime. You **do** have to
+runtime. You have to
 prove it is live for this project, because a schema that silently strips is
 indistinguishable from one that accepts. See
 [the reverse check](#reverse-check).
