@@ -10,6 +10,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The panel's source loads it lazily; paid during collection, never in a clocked case.
+import '@objectstack/spec/kernel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { MetadataAuditEntry, MetadataClient } from '@object-ui/data-objectstack';

@@ -32,6 +32,8 @@
 // than a shape that could never have been non-empty.
 
 import { describe, it, expect, vi } from 'vitest';
+// The protocol loads it lazily; paid during collection, never in a clocked case.
+import '@objectstack/lint';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 

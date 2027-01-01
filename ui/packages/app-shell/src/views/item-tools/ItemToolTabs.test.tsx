@@ -7,6 +7,8 @@
  * land on their tab), the strip, and the three tool panels it wraps.
  */
 import '@testing-library/jest-dom/vitest';
+// The panels' source loads it lazily; paid during collection, never in a clocked case.
+import '@objectstack/spec/kernel';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as React from 'react';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
