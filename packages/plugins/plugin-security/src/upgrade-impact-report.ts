@@ -112,7 +112,10 @@
  * ## What it does not do
  *
  * It writes nothing and refuses nothing at boot. It never reads a setting's
- * value or a stored row's body: a finding names the row, never its content.
+ * value. Of the stored rows it reads one kind of body: that of a flow row
+ * bound to a package, under a name a package ships, because only the body says
+ * whether the row is a declared override. A finding names the row, never its
+ * content.
  *
  * ## A read that did not happen is not "resolves nowhere"
  *
