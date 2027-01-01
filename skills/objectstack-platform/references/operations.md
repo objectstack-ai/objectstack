@@ -153,22 +153,21 @@ Authoring stops at `kernel.use(plugin)`; these make it distributable.
 Test a plugin with `LiteKernel` — it skips the cloud bits and plugin
 discovery. An app tests itself with `bootStack` (objectstack-project). Assemble the same plugins the
 CLI would auto-register (`use()` is synchronous and chainable):
-`new ObjectQLPlugin()`, `new DriverPlugin(new InMemoryDriver())` and
-`new AppPlugin(stack)` (imports: [Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
+`new ObjectQLPlugin()`, `new DriverPlugin(driver)` on SQLite `:memory:` and
+`new AppPlugin(stack)` (imports and the driver: [Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
 The vitest shape: [Testing Plugins](./plugin-development.md#testing-plugins).
 
-- **Reset between tests:** create a fresh `LiteKernel` per test, and there is no `reset()`.
+- **Tables:** boot creates one per registered object. One registered later has none (`no such table`)
+  until `syncObjectSchema(name)` on the `objectql` service.
+- **Reset between tests:** create a fresh `LiteKernel` and driver per test, and there is no `reset()`.
+  `kernel.shutdown()` leaves the driver's pool open: `await driver.disconnect()`.
 - **HTTP-level tests:** mount `createHonoApp({ kernel })` and drive it with `app.request(...)` / `fetch`.
 
 ## Driver Selection Guide
 
-Memory and MongoDB may loudly refuse a query capability SQL serves.
-
 | Driver | Package | Best For | Notes |
 |:-------|:--------|:---------|:------|
-| **Memory** | `@objectstack/driver-memory` | Dev, testing, prototyping | `InMemoryDriver` — data lost on restart |
-| **SQL** | `@objectstack/driver-sql` | Production (PostgreSQL, MySQL, SQLite) | `SqlDriver` (`pg` / `mysql` / `better-sqlite3` clients) |
-| **MongoDB** | `@objectstack/driver-mongodb` | Production (document store) | `MongoDBDriver` |
+| **SQL** | `@objectstack/driver-sql` | Production (PostgreSQL, MySQL, SQLite); tests (`:memory:`) | `SqlDriver` (`pg` / `mysql` / `better-sqlite3` clients) |
 | **SQLite WASM** | `@objectstack/driver-sqlite-wasm` | Browser / WebContainer | `SqliteWasmDriver` — in-process, no server |
 | **Turso** | `@objectstack/driver-turso` | Edge, serverless, multi-tenant | Optional package: a `libsql://` URL loads it; if missing, `MissingDriverPackageError` names the install command |
 
@@ -204,7 +203,7 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
 |:-------|:-------|:-----------|:------|
 | Node.js server | `driver-sql` | `plugin-hono-server` / `@objectstack/hono` | Default |
 | Edge (Cloudflare Workers, Vercel Edge) | `driver-turso` | `@objectstack/hono` | Cold-start friendly; LiteKernel only |
-| Serverless (Lambda, Vercel functions) | `driver-sql` (`pg` with pooler) / `driver-mongodb` | `@objectstack/hono` | Mind cold-start: prefer LiteKernel |
+| Serverless (Lambda, Vercel functions) | `driver-sql` (`pg` with pooler) | `@objectstack/hono` | Mind cold-start: prefer LiteKernel |
 | Docker / Kubernetes | any | any | Use `os start` as the entrypoint; pin `PORT` and `EXPOSE` it. The official image (`ghcr.io/objectstack-ai/objectstack`): its required variables (pitfalls below): never baked in; `OS_DATABASE_URL=file:/path/on/a/mounted/volume/app.db` keeps SQLite |
 
 **Office file preview** needs a host-run Gotenberg 9.x; without it Office files only download.
