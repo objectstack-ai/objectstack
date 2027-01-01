@@ -726,7 +726,8 @@ describe('a flow or hook condition over an injected system column is judged by w
     const hookWrites = (condition: string, events: string[]): Write[] => (['crm_account', ['crm_account']] as const).map((object) => ({
       type: 'hook', item: { ...hookOn(object as string | string[], condition), events }, collection: 'hooks',
     }));
-    const flowWrites = (condition: string): Write[] => ['record-after-create', 'record-after-update', 'record-after-delete'].flatMap((triggerType) =>
+    const FLOW_TRIGGERS = ['record-after-create', 'record-after-update', 'record-after-delete'];
+    const flowWrites = (condition: string, triggers = FLOW_TRIGGERS): Write[] => triggers.flatMap((triggerType) =>
       (['start', 'edge', 'branch'] as const).map((slot): Write => ({ type: 'flow', item: flowAt(slot, condition, 'crm_account', triggerType), collection: 'flows' })));
     /** The same null-guard findings at both doors, and at least one: refused at the build as at the door. */
     const expectBuildRefusesAsDoor = (write: Write, condition: string, column: string) => {
@@ -757,19 +758,30 @@ describe('a flow or hook condition over an injected system column is judged by w
       for (const write of hookWrites(condition, ['afterFind', 'afterUpdate'])) expectBuildRefusesAsDoor(write, condition, 'record.created_at');
     });
 
-    it('⭐ CONTROL — an ordering or a span over the current row\'s column is accepted at both, and so is a guarded `previous.` read', () => {
-      for (const condition of [
-        "now() - record.created_at > duration('1h')",
-        "record.created_at > timestamp('2025-01-01T00:00:00Z')",
-        'record.updated_at > record.created_at',
-        "previous != null && previous.created_at != null && previous.created_at > timestamp('2025-01-01T00:00:00Z')",
-      ]) {
-        for (const write of [...AFTER_STAMP_EVENTS.flatMap((events) => hookWrites(condition, events)), ...flowWrites(condition)]) {
-          expect(atBuild(write), label(write, condition)).toEqual([]);
-          expect(atDoor(write), label(write, condition)).toEqual([]);
-        }
+    // An ordering or a span over the current row's column, and a guarded
+    // `previous.` read. One row per condition and site, each with a time limit
+    // of its own. Every `atBuild` runs the whole build rule list, which reads the
+    // liveness ledger from disk again, so the hundred writes in one case met the
+    // limit on a busy runner.
+    for (const condition of [
+      "now() - record.created_at > duration('1h')",
+      "record.created_at > timestamp('2025-01-01T00:00:00Z')",
+      'record.updated_at > record.created_at',
+      "previous != null && previous.created_at != null && previous.created_at > timestamp('2025-01-01T00:00:00Z')",
+    ]) {
+      const sites: Array<[site: string, writes: Write[]]> = [
+        ...AFTER_STAMP_EVENTS.map((events): [string, Write[]] => [`${events.join(' + ')} hook`, hookWrites(condition, events)]),
+        ...FLOW_TRIGGERS.map((trigger): [string, Write[]] => [`${trigger} flow`, flowWrites(condition, [trigger])]),
+      ];
+      for (const [site, siteWrites] of sites) {
+        it(`⭐ CONTROL — accepted at both, ${site}: ${condition}`, () => {
+          for (const write of siteWrites) {
+            expect(atBuild(write), label(write, condition)).toEqual([]);
+            expect(atDoor(write), label(write, condition)).toEqual([]);
+          }
+        });
       }
-    });
+    }
 
     it('⭐ CONTROL — on an object the platform provisions no storage for, the ordering is refused at the build as at the door', () => {
       const external = { ...account, external: { datasource: 'remote', remoteName: 'ACCOUNT' } };

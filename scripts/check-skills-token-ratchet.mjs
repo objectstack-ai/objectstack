@@ -1873,7 +1873,11 @@ export const CEILINGS = new Map([
   // of the sandbox table), and "(mutable)" twice in the Can-modify row (the row's own label).
   // 42350 -> 42350 bytes; the row stays AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10588],
+  // 10588 -> 10532 (#47836): LOWERED. The sentences on how MongoDB answers a hook's transaction,
+  // an increment and a failed statement go: 19.2 removes that driver.
+  // 42352 -> 42127 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42127 / 4)
+  ['skills/objectstack-data/references/data-hooks.md', 10532],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
   // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
@@ -2089,7 +2093,10 @@ export const CEILINGS = new Map([
   // measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(20196 / 4)
   ['skills/objectstack-data/rules/field-types.md', 5049],
-  ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
+  // 2495 -> 2482 (#47836): LOWERED. The sentence on MongoDB and `unique: 'company'` goes.
+  // 9980 -> 9927 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/rules/indexing.md) / 4) == ceil(9927 / 4)
+  ['skills/objectstack-data/rules/indexing.md', 2482], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
   // `class: 'record'` + retention example (home: the Lifecycle Classes `record` row,
@@ -2656,7 +2663,11 @@ export const CEILINGS = new Map([
   ['skills/objectstack-platform/rules/service-registry.md', 1808], // -523 to the measurement (was 2331)
 
   // objectstack-query
-  ['skills/objectstack-query/rules/aggregation.md', 2182], // -11 to the measurement (was 2357), then -164 (was 2346)
+  // 2182 -> 2164 (#47836): LOWERED. The clause on how MongoDB and the in-memory driver
+  // compute `count_distinct` goes, and MongoDB's `$dateToString` in the bucketing line.
+  // 8727 -> 8654 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/aggregation.md) / 4) == ceil(8654 / 4)
+  ['skills/objectstack-query/rules/aggregation.md', 2164], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar
@@ -2694,7 +2705,11 @@ export const CEILINGS = new Map([
   // drops its "(SKILL.md, Logical Operators)" parenthesis. No teaching moved in or out:
   // 10382 -> 10361 bytes (-21); the ceiling follows the file down to the measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10361 / 4)
-  ['skills/objectstack-query/rules/filters.md', 2591],
+  // 2591 -> 2569 (#47836): LOWERED. `$like` / `$ilike` and relation filters no longer say how
+  // MongoDB and the in-memory driver answer them.
+  // 10361 -> 10276 bytes.
+  //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10276 / 4)
+  ['skills/objectstack-query/rules/filters.md', 2569],
   // 1137 -> 1174 (#44474): § Keyset pagination says a sort by a single-value `select` / `radio`
   // field follows the declared option order while `$gt` / `$lt` compare the stored code, so that
   // sort is paged by offset, and that a multi-value field sorts by what it stores: the long form
