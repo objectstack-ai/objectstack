@@ -864,6 +864,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["formColumns", "visibleWhen", "parent.has_shelves"],
+        "must_contain_any": [["name: 'shelf', visibleWhen", "name: \"shelf\", visibleWhen", "\"name\": \"shelf\", \"visibleWhen\""]],
         "must_not_contain_in_code": ["defaultHidden", "record.has_shelves", "record.transfer.", "shelf: Field.", "\"shelf\": {"]
       }
     },

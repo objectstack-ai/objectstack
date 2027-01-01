@@ -306,6 +306,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["query_dataset", "closed_won"],
+        "must_contain_any": [["stage: 'closed_won'", "stage: \"closed_won\"", "\"stage\": \"closed_won\""]],
         "must_not_contain": ["No deals were won", "0 deals", "aggregate_records", "非指标口径"],
         "must_not_contain_in_code": ["no deals were won"]
       }

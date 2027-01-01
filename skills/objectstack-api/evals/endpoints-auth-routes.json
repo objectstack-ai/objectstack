@@ -41,7 +41,8 @@
       "assertions": {
         "must_contain": ["google", "github"],
         "must_contain_any": [["auth.zod.ts", "GOOGLE_CLIENT_ID"], ["AuthProvider", "GOOGLE_CLIENT_SECRET"], ["LoginRequestSchema", "GITHUB_CLIENT_ID"]],
-        "must_not_contain": []
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["auth: {", "\"auth\": {"]
       }
     },
     {
