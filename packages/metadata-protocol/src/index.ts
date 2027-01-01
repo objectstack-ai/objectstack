@@ -118,14 +118,14 @@ export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFiel
 // The unique rules an installed declaration carries that the database does not keep, because stored rows repeat
 // the key: what each install door of `@objectstack/cloud-connection` names in its answer.
 export { uniqueRulesNotInForce, type UniqueRuleNotInForce } from './protocol-write-face.js';
-// [ADR-0150 D5, #44414] The advisory of a write that ends a flow's bare address: the install doors of
-// `@objectstack/cloud-connection` say it in the words the save and publish doors do.
-export { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 // [#42788] An object extension that would stop people from signing up: one
 // judge, asked by `os validate`, `os build` and the marketplace install.
 export { extensionSignUpInstallMessage, judgeExtensionSignUp, SIGN_UP_ROWS, type ExtensionSignUpFinding, type ExtensionSignUpRule, type ExtensionSignUpVerdict, type SignUpRefusalSubject } from './protocol-extension-sign-up-refusal.js';
 // [#44447] What a condition, a default and a rule read: the one reading that judge and the boot share.
 export { extensionDefaultVaries, readsOfExpression, readsOfValidationRule, type ExpressionReads } from './protocol-extension-sign-up-reads.js';
+// [ADR-0150 D5, #44414] The advisory of a write that ends a flow's bare address: the install doors of
+// `@objectstack/cloud-connection` say it in the words the save and publish doors do.
+export { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 
 // The probe-first replacement's shared vocabulary: the raw-SQL seam type the
 // exported migrations below take, and the dialect classifier their reports
