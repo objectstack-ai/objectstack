@@ -116,7 +116,7 @@ export const zhCNSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_public_forms.label': '4592e97959994e86',
   'apps.setup.navigation.nav_notification_preferences.label': '8869f324c1bd545a',
   'apps.setup.navigation.nav_notification_templates.label': '9e270c87ef2578df',
-  'apps.setup.navigation.nav_sessions.label': '05a759e3a230615e',
+  'apps.setup.navigation.nav_sessions.label': '673bde6e0c8a3ef9',
   'apps.setup.navigation.nav_audit_logs.label': 'b2fad40733012b18',
   'apps.setup.navigation.nav_notifications.label': '6cdb0d37e6bea5d0',
   'apps.setup.navigation.nav_notification_events.label': 'c6b63aaeb1aed3ae',
