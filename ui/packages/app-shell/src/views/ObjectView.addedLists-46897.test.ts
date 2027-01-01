@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+// What the modules under test load on demand, loaded at collection rather than inside a clocked test.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { mergeViewsIntoObjects } from '../providers/MetadataProvider';
 import { buildViewTabs } from './objectViewTabs';
 import { listOpensOnView } from './objectViewViewCrud';
