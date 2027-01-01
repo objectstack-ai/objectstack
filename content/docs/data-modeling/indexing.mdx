@@ -91,7 +91,9 @@ of them fails, none is published, and the answer names it.
 until the rows are corrected. The install names each such rule as a
 `unique-rule-not-in-force` warning in its answer's `advisories`, `os package install`
 prints it, and the server log has a line for it. `os migrate plan` lists the rule as
-blocked. Correct the repeated values, then run `os migrate apply` or save the object
+blocked. Duplicating a package over records that are there already, such as a second
+copy over the first, does the same and names the rule in its answer's `notes`, as
+`unique_rule_not_in_force`. Correct the repeated values, then run `os migrate apply` or save the object
 again: either builds the index.
 
 <Callout type="info">

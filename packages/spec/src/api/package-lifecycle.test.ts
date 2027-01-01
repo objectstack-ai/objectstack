@@ -628,6 +628,11 @@ describe('DuplicatePackageResponseSchema declares the duplicate body', () => {
         { type: 'webhook', name: 'crm_copy_notify', label: 'Notify', code: 'webhook_switched_off' },
         { type: 'flow', name: 'crm_copy_remind', label: 'Remind', code: 'flow_switched_off' },
         { type: 'job', name: 'crm_copy_orders', label: 'Orders', code: 'job_switched_off' },
+        {
+          type: 'object', name: 'crm_copy_lead', label: 'Lead', code: 'unique_rule_not_in_force',
+          uniqueRule: { field: 'phone', label: { en: 'Phone', 'zh-CN': '电话' }, message: 'The rule is not in force.' },
+        },
+        { type: 'object_extension', name: 'sys_user', code: 'unique_rule_not_in_force', uniqueRule: { message: 'The rule is not in force.' } },
       ],
     };
     expect(DuplicatePackageResponseSchema.parse(noted)).toEqual(noted);

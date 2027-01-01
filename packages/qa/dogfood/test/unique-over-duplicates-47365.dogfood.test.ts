@@ -498,21 +498,59 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
       expect(logged(id)).toHaveLength(1);
     });
 
-    it('a second copy of a package over its first copy', async () => {
-      const source = 'com.dogfood.uod-source';
-      const made = await call('POST', '/packages', { manifest: { id: source, name: 'Source', version: '0.1.0', type: 'module', scope: 'project', namespace: 'uodsrc' } });
-      expect(made.status, made.text).toBeLessThan(300);
-      const saveSource = (fields: Fields) => call('PUT', `/meta/object/uodsrc_item?package=${source}`, definition('uodsrc_item', fields));
-      const copy = () => call('POST', `/packages/${source}/duplicate`, { targetPackageId: 'com.dogfood.uod-copy', targetNamespace: 'uodcopy' });
-      expect((await saveSource(TEXT)).status).toBe(200);
-      const first = await copy();
-      expect(first.status, first.text).toBeLessThan(300);
-      for (const name of ['A', 'B']) await add('uodcopy_item', { name, phone: PHONE });
-      expect((await saveSource(UNIQUE_PHONE)).status).toBe(200);
-      const again = await copy();
-      expect(again.status, again.text).toBeLessThan(300);
-      expect((again.json?.data ?? again.json)?.failed ?? [], again.text).toEqual([]);
-      expect(await reported('uodcopy_item')).toEqual([1]);
+    describe('a copy of a package, which names each rule it leaves off in its `notes`', () => {
+      const newPackage = async (id: string, namespace: string) => {
+        const made = await call('POST', '/packages', { manifest: { id, name: 'Source', version: '0.1.0', type: 'module', scope: 'project', namespace, dependencies: { [BASE]: '^0' } } });
+        expect(made.status, made.text).toBeLessThan(300);
+      };
+      const copyOf = async (source: string, targetPackageId: string, targetNamespace: string) => {
+        const copied = await call('POST', `/packages/${source}/duplicate`, { targetPackageId, targetNamespace });
+        expect(copied.status, copied.text).toBeLessThan(300);
+        const answer = copied.json?.data ?? copied.json;
+        expect(answer, copied.text).toMatchObject({ success: true, failed: [] });
+        expect(copied.text).not.toContain(PHONE);
+        return answer;
+      };
+      const unique = (name: string, rule: Record<string, unknown>, label = 'Visitor', type = 'object') =>
+        ({ type, name, label, code: 'unique_rule_not_in_force', uniqueRule: { ...rule, message: expect.stringContaining('1 group of duplicates (2 rows)') } });
+
+      it('a second copy over the first: a field and an index; the next save puts the rule in force once the rows are corrected', async () => {
+        const source = 'com.dogfood.uod-source';
+        await newPackage(source, 'uodsrc');
+        const saveSource = (body: unknown) => call('PUT', `/meta/object/uodsrc_item?package=${source}`, body);
+        const copy = () => copyOf(source, 'com.dogfood.uod-copy', 'uodcopy');
+        expect((await saveSource(definition('uodsrc_item', TEXT))).status).toBe(200);
+        expect(await copy()).not.toHaveProperty('notes');
+        const first = await add('uodcopy_item', { name: 'A', phone: PHONE });
+        await add('uodcopy_item', { name: 'A', phone: PHONE });
+
+        const indexed = { indexes: [{ fields: ['name', 'phone'], unique: 'organization' }] };
+        expect((await saveSource(definition('uodsrc_item', UNIQUE_PHONE, indexed))).status).toBe(200);
+        expect((await copy()).notes).toEqual([unique('uodcopy_item', { field: 'phone', label: 'Phone' }), unique('uodcopy_item', {})]);
+        expect(await reported('uodcopy_item')).toEqual([1, 1]);
+
+        expect((await call('DELETE', `/data/uodcopy_item/${first}`)).status).toBeLessThan(300);
+        const kept = (await call('GET', '/meta/object/uodcopy_item?package=com.dogfood.uod-copy')).json?.item;
+        const saved = await call('PUT', '/meta/object/uodcopy_item?package=com.dogfood.uod-copy', kept);
+        expect(saved.status, saved.text).toBe(200);
+        const again = await call('POST', '/data/uodcopy_item', { name: 'B', phone: PHONE });
+        expect(again.status, again.text).toBeGreaterThanOrEqual(400);
+        expect(again.status, again.text).toBeLessThan(500);
+        expect(await copy()).not.toHaveProperty('notes');
+      });
+
+      it('a copy whose table an earlier package left behind with rows', async () => {
+        const earlier = 'com.dogfood.uod-left';
+        await newPackage(earlier, 'uodleft');
+        expect((await call('PUT', `/meta/object/uodleft_item?package=${earlier}`, definition('uodleft_item', TEXT))).status).toBe(200);
+        for (const name of ['A', 'B']) await add('uodleft_item', { name, phone: PHONE });
+        expect((await call('DELETE', `/packages/${earlier}?keepData=true`)).status).toBeLessThan(300);
+
+        const source = 'com.dogfood.uod-source-two';
+        await newPackage(source, 'uodsrctwo');
+        expect((await call('PUT', `/meta/object/uodsrctwo_item?package=${source}`, definition('uodsrctwo_item', UNIQUE_PHONE))).status).toBe(200);
+        expect((await copyOf(source, 'com.dogfood.uod-copy-two', 'uodleft')).notes).toEqual([unique('uodleft_item', { field: 'phone', label: 'Phone' })]);
+      });
     });
 
     it('the default-visibility write over a pending draft that declares one', async () => {

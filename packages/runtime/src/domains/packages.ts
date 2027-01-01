@@ -103,6 +103,7 @@ import { orderHydrationBatch } from '@objectstack/core';
 // and `keepData` — that the since-removed REST twin's own option type (#14503)
 // could not even
 // express. One statement of the contract, imported by both doors.
+import { withUniqueRuleNotes } from '@objectstack/metadata-protocol';
 import type { DeletePackageRequest, DeletePackageResponse } from '@objectstack/metadata-protocol';
 // [#22090] The stored-member half of `POST /packages/:id/revert`, typed from
 // the producer's method — see `revertStoredPackage` on the handle below.
@@ -4612,7 +4613,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     ...(typeof body?.targetNamespace === 'string' ? { targetNamespace: body.targetNamespace } : {}),
                     ...(actor !== undefined ? { actor } : {}),
                 });
-                return { handled: true, response: deps.success(result) };
+                // A unique rule the records under the copy already break is
+                // stored and not kept by the database: named, as an install names it.
+                return { handled: true, response: deps.success(await withUniqueRuleNotes(qlService, result)) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
             }
