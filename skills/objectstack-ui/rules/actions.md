@@ -21,15 +21,15 @@ message names.
 |:--|:--|
 | `list` | No record: the list page toolbar; one ticked row is its `recordId`, several are refused (no `_selectedIds`) |
 | `record` | One record, the default: the record page and list rows |
-| `record_page` | The record page only; `component: 'action:menu'` puts it in the ⋯ menu |
+| `record_page` | The record page only; `component: 'action:menu'` puts it in ⋯ |
 | `record_row` | List rows only |
 | `record_related` | Related-list section in a record |
 | `record_section` | Body section/tab of a record |
 | `selection` | Many records: every grid view's selection bar |
 
-A list page (not a page `ListView`, grid or related list) draws row actions
-only for a ticked row (two: `selection` ones). A button per row: view
-`list.selection: { type: 'none' }`, action `variant: 'primary'`; no bulk
+A page `ListView`, grid or related list draws every row's actions; a list page
+only a ticked row's (two: `selection` ones). A button per row there: view
+`list.selection: { type: 'none' }` and action `variant: 'primary'`; no bulk
 action.
 
 ## Button Order (`actionLayout`)
