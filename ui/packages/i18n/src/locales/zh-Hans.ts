@@ -1670,7 +1670,7 @@ const zh = {
     related: '相关',
     relatedRecords: '{{count}} 条记录',
     relatedRecordOne: '{{count}} 条记录',
-    noRelatedRecords: '暂无相关记录',
+    noRelatedRecords: '没有你可查看的记录',
     loading: '加载中…',
     copyToClipboard: '复制到剪贴板',
     copied: '已复制！',

@@ -1640,7 +1640,7 @@ const ru = {
     related: "Связанные",
     relatedRecords: "{{count}} записей",
     relatedRecordOne: "{{count}} запись",
-    noRelatedRecords: "Связанные записи не найдены",
+    noRelatedRecords: "Нет доступных вам записей",
     loading: "Загрузка…",
     copyToClipboard: "Копировать в буфер обмена",
     copied: "Скопировано!",

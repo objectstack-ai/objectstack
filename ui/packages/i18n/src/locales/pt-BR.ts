@@ -1604,7 +1604,7 @@ const pt = {
     related: "Relacionados",
     relatedRecords: "{{count}} registros",
     relatedRecordOne: "{{count}} registro",
-    noRelatedRecords: "Nenhum registro relacionado encontrado",
+    noRelatedRecords: "Nenhum registro que você possa ver",
     loading: "Carregando…",
     copyToClipboard: "Copiar para área de transferência",
     copied: "Copiado!",

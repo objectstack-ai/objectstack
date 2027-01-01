@@ -1670,7 +1670,7 @@ const zhHant = {
     related: '相關',
     relatedRecords: '{{count}} 條記錄',
     relatedRecordOne: '{{count}} 條記錄',
-    noRelatedRecords: '暫無相關記錄',
+    noRelatedRecords: '沒有你可檢視的記錄',
     loading: '載入中…',
     copyToClipboard: '複製到剪貼簿',
     copied: '已複製！',
