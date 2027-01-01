@@ -236,10 +236,12 @@ export class ProtocolDiffDeleteLoadFacet {
         // slot's versions: its own, the environment's and those attributed to
         // no package (the sole-holder rule), while a version recorded as a
         // holder whose row was deleted is refused saying whose, as the bare
-        // rollback refuses it.
+        // rollback refuses it. [#46255] Two slots only because a disabled
+        // package's row is counted: the one enabled holder's (`enabledHolder`).
         const slot = await historySlotOf(host, {
             type: singularType, name: request.name,
             ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+            enabledHolder: true,
         });
         const versionsOf = slot?.owner;
         // [#8798] Read the history rows DIRECTLY, once. `historyMetaItem`
