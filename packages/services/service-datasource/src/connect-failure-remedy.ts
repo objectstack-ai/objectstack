@@ -163,7 +163,6 @@
 import { isModuleNotFoundError } from '@objectstack/types';
 import { RetiredDatabaseDriverError } from './retired-database-driver.js';
 import {
-  MONGODB_DRIVER_PACKAGE,
   SQLITE_WASM_DRIVER_PACKAGE,
   TURSO_DRIVER_PACKAGE,
 } from './default-datasource-driver-factory.js';
@@ -264,9 +263,7 @@ export function missingDriverClientRemedy(client: string): string {
 /**
  * The driver packages this service declares as OPTIONAL peers and the shared
  * factory loads lazily — one per arm (`turso`, `sqlite-wasm`), named
- * through the factory's own constants so the two cannot drift, and
- * `@objectstack/driver-mongodb`, which no arm loads any more and which leaves
- * this list with its `package.json` entry. A
+ * through the factory's own constants so the two cannot drift. A
  * module-not-found naming one of these, as a bare specifier, is a missing
  * install and not an unbuilt workspace.
  *
@@ -277,7 +274,6 @@ export function missingDriverClientRemedy(client: string): string {
  */
 export const OPTIONAL_DRIVER_PACKAGES: readonly string[] = [
   TURSO_DRIVER_PACKAGE,
-  MONGODB_DRIVER_PACKAGE,
   SQLITE_WASM_DRIVER_PACKAGE,
 ];
 

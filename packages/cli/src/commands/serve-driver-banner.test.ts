@@ -69,20 +69,20 @@ describe('describeRegisteredDriver', () => {
     }
   });
 
-  it('reads the top-level url a MongoDBDriver keeps on its config', () => {
-    // Every driver has a `config` property (MongoDBDriver's is `{ url, … }`,
-    // InMemoryDriver's is `{}`), so the old "has a config → it's a SqlDriver"
-    // early return meant *every* mongo boot banner read `(unknown)`.
+  it('reads the top-level url a remote TursoDriver keeps on its config', () => {
+    // Every driver has a `config` property (a remote TursoDriver's holds a
+    // `url`, InMemoryDriver's is `{}`), so the old "has a config → it's a
+    // SqlDriver" early return meant such a boot banner read `(unknown)`.
     const kernel = fakeKernel({
-      'driver.com.objectstack.driver.mongodb': {
-        constructor: { name: 'MongoDBDriver' },
-        name: 'com.objectstack.driver.mongodb',
-        config: { url: 'mongodb://admin:hunter2@cluster0.mongodb.net/app', database: 'app' },
+      'driver.com.objectstack.driver.turso': {
+        constructor: { name: 'TursoDriver' },
+        name: 'com.objectstack.driver.turso',
+        config: { client: 'better-sqlite3', url: 'libsql://app-org.turso.io?authToken=secret-jwt' },
       },
     });
     expect(describeRegisteredDriver(kernel)).toEqual({
-      label: 'MongoDBDriver',
-      url: 'mongodb://cluster0.mongodb.net/app',
+      label: 'TursoDriver',
+      url: 'libsql://app-org.turso.io',
     });
   });
 

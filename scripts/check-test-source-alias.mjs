@@ -487,9 +487,6 @@ const KNOWN_UNALIASED_TEST_IMPORTS = {
     '@objectstack/service-analytics', '@objectstack/service-messaging', '@objectstack/service-storage',
     '@objectstack/spec', '@objectstack/types', '@objectstack/verify',
   ],
-  '@objectstack/driver-mongodb': [
-    '@objectstack/core', '@objectstack/objectql', '@objectstack/spec', '@objectstack/types',
-  ],
   '@objectstack/driver-sql': ['@objectstack/formula', '@objectstack/observability', '@objectstack/types'],
   '@objectstack/driver-sqlite-wasm': [
     '@objectstack/core', '@objectstack/driver-sql', '@objectstack/formula', '@objectstack/spec',
