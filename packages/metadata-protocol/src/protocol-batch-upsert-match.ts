@@ -63,7 +63,7 @@ import {
     findExisting, inexactKeyFields, inexactKeyRefusal, keySetOf, matchKeySetsOf, matchRowRefusal, matchScopeOf, multiValueMatchKeyRefusal,
     rowsSharingKey, type MatchKeyFieldMeta,
 } from '@objectstack/core';
-import type { BatchUpdateRequest } from '@objectstack/spec/api';
+import { misplacedMatchFieldsRefusal, type BatchUpdateRequest } from '@objectstack/spec/api';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { isCompanyUnique, isUniqueDeclared } from '@objectstack/spec/data';
 import { SystemFieldName, renderValidationMessage } from '@objectstack/spec/system';
@@ -84,10 +84,9 @@ function invalidRequest(message: string): Error {
 
 /**
  * [#42846, row D4 of #42727] A `matchFields` written anywhere but on the
- * request itself: inside `options`, or on a row. Nothing reads it there and
- * the request schema strips it, so an upsert that carried it was matched by
- * `id`: each row without one was created, and the same request sent twice
- * made two records, answered `200` both times.
+ * request itself: inside `options`, or on a row. Nothing reads it there, so an
+ * upsert that carried it was matched by `id`: each row without one was created,
+ * and the same request sent twice made two records, answered `200` both times.
  *
  * The door's own rule for this key, applied to the place as well as to the
  * operation: a `matchFields` the door would ignore is refused, never dropped
@@ -95,30 +94,19 @@ function invalidRequest(message: string): Error {
  * Refused `400 INVALID_REQUEST` before any row and before the read check, which
  * it needs nothing from: it judges the request alone. Whatever the operation,
  * and beside a well-placed `matchFields` too, as each of those is ignored the
- * same way. Asked here, not in the schema, because the REST door validates its
- * body and then hands this protocol the body as sent.
+ * same way.
  *
- * The sentence names the remedy that gets this request accepted: an upsert with
- * no `matchFields` of its own moves the key to the request, and in every other
- * case (another operation, or a well-placed key already there) the stray one is
- * deleted, as moving it would only meet the next refusal.
+ * [#47192] The rule and its sentence are the contract's
+ * (`misplacedMatchFieldsRefusal`), which the request schema asks too: the REST
+ * door is refused there, with the same code and sentence, and a caller in
+ * process, who has had no schema, is refused here.
  *
  * ⛔ Not a closed key set: any other undeclared key of the batch request is
  * still stripped, as `content/docs/api/data-api.mdx` says of the sibling doors.
  */
 export function refuseMisplacedMatchFields(request: Pick<BatchUpdateRequest, 'operation' | 'matchFields' | 'records' | 'options'>): void {
-    const carries = (holder: unknown): boolean =>
-        typeof holder === 'object' && holder !== null && (holder as { matchFields?: unknown }).matchFields !== undefined;
-    const row = Array.isArray(request.records) ? request.records.findIndex(carries) : -1;
-    const place = carries(request.options) ? 'options.matchFields' : row >= 0 ? `records[${row}].matchFields` : undefined;
-    if (place === undefined) return;
-    const remedy = request.operation !== 'upsert'
-        ? `delete it, as matchFields applies to operation 'upsert' only, not '${String(request.operation)}'.`
-        : request.matchFields !== undefined
-            ? 'delete it, as this request already has a matchFields beside `operation` and `records`.'
-            : 'move it to the request itself, beside `operation` and `records`, as in '
-                + '{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [...] }.';
-    throw invalidRequest(`${place} is not read there, so nothing was written: ${remedy}`);
+    const refusal = misplacedMatchFieldsRefusal(request);
+    if (refusal !== undefined) throw invalidRequest(refusal.message);
 }
 
 /** What stands beside `options` on each per-object bulk door: how a refusal says where `atomic` was, and where it goes. */
@@ -135,8 +123,9 @@ const BULK_DOOR_KEYS = {
  * got a best-effort run, with the rows before the bad one left written.
  *
  * D4 makes `atomic` real or refused, so it is refused, never honoured: a second
- * spelling would be a second contract. Same code, same place in `batchData` and
- * same reason for not asking the schema as {@link refuseMisplacedMatchFields}.
+ * spelling would be a second contract. Same code and same place in `batchData`
+ * as {@link refuseMisplacedMatchFields}. Asked here alone, not in the request
+ * schema, because only this layer knows the fields of the object.
  *
  * Two values are let through, because nothing the caller sent is lost:
  *

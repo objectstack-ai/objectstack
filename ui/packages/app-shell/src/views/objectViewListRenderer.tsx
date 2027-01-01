@@ -11,7 +11,7 @@
 import type { ColumnSummary } from '@objectstack/spec/ui';
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { DENSITY_MODE_TO_ROW_HEIGHT, columnIdentity, normalizeListViewSchema, parseRelatedColumn, servedPackageId, type FilterTokenScope } from '@object-ui/core';
-import { layKanbanDraft, listDraftPreference, nextKanbanDraft, type useListDraft } from './listDraftStore.js';
+import { layKanbanDraft, listDraftPreference, nextColumnOrderDraft, nextKanbanDraft, type useListDraft } from './listDraftStore.js';
 import { columnSummaryOf, columnsWithSummaries, declaredColumnFields } from './columnSummaryWrite.js';
 import type { useObjectListLayout } from './listLayoutStore.js';
 import type { ListViewPreference } from './listDraftStore.js';
@@ -467,10 +467,15 @@ export function useObjectViewListRenderer({
         // ones follow, where the list draws them once shown again, so a column
         // the order leaves out is one the list does not know, and a save keeps
         // its place (`layListStateOverView`).
+        // objectstack#47152 — columns moved back to the view's own order are no change.
         const persistListColumnState = (state: { order?: string[]; widths?: Record<string, number> }) => {
-            const order = state.order ?? [];
-            const hidden = (viewPref?.hiddenFields ?? viewHiddenFields ?? []).filter((name) => !order.includes(name));
-            listDraft.patch({ columnOrder: order.length > 0 ? [...order, ...hidden] : undefined });
+            listDraft.patch({
+                columnOrder: nextColumnOrderDraft(state.order ?? [], {
+                    columns: listColumns.columns,
+                    fieldOrder: activeViewDeclaresColumns ? (viewDef.fieldOrder ?? listSchema.fieldOrder) : undefined,
+                    hidden: viewPref?.hiddenFields ?? viewHiddenFields,
+                }),
+            });
             const keptWidths = listLayout.layout.perView?.[viewDef.id]?.widths;
             if (JSON.stringify(state.widths ?? {}) !== JSON.stringify(keptWidths ?? {})) {
                 listLayout.patchView(viewDef.id, { widths: state.widths ?? null });

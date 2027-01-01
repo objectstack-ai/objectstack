@@ -133,7 +133,10 @@
    *      and it must be the element hidden, not just the visible panel: its
    *      first child is the layout GAP that reserves the sidebar's width.
    *    - the `data-testid` hooks are the shell's floating surfaces (chat rail,
-   *      its mobile sheet, the FAB) and the two preview bars.
+   *      its mobile sheet, its edge button, the FAB, the action result panel,
+   *      the phone's bottom bar and create button) and the two preview bars.
+   *      A `fixed` box prints on EVERY sheet, over the rows under it
+   *      (objectstack#46904).
    *    - `[data-sonner-toaster]` and `[data-radix-popper-content-wrapper]` are
    *      transient overlays that would otherwise be stamped onto page 1.
    *      Modal dialogs are deliberately NOT hidden: an open record overlay is
@@ -145,7 +148,11 @@
   [data-sidebar='trigger'],
   [data-testid='chat-dock-panel'],
   [data-testid='chat-dock-mobile-sheet'],
+  [data-testid='chat-dock-launcher'],
   [data-testid='console-chatbot-fab'],
+  [data-testid='action-result-panel'],
+  [data-testid='phone-app-nav-bar'],
+  [data-testid='mobile-fab-create'],
   [data-testid='draft-preview-bar'],
   [data-testid='unpublished-app-bar'],
   [data-sonner-toaster],

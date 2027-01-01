@@ -20,6 +20,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isCodeArtifactBody, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
+import { lockedObjectOf } from './action-lock-object.js';
 import { isListedOwnItemRow, shippedItemsFirst } from './protocol-own-package-item.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
@@ -1428,6 +1429,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
                 type: request.type,
                 name: itemName,
                 packageId: itemPackageId,
+                object: lockedObjectOf(request.type, it),
             };
             shipping ??= host.shippingPackagesOf(request.type);
             itemLock = resolveItemLock({

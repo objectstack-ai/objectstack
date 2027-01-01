@@ -6,6 +6,9 @@
  * that kind in force, one line above the list says how many and opens Studio's
  * list of the type.
  *
+ * objectstack#47125 — the sharing rules' link opens the Setup page where an
+ * app's rule is switched off or cloned.
+ *
  * objectstack#47493 — Assignment Rules keeps the line with no count, as its
  * link to where the rules apps bring are designed, and a page Studio opened
  * draws the way back in the link's place. Approval Requests and Approval
@@ -80,6 +83,7 @@ import { ObjectView } from './ObjectView';
 import '@object-ui/plugin-grid';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { countInstalledItemsInForce, installedItemTypeOf } from './installedItemsNote';
+import { accessDirectoryLocation } from './setup/accessDirectory';
 
 const FIELDS = { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } };
 const list = (name: string, label: string) => ({
@@ -159,7 +163,6 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
   it.each([
     ['sys_queue', 'queue', 'Installed apps have 1 work queue in force that is not in this list.', 'Installed apps have 2 work queues in force that are not in this list.'],
     ['sys_assignment_rule', 'assignment_rule', 'Installed apps have 1 assignment rule in force that is not in this list.', 'Installed apps have 2 assignment rules in force that are not in this list.'],
-    ['sys_sharing_rule', 'sharing_rule', 'Installed apps have 1 sharing rule in force that is not in this list.', 'Installed apps have 2 sharing rules in force that are not in this list.'],
   ])('%s: says how many %s items installed apps have in force, and opens their Studio list', async (object, type, one, two) => {
     served[type] = [packaged('a')];
     await mount(object);
@@ -170,6 +173,32 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
     served[type] = [packaged('a'), packaged('b')];
     await mount(object);
     expect(note()?.textContent).toBe(`${two} View in App Studio`);
+  });
+
+  it('sys_sharing_rule: opens the Setup list where an app’s rule is switched off or cloned (objectstack#47125)', async () => {
+    perms.systemPermissions = ['setup.access', 'studio.access'];
+    served.sharing_rule = [packaged('a'), packaged('b')];
+    await mount('sys_sharing_rule');
+    const to = link()?.getAttribute('href') ?? '';
+    expect(to).toBe('/apps/setup/component/security/access-directory/sharing_rule?scope=environment');
+    // The page serves that address itself: it sends the reader nowhere else.
+    expect(accessDirectoryLocation('sharing_rule', to.slice(to.indexOf('?')))).toBeNull();
+    expect(note()?.textContent).toBe('Installed apps have 2 sharing rules in force that are not in this list. View all');
+  });
+
+  it('sys_sharing_rule: a reader who may not open Setup gets the same scope in Studio', async () => {
+    served.sharing_rule = [packaged('a')];
+    await mount('sys_sharing_rule');
+    expect(link()?.getAttribute('href')).toBe('/studio/~all/metadata/sharing_rule?scope=environment');
+    expect(note()?.textContent).toBe('Installed apps have 1 sharing rule in force that is not in this list. View in App Studio');
+  });
+
+  it.each(['sys_queue', 'sys_assignment_rule'])('%s: has no switch in any scope, so a Setup reader still goes to Studio', async (object) => {
+    perms.systemPermissions = ['setup.access', 'studio.access'];
+    const type = installedItemTypeOf(object)!;
+    served[type] = [packaged('a')];
+    await mount(object);
+    expect(link()?.getAttribute('href')).toBe(`/studio/~all/metadata/${type}`);
   });
 
   it.each(['sys_queue', 'sys_sharing_rule'])('%s: draws nothing when no installed app has one', async (object) => {

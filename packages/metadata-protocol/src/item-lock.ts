@@ -130,6 +130,7 @@
  * a row served by content precedence outside the lock's scope), so a family
  * left in place could state a lock the envelope does not report.
  */
+import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 import {
     MetadataLockSchema,
@@ -255,7 +256,7 @@ export async function resolveItemLockLazily(read: {
  * axis, so a field added here without one turns that pin's completeness check
  * red, naming the field.
  */
-export const ITEM_ADDRESS_FIELDS = Object.freeze(['type', 'name', 'packageId'] as const);
+export const ITEM_ADDRESS_FIELDS = Object.freeze(['type', 'name', 'packageId', 'object'] as const);
 
 /** One of {@link ITEM_ADDRESS_FIELDS}. */
 export type ItemAddressField = (typeof ITEM_ADDRESS_FIELDS)[number];
@@ -267,12 +268,18 @@ export type ItemAddressField = (typeof ITEM_ADDRESS_FIELDS)[number];
  *  - `name`: the item's name;
  *  - `packageId`: the package the request names (ADR-0048 `?package=`), or
  *    `undefined`. It decides which row's prose the lock carries when several
- *    rows in scope declare the strictest lock, never which rows are in scope.
+ *    rows in scope declare the strictest lock, never which rows are in scope;
+ *  - `object`: [#44622, ADR-0150 D4] for an `action`, the object it binds, or
+ *    `null` for an action on no object. An app may ship one action name on two
+ *    objects, and a lock on one of them binds that one only
+ *    ({@link resolveArtifactLockLayer}). `undefined` when nothing names it,
+ *    and for every other type: the lock of each action of the name binds.
  */
 export type ItemAddress = {
     readonly type: string;
     readonly name: string;
     readonly packageId: string | undefined;
+    readonly object: string | null | undefined;
 } & { readonly [F in ItemAddressField]: unknown };
 
 /** A stored `sys_metadata` row, as far as the overlay layer reads it. */
@@ -343,6 +350,10 @@ const LOCK_FAMILY_KEYS = Object.freeze(['_lock', '_lockReason', '_lockDocsUrl', 
  * Every caller that enforces or reports an item's lock passes its address
  * here: the `_lock` gate (`otherSpelling: false`, #4432), both item reads and
  * the list (`otherSpelling: true`).
+ *
+ * [#44622] The address's `object` selects nothing here: the store keeps one
+ * row per type, name and package, so a write of either action of a name takes
+ * the place of that row, and a lock the row declares binds both.
  */
 export async function resolveOverlayLockLayer(
     address: ItemAddress,
@@ -411,6 +422,14 @@ export type ShippedArtifactReader = () => readonly unknown[];
  * Every caller that enforces or reports an item's lock passes its address
  * here: the `_lock` gate, both item reads, the list and the diagnostics tile.
  * `packageId` orders the layer; it never decides which packages are in it.
+ *
+ * [#44622, ADR-0150 D4] `object` picks among the actions ONE package ships
+ * under the name: where it ships several, the one bound to that object, so the
+ * lock of its namesake on another object does not bind it. With no object
+ * named, or one the package ships no action of the name on, every one of them
+ * stays: the strict answer, as the layer cannot tell which is meant. A package
+ * that ships one action of the name keeps it in the layer whatever object is
+ * named, as every package that ships the name is read (#21803).
  */
 export function resolveArtifactLockLayer(address: ItemAddress, artifactsOf: ShippedArtifactReader): readonly unknown[] {
     const shipped = [...new Set(artifactsOf())].filter((artifact) => artifact !== undefined && artifact !== null);
@@ -418,10 +437,16 @@ export function resolveArtifactLockLayer(address: ItemAddress, artifactsOf: Ship
         const id = (artifact as { _packageId?: unknown })._packageId;
         return typeof id === 'string' ? id : '';
     };
+    const meant = (artifact: unknown): boolean => {
+        if (address.type !== 'action' || address.object === undefined) return true;
+        const own = packageOf(artifact) === '' ? [] : shipped.filter((other) => packageOf(other) === packageOf(artifact));
+        const onObject = (action: unknown): boolean => (boundObjectOf(action) ?? null) === address.object;
+        return !own.some(onObject) || onObject(artifact);
+    };
     const rank = (artifact: unknown): number =>
         address.packageId !== undefined && packageOf(artifact) === address.packageId ? 0 : 1;
     // `sort` is stable: one package's two entries keep the reader's order.
-    return shipped.sort((a, b) => rank(a) - rank(b) || packageOf(a).localeCompare(packageOf(b)));
+    return shipped.filter(meant).sort((a, b) => rank(a) - rank(b) || packageOf(a).localeCompare(packageOf(b)));
 }
 
 /**

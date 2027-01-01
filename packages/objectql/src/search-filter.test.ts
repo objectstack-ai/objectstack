@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { isMultiValueField, isPhoneDigits, PhoneDigits } from '@objectstack/spec/data';
 import { expandSearchToFilter, resolveSearchFields, normalizeSearch } from './search-filter';
 
 /**
@@ -275,5 +276,105 @@ describe('[#25672] queryableFields withholds what the caller may not query', () 
 
   it('is a no-op when absent', () => {
     expect(named(expandSearchToFilter('ann', { fields, searchableFields }))).toEqual(['name', 'email', 'ban_reason']);
+  });
+});
+
+describe('a phone field is matched by its digits', () => {
+  const fields: Record<string, { type: string; multiple?: boolean }> = { name: { type: 'text' }, phone: { type: 'phone' } };
+  const searchableFields = ['name', 'phone'];
+  const expand = (query: string, over: Partial<Parameters<typeof expandSearchToFilter>[1]> = {}): SearchFilter =>
+    expandSearchToFilter(query, { fields, searchableFields, matchesPhoneDigits: true, ...over });
+  const text = (field: string, term: string) => ({ [field]: { $icontains: term } });
+  const digits = (value: string, field = 'phone') => ({ [field]: { $icontains: PhoneDigits.of(value) } });
+  /** Equality drops the brand, so the comparands are counted beside it. */
+  const branded = (filter: unknown): string[] => {
+    if (isPhoneDigits(filter)) return [filter.digits];
+    if (filter === null || typeof filter !== 'object') return [];
+    return Object.values(filter).flatMap(branded);
+  };
+
+  it.each([['202-555-0133', '2025550133'], ['0012025550133', '12025550133'], ['12025550112', '12025550112']])(
+    'one word %j: text on the other fields, digits on the phone', (typed, value) => {
+      const filter = expand(typed);
+      expect(filter).toEqual({ $or: [text('name', typed), digits(value)] });
+      expect(branded(filter)).toEqual([value]);
+    });
+
+  it('a number typed with spaces: the joined number, or what word by word finds today', () => {
+    const filter = expand('(202) 555 0133');
+    expect(filter).toEqual({ $or: [
+      digits('2025550133'),
+      { $and: ['(202)', '555', '0133'].map((t) => ({ $or: [text('name', t), text('phone', t)] })) },
+    ] });
+    expect(branded(filter)).toEqual(['2025550133']);
+  });
+
+  it('signs typed as words of their own belong to the number', () => {
+    expect(branded(expand('202 - 555 - 0133'))).toEqual(['2025550133']);
+    expect(branded(expand('00 1 202 555 0133'))).toEqual(['12025550133']);
+  });
+
+  it('a name beside the number stays a term of its own', () => {
+    const filter = expand('ann 202 5550133');
+    expect(filter).toEqual({ $and: [
+      { $or: [text('name', 'ann'), text('phone', 'ann')] },
+      { $or: [
+        digits('2025550133'),
+        { $and: [
+          { $or: [text('name', '202'), text('phone', '202')] },
+          { $or: [text('name', '5550133'), digits('5550133')] },
+        ] },
+      ] },
+    ] });
+  });
+
+  it('two numbers typed one after the other: each is looked for by its digits', () => {
+    expect(branded(expand('202-555-0133 202-555-0112')))
+      .toEqual(['20255501332025550112', '2025550133', '2025550112']);
+  });
+
+  it('a typed extension is text, and the number beside it is still a number', () => {
+    expect(expand('202-555-0133 x12')).toEqual({ $and: [
+      { $or: [text('name', '202-555-0133'), digits('2025550133')] },
+      { $or: [text('name', 'x12'), text('phone', 'x12')] },
+    ] });
+    expect(branded(expand('202-555-0133x12'))).toEqual([]);
+  });
+
+  it.each(['00', '12', '1', '-', '+', '+1', 'ann', '1 2', 'ann 12'])('%j expands as it did before', (typed) => {
+    const filter = expand(typed);
+    expect(branded(filter)).toEqual([]);
+    expect(filter).toEqual(expand(typed, { matchesPhoneDigits: false }));
+  });
+
+  it('a driver without the capability gets the text clauses it got before', () => {
+    for (const typed of ['202-555-0133', '(202) 555 0133']) {
+      const filter = expand(typed, { matchesPhoneDigits: undefined });
+      expect(branded(filter)).toEqual([]);
+      const perTerm = typed.split(' ').map((t) => ({ $or: [text('name', t), text('phone', t)] }));
+      expect(filter).toEqual(perTerm.length === 1 ? perTerm[0] : { $and: perTerm });
+    }
+  });
+
+  it('a field of another type keeps its clause', () => {
+    const noPhone = { fields: { name: { type: 'text' }, phone: { type: 'text' } } };
+    for (const typed of ['202-555-0133', '(202) 555 0133']) {
+      expect(branded(expand(typed, noPhone))).toEqual([]);
+      expect(expand(typed, noPhone)).toEqual(expand(typed, { ...noPhone, matchesPhoneDigits: false }));
+    }
+  });
+
+  it('`multiple` changes nothing: a phone field holds one value, which the spec says for every reader', () => {
+    expect(isMultiValueField({ type: 'phone', multiple: true })).toBe(false);
+    const many = { fields: { name: { type: 'text' }, phone: { type: 'phone', multiple: true } } };
+    expect(expand('202-555-0133', many)).toEqual(expand('202-555-0133'));
+  });
+
+  it('a phone field the caller may not query gets no clause', () => {
+    for (const typed of ['202-555-0133', '(202) 555 0133']) {
+      const filter = expand(typed, { queryableFields: new Set(['name']) });
+      expect(branded(filter)).toEqual([]);
+      expect(JSON.stringify(filter)).not.toContain('phone');
+    }
   });
 });

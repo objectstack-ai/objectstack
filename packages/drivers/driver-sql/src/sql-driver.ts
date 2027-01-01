@@ -406,7 +406,7 @@ export class SqlDriver implements IDataDriver {
       // engine plans a nested-relation condition on a read verb as that leaf
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
-      readableIdsLeaf: true,
+      readableIdsLeaf: true, phoneDigitsMatch: true,
       // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.
@@ -5508,10 +5508,8 @@ export class SqlDriver implements IDataDriver {
   /**
    * Diff one table's expected index set against the physical one (#3728).
    *
-   * Kept separate from {@link diffManagedTable} because it needs a second
-   * introspection round-trip (indexes, not columns) and two inputs the column
-   * differ has no use for: the object's declared `indexes[]` and its tenant
-   * column.
+   * Separate from {@link diffManagedTable}: it needs a second round-trip, and
+   * the object's declared `indexes[]` and tenant column.
    *
    * [ADR-0131 D1] `tenantColumnNotNull` and {@link isTenantKeyCertified} are
    * the two witnesses that the tenant column holds no NULL here, which is what
@@ -5527,11 +5525,13 @@ export class SqlDriver implements IDataDriver {
     tenantColumnNotNull = false,
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
+    const readLogger = () => this.logger;
     const readRuntimeCreatedIndexes = () => this.runtimeCreatedIndexes;
     const host: ThisParameterType<typeof detectTableIndexDrift> = {
       applyNullSafeUniquePreflight: (...a) => this.applyNullSafeUniquePreflight(...a),
       introspectIndexes: (...a) => this.introspectIndexes(...a),
       isTenantKeyCertified: (...a) => this.isTenantKeyCertified(...a),
+      get logger() { return readLogger(); },
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       get runtimeCreatedIndexes() { return readRuntimeCreatedIndexes(); },
     };

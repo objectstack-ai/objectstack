@@ -168,8 +168,8 @@ function productionOverrideWarnings(
   }
   if (opts.driverEnabled) {
     lines.push(
-      '    • Data goes to the in-memory driver with persistence disabled — every record is lost '
-      + 'when this process exits.',
+      '    • Unless the host brings its own database, data goes to an in-memory SQLite database — '
+      + 'every record is lost when this process exits.',
     );
   }
   return lines;
@@ -252,9 +252,8 @@ function isModuleNotFound(err: unknown): boolean {
  *
  * Printed by BOTH arms, whole chain included. The defect this replaces (#7926)
  * was a bare `catch` that discarded the one thing capable of naming the real
- * cause: `driver-memory` refused to construct under a multi-tenant posture with
- * a message that named the posture, both env knobs and the remedy, and an
- * operator saw none of it.
+ * cause: a driver refused to construct with a message that named the setting it
+ * refused and the remedy, and an operator saw none of it.
  */
 function loadFailureDetail(err: unknown): string {
   return errorChain(err)
@@ -334,6 +333,32 @@ function securityPluginRefusal(what: string, err: unknown): Error {
   );
 }
 
+/** `DefaultDatasourcePlugin`'s name: this stack's own, or the one a host mounts. */
+const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
+
+/** Does the host mount a plugin of this name, on the kernel or in `extraPlugins`, initialised or not? */
+function hostMounts(ctx: PluginContext, extraPlugins: readonly Plugin[] | undefined, name: string): boolean {
+  if (extraPlugins?.some((plugin) => plugin.name === name)) return true;
+  const kernel = ctx.getKernel?.() as
+    | { hasPlugin?(name: string): boolean; getPlugins?(): Map<string, unknown> }
+    | undefined;
+  return kernel?.hasPlugin?.(name) ?? kernel?.getPlugins?.().has(name) ?? false;
+}
+
+/**
+ * The driver service a host published as its database, which the engine adopts
+ * as its default when it starts. Two kinds of driver hold none of the
+ * platform's tables and are left out: an OData service, and the `telemetry`
+ * store that stands beside a database.
+ */
+function hostDriverService(ctx: PluginContext, extraPlugins: readonly Plugin[] | undefined): string | undefined {
+  return [...(ctx.getServices?.().keys() ?? [])].find((service) => {
+    if (!service.startsWith('driver.')) return false;
+    const name = service.slice('driver.'.length);
+    return name !== 'telemetry' && !hostMounts(ctx, extraPlugins, `com.objectstack.driver-odata.${name}`);
+  });
+}
+
 /**
  * Development Assembly Plugin for ObjectStack
  *
@@ -343,7 +368,7 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * ```ts
  * plugins: [
  *   new ObjectQLPlugin(),
- *   new DriverPlugin(new InMemoryDriver()),
+ *   new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: ':memory:' } }),
  *   new AuthPlugin({ secret: '...', baseUrl: '...' }),
  *   new HonoServerPlugin({ port: 3000 }),
  *   createRestApiPlugin(),
@@ -364,7 +389,7 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * | Service      | Package                           | Description                               |
  * |--------------|-----------------------------------|-------------------------------------------|
  * | ObjectQL     | `@objectstack/objectql`           | Data engine (query, CRUD, hooks)          |
- * | Driver       | `@objectstack/driver-memory`      | In-memory database (no DB install)        |
+ * | Driver       | `@objectstack/runtime`            | In-memory SQLite database                 |
  * | Auth         | `@objectstack/plugin-auth`        | Authentication with dev credentials       |
  * | Security     | `@objectstack/plugin-security`    | RBAC, RLS, field-level masking            |
  * | HTTP Server  | `@objectstack/plugin-hono-server` | HTTP server on configured port            |
@@ -459,7 +484,9 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * One deliberate exception, and it is not about malformed metadata: a PRESENT
  * `OrganizationsPlugin` that declines leaves the organization wall INACTIVE,
  * and ADR-0093 D5 forbids serving traffic in that state, so the child-`init()`
- * loop rethrows for that one plugin (#5301).
+ * loop rethrows for that one plugin (#5301). The database is the other: with
+ * none, no record can be read or written, so a stack whose SQLite cannot be
+ * opened refuses with that failure (#47612).
  *
  * ## Production guard (ADR-0115 D6)
  *
@@ -468,8 +495,8 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * Escape hatch for the rare deliberate case: `OS_ALLOW_DEV_PLUGIN=1`.
  *
  * Taking the escape hatch is never silent (#3900). The boot log names the
- * live hazards — a published default auth secret, an in-memory driver with
- * persistence off — and the ready banner repeats the brand, so a process
+ * live hazards — a published default auth secret, an in-memory database
+ * — and the ready banner repeats the brand, so a process
  * running the dev assembly under a production `NODE_ENV` cannot look like an
  * ordinary production start.
  */
@@ -477,12 +504,21 @@ export class DevPlugin implements Plugin {
   name = 'com.objectstack.plugin.dev';
   type = 'standard' as const;
   version = '1.0.0';
+  /**
+   * An engine and a database the host mounts itself are initialised first,
+   * whichever side of this plugin they are registered on, so this stack's
+   * children find them. Optional, because this stack brings both where the host
+   * brings neither.
+   */
+  optionalDependencies = ['com.objectstack.engine.objectql', 'com.objectstack.runtime.default-datasource'];
 
   private options: Required<
     Pick<DevPluginOptions, 'port' | 'seedAdminUser' | 'authSecret' | 'verbose'>
   > & DevPluginOptions;
 
   private childPlugins: Plugin[] = [];
+  /** The child that opened this stack's database; unset where the host brought its own. */
+  private databasePlugin?: Plugin;
 
   /**
    * The SecurityPlugin this stack composed while its AuthPlugin was mounted —
@@ -557,28 +593,28 @@ export class DevPlugin implements Plugin {
       }
     }
 
-    // 2. In-Memory Driver
-    if (enabled('driver')) {
+    // 2. Database — an in-memory SQLite, connected the way `os dev` connects
+    //    its default datasource: the native build, wasm SQLite where that cannot
+    //    load, and a refusal naming the repair where neither can. It is gone when
+    //    the process exits. The plugin connects in its `init()` and closes the
+    //    connection in its `destroy()`. Whether it connected is read in the init
+    //    loop below (`initDatabase`), which is where it is reported.
+    //    A host that mounts a database gets none from here, connected or not:
+    //    records must not go to memory because the host's database is down.
+    if (hostMounts(ctx, this.options.extraPlugins, DEFAULT_DATASOURCE_PLUGIN)) {
+      ctx.logger.info('  ✔ Database: the host mounts its own, DevPlugin opens none');
+    } else if (enabled('driver')) {
       try {
-        const { DriverPlugin } = await import('@objectstack/runtime') as any;
-        const { InMemoryDriver } = await import('@objectstack/driver-memory') as any;
-        // Ephemeral, like every other service this plugin stubs (cache, queue,
-        // job, i18n, storage, search are all in-memory). Stated explicitly
-        // rather than inherited: the driver used to default to writing
-        // `.objectstack/data/memory-driver.json` into the CWD, which made this
-        // stack the one piece of DevPlugin that quietly outlived the process.
-        const driver = new InMemoryDriver({ persistence: false });
-        const driverPlugin = new DriverPlugin(driver, 'memory');
-        this.childPlugins.push(driverPlugin);
-        ctx.logger.info('  ✔ InMemoryDriver enabled');
+        const { DefaultDatasourcePlugin } = await import('@objectstack/runtime');
+        this.databasePlugin = new DefaultDatasourcePlugin(
+          { driver: 'sqlite', config: { filename: ':memory:' } },
+          { dev: true },
+        );
+        this.childPlugins.push(this.databasePlugin);
       } catch (err) {
-        // [#7926] The measured instance of this defect: `InMemoryDriver`'s
-        // constructor refuses a non-`single` tenancy posture (#6915) with a
-        // message naming the posture, both env knobs and the `driver-sql`
-        // remedy — all of which this catch used to replace with "not installed".
         reportOptionalLoadFailure(ctx, err, {
-          packages: ['@objectstack/runtime', '@objectstack/driver-memory'],
-          absent: '  ✘ @objectstack/runtime or @objectstack/driver-memory not installed — skipping driver',
+          packages: ['@objectstack/runtime'],
+          absent: '  ✘ @objectstack/runtime not installed — skipping driver',
           absentLevel: 'warn',
           outcome: 'skipping driver',
         });
@@ -1034,10 +1070,68 @@ export class DevPlugin implements Plugin {
       this.childPlugins.push(...this.options.extraPlugins);
     }
 
-    // Init all child plugins
-    for (const plugin of this.childPlugins) {
+    // Init all child plugins. When one failure refuses the boot, the children
+    // already initialised are closed here: the kernel does not destroy a plugin
+    // whose `init()` threw, and the database child holds an open connection.
+    const initialised: Plugin[] = [];
+    try {
+      await this.initChildren(ctx, organizationsPlugin, initialised);
+    } catch (err) {
+      this.childPlugins = initialised;
+      await this.destroy();
+      throw err;
+    }
+
+    // ── No stub registration (ADR-0115 D1) ──────────────────────────────
+    // The stub table that used to fill every remaining slot is retired. A
+    // slot no child plugin filled stays EMPTY — the honest production
+    // semantic: routes answer 404/501, discovery reports `unavailable`, and
+    // in-process consumers handle absence exactly as they already must in
+    // production. To use a capability locally, install its real service.
+
+    // The security slots deserve one loud line when nothing is enforcing
+    // (#4126) — but that question cannot be answered HERE. It is asked in
+    // `start()` instead; see `warnIfNothingIsEnforcingSecurity` below for why
+    // the phase, and not just the service name, is load-bearing.
+
+    ctx.logger.info(`DevPlugin initialized ${this.childPlugins.length} plugin(s)`);
+  }
+
+  /**
+   * Initialises the children in order and records each that succeeded. Most
+   * failures are logged and the stack goes on without that child; the ones that
+   * may not be lived without are thrown.
+   */
+  private async initChildren(
+    ctx: PluginContext,
+    organizationsPlugin: Plugin | undefined,
+    initialised: Plugin[],
+  ): Promise<void> {
+    const queue = [...this.childPlugins];
+    let databaseWaited = false;
+    for (const plugin of queue) {
       try {
-        await plugin.init(ctx);
+        // The database, this stack's or a host's from `extraPlugins`, connects
+        // into an engine. One that also comes with `extraPlugins` may be later
+        // in the list, so the database then goes last.
+        if (plugin.name === DEFAULT_DATASOURCE_PLUGIN && !this.readEngine(ctx).present) {
+          if (!databaseWaited) {
+            databaseWaited = true;
+            queue.push(plugin);
+            continue;
+          }
+          ctx.logger.warn('  ✘ No data engine in this stack — no database was opened');
+        }
+        if (plugin === this.databasePlugin) {
+          if (!await this.initDatabase(ctx)) {
+            this.childPlugins = this.childPlugins.filter((child) => child !== plugin);
+            this.databasePlugin = undefined;
+            continue;
+          }
+        } else {
+          await plugin.init(ctx);
+        }
+        initialised.push(plugin);
       } catch (err: any) {
         // [#5301] One child's init failure is NOT best-effort: the
         // organizations plugin declining here means the organization wall a
@@ -1064,23 +1158,44 @@ export class DevPlugin implements Plugin {
         if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
           throw securityPluginRefusal('failed to initialize', err);
         }
+        // [#47612] No database, no stack, a host's from `extraPlugins`
+        // included: the failure names its own repair.
+        if (plugin.name === DEFAULT_DATASOURCE_PLUGIN) throw err;
         ctx.logger.error(`Failed to init child plugin ${plugin.name}: ${err.message}`);
       }
     }
+  }
 
-    // ── No stub registration (ADR-0115 D1) ──────────────────────────────
-    // The stub table that used to fill every remaining slot is retired. A
-    // slot no child plugin filled stays EMPTY — the honest production
-    // semantic: routes answer 404/501, discovery reports `unavailable`, and
-    // in-process consumers handle absence exactly as they already must in
-    // production. To use a capability locally, install its real service.
+  /** The data engine as it stands: whether there is one, and its default driver. */
+  private readEngine(ctx: PluginContext): { present: boolean; defaultDriver?: string } {
+    try {
+      const engine = ctx.getService<{ getDefaultDriverName?(): string | undefined }>('data');
+      return { present: engine != null, defaultDriver: engine?.getDefaultDriverName?.() };
+    } catch {
+      return { present: false };
+    }
+  }
 
-    // The security slots deserve one loud line when nothing is enforcing
-    // (#4126) — but that question cannot be answered HERE. It is asked in
-    // `start()` instead; see `warnIfNothingIsEnforcingSecurity` below for why
-    // the phase, and not just the service name, is load-bearing.
-
-    ctx.logger.info(`DevPlugin initialized ${this.childPlugins.length} plugin(s)`);
+  /**
+   * Opens this stack's database, and says so only where it is open. `false`
+   * takes the child out of the stack, because its `destroy()` would disconnect
+   * whatever `default` the engine holds by then: there is no engine, the host
+   * published a driver of its own, or OS_ALLOW_DRIVER_CONNECT_FAILURE let the
+   * boot go on without a database, which the connection service has then said in
+   * a banner of its own.
+   */
+  private async initDatabase(ctx: PluginContext): Promise<boolean> {
+    const engine = this.readEngine(ctx);
+    if (!engine.present) return false;
+    const hosts = engine.defaultDriver || hostDriverService(ctx, this.options.extraPlugins);
+    if (hosts) {
+      ctx.logger.info(`  ✔ Database: the host brings one (${hosts}), DevPlugin opens none`);
+      return false;
+    }
+    await this.databasePlugin!.init(ctx);
+    if (!this.readEngine(ctx).defaultDriver) return false;
+    ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
+    return true;
   }
 
   /**
@@ -1212,10 +1327,14 @@ export class DevPlugin implements Plugin {
   /**
    * Destroy Phase
    *
-   * Cleans up all child plugins in reverse order.
+   * Cleans up all child plugins in reverse order, the database last: another
+   * child may still write while it stops. The kernel keeps the same rule for
+   * its own plugins (`teardown-order.ts` in `@objectstack/core`).
    */
   async destroy(): Promise<void> {
-    for (const plugin of [...this.childPlugins].reverse()) {
+    const closesDatabase = (child: Plugin) => child.name === DEFAULT_DATASOURCE_PLUGIN;
+    const reversed = [...this.childPlugins].reverse();
+    for (const plugin of [...reversed.filter((c) => !closesDatabase(c)), ...reversed.filter(closesDatabase)]) {
       if (plugin.destroy) {
         try {
           await plugin.destroy();

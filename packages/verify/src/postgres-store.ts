@@ -3,8 +3,8 @@
 // @objectstack/verify: the PostgreSQL store behind
 // `bootStack(config, { databaseDriver: 'postgres', databaseUrl })`.
 //
-// The harness's other two engines run writers one after another, so a test for
-// overselling is green on them whether the app is right or wrong. This one puts
+// The harness's default engine runs writers one after another, so a test for
+// overselling is green on it whether the app is right or wrong. This one puts
 // the app's own default store on a real PostgreSQL server.
 //
 // It keeps the harness's rule, that verify writes only to stores it creates:
@@ -44,7 +44,9 @@ function refusal(message: string, code: string, status: number): Error {
 
 /**
  * The store `opts` asks for, not opened yet: `undefined` for the other engines.
- * Refuses the option combinations that would otherwise be ignored or guessed at.
+ * Refuses the option combinations that would otherwise be ignored or guessed at,
+ * and the retired `'memory'`, which the type no longer admits but a caller that is
+ * not type-checked can still pass.
  * ⛔ No message carries the URL: it holds a password.
  */
 export function resolvePostgresStore(opts: {
@@ -53,6 +55,12 @@ export function resolvePostgresStore(opts: {
   databaseFile?: string;
 }): PostgresStore | undefined {
   const invalid = (message: string) => refusal(`verify: ${message}`, 'INVALID_REQUEST', 400);
+  if (opts.databaseDriver === 'memory') {
+    throw invalid(
+      "BootOptions.databaseDriver 'memory' was removed. Leave the option out: the default store is an in-memory SQLite " +
+        "database ('sqlite-wasm'), which dies with the stack as the memory store did.",
+    );
+  }
   if (opts.databaseDriver !== 'postgres') {
     if (opts.databaseUrl === undefined) return undefined;
     throw invalid("BootOptions.databaseUrl is read only with databaseDriver: 'postgres'. Set both, or neither.");

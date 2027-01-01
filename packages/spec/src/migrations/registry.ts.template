@@ -3803,7 +3803,11 @@ const step19: MigrationStep = {
     + '`page-component-events-removed` deletes it from every component of a region or a slot, and from a nested '
     + 'component when it is a map of `on…` handlers. A widget a project or a package registers may read the '
     + 'key; under a type of its own, its value moves to `properties` by hand, before the conversion runs. Its D3 record is the semantic '
-    + 'entry `page-component-events-retired`.',
+    + 'entry `page-component-events-retired`. '
+    + 'An approver\'s `organization` leaves the shape (ADR-0105 D9): it looked the approver up in another '
+    + 'organization of a group, under a tenancy posture no deployment can request. There is no D2 conversion, '
+    + 'because the key is never dropped automatically: whom the step asks instead is for its author to name. Its '
+    + 'D3 record is the semantic entry `approval-approver-organization-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

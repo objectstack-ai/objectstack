@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { FlowSchema, defineFlow, type Flow } from './flow.zod';
 import {
+  APPROVER_ORGANIZATION_RULE_ID,
   AT_REST_TOLERATED_RULES,
   BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
   FLOW_CONCURRENT_PAUSE_RULE_ID,
@@ -25,6 +26,7 @@ import { entry as sequentialEntry } from '../migrations/entries/semantic/19.flow
 import { entry as concurrentEntry } from '../migrations/entries/semantic/19.flow-concurrent-branch-durable-pause-refused';
 import { entry as questionMarkEntry } from '../migrations/entries/semantic/19.book-include-question-mark-refused';
 import { entry as widgetIdEntry } from '../migrations/entries/semantic/19.ui-dashboard-widget-duplicate-id-refused';
+import { entry as approverOrganizationEntry } from '../migrations/entries/semantic/19.approval-approver-organization-retired';
 import { entry as ownershipEntry } from '../migrations/entries/semantic/19.object-ownership-business-unit-retired';
 import { DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID } from '../ui/duplicate-widget-ids';
 
@@ -59,10 +61,11 @@ const RULES = [
   ['concurrent (#38838)', 'unconditional', FLOW_CONCURRENT_PAUSE_RULE_ID, 'edges.2'],
 ] as const;
 
-describe('the at-rest-tolerated set is the five named rules, named by their D3 entries', () => {
-  it('holds exactly the two durable-pause rules, the book `include` pattern rule, the dashboard widget-id rule and the retired object ownership value', () => {
+describe('the at-rest-tolerated set is the six named rules, named by their D3 entries', () => {
+  it('holds exactly the two durable-pause rules, the book `include` pattern rule, the dashboard widget-id rule, the retired object ownership value and the retired approver key', () => {
     expect([...AT_REST_TOLERATED_RULES].sort()).toEqual(
       [
+        APPROVER_ORGANIZATION_RULE_ID,
         BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
         DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID,
         FLOW_CONCURRENT_PAUSE_RULE_ID,
@@ -78,6 +81,7 @@ describe('the at-rest-tolerated set is the five named rules, named by their D3 e
     expect(BOOK_INCLUDE_QUESTION_MARK_RULE_ID).toBe(questionMarkEntry.id);
     expect(DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID).toBe(widgetIdEntry.id);
     expect(OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID).toBe(ownershipEntry.id);
+    expect(APPROVER_ORGANIZATION_RULE_ID).toBe(approverOrganizationEntry.id);
   });
 });
 

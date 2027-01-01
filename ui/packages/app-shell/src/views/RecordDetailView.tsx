@@ -2924,7 +2924,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // Whether THIS user may claim it is the server's answer alone: the explain
   // engine's `queue_claim` verdict for a transfer, read by
   // `useQueueClaimOffered`, which offers nothing until it says `admits`. The
-  // claim itself is `{ owner_id: <self> }` through the normal update; a lost
+  // claim itself is `{ owner_id: <self> }` through the normal update, at the
+  // version this page shows, so a lead's claim takes no owned record; a lost
   // race comes back `409 CONCURRENT_UPDATE` and is said as "someone else
   // claimed it", never pre-judged here.
   const sittingInQueue = recordSitsInQueue(pageRecord);
@@ -3181,7 +3182,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     claimingRef.current = true;
     setClaiming(true);
     try {
-      const result = await claimQueuedRecord(dataSource, objectName, pureRecordId, self);
+      const result = await claimQueuedRecord(dataSource, objectName, pureRecordId, self, pageRecord);
       if (result.outcome === 'claimed') {
         toast.success(t('detail.claimed', { defaultValue: 'You own this record now.' }));
       } else if (result.outcome === 'taken') {
@@ -3204,7 +3205,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       claimingRef.current = false;
       setClaiming(false);
     }
-  }, [dataSource, objectDef?.name, pureRecordId, perms.userId, t]);
+  }, [dataSource, objectDef?.name, pureRecordId, perms.userId, pageRecord, t]);
 
   // ── Per-record `userActions` predicates — the header's FOURTH gate ────────
   //

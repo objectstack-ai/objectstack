@@ -129,6 +129,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/lanes/hotcrm.md', 181],
   ['.claude/skills/pm-dispatch/references/lanes/helpdesk.md', 136], // new file, its landed size: the pointer card #47482 orders, by the maintainer's words of 2026-12-31 「参考 hoterp 的开发模式，初始化 helpdesk 项目」
   ['.claude/skills/pm-dispatch/references/lanes/hotpsa.md', 132], // new file, its landed size: the pointer card #47580 orders, by the maintainer's words of 2027-01-01 「参考 hoterp 项目，我希望未来这个 psa 也是一个ai自动迭代开发的项目」
+  ['.claude/skills/pm-dispatch/references/lanes/hothr.md', 130], // new file, its landed size: the pointer card #47688 orders, by the maintainer's words of 2027-01-01 「elon 开了 hothr 座位，后续的开发交接给他」
   ['.claude/skills/pm-dispatch/references/lanes/hoterp.md', 132], // new file, its landed size: the pointer card #44180 item 3 orders, by the maintainer's choice of 2026-12-23 「接入,立登记卡」 (recorded in triage comment 8000094862)
   ['.claude/skills/pm-dispatch/references/lanes/mobile.md', 3990],
   ['.claude/skills/pm-dispatch/references/lanes/security.md', 4241], // raised 4194 → 4241 (+47) by ruling record 7121202500 (N4 → B: 「以上都同意」): the low-severity advisory batch is not counted against the default fold's ≤5 cap and is bounded by the release-line and PR-size line alone
@@ -324,6 +325,7 @@ export const MAX_TABLE_ROW_BYTES = new Map([
   ['.claude/skills/pm-dispatch/references/lanes/hotcrm.md', 0],
   ['.claude/skills/pm-dispatch/references/lanes/helpdesk.md', 0],
   ['.claude/skills/pm-dispatch/references/lanes/hotpsa.md', 0],
+  ['.claude/skills/pm-dispatch/references/lanes/hothr.md', 0],
   ['.claude/skills/pm-dispatch/references/lanes/hoterp.md', 0],
   ['.claude/skills/pm-dispatch/references/lanes/mobile.md', 0],
   ['.claude/skills/pm-dispatch/references/lanes/security.md', 0],

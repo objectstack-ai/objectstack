@@ -36,6 +36,7 @@
  * not move.
  */
 
+import { lockedObjectOf } from './action-lock-object.js';
 import type { ObjectStackProtocolImplementation, ShippingPackages } from './protocol.js';
 import { resolveItemLock } from './item-lock.js';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
@@ -280,6 +281,7 @@ export async function getMetaDiagnostics(
                     type: t,
                     name: itemName,
                     packageId: request.packageId ?? (item?._packageId as string | undefined),
+                    object: lockedObjectOf(t, item),
                 }, shipping),
                 overlay: item,
             });

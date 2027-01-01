@@ -433,6 +433,7 @@
     "RenderTemplateInput (interface)",
     "RenderTemplateResult (interface)",
     "RenderedTemplateVersion (interface)",
+    "RequestIdOptions (interface)",
     "ResolveDependenciesInput (interface)",
     "ResolveShareLinkResult (interface)",
     "ResolvedQueue (interface)",

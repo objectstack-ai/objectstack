@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import {
   resolveSqliteDriver,
   NATIVE_SQLITE_WASM_FALLBACK_WARNING,
-  NATIVE_SQLITE_MEMORY_FALLBACK_WARNING,
+  SqliteEngineUnavailableError,
 } from './sqlite-driver-fallback.js';
 
 // Shared, mutable test state read by the mocked driver constructors. `vi.hoisted`
@@ -13,11 +13,10 @@ import {
 const state = vi.hoisted(() => ({
   /** Make the native better-sqlite3 driver throw a NODE_MODULE_VERSION-style error. */
   nativeFails: false,
-  /** Make the wasm SQLite driver fail to connect (forces the in-memory last resort). */
+  /** Make the wasm SQLite driver fail to connect (no SQLite engine is left). */
   wasmFails: false,
   nativeConfigs: [] as any[],
   wasmConfigs: [] as any[],
-  memoryCount: 0,
 }));
 
 const ABI_ERROR_MESSAGE =
@@ -80,23 +79,12 @@ vi.mock('@objectstack/driver-sqlite-wasm', () => {
   return { SqliteWasmDriver };
 });
 
-vi.mock('@objectstack/driver-memory', () => {
-  class InMemoryDriver {
-    public readonly name = 'com.objectstack.driver.memory';
-    constructor() {
-      state.memoryCount += 1;
-    }
-  }
-  return { InMemoryDriver };
-});
-
-describe('resolveSqliteDriver — native better-sqlite3 → wasm → in-memory step-down (#2229)', () => {
+describe('resolveSqliteDriver — native better-sqlite3 → wasm step-down (#2229)', () => {
   beforeEach(() => {
     state.nativeFails = false;
     state.wasmFails = false;
     state.nativeConfigs = [];
     state.wasmConfigs = [];
-    state.memoryCount = 0;
   });
 
   it('uses native better-sqlite3 on the happy path (no fallback, no warning)', async () => {
@@ -108,7 +96,6 @@ describe('resolveSqliteDriver — native better-sqlite3 → wasm → in-memory s
     expect(resolved.driver.name).toBe('com.objectstack.driver.sql');
     expect(warn).not.toHaveBeenCalled();
     expect(state.wasmConfigs).toHaveLength(0);
-    expect(state.memoryCount).toBe(0);
   });
 
   it('falls back to wasm SQLite when the native addon fails to load, emitting the warning', async () => {
@@ -129,7 +116,6 @@ describe('resolveSqliteDriver — native better-sqlite3 → wasm → in-memory s
     // The persistent file path is preserved (real on-disk persistence via wasm).
     expect(state.wasmConfigs[0].filename).toBe('/tmp/proj/.objectstack/data/dev.db');
     expect(state.wasmConfigs[0].persist).toBe('on-write');
-    expect(state.memoryCount).toBe(0);
   });
 
   it('uses on-disconnect persistence for an ephemeral :memory: wasm fallback', async () => {
@@ -141,17 +127,43 @@ describe('resolveSqliteDriver — native better-sqlite3 → wasm → in-memory s
     expect(state.wasmConfigs[0].persist).toBe('on-disconnect');
   });
 
-  it('drops to InMemoryDriver as a dev-only last resort when neither native nor wasm load', async () => {
+  it('refuses, naming both failures and how to repair them, when neither native nor wasm load (#47612)', async () => {
     state.nativeFails = true;
     state.wasmFails = true;
     const warn = vi.fn();
 
-    const resolved = await resolveSqliteDriver({ filename: ':memory:', dev: true, warn });
+    const refusal = await resolveSqliteDriver({ filename: '/tmp/app.db', dev: true, warn }).then(
+      (resolved) => expect.fail(`opened ${resolved.engine} instead of refusing`),
+      (e: unknown) => e,
+    );
 
-    expect(resolved.engine).toBe('memory');
-    expect(resolved.label).toBe('InMemoryDriver');
-    expect(state.memoryCount).toBe(1);
-    expect(warn).toHaveBeenCalledWith(NATIVE_SQLITE_MEMORY_FALLBACK_WARNING);
+    expect(refusal).toBeInstanceOf(SqliteEngineUnavailableError);
+    const { message, nativeError, wasmError, cause } = refusal as SqliteEngineUnavailableError;
+    expect(message).toContain('/tmp/app.db');
+    expect(message).toContain(ABI_ERROR_MESSAGE);
+    expect(message).toContain('wasm sqlite failed to initialise');
+    expect(message).toContain('pnpm rebuild better-sqlite3');
+    expect(message).toContain('npm rebuild better-sqlite3');
+    expect(message).toContain('npm install @objectstack/driver-sqlite-wasm');
+    expect((nativeError as Error).message).toBe(ABI_ERROR_MESSAGE);
+    expect((wasmError as Error).message).toBe('wasm sqlite failed to initialise');
+    expect(cause).toBe(nativeError);
+    // Nothing was opened, so nothing says that something else was.
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('names the install instead of the rebuild when the project has no better-sqlite3 (#47612)', () => {
+    const { message } = new SqliteEngineUnavailableError({
+      filename: ':memory:',
+      // knex's own text for a client it cannot require.
+      nativeError: new Error(
+        "Knex: run\n$ npm install better-sqlite3 --save\nCannot find module 'better-sqlite3'\nRequire stack:\n- /x/knex.js",
+      ),
+      wasmError: new Error("Cannot find package '@objectstack/driver-sqlite-wasm' imported from /x/index.mjs"),
+    });
+    expect(message).toContain('npm install better-sqlite3   (with pnpm: pnpm add better-sqlite3)');
+    expect(message).not.toContain('rebuild');
+    expect(message).not.toContain('Require stack');
   });
 
   it('forwards autoMigrate / schemaMode to the native driver', async () => {
@@ -202,12 +214,11 @@ describe('resolveSqliteDriver — native better-sqlite3 → wasm → in-memory s
     const resolved = await resolveSqliteDriver({ filename: '/tmp/prod.db', dev: false, warn });
 
     // The native driver is handed back as-is so the ABI failure surfaces loudly
-    // at first use — we must NOT swap in wasm/mingo behind the operator's back.
+    // at first use — we must NOT swap in wasm behind the operator's back.
     expect(resolved.engine).toBe('better-sqlite3');
     expect(resolved.label).toBe('SqlDriver(sqlite)');
     expect(warn).not.toHaveBeenCalled();
     expect(state.wasmConfigs).toHaveLength(0);
-    expect(state.memoryCount).toBe(0);
   });
 
   describe('dev gate defaults to NODE_ENV when not passed explicitly', () => {

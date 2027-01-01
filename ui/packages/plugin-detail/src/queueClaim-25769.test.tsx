@@ -17,7 +17,9 @@
  *    for THIS record, and the button only on a `queue_claim` rule that
  *    `admits` — any other answer, a refusal, or no answer leaves no button;
  *  - the write: `{ owner_id: <self> }` and nothing else, with a lost race's
- *    `409 CONCURRENT_UPDATE` reported as "taken", not as a generic failure.
+ *    `409 CONCURRENT_UPDATE` reported as "taken", not as a generic failure;
+ *  - its version: the one the page loaded, so the holder of `allowTransfer`,
+ *    whose write the server does not condition, loses like anybody else.
  */
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -228,5 +230,78 @@ describe('claimQueuedRecord — a 404 or 403 straight after a claim is "no longe
       outcomes.push(await claimQueuedRecord({ update: vi.fn(async () => { throw err; }) }, 'ticket', 'r1', 'u_me'));
     }
     expect(outcomes).toEqual([{ outcome: 'taken' }, { outcome: 'refused', error: unauthenticated }]);
+  });
+});
+
+/**
+ * objectstack#47606: for a holder of `allowTransfer` the same update is a
+ * transfer, which the server does not condition on an empty owner. The version
+ * the page loaded is what makes their claim lose to an earlier one.
+ */
+describe('claimQueuedRecord — a claim is made at the version the page shows (objectstack#47606)', () => {
+  const seen = { id: 'r1', owner_id: null, queue: 'support_intake', updated_at: 'v1' };
+  const conflict = (currentRecord: Record<string, unknown> | null, currentVersion?: string) =>
+    Object.assign(new Error('The record was changed by another user.'), {
+      httpStatus: 409, code: 'CONCURRENT_UPDATE', currentRecord, currentVersion,
+    });
+  const answering = (...answers: unknown[]) => ({
+    update: vi.fn(async (_object: string, _id: string, _data: Record<string, unknown>, _opts?: { ifMatch?: string }) => {
+      const answer = answers.length > 1 ? answers.shift() : answers[0];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }),
+  });
+  const versionsSent = (writer: ReturnType<typeof answering>) => writer.update.mock.calls.map((c) => c[3]?.ifMatch);
+
+  it('sends the version beside the same payload', async () => {
+    const writer = answering({});
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'claimed' });
+    expect(writer.update.mock.calls).toEqual([['ticket', 'r1', { owner_id: 'u_lead' }, { ifMatch: 'v1' }]]);
+  });
+
+  it('leaves a record somebody claimed since to them, and says it is taken', async () => {
+    const writer = answering(conflict({ ...seen, owner_id: 'u_agent' }, 'v2'));
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'taken' });
+    expect(versionsSent(writer)).toEqual(['v1']);
+  });
+
+  it('claims a record in which only something else changed, at its current version', async () => {
+    const writer = answering(conflict({ ...seen }, 'v2'), conflict({ ...seen, owner_id: '' }, 'v3'), {});
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'claimed' });
+    expect(versionsSent(writer)).toEqual(['v1', 'v2', 'v3']);
+  });
+
+  it('reports a record the user claimed in another tab as claimed', async () => {
+    const writer = answering(conflict({ ...seen, owner_id: 'u_lead' }, 'v2'));
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'claimed' });
+    expect(writer.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a record moved out of its queue, still without an owner, is no longer waiting', async () => {
+    const moved = conflict({ ...seen, queue: null }, 'v2');
+    const writer = answering(moved);
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'unavailable', error: moved });
+    expect(writer.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('names no claimant where the answer does not show the owner, and gives up on a record that keeps changing', async () => {
+    const { owner_id: _hidden, ...withoutOwner } = seen;
+    const hidden = conflict(withoutOwner, 'v2');
+    const hiding = answering(hidden);
+    await expect(claimQueuedRecord(hiding, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'refused', error: hidden });
+    expect(hiding.update).toHaveBeenCalledTimes(1);
+
+    const moving = conflict({ ...seen }, 'v2');
+    const busy = answering(moving);
+    await expect(claimQueuedRecord(busy, 'ticket', 'r1', 'u_lead', seen)).resolves.toEqual({ outcome: 'refused', error: moving });
+    expect(busy.update).toHaveBeenCalledTimes(5);
+  });
+
+  it('sends the plain write for a record with no version', async () => {
+    for (const record of [{ ...seen, updated_at: undefined }, { ...seen, updated_at: '' }, null]) {
+      const writer = answering({});
+      await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_me', record)).resolves.toEqual({ outcome: 'claimed' });
+      expect(writer.update.mock.calls).toEqual([['ticket', 'r1', { owner_id: 'u_me' }]]);
+    }
   });
 });

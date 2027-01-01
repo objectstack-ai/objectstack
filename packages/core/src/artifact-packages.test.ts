@@ -492,3 +492,59 @@ describe('#45931 — an at-rest read parses each entry once, a strict read every
     expect(() => atRest(artifact)).toThrow(/not a package entry/);
   });
 });
+
+/**
+ * An approver with the retired `organization` in an artifact already installed
+ * or built. No conversion removes the key, so the entry gate meets it: at rest
+ * every package loads, and a publish refuses it.
+ */
+describe('an approver with the retired `organization`: loaded at rest with a finding, refused strict', () => {
+  const RULE_ID = 'approval-approver-organization-retired';
+  const artifact = (approver: Record<string, unknown>) => ({
+    packages: [
+      { manifest: { id: 'com.example.core', name: 'Core', version: '1.0.0', type: 'app' } },
+      {
+        manifest: {
+          id: 'com.example.claims', name: 'Claims', version: '1.0.0', type: 'app',
+          flows: [{
+            name: 'claim_approval', label: 'Claim approval', type: 'autolaunched',
+            nodes: [
+              { id: 'start', type: 'start', label: 'Start' },
+              { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'position', value: 'cfo', ...approver }] } },
+              { id: 'done', type: 'end', label: 'Done' },
+            ],
+            edges: [
+              { id: 'e1', source: 'start', target: 'review' },
+              { id: 'e2', source: 'review', target: 'done', label: 'approve' },
+              { id: 'e3', source: 'review', target: 'done', label: 'reject' },
+            ],
+          }],
+        },
+      },
+    ],
+  });
+  const atRest = (input: unknown) => resolveArtifactPackageEntries(input, { posture: 'at-rest' });
+
+  it('at rest both packages load, the flow as stored, with one finding at the approver', () => {
+    expect(AT_REST_TOLERATED_RULES).toContain(RULE_ID);
+    const input = artifact({ organization: '$root' });
+    const entries = atRest(input);
+    expect(entries[1].manifest).toBe(input.packages[1].manifest);
+    expect('findings' in entries[0]).toBe(false);
+    expect(entries[1].findings?.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+      [RULE_ID, 'manifest.flows.0.nodes.1.config.approvers.0.organization'],
+    ]);
+  });
+
+  it('strict refuses it, and at rest an unknown key beside it is refused too', () => {
+    const refused = refusalOf(artifact({ organization: '$root' }));
+    expect(refused?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refused?.message).toContain('Delete `organization` from this approver');
+    expect(() => atRest(artifact({ organization: '$root', bogus: 1 }))).toThrow(/bogus/);
+  });
+
+  it('CONTROL: the same artifact without the key loads strict, with no finding', () => {
+    expect(refusalOf(artifact({}))).toBeUndefined();
+    expect(atRest(artifact({})).every((e) => !('findings' in e))).toBe(true);
+  });
+});
