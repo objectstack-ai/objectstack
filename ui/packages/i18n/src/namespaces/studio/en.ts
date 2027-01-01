@@ -1849,6 +1849,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.destructiveTitle': 'Destructive change detected',
   'engine.edit.destructiveDesc':
     'The framework refused this save because it would drop or narrow data already in use. Review the issues and confirm to override.',
+  'engine.edit.uniqueDuplicatesTitle': 'Not saved: existing records hold duplicates',
+  'engine.edit.uniqueDuplicatesDesc':
+    'A unique rule cannot hold over records that already repeat a value, so nothing was saved. Change or delete the repeated records, then save again.',
   'engine.edit.forcing': 'Forcing…',
   // History page / panel (ResourceHistoryPage).
   'engine.edit.historySubtitle': 'Version history',
@@ -6402,6 +6405,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.loses.rateSource': 'The amount “{field}” now takes its exchange rate from somewhere else: converted amounts already stored change the next time their record is saved.',
   'engine.studio.save.loses.unitPerRecord': 'The quantity “{field}” now takes its unit from each record: quantities already stored may have no unit until one is filled in.',
   'engine.studio.save.loses.unitField': 'The field “{field}” now holds the unit of a quantity: values already stored that are not units have to be corrected.',
+  'engine.studio.save.loses.unique': 'The field “{field}” cannot be unique yet: records you already have repeat the same value.',
+  'engine.studio.save.loses.uniqueIndex': 'The unique index cannot be built yet: records you already have repeat the same combination of values.',
   'engine.studio.save.loses.other': 'The field “{field}” changes in a way that affects data already stored.',
   'engine.studio.save.loses.otherObject': 'The object changes in a way that affects data already stored.',
   'engine.studio.save.loses.stillUsedBy': 'Still used by {items}. Saving does not change them.',

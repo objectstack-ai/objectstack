@@ -148,6 +148,7 @@ import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import {
+  forceLifts,
   isOutsidePackageRule,
   outsidePackageUse,
   publishFailureOf,
@@ -948,8 +949,9 @@ function MetadataResourceEditPageImpl({
     setUntouchedCreateDraft(withDefaults);
   }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
-    null | Array<{ kind?: string; path?: string; message?: string }>
+    null | Array<{ kind?: string; code?: string; path?: string; message?: string }>
   >(null);
+  const canForce = destructiveIssues === null || forceLifts(destructiveIssues);
   const [pendingItem, setPendingItem] = React.useState<unknown>(null);
 
   // ── Create-mode form harness ──────────────────────────────────────
@@ -2758,7 +2760,7 @@ function MetadataResourceEditPageImpl({
       const parsedIssues: unknown[] = Array.isArray(err?.issues) ? err.issues : [];
       // Map destructive change → confirmation dialog.
       if (err?.status === 409 && errorCodeIs(err, 'DESTRUCTIVE_CHANGE')) {
-        setDestructiveIssues(parsedIssues as Array<{ kind?: string; path?: string; message?: string }>);
+        setDestructiveIssues(parsedIssues as Array<{ kind?: string; code?: string; path?: string; message?: string }>);
         setPendingItem(draft);
       }
       // objectstack#39998 — the create's first-write pin refused: the name was
@@ -4731,10 +4733,10 @@ function MetadataResourceEditPageImpl({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-600" />
-              {t('engine.edit.destructiveTitle', locale)}
+              {t(canForce ? 'engine.edit.destructiveTitle' : 'engine.edit.uniqueDuplicatesTitle', locale)}
             </DialogTitle>
             <DialogDescription>
-              {t('engine.edit.destructiveDesc', locale)}
+              {t(canForce ? 'engine.edit.destructiveDesc' : 'engine.edit.uniqueDuplicatesDesc', locale)}
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[300px] overflow-auto space-y-2 my-2">
@@ -4755,13 +4757,11 @@ function MetadataResourceEditPageImpl({
             <Button variant="ghost" onClick={() => setDestructiveIssues(null)}>
               {t('engine.cancel', locale)}
             </Button>
-            <Button
-              variant="destructive"
-              onClick={() => doSave(true)}
-              disabled={saving}
-            >
-              {saving ? t('engine.edit.forcing', locale) : t('engine.edit.forceSave', locale)}
-            </Button>
+            {canForce && (
+              <Button variant="destructive" onClick={() => doSave(true)} disabled={saving}>
+                {saving ? t('engine.edit.forcing', locale) : t('engine.edit.forceSave', locale)}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

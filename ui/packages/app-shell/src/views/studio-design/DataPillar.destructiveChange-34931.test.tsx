@@ -123,6 +123,7 @@ afterEach(() => {
   answersAfter = 1;
   refusePublish = false;
   vi.mocked(toast.warning).mockClear();
+  vi.mocked(toast.success).mockClear();
 });
 
 const card = (label: string) => screen.queryByText(label)?.closest('.cursor-grab') ?? null;
@@ -187,6 +188,21 @@ describe('Data pillar — a destructive object draft save is confirmed, not dead
     expect(screen.queryByTestId('studio-save')).toBeNull();
     expect(puts).toHaveLength(1);
     expect(screen.queryByTestId('object-destructive-confirm')).toBeNull();
+  });
+
+  // objectstack#47365 — the door refuses it forced or not, so the dialog offers no force.
+  it('a unique rule over duplicate rows is told with no Force save; Cancel sends nothing', async () => {
+    const DUPLICATES = "Field 'place' is set to unique, but the stored rows already hold 3 groups of duplicates (7 rows).";
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', DUPLICATES, { code: 'unique_over_duplicates', field: 'place', message: DUPLICATES }));
+    const confirm = await screen.findByTestId('object-destructive-confirm');
+    expect(confirm).toHaveTextContent('Not saved: existing records hold duplicates');
+    expect(confirm).toHaveTextContent('“Place” cannot be unique yet');
+    expect(within(confirm).getByTestId('object-destructive-detail')).toHaveTextContent(DUPLICATES);
+    expect(within(confirm).queryByTestId('object-destructive-force')).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByTestId('object-destructive-keep'));
+    await waitFor(() => expect(screen.queryByTestId('object-destructive-confirm')).toBeNull());
+    expect(puts).toHaveLength(1);
   });
 
   it('any other refusal reads on the refusal strip, with no confirm', async () => {

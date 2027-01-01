@@ -1586,7 +1586,8 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 /**
  * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` or an
  * `object_extension` save (the save door's destructive-change diff; an
- * extension save raises `field_removed` and `field_type_change` alone): an
+ * extension save raises `field_removed`, `field_type_change` and
+ * `unique_over_duplicates` alone): an
  * entry of the refusal's `issues[]`,
  * which every door relays verbatim beside the message — the REST `PUT` doors
  * as a top-level `issues`, the runtime dispatcher as `details.issues`, the MCP
@@ -1595,7 +1596,9 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
   code: z.string().describe(
     'What the save loses: `field_removed`, `field_type_change`, `field_required_no_default`, '
-    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`.',
+    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`; '
+    + 'or, where the save would lose nothing, `unique_over_duplicates`: a new unique rule the stored rows '
+    + 'already break, refused with `force` too, its message giving counts and no record value.',
   ),
   field: z.string().optional().describe('The field the finding is about.'),
   message: z.string().describe(

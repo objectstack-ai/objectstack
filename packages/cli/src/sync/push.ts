@@ -343,7 +343,7 @@ async function saveDraft(server: SyncServer, item: PushedItem, path: string, all
   try {
     return await server.request('PUT', path, item.body, headers);
   } catch (error) {
-    if (!(error instanceof SyncRequestError) || !losesData(error) || !allow.has(itemKey(item))) throw error;
+    if (!(error instanceof SyncRequestError) || !losesData(error) || error.unforceable || !allow.has(itemKey(item))) throw error;
     return server.request('PUT', `${path}&force=true`, item.body, headers);
   }
 }
@@ -357,6 +357,8 @@ const losesData = (error: SyncRequestError): boolean => error.code === 'DESTRUCT
 
 function refusalOf(item: Pick<StoredItem, 'type' | 'name'> & { file?: string }, error: SyncRequestError): Refusal {
   const base = { what: `${item.type} '${item.name}'`, ...(item.file === undefined ? {} : { file: item.file }) };
+  // Beside a loss too: the flag would not let the save through.
+  if (error.unforceable) return { ...base, message: 'It cannot be saved over the stored records:', details: error.issues };
   if (losesData(error)) {
     return { ...base, message: 'It would lose data, or hide it:', details: [...error.issues, `If that is meant, pass --allow-data-loss ${itemKey(item)}`] };
   }

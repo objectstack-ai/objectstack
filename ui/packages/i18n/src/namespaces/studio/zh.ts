@@ -1652,6 +1652,8 @@ const STUDIO_ZH: Record<string, string> = {
   // 破坏性变更(强制保存)对话框(ResourceEditPage)。
   'engine.edit.destructiveTitle': '检测到破坏性变更',
   'engine.edit.destructiveDesc': '框架拒绝了本次保存,因为它会丢弃或收窄正在使用的数据。请检查这些问题并确认以强制覆盖。',
+  'engine.edit.uniqueDuplicatesTitle': '未保存：现有记录中有重复值',
+  'engine.edit.uniqueDuplicatesDesc': '记录里已有重复值时，“唯一”规则无法生效，所以这次没有保存。请先修改或删除重复的记录，再保存。',
   'engine.edit.forcing': '强制保存中…',
   // 历史页 / 面板(ResourceHistoryPage)。
   'engine.edit.historySubtitle': '版本历史',
@@ -5863,6 +5865,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.loses.rateSource': '金额「{field}」改了汇率的来源：已存的换算金额会在记录下次保存时变化。',
   'engine.studio.save.loses.unitPerRecord': '数量「{field}」改为按每条记录的单位显示：已存的数量可能没有单位，需要补填。',
   'engine.studio.save.loses.unitField': '字段「{field}」现在用来存数量的单位：已存的值如果不是单位，需要改正。',
+  'engine.studio.save.loses.unique': '字段「{field}」暂时不能设为唯一：已有的记录里有重复的值。',
+  'engine.studio.save.loses.uniqueIndex': '这个唯一索引暂时建不起来：已有的记录里有重复的组合值。',
   'engine.studio.save.loses.other': '字段「{field}」的改动会影响已有的数据。',
   'engine.studio.save.loses.otherObject': '这个对象的改动会影响已有的数据。',
   'engine.studio.save.loses.stillUsedBy': '{items}还在使用它，保存不会修改这些内容。',
