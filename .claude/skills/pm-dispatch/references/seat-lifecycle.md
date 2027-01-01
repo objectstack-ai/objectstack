@@ -10,7 +10,7 @@
 - 读数四:本车道 `state=CLOSED` 按 `updated_at` 降序首张带同席且非豁免 `Claim:` 卡的 session ID。
 - 不占席:评审链、总监席,在任 PM 会话与其租约表会话两两互见(含推送);三、四只增自退。
 - 总监席多场并行、无在任者:读数一、二与自退对它不成立;执行席互斥照旧。
-- 收班简报是前任不再写的显式声明,是释放标记不是锁:简报即最新事件 ⇒ 立即坐席。
+- 收班简报是前任不再写的显式声明:简报即最新事件 ⇒ 立即坐席。
 - 维护者明示召唤是仲裁:有简报径直坐席;无简报才走保守确认,确认终止即坐席。
 - 互斥清 ⇒ fetch 后 SKILL.md、阶段 references、本席章程的最新触碰 sha 走 `git-history.mjs touch`。
 - 异于上一开轮标记即先重读;留开轮标记(session ID + fire 时刻 + 该触碰,注明重读)再跑轮。
@@ -35,8 +35,7 @@
 - 竞态三招:动手前重 fetch 正文、审计评论时间戳先到先得、写后回读。
 - 收班 = 状态 flush + 在飞 `Release:`+`Resume-from:` 回队、开工席认领,不等落地;简报非继承裁决。
 - 坐席同笔:建自绑巡查 routine、开信箱并订阅、存根记 `Patrol:` 与 `Mailbox:`、发 `seat-online`。
-- 席会话的档位与 effort 照 `execution-duties.md` 定档节;坐席时低于即登记行注明,请账号主人重开。
-- 席会话 ⛔ 中途不改 effort;要另一档就起隔离子代理。
+- 席会话的档位与 effort 照 `execution-duties.md` 定档节。
 - 收班同笔删 routine、关信箱、发 `seat-offline`。
 - 下班席(`seat-offline`,或两敲 `Request: progress` 无答走接管四件)的在飞回队,同车道在线兄弟席宜接、不占卡。
 - 兄弟席 `Resume-from:` 引简报或轮次记录认领;待裁先等字;无兄弟席「待席」;公告交归属席。
@@ -75,7 +74,7 @@
 - finding 数与中位年龄:裸标签数即未定级数,hold 已换标不在内;五项现读`fleet-roster.mjs --health`
 - 裸卡数与中位年龄:sweep 析取①,未定级数另计析取④;老化 = 首触欠账。
 - 发版阻塞 = 窗内主仓、cloud open `priority:p0` 之和,归零 = 两张板都空;总 open 数刻意不计。
-- Version Packages PR 默认永不催,挂着的发布 PR 是常态,⛔ 不进维护者摘要。
+- Version Packages PR 默认永不催,⛔ 不进维护者摘要。
 - 唯一例外 = 重要修复已合 main 在等发布;提醒必须点名该修复与不发版的用户可见后果。
 - 波次收工点(执行席):① 收工点 = 会话内在飞归零,⛔ 不在 L1/L2 审核中途压缩;云卡不挡。
 - ② 收工存档 = 上下文里的判断 flush 到 GitHub,随后立即派下一波,⛔ 不等人闸。
@@ -88,6 +87,7 @@
 - 每轮对所接车道与专题跑 `card-pick.mjs --order <序> --why`,报空即贴;无卡点即当轮派,⛔ 不得报空。
 - 卡点一份词表:候选定义反面,open `Blocked-by:`、`outside --order`、无分诊审计、他席 `Claim:`。
 - 单车道仓 `repo:*` 席:每轮首触 sweep 清空再认领,先于待命五项;cloud 细则见 `lanes/cloud.md`。
+- 项目席分不分区都随时能收信:会占住一轮的整批开发与长审核交区、卡线程或 L1 线程,可留席内者照 `dispatch-runbook.md` 卡线程节。
 - 巡查每轮探针后读信箱、认领满 `batch`、归属席照 `security-findings.md` 第 3 节比对公告,跑待命五项;间隔按 `execution-duties.md` 收集节②。
 - 待命五项各以其主节为准:findings 配合;`pm:blocked`/`pm:on-hold` 解锁扫描。
 - 在飞/已入队 PR 跟到 MERGED;决策箱仅在报告中列出 ⛔ 不 nag;跨车道备忘跟进。
