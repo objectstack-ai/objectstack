@@ -79,7 +79,7 @@ A human sign-off is a `type: 'approval'` node.
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
 | `connector_action` | A declared connector's action |
 | `script` | *Valid-but-silently-wrong* #3 |
-| `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored. A client answers with that screen's `screenNodeId` and `screenVisitId`, or a repeated answer fills the next screen |
+| `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored. An answer names its `screenNodeId` and `screenVisitId`, or a repeat fills the next one |
 
 ### `notify`
 
@@ -129,8 +129,8 @@ fan-out.
   child runs as the decider.
 - **A `runAs: 'system'` sweep must pin its organization**, or it reads and
   writes across every tenant.
-- **Who starts a flow by name is a member of an organization, holding the
-  flow's `requiredPermissions: ['…']`.** Gate an elevated flow there, never on
+- **Who starts a flow by name is a member of an organization, holding its
+  `requiredPermissions: ['…']`.** Gate an elevated flow there, never on
   `current_user.positions` inside it.
 
 ### Filter operands (`config.filter`)
