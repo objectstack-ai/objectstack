@@ -60,7 +60,7 @@ plugins: [
 | Service | Package | Description |
 |---------|---------|-------------|
 | ObjectQL | `@objectstack/objectql` | Data engine (query, CRUD, hooks, metadata) |
-| Database | `@objectstack/runtime` | In-memory SQLite: the native build, or wasm SQLite where that cannot load. Empty at every start. Not opened where the host mounts a `DefaultDatasourcePlugin`, or a `DriverPlugin` before this one; `services: { driver: false }` turns it off |
+| Database | `@objectstack/runtime` | In-memory SQLite: the native build, or wasm SQLite where that cannot load. Empty at every start. Not opened where the host mounts a `DefaultDatasourcePlugin`, whether or not that one connects, or a `DriverPlugin` before this one; `services: { driver: false }` turns it off |
 | App/Metadata | `@objectstack/runtime` | Project metadata (objects, views, apps, dashboards) |
 | Auth | `@objectstack/plugin-auth` | Authentication with dev credentials |
 | Security | `@objectstack/plugin-security` | RBAC, RLS, field-level masking |
@@ -93,7 +93,8 @@ Taking that hatch is never silent. The boot log names the hazards that are actua
   hardened for production traffic (ADR-0115 D6).
     • Auth secret is the default published inside @objectstack/plugin-dev. It is public, so
       anyone can mint a session this stack accepts. Pass `authSecret` explicitly.
-    • Data goes to an in-memory SQLite database — every record is lost when this process exits.
+    • Unless the host brings its own database, data goes to an in-memory SQLite database —
+      every record is lost when this process exits.
 ```
 
 The dev-admin seed is deliberately *not* on that list: `plugin-auth`'s seeding is hard-gated to `NODE_ENV === 'development'`, so it cannot fire on this path.

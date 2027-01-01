@@ -336,6 +336,28 @@ function securityPluginRefusal(what: string, err: unknown): Error {
 /** `DefaultDatasourcePlugin`'s name: this stack's own, or the one a host mounts. */
 const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
 
+/** Is a plugin of this name mounted on the kernel, initialised or not? */
+function kernelMounts(ctx: PluginContext, name: string): boolean {
+  const kernel = ctx.getKernel?.() as
+    | { hasPlugin?(name: string): boolean; getPlugins?(): Map<string, unknown> }
+    | undefined;
+  return kernel?.hasPlugin?.(name) ?? kernel?.getPlugins?.().has(name) ?? false;
+}
+
+/**
+ * The driver service a host published as its database, which the engine adopts
+ * as its default when it starts. Two kinds of driver hold none of the
+ * platform's tables and are left out: an OData service, and the `telemetry`
+ * store that stands beside a database.
+ */
+function hostDriverService(ctx: PluginContext): string | undefined {
+  return [...(ctx.getServices?.().keys() ?? [])].find((service) => {
+    if (!service.startsWith('driver.')) return false;
+    const name = service.slice('driver.'.length);
+    return name !== 'telemetry' && !kernelMounts(ctx, `com.objectstack.driver-odata.${name}`);
+  });
+}
+
 /**
  * Development Assembly Plugin for ObjectStack
  *
@@ -483,9 +505,9 @@ export class DevPlugin implements Plugin {
   version = '1.0.0';
   /**
    * An engine and a database the host mounts itself are initialised first,
-   * whichever side of this plugin they are registered on: `init()` opens a
-   * database only where the engine has none. Optional, because this stack
-   * brings both where the host brings neither.
+   * whichever side of this plugin they are registered on, so this stack's
+   * children find them. Optional, because this stack brings both where the host
+   * brings neither.
    */
   optionalDependencies = ['com.objectstack.engine.objectql', 'com.objectstack.runtime.default-datasource'];
 
@@ -576,7 +598,13 @@ export class DevPlugin implements Plugin {
     //    the process exits. The plugin connects in its `init()` and closes the
     //    connection in its `destroy()`. Whether it connected is read in the init
     //    loop below (`initDatabase`), which is where it is reported.
-    if (enabled('driver')) {
+    //    A host that mounts a database gets none from here, connected or not:
+    //    records must not go to memory because the host's database is down.
+    const hostMountsDatabase = kernelMounts(ctx, DEFAULT_DATASOURCE_PLUGIN)
+      || (this.options.extraPlugins ?? []).some((plugin) => plugin.name === DEFAULT_DATASOURCE_PLUGIN);
+    if (hostMountsDatabase) {
+      ctx.logger.info('  ✔ Database: the host mounts its own, DevPlugin opens none');
+    } else if (enabled('driver')) {
       try {
         const { DefaultDatasourcePlugin } = await import('@objectstack/runtime');
         this.databasePlugin = new DefaultDatasourcePlugin(
@@ -1081,24 +1109,22 @@ export class DevPlugin implements Plugin {
     initialised: Plugin[],
   ): Promise<void> {
     const queue = [...this.childPlugins];
-    // A database, or an engine, that comes with `extraPlugins` is initialised
-    // after the other children; this stack's own then waits for it.
-    let databaseWaits = queue.some((child) => child !== this.databasePlugin && child.name === DEFAULT_DATASOURCE_PLUGIN);
-    let databaseRequeued = false;
+    let databaseWaited = false;
     for (const plugin of queue) {
       try {
-        if (plugin === this.databasePlugin) {
-          const outcome = databaseWaits ? 'no-engine' : await this.initDatabase(ctx);
-          databaseWaits = false;
-          if (outcome === 'no-engine' && !databaseRequeued) {
-            databaseRequeued = true;
+        // The database, this stack's or a host's from `extraPlugins`, connects
+        // into an engine. One that also comes with `extraPlugins` may be later
+        // in the list, so the database then goes last.
+        if (plugin.name === DEFAULT_DATASOURCE_PLUGIN && !this.readEngine(ctx).present) {
+          if (!databaseWaited) {
+            databaseWaited = true;
             queue.push(plugin);
             continue;
           }
-          if (outcome !== 'opened') {
-            if (outcome === 'no-engine') {
-              ctx.logger.warn('  ✘ No data engine in this stack — DevPlugin opened no database');
-            }
+          ctx.logger.warn('  ✘ No data engine in this stack — no database was opened');
+        }
+        if (plugin === this.databasePlugin) {
+          if (!await this.initDatabase(ctx)) {
             this.childPlugins = this.childPlugins.filter((child) => child !== plugin);
             this.databasePlugin = undefined;
             continue;
@@ -1133,45 +1159,44 @@ export class DevPlugin implements Plugin {
         if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
           throw securityPluginRefusal('failed to initialize', err);
         }
-        // [#47612] No database, no stack: the failure names its own repair.
-        if (plugin === this.databasePlugin) throw err;
+        // [#47612] No database, no stack, a host's from `extraPlugins`
+        // included: the failure names its own repair.
+        if (plugin.name === DEFAULT_DATASOURCE_PLUGIN) throw err;
         ctx.logger.error(`Failed to init child plugin ${plugin.name}: ${err.message}`);
       }
     }
   }
 
+  /** The data engine as it stands: whether there is one, and its default driver. */
+  private readEngine(ctx: PluginContext): { present: boolean; defaultDriver?: string } {
+    try {
+      const engine = ctx.getService<{ getDefaultDriverName?(): string | undefined }>('data');
+      return { present: engine != null, defaultDriver: engine?.getDefaultDriverName?.() };
+    } catch {
+      return { present: false };
+    }
+  }
+
   /**
-   * Opens this stack's database, and says so only where it is open. Any other
-   * answer takes the child out of the stack, because its `destroy()` would
-   * disconnect whatever `default` the engine holds by then.
-   *
-   *  - `no-engine`: nothing to connect it to.
-   *  - `host-owned`: the host brought a database. Either the engine has its
-   *    default already, or a driver is published as a `driver.*` service, which
-   *    the engine adopts as its default when it starts.
-   *  - `unopened`: OS_ALLOW_DRIVER_CONNECT_FAILURE let the boot go on without
-   *    it; the connection service has said so in a banner of its own.
+   * Opens this stack's database, and says so only where it is open. `false`
+   * takes the child out of the stack, because its `destroy()` would disconnect
+   * whatever `default` the engine holds by then: there is no engine, the host
+   * published a driver of its own, or OS_ALLOW_DRIVER_CONNECT_FAILURE let the
+   * boot go on without a database, which the connection service has then said in
+   * a banner of its own.
    */
-  private async initDatabase(ctx: PluginContext): Promise<'opened' | 'no-engine' | 'host-owned' | 'unopened'> {
-    const defaultDriver = (): { engine: boolean; name?: string } => {
-      try {
-        const engine = ctx.getService<{ getDefaultDriverName?(): string | undefined }>('data');
-        return { engine: engine != null, name: engine?.getDefaultDriverName?.() };
-      } catch {
-        return { engine: false };
-      }
-    };
-    const before = defaultDriver();
-    if (!before.engine) return 'no-engine';
-    const hosts = before.name || [...(ctx.getServices?.().keys() ?? [])].find((name) => name.startsWith('driver.'));
+  private async initDatabase(ctx: PluginContext): Promise<boolean> {
+    const engine = this.readEngine(ctx);
+    if (!engine.present) return false;
+    const hosts = engine.defaultDriver || hostDriverService(ctx);
     if (hosts) {
       ctx.logger.info(`  ✔ Database: the host brings one (${hosts}), DevPlugin opens none`);
-      return 'host-owned';
+      return false;
     }
     await this.databasePlugin!.init(ctx);
-    if (!defaultDriver().name) return 'unopened';
+    if (!this.readEngine(ctx).defaultDriver) return false;
     ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
-    return 'opened';
+    return true;
   }
 
   /**

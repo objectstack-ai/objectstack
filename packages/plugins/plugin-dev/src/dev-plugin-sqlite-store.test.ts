@@ -26,7 +26,7 @@ import '@objectstack/rest';
 import '@objectstack/setup';
 import '@objectstack/account';
 import '@objectstack/workbench';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,6 +67,13 @@ async function boot(options: Record<string, unknown> = {}, before: unknown[] = [
   for (const plugin of after) await kernel.use(plugin as never);
   await kernel.bootstrap();
   return kernel.getServiceAsync('objectql');
+}
+
+/** A SQLite driver a host builds by itself; the class is read off a booted stack. */
+async function sqliteDriver(filename: string): Promise<any> {
+  const native = (await boot()).getDriverForObject('notes_note');
+  await kernel!.shutdown();
+  return new native.constructor({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true });
 }
 
 beforeEach(() => {
@@ -150,19 +157,17 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
     };
     const off = Object.fromEntries(['objectql', 'auth', 'security', 'i18n', 'sharing'].map((name) => [name, false]));
     await new DevPlugin({ seedAdminUser: false, services: { ...services, ...off } }).init(ctx as never);
-    expect(lines.join('\n')).toContain('DevPlugin opened no database');
+    expect(lines.join('\n')).toContain('no database was opened');
     expect(lines.join('\n')).not.toContain('Database enabled');
   }, 60_000);
 
   it('a database that OS_ALLOW_DRIVER_CONNECT_FAILURE let go is not followed by closing the host\'s', async () => {
-    const native = (await boot()).getDriverForObject('notes_note');
-    await kernel!.shutdown();
+    const driver = await sqliteDriver(':memory:');
     vi.stubEnv('OS_ALLOW_DRIVER_CONNECT_FAILURE', '1');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(Object.getPrototypeOf(native), 'connect').mockRejectedValueOnce(
+    vi.spyOn(Object.getPrototypeOf(driver), 'connect').mockRejectedValueOnce(
       Object.assign(new Error('refused'), { code: 'EACCES' }),
     );
-    const driver = new native.constructor({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     const ql = await boot({}, [], [new DriverPlugin(driver)]);
     expect(ql.getDriverForObject('notes_note')).toBe(driver);
     await devPlugin.destroy();
@@ -175,6 +180,9 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
     const host = () => new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: file } }, { dev: true });
     const databaseFile = async (driver: any) => JSON.stringify(await driver.execute('pragma database_list'));
     const hostEngine = { ...services, objectql: false };
+    // Auth and security read the engine at their own `init()`, so an engine in
+    // extraPlugins exists only without them.
+    const bare = { ...hostEngine, auth: false, security: false };
 
     beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'os-47612-')), 'host.db'); });
     afterEach(async () => {
@@ -182,27 +190,62 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
       rmSync(dirname(file), { recursive: true, force: true });
     });
 
-    it.each(['before', 'after'])('registered %s DevPlugin, which neither opens one nor closes it', async (side) => {
-      const mounted = [new ObjectQLPlugin(), host()];
-      const ql = await (side === 'before' ? boot({ services: hostEngine }, mounted) : boot({ services: hostEngine }, [], mounted));
-      const driver = ql.getDriverForObject('notes_note');
+    /** Where the host's database is mounted, and beside which engine. */
+    const compositions: Record<string, () => Promise<any>> = {
+      'before DevPlugin': () => boot({ services: hostEngine }, [new ObjectQLPlugin(), host()]),
+      'after DevPlugin': () => boot({ services: hostEngine }, [], [new ObjectQLPlugin(), host()]),
+      'in extraPlugins, with DevPlugin\'s engine': () => boot({ extraPlugins: [host()] }),
+      'in extraPlugins, with the host\'s engine': () => boot({ services: hostEngine, extraPlugins: [host()] }, [new ObjectQLPlugin()]),
+      'in extraPlugins, after its engine': () => boot({ services: bare, extraPlugins: [new ObjectQLPlugin(), host()] }),
+      'in extraPlugins, before its engine': () => boot({ services: bare, extraPlugins: [host(), new ObjectQLPlugin()] }),
+    };
+
+    it.each(Object.keys(compositions))('%s', async (name) => {
+      const ql = await compositions[name]();
+      const driver = ql.getDriverByName(ql.getDefaultDriverName());
       expect(await databaseFile(driver)).toContain('host.db');
+
+      // Its owner closes it: DevPlugin where it came in extraPlugins, the kernel otherwise.
       await devPlugin.destroy();
-      expect(await driver.execute('select 1 as one')).toBeDefined();
-      expect(ql.getDefaultDriverName()).toBe(driver.name);
+      if (name.startsWith('in extraPlugins')) await expect(driver.execute('select 1')).rejects.toThrow();
+      else expect(await driver.execute('select 1 as one')).toBeDefined();
+      await kernel!.shutdown();
+      await expect(driver.execute('select 1')).rejects.toThrow();
+    }, 60_000);
+
+    it.each(Object.keys(compositions))('%s, when it cannot be opened: no memory in its place', async (name) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      writeFileSync(file, 'not a database, and longer than the header of one '.repeat(20));
+      await expect(compositions[name]()).rejects.toThrow('host.db');
+      await kernel!.shutdown().catch(() => {});
+
+      vi.stubEnv('OS_ALLOW_DRIVER_CONNECT_FAILURE', '1');
+      const engine = await compositions[name]().catch(() => undefined) ?? kernel!.getService<any>('data');
+      expect(engine.getDefaultDriverName()).toBeUndefined();
     }, 60_000);
 
     it('as a driver service published before DevPlugin', async () => {
-      const native = (await boot()).getDriverForObject('notes_note');
-      await kernel!.shutdown();
-      const driver = new native.constructor({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+      const driver = await sqliteDriver(file);
       const ql = await boot({}, [new DriverPlugin(driver)]);
       expect(ql.getDriverForObject('notes_note')).toBe(driver);
+      await devPlugin.destroy();
+      expect(await driver.execute('select 1 as one')).toBeDefined();
     }, 60_000);
 
-    it('passed in extraPlugins, beside the engine DevPlugin brings', async () => {
-      const ql = await boot({ extraPlugins: [host()] });
-      expect(await databaseFile(ql.getDriverForObject('notes_note'))).toContain('host.db');
+    it.each([
+      ['an OData service', 'erp', 'com.objectstack.driver-odata.erp'],
+      ['the telemetry store', 'telemetry', 'com.objectstack.driver.telemetry'],
+    ])('but %s is no database of the host', async (_what, service, plugin) => {
+      const driver = await sqliteDriver(file);
+      Object.defineProperty(driver, 'name', { value: service });
+      const auxiliary = {
+        name: plugin,
+        version: '1.0.0',
+        init: async (ctx: any) => ctx.registerService(`driver.${service}`, driver),
+      };
+      const ql = await boot({}, [auxiliary]);
+      expect(ql.getDefaultDriverName()).not.toBe(service);
+      expect(ql.getDriverForObject('notes_note')).not.toBe(driver);
     }, 60_000);
   });
 
