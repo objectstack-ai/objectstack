@@ -19,12 +19,15 @@ import {
   chartShowsEmptyGroups,
   fillDefaults,
   missingPiece,
+  hidesSubtotals,
   hidesZeroRows,
+  offersHideSubtotals,
   offersShowEmptyGroups,
   pickChartType,
   pickDataset,
   pickGrouping,
   pickMeasure,
+  setHideSubtotals,
   setHideZeroRows,
   setShowEmptyGroups,
   setShowValues,
@@ -581,6 +584,22 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
     expect(offered(pickGrouping(EXISTING, '', '', MEMBERS))).toBe(false);
     expect(offered(EXISTING)).toBe(false);
     for (const type of ['tabular', 'matrix', undefined]) expect([type, offered({ ...twoLevels, type })]).toEqual([type, false]);
+  });
+
+  it('hide subtotals is kept, and savable, while the report has one grouping or none; a second grouping shows it on again (objectstack#46885)', () => {
+    const on = setHideSubtotals(pickGrouping(EXISTING, 'stage', 'owner', MEMBERS), true);
+    const oneLevel = pickGrouping(on, 'stage', '', MEMBERS);
+    const otherSource = pickDataset(on, 'other', MEMBERS);
+    for (const report of [oneLevel, pickGrouping(on, '', '', MEMBERS), otherSource]) {
+      expect(offersHideSubtotals(report)).toBe(false);
+      expect(hidesSubtotals(report)).toBe(true);
+      expectSpecValid(report);
+    }
+    const again = pickGrouping(oneLevel, 'stage', 'owner', MEMBERS);
+    expect(offersHideSubtotals(again)).toBe(true);
+    expect(hidesSubtotals(again)).toBe(true);
+    // Another report type comes from outside the builder; `joined` is the one the schema refuses the key on, and the builder never writes it.
+    for (const type of ['tabular', 'matrix']) expectSpecValid({ ...on, type });
   });
 
   it('a date axis shows no switch (every bucket already appears); the model keeps an authored key there', () => {
