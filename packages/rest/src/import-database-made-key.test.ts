@@ -9,6 +9,10 @@
  * whose answer was lost is not sent again, and its result says that it may be
  * stored. Through the real routes over a real `SqlDriver`, on SQLite and on the
  * live servers CI provides.
+ *
+ * [#47314] A key column the driver fills gets the id a create would get there:
+ * 16 characters in a text column, a UUID in a uuid one. The import used to send
+ * a UUID to both, and a text column of 16 to 35 characters cannot hold one.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +25,7 @@ const T = 'rest_database_made_key';
 const PG = process.env.OS_TEST_POSTGRES_URL;
 const MYSQL = process.env.OS_TEST_MYSQL_URL;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const PLATFORM_ID = /^[\w-]{16}$/;
 
 const CELLS = [
   {
@@ -29,11 +34,11 @@ const CELLS = [
   },
   {
     label: 'live postgres', config: PG ? { client: 'pg', connection: PG } : null,
-    made: { serial: 'serial primary key', identity: 'bigint generated always as identity primary key' }, given: { text: 'text primary key', uuid: 'uuid primary key' },
+    made: { serial: 'serial primary key', identity: 'bigint generated always as identity primary key' }, given: { text: 'text primary key', 'char(20)': 'char(20) primary key', 'varchar(16)': 'varchar(16) primary key', uuid: 'uuid primary key' },
   },
   {
     label: 'live mysql', config: MYSQL ? { client: 'mysql2', connection: MYSQL } : null,
-    made: { 'auto_increment': 'int auto_increment primary key' }, given: { text: 'varchar(64) primary key' },
+    made: { 'auto_increment': 'int auto_increment primary key' }, given: { text: 'varchar(64) primary key', 'char(20)': 'char(20) primary key', 'varchar(16)': 'varchar(16) primary key' },
   },
 ];
 
@@ -118,11 +123,30 @@ for (const { label, config, made, given } of CELLS) {
       expect((await stored()).map(({ title }) => title)).toEqual(['a', 'c']);
     });
 
-    it.each(Object.entries(given))('%s: the row keeps the id made before the write', async (_shape, key) => {
+    it.each(Object.entries(given))('%s: the rows get the ids a create would give them, made before the write', async (shape, key) => {
       await setUp(key);
-      const body = await importRows([{ title: 'a' }, { title: 'b' }]);
+      const sent = vi.spyOn(driver, 'bulkCreate');
+      const body = await importRows([{ title: 'a' }, { id: '', title: 'b' }]);
       expect(body).toMatchObject({ created: 2, errors: 0 });
-      for (const { id } of await stored()) expect(id).toMatch(UUID);
+      const rows = await stored();
+      expect(rows).toEqual(body.results.map(({ id }: { id: string }, i: number) => ({ id, title: 'ab'[i] })));
+      // PostgreSQL reads a `char(n)` filled up with blanks.
+      const ids = rows.map(({ id }) => id.trimEnd());
+      expect(sent.mock.calls.flatMap(([, batch]) => batch.map(({ id }) => id))).toEqual(ids);
+      for (const id of ids) expect(id).toMatch(shape === 'uuid' ? UUID : PLATFORM_ID);
+    });
+
+    it.each(Object.entries(given))('%s: a batch whose answer was lost is found by those ids, and stored once', async (_shape, key) => {
+      await setUp(key);
+      const send = driver.bulkCreate.bind(driver);
+      const sent = vi.spyOn(driver, 'bulkCreate').mockImplementationOnce(async (...args) => {
+        await send(...args);
+        throw new Error('Connection terminated unexpectedly');
+      });
+      const body = await importRows([{ title: 'a' }, { title: 'b' }]);
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(body).toMatchObject({ created: 2, errors: 0 });
+      expect(await stored()).toEqual(body.results.map(({ id }: { id: string }, i: number) => ({ id, title: 'ab'[i] })));
     });
   });
 }

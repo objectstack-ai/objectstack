@@ -106,7 +106,7 @@ export interface InsertKeyHost {
 }
 
 /** Whether `object` lives in a table this driver did not create. */
-const isExternal = (host: InsertKeyHost, object: string): boolean =>
+export const isExternal = (host: InsertKeyHost, object: string): boolean =>
   host.physicalTableByObject[object] !== undefined && !host.ownsTableOf?.(object);
 
 /** Why a row that arrived without a key is refused, as the end of a sentence that begins with its key column. See the module docblock. */
@@ -449,11 +449,14 @@ export function dropEmptyKey(host: InsertKeyHost, object: string, row: Record<st
   if (isExternal(host, object)) delete row.id;
 }
 
+/** A new key of the form `source` names. */
+export const newInsertKey = (source: Exclude<InsertKeySource, 'database'>): string => (source === 'uuid' ? randomUUID() : nanoid(DEFAULT_ID_LENGTH));
+
 /** Give `row` the key `source` makes, or none at all where the database makes it. */
 export function assignInsertKey(row: Record<string, any>, source: InsertKeySource): void {
   // Not `id: undefined`: knex writes DEFAULT for that, which SQL Server refuses on an identity column.
   if (source === 'database') delete row.id;
-  else row.id = source === 'uuid' ? randomUUID() : nanoid(DEFAULT_ID_LENGTH);
+  else row.id = newInsertKey(source);
 }
 
 /**

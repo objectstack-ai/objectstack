@@ -105,6 +105,7 @@ const IN_UNIT: Partial<Record<keyof typeof REMOTE_UNIT_ANSWERS, (options: Driver
   deleteMany: (o) => driver.deleteMany('doc', { where: { id: 'a' } }, o),
   issueAutonumbers: (o) => driver.issueAutonumbers('doc', [{ id: 'c' }], o),
   databaseMakesKey: (o) => driver.databaseMakesKey('ext_numbers', o),
+  makeKeys: (o) => driver.makeKeys('ext_numbers', 1, o).then((keys) => keys?.length), // each call makes other keys
   listPhysicalColumns: (o) => driver.listPhysicalColumns('doc', o),
   execute: (o) => driver.execute(`UPDATE doc SET title = 'a2' WHERE id = 'a'`, [], o),
 };

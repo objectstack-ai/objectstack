@@ -166,7 +166,7 @@ import { collectDecisionModeReview } from './stored-migration.js';
 import {
     batchData,
     buildBatchDataResponse, buildDeleteManyResponse, buildRolledBackBatchResponse, buildUpdateManyResponse,
-    createManyData, databaseMakesKey, deleteManyData, insertManyData, locateBatchCause, owningCompaniesOf, reconcileStoppedBatch,
+    createManyData, databaseMakesKey, deleteManyData, insertManyData, locateBatchCause, makeKeys, owningCompaniesOf, reconcileStoppedBatch,
     runAtomicBatch, runAtomicBatchData, runBatchDataLoop, runDeleteManyLoop, runUpdateManyLoop, updateManyData,
 } from './protocol-batch-data.js';
 import type { MatchFieldsUpsertPlan } from './protocol-batch-upsert-match.js';
@@ -6017,13 +6017,9 @@ export class ObjectStackProtocolImplementation implements
      * also sent.
      *
      * So the honest set — `{rows whose payload carried N}` minus `{rows whose
-     * beforeInsert hook assigned N}` — is computed per row upstream and is not
-     * reachable through this seam. Rather than name rows on a guess, the union
-     * is reported where it is true: on the response. ⚠️ Read a name here as
-     * "AT LEAST ONE row dropped this field", never "this row dropped it".
-     * Restoring row precision means giving the engine's drop report a per-row
-     * channel (an `onFieldsDropped` signature that carries the row), never a
-     * reconstruction at this call site.
+     * beforeInsert hook assigned N}` — is computed per row upstream. The union is
+     * reported on the response: a name there reads "AT LEAST ONE row dropped this
+     * field". ⛔ Never rebuild the rows at this call site.
      */
     insertManyData(request: { object: string, records: any[], context?: any }): Promise<{ object: string; outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }>; droppedFields?: DroppedFieldsEvent[] }> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
@@ -6038,6 +6034,11 @@ export class ObjectStackProtocolImplementation implements
     /** [#44981] Whether the database makes the key of a new `object` row sent without an id (`IDataDriver.databaseMakesKey`). */
     databaseMakesKey(request: { object: string, context?: any }): Promise<boolean> {
         return databaseMakesKey(this.engine, request);
+    }
+
+    /** [#47314] New keys for `count` rows of `object`, as a create would make them (`IDataDriver.makeKeys`). */
+    makeKeys(request: { object: string, count: number, context?: any }): Promise<string[] | undefined> {
+        return makeKeys(this.engine, request);
     }
 
     /** [#44091] The company a create of each of these rows would be given, `null` for none: how an import finds the record of a row's own company. ⛔ Never an answer to a caller. */
