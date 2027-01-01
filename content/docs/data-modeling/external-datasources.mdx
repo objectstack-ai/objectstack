@@ -338,12 +338,15 @@ The declared places also change how every import shows its numbers, a read-only 
 thousands separators: 1,234,567 reads 1234567, unless the field sets `useGrouping: true`,
 which the next import resets.
 
-**A column of several bits is text.** On PostgreSQL and MySQL, a `bit` column of one bit is imported as a
-yes/no field. A wider one, such as `bit(8)`, and PostgreSQL's `bit varying` become a `text` field that
-reads, filters and is written as its digits: `00000101`. A value that is not exactly as many digits as a
-`bit(8)` has is refused. An object imported before this rule keeps its yes/no field, which is true
-when any bit is set, also when you import the table again. The import's `review` names the field. To read
-the digits, change the field's type to `text`.
+**A column of several bits is text.** On PostgreSQL and MySQL, a `bit` column of one bit is imported
+as a yes/no field. A wider one, such as `bit(8)`, and PostgreSQL's `bit varying` become a `text`
+field that reads, filters and is written as its digits: `00000101`. A value with more or fewer
+digits than a `bit(8)` has, or with anything that is no 0 or 1, is refused. An empty text is refused
+on MySQL; on PostgreSQL it is not stored either, but the answer is a `500` that does not name the
+field. Reconnect the datasource after the width of a MySQL `bit` column changes: until then the
+driver reads and writes the old width. An object imported before this rule keeps its yes/no field,
+which is true when any bit is set, also when you import the table again. The import's `review` names
+the field. To read the digits, change the field's type to `text`.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without

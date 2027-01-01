@@ -401,7 +401,7 @@ function unknownColumnsError(
   return withRefusalDetails(
     err,
     'column_not_found',
-    `Every ${option === 'rename' ? 'column rename names' : 'name in includeColumns'} must be a column of the remote table, in the same upper and lower case.`,
+    `Every column named in '${option}' must be a column of the remote table, in the same upper and lower case.`,
     { columns: [...columns] },
   );
 }

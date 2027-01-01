@@ -58,7 +58,7 @@ describe('[#42847] includeColumns names a column the remote table does not have'
     const refusal = {
       status: 400,
       message: `Remote table 'orders' on datasource 'erp_db' ${said}`,
-      details: { reason: 'column_not_found', columns, hint: expect.stringContaining('includeColumns') },
+      details: { reason: 'column_not_found', columns, hint: expect.stringContaining("Every column named in 'includeColumns' must be") },
     };
     await expect(service.generateObjectDraft(DS, 'orders', { includeColumns })).rejects.toMatchObject({
       code: 'EXTERNAL_DATASOURCE_ERROR',
@@ -80,7 +80,7 @@ describe('[#42847] includeColumns names a column the remote table does not have'
     const refusal = {
       status: 400,
       message: `Remote table 'orders' on datasource 'erp_db' ${said}`,
-      details: { reason: 'column_not_found', columns, hint: expect.stringContaining('rename') },
+      details: { reason: 'column_not_found', columns, hint: expect.stringContaining("Every column named in 'rename' must be") },
     };
     await expect(service.generateObjectDraft(DS, 'orders', { rename })).rejects.toMatchObject({ code: 'EXTERNAL_DATASOURCE_ERROR', ...refusal });
     await expect(service.importObject(DS, 'orders', { rename })).rejects.toMatchObject({ code: 'EXTERNAL_IMPORT_ERROR', ...refusal });
