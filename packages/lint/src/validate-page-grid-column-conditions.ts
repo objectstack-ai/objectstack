@@ -10,8 +10,8 @@
  * The same column shape (`InlineGridColumnSchema`) stands on an object's field
  * group (`formColumns`) and in two page blocks: `record:line_items` `columns`
  * and each `details[]` entry of an `object-master-detail-form`. A condition the
- * grid cannot evaluate falls back in silence: the column always shows, the cell
- * is never locked, never marked as required. `validateStackExpressions` says so
+ * grid cannot evaluate falls back in silence: the column shows, the cell is not
+ * locked, not marked as required. `validateStackExpressions` says so
  * for the field group; this rule says the same, in the same words, for a page.
  *
  * What a condition may read is `grid-column-condition-reads.ts`'s decision.
@@ -52,8 +52,8 @@ export interface PageGridColumnConditionFinding {
 
 const HINT = {
   visibleWhen: 'Read only fields of the header record, as `parent.<field>`, or remove `visibleWhen`',
-  readonlyWhen: 'Read only the line (`record.<field>`) and the header (`parent.<field>`), or remove `readonlyWhen`',
-  requiredWhen: 'Read only the line (`record.<field>`) and the header (`parent.<field>`), or remove `requiredWhen`',
+  readonlyWhen: 'Read only the line (`record.<field>`) and the header (`parent.<field>`)',
+  requiredWhen: 'Read only the line (`record.<field>`) and the header (`parent.<field>`)',
 } as const;
 
 const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);

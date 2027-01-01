@@ -20,12 +20,13 @@ export const entry: SemanticMigration = {
     + '`grid` field in an `object-form`, and those of an `<ObjectForm subforms>` entry in a page source',
   replacement:
     'Write a header field as `parent.FIELD` and, in `readonlyWhen` or `requiredWhen`, a field of the line as '
-    + '`record.FIELD`. Move a rule about one line from `visibleWhen` to one of those two. Or remove the condition: '
-    + 'it has had no effect',
+    + '`record.FIELD`. Move a rule about one line from `visibleWhen` to one of those two. A condition that '
+    + 'only reads what the grid does not bind has had no effect and may be removed. One that joins such a read, by '
+    + '`||` or `&&`, to one the grid binds did answer wherever the bound part decided: rewrite it, do not remove it',
   reason:
     'The grid binds only the header for `visibleWhen`, and the line and the header for the other two. A condition it '
-    + 'cannot evaluate fell back in silence: the column always showed, the cell was never locked, the cell was never '
-    + 'marked as required. Only the browser console said so. Stored metadata is not rewritten or refused at boot, '
+    + 'cannot evaluate for the record at hand fell back in silence: the column showed, the cell was not locked, the '
+    + 'cell was not marked as required. Only the browser console said so. Stored metadata is not rewritten or refused at boot, '
     + 'and its grid draws as before; the next save or publish that carries such a condition is refused with the fix '
     + 'named.',
   acceptanceCriteria:

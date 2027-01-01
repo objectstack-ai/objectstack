@@ -59,6 +59,10 @@ const RIGHT = [
   ['visibleWhen', 'parent.has_shelves == true'],
   ['readonlyWhen', "parent.has_shelves == true && record.shelf != ''"],
   ['requiredWhen', "record.shelf == ''"],
+  // A name the condition binds itself is not a read.
+  ['visibleWhen', 'cel.bind(record, parent.has_shelves, record == true)'],
+  ['readonlyWhen', "record.flags.exists(item, item == 'fragile')"],
+  ['requiredWhen', "cel.bind(data, record.shelf, data == 'A')"],
 ] as const;
 const BLOCKS = [
   ['record:line_items', lineItems, `${AT}.columns[0]`, 'record:line_items'],

@@ -66,6 +66,14 @@ describe('#46538 — formColumns[].visibleWhen', () => {
     expect(found[0]!.message).toContain('the column would always show');
   });
 
+  it('does not read a name the condition binds itself', () => {
+    expect(onObject("[true].exists(item, item == parent.has_shelves)")).toEqual([]);
+    expect(onObject('cel.bind(record, parent.has_shelves, record == true)')).toEqual([]);
+    expect(onObject('[{"qty": 1}].exists(parent, parent.qty == 1)')).toEqual([]);
+    expect(onObject("['a'].exists(user, user == 'a') && user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `user`')]);
+  });
+
   it('leaves a source that does not parse to the syntax check, reported once', () => {
     const found = onObject('parent.has_shelves ==');
     expect(found).toHaveLength(1);
@@ -103,10 +111,10 @@ describe('#46579 — formColumns[].readonlyWhen and .requiredWhen', () => {
   });
 
   it.each([
-    ['readonlyWhen', "data.shelf != ''", 'reads `data`', 'never be locked'],
-    ['readonlyWhen', "previous.shelf != ''", 'reads `previous`', 'never be locked'],
-    ['requiredWhen', "current_user.id != ''", 'reads `current_user`', 'never be marked as required'],
-    ['requiredWhen', "shelf != ''", 'the bare name `shelf`', 'never be marked as required'],
+    ['readonlyWhen', "data.shelf != ''", 'reads `data`', 'it never locks the cell'],
+    ['readonlyWhen', "previous.shelf != ''", 'reads `previous`', 'it never locks the cell'],
+    ['requiredWhen', "current_user.id != ''", 'reads `current_user`', 'it never marks the cell as required'],
+    ['requiredWhen', "shelf != ''", 'the bare name `shelf`', 'it never marks the cell as required'],
   ])('refuses %s: %s, and names both roots to write', (slot, source, names, consequence) => {
     const found = withRule(slot, source);
     expect(found.map((f) => [f.where, f.severity, f.source]))
@@ -116,6 +124,19 @@ describe('#46579 — formColumns[].readonlyWhen and .requiredWhen', () => {
 
   it.each(['readonlyWhen', 'requiredWhen'])('%s reads the line and the header', (slot) => {
     expect(withRule(slot, "record.shelf != '' && parent.has_shelves == true")).toEqual([]);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('%s: a name the condition binds itself is not a read', (slot) => {
+    expect(withRule(slot, "record.flags.exists(item, item == 'fragile')")).toEqual([]);
+    expect(withRule(slot, "cel.bind(data, record.shelf, data == 'A' || data == 'B')")).toEqual([]);
+    // Outside the part that binds it, the same name is a read again.
+    expect(withRule(slot, "record.flags.exists(user, user == 'a') && user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `user`')]);
+  });
+
+  it.each(['readonlyWhen', 'requiredWhen'])('%s: refuses an unbound read beside one the grid answers', (slot) => {
+    expect(withRule(slot, "record.locked == true || current_user.id == 'u1'").map((f) => f.message))
+      .toEqual([expect.stringContaining('reads `current_user`')]);
   });
 
   it.each(['readonlyWhen', 'requiredWhen'])('leaves a %s that does not parse to the syntax check, reported once', (slot) => {
