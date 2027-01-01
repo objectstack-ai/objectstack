@@ -111,7 +111,7 @@ function parseArgs(argv) {
   if (!Number.isInteger(out.unitRecords) || out.unitRecords < 20_000) throw new Error('--unit-records must be an integer >= 20000');
   if (out.unitRules && (out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-rules is a run of its own: it takes no --shares, --db-latency-ms or --only');
   if (out.unitRows && !out.unitRules) throw new Error('--unit-rows is a variant of --unit-rules: give both');
-  if (out.unitRows && out.dialect !== 'mysql') throw new Error('--unit-rows needs --dialect mysql: elsewhere the product stores such rows itself, and --unit-rules measures them');
+  if (out.unitRows && out.dialect !== 'mysql') throw new Error('--unit-rows needs --dialect mysql: --unit-rules alone measures the rows the product stores');
   if (out.unitUpgrade !== undefined && (!Number.isInteger(out.unitUpgrade) || out.unitUpgrade < 1000)) throw new Error('--unit-upgrade must be an integer >= 1000');
   if (out.unitUpgrade && (out.unitRules || out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-upgrade is a run of its own: it takes no --unit-rules, --shares, --db-latency-ms or --only');
   if (out.personShares !== undefined && (!Number.isInteger(out.personShares) || out.personShares < 2000)) throw new Error('--person-shares must be an integer >= 2000');
