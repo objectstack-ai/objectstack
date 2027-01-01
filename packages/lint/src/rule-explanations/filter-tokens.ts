@@ -22,6 +22,15 @@ export const FILTER_TOKEN_UNKNOWN_EXPLANATION: RuleExplanation = {
       'years (`{30_days_ago}`, `{2_weeks_from_now}`). The period keys: `{current_iso_week}`, the ' +
       'current ISO week\'s key such as `2026-W47`, which is text, not a date, for a field that stores ' +
       'ISO week keys.',
+    'One position takes more: the `drillDown.filter` of an `object-chart` component on a page, which a ' +
+      'click on the chart fills before the query. There a whole-string `${event.category}`, ' +
+      '`${event.categoryLabel}`, `${event.series}`, `${event.seriesLabel}` or `${event.value}` is the ' +
+      'clicked value. `{event.category}` without the `$`, and a pivot\'s `${event.rowKey}` and ' +
+      '`${event.colKey}`, are refused there too. Not every chart carries every name: a click on a funnel ' +
+      'stage names no series and no series label, and a scatter, treemap or sankey chart may name no ' +
+      'series label. A field compared with a name the click does not carry loses its condition, so ' +
+      'the list is wider than the filter reads; on a dataset chart split by a second dimension such a ' +
+      'click opens nothing. Use `category` unless the chart always has the other.',
     'Anything else does not resolve: the data engine refuses the query (`FILTER_TOKEN_UNKNOWN`, 400) ' +
       'rather than compare the placeholder as a literal string, so the surface never shows the data the ' +
       'filter meant. The rule makes that an error at build time, where an author — or an AI correcting ' +
