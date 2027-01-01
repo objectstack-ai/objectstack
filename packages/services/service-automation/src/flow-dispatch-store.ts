@@ -1,6 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { keysetWalk } from '@objectstack/types';
 import type { FlowDispatchStore, FlowDispatchOutcome, FlowDispatchClaim } from './engine.js';
+import type { PausedRunState } from './engine-dispatch-store.js';
+import { pausedRunChange, releasedClaim } from './paused-dispatches.js';
 
 /**
  * Durable claim ledger for trigger dispatch idempotency (#10220), and the
@@ -41,7 +44,7 @@ const READ_MANY_KEYS = 500;
  * Narrower than `SuspendedRunStoreEngine` on purpose, and the narrowness is
  * load-bearing: the ledger still never DELETES (the platform Reaper owns
  * deletion via the object's declared retention), and `update` only ever writes
- * `outcome`/`settled_at`, never a claim column. Two of the three transitions
+ * `outcome`/`settled_at`/`paused_run_id`, never a claim column. Two of the three transitions
  * those columns admit reach it — `null → succeeded` and `null → failed` from an
  * ordinary run, and `failed → succeeded` when a replay repairs a window. The
  * third, `succeeded → failed`, is REFUSED by {@link ObjectStoreFlowDispatchStore.settle}
@@ -75,10 +78,11 @@ export interface FlowDispatchStoreEngine {
  * door that reopens itself.
  *
  * `succeeded → succeeded` and `failed → failed` are allowed and simply refresh
- * `settled_at`.
+ * `settled_at`. What a run that paused does to a claim, `waiting` included, is
+ * `pausedRunChange`'s table (./paused-dispatches.ts).
  */
 export function isSettleAllowed(
-  current: FlowDispatchOutcome | null,
+  current: PausedRunState | null,
   next: FlowDispatchOutcome,
 ): boolean {
   return !(current === 'succeeded' && next === 'failed');
@@ -86,12 +90,13 @@ export function isSettleAllowed(
 
 /** Shape both stores write and read back — see {@link FlowDispatchClaim}. */
 function toClaim(row: Record<string, any>): FlowDispatchClaim {
-  const outcome = row.outcome === 'succeeded' || row.outcome === 'failed' ? row.outcome : null;
+  const outcome = row.outcome === 'succeeded' || row.outcome === 'failed' || row.outcome === 'waiting' ? row.outcome : null;
   return {
     key: String(row.id),
     claimedAt: typeof row.dispatched_at === 'string' ? row.dispatched_at : null,
     outcome,
     settledAt: typeof row.settled_at === 'string' ? row.settled_at : null,
+    runId: typeof row.paused_run_id === 'string' && row.paused_run_id !== '' ? row.paused_run_id : null,
   };
 }
 
@@ -106,6 +111,7 @@ export class InMemoryFlowDispatchStore implements FlowDispatchStore {
       claimedAt: new Date().toISOString(),
       outcome: null,
       settledAt: null,
+      runId: null,
     });
     return true;
   }
@@ -114,11 +120,27 @@ export class InMemoryFlowDispatchStore implements FlowDispatchStore {
     const existing = this.claims.get(key);
     if (!existing) return;
     if (!isSettleAllowed(existing.outcome, outcome)) return;
-    this.claims.set(key, { ...existing, outcome, settledAt: new Date().toISOString() });
+    this.claims.set(key, { ...existing, outcome, settledAt: new Date().toISOString(), runId: null });
   }
 
   async read(key: string): Promise<FlowDispatchClaim | null> {
     return this.claims.get(key) ?? null;
+  }
+
+  async settlePausedRun(key: string, state: PausedRunState, runId: string): Promise<void> {
+    const existing = this.claims.get(key);
+    const change = existing && pausedRunChange(existing, state, runId);
+    if (change) this.claims.set(key, { ...existing, ...change, settledAt: new Date().toISOString() });
+  }
+
+  async releasePausedRun(key: string, runId: string): Promise<void> {
+    const existing = this.claims.get(key);
+    const change = existing && releasedClaim(existing, runId);
+    if (change) this.claims.set(key, { ...existing, ...change, settledAt: change.outcome ? existing.settledAt : null });
+  }
+
+  async readPausedClaims(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]> {
+    return [...this.claims.values()].filter((claim) => claim.runId && (claim.outcome === 'waiting') === (which === 'waiting'));
   }
 }
 
@@ -227,9 +249,46 @@ export class ObjectStoreFlowDispatchStore implements FlowDispatchStore {
     // what `pnpm check:engine-double-contract` exists to catch.
     await this.engine.update(
       TABLE,
-      { id: key, outcome, settled_at: new Date().toISOString() },
+      { id: key, outcome, settled_at: new Date().toISOString(), ...(current.runId ? { paused_run_id: null } : {}) },
       { context: SYSTEM_CTX },
     );
+  }
+
+  /** Read then written, as {@link settle} is, with the same limit. */
+  async settlePausedRun(key: string, state: PausedRunState, runId: string): Promise<void> {
+    const current = await this.read(key);
+    const change = current && pausedRunChange(current, state, runId);
+    if (!change) return;
+    await this.engine.update(
+      TABLE,
+      { id: key, outcome: change.outcome, settled_at: new Date().toISOString(), paused_run_id: change.runId ?? null },
+      { context: SYSTEM_CTX },
+    );
+  }
+
+  async releasePausedRun(key: string, runId: string): Promise<void> {
+    const current = await this.read(key);
+    const change = current && releasedClaim(current, runId);
+    if (!change) return;
+    await this.engine.update(
+      TABLE,
+      { id: key, paused_run_id: null, ...(change.outcome ? {} : { outcome: null, settled_at: null }) },
+      { context: SYSTEM_CTX },
+    );
+  }
+
+  async readPausedClaims(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]> {
+    await this.held;
+    const claims: FlowDispatchClaim[] = [];
+    const walk = keysetWalk<Record<string, unknown>>(
+      (query) => this.engine.find(TABLE, { ...query, context: SYSTEM_CTX }),
+      {
+        where: { paused_run_id: { $null: false }, outcome: which === 'waiting' ? 'waiting' : { $in: ['failed', 'succeeded'] } },
+        pageSize: READ_MANY_KEYS,
+      },
+    );
+    for await (const page of walk.pages()) claims.push(...page.map(toClaim));
+    return claims;
   }
 
   /** The claim row for `key`, or `null` when the key was never claimed. */

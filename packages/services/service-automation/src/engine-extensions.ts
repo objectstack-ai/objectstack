@@ -70,7 +70,9 @@ import type {
     ConnectorHold,
     FlowTrigger,
     FlowTriggerBinding,
+    FlowTriggerDispatch,
     FlowTriggerRunFailure,
+    FlowTriggerRunPause,
     RegisteredConnector,
 } from './engine-extension-contracts.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
@@ -255,6 +257,7 @@ export class ExtensionsModule {
         private readonly declineOntoSubflowRetriedCallout: EnablementModule['declineOntoSubflowRetriedCallout'],
         private readonly execute: AutomationEngine['execute'],
         private readonly executeKey: RunModule['executeKey'],
+        private readonly dispatching: DispatchModule['paused']['dispatching'],
         private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
         private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
@@ -1118,9 +1121,11 @@ export class ExtensionsModule {
             const binding = resolved.triggerType === 'record_change'
                 ? { ...resolved.binding, refuseWrite: this.writeRefusal(flowName, resolved.binding.object) }
                 : resolved.binding;
-            trigger.start(binding, (ctx: AutomationContext) =>
-                run(ctx).then((result): FlowTriggerRunFailure | undefined => {
+            trigger.start(binding, (ctx: AutomationContext, dispatch?: FlowTriggerDispatch) => {
+                const followed = this.dispatching(ctx, dispatch?.claimKeys ?? []);
+                return run(ctx).then((result): FlowTriggerRunFailure | FlowTriggerRunPause | undefined => {
                     if (result === undefined) return undefined;
+                    if (followed && result.status === 'paused' && result.runId) return { outcome: 'waiting', runId: result.runId };
                     if (result.success) return undefined;
                     if (result.code === 'FLOW_DISABLED') {
                         this.logger().info(
@@ -1144,8 +1149,8 @@ export class ExtensionsModule {
                         { error },
                     );
                     return { outcome: 'failed', error };
-                }),
-            );
+                });
+            });
             this.boundFlowTriggers.set(flowName, resolved.triggerType);
             this.logger().info(`Flow '${flowName}' bound to trigger '${resolved.triggerType}'`);
         } catch (err) {

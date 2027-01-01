@@ -345,6 +345,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.rejudgeSubflowCallers(...a),
             (...a) => this.enablement.rekeyFlow(...a),
             (...a) => this.run.executeKey(...a),
+            (...a) => this.dispatch.paused.dispatching(...a),
             (...a) => this.run.rekeyFlow(...a),
             (...a) => this.suspension.rekeyFlow(...a),
         );
@@ -463,12 +464,14 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.evaluation.renderFlowTerminalMessage(...a),
-            (...a) => this.suspension.persistSuspendedRun(...a),
+            // The claims a time trigger made for the run say that it waits before its pause is stored.
+            async (run) => this.suspension.persistSuspendedRun(await this.dispatch.paused.parking(run)),
             (...a) => this.suspension.watchLateBranches(...a),
             (...a) => this.suspension.resolveSuspensionChainForCancel(...a),
             (...a) => this.suspension.loadSuspendedRunStrict(...a),
             (...a) => this.suspension.forgetSuspendedRun(...a),
             (...a) => this.dispatch.noteRunStarted(...a),
+            (...a) => this.dispatch.paused.noteRunLogged(...a),
             (...a) => this.extensions.executeNode(...a),
             () => this.extensions,
         );
@@ -484,6 +487,8 @@ export class AutomationEngine implements IAutomationService {
             () => this.suspension.readStore(),
             () => this.run.readMaxLogSize(),
             (...a) => this.run.recordLog(...a),
+            (runId) => this.hasSuspendedRun(runId),
+            (...a) => this.getRun(...a),
         );
         this.extensions = new ExtensionsModule(
             this.collaborators,
@@ -598,6 +603,8 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * Read one dispatch claim (#14501): `null` when the key was never claimed.
+     * It reads `waiting` while the run it started is paused, or is going on
+     * after its pause.
      *
      * A ledger that cannot answer reports the key as UNCLAIMED, never a guess.
      */
@@ -607,6 +614,17 @@ export class AutomationEngine implements IAutomationService {
     /** Many claims, in one read where the ledger can; a key never claimed is left out, `null` is "no outcome can be read". */
     readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         return this.dispatch.readDispatches(keys);
+    }
+
+    /**
+     * The runs that failed after a pause and that no job run has named yet,
+     * among the dispatches whose claim key `isOwn` accepts. A run that fails at
+     * once fails the job run that started it; one that fails later has none, so
+     * the next job run of its flow asks here and names it. Each is answered
+     * once.
+     */
+    takePausedRunFailures(isOwn: (key: string) => boolean): Promise<PausedDispatchFailure[]> {
+        return this.dispatch.takePausedRunFailures(isOwn);
     }
 
     /**

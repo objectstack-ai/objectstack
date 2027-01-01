@@ -252,6 +252,7 @@ export class RunModule {
         private readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'],
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly noteRunStarted: DispatchModule['noteRunStarted'],
+        private readonly noteRunLogged: DispatchModule['paused']['noteRunLogged'],
         private readonly executeNode: ExtensionsModule['executeNode'],
         private readonly readExtensions: () => Pick<ExtensionsModule, 'warnIfNodeTypeVocabularyNeverSealed' | 'resolveCanonicalDescriptor' | 'readNodeExecutors'>,
     ) {
@@ -1331,6 +1332,8 @@ export class RunModule {
         // [#31696] A run whose key moved in flight is recorded where it moved.
         const filed = this.flowKeyNow(entry.flowName);
         if (filed !== entry.flowName) entry = { ...entry, flowName: filed };
+        // First, as the history write below can throw: the claims a time trigger made for the run.
+        this.noteRunLogged(entry, context);
         // The body lives in ./run-history.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof recordLog> = {

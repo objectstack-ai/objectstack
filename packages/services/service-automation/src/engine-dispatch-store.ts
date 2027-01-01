@@ -15,6 +15,15 @@ import type { MetadataActivationWriteOptions } from '@objectstack/core';
 /** What a claimed dispatch turned into (#14501). */
 export type FlowDispatchOutcome = 'succeeded' | 'failed';
 
+/** Where a run that paused stands: it still waits, or it ended as {@link FlowDispatchOutcome} says. */
+export type PausedRunState = 'waiting' | FlowDispatchOutcome;
+
+/** One run that failed after it had paused, and the key it was dispatched under ({@link AutomationEngine.takePausedRunFailures}). */
+export interface PausedDispatchFailure {
+    readonly key: string;
+    readonly runId: string;
+}
+
 /**
  * One row of the dispatch-claim ledger, as a reader sees it (#14501).
  *
@@ -30,10 +39,16 @@ export interface FlowDispatchClaim {
     key: string;
     /** When the key was claimed (ISO-8601), or `null` if the store cannot say. */
     claimedAt: string | null;
-    /** Terminal outcome, or `null` while the claim is unsettled. */
-    outcome: FlowDispatchOutcome | null;
+    /** `waiting` while the run is paused, the outcome once it ended, or `null` while the claim is unsettled. */
+    outcome: PausedRunState | null;
     /** When the outcome was recorded (ISO-8601), or `null` while unsettled. */
     settledAt: string | null;
+    /**
+     * The paused run the claim stands for: the one that waits, or one that
+     * failed after its pause and that no job run has named yet. Absent or
+     * `null` when there is none.
+     */
+    runId?: string | null;
 }
 
 /**
@@ -100,6 +115,17 @@ export interface FlowDispatchStore {
     read?(key: string): Promise<FlowDispatchClaim | null>;
     /** {@link read} for many keys at once; a key never claimed is left out. Without it each key is read alone. */
     readMany?(keys: readonly string[]): Promise<FlowDispatchClaim[]>;
+    /**
+     * Record where the paused run `runId` stands on a claimed key
+     * (`pausedRunChange` in ./paused-dispatches.ts is the rule). Optional with
+     * the two below: a ledger without all three cannot say that a run waits,
+     * and a run that pauses then counts as `succeeded`, whatever becomes of it.
+     */
+    settlePausedRun?(key: string, state: PausedRunState, runId: string): Promise<void>;
+    /** The claim on `key` stands for the run `runId` no longer (`releasedClaim`, same file). */
+    releasePausedRun?(key: string, runId: string): Promise<void>;
+    /** Every claim that stands for a paused run: those that wait, or the others. */
+    readPausedClaims?(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]>;
 }
 
 /**
