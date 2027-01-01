@@ -46,6 +46,7 @@ import { readStatement } from './sql-driver-read-statement.js';
 import { lockableWithoutWaiting } from './sql-driver-skip-locked.js';
 import { assertExactRowKeys, isBinaryUuidColumn, wideBitsOf } from './sql-driver-federated-key-text.js';
 import { presentBits } from './external-bit-text.js';
+import { sameNumber } from './sql-driver-mysql-stored-key.js';
 import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
@@ -428,9 +429,18 @@ export class CrudFacet {
     // Where column names ignore case, MySQL answers the key as the table spells it, not as the map does.
     const idKey = mappedColumn(stored[0], idColumn, comparesColumnNamesExactly(this)) ?? idColumn;
     for (const row of stored) byId.set(keyText(row[idKey]), row);
-    const missing = written.filter((row, i) => !byId.has(writtenKey(row, i))).map((row) => row.id);
+    const found = written.map((row, i) => byId.get(writtenKey(row, i)));
+    if (found.includes(undefined)) {
+      // [#45982] A number key is answered as its column prints it: `12.00` for a `12` in a `decimal(10,2)`.
+      const byNumber = new Map(stored.map((row) => [sameNumber(row[idKey]), row]));
+      written.forEach((row, i) => {
+        const number = sameNumber(row.id);
+        if (number !== undefined) found[i] ??= byNumber.get(number);
+      });
+    }
+    const missing = written.filter((_, i) => found[i] === undefined).map((row) => row.id);
     if (missing.length > 0) throw insertedRowsNotReadBackError(object, missing, written.length);
-    return written.map((row, i) => this.formatOutput(object, byId.get(writtenKey(row, i))));
+    return found.map((row) => this.formatOutput(object, row));
   }
 
   /** The body of `SqlDriver#ensureSequencesTable`; the method's docblock there is its contract. */
