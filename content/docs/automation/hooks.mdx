@@ -127,9 +127,17 @@ await ctx.api.object('stock').update(
 );
 ```
 
-When the write also stores a computed value, `ctx.previous` in an `after*` hook
-is the record as the write replaced it, with what other people stored since the
-`before*` hooks ran.
+In an update of one record by its `id`, `ctx.previous` in an `after*` hook is the
+record as the write replaced it, with what other people stored since the
+`before*` hooks ran. So a hook or a flow that starts when a field changes starts
+for the save that changed it, and not again for another save at the same moment.
+Where the row cannot be locked (remote Turso / libSQL, MongoDB, the memory
+driver, an external object, or an object written outside a transaction that is
+open on another datasource) the record is read right before the write instead, so
+a save that lands between the two can still be missed.
+A write that names its records by a condition gives that only when it also stores
+a computed value; otherwise `ctx.previous` is the record as the `before*` hooks
+were handed it.
 
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
@@ -1048,15 +1056,20 @@ export const OrderBanner: Hook = {
 
 - **A caller with a language but no translation in it** gets what a refusal gives
   them: the translation in the app's `i18n.fallbackLocale` when it has one, else
-  the declared `message`. A caller who can read the language the app is written in
-  gets the declared `message` at once. The Localization setting is not asked, so
-  one answer stays in one language.
+  in its `defaultLocale`, else the declared `message`. A caller who can read the
+  language the app is written in gets the declared `message` at once. The
+  Localization setting is not asked, so one answer stays in one language.
+- **An app written in another language than its default** declares
+  `i18n.sourceLocale`. Without it the platform takes the declared messages to be
+  in `defaultLocale`: in an app written in English with `defaultLocale: 'zh-CN'`
+  and no `fallbackLocale`, a caller in English gets the Chinese translation. With
+  `sourceLocale: 'en'` they get the declared message.
 - **A run with no caller's language** gets the organization's: a job, a system
   write, a run a record change, a schedule or a webhook started, an anonymous
   request, and an AI client connected over stdio.
 - **A request that sends no `Accept-Language`** takes the Localization setting.
-  When nobody set one, it takes the setting's built-in value, `en-US`, even in an
-  app whose `i18n.defaultLocale` is another language. Refusals follow the same rule.
+  When nobody set one, it takes the app's `i18n.defaultLocale`, and English in an
+  app that declares none. Refusals follow the same rule.
 - **A run somebody else continues** keeps the language of the person who started
   it. When a person starts a flow and another approves its step, the hooks of the
   steps after it refuse, and answer a marked text, in the starter's language.

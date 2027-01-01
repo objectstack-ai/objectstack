@@ -96,13 +96,17 @@ const LATENCY_MS = 4;
 /**
  * The rounds one request may wait for. A kernel's first draft also reads what the
  * process keeps afterwards (the overlay indexes, the caller's grants).
+ *
+ * [#47837] The publish of an edit updates the live `sys_metadata` row by id, and
+ * that row is read again right before the statement: the after hooks (the audit
+ * trail) get as `previous` the row it replaced. A remote database holds no lock.
  */
 const MOST_ROUNDS = {
   'first draft of the kernel': 16,
   'new draft': 11,
   'new publish': 14,
   'edit draft': 11,
-  'edit publish': 15,
+  'edit publish': 16,
 } as const;
 
 type Statement = string | { sql: string; args?: unknown[] };
