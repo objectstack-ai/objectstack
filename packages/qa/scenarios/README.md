@@ -765,7 +765,8 @@ npx @objectstack/scenarios help                                      # the comma
   the agent's own write calls set (`agentSetOf`: a create's or update's `data`, a `run_action`'s `params`); a
   declared `asOf` value is matched against a run date only in a field the agent did not set.
 - **Run date** (`run-date.ts`): before a card runs, its dates move onto the day it starts. One whole-day
-  delta, `run date − asOf`, moves `asOf`, every ISO date under `run` and `iterate`, and the dates an `ask` writes
+  delta, `run date − asOf`, moves `asOf`, every ISO date under `run` and `iterate`, every month text there
+  (`2026-09`, to the month its day moves into, read on `asOf`'s day of the month), and the dates an `ask` writes
   in its text (ISO, English `[Weekday] D Month`, Chinese `M 月 D 日(周X)`, weekdays written again); the truths are
   computed again over the moved seed. The prompt's "today", the seeded rows, the timestamps the app's real clock
   stamps and the grader's expectations then agree, however long after `asOf` the run is. The card file is not
