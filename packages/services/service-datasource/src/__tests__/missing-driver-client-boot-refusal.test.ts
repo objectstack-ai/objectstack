@@ -43,11 +43,12 @@ import Module from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-// The factory loads the SQL driver (and knex with it) through a dynamic import
+// The factory loads the SQL drivers (and knex with them) through a dynamic import
 // inside `create()`. Paid here, at collection, so no case's clock measures a
 // cold load of the driver's whole module graph — clocked windows measure
 // behaviour, never loading.
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { DatasourceConnectionService, type ConnectionEngineLike } from '../datasource-connection-service.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import {
