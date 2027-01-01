@@ -634,8 +634,10 @@ describe('an unfinished field added to a read-only base object is held, not sent
     await addFromFormToolbar('Probe link', /^Lookup$/);
     await pressStudioSave();
 
-    expect(await screen.findByTestId('studio-held-message')).toHaveTextContent(
-      heldLine('engine.studio.held.needsTarget', 'Probe link'),
+    await waitFor(() =>
+      expect(screen.getByTestId('studio-held-message')).toHaveTextContent(
+        heldLine('engine.studio.held.needsTarget', 'Probe link'),
+      ),
     );
     expect(saves(), 'a Lookup with no target is not sent').toEqual([]);
     expect(screen.queryByTestId('studio-refusal')).toBeNull();
@@ -658,8 +660,10 @@ describe('an unfinished field added to a read-only base object is held, not sent
     await addFromFormToolbar('Probe pick', /^Picklist$/);
     await pressStudioSave();
 
-    expect(await screen.findByTestId('studio-held-message')).toHaveTextContent(
-      heldLine('engine.studio.held.needsOptions', 'Probe pick'),
+    await waitFor(() =>
+      expect(screen.getByTestId('studio-held-message')).toHaveTextContent(
+        heldLine('engine.studio.held.needsOptions', 'Probe pick'),
+      ),
     );
     expect(saves()).toEqual([]);
 
