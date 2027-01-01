@@ -85,8 +85,29 @@
  * Sequential is also deliberate for the writes: #2191 is this repo's standing
  * lesson that bursts of concurrent ref-creating requests race GitHub's backend.
  *
+ * ## `--probe` — which Releases of a version are missing (#47451)
+ *
+ * release.yml's audit asks this on every push, before it requests the backfill
+ * above. It used to ask for the pages of `@objectstack/cli` and
+ * `@objectstack/spec` alone. On 19.1.0 GitHub answered 500 to one other page,
+ * `@object-ui/i18n@19.1.0`, so 114 of 115 existed and every later push still
+ * said they were all present. The probe reads the whole group: every package
+ * of the tree `--root` names (the VERSION COMMIT's, as the npm probe's is)
+ * that ships a CHANGELOG.md, which is exactly the set the backfill writes, and
+ * the ADR-0087 D4 asset on the spec's Release. Three answers:
+ *
+ *   present   every one was seen.
+ *   missing   at least one is certainly absent (its by-tag read is a 404, or
+ *             the spec's Release carries no asset); `missing` names them.
+ *   unknown   none is known to be absent and a read failed: NOT MEASURED.
+ *             `unread` says what. ⛔ Never `present`, and nothing to backfill.
+ *
+ * It sends GETs only, and prints the JSON on stdout and one line for a human
+ * on stderr.
+ *
  * Run:
  *   node scripts/release-github-releases.mjs              # from release.yml
+ *   RELEASE_VERSION=V node scripts/release-github-releases.mjs --probe [--root DIR]
  *   node scripts/release-github-releases.mjs --self-test  # verify the logic
  *   node scripts/release-github-releases.mjs --dry-run    # plan + sizes only
  *
@@ -100,7 +121,7 @@
  *                     standard Actions context.
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from './invoked-as.mjs';
@@ -140,13 +161,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '14. Duplicate releases for one tag are reported, never deleted': 14,
   '15. The Release body is grouped by what the reader must do (ruling A)': 14,
   '16. A list that moves between page reads is one Release per id': 11,
+  '17. The probe: every Release the group owes, three answers': 11,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too. Raised 14 → 15 with the
 // grouping battery (maintainer ruling A, 2026-10-21, objectstack#25105), and
-// 15 → 16 with the moving-list battery.
-const SELF_TEST_BATTERY_FLOOR = 16;
+// 15 → 16 with the moving-list battery, 16 → 17 with the probe's.
+const SELF_TEST_BATTERY_FLOOR = 17;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1085,6 +1107,95 @@ export function describeDuplicates(audit) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Entry point
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** The asset ADR-0087 D4 attaches to the spec's Release, and that Release's package. */
+export const D4_ASSET = Object.freeze({ package: '@objectstack/spec', name: 'spec-changes.json' });
+
+/**
+ * Which of `tagNames` have no GitHub Release, and whether the D4 asset is
+ * attached (header, `--probe`). Read-only.
+ *
+ * The Releases list is read first because it answers a hundred tags at once:
+ * the version main carries heads it, so the walk stops at the first page
+ * holding none of them. The list is never the reason a tag is called missing:
+ * its pages can move between two reads (see `auditDuplicateReleases`), so a tag
+ * it did not show is asked for by tag, and only a 404 there says it is absent.
+ *
+ * @param {object} opts
+ * @param {ReturnType<typeof createReleasesClient>} opts.client
+ * @param {string[]} opts.tagNames
+ * @param {string} [opts.assetTag] the tag whose Release must carry `D4_ASSET.name`
+ * @param {number} [opts.perPage]
+ * @param {number} [opts.maxPages]
+ * @returns {Promise<{ state: 'present' | 'missing' | 'unknown'; checked: number; missing: string[]; unread: string[] }>}
+ */
+export async function probeReleases({ client, tagNames, assetTag, perPage = AUDIT_PER_PAGE, maxPages = AUDIT_MAX_PAGES }) {
+  if (tagNames.length === 0) throw new Error('no package owes a Release — an empty set would read as "all present"');
+  const wanted = new Set(tagNames);
+  /** @type {Map<string, Set<string>>} tag -> the asset names seen on it */
+  const seen = new Map();
+  const note = (tagName, rel) => {
+    const assets = seen.get(tagName) ?? new Set();
+    for (const a of rel.assets ?? []) assets.add(a.name);
+    seen.set(tagName, assets);
+  };
+  const missing = [];
+  const unread = [];
+  const reason = (err) => (err instanceof Error ? err.message : String(err));
+
+  try {
+    for (let page = 1; page <= maxPages && seen.size < wanted.size; page += 1) {
+      const releases = await client.listPage({ page, perPage });
+      if (!Array.isArray(releases)) throw new Error(`GET releases page ${page} answered no list`);
+      const hits = releases.filter((rel) => wanted.has(rel.tag_name) && rel.draft !== true);
+      for (const rel of hits) note(rel.tag_name, rel);
+      if (hits.length === 0 || releases.length < perPage) break;
+    }
+  } catch (err) {
+    return { state: 'unknown', checked: tagNames.length, missing, unread: [`the Releases list: ${reason(err)}`] };
+  }
+
+  for (const tagName of tagNames) {
+    if (seen.has(tagName)) continue;
+    try {
+      const rel = await client.findByTag(tagName);
+      if (rel && rel.draft !== true) note(tagName, rel);
+      else missing.push(tagName);
+    } catch (err) {
+      unread.push(`${tagName}: ${reason(err)}`);
+    }
+  }
+  if (assetTag && seen.has(assetTag) && !seen.get(assetTag).has(D4_ASSET.name)) {
+    missing.push(`${D4_ASSET.name} on ${assetTag}`);
+  }
+  const state = missing.length > 0 ? 'missing' : unread.length > 0 ? 'unknown' : 'present';
+  return { state, checked: tagNames.length, missing, unread };
+}
+
+/** `--probe`: the JSON on stdout, one line for a human on stderr. */
+async function probeMain({ root }) {
+  const version = process.env.RELEASE_VERSION;
+  if (!version) throw new Error('--probe needs RELEASE_VERSION — the version whose GitHub Releases it is asked about');
+  const repository = process.env.GITHUB_REPOSITORY;
+  if (!repository) throw new Error('GITHUB_REPOSITORY is required');
+  // `planRelease` skips a package with no CHANGELOG.md, so none is owed here.
+  const tagNames = resolveReleaseTargets({ releaseVersion: version, packages: listWorkspacePackages(root) })
+    .filter((target) => existsSync(join(target.dir, 'CHANGELOG.md')))
+    .map((target) => `${target.name}@${target.version}`);
+  const client = createReleasesClient({
+    apiUrl: process.env.GITHUB_API_URL || 'https://api.github.com',
+    repository,
+    token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '',
+  });
+  const answer = { version, ...(await probeReleases({ client, tagNames, assetTag: `${D4_ASSET.package}@${version}` })) };
+  const rest = [...answer.missing, ...answer.unread];
+  console.error(
+    `probe: GitHub Releases of ${version}: ${answer.state}, ${answer.checked} owed` +
+      `${rest.length ? `; ${answer.missing.length} missing, ${answer.unread.length} unread: ${rest.slice(0, 5).join(', ')}` : ''}` +
+      `${rest.length > 5 ? `, and ${rest.length - 5} more` : ''}.`,
+  );
+  console.log(JSON.stringify(answer));
+}
 
 async function main({ dryRun = false } = {}) {
   const repository = process.env.GITHUB_REPOSITORY;
@@ -2052,6 +2163,81 @@ async function selfTest() {
     );
   }
 
+  // ── 17. `--probe`: which Releases of a version are missing ──────────────
+  // The 19.1.0 shape: GitHub answered 500 to one page's create, the two anchors
+  // the audit used to read exist, and every later push called the set complete.
+  battery('17. The probe: every Release the group owes, three answers');
+  {
+    const PER = 4;
+    const version = ['@object-ui/fields', '@object-ui/i18n', '@object-ui/types', '@objectstack/cli', '@objectstack/runtime', '@objectstack/spec'].map(
+      (name, i) => ({
+        id: 9001 + i,
+        tag_name: `${name}@19.1.0`,
+        created_at: STUB_TAG_DATE,
+        assets: name === '@objectstack/spec' ? [{ name: 'spec-changes.json' }] : [],
+      }),
+    );
+    const tagNames = version.map((r) => r.tag_name);
+    const assetTag = '@objectstack/spec@19.1.0';
+    const lost = '@object-ui/i18n@19.1.0';
+    const without = (tag) => version.filter((r) => r.tag_name !== tag);
+    // `broken`: the GETs answered 503 instead, everything else as the stub has it.
+    const probeOver = async (rels, { broken = () => false, ...stubOptions } = {}) => {
+      const stub = stubFetch({ seed: [...rels, ...olderVersion], ...stubOptions });
+      const impl = async (url, init) => (broken(String(url)) ? stubResponse(503, { message: 'unavailable' }) : stub.impl(url, init));
+      const answer = await probeReleases({ client: clientOver({ impl }), tagNames, assetTag, perPage: PER });
+      return { ...answer, calls: stub.calls };
+    };
+    const isList = (url) => url.includes('/releases?');
+    const isTag = (tag) => (url) => url.endsWith(`/tags/${encodeURIComponent(tag)}`);
+    const show = (a) => `${a.state}, missing ${JSON.stringify(a.missing)}, unread ${JSON.stringify(a.unread)}`;
+
+    const hole = await probeOver(without(lost));
+    assert(hole.state === 'missing' && hole.missing.join() === lost && hole.checked === 6, `the one page nobody made is named, both anchors present (got ${show(hole)})`);
+    assert(
+      hole.calls.filter((c) => c.url.includes('/tags/')).length === 1 && hole.calls.every((c) => c.method === 'GET'),
+      'only the tag the list did not show is asked for by tag, and nothing is written',
+    );
+    const whole = await probeOver(version);
+    assert(
+      whole.state === 'present' && whole.missing.length === 0 && whole.calls.every((c) => isList(c.url)),
+      `every page there: present, off the list alone (got ${show(whole)})`,
+    );
+    const none = await probeOver([]);
+    assert(none.state === 'missing' && none.missing.join() === tagNames.join() && none.calls.filter((c) => isList(c.url)).length === 1, `no page yet: all are named, after one list page (got ${show(none)})`);
+    const moved = await probeOver(version, {
+      listMoves: (ordered, page, perPage) => {
+        if (page < 2) return ordered;
+        const next = [...ordered];
+        [next[perPage - 1], next[perPage]] = [next[perPage], next[perPage - 1]];
+        return next;
+      },
+    });
+    assert(
+      moved.state === 'present' && moved.calls.some((c) => c.url.includes('/tags/')),
+      `a page the moving list served to nobody is found by tag, not called missing (got ${show(moved)})`,
+    );
+
+    const listDown = await probeOver(version, { broken: isList });
+    assert(listDown.state === 'unknown' && listDown.missing.length === 0 && listDown.unread[0]?.includes('503'), `the list unreadable: unknown, never present (got ${show(listDown)})`);
+    const tagDown = await probeOver(without(lost), { broken: isTag(lost) });
+    assert(tagDown.state === 'unknown' && tagDown.missing.length === 0 && tagDown.unread[0]?.startsWith(`${lost}: `), `the one unseen tag unreadable: unknown, never present and never missing (got ${show(tagDown)})`);
+    const both = await probeOver(without(lost).filter((r) => r.tag_name !== '@object-ui/types@19.1.0'), { broken: isTag(lost) });
+    assert(both.state === 'missing' && both.missing.join() === '@object-ui/types@19.1.0' && both.unread.length === 1, `one certainly absent beside one unread: missing, and the unread one is not named as absent (got ${show(both)})`);
+
+    const bare = await probeOver(version.map((r) => ({ ...r, assets: [] })));
+    assert(bare.state === 'missing' && bare.missing.join() === `spec-changes.json on ${assetTag}`, `the spec's Release without its D4 asset is missing the asset (got ${show(bare)})`);
+    const draft = await probeOver(version.map((r) => (r.tag_name === lost ? { ...r, draft: true } : r)));
+    assert(draft.state === 'missing' && draft.missing.join() === lost, `a draft is not a page (got ${show(draft)})`);
+    let refusedEmpty = false;
+    try {
+      await probeReleases({ client: clientOver(stubFetch()), tagNames: [] });
+    } catch {
+      refusedEmpty = true;
+    }
+    assert(refusedEmpty, 'an empty set is refused, never "all present"');
+  }
+
   // ── 15. The Release body is grouped by what the reader must do (ruling A) ─
   battery('15. The Release body is grouped by what the reader must do (ruling A)');
   {
@@ -2210,6 +2396,10 @@ if (invokedDirectly) {
         );
         process.exit(1);
       }
+    } else if (process.argv.includes('--probe')) {
+      const at = process.argv.indexOf('--root');
+      if (at !== -1 && !process.argv[at + 1]) throw new Error('--root needs a directory');
+      await probeMain({ root: at === -1 ? REPO_ROOT : resolve(process.argv[at + 1]) });
     } else {
       await main({ dryRun: process.argv.includes('--dry-run') });
     }
