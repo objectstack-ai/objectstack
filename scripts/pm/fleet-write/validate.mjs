@@ -434,6 +434,8 @@ import {
   dispatchInputsOnTheWire,
   workflowDispatchEntry,
   failedJobNames,
+  rerunCancelCauses,
+  rerunCancelKind,
   rerunFailedFenceFailures,
   rerunFailedWorkflows,
   rerunFailedFenceText,
@@ -1266,7 +1268,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the workflow_dispatch row: a closed allowlist of files matched whole, each with its closed inputs, ref main alone, a stroke of exactly that one action, actions write minted for that stroke alone, and the dispatch call and the failed-jobs re-run the ONLY actions paths any row reaches': 18,
   "the release.yml entry: refresh_version_pr true and nothing beside it — force, false, absent, a string or any other input refused by name; the wire spells the table's value as a string; every entry's inputs declared on disk; and the file's own guards, evaluated, start the bookkeeping lane alone": 22,
   "the workflow table keyed by repository: cloud's deploy-staging.yml dispatchable on cloud alone with apps affected alone and its test.yml with force_tests true alone, on main alone; a file judged against the stroke's own repository, so a name one repository lists is refused on every other and a repository with no entry starts nothing; the token minted for that ONE repository; and this repository's entries unchanged": 18,
-  "the run_rerun_failed row: run_id alone, a positive integer, nothing that widens it; one bodiless POST to the run's rerun-failed-jobs; a stroke of exactly that one action; actions write minted for that stroke and EMPTY for every other, through the workflow's existing input; the five fences on the run and its pull, each accepted and refused — the head by the pull's own answer, never the run's embedded copy, and a run naming no pull refused by name; the read-back's judgment; and every other actions path still refused": 36,
+  "the run_rerun_failed row: run_id alone, a positive integer, nothing that widens it; one bodiless POST to the run's rerun-failed-jobs; a stroke of exactly that one action; actions write minted for that stroke and EMPTY for every other, through the workflow's existing input; the five fences on the run and its pull, each accepted and refused — the head by the pull's own answer, never the run's embedded copy, and a run naming no pull refused by name; the read-back's judgment; and every other actions path still refused": 45,
   "the pr_enqueue_front row: pull and expected_head_sha, a full sha, and nothing that widens them; ONE enqueuePullRequest mutation with jump true and the expected head, the pull's node id read first; a stroke of exactly that one action; merge-queues write minted for that stroke and EMPTY for every other, through the workflow's own input; contents and workflows its literal alsoSpends; the fences on the pull and its queue named and left to the executor": 10,
   "the pr_dequeue row: pull, expected_head_sha, a cause from the closed three and a bounded reason, and nothing that widens them; ONE dequeuePullRequest mutation behind the pull's node id; a stroke of exactly that one action; merge-queues write minted for that stroke, EMPTY for every other; contents, issues and pull-requests its literal alsoSpends; the fences on the pull, its queue and the cause named and left to the executor": 11,
   "the hierarchy rows: sub_issue_add and sub_issue_remove name a parent and a child by NUMBER — two different positive integers and nothing that widens them; one POST to the parent's sub_issues and one DELETE to its sub_issue, the body left to the executor; issues write, riding any stroke on the literal grants; the fences on the two cards, each accepted and refused — an issue on the repository, never a pull or a transferred card, the child free of any other parent or listed by this one; and the read-back's judgment by the child's id": 23,
@@ -1966,6 +1968,30 @@ export async function selfTest() {
     ];
     const failed = failedJobNames(attempt1);
     t('the baseline: the jobs attempt 1 failed, by name — the shard and the aggregate that needs it; a pass or a skip is not one', failed, ['Test Core (3/6)', 'Test Core']);
+    // A run GitHub calls `cancelled`: what it wrote on the cancelled jobs' check runs, as the annotations endpoint answers it.
+    const said = (...messages) => messages.map((message) => ({ path: '.github', annotation_level: 'failure', message }));
+    const LIMIT = 'The job has exceeded the maximum execution time of 30m0s';
+    const REPLACED = 'Canceling since a higher priority waiting request for ci-CI-pull_request-47463 exists';
+    const PERSON = 'The run was canceled by @octocat.';
+    const STOPPED = 'The operation was canceled.';
+    t('what ended a cancelled job: its time limit with the machine lost (run 53187290245) and alive (53157802495); a newer run (52994602797); a person; no annotation; a text that only quotes the limit', [said(LIMIT), said(LIMIT, STOPPED), said(REPLACED, STOPPED), said(PERSON), [], said(`log: ${LIMIT}`)].map(rerunCancelKind), ['limit', 'limit', 'replaced', 'person', 'unexplained', 'unexplained']);
+    t('⛔ …a job that names its limit AND a newer run or a person is not at its limit, in either order', [said(LIMIT, REPLACED), said(REPLACED, LIMIT), said(LIMIT, PERSON)].map(rerunCancelKind), ['replaced', 'replaced', 'person']);
+    const LIMITED = { id: 164710927415, name: 'Test UI (10/16)', kind: 'limit' };
+    const causesOf = (...kinds) => kinds.map((kind, i) => ({ id: i + 1, name: `job ${i + 1}`, kind }));
+    const cancelledWith = (causes, patch = {}, pull = PULL) => rerunFailedFenceFailures({ ...MEASURED, conclusion: 'cancelled', ...patch }, pull, REPO, causes);
+    t('fence failed, accepted: a run that reads cancelled where its one cancelled job, or every one of them, was ended by its own time limit', [cancelledWith([LIMITED]), cancelledWith(causesOf('limit', 'limit', 'limit'))], [[], []]);
+    t('⛔ fence failed, refused: cancelled by a newer run, by a person, for no reason on record; a limit beside any of them; no cancelled job; the causes not read — each naming the failed fence alone', [causesOf('replaced'), causesOf('person'), causesOf('unexplained'), causesOf('limit', 'replaced'), causesOf('person', 'limit'), causesOf('limit', 'unexplained'), [], null].map((causes) => cancelledWith(causes).map((f) => f.fence)), Array(8).fill(['failed']));
+    t('…the refusal says which kind of cancel it saw, and on which job', [rerunFailedFenceText(cancelledWith([{ ...LIMITED }, { id: 2, name: 'Lint UI', kind: 'replaced' }])).includes('conclusion cancelled: 1 job(s) ended by its own time limit (Test UI (10/16)) and 1 job(s) replaced by a newer run (Lint UI)'), rerunFailedFenceText(cancelledWith(causesOf('person'))).includes('cancelled by a person (job 1)'), rerunFailedFenceText(cancelledWith(null)).includes('conclusion cancelled: why was not read')], [true, true, true]);
+    t('⛔ …and a time limit opens no other fence, nor another conclusion: attempt 2, a push run, a stale head, a run still going, one that succeeded', [cancelledWith([LIMITED], { run_attempt: 2 }), cancelledWith([LIMITED], { event: 'push' }), cancelledWith([LIMITED], {}, { ...PULL, head: { sha: MOVED } }), cancelledWith([LIMITED], { status: 'in_progress' }), cancelledWith([LIMITED], { conclusion: 'success' })].map((fs) => fs.map((f) => f.fence)), [['once'], ['event'], ['head'], ['failed'], ['failed']]);
+    const cutJobs = [{ id: LIMITED.id, name: LIMITED.name, status: 'completed', conclusion: 'cancelled' }, { id: 5, name: 'Test UI', status: 'completed', conclusion: 'failure' }, { id: 6, name: 'Lint UI', status: 'completed', conclusion: 'cancelled' }, { id: 7, name: 'Build Core', status: 'completed', conclusion: 'success' }];
+    t('the baseline counts a job at its limit beside one that failed, and no job cancelled for another reason', [failedJobNames(cutJobs, [LIMITED, { id: 6, name: 'Lint UI', kind: 'replaced' }]), failedJobNames(cutJobs)], [['Test UI (10/16)', 'Test UI'], ['Test UI']]);
+    const causesRead = [];
+    const reader = (answers) => async (path) => { causesRead.push(path); return { detail: '', ...(answers[Number(/check-runs\/(\d+)\//.exec(path)[1])] ?? { status: 404, json: null }) }; };
+    const read = await rerunCancelCauses(REPO, cutJobs, reader({ [LIMITED.id]: { status: 200, json: said(LIMIT) }, 6: { status: 200, json: said(REPLACED) } }));
+    t("why each cancelled job ended is read on that job's own check run, one read each, and on no other job", [read, causesRead], [{ causes: [LIMITED, { id: 6, name: 'Lint UI', kind: 'replaced' }] }, [LIMITED.id, 6].map((id) => `/repos/${REPO}/check-runs/${id}/annotations?per_page=100`)]);
+    const unreadable = [];
+    for (const answer of [{ status: 403, json: { message: 'Resource not accessible by integration' } }, { status: 0, json: null }, { status: 200, json: null }, { status: 200, json: Array(100).fill(said(LIMIT)[0]) }]) unreadable.push(await rerunCancelCauses(REPO, [cutJobs[0]], reader({ [LIMITED.id]: answer })));
+    t('⛔ annotations that are refused, never answered, malformed or a full page are a failed read naming the job, never a cause', unreadable.map((r) => ['causes' in r, r.fail?.includes('why `Test UI (10/16)` was cancelled could not be read')]), Array(4).fill([false, true]));
     const rerunMoment = [
       { id: 119642047246, name: 'Test Core (3/6)', run_attempt: 2, status: 'queued', conclusion: null },
       { id: 119642048282, name: 'Test Core (1/6)', run_attempt: 2, status: 'completed', conclusion: 'success' },

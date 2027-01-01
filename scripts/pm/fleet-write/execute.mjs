@@ -136,16 +136,17 @@
  * the run, so this file is where they are AUTHORITATIVE
  * (`rerunFailedPreflight`). It first reads the job list of the run's attempt
  * 1, which is the read-back's baseline: the names of the jobs that concluded
- * `failure`. It then reads `GET /repos/{repo}/actions/runs/{run_id}` and, for
- * the pull the run names (`pull_requests[0].number`), that pull's own
+ * `failure` or ended at their own time limit. Which cancelled job did is read
+ * on its check run (`rerunCancelCauses`), one GET per cancelled job. It then
+ * reads `GET /repos/{repo}/actions/runs/{run_id}` and, for the pull the run names (`pull_requests[0].number`), that pull's own
  * `GET /repos/{repo}/pulls/{n}` — the last two requests before the POST — and
  * judges the five fences on those answers. The head fence compares the run's
  * `head_sha` with the pull's CURRENT head from that GET, never with the copy
  * the run embeds, and a run naming no pull is refused by name without a pull
  * read. A run or pull that could not be read, a fence that fails (every
- * failing one named, with what was read), a baseline that could not be read
- * whole, or a baseline with no failed job stops the action with the POST NOT
- * SENT: its row says `not sent`, zero writes, exit 5. A run re-run, or a pull
+ * failing one named, with what was read), a baseline or a cancelled job's
+ * annotations that could not be read whole, or a baseline with no such job
+ * stops the action with the POST NOT SENT: its row says `not sent`, zero writes, exit 5. A run re-run, or a pull
  * pushed to, by anyone between the seat's request and these reads is refused
  * here. ⛔ The seat wrapper's earlier check is advisory and is never trusted
  * in place of this one.
@@ -776,6 +777,7 @@ import {
   dequeueReadBack,
   mergeQueueOf,
   failedJobNames,
+  rerunCancelCauses,
   rerunFailedFenceFailures,
   rerunFailedFenceText,
   rerunFailedLandedText,
@@ -1052,15 +1054,16 @@ async function readAttemptJobs(repo, runId, attempt, api, t) {
 }
 
 /**
- * The fences, AUTHORITATIVE (header: "The failed-jobs re-run"): attempt 1's job list (the read-back's baseline),
- * then the run, then the pull it names — the last two reads before the POST — judged against
- * `RERUN_FAILED_FENCES`. The pull's head is the pull's OWN answer, never the run's embedded copy. Returns
+ * The fences, AUTHORITATIVE (header: "The failed-jobs re-run"): attempt 1's job list (the read-back's baseline) and
+ * why each cancelled job of it ended, then the run, then the pull it names — the last two reads before the POST —
+ * judged against `RERUN_FAILED_FENCES`. The pull's head is the pull's OWN answer, never the run's embedded copy. Returns
  * `{ run, pull, failed }` to send, or `{ fail: why }` — the sentence the row prints, the POST NOT SENT. Never throws
  * on a status.
  */
 export async function rerunFailedPreflight(req, payload, api, t) {
   const { runId } = req.rerunFailed;
   const baseline = await readAttemptJobs(payload.repo, runId, RERUN_FAILED_ATTEMPT, api, t);
+  const cancelled = baseline.fail ? { fail: baseline.fail.why } : await rerunCancelCauses(payload.repo, baseline.jobs, (path) => rest(api, path, {}, t));
   const run = await rest(api, `/repos/${payload.repo}/actions/runs/${runId}`, {}, t);
   if (run.status !== 200 || !run.json || typeof run.json !== 'object') {
     return { fail: `${run.call} -> HTTP ${run.status}${run.detail ? ` (${run.detail})` : ''}: the run could not be read, so its fences were not judged — nothing sent` };
@@ -1075,11 +1078,11 @@ export async function rerunFailedPreflight(req, payload, api, t) {
     }
     pull = p.json;
   }
-  const failures = rerunFailedFenceFailures(run.json, pull, payload.repo);
-  if (failures.length) return { fail: `REFUSED at the relay's fence on run ${runId}, nothing sent — ${rerunFailedFenceText(failures)}` };
-  if (baseline.fail) return { fail: `${baseline.fail.why}, so the read-back has no baseline — nothing sent` };
-  const failed = failedJobNames(baseline.jobs);
-  if (!failed.length) return { fail: `attempt ${RERUN_FAILED_ATTEMPT} of run ${runId} lists ${baseline.jobs.length} job(s) and none concluded failure, so a re-run's read-back would have nothing to confirm — nothing sent` };
+  const failures = rerunFailedFenceFailures(run.json, pull, payload.repo, cancelled.causes ?? null);
+  if (failures.length) return { fail: `REFUSED at the relay's fence on run ${runId}, nothing sent — ${rerunFailedFenceText(failures)}${cancelled.fail ? `; ${cancelled.fail}` : ''}` };
+  if (cancelled.fail) return { fail: `${cancelled.fail}, so the read-back has no baseline — nothing sent` };
+  const failed = failedJobNames(baseline.jobs, cancelled.causes);
+  if (!failed.length) return { fail: `attempt ${RERUN_FAILED_ATTEMPT} of run ${runId} lists ${baseline.jobs.length} job(s) and none concluded failure or ended at its time limit, so a re-run's read-back would have nothing to confirm — nothing sent` };
   return { run: run.json, pull, failed };
 }
 
@@ -2489,7 +2492,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // nothing is read or sent after the flip or the create, on a Tier H diff too.
   [PR_READY_QUIET_BATTERY]: 9,
   // 17 → 21 with the head fence: a stale head, the embedded copy never trusted, a run naming no pull, a pull unread.
-  "the run_rerun_failed: the five fences judged HERE on the run and its pull, read immediately before ONE bodiless POST — the pull's current head by its own GET, never the run's embedded copy, and a run naming no pull refused by name; each refused with the POST not sent and accepted on the measured run; a run, pull, baseline or fence that fails is zero writes; the 201 confirmed only by reading attempt 2 back with its failed jobs queued or in progress, naming their job ids; attempt 2 never seen, a failed job completed, or a job list unread is FAILED; no annotation": 21,
+  "the run_rerun_failed: the five fences judged HERE on the run and its pull, read immediately before ONE bodiless POST — the pull's current head by its own GET, never the run's embedded copy, and a run naming no pull refused by name; each refused with the POST not sent and accepted on the measured run; a run, pull, baseline or fence that fails is zero writes; the 201 confirmed only by reading attempt 2 back with its failed jobs queued or in progress, naming their job ids; attempt 2 never seen, a failed job completed, or a job list unread is FAILED; no annotation": 27,
   "the pr_enqueue_front: the pull's own GET, its whole file list and its base's queue read immediately before ONE enqueuePullRequest mutation with jump true and the expected head — open, ready, its head, not Version Packages, no governed path, at most the human-merge line count, a queue read whole with no jumped entry; each fence refused with the mutation not sent; GraphQL errors FAILED naming the missing grant; the 200 confirmed only by reading the queue back with the pull jumped and nothing ahead; queued without the jump or behind another is FAILED, never re-sent; the queue read unpaced; no annotation": 21,
   // 9 → 12 with a carrying comment that opens with a seat signature refused, its other way, and no reader carrying nothing;
   // the other way flipped (still 12) when a signature on ANY line refused the carry, not only the first.
@@ -3079,6 +3082,33 @@ export async function selfTest() {
       clock = 0;
       const blind = await run(stroke, { ...happy, [A2]: { status: 502, json: { message: 'Bad Gateway' } } }, timing);
       t('⛔ an attempt-2 job list that never answers is a FAILED action, UNCONFIRMED, naming the read', [blind.exit, blind.rows[0]?.result.includes("attempt 2's job list could not be read"), blind.rows[0]?.result.includes('UNCONFIRMED')], [EXIT_ACTION_FAILED, true, true]);
+      // A run GitHub calls `cancelled` (the shape of run 53187290245): one shard ended at its limit, and the aggregate that needs it failed.
+      const CUT = 164710927415;
+      const NOTES = `GET /repos/${REPO}/check-runs/${CUT}/annotations`;
+      const said = (...messages) => ({ status: 200, json: messages.map((message) => ({ path: '.github', annotation_level: 'failure', message })) });
+      const LIMIT = 'The job has exceeded the maximum execution time of 30m0s';
+      const REPLACED = 'Canceling since a higher priority waiting request for ci-CI-pull_request-47463 exists';
+      const cutJobs = (...more) => ({ status: 200, json: { total_count: 2 + more.length, jobs: [{ id: CUT, name: 'Test UI (10/16)', run_attempt: 1, status: 'completed', conclusion: 'cancelled' }, { id: 5, name: 'Test UI', run_attempt: 1, status: 'completed', conclusion: 'failure' }, ...more] } });
+      const again = (...names) => ({ status: 200, json: { total_count: names.length, jobs: names.map((name, i) => ({ id: 900 + i, name, run_attempt: 2, status: 'queued', conclusion: null })) } });
+      const cut = { ...happy, [A1]: cutJobs(), [NOTES]: said(LIMIT), [RUN_GET]: [runAt({ conclusion: 'cancelled' }), attempt2Run], [A2]: again('Test UI (10/16)') };
+      clock = 0;
+      const limited = await run(stroke, cut, timing);
+      t("⭐ a run that reads cancelled because a job met its time limit is re-run: the reason read on that job's check run before the run and the pull, then ONE POST, and the read-back looks for the job at its limit beside the one that failed", [limited.exit, limited.seen.map((s) => s.call), limited.rows[0]?.result], [EXIT_OK, [PERM, A1, NOTES, RUN_GET, PULL_GET, RERUN, RUN_GET, A2], 'attempt 2 · re-run: `Test UI (10/16)` job 900 queued · not listed yet: `Test UI` (a job is listed when its needs finish)'], limited.logs.join(' | '));
+      const both = await run(stroke, { ...cut, [RUN_GET]: [runAt(), attempt2Run], [A2]: again('Test UI (10/16)', 'Test UI') }, timing);
+      t('…a run that reads failure and holds a job at its limit: both are expected in attempt 2', [both.exit, both.rows[0]?.result], [EXIT_OK, 'attempt 2 · re-run: `Test UI (10/16)` job 900 queued, `Test UI` job 901 queued']);
+      const stopped = async (answers) => {
+        const r = await run(stroke, { ...cut, [RUN_GET]: runAt({ conclusion: 'cancelled' }), ...answers });
+        return [r.exit, writes(r.seen).length, r.rows[0]?.status, r.rows[0]?.result ?? ''];
+      };
+      const refusedFor = (r, text) => [...r.slice(0, 3), r[3].includes('fence `failed`') && r[3].includes(text)];
+      t('⛔ fence failed, refused HERE: a run cancelled by a newer run, by a person, or for no reason on record — zero writes, the POST not sent, the kind named', [refusedFor(await stopped({ [NOTES]: said(REPLACED) }), 'replaced by a newer run (Test UI (10/16))'), refusedFor(await stopped({ [NOTES]: said('The run was canceled by @octocat.') }), 'cancelled by a person'), refusedFor(await stopped({ [NOTES]: said() }), 'cancelled with no reason on record')], Array(3).fill([EXIT_ACTION_FAILED, 0, 'not sent', true]));
+      const mixed = { [A1]: cutJobs({ id: 6, name: 'Lint UI', run_attempt: 1, status: 'completed', conclusion: 'cancelled' }), [`GET /repos/${REPO}/check-runs/6/annotations`]: said(REPLACED) };
+      t('⛔ …and one that holds a job at its limit AND a job cancelled for another reason', refusedFor(await stopped(mixed), 'ended by its own time limit (Test UI (10/16)) and 1 job(s) replaced by a newer run (Lint UI)'), [EXIT_ACTION_FAILED, 0, 'not sent', true]);
+      const denied403 = { [NOTES]: { status: 403, json: { message: 'Resource not accessible by integration' } } };
+      const unsaid = [await stopped(denied403), await stopped({ ...denied403, [RUN_GET]: runAt() })];
+      t('⛔ annotations that cannot be read are a refusal, never a pass, on a cancelled run and on a failed one: zero writes, the POST not sent, the read named', unsaid.map((r) => [...r.slice(0, 3), r[3].includes('why `Test UI (10/16)` was cancelled could not be read')]), Array(2).fill([EXIT_ACTION_FAILED, 0, 'not sent', true]));
+      const cutStale = await run(stroke, { ...cut, [PULL_GET]: pullAt(MOVED) });
+      t('⛔ a job at its limit opens no other fence: a stale head is refused by the head fence alone', [cutStale.exit, writes(cutStale.seen).length, cutStale.rows[0]?.result.includes('fence `head`'), cutStale.rows[0]?.result.includes('fence `failed`')], [EXIT_ACTION_FAILED, 0, true, false]);
       const beside = await run(base([{ op: 'run_rerun_failed', run_id: RUN }, { op: 'comment', issue: 1, body: 'x' }]), happy);
       const stringId = await run(base([{ op: 'run_rerun_failed', run_id: String(RUN) }]), happy);
       t('⛔ the validator is the executor\'s gate too: beside another action, or with run_id a string, refused with ZERO requests, exit 2', [[beside.exit, beside.seen.length], [stringId.exit, stringId.seen.length]], [[EXIT_REFUSED, 0], [EXIT_REFUSED, 0]]);
