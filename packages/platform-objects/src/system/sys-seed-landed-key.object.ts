@@ -25,9 +25,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * id the seed AUTHORED, not the per-organization id a replay may give the row
  * (#21665), so it reads the same in every organization.
  *
- * `record_id` (#47862) is the row the load CREATED for the key, and the one thing
- * that tells it from a row a person entered under the same key after the seed's
- * own was deleted. A load that only matched a row writes none, and a load that
+ * `record_id` (#47862) is the row the load CREATED for the key. With the audit log
+ * it tells that row from one a person entered under the same key, or under the
+ * same id, after the seed's own was deleted. A load that only matched a row writes none, and a load that
  * creates the row again writes the new id. The sample-data purge, count and
  * listing of `@objectstack/cloud-connection` read it.
  *
