@@ -29,7 +29,7 @@ import {
 import { RealtimePresenceSchema, TransportProtocol } from './realtime.zod';
 import { ObjectPermissionSchema, EffectiveObjectPermissionSchema, FieldPermissionSchema } from '../security/permission.zod';
 import { ActionDescriptorSchema } from '../automation/node-executor.zod';
-import { FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '../automation/at-rest-tolerance';
+import { APPROVER_ORGANIZATION_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '../automation/at-rest-tolerance';
 import { ServedTranslationDataSchema, LocaleSchema } from '../system/translation.zod';
 import { PushVendorSchema } from '../system/push-config.zod';
 import { PUSH_DEVICE_PLATFORMS } from '../system/push-device-platform';
@@ -323,13 +323,14 @@ export const FlowRegistrationRefusalSchema = lazySchema(() => z.object({
  * registration status serves it.
  */
 export const FlowRegistrationAtRestFindingSchema = lazySchema(() => z.object({
-  ruleId: z.enum([FLOW_SEQUENTIAL_PAUSE_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID]).describe(
+  ruleId: z.enum([FLOW_SEQUENTIAL_PAUSE_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, APPROVER_ORGANIZATION_RULE_ID]).describe(
     'The rule\'s id: the id of its D3 semantic migration entry, one of the flow rules of `AT_REST_TOLERATED_RULES` '
-    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`).',
+    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`, '
+    + '`approval-approver-organization-retired`).',
   ),
   path: z.string().describe('Where in the flow the rule hit, dotted (`edges.1`).'),
   message: z.string().describe(
-    'The engine\'s warning, verbatim: the rule\'s own sentence naming the node and the edges, what the armed '
+    'The engine\'s warning, verbatim: the rule\'s own sentence naming the place in the flow, what the armed '
     + 'flow does at run time, and that its next save is refused. Render it as sent; do not parse it.',
   ),
 }));

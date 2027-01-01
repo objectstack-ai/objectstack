@@ -35,7 +35,9 @@
  * os-zhuang's approval of PR #46373), the retired value
  * `ownership: 'business_unit'` of an object (ADR-0117 D1), which the conversion
  * leaves on a private object, and on one that declares its own `owner_id`,
- * because a person has to choose what replaces it.
+ * because a person has to choose what replaces it; and, added by #44088, the
+ * retired key `organization` of an approver (ADR-0105 D9), which no conversion
+ * removes, because a person has to name whom the step asks instead.
  * Each id is the id of the rule's D3
  * semantic migration entry, so a finding, the upgrade guide and the stored
  * preview's TODO line share one name. A later rule joins by reporting through
@@ -44,6 +46,9 @@
  * a wrong type) is never in it: such a body has no meaning to load. A retired
  * value is not one while the platform still reads it: `'business_unit'` still
  * answers "no owner the platform can read" (`data/private-object-owner.ts`).
+ * Nor is a retired key whose whole effect the platform still answers: the
+ * approval node refuses a step that carries `organization`, as it did under
+ * every posture a deployment can request, and the rest of the flow never read it.
  *
  * ## The posture is the caller's, and explicit
  *
@@ -101,12 +106,19 @@ export const BOOK_INCLUDE_QUESTION_MARK_RULE_ID = 'book-include-question-mark-re
 export const OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID = 'object-ownership-business-unit-retired' as const;
 
 /**
+ * The retired approver key (#44088): `organization` on an approver of an
+ * `approval` node, which looked the approver up in another organization. Its D3
+ * entry's id.
+ */
+export const APPROVER_ORGANIZATION_RULE_ID = 'approval-approver-organization-retired' as const;
+
+/**
  * The tightening rules a body at rest is loaded past with a finding — exactly
  * these: the two flow rules the ruling's implementing order named, the book
  * `include` pattern rule, the dashboard widget-id rule, whose id
  * (`ui-dashboard-widget-duplicate-id-refused`) is declared beside its
- * predicate in `ui/duplicate-widget-ids.ts` (see the module header), and the
- * retired object ownership value. Each is a
+ * predicate in `ui/duplicate-widget-ids.ts` (see the module header), the
+ * retired object ownership value, and the retired approver key. Each is a
  * D3 semantic migration entry's id.
  */
 export const AT_REST_TOLERATED_RULES = Object.freeze([
@@ -115,6 +127,7 @@ export const AT_REST_TOLERATED_RULES = Object.freeze([
   BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
   DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID,
   OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID,
+  APPROVER_ORGANIZATION_RULE_ID,
 ] as const);
 
 /** One rule of {@link AT_REST_TOLERATED_RULES}. */
@@ -246,7 +259,8 @@ export function parseWithPosture<S extends z.ZodType>(
  * the concurrent one by a watch on the branches still running, which holds
  * only in process memory. For a book, that it loads. For a dashboard, that it
  * loads with both widgets and what the shared id leaves ambiguous. For an
- * object, that its records have no owner.
+ * object, that its records have no owner. For an approver, that its own step is
+ * the one thing that fails.
  */
 const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_SEQUENTIAL_PAUSE_RULE_ID]:
@@ -265,6 +279,9 @@ const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID]:
     'The object is loaded and works as before: the platform adds no `owner_id` to it, so on a private object '
     + 'no member is the owner of a record.',
+  [APPROVER_ORGANIZATION_RULE_ID]:
+    'The flow is armed and runs, and its open requests can be decided: only the approval step that carries the key '
+    + 'fails, with the sentence above, when a run reaches it.',
 };
 
 /** What a finding's warning tells its author to rewrite, by the body the rule judges. */
@@ -274,6 +291,7 @@ const REWRITE: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [BOOK_INCLUDE_QUESTION_MARK_RULE_ID]: 'Rewrite the pattern',
   [DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID]: 'Rename the repeated widget id',
   [OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID]: 'Change `ownership`',
+  [APPROVER_ORGANIZATION_RULE_ID]: 'Change the approver',
 };
 
 /**

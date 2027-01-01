@@ -701,14 +701,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       approverIndexCap: ApprovalService.APPROVER_INDEX_CAP,
     });
     // The same system context and the one holders instance are handed over;
-    // the tenancy posture and the clock are asked through their slots on every
-    // call (the clock is assigned below).
+    // the clock is asked through its slot on every call (it is assigned below).
     this.resolver = new ApproverResolver({
       engine: opts.engine,
       logger: opts.logger,
       systemContext: SYSTEM_CTX,
       holders: this.holders,
-      tenancyPosture: () => this.tenancyPosture?.(),
       clock: () => this.clock,
     });
     // The automation slot is asked on every read, so an engine attached after
@@ -864,7 +862,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return this.pendingApproverReads.forObject(object, context);
   }
 
-  /** Attach (or replace) the ADR-0105 D9 posture provider. */
+  /** Attach (or replace) the tenancy posture provider ({@link ApprovalServiceOptions.tenancyPosture}). */
   attachTenancyPosture(provider: () => string | undefined): void {
     this.tenancyPosture = provider;
   }
@@ -1170,9 +1168,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * middleware short-circuits before it reads any grant — so leaving the arrays
    * off changes nothing about what this write may do.
    *
-   * The organisation is the record's, for every actor: an approver drawn from
-   * another organisation's directory (ADR-0105 D9) included, which is the
-   * reading #24321 applies to a `runAs:'user'` flow's decider. On an
+   * The organisation is the record's, for every actor, which is the reading
+   * #24321 applies to a `runAs:'user'` flow's decider. On an
    * ExecutionContext `tenantId` is also the driver's scoping knob
    * (`buildDriverOptions`): under a walled posture it narrows this update to that
    * organisation's rows (and organisation-less ones), under `single` it scopes
@@ -4933,7 +4930,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ? 'is a team of another organization' : undefined;
       }
       if (kind === 'position') {
-        if ((await this.holders.expandPositionUsers(value, organizationId, organizationId, subject)).length) return undefined;
+        if ((await this.holders.expandPositionUsers(value, organizationId, subject)).length) return undefined;
         return `is not a position anyone holds in ${subject.byCompany
           ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
       }
@@ -6855,7 +6852,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const position = addressedPosition(to);
     const holders = position !== undefined
       ? await this.holders.expandPositionUsers(
-        position, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+        position, raw.organization_id ?? null, subjectOfRequest(raw),
       )
       : [];
     const handsBack = position !== undefined
@@ -6929,7 +6926,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const org = raw.organization_id ?? null;
     if (position !== undefined) {
       const kept = [...excluded, ...(stepExcludesSubmitter(raw) ? await this.actors.submitterSlots(raw.submitter_id) : [])];
-      const holders = await this.holders.expandPositionUsers(position, org, org, subjectOfRequest(raw));
+      const holders = await this.holders.expandPositionUsers(position, org, subjectOfRequest(raw));
       if (!holders.length || !holders.every((holder) => slotsName(kept, holder))) return;
     } else if (!slotsName(excluded, to)) {
       return;
@@ -9017,7 +9014,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let literalTarget = false;
     if (escalateTo) {
       escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(
-        escalateTo, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+        escalateTo, raw.organization_id ?? null, subjectOfRequest(raw),
       ));
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }

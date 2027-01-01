@@ -253,70 +253,33 @@ submit:
 
 ## Approving across organizations [#cross-org-approvers]
 
-<Callout type="info">
-No longer available. This needed the `group` tenancy posture, which
-[a deployment can no longer request](/docs/deployment/tenancy-modes#moving-a-group-deployment).
-Under `single` and `isolated` the runtime **refuses** an approver that declares
-`organization`, rather than ignoring it. To have one company's request signed off
-by someone at the group, model the companies as business units of one organization
-and name the group's position as the approver. The rest of this section describes
-the keys for flows that still carry them.
-</Callout>
+An approver is always looked up in the organization the request belongs to. The
+`organization` key that looked one up in another organization is no longer
+available. It is never dropped automatically: a flow that carries it is refused,
+with a message that names the approver, when the app is checked or built and when
+the flow is saved or published.
 
-A group-shaped deployment routinely needs a plant's document signed off by
-someone at the group: the purchase order lives in the **plant** organization,
-but the CFO holds her `cfo` position in the **group** organization. By default
-an approver is resolved against the request's own organization, so `cfo` would
-match nobody there.
+A flow that was stored before keeps running, and the startup log names it. Only
+the approval step that carries the key fails, when a run reaches it. A request
+that is already open keeps its approvers and can be decided.
 
-Declare which organization's directory resolves that approver:
+Take `organization` off the approver, then check that its `type` and `value` name
+somebody of the request's own organization. In Studio, remove the approver and add
+it again.
+
+To have one company's request signed off by somebody at the group, model the
+companies as [business units of one organization](/docs/permissions/group-of-companies)
+and name the group's position as the approver:
 
 ```typescript
 config: {
   approvers: [
     { type: 'position', value: 'plant_manager', group: 'plant' },
-    { type: 'position', value: 'cfo', organization: '$root', group: 'finance' },
+    { type: 'position', value: 'cfo', group: 'finance' },
   ],
   behavior: 'per_group',   // one plant sign-off AND one group sign-off
 }
 ```
-
-`organization` takes a **symbol** or an organization **slug**:
-
-| Value | Resolves to |
-| :--- | :--- |
-| `$root` | the group organization — climbs `parent_organization_id` to the top |
-| `$parent` | exactly one level up (division sign-off in a three-tier group) |
-| a slug, e.g. `acme-ssc` | that organization — for a **sibling**, such as a shared-services centre approving payables for every plant |
-
-Prefer the symbols. Flow metadata is portable across environments while
-organization ids are minted per deployment, so `$root` says "the group" without
-naming anything deployment-specific. An organization **id** is rejected: pass
-the slug.
-
-Three things this deliberately does **not** do:
-
-- **It does not move the request.** Only the approver lookup changes — the
-  request, its audit trail, and its inbox rows stay in the plant's
-  organization.
-- **It is not a route to any tenant.** The target must share a
-  `parent_organization_id` root with the request's organization, so approval
-  routes *within one group*. The rule reads only the organization tree, never
-  the submitter, so a flow routes identically for everyone.
-- **It does not apply to every approver kind.** `user`, `field`, `manager` and
-  `team` name people without consulting an organization directory;
-  `organization` on those is refused at runtime and flagged by `os lint`
-  (`approval-approver-cross-org-unsupported`).
-
-<Callout type="warn">
-A cross-organization approver must also be able to **read** the request. The
-request stays in the plant's organization, so a group-side approver reaches it
-only if she also holds a membership there — the usual group shape is that group
-staff are members of every plant while holding their positions at the group.
-Approvers without that membership are dropped from the slate with a warning
-naming them, and the node's `onEmptyApprovers` policy takes over — better an
-empty slate you can see than a task the tenancy wall hides.
-</Callout>
 
 A result may legitimately be **empty** (a present-but-empty field or variable);
 the node-level `onEmptyApprovers` policy decides what that means —
@@ -340,7 +303,7 @@ the organization's administrators:
 ```
 
 `fallbackApprovers` takes the same entries as `approvers` — same types, same
-`group` / `resolveAs` / `organization` keys — and is resolved by the same
+`group` / `resolveAs` keys — and is resolved by the same
 expansion, OOO delegation included. The pairing is enforced in both directions:
 `fallback` without a `fallbackApprovers` list is refused, and a
 `fallbackApprovers` list under any other policy is refused too, because nothing

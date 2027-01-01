@@ -28,19 +28,12 @@ import { approvalNotice } from './approval-service/notice.js';
 import { approvalNotificationText } from './approval-notification-text.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
-import { filterApproversWhoCanRead } from './approver-org-scope.js';
+import { APPROVER_ORGANIZATION_RETIRED } from '@objectstack/spec/automation';
 import { celEngine } from '@objectstack/formula';
 import { SchemaRegistry, assertEngineDeleteDispatch, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { createMemoryI18n } from '@objectstack/core';
 import { ApprovalsTranslations } from './translations/index.js';
-
-// [#29604] A pass-through spy on the ADR-0105 D9 read filter, so one describe
-// below can make it reject. Every other case runs the real filter through it.
-vi.mock('./approver-org-scope.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./approver-org-scope.js')>();
-  return { ...actual, filterApproversWhoCanRead: vi.fn(actual.filterApproversWhoCanRead) };
-});
 
 interface FakeRow { [k: string]: any }
 
@@ -4966,71 +4959,53 @@ describe('ApprovalService — a queue approver reads its queue name from the pac
   });
 });
 
-// [ADR-0142 D6 as amended; ruling record 6599731698 on #29604, letter B] The
-// ADR-0105 D9 cross-organization read filter is a read behind a `position` or
-// `team` approver as much as the directory expansion is. When it fails, the
-// node refuses, naming THAT read, on the static resolver (its `bounded`
-// filter) and on an `expression` approver's `resolveAs` values alike.
-// `filterApproversWhoCanRead` answers its own failed `sys_member` read by
-// keeping the slate, so the pass-through spy above is how it is made to fail.
-// The scenario is `approver-cross-org.integration.test.ts`'s: a Plant A
-// request routed to the group CFO.
-describe('ApprovalService — a failed cross-organization read filter refuses the node, named as that read (ADR-0142 D6)', () => {
-  const PLANT_CTX = { userId: 'u_submitter', organizationId: 'o_plant', positions: [], permissions: [] } as any;
-  const FILTER_READ = /^the cross-organization read filter \(who among the people of organization 'o_group' can read this request of organization 'o_plant'\) could not be read: membership read filter down\.$/;
-  let engine: ReturnType<typeof makeFakeEngine>;
-  let svc: ApprovalService;
-  let n = 0;
+// ADR-0105 D9's `organization` on an approver is retired. The flow contract
+// refuses it before a node opens; `openNodeRequest` is a public method that
+// takes a config nothing has parsed, so the resolver refuses it too, in the
+// contract's own words, whatever the posture and whatever the approver type.
+describe('ApprovalService — an approver that carries the retired `organization` opens no request', () => {
+  const build = (posture: string | undefined) => {
+    const engine = makeFakeEngine();
+    return { engine, svc: new ApprovalService({ engine: engine as any, tenancyPosture: () => posture }) };
+  };
+  const input = (config: Record<string, unknown>) => ({ ...openInput([]), config: { behavior: 'first_response', ...config } as any });
+  const ENTRIES = [
+    { type: 'user', value: 'u1' },
+    { type: 'manager' },
+    { type: 'field', value: 'owner_id' },
+    { type: 'team', value: 'tm1' },
+    { type: 'position', value: 'cfo' },
+    { type: 'department', value: 'bu1' },
+    { type: 'org_membership_level', value: 'admin' },
+    { type: 'queue', value: 'billing' },
+    { type: 'expression', value: "'u1'" },
+    { type: 'expression', value: "'cfo'", resolveAs: 'position' },
+  ];
 
-  beforeEach(() => {
-    vi.mocked(filterApproversWhoCanRead).mockClear();
-    engine = makeFakeEngine();
-    engine._tables['sys_user'].push({ id: 'u_cfo' });
-    engine._tables['sys_organization'] = [
-      { id: 'o_group', slug: 'acme-group', parent_organization_id: null },
-      { id: 'o_plant', slug: 'acme-plant-a', parent_organization_id: 'o_group' },
-    ];
-    engine._tables['sys_user_position'] = [{ id: 'up1', user_id: 'u_cfo', position: 'cfo', organization_id: 'o_group' }];
-    engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u_cfo', organization_id: 'o_plant', role: 'member' }];
-    n = 0;
-    svc = new ApprovalService({
-      engine: engine as any,
-      clock: { now: () => new Date(1767000000000 + (n++) * 1000) },
-      tenancyPosture: () => 'group',
-    });
+  it.each(['single', 'isolated', 'group', undefined])('posture %s: every approver type is refused with the prescription, and nothing is written', async (posture) => {
+    for (const entry of ENTRIES) {
+      const { engine, svc } = build(posture);
+      await expect(
+        svc.openNodeRequest(input({ approvers: [{ type: 'user', value: 'u1' }, { ...entry, organization: '$root' }] }), CTX),
+        entry.type,
+      ).rejects.toThrow(`VALIDATION_FAILED: ${APPROVER_ORGANIZATION_RETIRED}`);
+      expect(engine._tables['sys_approval_request'] ?? [], entry.type).toEqual([]);
+    }
   });
 
-  const node = (approver: Record<string, unknown>) => ({
-    object: 'purchase_order',
-    recordId: 'po1',
-    runId: 'run_1',
-    nodeId: 'group_signoff',
-    flowName: 'po_approval',
-    config: { approvers: [approver as any], behavior: 'unanimous' as const, lockRecord: false, onEmptyApprovers: 'admin_rescue' as const },
-    record: { id: 'po1', signoff_position: 'cfo' },
+  it('a fallback approver that carries it is refused the same way, once the slate is empty', async () => {
+    const { engine, svc } = build('single');
+    await expect(svc.openNodeRequest(input({
+      approvers: [{ type: 'manager' }], onEmptyApprovers: 'fallback',
+      fallbackApprovers: [{ type: 'user', value: 'u1', organization: 'acme-group' }],
+    }), CTX)).rejects.toThrow(`VALIDATION_FAILED: ${APPROVER_ORGANIZATION_RETIRED}`);
+    expect(engine._tables['sys_approval_request'] ?? []).toEqual([]);
   });
-  const refusalOf = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
 
-  for (const [label, approver] of [
-    ['a static position approver', { type: 'position', value: 'cfo', organization: '$root' }],
-    ['an expression approver resolving as position', { type: 'expression', value: 'trigger.signoff_position', resolveAs: 'position', organization: '$root' }],
-  ] as const) {
-    it(`control — ${label} reaches the group CFO through the filter`, async () => {
-      const req = await svc.openNodeRequest(node(approver), PLANT_CTX) as any;
-      expect(req.pending_approvers).toEqual(['u_cfo']);
-      expect(filterApproversWhoCanRead).toHaveBeenCalledTimes(1);
-    });
-
-    it(`${label}: the filter's failure refuses the node and names the filter's read`, async () => {
-      vi.mocked(filterApproversWhoCanRead).mockRejectedValueOnce(new Error('membership read filter down'));
-      const refusal = await refusalOf(svc.openNodeRequest(node(approver), PLANT_CTX));
-
-      expect(refusal).toBeInstanceOf(ApproverDirectoryUnreadableError);
-      expect(refusal).toMatchObject({ approverType: 'position', approverValue: 'cfo', retryable: true });
-      expect((refusal as ApproverDirectoryUnreadableError).failedRead).toMatch(FILTER_READ);
-      expect(engine._tables['sys_approval_request'] ?? []).toEqual([]);
-    });
-  }
+  it('CONTROL: the same approver without the key opens', async () => {
+    const { svc } = build('single');
+    expect((await svc.openNodeRequest(input({ approvers: [{ type: 'user', value: 'u1' }] }), CTX) as any).pending_approvers).toEqual(['u1']);
+  });
 });
 
 // #3807 follow-up: `queue` was not the only way to end up with a slot nobody
@@ -8230,18 +8205,6 @@ describe('ApproverResolver — the service\'s one resolver module', () => {
     expect(planted.pending_approvers).toEqual(['carol']);
   });
 
-  it('reads the tenancy posture when the module asks, so a provider attached after construction is the one in force', async () => {
-    const { svc, resolver } = build();
-    expect(resolver.orgScopeDeps.posture?.()).toBeUndefined();
-    svc.attachTenancyPosture(() => 'isolated');
-    expect(resolver.orgScopeDeps.posture?.()).toBe('isolated');
-    await expect(resolver.directoryOrgFor({ type: 'position', organization: '$parent' }, 't1')).rejects.toThrow(/'isolated'/);
-    svc.attachTenancyPosture(() => 'single');
-    await expect(resolver.directoryOrgFor({ type: 'position', organization: '$parent' }, 't1')).rejects.toThrow(/'single'/);
-    // Absent a declaration, the request's own organization, with no read.
-    expect(await resolver.directoryOrgFor({ type: 'position' }, 't1')).toBe('t1');
-  });
-
   it('the delegation read carries the service\'s own system context, the object its own reads and the holders\' reads pass', async () => {
     const { engine, svc, resolver, holders } = build();
     const at = engine._finds.length;
@@ -8290,16 +8253,13 @@ describe('ApproverResolver — the service\'s one resolver module', () => {
       expect(planted.pending_approvers).toEqual(['dave']);
     });
 
-    it('directoryOrgFor: the organization the module names is the one a position approver is expanded in', async () => {
-      const { svc, resolver, holders } = build();
+    it('refuseRetiredOrganization: a refusal planted on the module refuses the node, and the entry it is asked about is the one written', async () => {
+      const { engine, svc, resolver } = build();
       const asked: unknown[] = [];
-      (holders as any).expandPositionUsers = async (_name: string, org: unknown) => { asked.push(org); return []; };
-      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_real'), organizationId: 't1' }, CTX);
-      (resolver as any).directoryOrgFor = async () => 't1';
-      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_same'), organizationId: 't1' }, CTX);
-      (resolver as any).directoryOrgFor = async () => 'org_planted';
-      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_planted'), organizationId: 't1' }, CTX);
-      expect(asked).toEqual(['t1', 't1', 'org_planted']);
+      (resolver as any).refuseRetiredOrganization = (entry: unknown) => { asked.push(entry); throw new Error('planted'); };
+      await expect(svc.openNodeRequest(open([{ type: 'position', value: 'cfo' }], 'opp_planted'), CTX)).rejects.toThrow('planted');
+      expect(asked).toEqual([{ type: 'position', value: 'cfo' }]);
+      expect(engine._tables['sys_approval_request'] ?? []).toEqual([]);
     });
 
     it('the two slot warnings are the module\'s: a platform-slot route and a failed department read', async () => {

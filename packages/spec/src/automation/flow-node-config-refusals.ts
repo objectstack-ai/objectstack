@@ -61,7 +61,8 @@ import { ScriptConfigSchema, SubflowConfigSchema } from './schemaless-node-confi
 // `getDeclaredPluginNodeConfigContracts`, like the executor contracts above.
 // `approval.zod.ts` imports nothing from `automation/` (zod, the membership-role
 // leaf, `lazySchema` and `strictObject` only), so it adds no cycle here.
-import { APPROVAL_NODE_TYPE, ApprovalNodeConfigSchema } from './approval.zod';
+import { APPROVAL_NODE_TYPE, APPROVER_ORGANIZATION_RETIRED, ApprovalNodeConfigSchema } from './approval.zod';
+import { APPROVER_ORGANIZATION_RULE_ID, type AtRestToleratedRuleId } from './at-rest-tolerance';
 
 /**
  * The executor contract a builtin node's `config` is parsed against at run
@@ -514,6 +515,20 @@ function isRetiredKeyIssue(issue: { readonly code: string }): boolean {
 }
 
 /**
+ * The rule of `AT_REST_TOLERATED_RULES` a refusal of {@link flowNodeConfigRefusals}
+ * falls under, when it is one: an approver's retired `organization`. `FlowSchema`
+ * raises such a refusal through `reportAtRestToleratedRule`, so a flow already
+ * published or stored loads past it with a finding, and every other parse
+ * refuses it. Read off the contract's own issue, a tombstone's with that key's
+ * sentence, so no second reading of where an approver may sit exists here.
+ */
+function atRestRuleOfIssue(issue: { readonly code: string; readonly message: string }): AtRestToleratedRuleId | undefined {
+  return isRetiredKeyIssue(issue) && issue.message === APPROVER_ORGANIZATION_RETIRED
+    ? APPROVER_ORGANIZATION_RULE_ID
+    : undefined;
+}
+
+/**
  * [#22343] The judged builtins whose RETIRED keys the key arm leaves to another
  * judge, each with the reason.
  *
@@ -905,12 +920,16 @@ export function flowNodeConfigRefusals(nodeType: string, config: unknown): FlowN
     if (seen.has(key)) continue;
     seen.add(key);
     if (!absent) {
+      // A tombstone's own sentence is the remedy: no value is accepted there.
+      const closing = issue.code !== 'custom' && !isRetiredKeyIssue(issue) ? 'value' : 'none';
+      const atRestRule = atRestRuleOfIssue(issue);
       out.push({
         code: 'node-config-refused-by-contract',
         params: { nodeType, key },
-        message: nodeConfigRefusedByContractMessage(nodeType, key, issue.message, issue.code !== 'custom' ? 'value' : 'none'),
+        message: nodeConfigRefusedByContractMessage(nodeType, key, issue.message, closing),
         source: '',
         path: key,
+        ...(atRestRule ? { atRestRule } : {}),
       });
       continue;
     }
