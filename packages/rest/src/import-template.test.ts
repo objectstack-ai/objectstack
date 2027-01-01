@@ -732,6 +732,31 @@ describe('buildImportTemplateWorkbook — read back', () => {
     expect(String(guide.getCell('A1').value)).toContain('replace it or delete it before you import');
   });
 
+  it('what the app says about a field stands beside how to fill it, and nothing else of the sheet or the dropdown says it', async () => {
+    const schema = {
+      fields: {
+        week: { type: 'text', label: 'Week', description: 'ISO week: 2026-W46' },
+        price: { type: 'number', label: 'Price', inlineHelpText: ' CNY per tonne, excluding tax. ', description: 'Internal note' },
+        tier: { type: 'select', label: 'Tier', options: [{ label: 'Gold', value: 'gold' }], inlineHelpText: '', description: 'Set by sales' },
+        plain: { type: 'text', label: 'Plain', description: '  ' },
+      },
+    };
+    for (const [locale, heading] of [['en', 'Description'], ['zh-CN', '字段说明']] as const) {
+      const cols = describeTemplateColumns(schema, Object.keys(schema.fields), { locale });
+      const [sheet, guide] = (await loadXlsxWorkbook(Buffer.from(await (await buildImportTemplateWorkbook(cols, { locale })).xlsx.writeBuffer()))).worksheets;
+      expect([4, 5, 6, 7, 8].map((r) => guide.getCell(r, 6).value)).toEqual([
+        heading, 'ISO week: 2026-W46', 'CNY per tonne, excluding tax.', 'Set by sales', null,
+      ]);
+      expect([5, 6, 7, 8].map((r) => guide.getCell(r, 5).value)).toEqual(cols.map((c) => c.howToFill));
+      expect(sheet.getCell('C2').dataValidation?.error).not.toContain('Set by sales');
+    }
+  });
+
+  it('where the app says nothing about any field, the sheet has no heading for it', async () => {
+    const { wb } = await roundTrip('en');
+    expect(wb.worksheets[1].getCell(4, 6).value).toBeNull();
+  });
+
   it('text-shaped columns are text-formatted so leading zeros survive; numeric and date ones are not', async () => {
     const { cols, wb } = await roundTrip('en');
     const sheet = wb.worksheets[0];

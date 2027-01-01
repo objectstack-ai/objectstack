@@ -1017,7 +1017,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
 | `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `fileNamePrefix` | The first part of the file's name, see [below](#the-name-of-the-file) |
-| `template` | `true` answers an `xlsx` import template instead of the data |
+| `template` | `true` answers an `xlsx` import template instead of the data. Its second sheet says how to fill each column, and shows the help text of the field (`inlineHelpText`, else `description`) in the caller's language |
 | `mappingName` | With `template=true`: the template of that [import mapping](/docs/data-modeling/import-mappings#a-template-for-the-people-who-fill-the-file), with the columns its file has |
 
 A parameter outside this list is refused with `400 VALIDATION_ERROR`.

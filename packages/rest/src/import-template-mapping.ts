@@ -129,6 +129,8 @@ export function mappingTemplateColumns(
     } else if (transform === 'split') {
       own = {
         ...plain, howToFill: text.split(targets.map(named), separator),
+        // One cell fills several fields, so each description says whose it is.
+        description: fields.flatMap((f, i) => (f!.description === undefined ? [] : [`${named(targets[i]!)}: ${f!.description}`])).join('\n') || undefined,
         example: fields.every((f) => f!.example !== undefined) ? fields.map((f) => String(f!.example)).join(separator) : undefined,
       };
     } else if (transform === 'join') {

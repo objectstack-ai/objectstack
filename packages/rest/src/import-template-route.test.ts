@@ -289,6 +289,51 @@ describe('?template=true — the import template, through the real stack', () =>
   });
 });
 
+describe('?template=true — what the app says about a field (#47115)', () => {
+  const RATE = {
+    name: 'rate', label: 'Rate',
+    fields: {
+      week: { name: 'week', type: 'text', label: 'Week', description: 'ISO week, as 2026-W46' },
+      price: { name: 'price', type: 'number', label: 'Price', inlineHelpText: 'CNY per tonne, excluding tax.', description: 'Source: contract' },
+      margin: { name: 'margin', type: 'number', label: 'Margin', description: 'For managers' },
+    },
+  };
+  const BUNDLE = { 'zh-CN': { objects: { rate: { label: '价格', fields: {
+    week: { label: '周', help: 'ISO 周,例如 2026-W46' }, price: { label: '单价', help: '人民币/吨,不含税' },
+  } } } } };
+
+  async function descriptions(query: Record<string, unknown>, security?: Record<string, unknown>) {
+    const { get, engine, rest } = await boot({ security });
+    engine.registry.registerObject(RATE as any);
+    (rest as any).resolveI18nService = async () => ({
+      getLocales: () => Object.keys(BUNDLE), getTranslations: (locale: string) => (BUNDLE as any)[locale], getDefaultLocale: () => 'en',
+    });
+    const out = await get({ template: 'true', ...query }, 'rate');
+    expect(out.status(), JSON.stringify(out.json())).toBe(200);
+    const guide = (await readWorkbook(out.body())).worksheets[1];
+    const names = (guide.getColumn(2).values as unknown[]).slice(5) as string[];
+    return Object.fromEntries(names.map((name, i) => [name, guide.getCell(5 + i, 6).value]));
+  }
+
+  it('is on the instructions sheet in the caller\'s language', async () => {
+    expect(await descriptions({ locale: 'en' })).toEqual({
+      week: 'ISO week, as 2026-W46', price: 'CNY per tonne, excluding tax.', margin: 'For managers',
+    });
+    expect(await descriptions({ locale: 'zh-CN' })).toEqual({
+      week: 'ISO 周,例如 2026-W46', price: '人民币/吨,不含税', margin: 'For managers',
+    });
+  });
+
+  it('is not shown for a field named in ?fields= that the caller may not write', async () => {
+    const fields = 'week,margin';
+    expect(await descriptions({ fields })).toEqual({ week: 'ISO week, as 2026-W46', margin: 'For managers' });
+    expect(await descriptions({ fields }, { explain: MAY_CREATE, getWritableFields: async () => ['week', 'price'] }))
+      .toEqual({ week: 'ISO week, as 2026-W46', margin: null });
+    expect(await descriptions({ fields }, { explain: MAY_CREATE, getWritableFields: async () => undefined }))
+      .toEqual({ week: null, margin: null });
+  });
+});
+
 describe('?template=true — field-level security: the WRITE projection', () => {
   // `salary` is readable and NOT editable for this caller; `amount` is neither.
   const READABLE = ['title', 'stage', 'secret_note', 'hot', 'tags', 'close_date', 'account', 'salary'];
