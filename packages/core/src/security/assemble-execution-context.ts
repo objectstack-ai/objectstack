@@ -79,6 +79,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 
 import type { AuthGate } from './auth-gate.js';
 import type { ResolvedAuthzContext } from './resolve-authz-context.js';
+import { workspaceLocaleOf } from './workspace-locale.js';
 
 /**
  * `ExecutionContext` fields a transport ENTRY POINT does not resolve — they are
@@ -344,6 +345,7 @@ function entryFields(
   // false.
   const account = !anonymous && authz.principalKind === 'agent';
   const agent = !anonymous && !account && oauth?.clientId ? oauth : undefined;
+  const workspaceLocale = anonymous ? undefined : workspaceLocaleOf(localization, requestLocale);
 
   return {
     // [ADR-0090 D9/D10] Principal taxonomy at the HTTP entry: a session-backed
@@ -432,12 +434,13 @@ function entryFields(
     // Anonymous → no localization (no scope to resolve against); the engine
     // default stands. [#3957] The request's OWN language preference wins over
     // the workspace default, so a rejection message is not rendered in English
-    // beside the Chinese label of the very field it names.
+    // beside the Chinese label of the very field it names. [#47175] Where
+    // neither names one, the app's declared default does (`workspaceLocaleOf`).
     timezone: anonymous ? undefined : localization?.timezone,
-    locale: anonymous ? undefined : (requestLocale ?? localization?.locale),
+    locale: anonymous ? undefined : (requestLocale ?? workspaceLocale),
     // The workspace default alone, beside the fold above: the second rung of
     // the user-text ladder (`ExecutionContextSchema.workspaceLocale`).
-    workspaceLocale: anonymous ? undefined : localization?.locale,
+    workspaceLocale,
     currency: anonymous ? undefined : localization?.currency,
   };
 }

@@ -615,6 +615,14 @@ export interface NavigationRendererProps {
    * nothing is remembered, and groups open by the route and their `expanded`.
    */
   templateContext?: NavTemplateContext;
+  /**
+   * The sentence of an entry that names a value which does not exist
+   * ({@link ResolvedNavHref.unknownName}), for `name`. Such an entry is drawn
+   * greyed and opens nothing: on a desktop the sentence is its tooltip and its
+   * accessible description, on a phone it stands under the row. Absent, the
+   * English sentence is used. A row is memoised on it: pass one function.
+   */
+  describeUnknownName?: (name: string) => React.ReactNode;
 }
 
 // ---------------------------------------------------------------------------
@@ -1042,6 +1050,14 @@ export interface NavTemplateContext {
    */
   contextValues?: Record<string, string | null | undefined>;
   /**
+   * The ids of every context selector the entry's app DECLARES, with or
+   * without a value (objectstack#47788). It is what tells a selector nobody
+   * has set yet (the condition is dropped, as ever) from a name that does not
+   * exist (`{today}`, a typo), which leaves the entry without an address. A
+   * host that omits it cannot tell the two apart, and both are dropped.
+   */
+  contextSelectorIds?: readonly string[];
+  /**
    * The value an entry's OWN API `dataSource` binds, which its `recordId`
    * reads as `{data}` (objectstack#41604). The read is the host's job, as it is
    * for the entry's `visible`; `undefined` while it has not answered, after it
@@ -1077,6 +1093,27 @@ function resolveNavRecordId(item: NavigationItem, raw: string, ctx: NavTemplateC
   if (!navRecordIdReadsData(item)) return applyNavTemplate(raw, ctx);
   const data = navRecordIdFromData(ctx?.entryData?.(item));
   return data === null ? null : applyNavTemplate(raw, { ...ctx, contextValues: { ...ctx?.contextValues, data } });
+}
+
+/**
+ * The first `{name}` of `raw` that names nothing: not the user, not the
+ * organization, not a selector the app declares (objectstack#47788).
+ * `undefined` when there is none, and when the context does not say which
+ * selectors are declared.
+ */
+function unknownNavName(raw: unknown, ctx: NavTemplateContext | undefined, own?: string): string | undefined {
+  const declared = ctx?.contextSelectorIds;
+  if (!declared || typeof raw !== 'string' || !raw.includes('{')) return undefined;
+  for (const [, name] of raw.matchAll(TEMPLATE_VAR_RE)) {
+    if (name === 'current_user_id' || name === 'current_org_id' || name === own) continue;
+    if (!declared.includes(name)) return name;
+  }
+  return undefined;
+}
+
+/** The answer for an entry that names `name`, which does not exist: no address. */
+function unknownNameHref(name: string): ResolvedNavHref {
+  return { href: '#', external: false, unknownName: name };
 }
 
 function applyNavTemplate(
@@ -1210,6 +1247,15 @@ export interface ResolvedNavHref {
    * that prefix, before this card or after.
    */
   server?: true;
+  /**
+   * The name in the entry's `recordId`, `filters` or `params` that does not
+   * exist (objectstack#47788); `href` is then `#`. Opening the address without
+   * that condition would show every record, so the entry opens nothing: a menu
+   * draws it greyed with the reason, a search or a landing leaves it out.
+   * Found only where the context says which selectors the app declares
+   * ({@link NavTemplateContext.contextSelectorIds}).
+   */
+  unknownName?: string;
 }
 
 export function resolveHref(
@@ -1226,6 +1272,9 @@ export function resolveHref(
       // (`recordId: '{current_user_id}'`).
       const rawRecordId = (item as any).recordId as string | undefined;
       if (rawRecordId) {
+        // `{data}` is the entry's own where it declares a `dataSource`.
+        const unknown = unknownNavName(rawRecordId, templateContext, navRecordIdReadsData(item) ? 'data' : undefined);
+        if (unknown !== undefined) return unknownNameHref(unknown);
         const resolved = resolveNavRecordId(item, rawRecordId, templateContext);
         if (resolved) {
           const recordHref = `${objectPath}/record/${encodeURIComponent(resolved)}`;
@@ -1244,14 +1293,17 @@ export function resolveHref(
       // `filters` (#2251) targets the parameterized bare data surface
       // (`/:objectName/data`) instead of a saved view: each entry becomes a
       // `filter[<field>]=<value>` search param. Values pass through the same
-      // template substitution as `recordId`; entries whose template can't be
-      // resolved are dropped so the link stays well-formed. Precedence:
+      // template substitution as `recordId`. One whose template has no value
+      // yet is dropped so the link stays well-formed; one that names a value
+      // which does not exist leaves the entry without an address. Precedence:
       // recordId → filters → viewName.
       const navFilters = (item as any).filters as Record<string, string> | undefined;
       if (navFilters && typeof navFilters === 'object' && !Array.isArray(navFilters)) {
         const usp = new URLSearchParams();
         for (const [field, raw] of Object.entries(navFilters)) {
           if (raw === undefined || raw === null || field === '') continue;
+          const unknown = unknownNavName(raw, templateContext);
+          if (unknown !== undefined) return unknownNameHref(unknown);
           const resolved = applyNavTemplate(String(raw), templateContext);
           if (resolved !== null) usp.set(`filter[${field}]`, resolved);
         }
@@ -1285,6 +1337,8 @@ export function resolveHref(
         for (const [k, v] of Object.entries(pageParams)) {
           if (v === undefined || v === null) continue;
           if (typeof v === 'string') {
+            const unknown = unknownNavName(v, templateContext);
+            if (unknown !== undefined) return unknownNameHref(unknown);
             const resolved = applyNavTemplate(v, templateContext);
             if (resolved !== null) usp.set(k, resolved);
           } else {
@@ -1335,7 +1389,7 @@ export function resolveHref(
         // Forward any extra params (e.g. `package: '{active_package}'`) as
         // querystring so an app-level context selector transparently scopes
         // every metadata surface. `type`/`name` are encoded in the path, so
-        // they're excluded here. Template vars that don't resolve (no active
+        // they're excluded here. Template vars without a value (no active
         // scope) are dropped, leaving a clean unscoped URL.
         let metaQs = '';
         if (navParams && typeof navParams === 'object') {
@@ -1344,6 +1398,8 @@ export function resolveHref(
             if (k === 'type' || k === 'name') continue;
             if (v === undefined || v === null) continue;
             if (typeof v === 'string') {
+              const unknown = unknownNavName(v, templateContext);
+              if (unknown !== undefined) return unknownNameHref(unknown);
               const resolved = applyNavTemplate(v, templateContext);
               if (resolved) usp.set(k, resolved);
             } else {
@@ -1834,6 +1890,7 @@ interface NavRowProps {
   locale?: string;
   t?: NavigationRendererProps['t'];
   templateContext?: NavTemplateContext;
+  describeUnknownName?: NavigationRendererProps['describeUnknownName'];
 }
 
 /**
@@ -2134,6 +2191,69 @@ interface NavItemRendererProps {
   locale?: string;
   t?: (key: string, options?: any) => string;
   templateContext?: NavTemplateContext;
+  describeUnknownName?: (name: string) => React.ReactNode;
+}
+
+/** What {@link NavigationRendererProps.describeUnknownName} says when the host gives none. */
+function unknownNameSentence(name: string): string {
+  return `This menu item can't be opened: its settings use “${name}”, which doesn't exist. Ask an administrator to fix it.`;
+}
+
+/**
+ * An entry that opens nothing because a name in it does not exist
+ * (objectstack#47788): greyed, not a link, and still a focus stop, so the
+ * reason is read by a pointer, a keyboard and a screen reader alike.
+ */
+function UnknownNameButton({
+  label,
+  reason,
+  className,
+  children,
+}: {
+  label: string;
+  reason: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const isMobile = React.useContext(NavIsMobileContext);
+  const inIconRail = React.useContext(NavIconRailContext);
+  const reasonId = React.useId();
+  return (
+    <>
+      <SidebarMenuButton
+        aria-disabled="true"
+        aria-describedby={reasonId}
+        tooltip={
+          isMobile
+            ? undefined
+            : {
+                hidden: false,
+                // Under the row and no wider than the sidebar: the tooltip is
+                // drawn inside the sidebar, and beside it a page's own sticky
+                // cells would cover it.
+                ...(inIconRail
+                  ? { className: 'max-w-xs' }
+                  : { side: 'bottom', align: 'start', className: 'max-w-[calc(var(--sidebar-width)-1rem)]' }),
+                children: (
+                  <>
+                    {inIconRail && <span className="block font-medium">{label}</span>}
+                    {reason}
+                  </>
+                ),
+              }
+        }
+        className={cn(
+          className,
+          'cursor-not-allowed hover:bg-transparent active:bg-transparent aria-disabled:pointer-events-auto',
+        )}
+      >
+        {children}
+      </SidebarMenuButton>
+      <p id={reasonId} className={isMobile ? 'px-2 pb-2 text-xs text-muted-foreground' : 'sr-only'}>
+        {reason}
+      </p>
+    </>
+  );
 }
 
 /**
@@ -2175,6 +2295,7 @@ function NavigationItemRow({
   locale,
   t: tProp,
   templateContext,
+  describeUnknownName = unknownNameSentence,
 }: NavItemRendererProps): React.ReactElement | null {
   // iOS-native mobile drawer polish: >=44px tap targets, larger text and
   // icons, rounder rows. Desktop (>=768px) keeps the compact rail untouched.
@@ -2260,6 +2381,7 @@ function NavigationItemRow({
       locale,
       t: tProp,
       templateContext,
+      describeUnknownName,
     };
 
     const group = (
@@ -2365,7 +2487,7 @@ function NavigationItemRow({
   const iconName = objectTarget ? resolveNavItemIcon(item, resolveTargetIcon) : resolveNavKindIcon(item) ?? resolveNavItemIcon(item);
   const entryColor = entryTileColors?.[item.id];
   const Icon = resolveIcon(iconName);
-  const { href, external } = resolveHref(item, basePath, templateContext);
+  const { href, external, unknownName } = resolveHref(item, basePath, templateContext);
   const isActive = activeNavId !== null && item.id === activeNavId;
   const itemLabel = resolveNavItemLabel(item, tProp, resolveTargetLabel, locale);
 
@@ -2398,6 +2520,11 @@ function NavigationItemRow({
   return (
     <SidebarMenuItem ref={row?.ref} style={row?.style}>
       {row?.dropIndicator && <DropIndicator at={row.dropIndicator} />}
+      {unknownName !== undefined ? (
+        <UnknownNameButton label={itemLabel} reason={describeUnknownName(unknownName)} className={mobileBtnClass}>
+          {content}
+        </UnknownNameButton>
+      ) : (
       <SidebarMenuButton
         asChild
         isActive={isActive}
@@ -2415,6 +2542,7 @@ function NavigationItemRow({
           </NavTargetLink>
         )}
       </SidebarMenuButton>
+      )}
       {renderItemAction
         ? renderItemAction(item, { href: href === '#' ? undefined : href, external, label: itemLabel, basePath })
         : enablePinning && onPinToggle && (
@@ -2559,6 +2687,7 @@ export function NavigationRenderer({
   locale,
   t: tProp,
   templateContext,
+  describeUnknownName,
 }: NavigationRendererProps) {
   // --- Active item election (#2272) — computed ONCE for the whole tree
   // against every entry this person sees, whatever the search shows, so search
@@ -2598,10 +2727,12 @@ export function NavigationRenderer({
           checkPermission: checkPerm,
           checkCapability: checkCap,
           checkDocTarget,
-        }),
+          // A pin whose entry opens nothing is not offered here; it stays
+          // stored, and is back once the entry is corrected (objectstack#47788).
+        }).filter((item) => resolveHref(item, basePath, templateContext).unknownName === undefined),
         pinnedOrder,
       ),
-    [filteredItems, evalVis, checkPerm, checkCap, checkDocTarget, pinnedOrder],
+    [filteredItems, evalVis, checkPerm, checkCap, checkDocTarget, pinnedOrder, basePath, templateContext],
   );
 
   // --- Sort top-level items by order --- (the one comparator the tab bar uses too, objectui#11395)
@@ -2625,6 +2756,7 @@ export function NavigationRenderer({
     locale,
     t: tProp,
     templateContext,
+    describeUnknownName,
   };
 
   const hasGroups = sorted.some((i) => i.type === 'group');

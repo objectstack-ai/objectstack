@@ -20,6 +20,11 @@
  * 2. {@link onFreshRow}: the second read and the rest of the write on it, up to
  *    and including the statement, in one short transaction that holds the row.
  *
+ * [#47837] A by-id update that an `afterUpdate` handler hears of takes the same
+ * second read, whatever it writes: the handler's `previous` is then the row the
+ * statement replaced, and never an older one that puts another update's change
+ * down to this one. Where nothing listens, nothing more is read.
+ *
  * The rest of the write reads that row too (the home amount, the validation
  * rules, the row check, `previous` in `afterUpdate`). A rule that compares the
  * expression with its inputs would otherwise meet a fresh result beside old

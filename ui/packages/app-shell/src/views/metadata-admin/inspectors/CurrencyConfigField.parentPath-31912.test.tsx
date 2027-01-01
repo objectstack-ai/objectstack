@@ -11,6 +11,10 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { ObjectSchema } from '@objectstack/spec/data';
 // Paid during collection, not inside a case (see the record-mode suite).
 import '@objectstack/formula';
@@ -115,9 +119,9 @@ describe('Studio currency picker: the parent path (ADR-0144 D2 as amended)', () 
   it('offers the parent code field, and the picked path is written and parses', async () => {
     state.objects = { invoice: INVOICE, account: { name: 'account', fields: { currency_code: CODE } } };
     const { saved } = renderLine(LINE({ currencyMode: 'record' }));
-    await waitFor(async () => expect(await openPicker()).toContain('invoice.currency_code'));
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).not.toContain('account.currency_code');
-    fireEvent.click(screen.getByRole('option', { name: 'invoice.currency_code' }));
+    await waitFor(async () => expect(await openPicker()).toContain('Invoice (invoice.currency_code)'));
+    expect(screen.queryByRole('option', { name: /account\.currency_code/ })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'Invoice (invoice.currency_code)' }));
     const fields = saved();
     expect(fields.amount.currencyConfig).toEqual({ currencyMode: 'record', currencyField: 'invoice.currency_code' });
     expect(ObjectSchema.safeParse({ name: 'invoice_line', label: 'Invoice line', fields }).success).toBe(true);
@@ -156,6 +160,6 @@ describe('Studio currency picker: the parent path (ADR-0144 D2 as amended)', () 
     const picker = screen.getByRole('combobox', { name: /Currency field/ });
     expect(picker).toHaveTextContent('currency_code');
     expect(picker).not.toHaveTextContent('not found');
-    await waitFor(async () => expect(await openPicker()).toEqual(expect.arrayContaining(['currency_code', 'invoice.currency_code'])));
+    await waitFor(async () => expect(await openPicker()).toEqual(expect.arrayContaining(['Currency (currency_code)', 'Invoice (invoice.currency_code)'])));
   });
 });

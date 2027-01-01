@@ -215,7 +215,7 @@ const EN_PACK = {
 describe('master-detail write gate: a regional request tag names the master as the negotiated locale does', () => {
   const withEnPack = () => servedI18n(SOURCE_EN, { 'zh-CN': ZH_CN, en: EN_PACK });
 
-  for (const tag of ['en', 'en-US', 'fr-FR']) {
+  for (const tag of ['en', 'en-US', 'it-IT']) {
     it(`${tag}: the master is named by its authored English label`, async () => {
       services.i18n = withEnPack();
       const e = await refusal(tag);
@@ -225,6 +225,15 @@ describe('master-detail write gate: a regional request tag names the master as t
       expect(e.userMessage).not.toContain('合同');
     });
   }
+
+  // The sentence is French; the app has no French rows, so the metadata route
+  // serves this reader the default language's label, and the sentence names it so.
+  it('fr-FR: a French sentence names the master by the label this reader is served', async () => {
+    services.i18n = withEnPack();
+    const e = await refusal('fr-FR');
+    expect(e.userMessage).toBe(sentence('master_record_edit_denied', 'fr', { master: '合同' }));
+    expect(e.userMessage).toContain('Il vous faut');
+  });
 
   it('CONTROL: zh-CN reads the zh-CN row', async () => {
     services.i18n = withEnPack();

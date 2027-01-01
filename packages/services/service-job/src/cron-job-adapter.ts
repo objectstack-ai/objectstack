@@ -11,6 +11,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { runWithPolicy, JobTimeoutError } from './run-with-policy.js';
 import {
+  armAt,
   armInterval,
   DEFAULT_SHUTDOWN_DRAIN_MS,
   drainExpiredMessage,
@@ -184,20 +185,14 @@ export class CronJobAdapter implements IJobService {
       record.task = task;
     } else if (schedule.type === 'interval' && schedule.intervalMs) {
       // Use a sentinel Cron-like shape with stop() for cancel()
-      if (options?.countsFrom !== undefined) {
-        const stop = armInterval(schedule.intervalMs, options.countsFrom, () => { void this.runScheduled(name); });
-        record.task = { stop } as unknown as Cron;
-      } else {
-        const handle = setInterval(() => { void this.runScheduled(name); }, schedule.intervalMs);
-        (handle as any)?.unref?.();
-        record.task = { stop: () => clearInterval(handle) } as unknown as Cron;
-      }
+      const countsFrom = options?.countsFrom ?? Date.now();
+      const stop = armInterval(schedule.intervalMs, countsFrom, () => { void this.runScheduled(name); });
+      record.task = { stop } as unknown as Cron;
     } else if (schedule.type === 'once' && schedule.at) {
-      const delay = new Date(schedule.at).getTime() - Date.now();
-      if (delay > 0) {
-        const handle = setTimeout(() => { void this.runScheduled(name); }, delay);
-        (handle as any)?.unref?.();
-        record.task = { stop: () => clearTimeout(handle) } as unknown as Cron;
+      const due = new Date(schedule.at).getTime();
+      if (due > Date.now()) {
+        const stop = armAt(due, () => { void this.runScheduled(name); });
+        record.task = { stop } as unknown as Cron;
       }
     }
 

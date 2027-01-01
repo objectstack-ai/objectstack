@@ -419,3 +419,67 @@ describe('resolveHref — ai:chat entries carry no querystring', () => {
     expect(resolveActiveNavItem(nav, `${BASE}/component/ai/chat`, '?c=conv_1', BASE)?.id).toBe('nav_ask');
   });
 });
+
+/**
+ * objectstack#47788 — a name nothing answers to (`{today}`, a typo) used to be
+ * dropped like one without a value, and the entry opened every record.
+ */
+describe('resolveHref — a name that does not exist leaves the entry without an address (objectstack#47788)', () => {
+  /** What the console hands over for an app that declares one selector. */
+  const ctx = { currentUserId: 'u1', currentOrgId: 'o1', contextSelectorIds: ['region'], contextValues: { region: '' } };
+  const list = (filters: Record<string, string>) => ({ id: 'n', type: 'object', label: 'N', objectName: 'task', filters }) as NavigationItem;
+  const page = (params: Record<string, unknown>) => ({ id: 'n', type: 'page', label: 'N', pageName: 'board', params }) as NavigationItem;
+  const nowhere = (unknownName: string) => ({ href: '#', external: false, unknownName });
+
+  it('an unknown name, and `{today}`, in `filters`', () => {
+    expect(resolveHref(list({ status: '{nope}' }), BASE, ctx)).toEqual(nowhere('nope'));
+    expect(resolveHref(list({ due_date: '{today}' }), BASE, ctx)).toEqual(nowhere('today'));
+  });
+
+  it('one unknown name among conditions that hold takes the whole address', () => {
+    expect(resolveHref(list({ owner: '{current_user_id}', due_date: '{today}' }), BASE, ctx)).toEqual(nowhere('today'));
+  });
+
+  it('a page entry, a record id and a metadata component answer the same', () => {
+    expect(resolveHref(page({ scope: '{nope}' }), BASE, ctx)).toEqual(nowhere('nope'));
+    expect(resolveHref({ id: 'n', type: 'object', label: 'N', objectName: 'task', recordId: '{nope}' } as NavigationItem, BASE, ctx)).toEqual(nowhere('nope'));
+    expect(
+      resolveHref({ id: 'n', type: 'component', label: 'N', componentRef: 'metadata:resource', params: { type: 'object', package: '{nope}' } } as NavigationItem, BASE, ctx),
+    ).toEqual(nowhere('nope'));
+  });
+
+  it('a declared selector without a value is dropped, as before', () => {
+    expect(resolveHref(list({ region: '{region}' }), BASE, ctx)).toEqual({ href: `${BASE}/task/data`, external: false });
+    expect(resolveHref(page({ region: '{region}' }), BASE, ctx)).toEqual({ href: `${BASE}/page/board`, external: false });
+    // A surface that knows the selectors but not their values.
+    expect(resolveHref(list({ region: '{region}' }), BASE, { contextSelectorIds: ['region'] }).href).toBe(`${BASE}/task/data`);
+    expect(resolveHref(list({ region: '{region}' }), BASE, { ...ctx, contextValues: { region: 'north' } }).href).toBe(
+      `${BASE}/task/data?filter%5Bregion%5D=north`,
+    );
+  });
+
+  it('a session that is not read yet is dropped, as before', () => {
+    const early = { ...ctx, currentUserId: null, currentOrgId: null };
+    expect(resolveHref(list({ owner: '{current_user_id}', org: '{current_org_id}' }), BASE, early)).toEqual({ href: `${BASE}/task/data`, external: false });
+  });
+
+  it('a record id read from the entry\'s own `dataSource` is no unknown name while the read has no answer', () => {
+    const bound = {
+      id: 'n', type: 'object', label: 'N', objectName: 'task', recordId: '{data}',
+      dataSource: { provider: 'api', read: { url: '/api/v1/mine' } },
+    } as unknown as NavigationItem;
+    expect(resolveHref(bound, BASE, { ...ctx, entryData: () => undefined })).toEqual({ href: '#', external: false });
+    expect(resolveHref(bound, BASE, { ...ctx, entryData: () => 't1' }).href).toBe(`${BASE}/task/record/t1`);
+  });
+
+  it('a host that does not say which selectors are declared gets what it got', () => {
+    for (const host of [undefined, {}, { currentUserId: 'u1', contextValues: {} }]) {
+      expect(resolveHref(list({ due_date: '{today}' }), BASE, host)).toEqual({ href: `${BASE}/task/data`, external: false });
+    }
+  });
+
+  it('the entry is never the active one, the plain list beside it is', () => {
+    const plain = { id: 'all', type: 'object', label: 'All', objectName: 'task' } as NavigationItem;
+    expect(resolveActiveNavItem([list({ due_date: '{today}' }), plain], `${BASE}/task/data`, '', BASE, ctx)?.id).toBe('all');
+  });
+});
