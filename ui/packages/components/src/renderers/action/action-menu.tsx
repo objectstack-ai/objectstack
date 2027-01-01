@@ -13,7 +13,7 @@
  * Each menu item triggers the corresponding action via ActionRunner.
  */
 
-import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
@@ -40,6 +40,26 @@ import { useRecordInScope, withRecordStash } from './record-stash';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from './disabled-reason';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
+
+/**
+ * Gives the focus back to the button of a menu whose entry was chosen
+ * (objectstack#46991). The menu closes at once, while the run keeps its button
+ * disabled, so the browser cannot return the focus there and it falls to the
+ * page. Once the button is enabled again it takes the focus, unless the reader
+ * has moved it, or a dialog holds it. `chosen` tells a press from a run the
+ * address started, which had no focus to lose. Shared with `action:group`.
+ */
+export function useTriggerFocusReturn(
+  trigger: React.RefObject<HTMLButtonElement | null>,
+  busy: boolean,
+  chosen: React.RefObject<boolean>,
+): void {
+  useEffect(() => {
+    if (busy || !chosen.current) return;
+    const held = document.activeElement;
+    if (!held || held === document.body) trigger.current?.focus({ preventScroll: true });
+  }, [busy, chosen, trigger]);
+}
 
 function useMoreActionsLabel(): string {
   // useObjectTranslation is provider-safe (never throws); no try/catch, which
@@ -288,6 +308,10 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
     const inFlight = useRef(false);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    useImperativeHandle(ref, () => triggerRef.current!);
+    const chosen = useRef(false);
+    useTriggerFocusReturn(triggerRef, loading, chosen);
     const moreActionsLabel = useMoreActionsLabel();
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
@@ -321,6 +345,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           if (inFlight.current) return;
           inFlight.current = true;
         }
+        chosen.current = guarded;
         setLoading(true);
         try {
           // UI-local escape hatch: direct callback, bypass ActionEngine
@@ -498,7 +523,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              ref={ref}
+              ref={triggerRef}
               type="button"
               variant={variant as any}
               size={size as any}

@@ -103,4 +103,29 @@ describe.each(SURFACES)('%s — a chosen entry closes the menu (objectstack#4699
     await menuClosed();
     expect(trigger()).toBeEnabled();
   });
+
+  it('gives the focus back to the trigger when a run that opened no window ends', async () => {
+    let settle!: (result: ActionResult) => void;
+    const script = vi.fn(() => new Promise<ActionResult>((resolve) => { settle = resolve; }));
+    await choose(node, {}, { handlers: { script } });
+    await menuClosed();
+    await waitFor(() => expect(document.body).toHaveFocus());
+    expect(isBusy()).toBe(true);
+    await act(async () => settle({ success: true }));
+    await waitFor(() => expect(trigger()).toHaveFocus());
+    expect(script).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the focus where the reader moved it during the run', async () => {
+    let settle!: (result: ActionResult) => void;
+    const script = vi.fn(() => new Promise<ActionResult>((resolve) => { settle = resolve; }));
+    await choose(node, {}, { handlers: { script } });
+    await menuClosed();
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    elsewhere.focus();
+    await act(async () => settle({ success: true }));
+    await waitFor(() => expect(trigger()).toBeEnabled());
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
 });
