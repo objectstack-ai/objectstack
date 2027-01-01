@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage } from './FormPage';
 // `readThankYouAnswerFields` loads this module with `import()`; importing it
@@ -45,14 +45,13 @@ function serve(form: Record<string, unknown>) {
   }));
 }
 
-let go: (to: string) => void = () => {};
-const Go = () => { go = useNavigate(); return null; };
 const at = (id: string) => `/forms/showcase_task.edit?recordId=${id}`;
 
-function open(entry = at('task-42')) {
+/** Opens the form at `entry`, with a link to `next` beside it. */
+function open({ entry = at('task-42'), next = at('task-43') } = {}) {
   render(
     <MemoryRouter initialEntries={[entry]}>
-      <Go />
+      <Link to={next}>Move on</Link>
       <Routes>
         <Route path="/forms/:name" element={<FormPage mode="internal" />} />
         <Route path="/f/:slug" element={<FormPage mode="public" />} />
@@ -61,6 +60,8 @@ function open(entry = at('task-42')) {
     </MemoryRouter>,
   );
 }
+
+const moveOn = () => userEvent.click(screen.getByRole('link', { name: 'Move on' }));
 
 /** Types a title and submits. */
 async function save() {
@@ -85,7 +86,7 @@ describe('objectstack#47019: another record of the form after a save', () => {
     await save();
     await screen.findByText(closing);
 
-    act(() => go(at('task-43')));
+    await moveOn();
 
     await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Title of task-43'));
     expect(screen.queryByText(closing)).toBeNull();
@@ -99,7 +100,7 @@ describe('objectstack#47019: another record of the form after a save', () => {
     await save();
     await screen.findByText('Redirecting…');
 
-    act(() => go(at('task-43')));
+    await moveOn();
     // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no navigation follows
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, delayMs + 100)); });
 
@@ -109,11 +110,11 @@ describe('objectstack#47019: another record of the form after a save', () => {
 
   it('the public form opened again with another prefill is drawn again', async () => {
     serve({ submitBehavior: { kind: 'thank-you', title: 'All done' } });
-    open('/f/contact');
+    open({ entry: '/f/contact', next: '/f/contact?prefill_title=Second' });
     await save();
     await screen.findByText('All done');
 
-    act(() => go('/f/contact?prefill_title=Second'));
+    await moveOn();
 
     await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Second'));
   });
@@ -131,19 +132,19 @@ describe('objectstack#47019: another record of the form after a save', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await screen.findByText('All done');
 
-    act(() => go(at('task-43')));
+    await moveOn();
 
-    expect(await screen.findByRole('button', { name: 'Next' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeVisible());
     expect(screen.getByLabelText(/Title/)).toBeVisible();
   });
 
   it("control: the shell's own parameters leave the closing message in place", async () => {
     serve({ submitBehavior: { kind: 'thank-you', title: 'All done' } });
-    open();
+    open({ next: `${at('task-42')}&palette=1` });
     await save();
     await screen.findByText('All done');
 
-    act(() => go(`${at('task-42')}&palette=1`));
+    await moveOn();
 
     expect(screen.getByText('All done')).toBeInTheDocument();
   });
