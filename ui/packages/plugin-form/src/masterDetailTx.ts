@@ -20,8 +20,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
 import { fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
-import { withStoredFiles } from './formFiles';
-import { holdsNoInput } from '@object-ui/fields';
+import { holdsNoInput, withStoredFiles } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
