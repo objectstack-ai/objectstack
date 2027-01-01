@@ -36,7 +36,7 @@ import type {
 } from './engine-dispatch-store.js';
 
 /** The context key a paused run's claim keys ride on. Engine-owned, like `$rootRun`. */
-export const DISPATCH_CONTEXT_KEY = '$dispatch';
+const DISPATCH_CONTEXT_KEY = '$dispatch';
 
 /** The claims a dispatch was made under. They name their run: a called run's context starts as a copy of its caller's. */
 interface DispatchStamp {

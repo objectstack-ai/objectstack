@@ -143,6 +143,8 @@ export const SysFlowDispatch = ObjectSchema.create({
     paused_run_id: Field.text({
       label: 'Paused Run',
       required: false,
+      // Written by the engine alone: `nextRunId` mints `run_` and a UUID, 40 characters.
+      maxLength: 64,
       description:
         'The run that is waiting. If it fails later, it stays here until the next job run of the flow has named the failure. Empty otherwise.',
       group: 'State',
