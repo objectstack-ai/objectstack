@@ -7,16 +7,9 @@
  * ⛔ No range is compared here: the server judged it and gives the versions.
  */
 
-const K = 'marketplace.install.refused';
+import type { PlatformUnmet } from './marketplaceApi.js';
 
-/** The server's closed shape (`PlatformUnmet` in `@objectstack/metadata-core`). */
-export interface PlatformUnmet {
-  platformVersion: string;
-  /** Each package of the app whose range is not met. */
-  unmet: ReadonlyArray<{ packageId: string; requiredRange: string }>;
-  /** The release to upgrade to; absent when no newer one would do. */
-  minimumVersion?: string;
-}
+const K = 'marketplace.install.refused';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 

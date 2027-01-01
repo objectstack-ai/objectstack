@@ -177,7 +177,6 @@ import type {
   MarketplaceSolutionType,
   PackageMaturity,
 } from '@objectstack/spec/marketplace';
-import type { PlatformUnmet } from './platformRelease.js';
 import type { ProtocolCheckSkipped } from './protocolCheckSkipped.js';
 
 /** One address an installed app opens to callers who are not signed in, as the install door lists it (objectstack#43415). */
@@ -191,6 +190,15 @@ export interface OpenAddress {
   packageId: string;
   /** On the answer to an upgrade: the version it replaced had not opened this one. */
   new?: true;
+}
+
+/** The server's closed shape (`PlatformUnmet` in `@objectstack/metadata-core`). */
+export interface PlatformUnmet {
+  platformVersion: string;
+  /** Each package of the app whose range is not met. */
+  unmet: ReadonlyArray<{ packageId: string; requiredRange: string }>;
+  /** The release to upgrade to; absent when no newer one would do. */
+  minimumVersion?: string;
 }
 
 export interface MarketplacePackageVersion {
