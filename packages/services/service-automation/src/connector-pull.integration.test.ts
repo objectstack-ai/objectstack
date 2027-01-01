@@ -28,11 +28,15 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { SysSecret } from '@objectstack/platform-objects';
 import { ConnectorRestPlugin } from '../../../connectors/connector-rest/src/index.js';
 import { AutomationServicePlugin } from './plugin.js';
+import type { AutomationEngine } from './engine.js';
+import { SysConnectorConnection } from './sys-connector-connection.object.js';
+import { SysConnectorCredential } from './sys-connector-credential.object.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
-import type { IAutomationService } from '@objectstack/spec/contracts';
+import type { CryptoHandle, IAutomationService, ICryptoProvider } from '@objectstack/spec/contracts';
 import type { ConnectorPullProtocol } from './connector-pull.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -122,6 +126,43 @@ function protocolOver(ql: ObjectQL): ConnectorPullProtocol {
     };
 }
 
+/** A kernel with the pull's executor, the real `rest` provider and one declared `rest` instance, `crm_api`. */
+async function bootPull(ql: ObjectQL, automation: AutomationServicePlugin, instance: Record<string, unknown>): Promise<LiteKernel> {
+    const kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
+    // The run record's object is registered through the manifest at init(),
+    // and its rows live in the engine `objectql` serves: without both the
+    // plugin keeps no read position.
+    kernel.use({
+        name: 'test.manifest', type: 'standard' as const, version: '1.0.0',
+        async init(ctx: any) { ctx.registerService('manifest', { register() {} }); },
+        async start() {},
+    } as never);
+    kernel.use(automation);
+    kernel.use(new ConnectorRestPlugin());
+    kernel.use({
+        name: 'test.harness',
+        type: 'standard' as const,
+        version: '1.0.0',
+        dependencies: ['com.objectstack.service-automation'],
+        async init(ctx: any) {
+            // The declared `connectors[]` entry, as `registerApp` stores it.
+            ctx.registerService('objectql', {
+                find: ql.find.bind(ql), insert: ql.insert.bind(ql), update: ql.update.bind(ql),
+                registry: {
+                    listItems: (type: string) => (type === 'connector'
+                        ? [{ name: 'crm_api', label: 'CRM', type: 'api', provider: 'rest', ...instance }]
+                        : []),
+                },
+            });
+            ctx.registerService('data', ql);
+            ctx.registerService('protocol', protocolOver(ql));
+        },
+        async start() {},
+    } as never);
+    await kernel.bootstrap();
+    return kernel;
+}
+
 describe('[#20919] connector pull, end to end through a real rest connector', () => {
     let kernel: LiteKernel | undefined;
     let server: Server | undefined;
@@ -157,37 +198,7 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
         await installDefaultOrganization(ql);
 
         const automation = new AutomationServicePlugin({ suspendedRunStore: 'memory' });
-        kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
-        // The run record's object is registered through the manifest at init(),
-        // and its rows live in the engine `objectql` serves: without both the
-        // plugin keeps no read position.
-        kernel.use({
-            name: 'test.manifest', type: 'standard' as const, version: '1.0.0',
-            async init(ctx: any) { ctx.registerService('manifest', { register() {} }); },
-            async start() {},
-        } as never);
-        kernel.use(automation);
-        kernel.use(new ConnectorRestPlugin());
-        kernel.use({
-            name: 'test.harness',
-            type: 'standard' as const,
-            version: '1.0.0',
-            dependencies: ['com.objectstack.service-automation'],
-            async init(ctx: any) {
-                // The declared `connectors[]` entry, as `registerApp` stores it.
-                ctx.registerService('objectql', {
-                    find: ql.find.bind(ql), insert: ql.insert.bind(ql), update: ql.update.bind(ql),
-                    registry: {
-                        listItems: (type: string) => (type === 'connector'
-                            ? [{ name: 'crm_api', label: 'CRM', type: 'api', provider: 'rest', providerConfig: { baseUrl: fixture.base } }]
-                            : []),
-                    },
-                });
-                ctx.registerService('protocol', protocolOver(ql));
-            },
-            async start() {},
-        } as never);
-        await kernel.bootstrap();
+        kernel = await bootPull(ql, automation, { providerConfig: { baseUrl: fixture.base } });
 
         // Pull 1: no position committed, so no starting point — the full set.
         const first = await automation.pullConnectorSource({ mapping: 'crm_contacts', context: SYSTEM });
@@ -219,6 +230,89 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
             { external_id: 'c1', name: 'Ada', synced_at: '2026-01-01T00:00:00.000Z' },
             { external_id: 'c2', name: 'Grace Hopper', synced_at: '2026-01-03T00:00:00.000Z' },
             { external_id: 'c3', name: 'Edsger', synced_at: '2026-01-04T00:00:00.000Z' },
+        ]);
+    });
+});
+
+describe('connector pull through a connector that is signed in once per organization', () => {
+    let kernel: LiteKernel | undefined;
+    let server: Server | undefined;
+
+    afterEach(async () => {
+        try { await kernel?.shutdown(); } catch { /* noop */ }
+        await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+        kernel = undefined;
+        server = undefined;
+    });
+
+    /**
+     * The fixture CRM and its sign-in, on one server. The code is the account
+     * that signs in, and its access token names that account; `/contacts` answers
+     * the one contact the token's account holds.
+     */
+    async function startSignedInFixture(): Promise<string> {
+        server = createServer(async (req, res) => {
+            const answer = (status: number, body: unknown) => {
+                res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+            };
+            if (req.url === '/token') {
+                let form = '';
+                for await (const chunk of req) form += chunk;
+                const account = new URLSearchParams(form).get('code');
+                return answer(200, { access_token: `dummy-at-${account}`, refresh_token: `dummy-rt-${account}`, token_type: 'Bearer', expires_in: 3600 });
+            }
+            const account = /^Bearer dummy-at-(.+)$/.exec(req.headers.authorization ?? '')?.[1];
+            if (!account) return answer(401, { error: 'signed out' });
+            return answer(200, { results: [{ id: `contact_of_${account}`, name: account, updated_at: '2026-01-01T00:00:00.000Z' }] });
+        });
+        await new Promise<void>((r) => server!.listen(0, '127.0.0.1', () => r()));
+        return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+    }
+
+    it('each organization\'s pull reads through its own connection', async () => {
+        const base = await startSignedInFixture();
+        const ql = new ObjectQL();
+        ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+        await ql.init();
+        for (const object of [CONTACT, SysSyncRun, SysSecret, SysConnectorCredential, SysConnectorConnection]) ql.registry.registerObject(object as any);
+        await ql.syncSchemas();
+        ql.setCryptoProvider({
+            async encrypt(plain: string) { return { id: `sec_${plain}`, kmsKeyId: 'test', alg: 'test', version: 1, ciphertext: [...plain].reverse().join('') }; },
+            async decrypt(handle: CryptoHandle) { return [...handle.ciphertext].reverse().join(''); },
+            async rotateKey(handle: CryptoHandle) { return handle; },
+            digest: (plain: string) => `d:${plain.length}`,
+            keyedDigest: async (plain: string) => `k:${plain.length}`,
+        } as ICryptoProvider);
+
+        kernel = await bootPull(ql, new AutomationServicePlugin({
+            suspendedRunStore: 'memory',
+            credentialResolver: () => 'dummy-client-secret',
+            connectorOAuthRedirectUri: 'https://app.example.com/callback',
+        }), {
+            providerConfig: { baseUrl: base },
+            auth: {
+                type: 'oauth2', grant: 'authorization_code', authorizationUrl: 'https://idp.example.com/authorize',
+                tokenUrl: `${base}/token`, clientId: 'client', credentialRef: 'CRM_CLIENT_SECRET',
+            },
+        });
+        const engine = kernel.getService<AutomationEngine>('automation');
+        const organizations = ['org_a', 'org_b'];
+        for (const tenantId of organizations) {
+            const context = { userId: 'usr_admin', tenantId } as never;
+            const begun = await engine.beginConnectorConnection({ connector: 'crm_api', context });
+            const state = new URL(begun.authorizationUrl).searchParams.get('state')!;
+            await engine.completeConnectorConnection({ query: { state, code: tenantId }, context });
+        }
+
+        for (const tenantId of organizations) {
+            const pulled = await engine.pullConnectorSource!({ mapping: 'crm_contacts', context: { isSystem: true, tenantId } });
+            expect(pulled.summary, JSON.stringify(pulled.summary)).toMatchObject({ created: 1, errors: 0 });
+        }
+
+        const rows = await ql.find('contact', { orderBy: [{ field: 'external_id', order: 'asc' }], context: SYSTEM });
+        expect(rows.map((r: any) => [r.organization_id, r.external_id])).toEqual([
+            ['org_a', 'contact_of_org_a'],
+            ['org_b', 'contact_of_org_b'],
         ]);
     });
 });

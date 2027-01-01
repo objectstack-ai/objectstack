@@ -1600,7 +1600,7 @@ const es = {
     related: "Relacionados",
     relatedRecords: "{{count}} registros",
     relatedRecordOne: "{{count}} registro",
-    noRelatedRecords: "No se encontraron registros relacionados",
+    noRelatedRecords: "No hay registros que pueda ver",
     loading: "Cargando…",
     copyToClipboard: "Copiar al portapapeles",
     copied: "¡Copiado!",
@@ -4609,7 +4609,7 @@ const es = {
     yourApps: "Tus aplicaciones",
     showMoreApps: "Más",
     showLess: "Mostrar menos",
-    continueEmpty: "Los elementos que abras aparecerán aquí.",
+    continueEmpty: "Los registros que abras aparecerán aquí.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

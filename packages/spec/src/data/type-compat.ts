@@ -62,6 +62,7 @@ type CanonicalSqlType =
   | 'decimal'
   | 'float'
   | 'boolean'
+  | 'bits'
   | 'date'
   | 'time'
   | 'datetime'
@@ -248,6 +249,19 @@ function isMysqlUuidBytes(rawType: string): boolean {
 }
 
 /**
+ * [#45994] Whether a column holds more than one bit: `bit(8)`, as the SQL driver
+ * spells one of PostgreSQL or MySQL, or PostgreSQL's `bit varying`. Its value is
+ * a text of zeros and ones, and no yes/no. A `bit` with no width is one bit, and
+ * so is SQL Server's. SQLite names a type and holds no bits: a `bit(8)` there is
+ * a number, and stays what it was.
+ */
+function isSeveralBits(t: string): boolean {
+  const [base, width] = t.split('(', 2) as [string, string?];
+  const name = base.trim();
+  return name === 'bit varying' || name === 'varbit' || (name === 'bit' && Number.parseInt(width ?? '1', 10) > 1);
+}
+
+/**
  * Dialect-agnostic base map of common ANSI/SQL type names to canonical types.
  * Consulted after dialect aliases.
  */
@@ -320,6 +334,10 @@ const CANONICAL_TO_FIELD: Record<
   decimal: { suggested: 'number', exact: ['number', 'currency', 'percent'], lossy: ['rating'] },
   float: { suggested: 'number', exact: ['number', 'currency', 'percent', 'slider'], lossy: [] },
   boolean: { suggested: 'boolean', exact: ['boolean', 'toggle'], lossy: [] },
+  // [#45994] `boolean` and `toggle` are lossy, never `false`: an import drafted a
+  // `bit(8)` as one until now, and a mismatch stops the server at start under
+  // `onMismatch: 'fail'`. `json` is what `bit varying` answered as an unknown type.
+  bits: { suggested: 'text', exact: ['text'], lossy: ['boolean', 'toggle', 'json'] },
   date: { suggested: 'date', exact: ['date'], lossy: ['datetime'] },
   time: { suggested: 'time', exact: ['time'], lossy: [] },
   datetime: { suggested: 'datetime', exact: ['datetime'], lossy: ['date'] },
@@ -367,6 +385,7 @@ export function canonicalizeSqlType(rawType: string, dialect?: SqlDialect): Cano
     if (parameterised) return parameterised;
   }
   if (dialect === 'mysql' && isMysqlUuidBytes(t)) return 'uuid';
+  if (dialect !== 'sqlite' && isSeveralBits(t)) return 'bits';
 
   // Drop precision/length: `numeric(10,2)` → `numeric`, `varchar(255)` →
   // `varchar`. Linear substring slice (no regex backtracking).
