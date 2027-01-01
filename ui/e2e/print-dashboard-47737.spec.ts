@@ -21,6 +21,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * still runs and Recharts would measure again, which a printed page cannot do,
  * so `ResizeObserver` is silenced once the charts are drawn.
  *
+ * A tooltip is read by its box: Recharts keeps it, hidden, while it is closed.
+ *
  * FIXTURE: the data source.
  */
 
@@ -68,8 +70,8 @@ import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nProvider } from ${JSON.stringify(I18N_ENTRY)};
 import { DashboardRenderer } from ${JSON.stringify(DASHBOARD_RENDERER)};
-// Registers the chart the dashboard draws.
-import ${JSON.stringify(CHARTS_ENTRY)};
+// Also registers the chart the dashboard draws.
+import { ChartBarRenderer } from ${JSON.stringify(CHARTS_ENTRY)};
 const dataSource = {
   async queryDataset() {
     const rows = ['Backlog', 'To do', 'In progress', 'In review', 'Done'].map((status, i) => ({ status, tasks: 3 + i * 2 }));
@@ -81,7 +83,9 @@ const WIDGETS = KINDS.map((type, i) => ({ id: type, type, title: type, dataset: 
 const h = React.createElement;
 createRoot(document.getElementById('root')).render(
   h(I18nProvider, { config: { defaultLanguage: 'en', detectBrowserLanguage: false } },
-    h('main', { className: 'p-6' }, h(DashboardRenderer, { schema: { type: 'dashboard', name: 'd', label: 'D', columns: 12, widgets: WIDGETS }, dataSource }))));
+    h('main', { className: 'p-6' }, h(DashboardRenderer, { schema: { type: 'dashboard', name: 'd', label: 'D', columns: 12, widgets: WIDGETS }, dataSource }),
+      // A \`bar-chart\` block, which draws in a container of its own.
+      h('div', { className: 'w-1/2', 'data-bar-block': '' }, h(ChartBarRenderer, { schema: { type: 'bar-chart', data: [{ name: 'Backlog', value: 3 }, { name: 'To do', value: 5 }, { name: 'Done', value: 9 }] } })))));
 `;
   return { name: 'print-dashboard-47737-entry', resolveId: (id) => (id === 'print-dashboard-47737:entry' ? ENTRY : null), load: (id) => (id === ENTRY ? code : null) };
 }
@@ -143,6 +147,8 @@ async function tailwindFor(candidates: string[]): Promise<string> {
 /** A4 less the two 12 mm margins, in CSS pixels. */
 const SHEET_PX = 703;
 const KINDS = 10;
+/** The dashboard's charts and the `bar-chart` block. */
+const DRAWINGS = KINDS + 1;
 
 for (const width of [1440, 390]) {
   test(`a chart prints whole inside its card, from a window ${width} px wide (objectstack#47737)`, async ({ page }) => {
@@ -168,27 +174,35 @@ for (const width of [1440, 390]) {
     await page.addStyleTag({ content: await tailwindFor(classes) });
     const shell = readFileSync(source('packages/app-shell/src/styles.css'), 'utf8');
     await page.addStyleTag({ content: shell.slice(shell.indexOf('\n@media print {')) });
-    await page.waitForFunction((n) => document.querySelectorAll('.recharts-wrapper > svg').length === n, KINDS, { timeout: 30_000 });
+    await page.waitForFunction((n) => document.querySelectorAll('.recharts-wrapper > svg').length === n, DRAWINGS, { timeout: 30_000 });
 
     const measure = () =>
       page.evaluate(() =>
         [...document.querySelectorAll('.recharts-wrapper > svg')].map((svg) => {
-          const card = svg.closest<HTMLElement>('.rounded-lg.shadow-sm')!;
-          const place = svg.closest('[data-slot=chart]')!.getBoundingClientRect();
+          const card = svg.closest<HTMLElement>('.rounded-lg.shadow-sm');
+          const place = svg.closest('.recharts-responsive-container')!.getBoundingClientRect();
           const box = svg.getBoundingClientRect();
           const legend = svg.parentElement!.querySelector('.recharts-legend-wrapper')?.getBoundingClientRect();
+          const tooltip = svg.parentElement!.querySelector('.recharts-tooltip-wrapper');
           return {
-            kind: card.querySelector('[title]')?.textContent,
+            kind: card ? card.querySelector('[title]')?.textContent : 'bar-chart block',
             widthOff: Math.round(Math.abs(box.width - place.width)),
             heightOff: Math.round(Math.abs(box.height - place.height)),
             legendOutside: !!legend && (legend.left < place.left - 1 || legend.right > place.right + 1),
-            breakInside: getComputedStyle(card).breakInside,
+            breakInside: card ? getComputedStyle(card).breakInside : 'avoid',
+            tooltip: tooltip ? getComputedStyle(tooltip).display : 'missing',
           };
         }),
       );
     // The screen first: each chart is drawn at the size of its place.
     await expect.poll(async () => Math.max(...(await measure()).map((c) => c.widthOff))).toBeLessThanOrEqual(1);
+    // Recharts keeps the box of a tooltip in place while it is closed.
+    expect((await measure()).filter((c) => c.tooltip !== 'block')).toEqual([]);
     const screenWidth = await page.locator('[data-slot=chart]').first().evaluate((el) => el.clientWidth);
+
+    // One tooltip open, as after a mouse that rests on a bar.
+    await page.locator('.recharts-bar-rectangle').nth(1).hover();
+    await expect(page.locator('.recharts-tooltip-cursor')).toBeVisible();
 
     await page.evaluate(() => document.documentElement.setAttribute('data-printing', ''));
     await page.emulateMedia({ media: 'print' });
@@ -196,10 +210,12 @@ for (const width of [1440, 390]) {
     // The place has another width on paper, or this would prove nothing.
     expect(await page.locator('[data-slot=chart]').first().evaluate((el) => el.clientWidth)).not.toBe(screenWidth);
 
+    await expect(page.locator('.recharts-tooltip-cursor')).toHaveCount(1);
+    await expect(page.locator('.recharts-tooltip-cursor')).toBeHidden();
     const charts = await measure();
-    expect(charts).toHaveLength(KINDS);
+    expect(charts).toHaveLength(DRAWINGS);
     for (const chart of charts) {
-      expect(chart).toEqual({ kind: chart.kind, widthOff: 0, heightOff: 0, legendOutside: false, breakInside: 'avoid' });
+      expect(chart).toEqual({ kind: chart.kind, widthOff: 0, heightOff: 0, legendOutside: false, breakInside: 'avoid', tooltip: 'none' });
     }
   });
 }
