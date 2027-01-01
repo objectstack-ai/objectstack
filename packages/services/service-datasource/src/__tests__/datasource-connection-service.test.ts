@@ -23,11 +23,9 @@ import {
   missingOptionalDriverPackageRemedy,
 } from '../connect-failure-remedy.js';
 import {
-  MONGODB_DRIVER_PACKAGE,
   SQLITE_WASM_DRIVER_PACKAGE,
   TURSO_DRIVER_INSTALL_COMMAND,
   TURSO_DRIVER_PACKAGE,
-  missingMongodbDriverMessage,
   missingSqliteWasmDriverMessage,
   missingTursoDriverMessage,
 } from '../default-datasource-driver-factory.js';
@@ -511,8 +509,8 @@ describe('fail-fast remedy is chosen by CAUSE (#5794)', () => {
     });
 
     // Criterion 2 — the MESSAGE text, with no `code` to read. Not a hypothetical
-    // fallback on this path: the factory's `sqlite-wasm` and `mongo` arms catch
-    // the import failure and re-throw a `new Error(...)` that interpolates the
+    // fallback on this path: the factory's `sqlite-wasm` arm catches
+    // the import failure and re-throws a `new Error(...)` that interpolates the
     // original message and drops its `code`.
     it("by message alone: ESM's `Cannot find package`, no code", async () => {
       const err = await failFast(
@@ -728,7 +726,7 @@ describe('fail-fast remedy is chosen by CAUSE (#5794)', () => {
     });
   });
 
-  // #24937: the shared factory's `turso`, `mongodb` and `sqlite-wasm` arms load
+  // #24937: the shared factory's `turso` and `sqlite-wasm` arms load
   // a package this service declares only as an OPTIONAL peer. When it is
   // absent the arm already names its install, and the refusal used to append
   // "a build precondition … Run `pnpm install && pnpm build`" after it — two
@@ -737,8 +735,8 @@ describe('fail-fast remedy is chosen by CAUSE (#5794)', () => {
   describe("a missing optional driver package defers to the factory's install (#24937)", () => {
     /**
      * Each arm's import failure, wrapped exactly as that arm wraps it: the turso
-     * arm raises the typed `MissingDriverPackageError`, the other two a plain
-     * `Error`, and all three interpolate the import error at the END of their
+     * arm raises the typed `MissingDriverPackageError`, the other a plain
+     * `Error`, and both interpolate the import error at the END of their
      * own message (the factory's real builders, not a copy of their wording).
      */
     const arms: Array<[pkg: string, wrap: (cause: Error) => Error]> = [
@@ -752,7 +750,6 @@ describe('fail-fast remedy is chosen by CAUSE (#5794)', () => {
             message: missingTursoDriverMessage({ datasource: 'analytics', cause }),
           }),
       ],
-      [MONGODB_DRIVER_PACKAGE, (cause) => new Error(missingMongodbDriverMessage({ datasource: 'analytics', cause }))],
       [
         SQLITE_WASM_DRIVER_PACKAGE,
         (cause) => new Error(missingSqliteWasmDriverMessage({ datasource: 'analytics', cause })),
@@ -968,11 +965,11 @@ describe('missingOptionalDriverPackage (#24937)', () => {
   });
 
   it('names the package only for a module-resolution failure on its bare name', () => {
-    expect(missingOptionalDriverPackage(new Error(`Cannot find package '${MONGODB_DRIVER_PACKAGE}'`))).toBe(
-      MONGODB_DRIVER_PACKAGE,
+    expect(missingOptionalDriverPackage(new Error(`Cannot find package '${SQLITE_WASM_DRIVER_PACKAGE}'`))).toBe(
+      SQLITE_WASM_DRIVER_PACKAGE,
     );
     // The same name in a message that is NOT a module-not-found is not this case.
-    expect(missingOptionalDriverPackage(new Error(`${MONGODB_DRIVER_PACKAGE}: connect ECONNREFUSED`))).toBeUndefined();
+    expect(missingOptionalDriverPackage(new Error(`${SQLITE_WASM_DRIVER_PACKAGE}: connect ECONNREFUSED`))).toBeUndefined();
     // A path into the package, or a subpath of it, is not a missing install.
     expect(
       missingOptionalDriverPackage(new Error(`Cannot find module '/w/node_modules/${TURSO_DRIVER_PACKAGE}/dist/index.mjs'`)),

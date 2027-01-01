@@ -1592,7 +1592,7 @@
       "title": "The /api/v1/datasources admin lifecycle: all 11 routes behind ONE manage_platform_settings floor (drivers catalog included), runtime create with provenance+health, draft test probe, credential migration into the store, secret never echoes (hasSecret only), bad drafts 400 DATASOURCE_ADMIN_ERROR, unwired federation degrades 503 naming external-datasource",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1613,7 +1613,7 @@
       "steps": [
         "boot showcase via os dev (serve.ts mounts /api/v1/datasources by default on a non-memory engine); sign in as the admin holding manage_platform_settings; also mint an authenticated session holding NO capability and keep an anonymous client",
         "probe the uniform floor: GET /api/v1/datasources, GET /api/v1/datasources/drivers and one write (POST /api/v1/datasources) each anonymous (expect 401 UNAUTHENTICATED — do NOT misread the drivers 401 as 'catalog gone': the route is static but gated since #9391) and as the no-capability session (expect 403 PERMISSION_DENIED naming manage_platform_settings) — requireDatasourceAdmin runs on all 11 routes BEFORE any service resolution",
-        "GET /api/v1/datasources/drivers as the admin; confirm the static catalog (seven drivers: memory/sqlite/postgres/mysql/mongodb/oracle/mssql, each with a configSchema) — the route has NO service dependency (it answers even when the datasource-admin service is unwired), but it is NOT anonymous-available",
+        "GET /api/v1/datasources/drivers as the admin; confirm the static catalog (five drivers: sqlite/postgres/mysql/oracle/mssql, each with a configSchema) — the route has NO service dependency (it answers even when the datasource-admin service is unwired), but it is NOT anonymous-available",
         "POST /api/v1/datasources/test with an UNSAVED sqlite draft { name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret: '...' } — the wizard's pre-Save probe; capture the result AND confirm nothing persisted (the subsequent list is unchanged); the literal 'test' segment is never captured as a datasource name because no POST route takes a bare :name (the POST :name routes all carry a suffix: /:name/test, /:name/migrate-credential, /:name/object-draft), NOT because of registration order: POST /test is registered AFTER every :name route, whatever the comment above it in admin-routes.ts says. A GET /api/v1/datasources/test IS captured as a name (404 'Datasource \"test\" does not exist.', QA run #24615). The sqlite key is `filename`; `file` is an alias authoring refuses with a rename hint (packages/spec/src/data/driver/sqlite.zod.ts#SqliteConfigSchema)",
         "POST /api/v1/packages/com.example.showcase/ensure-customization, then POST /api/v1/datasources with a sqlite-file draft { package: 'com.example.showcase.custom', name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret?: '...' }; capture status + the returned datasource",
         "GET /api/v1/datasources; confirm qa_ds_probe appears with origin:'runtime' and its health in `status` ('ok' | 'error' | 'blocked' | 'unvalidated', with `statusReason` beside 'error' and 'blocked' — packages/services/service-datasource/src/contracts/datasource-admin-service.ts#DatasourceSummary). Then a server driver: create two more in the same package, qa_ds_dead with driver mssql (or oracle, or postgres) and a host and port where nothing listens, and, where a database server is at hand, qa_ds_badpw with a wrong password; list them, GET /api/v1/datasources/qa_ds_dead/remote-tables (schemaMode external), restart the server and list again. Then stop the server behind a datasource that reads 'ok', POST /api/v1/datasources/NAME/test, and list; start it and repeat",
@@ -1625,7 +1625,7 @@
       ],
       "acceptance": [
         {
-          "clause": "the driver catalog is static but NOT anonymous: to the entitled admin GET /api/v1/datasources/drivers returns the curated driver set (seven: memory/sqlite/postgres/mysql/mongodb/oracle/mssql) each with a projected configSchema, with NO datasource-admin service dependency — while an unauthenticated probe gets the floor's 401, deliberately (the family's floor is uniform on purpose: 'a family whose floor has one hole is a family whose floor has to be read route by route', admin-routes.ts). A 401 here is the floor working, never 'catalog broken'",
+          "clause": "the driver catalog is static but NOT anonymous: to the entitled admin GET /api/v1/datasources/drivers returns the curated driver set (five: sqlite/postgres/mysql/oracle/mssql; no driver the factory refuses, so neither mongodb nor memory) each with a projected configSchema, with NO datasource-admin service dependency — while an unauthenticated probe gets the floor's 401, deliberately (the family's floor is uniform on purpose: 'a family whose floor has one hole is a family whose floor has to be read route by route', admin-routes.ts). A 401 here is the floor working, never 'catalog broken'",
           "oracle": "api",
           "verify": "the admin's drivers body against DRIVER_CATALOG (driver-catalog.ts); the anonymous 401 on the same route; route needs no service (admin-routes.ts)",
           "evidence": "the two drivers responses (admin 200, anonymous 401)"
@@ -1770,6 +1770,11 @@
           "date": "2026-12-28",
           "change": "steps[5], acceptance[4]: the health clause covers a server driver that cannot be reached and a failed Test. It read SQLite only, so it passed over SQL Server, Oracle and remote Turso datasources that showed 'ok' with no server behind them. Not re-run",
           "ref": "#46597"
+        },
+        {
+          "revision": 12,
+          "date": "2027-01-01",
+          "change": "steps[2] and acceptance[0]: DRIVER_CATALOG holds five drivers; mongodb and memory left it because the platform no longer opens either (#47614, packages/services/service-datasource/src/driver-catalog.ts). No clause weakened: acceptance[0] now also says that the list holds no driver the factory refuses."
         }
       ]
     },

@@ -41,8 +41,6 @@ import {
 
 describe('inferDriverTypeFromUrl', () => {
   it('maps each recognized URL scheme to its canonical driver kind', () => {
-    expect(inferDriverTypeFromUrl('mongodb://localhost:27017/db')).toBe('mongodb');
-    expect(inferDriverTypeFromUrl('mongodb+srv://cluster/db')).toBe('mongodb');
     expect(inferDriverTypeFromUrl('postgres://u:p@h/db')).toBe('postgres');
     expect(inferDriverTypeFromUrl('postgresql://u:p@h/db')).toBe('postgres');
     // The runtime host's third postgres spelling (`detectDriverFromUrl`).
@@ -130,8 +128,6 @@ describe('inferDriverTypeFromUrl', () => {
     ['pg://', 'postgres'],
     ['mysql://', 'mysql'],
     ['mysql2://', 'mysql'],
-    ['mongodb://', 'mongodb'],
-    ['mongodb+srv://', 'mongodb'],
     ['libsql://', 'turso'],
     ['wasm-sqlite://', 'sqlite-wasm'],
   ])('classifies a %s URL carrying the same user, password and token as %s', (scheme, kind) => {
@@ -192,7 +188,7 @@ describe('inferDriverTypeFromUrl', () => {
     expect(refusal.driverType).toBe(scheme);
     expect(refusal.message).toContain(`"${scheme}"`);
     expect(refusal.message).toContain('OS_DATABASE_URL');
-    for (const named of ['postgres://', 'pg://', 'mysql://', 'mongodb://', 'libsql://', 'file:', ':memory:']) {
+    for (const named of ['postgres://', 'pg://', 'mysql://', 'libsql://', 'file:', ':memory:']) {
       expect(refusal.message, `the refusal does not name ${named}`).toContain(named);
     }
   });
@@ -216,11 +212,11 @@ describe('resolveDriverType', () => {
   it('lets an explicit driver win over URL inference (and normalizes case/space)', () => {
     expect(resolveDriverType('sqlite', 'postgres://h/db')).toBe('sqlite');
     expect(resolveDriverType('  SQLITE  ', undefined)).toBe('sqlite');
-    expect(resolveDriverType('Postgres', 'mongodb://h/db')).toBe('postgres');
+    expect(resolveDriverType('Postgres', 'libsql://h/db')).toBe('postgres');
   });
 
   it('falls back to URL inference when no explicit driver is set', () => {
-    expect(resolveDriverType(undefined, 'mongodb://h/db')).toBe('mongodb');
+    expect(resolveDriverType(undefined, 'mysql://h/db')).toBe('mysql');
     expect(resolveDriverType('', ':memory:')).toBe('sqlite');
     expect(resolveDriverType('   ', undefined)).toBe('');
     // …and inference's refusal reaches the caller through this function too.
@@ -264,28 +260,23 @@ describe('resolveStorageDefinition (#3826 — a definition, not a driver)', () =
     },
   );
 
-  it('declares mongodb from the URL it was given', () => {
-    const r = resolveStorageDefinition('mongodb', {
-      databaseUrl: 'mongodb://db.internal:27017/app',
-      isDev: false,
-    });
-    expect(r!.driverId).toBe('mongodb');
-    expect(r!.config).toEqual({ url: 'mongodb://db.internal:27017/app' });
-    expect(r!.trackName).toBe('MongoDBDriver');
-  });
-
-  // VERDICT FLIPPED by commit e2798fab7's fork 2 (maintainer ruling, 2026-08-09). This pin
-  // used to assert `config: { url: 'mongodb://localhost:27017/objectstack' }` for
-  // a mongodb selection with no URL — a DSN the CLI invented, naming a host the
-  // operator never did. It is the same defect as postgres's `url: undefined`
-  // (which let the `pg` client pick its own localhost) wearing a different
-  // mechanism, and the standalone stack answered the same selection with a
-  // `file:` DSN. All three now refuse, in the wording `turso` has carried since
-  // #5602. The full 8-cell matrix lives in `driver-vocabulary-parity.test.ts`;
-  // this one stays here because it is the assertion that changed.
-  it('REFUSES mongodb with no URL rather than inventing localhost:27017 (#6345)', () => {
-    expect(() => resolveStorageDefinition('mongodb', { isDev: false })).toThrow(UnsupportedDriverError);
-    expect(() => resolveStorageDefinition('mongodb', { isDev: true })).toThrow(/no database URL was given/);
+  // MongoDB is refused whether the driver or the URL names it, and with or
+  // without a URL. The three spellings side by side with the runtime host are in
+  // `driver-vocabulary-parity.test.ts`.
+  it.each([
+    ['mongodb', undefined],
+    ['mongodb', 'mongodb://db.internal:27017/app'],
+    ['mongo', 'postgres://h/db'],
+  ])('REFUSES the driver `%s` with the URL %s, in dev and production', (driver, databaseUrl) => {
+    for (const isDev of [false, true]) {
+      let refusal: unknown;
+      try { resolveStorageDefinition(driver, { databaseUrl, isDev }); } catch (e) { refusal = e; }
+      expect(refusal).toBeInstanceOf(UnsupportedDriverError);
+      const { message } = refusal as Error;
+      expect(message).toContain(`"${driver}"`);
+      expect(message).toContain('Use PostgreSQL or MySQL instead');
+      expect(message).not.toContain('db.internal');
+    }
   });
 
   it('declares postgres / mysql with the DSN in config and their SqlDriver labels', () => {
@@ -380,7 +371,7 @@ describe('resolveStorageDefinition (#3826 — a definition, not a driver)', () =
     let message = '';
     try { resolveStorageDefinition('nonsense', { isDev: false }); } catch (e) { message = (e as Error).message; }
     expect(message).toContain('pg');
-    expect(message).toContain('mongodb');
+    expect(message).not.toContain('mongodb');
   });
 });
 

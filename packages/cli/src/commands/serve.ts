@@ -3645,12 +3645,12 @@ export default class Serve extends Command {
       // Priority:
       //   1. OS_DATABASE_DRIVER env var (explicit override)
       //   2. URL scheme inferred from OS_DATABASE_URL
-      //        mongodb://, mongodb+srv://       → mongodb
       //        postgres://, postgresql://       → postgres
       //        mysql://, mysql2://              → mysql
       //        libsql://, http(s):// + .turso.  → turso
       //        wasm-sqlite://, *.wasm.db        → sqlite-wasm
       //        memory://, mingo://              → REFUSED (the retired in-memory engine)
+      //        mongodb://, mongodb+srv://       → REFUSED (MongoDB is no longer supported)
       //        file:, sqlite:, *.db, :memory:   → sqlite (SQLite's own in-memory mode)
       //   3. Default: dev SQLite (native → wasm → in-memory step-down); prod none
       //
@@ -3747,8 +3747,8 @@ export default class Serve extends Command {
            // construction errors keep the prior best-effort silent behavior.
            //   • UnsupportedDriverError — a selection with no usable definition
            //     (`--database-driver turso` with no URL to connect to, an unknown
-           //     spelling, or the retired in-memory engine's spelling). The
-           //     `memory://` / `mingo://` refusal is the same class, raised by
+           //     spelling, or a retired engine's spelling). The `memory://` /
+           //     `mingo://` / `mongodb://` refusal is the same class, raised by
            //     `resolveDriverType` above this `try` and fatal the same way.
            //   • MissingDriverPackageError (#5602) — the optional driver package for
            //     a `libsql://` selection is not installed. Fatal for the same reason
@@ -8657,7 +8657,7 @@ export interface MultiReplicaPrimaryDatabase {
  *     never a second reading of it; a URL that classification refuses is left
  *     to the driver, which refuses it too.
  *
- * Every other kind — postgres, mysql, mongodb, and libSQL over a server URL
+ * Every other kind — postgres, mysql, and libSQL over a server URL
  * (`libsql://`, a Turso `https://` host) — is one database every replica
  * reaches, and is not refused. The text names the variable and the remedy and
  * never the URL, which can carry a credential.

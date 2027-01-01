@@ -48,7 +48,7 @@
  *  - "the refusal still names both mechanisms it diverts to" — the guidance is
  *    what makes the refusal actionable, and it now points at a route that
  *    actually works. Passed on main.
- *  - "postgres / mysql / mongodb still read `spec.secret` as the password" —
+ *  - "postgres / mysql still read `spec.secret` as the password" —
  *    guards the sibling arms this change takes its shape FROM. Untouched by the
  *    diff, unpinned before it. Passed on main and must keep passing.
  *
@@ -307,15 +307,4 @@ describe('GREEN ON MAIN — the sibling arms this change takes its shape from ar
     try { await handle.disconnect?.(); } catch { /* pool never opened */ }
   });
 
-  it('mongodb still reads spec.secret into the connection url', async () => {
-    const handle: any = await factory().create({
-      driver: 'mongodb',
-      config: { host: 'db.internal', port: 27017, database: 'analytics', username: 'admin' },
-      secret: 'hunter2',
-    });
-    const driver: any = handle.driver ?? handle;
-    const url = driver?.config?.url ?? driver?.options?.url ?? driver?.url;
-    expect(url).toBe('mongodb://admin:hunter2@db.internal:27017/analytics');
-    try { await handle.disconnect?.(); } catch { /* client never opened */ }
-  });
 });

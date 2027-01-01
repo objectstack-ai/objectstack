@@ -35,6 +35,8 @@ import { ExternalDatasourceService } from '../external-datasource-service.js';
 import { DatasourceAdminService, type StoredDatasource } from '../datasource-admin-service.js';
 import { registerDatasourceAdminRoutes } from '../admin-routes.js';
 import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } from './entitled-caller.fixture.js';
+// Loaded here, not inside a timed case: the source under test imports them lazily.
+import '@objectstack/driver-sql';
 
 const teardowns: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -48,8 +50,8 @@ afterEach(async () => {
  * `DefaultDatasourcePlugin.init()` does, and nothing stores it.
  */
 const RECORDS: StoredDatasource[] = [
-  { name: 'warehouse', driver: 'memory', origin: 'runtime', config: {} },
-  { name: 'offline', driver: 'memory', origin: 'runtime', config: {} },
+  { name: 'warehouse', driver: 'sqlite', origin: 'runtime', config: { filename: ':memory:' } },
+  { name: 'offline', driver: 'sqlite', origin: 'runtime', config: { filename: ':memory:' } },
 ];
 
 async function boot() {
@@ -61,7 +63,7 @@ async function boot() {
   teardowns.push(() => connection.disconnectAll());
 
   await connection.connect(
-    { name: DEFAULT_DATASOURCE_NAME, driver: 'memory', config: {}, origin: 'code', bootCritical: true },
+    { name: DEFAULT_DATASOURCE_NAME, driver: 'sqlite', config: { filename: ':memory:' }, origin: 'code', bootCritical: true },
     { asDefault: true, context: { origin: 'code', trigger: 'declared-auto' } },
   );
   await connection.connect(RECORDS[0], { context: { origin: 'runtime', trigger: 'runtime-admin' } });
