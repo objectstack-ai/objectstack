@@ -172,6 +172,19 @@ const LIST_DATASETS_DESCRIPTION =
   + `the words are in different cases it reports the first of ${DATASET_NEXT_STEP_PRECEDENCE.join(', ')}, so a word `
   + 'matching only a dimension never outranks a measure match.';
 
+/**
+ * [#47771] What a question about the asker's own records needs, where a client
+ * reads how to fill `selection.runtimeFilter`. The placeholder matches a field
+ * that holds a user: on a base field, a dimension or, nested, a field of a
+ * related record. On a lookup to another object (an employee) it matches no
+ * row and answers 0, so the sentence says which field and where to find it.
+ */
+const DATASET_OWN_RECORDS_SENTENCE =
+  'You may read other people\'s records too: for "my" or "me", filter `selection.runtimeFilter` on the field that '
+  + 'holds the person as a user, {"person":"{current_user_id}"}, or {"employee":{"user":"{current_user_id}"}} through '
+  + 'a related record. describe_object on the dataset\'s `object` shows its fields; with no such field use the object '
+  + 'query tools, never the unfiltered figure.';
+
 const QUERY_DATASET_DESCRIPTION =
   'Run a selection (measures, optional dimensions, filter, time window, order, limit) against one saved business '
   + 'dataset, by the name `list_datasets` lists, under the caller\'s permissions. Measures and dimensions are the '
@@ -179,7 +192,8 @@ const QUERY_DATASET_DESCRIPTION =
   + 'INVALID_FIELD, naming the members you may use. Answers the rows plus '
   + '`provenance` naming the dataset and the measures used — render the answer\'s source from `provenance` '
   + '(e.g. 「指标：营收（数据集：销售分析）」); `sourceLine` is that source already written in the caller\'s language, '
-  + 'so cite it as given. Explain a number with its measure\'s description. A dataset that '
+  + 'so cite it as given. Explain a number with its measure\'s description. '
+  + DATASET_OWN_RECORDS_SENTENCE + ' A dataset that '
   + 'does not exist and one this caller may not query both answer NOT_FOUND. Rows are capped; `truncated` says '
   + 'more existed.';
 
