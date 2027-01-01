@@ -7,8 +7,9 @@
  *
  * What this adds to the door, and nothing else:
  *
- *  - the request is found by its record. One the run may not read answers as
- *    none, so a run learns no more here than at the door;
+ *  - the request is found by its record, and moved only where the run itself
+ *    can reach it. One it cannot reach answers as none, whatever else the step
+ *    names, so a run learns no more here than at the door;
  *  - a `from` that is not waiting moves nothing. The door reads such a `from`
  *    from an administrator or the system as a rescue and hands over the WHOLE
  *    request, which a flow reacting to a stale value never means. The door
@@ -45,7 +46,7 @@ export type StepReassignOutcome =
 
 /** What the hand-over reads and calls, all of it the service's own. */
 export interface StepReassignHost {
-  /** The stored row of the request waiting on the record, read as the platform. */
+  /** The stored row of the request waiting on the record: a system run's own read, the platform's for a person's run. */
   pendingRow(object: string, recordId: string): Promise<any | undefined>;
   /** Whether `context` may read the request. */
   mayRead(raw: any, context: ExecutionContext): Promise<boolean>;
@@ -70,6 +71,12 @@ export async function reassignWaitingOnRecord(
 
   let from: string;
   if (input.from === undefined) {
+    if (waiting.length === 0) {
+      throw new Error(
+        `INVALID_STATE: the request waiting on ${input.object}/${input.recordId} names nobody, so there is no place to `
+        + 'hand over. An administrator can give it an approver with Reassign. Nothing was reassigned.',
+      );
+    }
     if (waiting.length !== 1) {
       throw new Error(
         `VALIDATION_FAILED: ${waiting.length} approvers wait on ${input.object}/${input.recordId}, so the step `
@@ -93,9 +100,11 @@ export async function reassignWaitingOnRecord(
     await host.reassign(requestId, { actorId: String(actorId), to, from, comment: input.comment, onlyWaitingSlot: true }, context);
   } catch (err) {
     if (err instanceof SlotNotWaitingError) return skipped('from_not_waiting');
-    // Decided, recalled or sent back while this step was at work.
+    // Decided, recalled or sent back while this step was at work. Another
+    // request open on the record by then is judged from the start.
     const now = await host.pendingRow(input.object, input.recordId);
-    if (String(now?.id ?? '') !== requestId) return skipped('no_pending_request');
+    if (!now) return skipped('no_pending_request');
+    if (String(now.id) !== requestId) return reassignWaitingOnRecord(host, input, context);
     throw err;
   }
   return { reassigned: true, requestId };

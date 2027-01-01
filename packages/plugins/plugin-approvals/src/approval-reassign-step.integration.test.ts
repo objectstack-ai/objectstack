@@ -265,6 +265,23 @@ describe('nothing to move', () => {
     expect(await answerOf(spy)).toEqual({ reassigned: false, reason: 'no_pending_request' });
   });
 
+  it('another request opened meanwhile is judged from the start', async () => {
+    const row = await waiting();
+    const first = (await requestOf(row.id)).id;
+    const spy = answers();
+    const door = svc.reassign.bind(svc);
+    vi.spyOn(svc, 'reassign').mockImplementationOnce(async (...call) => {
+      await svc.decide(first, { decision: 'approve', actorId: 'ann' } as any, as('ann'));
+      await automation.execute('one', { object: 'crm_invoice', record: row, userId: 'owner', tenantId: ORG } as any);
+      return door(...call);
+    });
+    expect((await run('follow', row)).ok).toBe(true);
+    const [second] = await rows('sys_approval_request', { record_id: row.id, status: 'pending' });
+    expect(second.id).not.toBe(first);
+    expect(await answerOf(spy)).toEqual({ reassigned: true, requestId: second.id });
+    expect(second.pending_approvers).toBe('bob');
+  });
+
   it('a record with no waiting request', async () => {
     const spy = answers();
     expect((await run('follow', { id: 'inv_none', approver: 'ann' })).ok).toBe(true);
@@ -295,6 +312,15 @@ describe('`from` left out', () => {
     expect(error).toContain('2 approvers wait on');
     expect(error).toContain('Set `from`');
     expect(await slateOf(row.id)).toEqual(before);
+  });
+
+  it('fails the step on a request that names nobody, and does not ask for a `from`', async () => {
+    const row = await waiting();
+    await ql.update('sys_approval_request', { id: (await requestOf(row.id)).id, pending_approvers: '' }, { context: SYS } as any);
+    const { ok, error } = await run('no_from', row);
+    expect(ok).toBe(false);
+    expect(error).toContain('names nobody');
+    expect(error).not.toContain('`from`');
   });
 });
 

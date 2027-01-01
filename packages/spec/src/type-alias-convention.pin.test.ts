@@ -2181,12 +2181,12 @@ describe('ADR-0122 type-alias convention', () => {
     // zoom/center would read as a declared camera and defeat the fit. Pinned
     // as `Iso851`.
     //
-    // 838 -> 839 is #9416 — the batch publish door's
+    // 838 -> 839 is #9406 — the batch publish door's
     // `PublishPackageDraftsResponseSchema` (the #7294 move one door over,
     // `Iso836`). Isomorphism MEASURED, not assumed: booleans, strings,
     // `z.number().int()`s, arrays of plain objects, one referenced
     // `RuntimeAuthoringIssueSchema` (itself pinned, `Iso837`) and one
-    // `z.unknown()` (`probes`, deliberately opaque by the #9416 ruling) — no
+    // `z.unknown()` (`probes`, deliberately opaque by the #9406 ruling) — no
     // `.default()`, `.transform()`, `.catch()` or `.pipe()` anywhere. The
     // absence of `.default()` is load-bearing beyond this pin: the door's
     // byte-stability promise (an advisory-free publish response unchanged by

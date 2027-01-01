@@ -2310,7 +2310,7 @@ export interface FlowDryRunOutboundStep extends FlowDryRunStepBase {
     /**
      * What the node would send, as it computed it: the message, the request,
      * the connector input, (`script`) the function name and its inputs, or
-     * (`approval_reassign`) whom a waiting approval would move from and to.
+     * (`approval_reassign`) the step's keys, evaluated. A `from` left out stays out.
      */
     payload: unknown;
 }

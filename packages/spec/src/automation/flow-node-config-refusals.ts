@@ -62,6 +62,8 @@ import { ScriptConfigSchema, SubflowConfigSchema } from './schemaless-node-confi
 // `approval.zod.ts` imports nothing from `automation/` (zod, the membership-role
 // leaf, `lazySchema` and `strictObject` only), so it adds no cycle here.
 import { APPROVAL_NODE_TYPE, APPROVER_ORGANIZATION_RETIRED, ApprovalNodeConfigSchema } from './approval.zod';
+// `approval-reassign.zod.ts` reads the value-slot leaves of `automation/`, none of
+// which imports this module.
 import { APPROVAL_REASSIGN_NODE_TYPE, ApprovalReassignNodeConfigSchema } from './approval-reassign.zod';
 import { APPROVER_ORGANIZATION_RULE_ID, type AtRestToleratedRuleId } from './at-rest-tolerance';
 

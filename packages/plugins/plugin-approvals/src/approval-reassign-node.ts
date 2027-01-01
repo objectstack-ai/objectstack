@@ -55,14 +55,14 @@ export function registerApprovalReassignNode(
         type: 'object',
         additionalProperties: false,
         properties: {
-          to: { type: 'string', title: 'New approver', description: 'Who takes over: a user id, an email or position:<name>' },
+          to: { type: 'string', title: 'New approver', description: 'Who takes over: a user id, an email or position:<name>, as text or as an expression such as record.approver' },
           from: {
             type: 'string', title: 'Replaces',
-            description: 'Whose place is handed over. Needed when several people are waiting',
+            description: 'Whose place is handed over. Needed when several people are waiting. A text, or an expression such as previous.approver',
           },
           objectName: { type: 'string', title: 'Object', description: 'The object of the record below. Empty: the object the flow runs on' },
-          recordId: { type: 'string', title: 'Record', description: 'The record whose approval moves. Empty: the record the flow runs on' },
-          comment: { type: 'string', title: 'Comment', description: 'A note for the history of the request' },
+          recordId: { type: 'string', title: 'Record', description: 'The record whose approval moves. A text or an expression. Empty: the record the flow runs on' },
+          comment: { type: 'string', title: 'Comment', description: 'A note for the history of the request: a text or an expression' },
         },
         required: ['to'],
       },

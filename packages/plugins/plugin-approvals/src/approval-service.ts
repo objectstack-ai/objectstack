@@ -6763,9 +6763,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** [#47724] The reassign of a flow's `approval_reassign` step (`approval-service/step-reassign.ts`). */
   async reassignWaiting(input: StepReassignInput, context: ExecutionContext): Promise<StepReassignOutcome> {
     return reassignWaitingOnRecord({
+      // A system run reads it as itself: the step moves a request only where
+      // the run itself can reach it. A person's run is asked by `mayRead`.
       pendingRow: async (object, recordId) => {
         const rows = await this.engine.find('sys_approval_request', {
-          where: { object_name: object, record_id: recordId, status: 'pending' }, limit: 1, context: SYSTEM_CTX,
+          where: { object_name: object, record_id: recordId, status: 'pending' }, limit: 1,
+          context: context.isSystem === true ? context : SYSTEM_CTX,
         });
         return Array.isArray(rows) ? rows[0] : undefined;
       },
