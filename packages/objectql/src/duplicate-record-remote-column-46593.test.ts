@@ -39,3 +39,40 @@ describe('a duplicate in an external table', () => {
     expect(refusal(sqlite('orders.order_no'), { ...ORDERS, external: undefined }).field).toBe('order_no');
   });
 });
+
+describe("[#47219] a duplicate in a `unique: 'company'` key, which the store names by its index", () => {
+  const ORG = { organization_id: { type: 'text' }, owning_company_id: { type: 'text' } };
+  const BILL = {
+    name: 'bill',
+    fields: { ...ORG, no: { type: 'text', label: 'Number', unique: 'company' }, year: { type: 'text', label: 'Year' } },
+    indexes: [
+      { fields: ['year', 'no'], unique: 'company' }, { name: 'one_per_company', fields: ['owning_company_id'], unique: 'company' },
+      { name: 'once', fields: ['year'], unique: 'organization' },
+    ],
+  };
+  const named = (index: string, schema: unknown = BILL, object = 'bill') =>
+    envelopeUniqueViolation(Object.assign(new Error(`UNIQUE constraint failed: index '${index}'`), { code: 'SQLITE_CONSTRAINT_UNIQUE' }), object, schema) as DuplicateRecordError;
+
+  it('names the one field, by its label', () => {
+    expect(named('uniq_bill_organization_id_owning_company_id_no')).toMatchObject({ field: 'no', fieldLabel: 'Number', endUserMessage: 'A record with this Number already exists' });
+  });
+
+  it('names the fields of a key of two in the sentence, and none on `field`', () => {
+    const two = named('uniq_bill_organization_id_owning_company_id_year_no');
+    expect(two.field).toBeUndefined();
+    expect(two.endUserMessage).toMatch(/Year.*Number/);
+  });
+
+  it('names the company only where the key lists nothing else', () => {
+    expect(named('one_per_company').field).toBe('owning_company_id');
+  });
+
+  it.each<[string, DuplicateRecordError]>([
+    ['an index that is not declared', named('uniq_bill_no')],
+    ['a declared index of another scope', named('once')],
+    ['an index of another object', named('uniq_bill_organization_id_owning_company_id_no', { ...BILL, name: 'note' }, 'note')],
+    ['an external table', named('uniq_bill_organization_id_owning_company_id_no', { ...BILL, external: { remoteName: 'bills' } })],
+  ])('%s names nothing', (_, error) => {
+    expect(error).toMatchObject({ field: undefined, endUserMessage: 'A record with this value already exists' });
+  });
+});

@@ -12,6 +12,7 @@ import type { IDataDriver } from '@objectstack/spec/contracts';
 import type { DatasourceConnectPolicy } from '../contracts/connect-policy.js';
 import { readFileSync } from 'node:fs';
 import {
+  DEFAULT_CONNECT_FAILURE_REMEDY,
   GENERIC_CONNECT_FAILURE_REMEDY,
   OPTIONAL_DRIVER_PACKAGES,
   UNBUILT_WORKSPACE_REMEDY,
@@ -612,6 +613,39 @@ describe('fail-fast remedy is chosen by CAUSE (#5794)', () => {
         )
         .then(() => undefined, (e: Error) => e);
       expect(err!.message.endsWith(GENERIC)).toBe(true);
+    });
+
+    // #47558: `os start` does not start without its main database, whatever the
+    // setting says, so neither text may offer or promise it there.
+    describe('the `default` datasource is offered no setting', () => {
+      const main: ConnectableDatasource = { name: 'default', driver: 'sqlite', config: {}, bootCritical: true };
+      const boot = (factory: IDatasourceDriverFactory) => {
+        const { service, warnings } = svc({ factory });
+        return service
+          .connect(main, { asDefault: true, context: { trigger: 'declared-auto' } })
+          .then((result) => ({ result, warned: warnings.join('\n') }), (e: Error) => ({ refused: e.message }));
+      };
+
+      it('the refusal says what to check and does not name the setting', async () => {
+        const outcome = await boot(factoryThrowing(new Error('connection refused')));
+        expect('refused' in outcome && outcome.refused.endsWith(DEFAULT_CONNECT_FAILURE_REMEDY)).toBe(true);
+        expect(DEFAULT_CONNECT_FAILURE_REMEDY).not.toContain(ENV);
+      });
+
+      it('an unbuilt driver still gets its own remedy', async () => {
+        const outcome = await boot(factoryThrowing(withCode(new Error('not on disk'), 'ERR_MODULE_NOT_FOUND')));
+        expect('refused' in outcome && outcome.refused.endsWith(UNBUILT_WORKSPACE_REMEDY)).toBe(true);
+      });
+
+      it('with the setting, connect() goes on and the banner promises no start', async () => {
+        process.env[ENV] = '1';
+        const outcome = await boot(factoryThrowing(new Error('connection refused')));
+        expect('result' in outcome && outcome.result.status).toBe('failed-degraded');
+        const warned = 'warned' in outcome ? outcome.warned : '';
+        expect(warned).toContain('DEGRADED BOOT');
+        expect(warned).not.toContain('starting anyway');
+        expect(warned).toContain(DEFAULT_CONNECT_FAILURE_REMEDY);
+      });
     });
 
     // The driver-level codes a real refused or rejected connection carries:

@@ -340,7 +340,8 @@ export function judgeBodyCompile(expression: string, parameters: readonly string
   const failure = hostCompileFailure(expression);
   if (!failure) return undefined;
 
-  const at = failure.line !== undefined ? `, line ${failure.line}` : '';
+  // The closing brace has a line of its own, which is no line of the source: what stops there is missing at the source's end.
+  const at = failure.line !== undefined ? `, line ${Math.min(failure.line, expression.split('\n').length - 1)}` : '';
   const redeclared = REDECLARED.exec(failure.error)?.[1];
   const parameter = redeclared !== undefined && parameters.includes(redeclared) ? redeclared : undefined;
   const reason = regexpPatternReason(failure.error);
@@ -372,7 +373,7 @@ export function bodyCompileMessage(verdict: BodyCompileVerdict, wrapper: string,
     ? `body's regular expression is refused by this host's engine (${verdict.error}${verdict.at}); the runtime's ` +
       `engine may accept it, but if it does not, every run of ${subject} fails`
     : `body does not compile in the wrapper the runtime runs it in, ` +
-      `${wrapper} (${verdict.error}${verdict.at}), so every run of ${subject} fails`;
+      `${wrapper.replace('\n', ' ')} (${verdict.error}${verdict.at}), so every run of ${subject} fails`;
 }
 
 /**

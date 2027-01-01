@@ -134,7 +134,7 @@ export const esES: TranslationData = {
         nav_notification_preferences: { label: 'Preferencias de notificación' },
         nav_notification_templates: { label: 'Plantillas de notificación' },
 
-        nav_sessions: { label: 'Sesiones activas', keywords: ['Sesiones'] },
+        nav_sessions: { label: 'Sesiones', keywords: ['Sesiones activas'] },
         nav_audit_logs: { label: 'Registro de auditoría' },
         nav_notifications: { label: 'Registro de envíos', keywords: ['Notificaciones'] },
         nav_notification_events: { label: 'Eventos de notificación' },

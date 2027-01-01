@@ -946,14 +946,16 @@ export async function loadMatchScope(
 
 /**
  * [#46593] Whether a row of `objectName` must bring its own id: an external
- * object that declares `id` required. An import then makes none up, so the
+ * object that declares `id` required, and not `readonly`, which is the platform's
+ * to write (the validator's `callerOwesId` reads it the same way). An import then makes none up, so the
  * engine refuses a row without one by the field's name. A declaration that
  * cannot be read is a "no", as before.
  */
 export async function importRowOwesId(p: Pick<ImportProtocolLike, 'getMetaItem'>, objectName: string): Promise<boolean> {
   try {
-    const item = ((await p.getMetaItem?.({ type: 'object', name: objectName })) as { item?: { fields?: { id?: { required?: unknown } } } } | undefined)?.item;
-    return item?.fields?.id?.required === true && isFederatedObject(item);
+    const item = ((await p.getMetaItem?.({ type: 'object', name: objectName })) as { item?: { fields?: { id?: { required?: unknown; readonly?: unknown } } } } | undefined)?.item;
+    const id = item?.fields?.id;
+    return id?.required === true && id.readonly !== true && isFederatedObject(item);
   } catch {
     return false;
   }
@@ -1454,11 +1456,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces. A miss on this
   // object may name a record that is still buffered as a pending create.
+  // [#47218] The dry run judges its held-back creates at the same point, so a
+  // later update finds the same unique values taken. It writes nothing, so
+  // there is no reason to look again.
   const coerceCtx = createImportCoercion({
     p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate: messageTranslator,
     onMiss: async (referenceObject, holding) => {
-      if (referenceObject !== objectName || pendingCreates.length === 0) return false;
-      if (holding && !pendingCreates.some(({ data }) => holding.fields.some((f) => data[f] != null && String(data[f]) === holding.value))) return false;
+      const held = dryRun ? pendingPreviews : pendingCreates;
+      if (referenceObject !== objectName || held.length === 0) return false;
+      if (holding && !held.some(({ data }) => holding.fields.some((f) => data[f] != null && String(data[f]) === holding.value))) return false;
+      if (dryRun) { await flushPendingPreviews(); return false; }
       await flushPendingCreates();
       return true;
     },

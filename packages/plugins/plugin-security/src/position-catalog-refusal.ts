@@ -69,7 +69,9 @@
  * - every `isSystem` write — the stand-down the engine's own lookup refusal and
  *   this plugin's whole security middleware take. That covers the seed loader,
  *   which writes `stack.data` from `AppPlugin.start()` under a system context,
- *   invitation acceptance and the platform's own bootstraps;
+ *   invitation acceptance (an invitation's positions are judged when it is
+ *   issued, {@link assertInvitedPositionsInCatalog}) and the platform's own
+ *   bootstraps;
  * - a value the engine answers itself, and only those: `null` or a blank
  *   string (`required`); one whose `String()` form is longer than the column
  *   (`max_length`); and an operator object, a plain object carrying a declared
@@ -323,12 +325,14 @@ export async function writtenPositionNames(ql: any, opCtx: any): Promise<string[
  * may be concluded: no reader is bound to this engine (a composition the
  * security plugin did not start on), or the read did not answer. `context` is
  * the writer's execution context; the catalog takes no organization, so it
- * does not move the verdict.
+ * does not move the verdict. `object` is the object whose write is judged, for
+ * the log line a failed read leaves.
  */
 export async function namesWithoutCatalogRow(
   deps: PositionCatalogRefusalDeps,
   names: readonly string[],
   _context: unknown,
+  object: string = POSITION_ASSIGNMENT_OBJECT,
 ): Promise<string[] | null> {
   const { ql, logger } = deps;
   if (names.length === 0) return [];
@@ -344,9 +348,9 @@ export async function namesWithoutCatalogRow(
       carried = (await catalog.resolve(POSITION_CATALOG_TYPE, name)) !== undefined;
     } catch (e) {
       logger?.warn?.(
-        `[security] the security catalog could not be read, so a ${POSITION_ASSIGNMENT_OBJECT} write was NOT ` +
+        `[security] the security catalog could not be read, so a ${object} write was NOT ` +
           'checked for a position name that resolves to no position — it proceeds unchecked',
-        { object: POSITION_ASSIGNMENT_OBJECT, error: (e as Error)?.message ?? String(e) },
+        { object, error: (e as Error)?.message ?? String(e) },
       );
       return null;
     }
@@ -379,6 +383,34 @@ export function positionNotInCatalogError(values: readonly string[]): Error {
     constraint: { target: POSITION_CATALOG_TYPE, targetField: 'name' },
   }));
   return validationFailure(fields.map((f) => f.message).join('; '), fields);
+}
+
+/**
+ * [#47127] The same refusal for an invitation that names positions to assign on
+ * acceptance. Acceptance writes its rows as the system, which this refusal
+ * stands down on, so the names are judged when the invitation is issued
+ * (`invitation-placement.ts`). The entries address the invitation's own list,
+ * `positions`.
+ */
+export async function assertInvitedPositionsInCatalog(
+  deps: PositionCatalogRefusalDeps,
+  positions: readonly string[],
+  context: unknown,
+): Promise<void> {
+  const missing = await namesWithoutCatalogRow(deps, [...new Set(positions)], context, 'sys_invitation');
+  if (!missing || missing.length === 0) return;
+  const fields = missing.map((value): PositionFieldError => ({
+    field: 'positions',
+    code: 'reference_not_found',
+    message:
+      `Positions: no position is named '${value}'. An invitation takes the machine names of positions in the ` +
+      `security catalog (a package's position, a built-in, or one saved through the metadata door), never their ` +
+      `record ids: write the name of an existing position, or declare the position first.`,
+    label: 'Positions',
+    value,
+    constraint: { target: POSITION_CATALOG_TYPE, targetField: 'name' },
+  }));
+  throw validationFailure(fields.map((f) => f.message).join('; '), fields);
 }
 
 /**

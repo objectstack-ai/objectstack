@@ -251,3 +251,19 @@ The plan names each step whose script is new or changed and what it may use, as 
 ### Not established
 
 A server older than PR #47363 knows no `config.body` on a `script` step. What such a server does with a pushed flow that has one was not measured.
+
+## Addendum (2027-01-01, card 47592): forms sync
+
+A dated note. It adds to D2, to D5 and to the addendum of 2026-12-30, and rewrites none of them. It says what `main` holds at `b81fad2e2`. Where a line above says something else, that line is the record as it was written, and this note is what the commands do.
+
+### D2: forms are a type a package holds
+
+PR #47575 (`c66163068`).
+
+- The list of record, `packages/cli/src/sync/synced-types.ts#SYNCED_TYPES` with `packages/spec/src/kernel/syncable-package.ts#SYNCABLE_PACKAGE_METADATA_TYPES` beside it, gains forms. The list that the addendum of 2026-12-30 gives under "D2: the types a package holds now" is one type short of it. Its line under "Stage 4", "Forms have not", held until this change: of stage 4's list, forms have entered too.
+- A form's file is `forms/OBJECT.KEY.form.ts`, a typed constant (`UI.Form`), one definition per file. The form is named `OBJECT.KEY`, and so is its file. Its `object` names an object of the package; another name is refused at its file and line, as for a hook.
+- A form that Studio made in such a package no longer stops both commands.
+
+### D5: what the plan of a push says
+
+A form with a public address is open to anyone who has the address, without signing in. The plan names each such address that the push opens, and each that takes no more submissions because its form was switched off, moved or deleted (`packages/cli/src/sync/scripts.ts#addressNote`). The server refuses a push that gives the address of one form to another in one step.

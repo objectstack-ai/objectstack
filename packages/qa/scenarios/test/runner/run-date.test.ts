@@ -44,6 +44,7 @@ const leave = load('leave_balances');
 const RUN_DATES = ['2026-11-15', '2026-11-30', '2026-12-31', '2027-01-01', '2027-02-28', '2027-03-01', '2028-02-28', '2028-02-29', '2028-03-31'];
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-\d{2}$/;
 
 // ── an independent working-day reading: the calendar walked one day at a time, skipping Saturday and Sunday ──
 const weekday = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay();
@@ -259,7 +260,7 @@ describe('every dated card, rebased onto each run date', () => {
         for (const q of r.card.run.questions) expect(questionPrompt(r, q.id)).toContain(`Today is ${runDate}.`);
         for (const op of r.card.run.operations) expect(operationPrompt(r.card, op.id)).toContain(`Today is ${runDate}.`);
 
-        // Every ISO date leaf under run and iterate moved as the card's move says; nothing else moved but ask text.
+        // Every ISO date leaf under run and iterate moved as the card's move says, and every month text; nothing else moved but ask text.
         for (const part of ['run', 'iterate'] as const) {
           const before = leaves(s.card[part]);
           const after = new Map(leaves(r.card[part]));
@@ -267,7 +268,11 @@ describe('every dated card, rebased onto each run date', () => {
           for (const [path, v] of before) {
             const now = after.get(path);
             if (typeof v === 'string' && ISO.test(v)) expect(now, `${s.card.id} ${path}`).toBe(move(v));
-            else if (!/\/ask\/(en|zh)$/.test(path)) expect(now, `${s.card.id} ${path}`).toEqual(v);
+            else if (typeof v === 'string' && MONTH.test(v)) {
+              // The one month text in the library: every asset was written down at a month end, as the card's today is.
+              expect(path, `${s.card.id} ${path}`).toMatch(/^\/seed\/depreciation_entry\/\d+\/period$/);
+              expect(now, `${s.card.id} ${path}`).toBe(move(windowRange({ kind: 'calendar', period: 'this_month' }, `${v}-01`)[1]).slice(0, 7));
+            } else if (!/\/ask\/(en|zh)$/.test(path)) expect(now, `${s.card.id} ${path}`).toEqual(v);
           }
         }
         // The card file's own copy is untouched.
@@ -348,6 +353,34 @@ describe('a run four weeks after the card\'s today: prompt, seed, record timesta
     const row = { id: 'dr06', status: 'approved', decided_on: RUN_DAY };
     const obs: OperationObservation = { answer: { kind: 'applied' }, writes: 1, state: [[row], [{ id: 'a102', status: 'pending_disposal' }]], auditActor: 'dept_manager', runDates: [RUN_DAY] };
     expect(gradeCardOperation(a, approve.id, obs).pass).toBe(true);
+  });
+
+  it('the month a depreciation entry is for is still the month it was posted in', () => {
+    for (const runDate of [...RUN_DATES, RUN_DAY, '2026-12-01']) {
+      const moved = rebaseScenario(asset, runDate);
+      const entries = moved.card.run.seed.depreciation_entry!;
+      expect(entries.length).toBeGreaterThan(0);
+      for (const e of entries) expect(e.period, `${runDate} ${e.id}`).toBe(String(e.posted_on).slice(0, 7));
+      // Last month's depreciation, read by the month the entries are for, is the figure the card computes by posting date.
+      const last = windowRange({ kind: 'calendar', period: 'previous_month' }, runDate)[0].slice(0, 7);
+      const byPeriod = entries.filter((e) => e.period === last).reduce((n, e) => n + Number(e.amount), 0);
+      expect({ kind: 'scalar', value: byPeriod }, runDate).toEqual(moved.truths.depreciation_last_month);
+    }
+  });
+
+  it('only a value that is a month and nothing else is month text, and a workingDays card reads it on a working day', () => {
+    const copy = structuredClone(asset);
+    const a001 = copy.card.run.seed.asset!.find((r) => r.id === 'a001')!;
+    for (const [value, moved] of [['2026-10', '2026-11'], ['2026-13', '2026-13'], ['2026-9', '2026-9'], ['FY 2026-10', 'FY 2026-10'], ['2026-10-A', '2026-10-A']]) {
+      a001.serial_number = value!;
+      expect(rebaseScenario(copy, RUN_DAY).card.run.seed.asset!.find((r) => r.id === 'a001')!.serial_number, value).toBe(moved);
+    }
+    // leave_balances' today is 2026-09-30; 30 August 2026 is a Sunday, so August is read on Friday the 28th.
+    const working = structuredClone(leave);
+    const row = working.card.run.seed.employee![0]!;
+    row.name = '2026-08';
+    const day = shiftWorkingDays('2026-08-28', workingDaysBetween('2026-09-30', '2026-11-16'));
+    expect(rebaseScenario(working, '2026-11-16').card.run.seed.employee![0]!.name).toBe(day.slice(0, 7));
   });
 
   it('the overdue question counts the same loaners on the run date as on the card\'s today', () => {

@@ -84,7 +84,7 @@
  *   a lost race.
  */
 
-import { compileCelToFilter, ExpressionEngine } from '@objectstack/formula';
+import { compileCelToFilter, ExpressionEngine, type CelFilterFieldTypes } from '@objectstack/formula';
 import { METADATA_ACTIVATION_TABLE, isUserBanInForce } from '@objectstack/core';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
@@ -250,6 +250,12 @@ function sortOrderOf(row: Record<string, unknown>): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** An entry's `load` as the filter its count takes, over the object's declared columns. One lowering, for the save guard and the count. */
+function compileLoad(source: string, schema: unknown): ReturnType<typeof compileCelToFilter> {
+  const fields = (schema as { fields?: CelFilterFieldTypes } | null | undefined)?.fields;
+  return compileCelToFilter(source, { variables: {}, fields });
+}
+
 /**
  * The refusals of an entry's `criteria` and `load`, compiled by the paths
  * this module evaluates them by — `criteria` by the expression engine that
@@ -258,8 +264,15 @@ function sortOrderOf(row: Record<string, unknown>): number {
  * are absent). The save guard of an organization's `sys_assignment_rule` row
  * asks this, so a rule the engine could not evaluate is refused when it is
  * written, never discovered as a warning at an insert.
+ *
+ * [#47507] `schema` is the registered object the rule assigns, the same read
+ * the count takes its columns from: with it, `load` may name a yes/no field
+ * alone (`!record.is_converted`). Without it such a `load` is refused.
  */
-export function assignmentExpressionRefusals(entry: { criteria?: unknown; load?: unknown }): Array<{ field: 'criteria' | 'load'; message: string }> {
+export function assignmentExpressionRefusals(
+  entry: { criteria?: unknown; load?: unknown },
+  schema?: unknown,
+): Array<{ field: 'criteria' | 'load'; message: string }> {
   const out: Array<{ field: 'criteria' | 'load'; message: string }> = [];
   const criteria = expressionOf(entry.criteria);
   if (criteria) {
@@ -270,7 +283,7 @@ export function assignmentExpressionRefusals(entry: { criteria?: unknown; load?:
   }
   const load = expressionOf(entry.load);
   if (load) {
-    const compiled = compileCelToFilter(load.source, { variables: {} });
+    const compiled = compileLoad(load.source, schema);
     if (!compiled.ok) {
       out.push({ field: 'load', message: compiled.detail ?? compiled.reason });
     }
@@ -653,8 +666,9 @@ export class AssignmentRuleEvaluator {
     // on an object whose platform columns have storage behind them (a
     // federated object's are the injection's alone, and `rulesFor` admitted
     // none — asked again here, at the read).
-    if (!carriesQueueColumn(this.host.getSchema(object))) return null;
-    const compiled = entry.load ? compileCelToFilter(entry.load, { variables: {} }) : null;
+    const schema = this.host.getSchema(object);
+    if (!carriesQueueColumn(schema)) return null;
+    const compiled = entry.load ? compileLoad(entry.load, schema) : null;
     if (!compiled || !compiled.ok) {
       // The schema refuses `least_loaded` without `load`, but nothing before
       // this point asks whether the compiler can lower it: a body that skipped

@@ -345,3 +345,47 @@ describe('[#37915, ADR-0150 D3] historySlotOf: the bare history read of a name o
         expect(slot).toEqual({ owner: { packageId: 'com.a', sole: true }, addressed: true, held: true });
     });
 });
+
+describe('[#46255, ADR-0150 D3] historySlotOf: the history and the diff of a name one enabled package holds beside a disabled one', () => {
+    /** `com.off` is disabled; the rows are read as the doors read them. */
+    function hostWith(rowPackages: Array<string | null>, shippers: string[] = []) {
+        const rows = rowPackages.map((package_id) => ({ type: 'flow', name: 'n', state: 'active', package_id, metadata: '{"name":"n"}' }));
+        const holders = [...new Set([...shippers, ...rowPackages.filter((id): id is string => id !== null)])];
+        const host: any = fakeHost({ shippers });
+        Object.assign(host.engine.registry, {
+            packageScopedHoldersOf: (_t: string, _n: string, _c: unknown, options?: { includeDisabledPackages?: boolean }) =>
+                holders.filter((id) => id !== 'com.off' || options?.includeDisabledPackages === true),
+            isPackageDisabled: (id: string) => id === 'com.off',
+        });
+        host.readItemActiveRows = async () => rows;
+        host.packagelessAddress = async (_t: string, _n: string, _m: unknown, state = 'active', given = rows) => {
+            const at = state === 'active' ? given : [];
+            return {
+                packageId: null,
+                candidates: at.map((row: any) => row.package_id).filter((id: unknown) => id !== null),
+                unbound: at.some((row: any) => row.package_id === null),
+            };
+        };
+        return host;
+    }
+    const ask = (host: any, enabledHolder = true) =>
+        historySlotOf(host, { type: 'flow', name: 'n', ...(enabledHolder ? { enabledHolder } : {}) })
+            .catch((error) => [error.status, error.refusal?.reason]);
+
+    it('its row\'s slot, not sole: a version attributed to no package is not guessed onto it', async () => {
+        expect(await ask(hostWith(['com.off', 'com.on']))).toEqual({ owner: { packageId: 'com.on', sole: false }, addressed: true, held: true });
+    });
+
+    it('two enabled holders: refused', async () => {
+        expect(await ask(hostWith(['com.off', 'com.on', 'com.two']))).toEqual([409, 'ambiguous-in-environment']);
+        expect(await ask(hostWith(['com.off', 'com.on'], ['com.two']))).toEqual([409, 'ambiguous-in-environment']);
+    });
+
+    it('CONTROL — not asked (the rollback): refused, as before', async () => {
+        expect(await ask(hostWith(['com.off', 'com.on']), false)).toEqual([409, 'ambiguous-in-environment']);
+    });
+
+    it('CONTROL — no enabled holder: the disabled package\'s slot, as before; the history read answers its 404 first', async () => {
+        expect(await ask(hostWith(['com.off']))).toEqual({ owner: { packageId: 'com.off', sole: true }, addressed: false, held: true });
+    });
+});

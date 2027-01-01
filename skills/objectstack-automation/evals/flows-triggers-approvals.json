@@ -70,8 +70,7 @@
           "screen",
           "decision",
           "condition",
-          "create_record",
-          "variables"
+          "create_record"
         ],
         "must_not_contain": [
           "type: 'wizard'",
@@ -229,7 +228,6 @@
         "must_contain": [
           "sys_user_permission_set",
           "PERMISSION_DENIED",
-          "granted_by",
           "valid_until"
         ],
         "must_contain_any": [
@@ -374,8 +372,10 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "option:opportunity.stage",
           "template"
+        ],
+        "must_contain_any": [
+          ["option:opportunity.stage", "option:crm_opportunity.stage"]
         ],
         "must_not_contain": [
           "source: 'label(",

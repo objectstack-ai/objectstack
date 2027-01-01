@@ -19,7 +19,7 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
+import { isObjectAbsentError, keysetWalk, readerTextLocale } from '@objectstack/types';
 import type {
   IApprovalService,
   ApprovalRequestRow,
@@ -1026,7 +1026,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       service = undefined;
     }
     const locale = negotiatedReaderLocale(service, context?.locale);
-    return renderOperationMessage({ messageKey }, { locale, translate });
+    // [#47514] The reader's own platform language first, a related one the
+    // project declares where only that holds the override.
+    const ask = translate;
+    return renderOperationMessage({ messageKey }, {
+      locale,
+      translate: ask && ((key, loc, params) => ask(key, readerTextLocale(service, key, loc), params)),
+    });
   }
 
   /**

@@ -247,14 +247,14 @@ describe('a cross-object dimension on a SQL driver is ONE joined statement, with
   const byStage = (rows: Record<string, unknown>[]) =>
     Object.fromEntries(rows.map((r) => [String(r.stage), [Number(r.line_count), Number(r.amount_sum)]]));
 
-  it('the buckets themselves (admin of org_A): a null, an orphaned and a cross-tenant FK are (restricted); every line counted once', async () => {
+  it('the buckets themselves (admin of org_A): a null, an orphaned and a cross-tenant FK are one empty group, as no read scope restricts this caller; every line counted once', async () => {
     const { rows } = await joined.query({ cube: dataset.name, dimensions: ['stage'], measures: MEASURES } as AnalyticsQuery, ADMIN_A);
     expect(byStage(rows)).toEqual({
       won: [3, 33],
       lost: [1, 5],
       open: [2, 9],
       // l6 (null FK), l7 (no such record), l8 (org_B's record): 11 + 13 + 17.
-      '(restricted)': [3, 41],
+      null: [3, 41],
     });
   });
 
@@ -268,7 +268,7 @@ describe('a cross-object dimension on a SQL driver is ONE joined statement, with
 
   it('the tenant wall holds on the joined parent: org_B\'s line pointing at org_A\'s o1 never joins it', async () => {
     const { rows } = await joined.query({ cube: dataset.name, dimensions: ['stage'], measures: MEASURES } as AnalyticsQuery, ADMIN_B);
-    expect(byStage(rows)).toEqual({ won: [1, 100], '(restricted)': [1, 50] });
+    expect(byStage(rows)).toEqual({ won: [1, 100], null: [1, 50] });
   });
 });
 

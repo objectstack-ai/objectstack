@@ -69,6 +69,7 @@ import { IDENTITY_IMPORT_WRITE_MODES } from './identityImport.js';
 import { IdentityImportOptions, IdentityImportResultExtra, IdentityImportUnitLabel, identityImportFields } from './IdentityImportPanels.js';
 import { ManagedUsersInviteLine } from './managedEnvironmentUsers.js';
 import { InstalledItemsNote } from './installedItemsNote.js';
+import { ApprovalFlowsLine } from './setup/studioCounterpartLine.js';
 import { importTargetFields } from './importTargetFields.js';
 import { resolveViewId } from '../utils/resolveViewId.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -1982,6 +1983,8 @@ function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, external
 
              {/* objectstack#44746 — the queues and rules installed apps have in force, which this list does not hold. */}
              <InstalledItemsNote objectName={objectDef.name} metadata={metadataClient} data={dataSource} refreshKey={refreshKey} t={t} />
+             {/* objectstack#47493 — the approval lists' link to the flows that make them. */}
+             <ApprovalFlowsLine objectName={objectDef.name} t={t} />
 
              {/* objectstack#36395 — where bulk Change Owner is, on a layout that selects no rows. */}
              {bulkChangeOwnerGridOnly && (

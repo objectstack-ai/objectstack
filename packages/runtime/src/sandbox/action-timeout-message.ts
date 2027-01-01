@@ -16,9 +16,10 @@
  */
 
 import { itemOwnerPackageId, readItemTranslation, resolveBundleLocale, type PlatformLocaleTag } from '@objectstack/spec/system';
+import { readerTextLocale } from '@objectstack/types';
 import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
 import type { ActionBodyCrash } from './action-crash-mark.js';
-import { actionOwnObject, negotiatedLocale, type HookRefusalI18nSource } from './hook-refusal-catalogue.js';
+import { actionOwnObject, type HookRefusalI18nSource } from './hook-refusal-catalogue.js';
 import { ACTION_TIMED_OUT, type ActionTimeoutCode } from './quickjs-runner.js';
 
 interface EndingWords {
@@ -139,7 +140,8 @@ function labelOf(action: EndedAction, locale: string, i18n: HookRefusalI18nSourc
   let translated: string | undefined;
   try {
     const service = i18n?.();
-    if (service) translated = readItemTranslation(service, key, negotiatedLocale(service, locale), itemOwnerPackageId(action) ?? i18n?.packageId);
+    const packageId = itemOwnerPackageId(action) ?? i18n?.packageId;
+    if (service) translated = readItemTranslation(service, key, readerTextLocale(service, key, locale, packageId), packageId);
   } catch {
     // A label that cannot be translated is shown as declared.
   }

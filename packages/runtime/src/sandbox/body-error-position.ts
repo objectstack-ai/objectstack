@@ -62,7 +62,7 @@ export function framesInBody(stack: unknown, { lines, firstLine, firstColumn }: 
     if (!match) continue;
     const line = Number(match[1]) - firstLine + 1;
     const column = Number(match[2]) - (line === 1 ? firstColumn - 1 : 0);
-    // The wrapper calls the body on the body's last line, after its end.
+    // The wrapper closes and calls the body after its last line.
     if (column < 1 || column > [...(lines[line - 1] ?? '')].length) continue;
     frames.push({ line, column });
     if (frames.length === MAX_FRAMES) break;

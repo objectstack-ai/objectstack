@@ -32,6 +32,7 @@ import {
 } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
 import { SchemaRegistry } from '@objectstack/objectql';
+import { callWithBorrowedCredential } from '@objectstack/types';
 import { computeAliyunAcs3Signature } from './request-signing/aliyun-acs3-hmac-sha256.js';
 import { computeAlipayV3Signature, readAlipayPrivateKey } from './request-signing/alipay-v3.js';
 
@@ -92,6 +93,8 @@ function makeFakeProvider() {
 }
 
 interface BootOptions {
+    /** The host's `connectorAuthFetch`. */
+    authFetch?: typeof fetch;
     providerKey?: string;
     providerFactory?: ConnectorProviderFactory;
     /** The registration options of {@link providerFactory} (ADR-0143 D4's credential-handle opt-in). */
@@ -136,7 +139,7 @@ function artifactReader(registered: unknown[] | undefined) {
  */
 async function boot(declared: unknown[], opts: BootOptions = {}): Promise<LiteKernel> {
     const kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
-    kernel.use(new AutomationServicePlugin({ credentialResolver: opts.credentialResolver, packageRoot: opts.packageRoot }));
+    kernel.use(new AutomationServicePlugin({ credentialResolver: opts.credentialResolver, packageRoot: opts.packageRoot, connectorAuthFetch: opts.authFetch }));
     const harness = {
         name: 'test.harness',
         type: 'standard' as const,
@@ -1890,6 +1893,30 @@ describe('ADR-0143 D4 — a grant-bearing instance is served through its credent
         expect(engine.getConnectorDegradedReason('vendor')).toBeUndefined();
         // ⛔ The app secret never reaches the provider: only the handle does.
         expect(JSON.stringify(calls[0])).not.toContain('resolved-secret');
+        await kernel.shutdown();
+    });
+
+    it('sends an `app-credential` exchange with the host\'s `connectorAuthFetch`', async () => {
+        const { factory, calls } = makeFakeProvider();
+        const sent: string[] = [];
+        const kernel = await boot(
+            [providerConnector('vendor', { auth: { type: 'app-credential', vendor: 'feishu', appId: 'cli_x', credentialRef: 'SECRET' } })],
+            {
+                providerFactory: factory,
+                providerOptions: { credentialHandle: true },
+                credentialResolver: () => 'resolved-secret',
+                authFetch: async (input) => {
+                    sent.push(String(input));
+                    return new Response(JSON.stringify({ code: 0, access_token: 'dummy-at', token_type: 'Bearer', expires_in: 7200 }), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                },
+            },
+        );
+        const presented = await callWithBorrowedCredential(calls[0].credentialHandle!, async (auth) => ({ status: 200, auth }), {});
+        expect(presented.auth).toMatchObject({ type: 'bearer', token: 'dummy-at' });
+        expect(sent).toEqual(['https://accounts.feishu.cn/oauth/v3/token']);
         await kernel.shutdown();
     });
 

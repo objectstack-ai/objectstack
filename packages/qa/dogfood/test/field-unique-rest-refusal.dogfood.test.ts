@@ -35,6 +35,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 
 const OBJ = 'fue_item';
 const LABEL = 'Unique Item';
@@ -52,6 +54,8 @@ const fueStack = defineStack({
         sku: Field.text({ label: 'SKU', unique: true }),
         gsku: Field.text({ label: 'Global SKU', unique: 'global' }),
         nick: Field.text({ label: 'Nickname' }),
+        // [#47219] One holder per company: SQLite names its index, not its columns.
+        cno: Field.text({ label: 'Company No', unique: 'company' }),
       },
     }),
   ],
@@ -115,6 +119,14 @@ describe('records-forms.field-unique-enforcement — the unique refusal at the R
       field: 'gsku',
       object: OBJ,
     }],
+    ['cno', 'FUE-CNO-0001', {
+      error: 'A record with this Company No already exists',
+      userMessage: 'A record with this Company No already exists',
+      code: 'UNIQUE_VIOLATION',
+      developerMessage: `Duplicate record refused on '${LABEL}': a unique constraint on 'Company No' already holds this value. No record was written.`,
+      field: 'cno',
+      object: OBJ,
+    }],
   ])('acceptance[0], negative[0], negative[1]: a colliding create on %s is 409 UNIQUE_VIOLATION, driver-anonymous, and nothing lands', async (field, value, body) => {
     await create({ name: `fue-first-${field}`, [field]: value });
     const refused = await call('POST', `/data/${OBJ}`, { name: `fue-second-${field}`, [field]: value });
@@ -171,5 +183,37 @@ describe('records-forms.field-unique-enforcement — the unique refusal at the R
     ]);
     expect([await read(c), await read(d)]).toEqual(before);
     expect(await stack.rows(OBJ, { sku: 'FUE-MANY-X' })).toHaveLength(0);
+  });
+});
+
+describe('[#47219] the unique refusal and a person who may not read the field', () => {
+  const blind = PermissionSetSchema.parse({
+    name: 'fue_blind', label: 'FUE blind',
+    objects: { [OBJ]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false } },
+    fields: Object.fromEntries(['sku', 'cno'].map((field) => [`${OBJ}.${field}`, { readable: false, editable: true }])),
+  });
+  let stack: VerifyStack;
+  beforeAll(async () => {
+    stack = await bootStack(fueStack, {
+      security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, blind], fallbackPermissionSet: blind.name }),
+    });
+  }, 180_000);
+  afterAll(async () => { await stack?.stop(); });
+
+  it('a company-unique field answers them exactly what an organization-unique one does', async () => {
+    const token = await stack.signUp('fue-blind@verify.test');
+    const answers: Record<string, unknown> = {};
+    for (const field of ['sku', 'cno']) {
+      const send = (name: string) => stack.apiAs(token, 'POST', `/data/${OBJ}`, { name, [field]: 'FUE-BLIND' });
+      const first = await send(`first-${field}`);
+      const stored = await first.json() as any;
+      // They do not read the field: the record they have just made comes back without it.
+      expect(JSON.stringify(stored)).not.toContain('FUE-BLIND');
+      const second = await send(`second-${field}`);
+      const label = field === 'sku' ? 'SKU' : 'Company No';
+      answers[field] = [first.status, second.status, JSON.parse((await second.text()).replaceAll(label, 'LABEL').replaceAll(`"${field}"`, '"FIELD"'))];
+    }
+    expect(answers.sku).toEqual([201, 409, expect.objectContaining({ code: 'UNIQUE_VIOLATION', field: 'FIELD' })]);
+    expect(answers.cno).toEqual(answers.sku);
   });
 });

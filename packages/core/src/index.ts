@@ -177,6 +177,9 @@ export * from './utils/import-runner.js';
 export * from './utils/import-documents.js';
 export * from './utils/match-key.js';
 
+// The name and the columns of a unique key, shared by the SQL drivers and the engine.
+export { buildIndexName, companyKeyColumns } from './utils/unique-index-name.js';
+
 // Export the shared write-response `internal: true` strip (#7823, #8497) — the
 // ONE helper every write mouth that answers an external caller runs its
 // records through. It lives here, on the floor all three transports share,

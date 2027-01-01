@@ -113,7 +113,6 @@ function parseArgs(argv) {
   if (out.unitRows && !out.unitRules) throw new Error('--unit-rows is a variant of --unit-rules: give both');
   if (out.unitRows && out.dialect !== 'mysql') throw new Error('--unit-rows needs --dialect mysql: elsewhere the product stores such rows itself, and --unit-rules measures them');
   if (out.unitUpgrade !== undefined && (!Number.isInteger(out.unitUpgrade) || out.unitUpgrade < 1000)) throw new Error('--unit-upgrade must be an integer >= 1000');
-  if (out.unitUpgrade && out.dialect === 'mysql') throw new Error('--unit-upgrade needs --dialect pg or sqlite: on MySQL grants to a unit are stored for each person');
   if (out.unitUpgrade && (out.unitRules || out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-upgrade is a run of its own: it takes no --unit-rules, --shares, --db-latency-ms or --only');
   if (out.personShares !== undefined && (!Number.isInteger(out.personShares) || out.personShares < 2000)) throw new Error('--person-shares must be an integer >= 2000');
   if (out.personShares && (out.unitUpgrade || out.unitRules || out.shares || out.dbLatencyMs || out.only)) throw new Error('--person-shares is a run of its own: it takes no --unit-upgrade, --unit-rules, --shares, --db-latency-ms or --only');

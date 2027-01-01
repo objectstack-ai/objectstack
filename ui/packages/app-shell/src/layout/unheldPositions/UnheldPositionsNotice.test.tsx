@@ -18,11 +18,13 @@
  *  - 「Don't show again」 takes one click and is kept;
  *  - the line never moves a page that is drawn (objectstack#45875): it lies
  *    over the page its reads answered on, and stands above the pages opened
- *    after that one.
+ *    after that one, and stepping aside costs no field a letter
+ *    (objectstack#47397).
  */
 
 import '@testing-library/jest-dom/vitest';
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -161,11 +163,12 @@ function Navigator() {
   });
   return null;
 }
-const mount = () =>
+const mount = (page: ReactNode = null) =>
   render(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />, {
     wrapper: ({ children }) => (
       <MemoryRouter initialEntries={[`/apps/${ERP}/item`]}>
         <Navigator />
+        {page}
         {children}
       </MemoryRouter>
     ),
@@ -253,6 +256,10 @@ describe('the line', () => {
 describe('the page under the line stays where it was drawn', () => {
   const line = () => screen.getByTestId('unheld-positions-notice');
   const open = (path: string) => act(async () => { await goTo(`/apps/${ERP}/${path}`); });
+  const stepsAside = () => waitFor(() => expect(screen.queryByTestId('unheld-positions-notice')).toBeNull());
+  /** The task the line would step aside in has run. */
+  // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- one macrotask, to prove that nothing happens in it
+  const turn = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
 
   it('an answer that arrives on a drawn page lies over it, and stays there while that page is open', async () => {
     mount();
@@ -264,6 +271,15 @@ describe('the page under the line stays where it was drawn', () => {
     expect(line()).toHaveClass('fixed');
     await open('item/view/all?recordId=r1');
     expect(line()).toHaveClass('fixed');
+  });
+
+  // objectstack#47411 — no media query applies here: what is drawn on a phone is the live spec's to measure.
+  it('is not drawn over a phone\'s page, and is on the next one', async () => {
+    mount();
+    await readsDrawn();
+    expect(line()).toHaveClass('max-md:hidden');
+    await open('item/record/r1');
+    expect(line()).not.toHaveClass('max-md:hidden');
   });
 
   it('stands above the next page the person opens, and above every page after it, with no further read', async () => {
@@ -288,16 +304,77 @@ describe('the page under the line stays where it was drawn', () => {
       mount();
       await readsDrawn(++mounts);
       fireEvent.pointerDown(screen.getByTestId('unheld-positions-assign'));
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the line stays
+      await turn();
       expect(line()).toHaveClass('fixed');
       work();
-      expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+      await stepsAside();
       await open('order');
       expect(line()).not.toHaveClass('fixed');
       // Above the page it is in nobody's way, and stays.
       work();
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the line stays
+      await turn();
       expect(line()).toBeInTheDocument();
       cleanup();
     }
+  });
+
+  // objectstack#47397 — a browser lets React render between two listeners of one typed event, and names the
+  // event in `window.event`, by which React puts an update made in a listener first. An event a script sends
+  // does neither here, so this case does both around the line's own listener.
+  it('a letter typed into a field that has an update waiting stays, and the line steps aside', async () => {
+    let refresh: () => void = () => {};
+    function TitleField() {
+      const [value, setValue] = useState('');
+      const [, setRound] = useState(0);
+      useEffect(() => { refresh = () => setRound((n) => n + 1); }, []);
+      return <input aria-label="Title" value={value} onChange={(e) => setValue(e.target.value)} />;
+    }
+    const nameEvent = (event: Event) => Object.defineProperty(window, 'event', { value: event, configurable: true });
+    const renderNow = () => flushSync(() => {});
+    mount(<TitleField />);
+    await readsDrawn();
+    window.addEventListener('input', nameEvent, true);
+    document.addEventListener('input', renderNow, true);
+    try {
+      const field = screen.getByRole('textbox', { name: 'Title' });
+      act(() => {
+        refresh();
+        fireEvent.input(field, { target: { value: 'L' } });
+      });
+      expect(field).toHaveValue('L');
+      await stepsAside();
+      expect(field).toHaveValue('L');
+    } finally {
+      window.removeEventListener('input', nameEvent, true);
+      document.removeEventListener('input', renderNow, true);
+      Reflect.deleteProperty(window, 'event');
+    }
+  });
+
+  it('steps aside for typing in a field that keeps its events to itself', async () => {
+    behind.innerHTML = '<main><input aria-label="Search" /></main>';
+    const field = within(behind).getByRole('textbox', { name: 'Search' });
+    field.addEventListener('input', (event) => event.stopPropagation());
+    mount();
+    await readsDrawn();
+    fireEvent.input(field, { target: { value: 'b' } });
+    await stepsAside();
+  });
+
+  it('listens to the page only while the line lies over it', async () => {
+    const listen = vi.spyOn(document, 'addEventListener');
+    const heard = () => listen.mock.calls.filter(([type, , capture]) => type === 'input' && capture === true).length;
+    rows = [{ position: 'clerk', user_id: 'u_2' }, { position: 'erp_admin', user_id: 'u_2' }];
+    mount();
+    await readsDrawn();
+    expect(heard()).toBe(0);
+    cleanup();
+    rows = [];
+    mount();
+    await readsDrawn(2);
+    expect(heard()).toBe(1);
   });
 
   it('lies over the page that is open when the reads answer, not the one they were asked on', async () => {

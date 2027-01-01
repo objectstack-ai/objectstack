@@ -136,7 +136,7 @@ export const zhCN: TranslationData = {
         nav_notification_preferences: { label: '通知偏好' },
         nav_notification_templates: { label: '通知模板' },
 
-        nav_sessions: { label: '在线会话', keywords: ['会话'] },
+        nav_sessions: { label: '会话', keywords: ['在线会话'] },
         nav_audit_logs: { label: '审计日志' },
         nav_notifications: { label: '发送记录', keywords: ['通知'] },
         nav_notification_events: { label: '通知事件' },

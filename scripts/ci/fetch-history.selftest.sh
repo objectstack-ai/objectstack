@@ -261,20 +261,25 @@ check "each fetch step's run line is the script" '[ "$(grep -A4 "^      - name: 
 check "each fetch step passes PR_BASE_REF" '[ "$(grep -A4 "^      - name: Fetch this commit'"'"'s history and the base branch$" "$wf" | grep -c "PR_BASE_REF: \${{ github.event.pull_request.base.ref }}")" = 5 ]'
 check "no inline fetch loop is left in ci.yml" '! grep -q "git fetch --no-tags \"\${deepen\[@\]}\"" "$wf"'
 
-echo "-- #34994, #45432, #45643: each workflow below sets the low-speed bound for every job"
+echo "-- #34994, #45432, #45643: each workflow that names either low-speed value sets the bound for every job"
 lint_wf="$PWD/$LINT_WORKFLOW_REL"
 script_limit=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_LIMIT="\${GIT_HTTP_LOW_SPEED_LIMIT:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
 script_time=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_TIME="\${GIT_HTTP_LOW_SPEED_TIME:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
 check "the script's defaults read as 500000 and 120" '[ "$script_limit" = 500000 ] && [ "$script_time" = 120 ]'
 wf_dir=$(dirname "$wf")
-for name in ci lint governed-surface-guard fleet-write docs-drift-check pr-automation validate-deps video-library; do
-  f="$wf_dir/$name.yml"
-  name=$(basename "$f")
+# Found, never listed: a workflow that names either value outside a comment is checked from its first day. release.yml has
+# its own checks below. ci.yml and lint.yml must be among them: a search that finds nothing would pass for a clean one.
+bound_wfs=$(for f in "$wf_dir"/*.yml "$wf_dir"/*.yaml; do
+  if [ -f "$f" ] && [ "${f##*/}" != release.yml ] && grep -vE "^ *#" "$f" | grep -qE "GIT_HTTP_LOW_SPEED_(LIMIT|TIME)"; then echo "$f"; fi
+done)
+check "the search finds ci.yml and lint.yml" 'grep -qxF "$wf_dir/ci.yml" <<< "$bound_wfs" && grep -qxF "$wf_dir/lint.yml" <<< "$bound_wfs"'
+while IFS= read -r f; do
+  name=${f##*/}
   block=$(awk '/^env:$/ { on = 1; next } on && /^[^ ]/ { on = 0 } on' "$f")
   check "$name has one workflow-level env: block" '[ "$(grep -c "^env:$" "$f")" = 1 ]'
   check "$name's env: sets GIT_HTTP_LOW_SPEED_LIMIT to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_LIMIT: '"'"'$script_limit'"'"'" <<< "$block"'
   check "$name's env: sets GIT_HTTP_LOW_SPEED_TIME to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_TIME: '"'"'$script_time'"'"'" <<< "$block"'
-done
+done <<< "$bound_wfs"
 
 echo "-- #45643: release.yml pushes, and a cut push has no retry, so its checkout steps alone carry the bound"
 release_wf="$wf_dir/release.yml"

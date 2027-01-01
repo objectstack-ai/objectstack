@@ -33,6 +33,27 @@ export function recycleBinLinkOf(perms: RecycleBinLinkPerms, objectName: string 
   return managesRecycleBin(perms.effectiveObjects, objectName) ? recycleBinPagePath(objectName) : undefined;
 }
 
+/** What {@link recycleBinOfApp} answers: the bin's address, and the object it opens on, if on one. */
+export interface AppRecycleBin {
+  path: string;
+  objectName?: string;
+}
+
+/**
+ * The recycle bin as the ⌘K palette offers it inside an app: on `current`, the
+ * object of the page on screen, or else on every object, for a caller who
+ * manages the bin of one of `objectNames`. `undefined` for anyone else.
+ */
+export function recycleBinOfApp(
+  perms: RecycleBinLinkPerms,
+  current: string | undefined,
+  objectNames: readonly string[],
+): AppRecycleBin | undefined {
+  const path = recycleBinLinkOf(perms, current);
+  if (path) return { path, objectName: current };
+  return objectNames.some((name) => recycleBinLinkOf(perms, name)) ? { path: recycleBinPagePath() } : undefined;
+}
+
 /**
  * Opens `objectName`'s recycle bin, or `undefined` for a caller it is no use
  * to. A toast outlives the page that raised it, so by the time it is pressed

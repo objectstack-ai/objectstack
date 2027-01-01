@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { MetadataConversion } from '../../types.js';
+import type { ConversionApplication, MetadataConversion } from '../../types.js';
 import { type Dict, isDict } from '../shared.js';
+import { inPackage, listIn, packageBodiesOf, readApp, withElement, withPackageBodies } from './app-packages.js';
 
 /**
  * A relationship field's layout values of `relatedList` leave the contract
@@ -56,7 +57,9 @@ import { type Dict, isDict } from '../shared.js';
  *    door converts each row alone, so a runtime-authored child's `'primary'`
  *    is deleted with no group even when its parent lives in the same
  *    environment: the list then shows as a tab until someone adds a field
- *    group naming it to the parent, which the notice says.
+ *    group naming it to the parent, which the notice says. The exception is an
+ *    artifact's `packages[]`, where the parent can be in a sister package of
+ *    the same app: the table keeps its place ({@link moveWithinApp}).
  *
  * Idempotent by construction: a second pass finds no `true` or `'primary'`,
  * and the added group names the list, so the second pass would delete
@@ -192,6 +195,23 @@ function freeGroupKey(fieldGroups: readonly unknown[], fieldGroupNames: Readonly
   return `${child}_${field}_${n}`;
 }
 
+/** Every key a group added to `parentDef` may not take: see {@link freeGroupKey}. */
+function takenGroupNames(parentDef: Dict, extensions: readonly Dict[]): Set<string> {
+  const names = new Set<string>();
+  fieldGroupNamesOf(parentDef.fields, names);
+  for (const ext of extensions) {
+    fieldGroupNamesOf(ext.fields, names);
+    // [#41714] A group an extension places keeps its key: the fold skips a
+    // placed group whose key the parent declares.
+    if (!Array.isArray(ext.place)) continue;
+    for (const entry of ext.place) {
+      const key = isDict(entry) && isDict(entry.group) ? entry.group.key : undefined;
+      if (typeof key === 'string' && key) names.add(key);
+    }
+  }
+  return names;
+}
+
 /** The `group` names the fields of `fields` carry. */
 function fieldGroupNamesOf(fields: unknown, into: Set<string>): void {
   if (!isDict(fields)) return;
@@ -220,6 +240,129 @@ interface PrimarySite {
   readonly parent: string;
 }
 
+/** What else an added group changes on the page, for its notice. */
+const addedGroupEffects = (parent: string, ungrouped: boolean, placedNowApply: boolean): string =>
+  `(the table keeps a tab, and the child is inlined in the parent's New / Edit form`
+  + (ungrouped ? '; it draws above the fields no group holds, which draw after every group' : '')
+  + (placedNowApply ? `; '${parent}' now declares field groups, so what its extensions place in groups (place) applies` : '')
+  + ')';
+
+/**
+ * Does the parent's own body add a group to `parentDef` in its own pass, so
+ * that the parent declares groups once every body is converted?
+ */
+function ownPassDeclaresGroups(body: Dict, parentDef: Dict): boolean {
+  const extensions = extensionsOf(body, parentDef.name as string);
+  return (['objects', 'objectExtensions'] as const).some((collection) => listIn(body, collection).some((owner) => {
+    if (!isDict(owner) || !isDict(owner.fields)) return false;
+    const child = collection === 'objects' ? owner.name : owner.extend;
+    return typeof child === 'string' && Object.entries(owner.fields).some(([field, def]) =>
+      isDict(def) && def.relatedList === 'primary' && RELATIONSHIP_TYPES.has(def.type) && def.reference === parentDef.name
+      && placedGroupNaming(extensions, child, field) === undefined);
+  }));
+}
+
+/**
+ * An app of several packages at rest: a `'primary'` whose parent a SISTER
+ * package defines keeps its table in the record's body. Runs on the definition
+ * root; each body's own pass converts the rest.
+ *
+ *  - A group of the app already places the list: only the key goes.
+ *  - The parent declares `fieldGroups`: they are not edited. The package that
+ *    defines the child places the group on the parent (`place[].group` on its
+ *    extension of it), where the parent's own pass would insert it: before the
+ *    trailing collapsed groups.
+ *  - The parent declares none, where no placed group applies: its own package
+ *    gets the group, as it does from a child of its own.
+ *
+ * What a group of the app cannot place is left to the child's own pass, which
+ * deletes the key and names what to write: the parent's groups are replaced by
+ * a `.custom` extension's, only a group that does not apply names the list, or
+ * no package of the app defines the child the parent's groups would place.
+ */
+function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => void): Dict {
+  const before = packageBodiesOf(stack);
+  if (before.length === 0) return stack;
+  const after = [...before];
+  const app = readApp(before);
+  for (const collection of ['objects', 'objectExtensions'] as const) {
+    app.stack[collection].forEach((owner, ownerAt) => {
+      if (!isDict(owner) || !isDict(owner.fields)) return;
+      const child = collection === 'objects' ? owner.name : owner.extend;
+      if (typeof child !== 'string' || child.length === 0) return;
+      for (const [field, def] of Object.entries(owner.fields)) {
+        if (!isDict(def) || def.relatedList !== 'primary' || !RELATIONSHIP_TYPES.has(def.type)) continue;
+        if (!app.crosses(collection, ownerAt, def.reference)) continue;
+        const parent = def.reference as string;
+        const from = app.where(collection, ownerAt);
+        // Read as the sites before this one left the app.
+        const now = readApp(after);
+        const parentDef = now.stack.objects[now.indexOf(parent)] as Dict;
+        const parentAt = now.where('objects', now.indexOf(parent));
+        const extensions = extensionsOf(now.stack as unknown as Dict, parent);
+        const groups = Array.isArray(parentDef.fieldGroups) ? parentDef.fieldGroups : [];
+        const placed = groupNames(groups, child, field) || customGroupNames(extensions, child, field)
+          || (placedGroupsApply(groups) && placedGroupNaming(extensions, child, field, groups) !== undefined);
+        const site = `${collection}[${from.index}].fields.${field}.relatedList`;
+        const strip = () => {
+          const holder = listIn(after[from.body], collection)[from.index] as Dict;
+          const fields = { ...(holder.fields as Dict) };
+          const rest: Dict = { ...(fields[field] as Dict) };
+          delete rest.relatedList;
+          fields[field] = rest;
+          after[from.body] = withElement(after[from.body]!, collection, from.index, { ...holder, fields });
+        };
+        if (placed) {
+          strip();
+          inPackage(from.body, emit)({ from: "'primary'", to: '(removed)', path: site });
+          continue;
+        }
+        if (customWritesGroups(extensions) || placedGroupNaming(extensions, child, field, groups) !== undefined) continue;
+        const declared = placedGroupsApply(groups) || ownPassDeclaresGroups(after[parentAt.body]!, parentDef);
+        const childAt = now.indexOf(child);
+        if (declared && childAt === -1) continue;
+        strip();
+        const childDef = (childAt === -1 ? {} : now.stack.objects[childAt]) as Dict;
+        // The form headed the grid with the FK's `inlineTitle`; the title move
+        // cannot write it on a group of another package later.
+        const label = [def.inlineTitle, def.relatedListTitle, childDef.pluralLabel, childDef.label]
+          .find((text) => typeof text === 'string' && text.length > 0) ?? child;
+        const group = {
+          key: freeGroupKey(groups, takenGroupNames(parentDef, extensions), child, field), label, relatedList: `${child}.${field}`,
+        };
+        const at = insertionIndex(groups);
+        const nextGroups = [...groups.slice(0, at), group, ...groups.slice(at)];
+        const ungrouped = hasUngroupedField(parentDef, nextGroups, extensions);
+        const value = `packages[${from.body}].manifest.${site}: 'primary'`;
+        if (!declared) {
+          after[parentAt.body] = withElement(after[parentAt.body]!, 'objects', parentAt.index, { ...parentDef, fieldGroups: nextGroups });
+          inPackage(parentAt.body, emit)({
+            from: value,
+            to: `the field group ${JSON.stringify(group)} of '${parent}' ${addedGroupEffects(parent, ungrouped, placesInGroups(extensions))}`,
+            path: `objects[${parentAt.index}].fieldGroups[${at}]`,
+          });
+          continue;
+        }
+        const home = now.where('objects', childAt).body;
+        const next = groups[at];
+        const anchor = isDict(next) && typeof next.key === 'string' ? { before: next.key } : {};
+        const all = listIn(after[home], 'objectExtensions');
+        const found = all.findIndex((ext) => isDict(ext) && ext.extend === parent);
+        const extAt = found === -1 ? all.length : found;
+        const extension = (found === -1 ? { extend: parent } : all[found]) as Dict;
+        const place = Array.isArray(extension.place) ? extension.place : [];
+        after[home] = withElement(after[home]!, 'objectExtensions', extAt, { ...extension, place: [...place, { group, ...anchor }] });
+        inPackage(home, emit)({
+          from: value,
+          to: `the field group ${JSON.stringify(group)} this package places on '${parent}' ${addedGroupEffects(parent, ungrouped, false)}`,
+          path: `objectExtensions[${extAt}].place[${place.length}]`,
+        });
+      }
+    });
+  }
+  return withPackageBodies(stack, before, after);
+}
+
 const fieldRelatedListPlacementRemoved: MetadataConversion = {
   id: 'field-related-list-placement-removed',
   toMajor: 19,
@@ -232,8 +375,9 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
     + "parent's layout: a field group of the parent naming the child draws it as a body table, every other list "
     + "is a tab; true is deleted, 'primary' is deleted and, where the parent is in the stack and no group of it "
     + 'names the list, a group naming it is added to the parent; false is kept)',
-  apply(stack, emit, context) {
+  apply(input, emit, context) {
     const atRest = context?.atRest === true;
+    const stack = atRest ? moveWithinApp(input, emit) : input;
     const objects = Array.isArray(stack.objects) ? stack.objects : [];
     const parentIndex = new Map<string, number>();
     objects.forEach((o, i) => {
@@ -378,19 +522,7 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
     const namesFor = (parent: string): Set<string> => {
       let names = fieldGroupNames.get(parent);
       if (names) return names;
-      names = new Set<string>();
-      fieldGroupNamesOf((objects[parentIndex.get(parent)!] as Dict).fields, names);
-      for (const ext of extensionsOf(stack, parent)) {
-        fieldGroupNamesOf(ext.fields, names);
-        // [#41714] A group an extension places keeps its key: the fold skips a
-        // placed group whose key the parent declares.
-        if (Array.isArray(ext.place)) {
-          for (const entry of ext.place) {
-            const key = isDict(entry) && isDict(entry.group) ? entry.group.key : undefined;
-            if (typeof key === 'string' && key) names.add(key);
-          }
-        }
-      }
+      names = takenGroupNames(objects[parentIndex.get(parent)!] as Dict, extensionsOf(stack, parent));
       fieldGroupNames.set(parent, names);
       return names;
     };
@@ -413,9 +545,7 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
       nextObjects[pIndex] = { ...parentDef, fieldGroups: nextGroups };
       emit({
         from: `${site.ownerPath}.fields.${site.field}.relatedList: 'primary'`,
-        to: `{ key: '${key}', relatedList: '${entry}' } (the table keeps a tab, and the child is inlined in `
-          + `the parent's New / Edit form${ungrouped ? '; it draws above the fields no group holds, which draw after every group' : ''}`
-          + `${placedNowApply ? `; '${site.parent}' now declares field groups, so what its extensions place in groups (place) applies` : ''})`,
+        to: `{ key: '${key}', relatedList: '${entry}' } ${addedGroupEffects(site.parent, ungrouped, placedNowApply)}`,
         path: `objects[${pIndex}].fieldGroups[${at}]`,
       });
     }

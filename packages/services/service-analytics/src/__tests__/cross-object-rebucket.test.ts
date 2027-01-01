@@ -21,7 +21,7 @@ describe('rebucketCrossObject (#3654)', () => {
       { account: 'acc_w2', revenue: 50 },
       { account: 'acc_e1', revenue: 20 },
     ];
-    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion }];
+    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET }];
     const measures: MeasureRecombine[] = [{ alias: 'revenue', method: 'sum' }];
 
     const out = rebucketCrossObject(base, [], dims, measures);
@@ -37,7 +37,7 @@ describe('rebucketCrossObject (#3654)', () => {
       { account: 'acc_w1', revenue: 100 },
       { account: 'acc_hidden', revenue: 999 }, // not in the map ⇒ referenced record hidden
     ];
-    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion }];
+    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET }];
     const out = rebucketCrossObject(base, [], dims, [{ alias: 'revenue', method: 'sum' }]);
 
     expect(out).toEqual([
@@ -56,7 +56,7 @@ describe('rebucketCrossObject (#3654)', () => {
       { account: 'acc_w2', cnt: 2, lo: 4, hi: 12 },
       { account: 'acc_e1', cnt: 5, lo: 1, hi: 1 },
     ];
-    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion }];
+    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET }];
     const measures: MeasureRecombine[] = [
       { alias: 'cnt', method: 'count' },
       { alias: 'lo', method: 'min' },
@@ -80,7 +80,7 @@ describe('rebucketCrossObject (#3654)', () => {
       { account: 'acc_w2', first: '2026-01-10T09:00:00.000Z', last: '2026-02-14T09:00:00.000Z' },
       { account: 'acc_e1', first: '2025-12-31T23:59:59.000Z', last: '2025-12-31T23:59:59.000Z' },
     ];
-    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion }];
+    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET }];
     const measures: MeasureRecombine[] = [
       { alias: 'first', method: 'min' },
       { alias: 'last', method: 'max' },
@@ -103,7 +103,7 @@ describe('rebucketCrossObject (#3654)', () => {
     const out = rebucketCrossObject(
       base,
       [],
-      [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion }],
+      [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET }],
       [{ alias: 'last', method: 'max' }],
     );
     expect(out).toEqual([{ region: 'West', last: d('2026-03-09T00:00:00.000Z') }]);
@@ -115,7 +115,7 @@ describe('rebucketCrossObject (#3654)', () => {
       { stage: 'won', account: 'acc_w2', revenue: 50 },
       { stage: 'lost', account: 'acc_w1', revenue: 5 },
     ];
-    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion }];
+    const dims: CrossObjectDim[] = [{ outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET }];
     const out = rebucketCrossObject(base, ['stage'], dims, [{ alias: 'revenue', method: 'sum' }]);
     expect(out).toEqual([
       { stage: 'won', region: 'West', revenue: 150 },
@@ -131,8 +131,8 @@ describe('rebucketCrossObject (#3654)', () => {
       { account: 'acc_e1', revenue: 20 },
     ];
     const dims: CrossObjectDim[] = [
-      { outputName: 'region', fkField: 'account', fkToAttr: fkToRegion },
-      { outputName: 'tier', fkField: 'account', fkToAttr: fkToTier },
+      { outputName: 'region', fkField: 'account', fkToAttr: fkToRegion, notReached: RESTRICTED_BUCKET },
+      { outputName: 'tier', fkField: 'account', fkToAttr: fkToTier, notReached: RESTRICTED_BUCKET },
     ];
     const out = rebucketCrossObject(base, [], dims, [{ alias: 'revenue', method: 'sum' }]);
     // (West,gold)=100, (West,silver)=50, (East,gold)=20 — no merge (all distinct pairs).
@@ -149,12 +149,21 @@ describe('rebucketCrossObject (#3654)', () => {
       { account: 'a1', revenue: 10 }, // resolves to null region
       { account: 'a2', revenue: 20 }, // unresolvable ⇒ restricted
     ];
-    const out = rebucketCrossObject(base, [], [{ outputName: 'region', fkField: 'account', fkToAttr: map }], [
+    const out = rebucketCrossObject(base, [], [{ outputName: 'region', fkField: 'account', fkToAttr: map, notReached: RESTRICTED_BUCKET }], [
       { alias: 'revenue', method: 'sum' },
     ]);
     expect(out).toEqual([
       { region: null, revenue: 10 },
       { region: RESTRICTED_BUCKET, revenue: 20 },
     ]);
+  });
+
+  it('[#46737] a row no record was found for joins the empty group when nothing is hidden, never the text "null"', () => {
+    const map = new Map<unknown, unknown>([['a1', null], ['a2', 'null']]);
+    const base = [{ account: 'a1', n: 1 }, { account: 'a2', n: 2 }, { account: null, n: 4 }, { account: 'gone', n: 8 }];
+    const out = rebucketCrossObject(base, [], [{ outputName: 'region', fkField: 'account', fkToAttr: map, notReached: null }], [
+      { alias: 'n', method: 'count' },
+    ]);
+    expect(out).toEqual([{ region: null, n: 13 }, { region: 'null', n: 2 }]);
   });
 });

@@ -9695,7 +9695,9 @@ export class ObjectStackProtocolImplementation implements
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold, or one the bare plain read refuses, is refused `409` naming
      * every holder when no package is named (but the row-held base, #34681, or the declared
-     * override, #43742, the bare read serves is read as named), and `packageId` reads that holder's versions alone: its own,
+     * override, #43742, the bare read serves is read as named, and a name two slots hold only
+     * because a disabled package's row is counted reads its one enabled holder's versions,
+     * #46255), and `packageId` reads that holder's versions alone: its own,
      * plus those attributed to no package or to the environment while it is the name's
      * only slot (`protocol-history-slots.ts`). A name one holder holds reads as before.
      * `packageId` on any other type is refused `400 VALIDATION_ERROR`.
@@ -9707,7 +9709,7 @@ export class ObjectStackProtocolImplementation implements
         limit?: number;
         /** [#22877] The bundle member whose lineage to read — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
         member?: string;
-        /** [ADR-0150 D3/D4, #32905] The package whose versions to read; omitted, the name's (refused for two holders). */
+        /** [ADR-0150 D3/D4, #32905] The package whose versions to read; omitted, the name's (refused for two enabled holders). */
         packageId?: string;
     }): Promise<{ events: import('@objectstack/metadata-core').MetadataEvent[] }> {
         // [#29985 codemod] The body moved to `protocol-history-and-publish.ts`; it reaches this class through `protocol-host.ts`.
@@ -11100,7 +11102,9 @@ export class ObjectStackProtocolImplementation implements
      *         per `(package, name)`, when no `packageId` is named and two or
      *         more row slots hold the name, or the bare plain read refuses it
      *         (`details.candidates` naming every holder), before any version
-     *         is read; and when `packageId` names a package that neither
+     *         is read, except where they are two or more only because a
+     *         disabled package's row is counted: the one enabled holder's
+     *         versions are then compared (#46255); and when `packageId` names a package that neither
      *         holds a row of the name nor ships it while another slot holds
      *         one (`not-held-by-qualifier`). The history and rollback doors'
      *         rule (`historySlotOf`).

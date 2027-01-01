@@ -176,6 +176,69 @@ describe('a syncable package takes', () => {
   });
 });
 
+describe('a new syncable package', () => {
+  const NEW = 'com.acme.help-desk';
+  const fileOf = (file: string): string => readFileSync(join(project, 'packages', NEW, file), 'utf8');
+
+  it('holds an object, its list view and an app that opens it, and is what `os push` takes', async () => {
+    const { exit, said } = await generate('package', NEW, '--object', 'ticket');
+    expect(exit).toBe(0);
+    expect(said).toContain(`\`os push ${NEW}\` sends it to the server.`);
+    expect(said).toContain(`g permission NAME --object help_desk_ticket --package ${NEW}`);
+    expect(readdirSync(join(project, 'packages', NEW), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort())
+      .toEqual(['help_desk_app.app.ts', 'help_desk_ticket.object.ts', 'help_desk_ticket.view.ts', 'index.ts', 'index.ts', 'index.ts', 'index.ts']);
+    expect(fileOf('index.ts')).toContain(`  manifest: {
+    id: '${NEW}',
+    namespace: 'help_desk',
+    version: '1.0.0',
+    type: 'app',
+    name: 'Help Desk',
+    syncable: true,
+  },
+  objects: exportsOf(objects),
+  views: exportsOf(views),
+  apps: exportsOf(apps),
+`);
+    expect(fileOf('apps/help_desk_app.app.ts')).toContain("objectName: 'help_desk_ticket',");
+    expect(fileOf('views/help_desk_ticket.view.ts')).toContain("object: 'help_desk_ticket',");
+    await passes();
+    // The next scaffold goes into it.
+    expect((await generate('permission', 'agent', '--object', 'ticket', '--package', NEW)).exit).toBe(0);
+    await passes();
+  });
+
+  it('names its object `item` when no name is given, and a preview writes nothing', async () => {
+    const before = tree();
+    const { said } = await generate('package', NEW, '--dry-run');
+    expect(said).toContain(`packages/${NEW}/objects/help_desk_item.object.ts`);
+    expect(said).toContain("name: 'help_desk_item',");
+    expect(tree()).toEqual(before);
+  });
+
+  it('is refused, with nothing written, when its id or its namespace is no good or is taken', async () => {
+    expect(await refused('package')).toContain('a new package needs an id');
+    expect(await refused('package', 'help_desk')).toContain("'help_desk' is not a package id");
+    expect(await refused('package', 'com.acme.x')).toContain("no namespace can be made of 'com.acme.x'");
+    expect(await refused('package', 'com.acme.system')).toContain("makes the namespace 'system', which no package may take");
+    expect(await refused('package', 'com.acme.trigger')).toContain("Namespace 'trigger' spells a literal segment");
+    expect(await refused('package', ID)).toContain(`packages/${ID} exists already`);
+    expect(await refused('package', 'com.other.leave')).toContain(`the namespace 'leave' is taken by ${ID}`);
+    hostConfig();
+    expect(await refused('package', 'com.acme.host')).toContain("'com.acme.host' is the id of this project's own package");
+    expect(await refused('package', 'com.other.host')).toContain("the namespace 'host' is taken by this project's own package");
+  });
+
+  it('is refused, with nothing written, when its object can have no such name, or with a flag it has no use for', async () => {
+    expect(await refused('package', NEW, '--object', '2nd')).toContain('`2nd` is not a name for an object');
+    expect(await refused('package', NEW, '--object', 'a__b')).toContain('`a__b` is not a name for an object');
+    // The file imports `Field`, so it cannot export one.
+    expect(await refused('package', NEW, '--object', 'field')).toContain('`field` cannot name the first object');
+    for (const flag of [['--dir', 'src'], ['--output', 'x.ts'], ['--package', ID], ['--flow', 'f'], ['--notify']]) {
+      expect(await refused('package', NEW, ...flag)).toContain(`takes no ${flag[0]}`);
+    }
+  });
+});
+
 describe('nothing is written when', () => {
   it('the package cannot hold the type', async () => {
     expect(await refused('skill', 'extra', '--package', ID)).toContain(`packages/${ID} is a syncable package, which cannot hold a skill`);

@@ -16,8 +16,9 @@
  */
 
 import { sayStoredWrite } from '@objectstack/objectql';
-import { readItemTranslation } from '@objectstack/spec/system';
-import { negotiatedLocale, type HookRefusalI18nService, type HookRefusalI18nSource } from './hook-refusal-catalogue.js';
+import { itemOwnerPackageId, readItemTranslation } from '@objectstack/spec/system';
+import { readerText, readerTextLocale } from '@objectstack/types';
+import { type HookRefusalI18nService, type HookRefusalI18nSource } from './hook-refusal-catalogue.js';
 import { markStoredWriteRefusal } from './stored-write-mark.js';
 
 interface StoredWriteContext {
@@ -43,7 +44,7 @@ export function sayWriteIsStored(
     }
     return {
       locale,
-      translate: service && ((key: string, l: string) => service.t(key, l)),
+      translate: service && ((key: string, l: string) => readerText(service, key, l)),
       label: objectLabel(opts.ql, String(engineCtx.object), locale, service),
     };
   });
@@ -53,10 +54,12 @@ export function sayWriteIsStored(
 /** The object's label in `locale`, else the one it declares. Never its API name, which no user knows. */
 function objectLabel(ql: unknown, object: string, locale: string | undefined, service: HookRefusalI18nService | undefined): string | undefined {
   try {
+    const schema = (ql as { getSchema?: (name: string) => { label?: unknown } | undefined } | undefined)?.getSchema?.(object);
+    const key = `objects.${object}.label`;
     const translated = locale && service
-      ? readItemTranslation(service, `objects.${object}.label`, negotiatedLocale(service, locale), undefined)
+      ? readItemTranslation(service, key, readerTextLocale(service, key, locale, itemOwnerPackageId(schema)), undefined)
       : undefined;
-    const label = translated ?? (ql as { getSchema?: (name: string) => { label?: unknown } | undefined } | undefined)?.getSchema?.(object)?.label;
+    const label = translated ?? schema?.label;
     return typeof label === 'string' && label.trim() !== '' ? label.trim() : undefined;
   } catch {
     return undefined;

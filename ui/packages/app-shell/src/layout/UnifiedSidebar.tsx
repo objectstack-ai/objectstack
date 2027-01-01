@@ -79,6 +79,7 @@ import { SidebarAppMenu, SidebarDocsPortalMenu } from './SidebarAppMenu.js';
 import { InboxBell } from './InboxBell.js';
 import { HomeKey, InboxArrivals, useHomeKey } from './HomeKey.js';
 import { AccountMenu } from './AccountMenu.js';
+import { HelpMenu } from './HelpMenu.js';
 import { withoutAccountMenuGroup } from './accountMenuNav.js';
 import { useCommandPalette, useCommandPaletteProviderMounted } from '../context/CommandPaletteProvider.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
@@ -1355,6 +1356,11 @@ export function UnifiedSidebar({
             data-testid="phone-app-home-nav"
           >
             {renderAppMenu('home')}
+            {/* objectstack#47584 — a phone draws no 「?」 button, so the help
+                menu is the last row of the app's menu. */}
+            <SidebarGroup data-testid="phone-app-home-help">
+              <HelpMenu inApp appPackageId={activeApp._packageId} trigger="row" triggerTestId="phone-app-home-help-row" />
+            </SidebarGroup>
             {footerSlot?.('phoneAppHome')}
           </nav>,
           phoneHomeSlot,

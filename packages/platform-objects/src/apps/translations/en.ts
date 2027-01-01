@@ -185,7 +185,7 @@ export const en: TranslationData = {
         nav_notification_templates: { label: 'Notification Templates' },
 
         // Diagnostics
-        nav_sessions: { label: 'Active Sessions' },
+        nav_sessions: { label: 'Sessions' },
         // The one audit entry: the console's audit browser (`audit:log`),
         // contributed by @objectstack/plugin-audit. The `sys_audit_log` list is
         // reached from that page's "Open as list" link, not from this menu, and

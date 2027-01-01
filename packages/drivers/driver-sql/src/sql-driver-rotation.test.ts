@@ -15,7 +15,10 @@
  * are deterministically outside the test window.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SqlDriver } from './index.js';
 
 const DAY_MS = 86_400_000;
@@ -177,5 +180,183 @@ describe('SqlDriver rotation (ADR-0057 P2)', () => {
     expect(second.current).toBe(first.current);
     expect(second.dropped).toEqual([]);
     expect(await driver.count('rot_event', {})).toBe(1);
+  });
+});
+
+describe('a boot that runs no DDL adopts the shards it finds', () => {
+  const OPTS = { bypassTenantAudit: true };
+  let dir: string;
+  const open = () => new SqlDriver({
+    client: 'better-sqlite3',
+    connection: { filename: join(dir, 'app.db') },
+    useNullAsDefault: true,
+  });
+  /** What `skipSchemaSync` has the engine call, and nothing else. */
+  const bootWithoutDdl = async (driver: SqlDriver) => {
+    driver.registerObjectMetadata([ROTATED_OBJECT]);
+    await driver.adoptRotationShards([ROTATED_OBJECT]);
+  };
+  const catalog = (driver: SqlDriver) => driver.execute('SELECT name, type, sql FROM sqlite_master ORDER BY name');
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'os-rotation-adopt-'));
+    // The migration, two days in a row, long before the boots below.
+    const migrator = open();
+    migrator.registerObjectMetadata([ROTATED_OBJECT]);
+    const past = Date.parse('2026-08-01T12:00:00.000Z');
+    await migrator.rotateShards(ROTATED_OBJECT, past);
+    await migrator.create('rot_event', { id: 'd0', payload: 'day0', created_at: new Date(past) }, OPTS);
+    await migrator.rotateShards(ROTATED_OBJECT, past + DAY_MS);
+    await migrator.create('rot_event', { id: 'd1', payload: 'day1', created_at: new Date(past + DAY_MS) }, OPTS);
+    await migrator.disconnect();
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('writes to the newest shard, reaches rows in every shard, and changes no schema', async () => {
+    const driver = open();
+    try {
+      const before = await catalog(driver);
+      await bootWithoutDdl(driver);
+
+      await driver.create('rot_event', { id: 'new', payload: 'x' }, OPTS);
+      await driver.bulkCreate('rot_event', [{ id: 'b1' }, { id: 'b2' }], OPTS);
+      const newest = (await driver.find('rot_event', {})).map((r: any) => r.id).sort();
+      expect(newest).toEqual(['b1', 'b2', 'd0', 'd1', 'new']);
+
+      expect((await driver.update('rot_event', 'd0', { payload: 'patched' }, OPTS))?.payload).toBe('patched');
+      expect(await driver.delete('rot_event', 'd0', OPTS)).toBe(true);
+      expect(await driver.deleteMany('rot_event', {}, OPTS)).toBe(4);
+
+      expect(await catalog(driver)).toEqual(before);
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('a reload keeps the shard the Rotator made current', async () => {
+    const driver = open();
+    try {
+      await bootWithoutDdl(driver);
+      const { current } = await driver.rotateShards(ROTATED_OBJECT, T0);
+      await bootWithoutDdl(driver);
+      await driver.create('rot_event', { id: 'later' }, OPTS);
+      expect(await driver.execute(`SELECT id FROM "${current}"`)).toEqual([{ id: 'later' }]);
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('puts no row into a shard the view does not read', async () => {
+    const driver = open();
+    try {
+      await driver.execute('CREATE TABLE "rot_event__r20260803" AS SELECT * FROM "rot_event__r20260802" WHERE 0');
+      await bootWithoutDdl(driver);
+      await driver.create('rot_event', { id: 'seen' }, OPTS);
+      expect((await driver.findOne('rot_event', { where: { id: 'seen' } }))?.id).toBe('seen');
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('leaves a plain table under the base name as the write target', async () => {
+    const plain = { ...ROTATED_OBJECT, name: 'rot_plain' };
+    const driver = open();
+    try {
+      await driver.initObjects([{ name: 'rot_plain', fields: plain.fields }]);
+      driver.registerObjectMetadata([plain]);
+      await driver.adoptRotationShards([plain]);
+      await driver.create('rot_plain', { id: 'p' }, OPTS);
+      expect(await driver.count('rot_plain', {})).toBe(1);
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('the sweep then makes the current shard, and keeps what was written while there was none', async () => {
+    const driver = open();
+    try {
+      await bootWithoutDdl(driver);
+      // Every shard is past the window here, so the sweep drops the one this row is in.
+      await driver.create('rot_event', { id: 'late', payload: 'x' }, OPTS);
+      const res = await driver.rotateShards(ROTATED_OBJECT);
+      expect(res.dropped).toEqual(['rot_event__r20260802', 'rot_event__r20260801']);
+      expect(await driver.execute(`SELECT id, payload FROM "${res.current}"`)).toEqual([{ id: 'late', payload: 'x' }]);
+      await driver.create('rot_event', { id: 'after' }, OPTS);
+      expect((await driver.find('rot_event', {})).map((r: any) => r.id).sort()).toEqual(['after', 'late']);
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('says what is missing, and goes on', async () => {
+    const driver = open();
+    try {
+      const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+      (driver as any).logger = logger;
+      const gone = { ...ROTATED_OBJECT, name: 'rot_gone' };
+      await driver.adoptRotationShards([gone]);
+      expect(logger.error).toHaveBeenCalledTimes(1);
+
+      // The tables of the view, then the view: one reason each.
+      await driver.execute('ALTER TABLE "rot_event__r20260801" RENAME TO "kept_1"');
+      await driver.execute('ALTER TABLE "rot_event__r20260802" RENAME TO "kept_2"');
+      await bootWithoutDdl(driver);
+      expect(logger.error).toHaveBeenCalledTimes(2);
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      await driver.execute('DROP VIEW "rot_event"');
+      await driver.execute('ALTER TABLE "kept_2" RENAME TO "rot_event__r20260802"');
+      await bootWithoutDdl(driver);
+      expect(logger.error).toHaveBeenCalledTimes(2);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      await driver.create('rot_event', { id: 'stored' }, OPTS);
+      await driver.rotateShards(ROTATED_OBJECT);
+      expect(await driver.count('rot_event', { where: { id: 'stored' } })).toBe(1);
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('adopts every rotated object, whatever its period', async () => {
+    const weekly = { ...ROTATED_OBJECT, name: 'rot_week', lifecycle: { class: 'telemetry', storage: { strategy: 'rotation', shards: 3, unit: 'week' } } };
+    const monthly = { ...ROTATED_OBJECT, name: 'rot_month', lifecycle: { class: 'telemetry', storage: { strategy: 'rotation', shards: 3, unit: 'month' } } };
+    const migrator = open();
+    await migrator.initObjects([weekly, monthly]);
+    await migrator.disconnect();
+    const driver = open();
+    try {
+      driver.registerObjectMetadata([weekly, monthly]);
+      await driver.adoptRotationShards([weekly, monthly]);
+      for (const { name } of [weekly, monthly]) {
+        await driver.create(name, { id: 'a' }, OPTS);
+        expect(await driver.count(name, {})).toBe(1);
+      }
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  it('two processes on one file: each keeps writing when the other one sweeps', async () => {
+    const [skipped, other] = [open(), open()];
+    try {
+      await bootWithoutDdl(skipped);
+      await bootWithoutDdl(other);
+      // Inside the window: the shard the first process writes to stays.
+      await other.rotateShards(ROTATED_OBJECT, Date.parse('2026-08-03T12:00:00.000Z'));
+      await skipped.create('rot_event', { id: 's' }, OPTS);
+      await other.create('rot_event', { id: 'o' }, OPTS);
+      for (const d of [skipped, other]) expect(await d.count('rot_event', {})).toBe(4);
+    } finally {
+      await skipped.disconnect();
+      await other.disconnect();
+    }
+  });
+
+  it.each(['pg', 'mysql2'])('reads no catalog on %s', async (client) => {
+    const driver = new SqlDriver({ client, connection: { host: '127.0.0.1', port: 1 } } as any);
+    const raw = vi.spyOn((driver as any).knex, 'raw');
+    await driver.adoptRotationShards([ROTATED_OBJECT]);
+    expect(raw).not.toHaveBeenCalled();
+    await driver.disconnect();
   });
 });

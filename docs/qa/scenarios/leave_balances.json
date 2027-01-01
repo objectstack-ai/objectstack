@@ -848,6 +848,7 @@
       {
         "id": "hr_officer",
         "role": "HR officer, organization-wide — e13, who deletes withdrawn leave requests",
+        "record": {"object": "employee", "id": "e13"},
         "hidden": {"fields": [{"object": "leave_request", "field": "medical_note"}]}
       }
     ],

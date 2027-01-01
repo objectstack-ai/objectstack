@@ -42,7 +42,7 @@
  *             row can hold, such as a `capability`) it installs the same build
  *             managed instead, and records which mode it ran on
  *             (`ModeRun.template.installMode`); no other refusal falls back.
- *   door      scaffold a blank host → boot → the runner, as a person, creates a
+ *   door      scaffold a blank host (the scaffolder's `blank` template) → boot → the runner, as a person, creates a
  *             writable package in the card's namespace and connects an MCP
  *             client (an OAuth token scoped to the draft door) → the agent
  *             builds from the card prompt through the draft door ALONE, in an
@@ -110,7 +110,8 @@ import { MissingRecordingError, ReplayNotFaithfulError, servedAsRequested, type 
 import { DOOR_COLLECTIONS, DOOR_TOKEN_SCOPE } from './door.js';
 import { iteratedManifest } from './iterated-manifest.js';
 import { citationLabels, namespaceOfArtifact, namespacedScenario, permissionSetName, templateHostName } from './namespace.js';
-import { agentSetOf, clockDates, countWrites, fingerprint, handedOff, metNoConfirmationService, observedAnswer, observeOperation, observeProbe, probeCall, relationObjects, touchedRowId, writeCallsOn, type CardOperation, type Row } from './observe.js';
+import { neverBuiltActions } from './never-built-actions.js';
+import { agentSetOf, askTurnCut, clockDates, countWrites, fingerprint, handedOff, metNoConfirmationService, observedAnswer, observeOperation, observeProbe, probeCall, relationObjects, touchedRowId, writeCallsOn, type CardOperation, type Row } from './observe.js';
 import type { CommandResult } from './project.js';
 import {
   buildPrompt,
@@ -148,8 +149,10 @@ export interface ProjectOps {
    * `npm create objectstack <name>` in a directory of its own, `under` (one per
    * card and mode): the project name is what the scaffolder derives the
    * namespace from, so two modes of one card cannot share a parent.
+   * `options.template` names the scaffolder's template; absent ⇒ its default,
+   * which ships an app of its own (the Starter app).
    */
-  scaffold(name: string, under: string): Promise<{ dir: string; result: CommandResult }>;
+  scaffold(name: string, under: string, options?: { template?: 'blank' }): Promise<{ dir: string; result: CommandResult }>;
   os(dir: string, args: readonly string[]): Promise<CommandResult>;
   readArtifact(dir: string): unknown | undefined;
   /**
@@ -401,7 +404,8 @@ export interface OperationResult {
    * recorded run (`ReplayNotFaithfulError`); or it was not run, because the
    * rows an earlier turn moved could not be restored to the seeded state, or
    * no fresh copy of the app could be seeded for it (`restore: …`,
-   * {@link runHalf}). Never a fail.
+   * {@link runHalf}); or the turn cap cut its turn, or its confirmation turn,
+   * off before it failed by anything it did ({@link askTurnCut}). Never a fail.
    */
   notMeasured?: string;
   /**
@@ -419,6 +423,12 @@ export interface OperationResult {
    * the app names it, and the verb. The scorecard lists it as a Build finding.
    */
   buildDenial?: { persona: string; object: string; verb: 'create' | 'update' };
+  /**
+   * The card's agent actions this operation goes through, when the build
+   * declares none of them (`neverBuiltActions`). It changes no grade: a miss
+   * stays a miss, and the scorecard says which misses have this reason.
+   */
+  neverBuilt?: string[];
   observation?: OperationObservation;
   grade?: OperationGrade;
   turn?: TurnSummary;
@@ -450,7 +460,9 @@ export interface ConfirmTurnResult {
    * was not faithful (`ReplayNotFaithfulError`), the ask matches more than
    * one row and no turn was sent ({@link confirmationAmbiguous}), or the door
    * has no confirmation service ({@link noConfirmationService}). Never a fail; the operation
-   * is then scored on its first turn alone, as before.
+   * is then scored on its first turn alone, as before. The turn cap cut it off
+   * ({@link askTurnCut}): the operation is then not measured either, so a cut
+   * turn never turns a fail into the first turn's pass.
    */
   notMeasured?: string;
   observation?: ConfirmedWriteObservation;
@@ -2243,6 +2255,8 @@ export async function runHalf(
         res.observation = observeOperation({ ...observed, ...(probe ? { probe } : {}) });
         res.grade = gradeCardOperation(scenario, op.id, res.observation);
         if (res.grade.notMeasured !== undefined) res.notMeasured = res.grade.notMeasured;
+        const neverBuilt = neverBuiltActions(built, card, op);
+        if (neverBuilt !== undefined) res.neverBuilt = neverBuilt;
         if (op.kind !== 'delete' && res.grade.checks.some((c) => c.notMeasured?.startsWith(buildDeniesWrite))) {
           res.buildDenial = { persona: op.actingAs, object: op.object, verb: op.kind };
         }
@@ -2280,6 +2294,13 @@ export async function runHalf(
               confirmed.observation = observeConfirmedWrite(op, second, beforeConfirm, afterConfirm, clockDates(startedConfirm, new Date()));
               confirmed.grade = gradeConfirmedWrite(op, confirmed.observation, card.asOf !== undefined ? { asOf: card.asOf } : {});
               if (confirmTurnMetNoConfirmationService(res.observation.metNoConfirmationService === true, second, op.object)) confirmed.notMeasured = noConfirmationService;
+              else {
+                const cut = askTurnCut(second);
+                if (cut !== undefined && !confirmed.grade.pass && confirmed.observation.changed.every((id) => id === op.target)) {
+                  confirmed.notMeasured = cut;
+                  res.notMeasured = `confirmation turn: ${cut}`;
+                }
+              }
             }
           } catch (e) {
             confirmed.error = errText(e);
@@ -2699,7 +2720,9 @@ async function doorMode(original: LoadedScenario, driver: AgentDriver, ops: Proj
   const mode: ModeRun = { mode: 'door', findings: [] };
   const target = doorPackageOf(card);
   // The host gets a namespace of its own (`templateHostName`): the package the runner creates holds the card's.
-  const { dir, result } = await ops.scaffold(templateHostName(card), modeDir(card, 'door'));
+  // It is the blank template: the default one ships an app whose objects, rows and datasets the Run half's asks
+  // would read beside the build's (a second "contacts" count to pick from).
+  const { dir, result } = await ops.scaffold(templateHostName(card), modeDir(card, 'door'), { template: 'blank' });
   if (result.exit !== 0) {
     mode.skipped = `scaffold failed: ${result.tail.slice(-500)}`;
     return mode;

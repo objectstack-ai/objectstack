@@ -48,6 +48,7 @@ import { OBJECT_LOCK_TABLE, ensureObjectLockTable, mysqlGivesObjectLocks } from 
 import { withVarcharWidths } from './sql-driver-value-refusal.js';
 import type { IntrospectedColumn, SqlDriver } from './sql-driver.js';
 import { isInstantColumnType } from './date-on-instant-column.js';
+import { carryRowsOfExpiredWriteShard } from './sql-driver-rotation-adopt.js';
 import { declaresSqliteNowColumnDefault, releaseExternalBinding, sqliteNowBackfillSql } from './sql-driver-schema-sync.js';
 import type { Knex } from 'knex';
 
@@ -115,6 +116,7 @@ async function addColumnsThenBackfill(
  * assigns.
  */
 export interface RotationHost {
+  aliasShardBookkeeping: SqlDriver['aliasShardBookkeeping'];
   assertSchemaMutable: SqlDriver['assertSchemaMutable'];
   readonly autoNumberFields: SqlDriver['autoNumberFields'];
   backfillCanonicalBooleans: SqlDriver['backfillCanonicalBooleans'];
@@ -214,7 +216,7 @@ export class RotationFacet {
   }
 
   /** The body of `SqlDriver#rotateShards`; the method's docblock there is its contract. */
-  static async rotateShards(this: Pick<RotationHost, 'assertSchemaMutable' | 'dialectName' | 'ensureRotation' | 'supportsRotation'>, objectDef: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }, nowMs: number = Date.now()): Promise<{ object: string; current: string; shards: string[]; dropped: string[] }> {
+  static async rotateShards(this: Pick<RotationHost, 'assertSchemaMutable' | 'dialectName' | 'ensureRotation' | 'knex' | 'rotationStateByTable' | 'supportsRotation'>, objectDef: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }, nowMs: number = Date.now()): Promise<{ object: string; current: string; shards: string[]; dropped: string[] }> {
     this.assertSchemaMutable('rotateShards');
     const policy = objectDef.lifecycle?.storage;
     if (!policy || policy.strategy !== 'rotation') {
@@ -224,6 +226,7 @@ export class RotationFacet {
       throw new Error(`[sql-driver] rotateShards: rotation is not supported on dialect '${this.dialectName}'`);
     }
     const tableName = StorageNameMapping.resolveTableName(objectDef as any);
+    await carryRowsOfExpiredWriteShard.call(this, tableName, objectDef, policy, nowMs);
     return this.ensureRotation(tableName, objectDef, policy, nowMs, true);
   }
 

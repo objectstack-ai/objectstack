@@ -17,8 +17,8 @@
  *  - The draft is the assistant's, pending before the click, so a refusal
  *    never takes it back (`hadDraft` true): it stays listed under Changes.
  *  - A form draft whose publish opens a public address asks first
- *    (objectstack#47493); answered no, nothing is sent and the row reads as
- *    not published.
+ *    (objectstack#47493); answered no, nothing is sent and the row offers
+ *    Publish again (`cancelled`).
  *  - The refusal is the platform's, carried to the card with its code and
  *    sentence (a member who may not publish sees `PERMISSION_DENIED`), never
  *    replaced or hidden.
@@ -72,7 +72,7 @@ export function useDraftReviewPublish(): {
   const publish = useCallback(
     async (draft: DraftReviewItemParsed): Promise<DraftReviewPublishResult> => {
       const agreed = await confirm(client, [{ type: draft.type, name: draft.name, packageId: draft.package }]);
-      return agreed ? publishReviewedDraft(client, draft) : { kind: 'refused' };
+      return agreed ? publishReviewedDraft(client, draft) : { kind: 'cancelled' };
     },
     [client, confirm],
   );

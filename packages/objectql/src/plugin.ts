@@ -3068,7 +3068,9 @@ export class ObjectQLPlugin implements Plugin {
    * Pure in-memory metadata assignment on the driver side
    * (`registerObjectMetadata`, the managed sibling of
    * `registerExternalObject`): no `CREATE TABLE`, no `ALTER TABLE`, no
-   * existence probe, no round-trip. That matters, because the reason
+   * existence probe, no round-trip. The one exception is a driver that keeps
+   * an object as one table per period (SQLite): it reads its local catalog once
+   * for such an object (`adoptRotationShards`), or every write to it fails. That matters, because the reason
    * `skipSchemaSync` exists is a cold-start budget shorter than "one round-trip
    * per table × N objects" — this pass costs one pass over the object list and
    * keeps the promise the flag actually makes.
@@ -3134,6 +3136,21 @@ export class ObjectQLPlugin implements Plugin {
             `and an empty array is silently stored as an empty object. Fix the driver error below and restart.`,
           e instanceof Error ? e : new Error(String(e)),
           { driver: driver?.name, objects: objects.length },
+        );
+        continue;
+      }
+      // An object kept as one table per period (`lifecycle.storage`) is a
+      // read-only view under its own name: its driver has to find the tables.
+      if (typeof driver.adoptRotationShards !== 'function') continue;
+      try {
+        await driver.adoptRotationShards(objects);
+      } catch (e: unknown) {
+        ctx.logger.error(
+          `[ObjectQLPlugin] The period tables of driver '${driver?.name}' could not be read: an object stored as one table per ` +
+            `period (such as the activity timeline) is served and read as usual, but what is written to it is refused and lost ` +
+            `until the next lifecycle sweep. Fix the driver error below and restart.`,
+          e instanceof Error ? e : new Error(String(e)),
+          { driver: driver?.name },
         );
       }
     }

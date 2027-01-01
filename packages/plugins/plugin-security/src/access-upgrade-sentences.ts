@@ -36,6 +36,7 @@ import type { II18nService } from '@objectstack/spec/contracts';
 import {
   itemOwnerPackageId,
   registeredItemOwnerPackageId,
+  resolveBundleLocale,
   resolveLocaleAmong,
   translateObject,
   type ObjectLike,
@@ -97,7 +98,10 @@ export function accessSentencesFor(requested: string | undefined, sources: Acces
 
   const { engine, bodiesOf } = sources;
   const translation = labelTranslation(sources.i18n, requested);
-  const served = translation?.bundle[translation.locale]?.messages as Record<string, unknown> | undefined;
+  // What the service holds in the reader's language: this package's pack as the deployment overrides it.
+  const table = translation?.forItem(undefined).bundle;
+  const held = table && resolveBundleLocale(table, requested);
+  const served = (held === undefined ? undefined : table?.[held]?.messages) as Record<string, unknown> | undefined;
   const pack = SecurityTranslations[locale]?.messages as Record<string, unknown> | undefined;
 
   const entry = (key: string): string | undefined => {
@@ -117,8 +121,9 @@ export function accessSentencesFor(requested: string | undefined, sources: Acces
       const registry = engine.registry as { getPackagedObjectBase?: (name: string) => unknown } | undefined;
       const packagedBase = registry?.getPackagedObjectBase?.(object);
       const doc: ObjectLike = field === undefined ? { name: object, ...own } : { name: object, fields: { [field]: own } };
-      const out = translateObject(doc, translation.bundle, {
-        ...translation.optionsFor(itemOwnerPackageId(packagedBase, held)),
+      const { bundle, options } = translation.forItem(itemOwnerPackageId(packagedBase, held));
+      const out = translateObject(doc, bundle, {
+        ...options,
         ...(packagedBase ? { packagedBase } : {}),
       });
       return labelText(field === undefined ? out.label : (out.fields as Record<string, { label?: unknown }> | undefined)?.[field]?.label);

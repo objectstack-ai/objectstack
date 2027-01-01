@@ -6,19 +6,8 @@ import type { Cube, FilterCondition } from '@objectstack/spec/data';
 import { AggregationFunction, isVirtualSearchField, referenceTargetOf, resolveFieldScale } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
-import {
-  PLATFORM_LOCALE_TAGS,
-  itemOwnerPackageId,
-  objectTranslateOptions,
-  platformLocaleTagOf,
-  readsOwnLanguageOnly,
-  registeredItemOwnerPackageId,
-  resolveLocaleAmong,
-  translateObject,
-  type ObjectFieldLike,
-  type ObjectLike,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { translateObject, type ObjectFieldLike, type ObjectLike } from '@objectstack/spec/system';
+import { readerTranslation, type ReaderTranslation } from '@objectstack/types';
 import { AnalyticsService } from './analytics-service.js';
 import type { AnalyticsServiceConfig } from './analytics-service.js';
 import type { AnalyticsDriverCapabilities } from './strategies/types.js';
@@ -1202,40 +1191,21 @@ export class AnalyticsServicePlugin implements Plugin {
           : undefined;
       } catch { return undefined; }
     };
-    // Mirrors `RestServer.buildTranslationBundle` (`packages/rest`) — this
-    // package has no dependency on `packages/rest`, so the ~10-line glue that
-    // turns an `II18nService` into a `TranslationBundle` is rebuilt here
-    // against the SAME public `II18nService` surface. This is NOT a second
-    // "translate a select option label" implementation: the actual lookup
-    // stays exactly one function, `translateObject` below, imported rather
-    // than reimplemented.
+    // What one object's option labels are translated with: the table and the
+    // options of the metadata route (`readerTranslation`, `@objectstack/types`),
+    // the reader's platform language included where the object's package
+    // declares no `i18n` (#47374). The console relabels a grouped row by the
+    // label that read serves, so the two have to answer in one language.
     //
     // [#35707] A service whose `getLocales` or `getTranslations` throws is a
-    // translation fault, answered as `translationBundleOf` (`packages/rest`)
-    // answers it: no bundle, so the option labels stay authored, and one
-    // `warn` line saying why (a functional degradation — the labels are
-    // served, untranslated). The dataset tools tell their caller through the
-    // same service's catalogue read (`translationWarning`).
-    //
-    // [#47374] `readerLocale` is passed for an object whose package declares no
-    // `i18n` (the platform's own): the platform language the reader asked for
-    // joins the declared ones when the service holds it, as on the metadata
-    // read. The console relabels a grouped row by the label that read serves,
-    // so the two have to answer in one language.
-    const buildTranslationBundle = (i18n: II18nService, readerLocale?: string): TranslationBundle | undefined => {
-      const bundle: TranslationBundle = {};
+    // translation fault, answered as the metadata route answers it: no table,
+    // so the option labels stay authored, and one `warn` line saying why (a
+    // functional degradation — the labels are served, untranslated). The
+    // dataset tools tell their caller through the same service's catalogue
+    // read (`translationWarning`).
+    const readerTranslationOf = (i18n: II18nService, locale: string): ReaderTranslation | undefined => {
       try {
-        const locales = i18n.getLocales();
-        if (!locales.length) return undefined;
-        for (const locale of locales) {
-          const data = i18n.getTranslations(locale);
-          if (data && typeof data === 'object') (bundle as Record<string, unknown>)[locale] = data;
-        }
-        const tag = readerLocale === undefined ? undefined : resolveLocaleAmong(readerLocale, PLATFORM_LOCALE_TAGS);
-        if (tag !== undefined && !locales.some((locale) => platformLocaleTagOf(locale) === tag)) {
-          const data = i18n.getTranslations(tag);
-          if (data && typeof data === 'object' && Object.keys(data).length > 0) (bundle as Record<string, unknown>)[tag] = data;
-        }
+        return readerTranslation(i18n, locale);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         ctx.logger.warn(
@@ -1243,7 +1213,6 @@ export class AnalyticsServicePlugin implements Plugin {
         );
         return undefined;
       }
-      return Object.keys(bundle).length ? bundle : undefined;
     };
     // The read scope of a label lookup, judged before it is `$and`-ed into the
     // read. Every label hook that reads records runs it: a related record's
@@ -1374,13 +1343,8 @@ export class AnalyticsServicePlugin implements Plugin {
         if (!i18n) return undefined;
         const engine = dataEngine();
         const served = engine?.getObject?.(objectName);
-        const translateOptions = objectTranslateOptions(i18n, locale, engine?.registry, objectName, served);
-        // The owner `objectTranslateOptions` reads, so the catalog and the
-        // options cannot come from two packages.
-        const owner = itemOwnerPackageId(translateOptions.packagedBase, served)
-          ?? registeredItemOwnerPackageId(engine?.registry, 'object', objectName);
-        const bundle = buildTranslationBundle(i18n, readsOwnLanguageOnly(i18n, owner) ? locale : undefined);
-        if (!bundle) return undefined;
+        const translation = readerTranslationOf(i18n, locale)?.forObject(engine?.registry, objectName, served);
+        if (!translation?.bundle) return undefined;
         // `value` here is `unknown` (an option's stored value, of whatever
         // shape the field declares); `ObjectFieldLike.options[].value` narrows
         // to `string | number | boolean` (`SelectOptionSchema.value`'s real
@@ -1410,7 +1374,7 @@ export class AnalyticsServicePlugin implements Plugin {
         const doc: ObjectLike = { name: objectName, fields };
         // [#45687] With the object's packaged base: an option the customer
         // renamed renders as they wrote it.
-        const translated = translateObject(doc, bundle, translateOptions);
+        const translated = translateObject(doc, translation.bundle, translation.options);
         const translatedField = Array.isArray(translated.fields)
           ? translated.fields.find((f) => f && f.name === fieldName)
           : translated.fields?.[fieldName];

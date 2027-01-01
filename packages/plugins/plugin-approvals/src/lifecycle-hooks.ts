@@ -151,6 +151,7 @@
 import { collectInternalWriteResponseFields, isGrantActive, openTransactionOf, storedHookRow, withoutOperationPrivateKeys } from '@objectstack/core';
 import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { readerText } from '@objectstack/types';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { automationWriteOf, outcomeIsOnRecord, runsBehind, wasDecided, type AutomationWrite, type WriterRuns } from './app-automation-hold.js';
 import { heldForAutomationText } from './held-for-automation-text.js';
@@ -412,7 +413,7 @@ function refusalLocalization(
   const locale = negotiatedReaderLocale(service, requested);
   const svc = service;
   const translate: ValidationMessageTranslator | undefined = svc && typeof svc.t === 'function'
-    ? (key, loc, params) => svc.t(key, loc, params)
+    ? (key, loc, params) => readerText(svc, key, loc, params)
     : undefined;
   return { locale, service, translate };
 }

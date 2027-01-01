@@ -73,7 +73,7 @@ import type { OrganizationOptions } from 'better-auth/plugins/organization';
 import { isCloudManaged } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_DELEGATED_ADMIN, MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec';
 import { postureEnforcesWall } from '@objectstack/spec/security';
-import { resolveOrgLimit, resolveTenancyPosture } from '@objectstack/types';
+import { resolveOrgLimit, resolveTenancyPosture, validationFailureDetails } from '@objectstack/types';
 import {
   INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE_CODE,
   INVITE_PLACEMENT_UNSUPPORTED_CODE,
@@ -431,6 +431,17 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
             organizationId,
           });
         } catch (err: any) {
+          // [#47127] A position that names nothing is the request's own fault:
+          // the service's 400 and its `fields`, as the direct assignment answers.
+          const invalid = validationFailureDetails(err);
+          if (invalid) {
+            const { APIError } = await import('better-auth/api');
+            throw new APIError('BAD_REQUEST', {
+              message: (err as Error).message,
+              code: 'VALIDATION_FAILED',
+              fields: invalid.fields,
+            });
+          }
           // [#24243] Only the gate's own refusal is a scope verdict. A throw
           // that is not one (the issuer's grants could not be read) reached
           // no verdict, so it answers 503 with its code rather than wearing
