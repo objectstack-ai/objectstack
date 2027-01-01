@@ -39,11 +39,14 @@
  *  - objectstack#44452: a platform object opened from the organization
  *    customization package takes the extension alone: the header names no
  *    base and the layout is read-only; a shipped label renamed in a translated
- *    console is a translation there too (objectstack#46672).
+ *    console is a translation there too (objectstack#46672);
+ *  - objectstack#47151: an added Lookup with no target, or Picklist with no
+ *    option, is held as on a writable package's object: named, kept, unsent,
+ *    until it is given; only the extension's own fields are judged.
  */
 
 import '@testing-library/jest-dom/vitest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
 // during collection, which no test or hook timeout clocks (AGENTS.md, flaky-test discipline).
 import '@object-ui/components';
@@ -261,10 +264,14 @@ const saves = () => mockClient.save.mock.calls as unknown as SaveCall[];
 const extensionSaves = () => saves().filter(([type]) => type === 'object_extension');
 
 /** Open the Form toolbar's Add field, fill it and press Create. */
-async function addFromFormToolbar(label: string): Promise<void> {
+async function addFromFormToolbar(label: string, type?: RegExp): Promise<void> {
   await userEvent.click(await screen.findByTestId('data-form-add-extension-field'));
   const popover = await screen.findByTestId('add-field-popover');
   await userEvent.type(within(popover).getByTestId('add-field-label-input'), label);
+  if (type) {
+    await userEvent.click(within(popover).getByRole('combobox', { name: t('designer.field.type', 'en') }));
+    await userEvent.click(await screen.findByRole('option', { name: type }));
+  }
   await userEvent.click(within(popover).getByTestId('add-field-create'));
 }
 
@@ -605,6 +612,81 @@ describe('a platform object extended in the organization customization package (
     await openForm();
     expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'en', { label: 'Industry' }))).toHaveLength(1);
     expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'en', { label: 'Industry' }))).toEqual([]);
+  });
+});
+
+describe('an unfinished field added to a read-only base object is held, not sent (objectstack#47151)', () => {
+  const heldLine = (key: 'engine.studio.held.needsTarget' | 'engine.studio.held.needsOptions', field: string) =>
+    tFormat('engine.studio.held.lineExplicit', 'en', { clause: tFormat(key, 'en', { field }) });
+  // The related-object picker reads the package list; torn down only after the last case's own cleanup.
+  beforeAll(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{"packages":[]}}', { status: 200 })));
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('a Lookup with no target: the line names it, Save sends nothing, and a target lets the Save go', async () => {
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Probe link', /^Lookup$/);
+    await pressStudioSave();
+
+    expect(await screen.findByTestId('studio-held-message')).toHaveTextContent(
+      heldLine('engine.studio.held.needsTarget', 'Probe link'),
+    );
+    expect(saves(), 'a Lookup with no target is not sent').toEqual([]);
+    expect(screen.queryByTestId('studio-refusal')).toBeNull();
+    expect(cardOf('Probe link'), 'the edit stays').toHaveLength(1);
+
+    const target = screen.getByText(t('designer.field.relatedObject', 'en'), { selector: 'label' }).parentElement!
+      .querySelector('input') as HTMLInputElement;
+    await userEvent.click(target);
+    await userEvent.type(target, OBJECT);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull());
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0][2].fields).toMatchObject({ probe_link__c: { type: 'lookup', reference: OBJECT } });
+  });
+
+  it('a Picklist with no option, in the organization customization package: held until it has one', async () => {
+    await renderBase({ organization: true });
+    await openForm();
+    await addFromFormToolbar('Probe pick', /^Picklist$/);
+    await pressStudioSave();
+
+    expect(await screen.findByTestId('studio-held-message')).toHaveTextContent(
+      heldLine('engine.studio.held.needsOptions', 'Probe pick'),
+    );
+    expect(saves()).toEqual([]);
+
+    fireEvent.change(screen.getByPlaceholderText(t('designer.field.optValue', 'en')), { target: { value: 'open' } });
+    await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull());
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0][2].fields).toMatchObject({
+      probe_pick__c: { type: 'select', options: [expect.objectContaining({ value: 'open' })] },
+    });
+  });
+
+  it('CONTROL: a field the app ships without its target does not hold the customer\'s finished field', async () => {
+    srv.served = { ...baseServed(), fields: { ...baseServed().fields, parent: { type: 'lookup', label: 'Parent' } } };
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Region');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(screen.queryByTestId('studio-held')).toBeNull();
+  });
+
+  it('CONTROL: what the save door takes unfinished, a formula with no formula yet, is still sent', async () => {
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Probe formula', /^Formula$/);
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(screen.queryByTestId('studio-held')).toBeNull();
   });
 });
 
