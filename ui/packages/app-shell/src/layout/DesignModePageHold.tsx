@@ -19,7 +19,8 @@
  * `ConsoleLayout` puts the sentence among its banners, above the route slot, and
  * `RouteFader`, the element every page already stands in, takes the hold: the
  * page keeps its place in the slot, the inset that scrolls it stays live, and
- * entering or leaving the mode draws no page anew.
+ * entering or leaving the mode draws no page anew. A page that scrolls in a box
+ * of its own is scrolled from outside the hold (`./heldPageScroll.ts`).
  */
 
 import * as React from 'react';

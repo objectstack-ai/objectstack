@@ -104,7 +104,7 @@ export const SystemFile = ObjectSchema.create({
   label: 'System File',
   pluralLabel: 'System Files',
   icon: 'file',
-  description: 'Storage service file metadata (fileId ↔ key mapping)',
+  description: 'Files the storage service keeps: the details of each file and where its content is stored.',
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (single-field titleFormat)
   highlightFields: ['name', 'mime_type', 'size', 'status', 'created_at'],
 
