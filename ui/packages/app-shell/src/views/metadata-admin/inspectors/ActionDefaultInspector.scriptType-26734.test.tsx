@@ -18,6 +18,8 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { ActionSchema } from '@objectstack/spec/ui';
 
 const state = vi.hoisted(() => ({
@@ -97,7 +99,7 @@ describe('scriptTypePin — a script authored here is stored with its type (obje
 
     fireEvent.change(scriptBody(), { target: { value: 'true' } });
     const stored = sent(seen.draft);
-    expect(stored).toMatchObject({ type: 'script', body: { language: 'expression', source: 'true' } });
+    expect(stored).toMatchObject({ type: 'script', body: { language: 'js', source: 'true' } });
     expect(stored).not.toHaveProperty('operation');
     expect(stored).not.toHaveProperty('patch');
     expect(refusals(seen.draft)).toEqual([]);

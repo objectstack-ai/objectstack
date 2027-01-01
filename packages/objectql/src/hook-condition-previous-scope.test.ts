@@ -574,9 +574,9 @@ describe('[#4784] a condition that never mentions `previous` costs zero extra fe
     await withPrev.engine.update('hook_task', { done: true }, { where: { id: prevRow.id } } as any);
     const prevCost = withPrev.reads.findOne - prevBefore;
 
-    // Both pay the one fetch the afterUpdate gate already made; `previous`
-    // rides along on it.
-    expect(plainCost).toBe(1);
+    // Both pay the by-id fetch and the one an `afterUpdate` hook asks for right
+    // before the statement ([#47837]); the condition's text moves neither.
+    expect(plainCost).toBe(2);
     expect(prevCost).toBe(plainCost);
   });
 });

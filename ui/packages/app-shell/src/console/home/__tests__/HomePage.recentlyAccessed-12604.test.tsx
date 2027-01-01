@@ -26,8 +26,11 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-// Pays the lint package's first load during collection, not inside a clocked case (check:test-source-alias).
+// Pays these packages' first load during collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import React from 'react';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -241,6 +244,12 @@ describe('Home "Recently accessed" (objectui#12604)', () => {
     const titles = rows().map((row) => row.querySelector('span.truncate')?.textContent);
     expect(titles).toEqual(['Acme Corporation', 'Accounts · All Accounts', 'executive', 'Accounts']);
     expect(rows().map((row) => row.getAttribute('data-recent-type'))).toEqual(['record', 'view', 'dashboard', 'object']);
+  });
+
+  it('with nothing opened yet it says what will show up there (objectstack#47340)', () => {
+    state.recentItems = [];
+    renderPage();
+    expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
   });
 
   it('a record, view or object row draws its object’s icon; every other row its kind’s (objectstack#36141)', () => {
