@@ -1578,8 +1578,19 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         });
       }
       const suggested = suggestFieldTypeForSqlType(col.type, dialect);
-      const fieldType: FieldType = suggested ?? 'text';
-      if (!suggested) {
+      // [#45994] An object drafted while a column of several bits was still a yes/no
+      // keeps that field: an import of the table again must not change its type.
+      const heldType = (refreshed?.fields?.[fieldName] as { type?: FieldType } | undefined)?.type;
+      const keepsYesNo =
+        (heldType === 'boolean' || heldType === 'toggle') && suggested === 'text' && isCompatible(col.type, heldType, dialect) === 'lossy';
+      const fieldType: FieldType = keepsYesNo ? heldType : (suggested ?? 'text');
+      if (keepsYesNo) {
+        review.push({
+          column: col.name,
+          remoteType: col.type,
+          note: `this column holds more than one bit, and the object has it as '${heldType}' — to read and filter its bits, change the field's type to 'text'`,
+        });
+      } else if (!suggested) {
         review.push({
           column: col.name,
           remoteType: col.type,
