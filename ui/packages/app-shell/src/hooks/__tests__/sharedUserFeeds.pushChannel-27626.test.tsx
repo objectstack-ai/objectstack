@@ -20,6 +20,9 @@
  * Counted as requests both feeds actually send, under fake timers (the
  * `sharedUserFeeds.hiddenStop-12439` technique).
  */
+// Pay the source's dynamic import at collection, never inside a case's clocked
+// window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';

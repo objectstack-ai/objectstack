@@ -28,6 +28,9 @@
  * does.
  */
 
+// Pay the source's dynamic import at collection, never inside a case's clocked
+// window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
