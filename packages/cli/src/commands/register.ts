@@ -3,62 +3,11 @@
 import { Command, Flags } from '@oclif/core';
 import { printHeader, printSuccess, printError, printKV, emitJson, errorCodeFields } from '../utils/format.js';
 import { writeAuthConfig } from '../utils/auth-config.js';
+import { promptPasswordOrReadLine } from '../utils/prompt-password.js';
 import { ObjectStackClient } from '@objectstack/client';
 import type { RegisterRequest } from '@objectstack/client';
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
-
-async function promptPassword(promptText: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    const rl = readline.createInterface({ input, output });
-    const answer = await rl.question(promptText);
-    rl.close();
-    return answer;
-  }
-
-  return new Promise((resolve) => {
-    const chars: string[] = [];
-    process.stdout.write(promptText);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    process.stdin.setEncoding('utf8');
-
-    const cleanup = () => {
-      process.stdin.setRawMode(false);
-      process.stdin.pause();
-      process.stdin.removeListener('data', handler);
-      process.stdout.write('\n');
-    };
-
-    const handler = (char: string) => {
-      switch (char) {
-        case '\u0003': // Ctrl+C
-          cleanup();
-          process.kill(process.pid, 'SIGINT');
-          break;
-        case '\r':
-        case '\n':
-          cleanup();
-          resolve(chars.join(''));
-          break;
-        case '\u007f': // Backspace
-          if (chars.length > 0) {
-            chars.pop();
-            process.stdout.clearLine(0);
-            process.stdout.cursorTo(0);
-            process.stdout.write(promptText + '*'.repeat(chars.length));
-          }
-          break;
-        default:
-          chars.push(char);
-          process.stdout.write('*');
-          break;
-      }
-    };
-
-    process.stdin.on('data', handler);
-  });
-}
 
 export default class Register extends Command {
   static override description = 'Create a new account and store credentials';
@@ -123,7 +72,7 @@ export default class Register extends Command {
       }
       rl.close();
       if (!password) {
-        password = await promptPassword('Password: ');
+        password = await promptPasswordOrReadLine('Password: ');
       }
 
       if (!email) throw new Error('Email is required');
