@@ -293,7 +293,7 @@ export const LeaveRequestAskForm: UI.Form = {
   object: 'leave_request',
   label: 'Ask for leave',
   sections: [
-    { fields: [{ field: 'name', required: true }, { field: 'days' }] },
+    { name: 'request', fields: [{ field: 'name', required: true }, { field: 'days' }] },
   ],
   sharing: { enabled: false, allowAnonymous: false, publicLink: '/forms/ask-for-leave' },
 };
