@@ -14,6 +14,8 @@ import * as React from 'react';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { NotifyConfigSchema } from '@objectstack/spec/automation';
+// The first load of what the canvas reaches lazily, paid here and not in a case's window.
+import '@objectstack/formula/eval-permissions';
 import { FlowCanvas } from './FlowCanvas';
 import { defaultNodeExtras } from './flow-canvas-parts';
 import { newNotifyStepTopic } from './flow-notify-topic';
