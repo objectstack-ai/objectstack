@@ -40,7 +40,10 @@ import { bootShowcase } from './showcase-boot.js';
 // found by the company of the record where there are several (ADR-0117 D6).
 // `recall` counts the organizations once: its bulk writes are announced under the
 // install's only organization, which an organization's webhook is delivered by.
-const MOST_STATEMENTS = { submit: 68, recall: 65 } as const;
+// [#47837] Its two updates by id, the request's and the document's, send three
+// more each: the record is read again under its lock, in a transaction of its own,
+// so `previous` is the row the update replaced in the audit trail and for a flow.
+const MOST_STATEMENTS = { submit: 68, recall: 71 } as const;
 
 const SYSTEM = { context: { isSystem: true } } as const;
 const REPORT = 'showcase_expense_report';

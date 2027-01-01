@@ -107,9 +107,15 @@ for (const mode of ['local', 'remote'] as const) {
       ['min above max', { increment: { qty: { by: 1, min: 5, max: 4 } } }],
       ['the id in set', { increment: { qty: { by: 1 } }, set: { id: 'r2' } }],
       ['one field twice', { increment: { qty: { by: 1 } }, set: { qty: 4 } }],
-      ['half a star', { increment: { stars: { by: 0.5 } } }],
     ])('refuses a malformed change: %s', async (_name, asked) => {
       await expect(change(asked)).rejects.toThrow(TypeError);
+      expect(await stored()).toMatchObject({ qty: 10, stars: 2 });
+    });
+
+    it('refuses half a star with the field named, and writes nothing', async () => {
+      await expect(change({ increment: { stars: { by: 0.5 } } })).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'stars', code: 'invalid_number' }],
+      });
       expect(await stored()).toMatchObject({ qty: 10, stars: 2 });
     });
 

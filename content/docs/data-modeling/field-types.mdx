@@ -1021,7 +1021,17 @@ A `required` address needs at least one filled part. An address whose parts are 
 - Once any part is filled in, every listed part must be. A create, an import row, a public form submission or an update that sends the address without one is refused with the field code `required`, and the message names the missing part.
 - An update that leaves the address out is not checked, so a record saved before you added the setting stays editable.
 
-The form puts a star on the listed inputs (on an optional address, once any part is filled in) and shows the error under the one left blank. `countryCode` and `formatted` cannot be listed, because the form has no input for them. An empty list, a repeated part, and the setting on any other field type are refused.
+The form picks the country from the ISO 3166-1 list, searchable and named in the reader's language. The other parts are typed.
+
+- A picked country writes two keys: `countryCode` (`NO`) and `country`, its English name (`Norway`) whatever the reader's language. The form, lists and record pages show it in the reader's language.
+- A country the list does not have can be typed. It is stored in `country`, without a `countryCode`.
+- Clearing the country removes both keys.
+- Stored addresses are not rewritten. An address with only `country` is shown as stored, and so is one whose `country` is neither the code nor the English name of its `countryCode`.
+- The server does not compare the two keys, so an API client or an import that writes both keeps them in step itself.
+
+A `text` field with `valueDomain: 'iso_3166_alpha2'` is picked from the same list. It stores the code only, and takes no value outside the list.
+
+The form puts a star on the listed inputs (on an optional address, once any part is filled in) and shows the error under the one left blank. `countryCode` and `formatted` cannot be listed: list `country`, whose input writes the code too. An empty list, a repeated part, and the setting on any other field type are refused.
 
 ```typescript
 { name: 'billing_address', label: 'Billing Address', type: 'address' }
@@ -1206,13 +1216,19 @@ therefore be refused in production. These are the limits, for a table the platfo
 | `number`, `currency`, `percent`, `slider`, `progress` | Less than 10<sup>35</sup>, with 30 decimal places | Less than 10<sup>35</sup>, with 30 decimal places |
 | `rating` | A whole number from -2,147,483,648 to 2,147,483,647 | The same |
 | `date`, `datetime`, `time` | A date or time, or `null`. The column refuses an empty string and a boolean; a record write stores an empty string as `null` | The same for `date` and `datetime` |
-| Every text value | Cannot hold the NUL character (`U+0000`) | Holds it |
+| Every text value | Cannot hold the NUL character (`U+0000`) | Holds it, but a record write refuses it in the text field types (see below) |
 
 A `text`-family field that an index or a `unique` rule covers and that declares a `maxLength` of
 768 or less gets a column of exactly that length.
 
 Declare a `maxLength` to get one answer on every database. On MySQL, a `maxLength` of 21,845 is
 the most that a long-text field can promise for any language without emoji, and 16,383 with emoji.
+
+The NUL character (`U+0000`) is refused on every database, SQLite and MySQL included, in a value of
+the text field types, the first two rows of the table, with `invalid_format` on the field. Not judged
+for it are the record `id`, a field named `created_at`, `created_by`, `updated_at` or `updated_by`, a
+field flagged `readonly` or `system`, and a write in the system context, such as a flow with
+`runAs: 'system'`. There the column decides.
 
 **What a caller sees.** A record write with a value the column cannot hold answers `400` with
 `code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. PostgreSQL reports a

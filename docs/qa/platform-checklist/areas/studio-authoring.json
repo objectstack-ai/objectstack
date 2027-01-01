@@ -1708,7 +1708,7 @@
       "title": "The metadata governance sweep: GET /meta/diagnostics reports every STORED item failing spec validation with located errors, refuses outages and bad spellings loudly instead of answering '0 problems', and the Studio diagnostics page + directory tile badges paint the same numbers",
       "since": "v16",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (the governance surface is Studio's)"],
@@ -1726,7 +1726,7 @@
       },
       "steps": [
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin",
-        "GET /api/v1/meta/diagnostics on the live REST server and record the BARE body — { entries, total, scannedTypes, scannedItems, stats } with NO { success, data } envelope on this surface (rest-route-ledger.ts); ⛔ the route is REST-server-only, so a simulated dispatch is not an oracle here",
+        "GET /api/v1/meta/diagnostics on the live REST server and record the BARE body — { entries, total, scannedTypes, scannedItems, stats } with NO { success, data } envelope on this surface (rest-route-ledger.ts); record GET /api/v1/meta/types from the same boot beside it, for acceptance[0]; ⛔ the route is REST-server-only, so a simulated dispatch is not an oracle here",
         "stats parity probe: for two or three types (object, view, flow), GET /api/v1/meta/<type> and compare stats[<type>].count against the list's item count and stats[<type>].packages against the sorted distinct _packageId set of those items",
         "package scoping: GET /api/v1/meta/diagnostics?package=com.example.showcase and record how stats narrows; then open Studio's metadata directory at Studio's own door, /studio/com.example.showcase/metadata (the /apps/<app>/metadata?package= door only redirects into Studio) and compare the tile counts against the scoped stats (DirectoryPage feeds its tiles from the package-scoped sweep)",
         "severity mechanism: GET /api/v1/meta/diagnostics?severity=warning — capture that it answers 200 and that the error entries are unchanged (no warning producer exists at head; see knownGaps)",
@@ -1737,10 +1737,10 @@
       ],
       "acceptance": [
         {
-          "clause": "the sweep contract holds on the live server: the bare body carries entries/total/scannedTypes/scannedItems/stats, total === entries.length, and scannedTypes covers every registered metadata type (#42003): a type with no Zod schema (object_extension, picklist_extension, position_extension, permission_extension, external_catalog) is scanned and counted in stats, and contributes no entry, because it has nothing to validate against",
+          "clause": "the sweep contract holds on the live server: the bare body carries entries/total/scannedTypes/scannedItems/stats, total === entries.length, and scannedTypes covers every registered metadata type (#42003) and every live type GET /api/v1/meta/types serves, the plugin-registered kinds included (#44060), `package` apart: a type with no Zod schema (object_extension, picklist_extension, position_extension, permission_extension, external_catalog) is scanned and counted in stats, and contributes no entry, because it has nothing to validate against",
           "oracle": "api",
-          "verify": "the recorded body parses against GetMetaDiagnosticsResponseSchema's shape (protocol.zod.ts); total equals the entries length; scannedTypes equals the number of entries in DEFAULT_METADATA_TYPE_REGISTRY (packages/spec/src/kernel/metadata-plugin.zod.ts; the sweep walks it as targetTypes, packages/metadata-protocol/src/protocol-meta-diagnostics.ts), and stats carries object_extension; no entry has one of the five schema-less types",
-          "evidence": "the /meta/diagnostics body"
+          "verify": "the recorded body parses against GetMetaDiagnosticsResponseSchema's shape (protocol.zod.ts); total equals the entries length; scannedTypes equals the size of one set: the types of DEFAULT_METADATA_TYPE_REGISTRY (packages/spec/src/kernel/metadata-plugin.zod.ts) together with the types GET /api/v1/meta/types answers on the same boot, in the singular, each once, without `package` (targetTypes, packages/metadata-protocol/src/protocol-meta-diagnostics.ts). Compare with that set, never with a number from an earlier record; name a type only one side has. stats carries object_extension, and webhook and connector on the showcase; no entry has one of the five schema-less types",
+          "evidence": "the /meta/diagnostics body, the /meta/types answer and the two type sets compared"
         },
         {
           "clause": "stats tell the directory's truth: per sampled type, stats[type].count equals the type's own list length and stats[type].packages equals the sorted distinct _packageId set — the one-round-trip aggregate the Studio directory tiles render from",
@@ -1819,7 +1819,13 @@
         { "revision": 10, "date": "2026-11-01", "change": "negative[4] moved to source[7]: it was a scope note naming the items that own the neighbouring surfaces, which no run can decide, so it could only score skipped. Its text is unchanged except the SCOPE: label, which now reads cross-ref:, the spelling the sibling source rows use. Ruling 6545938831 item ① on #28345 (scope notes leave negative[], which keeps only decidable entries; the #27651 precedent). No clause changed. Wave anchor #27377", "ref": "#28345" },
         { "revision": 11, "date": "2026-11-08", "change": "steps[3] and steps[6] name Studio's door, /studio/PKG/metadata and /studio/PKG/metadata/_diagnostics, not /apps/APP/metadata?package=; steps[8] says a planted view's sweep entry is named after its expanded container (OBJECT.default). Checklist-accuracy finding of QA run #31486 (owed:weekly, at 0647dabb). Read at base 4894cfe1", "ref": "#31499" },
         { "revision": 12, "date": "2026-11-15", "change": "fixtures.knownGaps[0] recipe: the plant edits list.columns[0] (how the row is stored), the sweep reports config.columns.0, and the planted row appears within about a minute because of the cache (QA run #33861, comment 6894395705; ledger 6896511848 of #33761 row 171). The clauses are unchanged. Read at base 895783a1", "ref": "#33981" },
-        { "revision": 13, "date": "2026-12-22", "change": "acceptance[0]: scannedTypes is every registered metadata type. Since #42003 the sweep counts the types that have no schema too (the four extension types and external_catalog), so stats lists their items, and validation alone stays schema-gated (packages/metadata-protocol/src/protocol-meta-diagnostics.ts targetTypes). QA record #42812 read it: 38 types on three boots. Not re-run", "ref": "#42853" }
+        { "revision": 13, "date": "2026-12-22", "change": "acceptance[0]: scannedTypes is every registered metadata type. Since #42003 the sweep counts the types that have no schema too (the four extension types and external_catalog), so stats lists their items, and validation alone stays schema-gated (packages/metadata-protocol/src/protocol-meta-diagnostics.ts targetTypes). QA record #42812 read it: 38 types on three boots. Not re-run", "ref": "#42853" },
+        {
+          "revision": 14,
+          "date": "2027-01-01",
+          "change": "steps[1] and acceptance[0] (clause, verify, evidence): since #44060 the sweep walks the static registry together with the live types GET /meta/types serves, without `package` (protocol-meta-diagnostics.ts targetTypes), so a plugin-registered kind (webhook, connector, analytics_cube) is counted and the registry's own length is no longer the expected number. QA record #46585 read 42 against 38. The clause compares with the set the same boot serves. acceptance[2] is unchanged: the scoped count that record failed is a product defect. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -3150,7 +3156,7 @@
       "title": "Validation rules authored in Studio's Validations tab — the presets and all six rule types — save spec-valid, hold until their condition is given, and enforce on the write path once published, severity and the active switch included",
       "since": "v18",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -3163,17 +3169,16 @@
           "a writable package with one published object carrying two date fields, a number field, a text field, a status picklist (with option values) and a long-text field for JSON — the fields the presets and the six types bind to"
         ],
         "knownGaps": [
-          "Studio's Validations tab has no initialStates input: a state_machine rule authored there carries its field and transitions only, and publish refuses it while it runs on Create (state-machine-no-initial-states, #42829), so the tab can only land one set to run on Update (ui/packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx; the metadata previews only display initialStates, ValidationPreview.tsx). initialStates is written through the API only (packages/spec/src/data/validation.zod.ts, the state_machine rule's initialStates), so the insert-time invalid_initial_state refusal is not part of this item: acceptance[3] does not name it, and its runtime code is records-forms.validation-rule-type-matrix's (variants[0], showcase_project's project_status_flow)",
           "acceptance[2], the Advanced rule types authored through the editors: no pin covers them. QA run #31486 (owed:weekly, at 0647dabb) authored the presets and the condition in Studio but wrote the five Advanced rule types through the draft door (partial). A run drives the editors by hand until a pin lands"
         ]
       },
       "steps": [
         "open /_console/studio/PKG/metadata/object/OBJ (the object's designer) → Validations → New: read the menu — a few presets in plain words first, the six rule types folded under Advanced",
         "presets: pick 'End date on or after start date' and 'Number can't be negative' (each written at once on the author's own fields, as editable rows); pick 'Reject the save when…' — it is held, not written, and opens with the condition focused; type a condition and watch it save",
-        "Advanced: author one rule of each remaining type with real settings — state_machine on the status field (one allowed transition; the tab has no initial-state input, fixtures.knownGaps[0]; the rule is written as soon as it has a field and a message, with transitions {}, and the transition row comes after it, through 'Add transition'), format on the text field, json_schema on the long-text field, cross_field on the two dates, conditional wrapping a script rule — each with a message; set one rule's severity to warning and switch another rule off (active false)",
+        "Advanced: author one rule of each remaining type with real settings — state_machine on the status field (one allowed transition and one starting state; the rule is held, with no request, while it has no field, no message, or, as it runs on Create, no state ticked under 'Starting states' ([data-testid=rule-starting-states]); once it has all three it is written with transitions {}, and the transition row comes after it, through 'Add transition'), format on the text field, json_schema on the long-text field, cross_field on the two dates, conditional wrapping a script rule — each with a message; set one rule's severity to warning and switch another rule off (active false)",
         "CEL: type an invalid condition into one rule and read the live verdict, then fix it",
         "press Save (the item header's Save, data-testid studio-save, which writes the draft and publishes it at once), and GET /api/v1/meta/object/OBJ: validations[] holds every rule as authored",
-        "write path: for each rule POST or PATCH /api/v1/data/OBJ with the violating payload, then its happy-path twin; for the warning rule send a matching payload; for the inactive rule send the payload it would reject"
+        "write path: for each rule POST or PATCH /api/v1/data/OBJ with the violating payload, then its happy-path twin; the state_machine rule's twins start in a ticked state (the refusal of a create outside the ticked states, invalid_initial_state, is records-forms.validation-rule-type-matrix's); for the warning rule send a matching payload; for the inactive rule send the payload it would reject"
       ],
       "acceptance": [
         {
@@ -3191,7 +3196,7 @@
         {
           "clause": "every authored rule is spec-valid and published as authored",
           "oracle": "api",
-          "verify": "the object PUTs answer 200 and the live validations[] carries each rule's type, fields, message, severity and active flag",
+          "verify": "the object PUTs answer 200 and the live validations[] carries each rule's type, fields, message, severity and active flag, and the state_machine rule's initialStates as ticked",
           "evidence": "the live object read"
         },
         {
@@ -3266,6 +3271,12 @@
           "date": "2026-12-22",
           "change": "fixtures.knownGaps[0]: publish refuses an insert-time state machine without initialStates (packages/lint/src/validate-inert-object-declarations.ts), so the rule authored in the tab must leave Create unticked until the tab has the input. The clause the record failed on it (acceptance[2], #42829) is unchanged. QA record #42827 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "fixtures.knownGaps[0] removed, steps[2], steps[5] and acceptance[2].verify: the tab has a 'Starting states' control since #42829 (ui/packages/app-shell/src/views/studio-design/StartingStatesField.tsx), and a rule that runs on Create is held until one is ticked (stateMachineEntry.ts owesStartingStates). The refusal of a create outside the ticked states stays with records-forms.validation-rule-type-matrix, as before, and no clause changed. QA records #46585 and #47535 read the control. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
         }
       ]
     },
@@ -5875,7 +5886,7 @@
       "title": "A `row-table` block draws the rows a page `api` binding answers: columns in authored order, enum values through the label map, datetimes in the display zone, a missing value as \"—\", the empty label, and an error panel for rows that are not a list or a format it does not draw",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5892,7 +5903,7 @@
       "steps": [
         "open /_console/apps/showcase_app/page/qa_rows_page with the network panel recording; wait for the table, then screenshot",
         "read the header cells and the cells of each body row of qa_inquiries",
-        "read qa_empty, qa_bad_rows and qa_bad_format"
+        "read qa_empty, qa_bad_rows and qa_bad_format, and the browser console's warnings; then open the page in Studio and read the two panels on the design canvas"
       ],
       "acceptance": [
         {
@@ -5914,10 +5925,10 @@
           "evidence": "the element text"
         },
         {
-          "clause": "rows that resolve to a non-list, and a column format the block does not draw, draw the error panel and never the empty state or the table",
+          "clause": "rows that resolve to a non-list, and a column format the block does not draw, draw the error panel and never the empty state or the table; the panel tells the reader of the page that the data could not be read, and the sentence that names the wrong member goes to whoever builds the page",
           "oracle": "dom",
-          "verify": "qa_bad_rows draws [data-testid=row-table-datasource-error] with role alert, saying 'rows resolved to' and 'not a list of rows'; qa_bad_format's panel says 'columns[1].format \"currency\" is not one of text, datetime, enum, badge.' (ui/packages/app-shell/src/console/blocks/productBlocks.tsx#readRowTable)",
-          "evidence": "both panel texts"
+          "verify": "on the app page qa_bad_rows and qa_bad_format each draw [data-testid=row-table-datasource-error] with role alert reading only 'This component’s API data source could not be read', in the page's language. The browser console carries one '[ObjectUI] row-table: …' warning for each: 'rows resolved to a number, not a list of rows.' and 'columns[1].format \"currency\" is not one of text, date, datetime, enum, badge.'; the page's design canvas in Studio draws the same two sentences in the panels (ui/packages/app-shell/src/console/blocks/productBlocks.tsx#readRowTable, #BlockReadError)",
+          "evidence": "both panel texts on the app page, the two console warnings, and both panels on the design canvas"
         }
       ],
       "negative": [
@@ -5950,6 +5961,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). acceptance[3].verify: the block draws a fourth column format, badge (ui/packages/app-shell/src/console/blocks/productBlocks.tsx, ROW_TABLE_FORMATS), so its refusal lists four. QA record #42827 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 3,
+          "date": "2027-01-01",
+          "change": "steps[2] and acceptance[3] (clause, verify, evidence): since #45498 the error panel on the app page says only that the data could not be read, and the sentence naming the wrong member goes to the browser console and to the design canvas (productBlocks.tsx BlockReadError). The clause now reads all three places, so a panel that loses the reason for the page's builder still fails. The format list has `date` too (ROW_TABLE_FORMATS). QA record #46628 read it. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
         }
       ]
     },

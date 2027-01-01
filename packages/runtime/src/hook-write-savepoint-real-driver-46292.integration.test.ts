@@ -395,10 +395,11 @@ for (const cell of CELLS) {
         const change = (engine: ObjectQL, id: string, data: Record<string, unknown>, context?: unknown) =>
           engine.update(ITEM, data, { where: { id }, ...(context ? { context } : {}) } as never);
 
-        it('an update that carries none opens nothing, and the hook runs all the same', async () => {
+        it('an update that carries none opens no unit around the hook, and the hook runs all the same', async () => {
           await seed('a');
           const engine = await bootFor();
-          expect(await opened(() => change(engine, 'a', { title: 'b' }))).toBe(0);
+          // [#47837] The one is the engine's own: the record read again with its statement, committed before the hook runs.
+          expect(await opened(() => change(engine, 'a', { title: 'b' }))).toBe(1);
           expect(await stored()).toEqual([['b'], ['b']]);
           await expect(change(engine, 'a', { title: 'bad' })).rejects.toThrow(REFUSED);
           expect(await titles(ITEM), 'stored before the hook ran').toEqual(['bad']);
