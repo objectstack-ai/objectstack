@@ -49,6 +49,7 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { postureUsesUnionScope } from '@objectstack/spec/security';
 import { EXCHANGE_RATE_OBJECT, RATE_FIELDS, homeAmountsTouched, memoizeHomeAmountServing, namedAmountOf, planHomeAmounts, projectHomeAmounts, refuseHomeCurrencyRate } from './home-amount-projection.js';
+import { answerOfCallersWrite } from './callers-write.js';
 import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeLocalization, HomeLocalizationResolver } from './home-amount-projection.js';
 import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
@@ -156,6 +157,11 @@ export class ReferencesAndMasterDetailFacet {
         workspaceLocale: language(languages?.workspaceLocale),
       }),
       homeCurrency: async (organizationId) => (await localizationOf(organizationId))?.currency,
+      currencyToRound: async (organizationId) => {
+        const resolver = this.homeLocalizationResolver;
+        return resolver && await answerOfCallersWrite(resolver, organizationId ?? '', async () => (resolver.currencyAlone
+          ? await resolver.currencyAlone(organizationId) : (await localizationOf(organizationId))?.currency));
+      },
       timezone: async (organizationId) => (await localizationOf(organizationId))?.timezone,
       rateOn: async (organizationId, currency, onOrBefore) => {
         if (!this._registry.getObject(EXCHANGE_RATE_OBJECT)) return undefined;

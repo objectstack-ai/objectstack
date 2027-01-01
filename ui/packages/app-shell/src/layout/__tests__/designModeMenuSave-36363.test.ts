@@ -316,8 +316,9 @@ describe('the session language against the default one', () => {
  * objectstack#36504 — a name typed outside the app's source language is that
  * language's translation (`apps.APP.navigation.ID.label` in the translation
  * item `APP_menu_LOCALE`, in the package the menu is written to), and the
- * stored label is kept; review N5 of objectstack#36437 — a link added outside
- * the source language is stored without a name, its name translated.
+ * stored label is kept; review N5 of objectstack#36437 — an entry added outside
+ * the source language is stored without a name, its name translated (a link, a
+ * group and the AI inquiry page: `designModeMenuSave-47838.test.ts`).
  */
 describe('a name typed outside the source language is that language\'s translation (objectstack#36504)', () => {
   /** An English app, defaulting its users to zh-CN. */
@@ -499,16 +500,16 @@ describe('a name typed outside the source language is that language\'s translati
     expect(savedOf(calls, 'translation')!.apps.crm.navigation).toEqual({ leads: { label: '潜在客户' } });
   });
 
-  it('N5: a link added under zh-CN is stored without a name, its name the zh-CN translation of the id it is stored under', async () => {
-    // The stored menu took `nav_item_1` since the editor read it: the link is stored under a fresh id.
+  it('N5: an entry added under zh-CN is stored without a name, its name the zh-CN translation of the id it is stored under', async () => {
+    // The stored menu took `nav_item_1` since the editor read it: the entry is stored under a fresh id.
     const stored: Menu = [...STORED, { id: 'nav_item_1', type: 'object', objectName: 'crm_case', label: 'Cases', requiredPermissions: ['x'] }];
     const { d, calls } = translationDoors({ stored });
-    const link = { id: 'nav_item_1', type: 'url', label: '帮助中心', url: 'https://help.example.com' };
-    const navigation = insertEntry(SERVED_ZH, null, 2, link);
+    const added = { id: 'nav_item_1', type: 'page', label: '帮助中心', pageName: 'help' };
+    const navigation = insertEntry(SERVED_ZH, null, 2, added);
     await saveAppMenu({ appName: 'crm', packageId: 'com.acme.crm', served: SERVED_ZH, navigation, labels: { language: 'zh-CN' } }, TEXTS, d);
     const nav = savedOf(calls, 'app')!.navigation as Menu;
-    const written = nav.find((e) => e.type === 'url')!;
-    expect(written).toEqual({ id: 'nav_item_2', type: 'url', url: 'https://help.example.com' });
+    const written = nav.find((e) => e.type === 'page')!;
+    expect(written).toEqual({ id: 'nav_item_2', type: 'page', pageName: 'help' });
     expect(savedOf(calls, 'translation')!.apps.crm.navigation).toEqual({ nav_item_2: { label: '帮助中心' } });
     expect(writes(calls).map(([c, t]) => `${c} ${t}`)).toEqual(['save translation', 'publish translation', 'save app', 'publish app']);
   });

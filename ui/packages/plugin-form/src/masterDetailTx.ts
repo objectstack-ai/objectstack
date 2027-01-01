@@ -20,7 +20,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
 import { fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
-import { holdsNoInput } from '@object-ui/fields';
+import { holdsNoInput, withStoredFiles } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
@@ -71,6 +71,10 @@ const toWritable = (
  */
 const parentWritable = (data: Record<string, any>): Record<string, any> =>
   sanitizeFormData(data, null);
+
+/** A line as {@link toWritable} leaves it, its files as the ids the server stores (objectstack#47744). */
+const toStored = (...[data, detail, mode]: Parameters<typeof toWritable>): Record<string, any> =>
+  withStoredFiles(toWritable(data, detail, mode), detail.childSchema?.fields);
 
 export interface RowDiff {
   toCreate: Record<string, any>[];
@@ -145,7 +149,7 @@ export function buildMasterDetailBatch(
       if (isBlankRow(row, d.relationshipField)) continue; // skip the ghost/empty line
       // Sanitize business fields, then attach the FK (a schema field, so it
       // survives sanitize anyway — attached explicitly for clarity/safety).
-      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(row, d, 'create'), [d.relationshipField]: { $ref: 0 } } });
+      ops.push({ object: d.childObject, action: 'create', data: { ...toStored(row, d, 'create'), [d.relationshipField]: { $ref: 0 } } });
     }
   }
   return ops;
@@ -217,7 +221,10 @@ export function buildMasterDetailEditBatch(
       const { id: _omit, _id: _omit2, recordId: _omit3, ...clean } = row as any;
       // The parent link is the save's own, set after the strip: a person who may
       // not write that field gets the server's answer, never a line without a parent.
-      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(clean, d, 'create'), [d.relationshipField]: parentId } });
+      // ⚠️ `isBuiltFrom` in MasterDetailForm.tsx pairs this operation with its
+      // row by value, in this same form (`withStoredFiles`). A row it cannot pair
+      // is created again by the next save (objectstack#47935).
+      ops.push({ object: d.childObject, action: 'create', data: { ...toStored(clean, d, 'create'), [d.relationshipField]: parentId } });
     }
     const originalById = new Map<string, Record<string, any>>();
     for (const r of d.original || []) {
@@ -229,14 +236,14 @@ export function buildMasterDetailEditBatch(
       // any computed columns) from the data payload without losing the target.
       const rowId = idOf(row)!;
       const before = originalById.get(rowId);
-      const writable = toWritable(row, d, 'edit');
+      const writable = toStored(row, d, 'edit');
       // DIRTY FIELDS ONLY (objectui#10108). Every row of the collection is an
       // "update" — the diff above routes by id, not by whether anything moved —
       // so an untouched row used to be rewritten in full on every save. Against
       // a known snapshot, send what changed; with no snapshot for this id
       // (a row that arrived without one) fall back to the whole payload, which
       // is the prior behaviour and never drops an edit.
-      const data = before ? changedFields(writable, before) : writable;
+      const data = before ? changedFields(writable, withStoredFiles(before, d.childSchema?.fields)) : writable;
       // Nothing moved on this row: emit no operation at all. A no-op write is
       // not free — it is a full-row write to the server, and it is exactly the
       // write the platform's ownership guard refuses.

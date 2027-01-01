@@ -192,6 +192,64 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message: `invalid CEL value: ${celDetail("1 + 'a'")} — values are bare CEL (e.g. \`record.rating >= 4\`).`,
     },
   ],
+  'cel-optional-read': [
+    {
+      produce: () => onlyError('predicate', 'record.?a > 1'),
+      params: {
+        role: 'predicate', detail: celDetail('record.?a > 1'), celCode: 'no_such_overload', pos: { start: 0, end: 13 }, operator: '>',
+        reads: [{
+          reference: 'record.?a', plain: 'record.a', guarded: 'has(record.a) && record.a != null && (…)',
+          defaulted: 'record.?a.orValue(<default>)',
+        }],
+      },
+      message:
+        `invalid CEL predicate: ${celDetail('record.?a > 1')} — \`record.?a\` is an optional read, and \`>\` cannot be applied ` +
+        'to one. Write the plain read `record.a` behind its guard: `has(record.a) && record.a != null && (…)`, with the condition ' +
+        'in the parentheses. Or give the optional read a default, `record.?a.orValue(<default>)`: the default stands in only ' +
+        'where the value is missing, so a stored null still reaches `>`.',
+    },
+    {
+      produce: () => onlyError('predicate', 'record.?a == null'),
+      params: {
+        role: 'predicate', detail: celDetail('record.?a == null'), celCode: 'no_such_overload', pos: { start: 0, end: 17 }, operator: '==',
+        reads: [{ reference: 'record.?a', nullTest: '(!has(record.a) || record.a == null)' }],
+      },
+      message:
+        `invalid CEL predicate: ${celDetail('record.?a == null')} — \`record.?a\` is an optional read, and \`==\` cannot be ` +
+        'applied to one. Test the plain read, `(!has(record.a) || record.a == null)`.',
+    },
+    {
+      // An index has no guard to name, and two reads are two entries.
+      produce: () => onlyError('value', 'record.?t[0] + record.?b'),
+      params: {
+        role: 'value', detail: celDetail('record.?t[0] + record.?b'), celCode: 'no_such_overload', pos: { start: 0, end: 24 }, operator: '+',
+        reads: [
+          { reference: 'record.?t[0]', defaulted: 'record.?t[0].orValue(<default>)' },
+          {
+            reference: 'record.?b', plain: 'record.b', guarded: 'has(record.b) && record.b != null ? (…) : <default>',
+            defaulted: 'record.?b.orValue(<default>)',
+          },
+        ],
+      },
+      message:
+        `invalid CEL value: ${celDetail('record.?t[0] + record.?b')} — \`record.?t[0]\` is an optional read, and \`+\` cannot be ` +
+        'applied to one. Give the optional read a default, `record.?t[0].orValue(<default>)`: the default stands in only where the ' +
+        'value is missing, so a stored null still reaches `+`. The same holds for `record.?b`: ' +
+        '`has(record.b) && record.b != null ? (…) : <default>`, or `record.?b.orValue(<default>)`.',
+    },
+    {
+      // A query filter that lowers with no spelling: the read alone.
+      produce: () => onlyError('predicate', '!record.?a', { scope: 'record', filterCompiled: true }),
+      params: {
+        role: 'predicate', detail: celDetail('!record.?a'), celCode: 'no_such_overload', pos: { start: 0, end: 10 }, operator: '!',
+        reads: [{ reference: 'record.?a' }],
+      },
+      message:
+        `invalid CEL predicate: ${celDetail('!record.?a')} — \`record.?a\` is an optional read, and \`!\` cannot be applied to one. ` +
+        'The condition compiles to a query filter, and it does not compile with the plain read either: compare a field of the record ' +
+        'itself with a value, `record.<field> == <value>`.',
+    },
+  ],
   'cel-too-large': [
     {
       produce: () => onlyError('predicate', OVERSIZED_LIST),
@@ -1344,6 +1402,7 @@ const SWEEP_SOURCES: readonly string[] = [
   'record.rating >= 4',
   'record.rating >=',
   "1 + 'a'",
+  'record.?a > 1',
   'a ==',
   OVERSIZED_LIST,
   "record.name.upper() == 'X'",
@@ -1496,7 +1555,9 @@ function paramStrings(params: unknown): string[] {
   const out: string[] = [];
   for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
     if (LOCATOR_PARAMS.has(key)) continue;
-    if (Array.isArray(value)) out.push(...value.map(String));
+    if (Array.isArray(value)) {
+      for (const item of value) out.push(...(item && typeof item === 'object' ? paramStrings(item) : [String(item)]));
+    }
     else out.push(String(value));
   }
   return out;
@@ -1504,14 +1565,14 @@ function paramStrings(params: unknown): string[] {
 
 /**
  * A locator param, where present, is a reading of the engine's fault: only
- * `invalid-cel` carries them, the code is a cel-js snake_case token, and the
+ * `invalid-cel` and `cel-optional-read` carry them, the code is a cel-js snake_case token, and the
  * range lies inside the source it was read against.
  */
 function expectLocatorsRead(said: { code: string; params: unknown; source: string }): void {
   const params = said.params as Record<string, unknown>;
   const present = Object.keys(params).filter((k) => LOCATOR_PARAMS.has(k));
   if (present.length === 0) return;
-  expect(said.code).toBe('invalid-cel');
+  expect(['invalid-cel', 'cel-optional-read']).toContain(said.code);
   if ('celCode' in params) expect(params.celCode).toMatch(/^[a-z]+(?:_[a-z]+)*$/);
   if ('pos' in params) {
     const { start, end } = params.pos as { start: number; end: number };

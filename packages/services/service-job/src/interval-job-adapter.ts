@@ -3,6 +3,7 @@
 import type { IJobService, JobSchedule, JobHandler, JobExecution, JobScheduleOptions, JobRunTrigger } from '@objectstack/spec/contracts';
 import { runWithPolicy, JobTimeoutError } from './run-with-policy.js';
 import {
+  armAt,
   armInterval,
   DEFAULT_SHUTDOWN_DRAIN_MS,
   drainExpiredMessage,
@@ -22,9 +23,8 @@ interface JobRecord {
   schedule: JobSchedule;
   handler: JobHandler;
   options?: JobScheduleOptions;
-  timerId?: ReturnType<typeof setInterval> | ReturnType<typeof setTimeout>;
-  /** Stops an interval whose due times count from an earlier start ({@link armInterval}). */
-  stopInterval?: () => void;
+  /** Stops the job's timer. Absent when none is armed. */
+  stopTimer?: () => void;
   executions: JobExecution[];
 }
 
@@ -62,7 +62,7 @@ export interface JobRegistration {
 }
 
 /**
- * setInterval-based job adapter implementing IJobService.
+ * Timer-based job adapter implementing IJobService.
  *
  * Supports `interval` and `once` schedule types using Node.js timers.
  * `cron` schedules are stored but not actively executed (requires a cron
@@ -92,19 +92,12 @@ export class IntervalJobAdapter implements IJobService {
     const record = await this.store(name, schedule, handler, options);
 
     if (schedule.type === 'interval' && schedule.intervalMs) {
-      if (options?.countsFrom !== undefined) {
-        record.stopInterval = armInterval(schedule.intervalMs, options.countsFrom, () => { void this.runScheduled(record); });
-      } else {
-        record.timerId = setInterval(async () => {
-          await this.runScheduled(record);
-        }, schedule.intervalMs);
-      }
+      const countsFrom = options?.countsFrom ?? Date.now();
+      record.stopTimer = armInterval(schedule.intervalMs, countsFrom, () => { void this.runScheduled(record); }, true);
     } else if (schedule.type === 'once' && schedule.at) {
-      const delay = new Date(schedule.at).getTime() - Date.now();
-      if (delay > 0) {
-        record.timerId = setTimeout(async () => {
-          await this.runScheduled(record);
-        }, delay);
+      const due = new Date(schedule.at).getTime();
+      if (due > Date.now()) {
+        record.stopTimer = armAt(due, () => { void this.runScheduled(record); }, true);
       }
     } else if (schedule.type === 'cron') {
       // Stored but NOT executed — this adapter has no cron engine. Loud on
@@ -175,12 +168,7 @@ export class IntervalJobAdapter implements IJobService {
   }
 
   async cancel(name: string): Promise<void> {
-    const record = this.jobs.get(name);
-    record?.stopInterval?.();
-    if (record?.timerId) {
-      clearInterval(record.timerId as ReturnType<typeof setInterval>);
-      clearTimeout(record.timerId as ReturnType<typeof setTimeout>);
-    }
+    this.jobs.get(name)?.stopTimer?.();
     this.jobs.delete(name);
   }
 
@@ -222,11 +210,7 @@ export class IntervalJobAdapter implements IJobService {
    */
   async destroy(): Promise<void> {
     for (const record of this.jobs.values()) {
-      record.stopInterval?.();
-      if (record.timerId) {
-        clearInterval(record.timerId as ReturnType<typeof setInterval>);
-        clearTimeout(record.timerId as ReturnType<typeof setTimeout>);
-      }
+      record.stopTimer?.();
     }
     this.jobs.clear();
     const leftRunning = await drainScheduledFires(this.scheduledInFlight, this.shutdownDrainMs);

@@ -39,7 +39,8 @@ export const entry: SemanticMigration = {
     + 'body get, and the parse refuses a job whose sandboxed JS (`language: \'js\'`) `body.source` names such an '
     + 'identity write as a literal, on the handle or on a name the body bound it to, with one issue per object at '
     + '`body.source`, at `objectstack validate`, at `defineStack`, at `defineJob` and where an artifact is parsed. '
-    + 'Not judged: reads, an insert into an append-only object, a write to every other object. ⛔ NOT '
+    + 'Not judged by this entry: reads, and a write to every other object. An insert into an append-only object '
+    + 'that the job\'s app does not own is refused too: see `app-automation-append-only-insert-refused`. ⛔ NOT '
     + 'convertible: moving a grant to a person, or an invitation or membership change to an endpoint, is a new '
     + 'call, not a rewrite of the job. A census at the change found no job in this repository that writes '
     + 'those objects.',

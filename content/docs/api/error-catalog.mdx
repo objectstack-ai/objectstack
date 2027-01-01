@@ -256,7 +256,14 @@ instead, and its `fields[].code` names what checked it:
   on `type` itself and answers `invalid_email` / `invalid_url` / `invalid_phone`; a value a
   `date`, `datetime` or `time` field cannot parse answers `invalid_date` / `invalid_time`;
 - **a [`format` validation rule](/docs/data-modeling/validation#format-validation)** — its
-  `regex`, or its named `format` (`email` | `url` | `phone` | `json`) — answers `invalid_format`.
+  `regex`, or its named `format` (`email` | `url` | `phone` | `json`) — answers `invalid_format`;
+- **one character** — the NUL character (U+0000) in the value of a text field type (`text`,
+  `textarea`, `email`, `url`, `phone`, `password`, `markdown`, `html`, `richtext`, `code`,
+  `signature`, `qrcode`) answers `invalid_format` on every database. Not judged for it
+  are the record `id`, a field named `created_at`, `created_by`, `updated_at` or `updated_by`, a field
+  flagged `readonly` or `system`, and a write in the system context (a flow with `runAs: 'system'`, an
+  elevated hook, the platform's own records): there SQLite and MySQL store the value, and PostgreSQL
+  refuses it.
 
 A value that misses a declared `pattern` outside record metadata (a settings value, a request
 body a route parses with Zod) also answers field-level `invalid_format`.  

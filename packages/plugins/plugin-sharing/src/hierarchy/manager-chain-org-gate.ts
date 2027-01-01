@@ -176,6 +176,11 @@ const WRITE_OPS = new Set(['insert', 'create', 'update', 'upsert']);
  * caller should say so out loud — the invariant is then unenforced).
  *
  * The check runs BEFORE `next()`: a refused write must never reach the driver.
+ *
+ * ⛔ Registered for every object, never with `{ object }`: a registration keyed
+ * to an object declares a gate on it (`hasObjectMiddleware`), and the analytics
+ * native-SQL path gives such an object up (#47749). This gate judges writes
+ * alone, and {@link assertManagerChainWithinOrganization} asks for the object.
  */
 export function installManagerChainOrgGuard(
   engine: GuardableEngine,
@@ -189,7 +194,6 @@ export function installManagerChainOrgGuard(
       await assertManagerChainWithinOrganization(engine, ctx as WriteOpContext, onRefused);
       await next();
     },
-    { object: MANAGER_CHAIN_OBJECT },
   );
   return true;
 }

@@ -7048,21 +7048,36 @@ function selfTest() {
       if (hostLocks) {
         // A sibling's LOCKED run, holding until this test kills its process
         // group. The build must not run while it holds -- the card's pin.
-        holder = spawn('bash', [join(ROOT, VERIFY_LOCK_ENTRY), '--', 'sleep', '60'], {
+        //
+        // ⚠ WAIT FOR THE COMMAND'S OWN MARKER, never for `.holder` (#47948). The
+        // entry point writes `.holder` BEFORE it starts the command, and a
+        // SIGTERM sent while the command is still being started can be lost
+        // (measured: 11 of 60 sent 4-5ms after `.holder`, 0 of 150 after the
+        // marker). The entry point then waits out the whole command and the
+        // nested case below queues behind it. One process writes the marker and
+        // then holds, so no second start follows it -- ⛔ not a shell that writes
+        // the marker and then runs `sleep`.
+        holder = spawn('bash', [join(ROOT, VERIFY_LOCK_ENTRY), '--', process.execPath, '-e',
+          `require('node:fs').writeFileSync(${JSON.stringify(marker('holder'))}, ''); setTimeout(() => {}, 60000)`], {
           env: lockEnv, detached: true, stdio: 'ignore',
         });
-        for (let waited = 0; !existsSync(`${lockFile}.holder`) && waited < 10000; waited += 50) pause(50);
-        const held = runUnderVerifyLock(standIn('held'), { env: { ...lockEnv, OS_VERIFY_LOCK_WAIT: '1' } });
+        for (let waited = 0; !existsSync(marker('holder')) && waited < 10000; waited += 50) pause(50);
+        const holding = existsSync(marker('holder'));
+        if (!holding) {
+          failures.push('verify lock — the holder never started: its command wrote no marker within 10s, so there was no hold to test contention against (#47948)');
+        }
+        const held = holding
+          ? runUnderVerifyLock(standIn('held'), { env: { ...lockEnv, OS_VERIFY_LOCK_WAIT: '1' } })
+          : null;
         registerCase('verify-lock cases (#23470)');
         if (existsSync(marker('held'))) {
           failures.push('verify lock — the build RAN while another locked run held the lock: a locked battery in this tree would read a half-rebuilt `dist/` (#23470)');
         }
         registerCase('verify-lock cases (#23470)');
-        if (held.verdict.kind !== 'refused' || !held.verdict.line.includes('queue-timeout')) {
+        if (held && (held.verdict.kind !== 'refused' || !held.verdict.line.includes('queue-timeout'))) {
           failures.push(`verify lock — a build that never got its turn must read as refused (queue-timeout): got ${JSON.stringify(held.verdict)}`);
         }
         process.kill(-holder.pid, 'SIGTERM');
-        holder = null;
       } else {
         registerCase('verify-lock cases (#23470)');
         registerCase('verify-lock cases (#23470)');
@@ -7075,21 +7090,27 @@ function selfTest() {
       // NESTED: the gate's own argv shape, run from inside a hold on the same
       // lock, with a 1s budget. Queueing behind its own holder would exit 99.
       for (let waited = 0; existsSync(`${lockFile}.holder`) && waited < 10000; waited += 50) pause(50);
-      const nested = runUnderVerifyLock(
+      const stillHeld = existsSync(`${lockFile}.holder`);
+      if (stillHeld) {
+        failures.push('verify lock — the holder outlived its SIGTERM: the lock is still held 10s later, so the nested cases had no free lock to start from (#47948)');
+      } else {
+        holder = null;
+      }
+      const nested = stillHeld ? null : runUnderVerifyLock(
         ['env', 'OS_VERIFY_LOCK_WAIT=1', ...verifyLockArgv(standIn('nested'))],
         { env: { ...lockEnv, OS_VERIFY_LOCK_WAIT: '10' } },
       );
       registerCase('verify-lock cases (#23470)');
-      if (!(nested.verdict.kind === 'ran' && nested.verdict.exit === 0 && existsSync(marker('nested')))) {
+      if (nested && !(nested.verdict.kind === 'ran' && nested.verdict.exit === 0 && existsSync(marker('nested')))) {
         failures.push(`verify lock — the build, run from inside a hold, must run at once: got ${JSON.stringify(nested.verdict)}`);
       }
       registerCase('verify-lock cases (#23470)');
-      if (hostLocks && !/VERDICT command-exit 0 · NESTED inside the hold of pid \d+/.test(nested.run.stderr ?? '')) {
+      if (nested && hostLocks && !/VERDICT command-exit 0 · NESTED inside the hold of pid \d+/.test(nested.run.stderr ?? '')) {
         failures.push('verify lock — the inner call did not say NESTED: it took a second turn instead of running inside its ancestor\'s hold');
       }
     } finally {
       if (holder) {
-        try { process.kill(-holder.pid, 'SIGTERM'); } catch { /* already gone */ }
+        try { process.kill(-holder.pid, 'SIGKILL'); } catch { /* already gone */ }
       }
       rmSync(lockDir, { recursive: true, force: true });
     }

@@ -17,9 +17,8 @@
 // The gate moved off the group and onto the entries: Audit Log on
 // `view_all_audit_log`, Sessions and Notification Events on the
 // `manage_platform_settings` the group carried. Since Setup was regrouped
-// (epic #39050, #39057) the three sit in three groups — Audit Log in Audit &
-// Data, Sessions in Login & Security, Delivery Log in Notifications —
-// and each still carries its own gate. Read over the wire, per caller:
+// (epic #39050, #39057, #47926) Audit Log and Delivery Log sit in Audit & Data
+// and Sessions in Login & Security, and each still carries its own gate. Read over the wire, per caller:
 //
 //   - `view_all_audit_log` alone        → Audit Log, only, in Audit & Data;
 //   - `manage_platform_settings` alone  → Sessions and Delivery Log, and
@@ -39,17 +38,23 @@
 // resolves to its source here (this package's `vitest.config.ts` aliases it).
 
 import { describe, expect, it, vi } from 'vitest';
+import { CLOUD_CONNECTION_UI_BUNDLE } from '@objectstack/cloud-connection';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { RestServer } from '@objectstack/rest';
+import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from '@objectstack/service-automation';
+import { SLACK_SETUP_UI_BUNDLE } from '@objectstack/service-messaging';
 import { ADMIN_FULL_ACCESS_CAPABILITIES, ORGANIZATION_ADMIN } from '@objectstack/spec';
 
 type AnyRec = Record<string, any>;
 
 // [#39053] The served anchor `group_diagnostics` retired into; the Audit Log
-// entry lands here. The two platform-settings entries moved out (#39057).
+// entry lands here. Delivery Log came back to it with #47926; Sessions is in
+// Login & Security.
 const GROUP = 'group_audit_data';
 
 /** The three entries the retired Diagnostics group held. */
@@ -79,11 +84,11 @@ async function manifestsRegisteredBy(plugin: { init(ctx: any): Promise<void> | v
 }
 
 /**
- * The Setup shell, `@objectstack/platform-objects`' own contributions and the
- * audit plugin's, through the real registry fold. `structuredClone` because
+ * The Setup shell, `@objectstack/platform-objects`' own contributions, the
+ * audit plugin's and those of `extra` manifests, through the real registry fold. `structuredClone` because
  * `registerApp` writes the `_lock` envelope onto what it is handed.
  */
-async function composedRegistry(): Promise<SchemaRegistry> {
+async function composedRegistry(extra: AnyRec[] = []): Promise<SchemaRegistry> {
     const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
     (registry as AnyRec).logLevel = 'silent';
     registry.registerApp(structuredClone(SETUP_APP), '@objectstack/platform-objects');
@@ -94,6 +99,11 @@ async function composedRegistry(): Promise<SchemaRegistry> {
     expect(audit).toHaveLength(1);
     for (const contribution of audit[0].navigationContributions ?? []) {
         registry.registerAppNavContribution(structuredClone(contribution), audit[0].id);
+    }
+    for (const manifest of extra) {
+        for (const contribution of manifest.navigationContributions ?? []) {
+            registry.registerAppNavContribution(structuredClone(contribution), manifest.id);
+        }
     }
     return registry;
 }
@@ -114,8 +124,8 @@ function makeRes() {
 }
 
 /** `GET /api/v1/meta/apps/setup` as a caller holding exactly `systemPermissions`. */
-async function servedSetup(systemPermissions: readonly string[]): Promise<AnyRec> {
-    const registry = await composedRegistry();
+async function servedSetup(systemPermissions: readonly string[], extra: AnyRec[] = []): Promise<AnyRec> {
+    const registry = await composedRegistry(extra);
     const protocol: AnyRec = {
         getDiscovery: vi.fn().mockResolvedValue({
             version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' },
@@ -193,7 +203,7 @@ describe('Setup → Diagnostics: each entry is served to the holders of its own 
 });
 
 // ---------------------------------------------------------------------------
-// Setup → Notifications → Notification Events, served to the audience of the
+// Setup → Audit & Data → Notification Events, served to the audience of the
 // action it carries (#39439)
 // ---------------------------------------------------------------------------
 // The event list (`sys_notification`) carries Send In-App Message, the Setup
@@ -203,7 +213,7 @@ describe('Setup → Diagnostics: each entry is served to the holders of its own 
 // `setup.write`. Read over the wire, per caller:
 //
 //   - the shipped organization-administrator set, and nothing else → served
-//     Notification Events in Notifications, and not Delivery Log (that one
+//     Notification Events in Audit & Data, and not Delivery Log (that one
 //     keeps `manage_platform_settings`, which the set deliberately withholds);
 //   - `setup.access` without `setup.write` → not served it, anywhere in Setup;
 //   - the platform administrator → both, Notification Events after Delivery Log.
@@ -212,14 +222,6 @@ describe('Setup → Diagnostics: each entry is served to the holders of its own 
 // security plugin ships, never retyped here, so a change to that set is
 // judged by this pin.
 
-const NOTIFICATIONS = 'group_notifications';
-
-/** The served children of Notifications by id, or `undefined` when the group is not served. */
-function notifications(app: AnyRec): string[] | undefined {
-    const found = ((app?.navigation ?? []) as AnyRec[]).find((g) => g?.id === NOTIFICATIONS);
-    return found ? ((found.children ?? []) as AnyRec[]).map((c) => String(c?.id)) : undefined;
-}
-
 /** The system permissions of the shipped organization-administrator set. */
 function organizationAdminPermissions(): string[] {
     const set = securityDefaultPermissionSets.find((s) => s.name === ORGANIZATION_ADMIN);
@@ -227,7 +229,7 @@ function organizationAdminPermissions(): string[] {
     return [...(set.systemPermissions ?? [])];
 }
 
-describe('Setup → Notifications → Notification Events: served to the holders of setup.write', () => {
+describe('Setup → Audit & Data → Notification Events: served to the holders of setup.write', () => {
     it('a caller holding only the shipped organization-administrator set is served Notification Events, and not Delivery Log', async () => {
         const permissions = organizationAdminPermissions();
         // Control: the set holds the action's capability and is denied platform
@@ -235,9 +237,9 @@ describe('Setup → Notifications → Notification Events: served to the holders
         expect(permissions).toContain('setup.write');
         expect(permissions).not.toContain('manage_platform_settings');
         const setup = await servedSetup(permissions);
-        expect(notifications(setup)).toContain('nav_notification_events');
+        expect(diagnostics(setup)).toContain('nav_notification_events');
         expect(allIds(setup.navigation)).not.toContain('nav_notifications');
-        const entry = ((setup.navigation as AnyRec[]).find((g) => g?.id === NOTIFICATIONS)?.children as AnyRec[])
+        const entry = ((setup.navigation as AnyRec[]).find((g) => g?.id === GROUP)?.children as AnyRec[])
             .find((c) => c?.id === 'nav_notification_events');
         expect(entry).toMatchObject({ type: 'object', objectName: 'sys_notification', viewName: 'recent' });
     });
@@ -251,7 +253,49 @@ describe('Setup → Notifications → Notification Events: served to the holders
 
     it('the platform administrator is served Delivery Log, then Notification Events', async () => {
         const admin = await servedSetup(ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? []);
-        const ids = notifications(admin) ?? [];
+        const ids = diagnostics(admin) ?? [];
         expect(ids.slice(-2)).toEqual(['nav_notifications', 'nav_notification_events']);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// The menu as an organization administrator (#47926)
+// ---------------------------------------------------------------------------
+// Integrations & Developer carries no gate of its own, so what this caller is
+// served there is decided entry by entry. Read with the packages that put
+// entries into that group and into Audit & Data composed, over the wire.
+
+describe('Setup, read as an organization administrator (#47926)', () => {
+    const composed = async (): Promise<AnyRec[]> => [
+        ...(await manifestsRegisteredBy(new WebhookOutboxPlugin({ autoEnqueue: false }))),
+        ...(await manifestsRegisteredBy(new SharingServicePlugin() as any)),
+        CONNECTOR_CREDENTIALS_UI_BUNDLE as AnyRec,
+        SLACK_SETUP_UI_BUNDLE as AnyRec,
+        CLOUD_CONNECTION_UI_BUNDLE as AnyRec,
+    ];
+    const childrenOf = (app: AnyRec, group: string) =>
+        (((app.navigation ?? []) as AnyRec[]).find((g) => g?.id === group)?.children ?? []).map((c: AnyRec) => String(c?.id));
+    const WITHHELD = [
+        'nav_api_keys', 'nav_oauth_apps', 'nav_cloud_connection', 'nav_webhooks', 'nav_http_deliveries',
+        'nav_connector_credentials', 'nav_public_forms', 'nav_settings_lifecycle', 'nav_settings_storage',
+        'nav_record_shares', 'nav_notifications', 'nav_audit_logs',
+    ];
+
+    it('is served Calendar Subscriptions, Connector Connections and Slack in Integrations & Developer, and nothing else there', async () => {
+        const setup = await servedSetup(organizationAdminPermissions(), await composed());
+        expect(childrenOf(setup, 'group_integrations_dev')).toEqual([
+            'nav_settings_calendar_feeds', 'nav_connector_connections', 'nav_slack',
+        ]);
+        // Audit & Data: no Sharing Details and no Delivery Log since they moved in.
+        expect(childrenOf(setup, GROUP)).toEqual(['nav_recycle_bin', 'nav_notification_events']);
+        // Company Information opens Company Settings for this caller too.
+        expect(childrenOf(setup, 'group_company')[0]).toBe('nav_settings_company');
+        const ids = allIds(setup.navigation);
+        expect(WITHHELD.filter((id) => ids.includes(id))).toEqual([]);
+
+        // Control: the platform administrator is served every one of them, so the
+        // absences above are gates and not entries missing from the composition.
+        const admin = allIds((await servedSetup(ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? [], await composed())).navigation);
+        expect(WITHHELD.filter((id) => !admin.includes(id))).toEqual([]);
     });
 });

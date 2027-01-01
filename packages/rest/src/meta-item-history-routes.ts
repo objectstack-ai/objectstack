@@ -507,7 +507,7 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 // the history twin above.
                 // [#23072] Recognition first, over the measured closed set.
                 if (refuseUnknownQueryParams(req, res, META_ITEM_AUDIT_PARAMS)) return;
-                if (refuseRepeatedQueryParams(req, res, ['limit'])) return;
+                if (refuseRepeatedQueryParams(req, res, ['limit', 'package'])) return;
                 // [#20139] Parsed through its DECLARATION
                 // (`AuditMetaItemRequestSchema.limit`, `z.number().optional()`),
                 // the history twin's reading: `?limit=abc` used to be `NaN`,
@@ -521,9 +521,13 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 // [#20156] The history twin's gate, for the same reason: the
                 // audit trail of an item the plain read refuses this caller
                 // is refused with the plain read's answer. See
-                // {@link eventDoorRefusal}.
+                // {@link eventDoorRefusal}. [#44363] The `?package=` holder is
+                // threaded to the current document read the gate judges, as
+                // the history door threads it.
                 {
-                    const refusal = await this.eventDoorRefusal(environmentId, req, p);
+                    const refusal = await this.eventDoorRefusal(
+                        environmentId, req, p, historyPackageSelector(req.query).packageId,
+                    );
                     if (refusal) {
                         refusal(res);
                         return;
@@ -557,6 +561,9 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                     // Already finite or absent — the declared parse above
                     // refuses anything else.
                     ...(limit !== undefined ? { limit } : {}),
+                    // [#44363, ADR-0150 D3/D4] ONE holder's rows, as the
+                    // history door reads the same parameter.
+                    ...historyPackageSelector(req.query),
                 };
                 const result = await p.auditMetaItem(auditRequest);
                 res.json(result);

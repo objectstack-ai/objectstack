@@ -82,7 +82,7 @@ describe('a pre-dispatch refusal on a declared flow action shows its userMessage
                 triggerParams: {},
                 objects: OBJECTS,
                 language: 'zh-CN',
-                droppedFields: { t: ((key: string) => key) as never, fieldLabel: (_o, _f, fallback) => fallback, dataSource: null },
+                droppedFields: { t: ((key: string) => key) as never, fieldLabel: (_o, _f, fallback) => fallback, objectLabel: (def: { label: string }) => def.label, dataSource: null },
             });
             door = out.door;
             result = out.judged.result;

@@ -596,10 +596,10 @@
     },
     {
       "id": "ux-conventions.first-screen-lcp",
-      "title": "Common pages paint their first screen within 2.5 s: on a production build served over HTTPS with HTTP/2, signed in, on a cold cache, in desktop Chrome under Lighthouse's desktop profile, the median Largest Contentful Paint of 5 runs is at most 2.5 s on each of home, an object list and a record page",
+      "title": "Common pages paint their first screen within 2.5 s: on a production build served over HTTPS with HTTP/2, signed in, on a cold cache, in desktop Chrome under Lighthouse's desktop profile, the median Largest Contentful Paint of 5 runs on each of home, an object list and a record page is at most 2.5 s, or, when it is above that, at most 5% above the median of the published 19.0.0 Console measured in alternating runs on the same server in the same session",
       "since": "v18",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -611,6 +611,7 @@
           "a production boot of the showcase from the tree under test (`objectstack start` with `NODE_ENV=production`), with the Console rebuilt from it (`pnpm build`, then `pnpm console:build`): /_console/ serves the copy in packages/console/dist, so an older Console build measures an older Console",
           "the server reached over HTTPS with HTTP/2: a deployment's own TLS front, or for a local run a TLS front that speaks HTTP/2 to Chrome and forwards to the server (a self-signed certificate with Chrome's `--ignore-certificate-errors` is enough). Plain-HTTP localhost is HTTP/1.1, where Lighthouse queues the first screen's ~150 script requests on six connections and charges each a round trip: about 1.5 s a real deployment does not pay",
           "one Lighthouse version for the whole run, named in the record with every reading and the same as the record it is compared with (QA record #42801: the same record page read 2426 ms on 12.8.2 and 2707 ms on 13.9.1, either side of the limit), run with its desktop preset (`lighthouse --preset=desktop`, or its node API with `lighthouse/core/config/desktop-config.js`) against a Chrome whose session signed in before the measured navigation (attach with `--port`)",
+          "for a page whose median is above 2500 ms only: the published 19.0.0 Console, the files of the npm package @objectstack/console@19.0.0, served beside this tree's Console by the same front at the same compression level, both on the same running server, so that only the Console differs",
           "one showcase_task record id, read over REST (`GET /api/v1/data/showcase_task?limit=1`)"
         ],
         "knownGaps": [
@@ -622,7 +623,8 @@
         "in the Chrome that Lighthouse attaches to, sign in through the Console login form at /_console/login; confirm the session holds (the Console's localStorage auth token and the better-auth.session_token cookie)",
         "name the three pages: home, /_console/home (record the URL it lands on: on the showcase it redirects to the app's home page); an object list, /_console/apps/showcase_app/showcase_task; a record page, /_console/apps/showcase_app/showcase_task/record/:id with the id read over REST",
         "for each page run Lighthouse 5 times with the desktop preset as shipped (performance category; storage reset left on, its default). Before each run the reset clears the HTTP cache, cache storage and service workers and keeps cookies and localStorage, so each run is on a cold cache and signed in",
-        "from each run read audits['largest-contentful-paint'].numericValue, finalDisplayedUrl, the LCP element (the node in audits['lcp-breakdown-insight']) and configSettings; take the median of the 5 values for each page, and record the protocol the reading was taken over (h2). An HTTP/1.1 reading of the same build may be listed beside it as a control; it never scores a clause"
+        "from each run read audits['largest-contentful-paint'].numericValue, finalDisplayedUrl, the LCP element (the node in audits['lcp-breakdown-insight']) and configSettings; take the median of the 5 values for each page, and record the protocol the reading was taken over (h2). An HTTP/1.1 reading of the same build may be listed beside it as a control; it never scores a clause",
+        "for each page whose median is above 2500 ms, take the 19.0.0 comparison in the same session: 10 more runs under the same conditions, alternating this tree's Console and the published 19.0.0 Console, 5 of each. Take the median of each, and divide this tree's by 19.0.0's"
       ],
       "acceptance": [
         {
@@ -644,28 +646,29 @@
           "evidence": "per page: the count of script requests by protocol from one report (all h2), and the nextHopProtocol value"
         },
         {
-          "clause": "home: the median LCP of 5 runs is at most 2.5 s",
+          "clause": "home: the median LCP of 5 runs is at most 2.5 s, or, when it is above that, at most 5% above the median of the published 19.0.0 Console measured in alternating runs on the same server in the same session",
           "oracle": "test",
-          "verify": "the median of the 5 largest-contentful-paint values is 2500 ms or less",
-          "evidence": "the five values and their median"
+          "verify": "the median of the 5 largest-contentful-paint values is 2500 ms or less (the 2.5 s rule). Above that, in the alternating session of step 6, this tree's median divided by the 19.0.0 Console's median is 1.05 or less (the 19.0.0 rule)",
+          "evidence": "the five values and their median; when the 19.0.0 rule is used, the five values and the median of each Console from the alternating session, in run order, and the ratio; the name of the rule that passed"
         },
         {
-          "clause": "an object list: the median LCP of 5 runs is at most 2.5 s",
+          "clause": "an object list: the median LCP of 5 runs is at most 2.5 s, or, when it is above that, at most 5% above the median of the published 19.0.0 Console measured in alternating runs on the same server in the same session",
           "oracle": "test",
-          "verify": "the median of the 5 largest-contentful-paint values is 2500 ms or less",
-          "evidence": "the five values and their median"
+          "verify": "the median of the 5 largest-contentful-paint values is 2500 ms or less (the 2.5 s rule). Above that, in the alternating session of step 6, this tree's median divided by the 19.0.0 Console's median is 1.05 or less (the 19.0.0 rule)",
+          "evidence": "the five values and their median; when the 19.0.0 rule is used, the five values and the median of each Console from the alternating session, in run order, and the ratio; the name of the rule that passed"
         },
         {
-          "clause": "a record page: the median LCP of 5 runs is at most 2.5 s",
+          "clause": "a record page: the median LCP of 5 runs is at most 2.5 s, or, when it is above that, at most 5% above the median of the published 19.0.0 Console measured in alternating runs on the same server in the same session",
           "oracle": "test",
-          "verify": "the median of the 5 largest-contentful-paint values is 2500 ms or less",
-          "evidence": "the five values and their median"
+          "verify": "the median of the 5 largest-contentful-paint values is 2500 ms or less (the 2.5 s rule). Above that, in the alternating session of step 6, this tree's median divided by the 19.0.0 Console's median is 1.05 or less (the 19.0.0 rule)",
+          "evidence": "the five values and their median; when the 19.0.0 rule is used, the five values and the median of each Console from the alternating session, in run order, and the ratio; the name of the rule that passed"
         }
       ],
       "negative": [
-        "a median above 2500 ms on a page is a FAIL for that page's clause. One run above 2500 ms is not a FAIL when the median of the 5 runs is at or below it",
+        "a median above 2500 ms on a page that is also more than 5% above the 19.0.0 Console's median from the same alternating session is a FAIL for that page's clause. A median above 2500 ms with no 19.0.0 reading beside it is not decided yet: take the reading; if the 19.0.0 Console cannot run against this server, the clause is BLOCKED and the record says why, never a PASS. One run above 2500 ms is not a FAIL when the median of the 5 runs is at or below it",
         "a run whose final URL is the login page, or whose LCP element is the sign-in form or a loading screen, measured something else: discard it and run again, never score it",
-        "a reading under the default mobile preset, with a CPU slowdown added, or on a warm cache is not this item's reading. The threshold holds only under the conditions above",
+        "a reading under the default mobile preset, with a CPU slowdown added, or on a warm cache is not this item's reading. Both rules hold only under the conditions above, for the runs of both Consoles",
+        "a 19.0.0 reading from another session, server, host or Lighthouse version, from an earlier record, or from runs that did not alternate is no baseline. Neither is another release: the anchor release changes only by a maintainer ruling",
         "a reading over HTTP/1.1 (plain-HTTP localhost, or Chrome's `--disable-http2`), over HTTP/3, or on a development boot, is a control, not this item's reading: it neither passes nor fails a clause"
       ],
       "traps": [
@@ -674,6 +677,7 @@
       ],
       "source": [
         "docs/NORTH-STAR.md, Product areas, area:ux core feature 6: common pages paint their first screen within an acceptable time",
+        "#46637, maintainer ruling in comment 8284246752: at most 2500 ms, or at most 5% above the published 19.0.0 Console in alternating runs on the same server in the same session; the record gives both medians and says which rule passed",
         "#37444, maintainer ruling 7205984444: the reading is taken on a production build over HTTPS with HTTP/2 and names its protocol; an HTTP/1.1 reading is a control only",
         "#35212, maintainer ruling 7178954860: LCP ≤ 2.5 s; cold cache, logged in, desktop Chrome, Lighthouse desktop profile (about 10 Mbps / 40 ms RTT, no CPU throttle); the median of 5 runs on each of home, an object list and a record page; a baseline reading before it gates",
         "ui/apps/console/src/App.tsx#App (the /home and /apps/:appName/* routes the three pages load through)"
@@ -696,6 +700,12 @@
           "date": "2026-12-22",
           "change": "fixtures.requires[2], acceptance[0].verify, acceptance[1].evidence: the Lighthouse version moves the reading (one record page read 2426 ms on 12.8.2 and 2707 ms on 13.9.1), so a run names one version for all its pages and compares only with the same one; a run may carry a few small modules whose transferSize reads 0. QA record #42801 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 4,
+          "date": "2027-01-01",
+          "change": "title, fixtures.requires, steps, acceptance[3] to acceptance[5], negative and source: a page over 2500 ms also passes when it is at most 5% slower than the published 19.0.0 Console in alternating runs on the same server, under the ruling in comment 8284246752. Why: 19.0.0 itself read 2495, 2579 and 2700 ms for one page on three hosts, so the fixed limit alone scored the host. The record names the rule that passed. Not re-run",
+          "ref": "#46637"
         }
       ]
     }

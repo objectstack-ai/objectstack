@@ -1135,6 +1135,10 @@ const zhHant = {
         celBraces: "這個表示式無法計算。如果花括號是用來引用欄位的，請去掉花括號，直接寫 {{ref}}。具體原因：{{detail}}",
         celListCompare: "“{{reference}}”是多值欄位，用 {{operator}} 與單個值比較，結果永遠是 {{answer}}。請寫成 {{rewrite}}。",
         celInvalid: "這個表示式無法計算：有內容缺失、多餘、位置不對，或與旁邊的值不匹配。具體原因：{{detail}}",
+        celOptionalRead: "“{{reference}}”是可選讀取，結果可能沒有值，不能直接用於 {{operator}} 運算。",
+        celOptionalNullTest: "請寫成 {{nullTest}}。",
+        celOptionalGuard: "可以先判斷有沒有值：{{guarded}}，括號裡填原來的表示式，並把其中的 {{reference}} 改成 {{plain}}。",
+        celOptionalDefault: "帶預設值的寫法是：{{defaulted}}。預設值只在沒有值時起作用，欄位裡存的是 null 時不起作用。",
       },
     },
     sharingRule: {

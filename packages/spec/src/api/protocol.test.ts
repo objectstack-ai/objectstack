@@ -2500,6 +2500,13 @@ describe('AuditMetaItemRequestSchema mirrors the implementation parameter type',
     const shape = (AuditMetaItemRequestSchema as unknown as { shape: Record<string, unknown> }).shape;
     expect(Object.keys(shape)).not.toContain('environmentId');
   });
+
+  it('[#44363] packageId is optional and a string: the holder whose rows to read', () => {
+    const named = AuditMetaItemRequestSchema.safeParse({ ...base, packageId: 'com.acme.alpha' });
+    expect(named.success).toBe(true);
+    if (named.success) expect(named.data).toEqual({ ...base, packageId: 'com.acme.alpha' });
+    expect(AuditMetaItemRequestSchema.safeParse({ ...base, packageId: ['a', 'b'] }).success).toBe(false);
+  });
 });
 
 describe('AuditMetaItemResponseSchema declares the compliance-trail body', () => {
@@ -2528,6 +2535,15 @@ describe('AuditMetaItemResponseSchema declares the compliance-trail body', () =>
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data).toEqual(realResponse);
+    }
+  });
+
+  it('[#44363] omittedWithoutPackage is a declared, optional count', () => {
+    const counted = AuditMetaItemResponseSchema.safeParse({ ...realResponse, omittedWithoutPackage: 2 });
+    expect(counted.success).toBe(true);
+    if (counted.success) expect(counted.data).toEqual({ ...realResponse, omittedWithoutPackage: 2 });
+    for (const omittedWithoutPackage of [-1, 1.5, '2']) {
+      expect(AuditMetaItemResponseSchema.safeParse({ events: [], omittedWithoutPackage }).success).toBe(false);
     }
   });
 
