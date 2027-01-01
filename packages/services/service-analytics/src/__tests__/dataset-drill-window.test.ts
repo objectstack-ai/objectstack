@@ -497,6 +497,34 @@ describe('#27074 — on a real engine, each row drill lists exactly the records 
       });
     }
 
+    // A date grouped through its `timeDimensions` entry alone splits the rows as
+    // one named in `dimensions` does, so a row lists its own bucket.
+    const byMonth = { dimensions: ['stage'], timeDimensions: [{ dimension: 'closed', dateRange: ['2026-07-01', '2026-09-30'], granularity: 'month' }] };
+    it(`stage, split by a month that only the period states (${face})`, async () => {
+      const answer = await faces[face].queryDataset(deals, { measures: ['cnt'], timezone: SHANGHAI, ...byMonth } as never, CTX);
+      const listed: Record<string, string[]> = {};
+      for (const [i, row] of answer.rows.entries()) {
+        const ids = await drilled(answer, i);
+        expect(ids).toHaveLength(Number(row.cnt));
+        if (ids.length) listed[`${row.stage} ${row.closed}`] = ids;
+      }
+      expect(listed).toEqual({ 'won 2026-07': ['d2', 'd3'], 'won 2026-08': ['d6', 'd8'], 'lost 2026-09': ['d10', 'd4'] });
+    });
+
+    it(`and its comparison (${face})`, async () => {
+      const answer = await faces[face].queryDataset(deals, {
+        measures: ['cnt'], timezone: SHANGHAI, dimensions: ['stage'],
+        timeDimensions: [{ dimension: 'closed', dateRange: ['2026-08-15', '2026-09-30'], granularity: 'month' }], compareTo: { kind: 'previousYear' },
+      } as never, CTX);
+      const listed: Record<string, string[]> = {};
+      for (const [i, row] of answer.rows.entries()) {
+        if (!row.cnt__compare) { expect(answer.compareDrillRanges?.[i]).toEqual({}); continue; }
+        const ids = listed[`${row.stage} ${row.closed}`] = await drilled(answer, i, answer.compareDrillRanges);
+        expect(ids).toHaveLength(Number(row.cnt__compare));
+      }
+      expect(listed).toEqual({ 'won 2026-08': ['e2'], 'lost 2026-08': ['e3'], 'won 2026-09': ['e4'] });
+    });
+
     // [#45463] The number of the comparison period lists what IT counted.
     const lastYear = { compareTo: { kind: 'previousYear' } };
     const window = ['2026-08-15', '2026-09-30'];

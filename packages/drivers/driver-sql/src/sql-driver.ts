@@ -5766,8 +5766,8 @@ export class SqlDriver implements IDataDriver {
    * the `safe` column entries — a `date` column under a field now declared
    * `datetime` (`widen_date_to_datetime`), an integer column under a field that
    * holds decimals (`widen_integer_to_numeric`), a varchar narrower than a declared
-   * `maxLength` (`widen_varchar`), a stale column DEFAULT (`drop_column_default`,
-   * `set_column_default`) — and a NOT NULL column under a field that
+   * `maxLength` (`widen_varchar`, and `widen_text_to_longtext` for a MySQL `TEXT`), a stale
+   * column DEFAULT (`drop_column_default`, `set_column_default`) — and a NOT NULL column under a field that
    * declares `storage: { notNull: false }` in words (`relax_not_null`, which
    * stays `needs_confirm` for dev auto-reconcile, ADR-0113 D5: the publish of
    * that declaration is the deliberate relax). Index entries are left to the

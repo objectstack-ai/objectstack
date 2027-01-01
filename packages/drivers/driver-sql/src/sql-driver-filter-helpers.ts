@@ -73,7 +73,7 @@ import {
 import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
-import { assertExactKeyText, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { assertExactKeyText, binaryFormOf, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { binaryUuidBytes, binaryUuidLookup, writtenUuidBytes } from './mysql-binary-uuid.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { assertFilterFieldHasRemoteColumn } from './sql-driver-field-mapping.js';
@@ -964,8 +964,8 @@ export class FilterHelpersFacet {
             if (this.isMysql && table !== null) {
               const parent = readableIdsLeafObject(opValue);
               const key = this.remoteColumn(parent, 'id', 'id');
-              const bytes = (object: string, column: string) => ({ column, bytes: isBinaryUuidColumn(this.knex.client, object, column) });
-              lookup = binaryUuidLookup(this.knex, bytes(table, field), bytes(parent, key), readable);
+              const held = (object: string, column: string) => ({ column, form: binaryFormOf(this.knex.client, object, column) });
+              lookup = binaryUuidLookup(this.knex, held(table, field), held(parent, key), readable);
             }
             (builder as any)[mIn](lookup, readable);
             continue;
