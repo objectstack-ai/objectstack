@@ -102,6 +102,8 @@ vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }, Toaster: () => null }));
 
+// The wizard loads this on demand; loaded here, no case pays for it.
+import '@objectstack/metadata-core';
 import { suggestFieldTypeForSqlType } from '@objectstack/spec/data';
 import { toast } from 'sonner';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
