@@ -170,10 +170,11 @@ export const SysActivity = ObjectSchema.create({
      *     in `object.zod.ts` and is forwarded verbatim by `audit-writers.ts`
      *     (`if (milestone.type) activityType = milestone.type`) — a shipped,
      *     documented, author-facing channel into this column.
-     *  3. An app's own server-side action reaches the column directly
-     *     (`ctx.api.object('sys_activity').insert({ type: … })`). No grep of
-     *     THIS repository can see those; both measured sites live in
-     *     objectstack-ai/hotcrm (#11424, read at 5eee1bd).
+     *  3. An app's own server-side action reached the column directly
+     *     (`ctx.api.object('sys_activity').insert({ type: … })`) when this was
+     *     ruled; both measured sites lived in objectstack-ai/hotcrm (#11424,
+     *     read at 5eee1bd). plugin-security now refuses that insert, and the
+     *     rows such code stored before keep their values.
      *
      * So an author — most often an AI writing metadata — who read the option
      * list learned "another value will be rejected", which was false in three
@@ -387,8 +388,9 @@ export const SysActivity = ObjectSchema.create({
     }),
 
     // The activity door (`app-activity-door.ts`) stamps the app code that wrote
-    // an entry here. Every other writer leaves it empty: the platform's own,
-    // and, while it is still taken, an app's insert into this object.
+    // an entry here. The platform's own writers leave it empty, and so did an
+    // app's insert into this object, which is refused now: a row stored before
+    // that has none either.
     origin: Field.text({
       label: 'Origin',
       required: false,

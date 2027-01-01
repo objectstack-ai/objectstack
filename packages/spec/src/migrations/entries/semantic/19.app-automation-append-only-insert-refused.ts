@@ -24,7 +24,8 @@ export const entry: SemanticMigration = {
   reason:
     'The rows of an append-only object record what happened, and its owner writes them. 19.0 and 19.1 stored such an '
     + 'insert and logged once per kind and object that a coming release refuses it. The data middleware now refuses it '
-    + 'with `PERMISSION_DENIED` (403), as it already refused the change or delete of such a row. The body that writes '
+    + 'with `PERMISSION_DENIED` (403), as it already refused the change or delete of such a row. The refusal says what the automation may not do; '
+    + 'the server log names the owner. The body that writes '
     + 'is judged, not the one that set it off. A package that only extends the object is not its owner, and metadata '
     + 'stored in an environment is not the package\'s that ships the object. A run that waited and goes on, after a '
     + 'restart, with an older version of its flow is refused as well, because the version read back from the history '

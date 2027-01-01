@@ -870,6 +870,7 @@ export function registerAuthzMiddleware(
       opCtx,
       (object) => (typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined),
       ql?.registry,
+      (line) => ctx.logger.warn(line),
     );
     // [ADR-0095 D1 · ADR-0123 D2] The same elevation, judged by the same
     // predicate, is judged by the organization wall of the caller it runs

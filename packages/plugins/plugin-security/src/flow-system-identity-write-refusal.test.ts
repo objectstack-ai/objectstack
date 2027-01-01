@@ -686,7 +686,7 @@ describe("an elevated automation's insert into the platform's append-only object
       expect({ code: err?.code, status: err?.statusCode ?? err?.status, details: err?.details }).toEqual({
         code: 'PERMISSION_DENIED',
         status: 403,
-        details: { operation: 'insert', object: 'sys_activity', managedBy: 'append-only', reason: 'platform_object' },
+        details: { operation: 'insert', object: 'sys_activity', managedBy: 'append-only', reason: 'not_own_ledger' },
       });
       expect(await stored(engine, 'sys_activity', 'act_body')).toBe(null);
     }

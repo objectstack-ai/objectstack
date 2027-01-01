@@ -56,18 +56,25 @@ const BODIES: Record<string, (owner: AppAutomationOwner | undefined) => object> 
   flow: (owner) => withAppAutomationOwner({ isSystem: true, userId: 'u1', flowRunId: 'run_1' }, owner),
 };
 
-interface Refusal { code: string; status: number; message: string; details: Record<string, unknown> }
+interface Refusal { code: string; status: number; message: string; details: Record<string, unknown>; logged: string }
 /** What the middleware's check throws for the insert, or `undefined` where it lets it through. Over the real registry. */
 function refusalOf(reg: SchemaRegistry, object: string, context: object): Refusal | undefined {
+  const lines: string[] = [];
   try {
-    assertAppAutomationAppendOnlyInsertAllowed({ object, operation: 'insert', context }, (name) => reg.getObject(name) as never, reg);
-    return undefined;
+    assertAppAutomationAppendOnlyInsertAllowed({ object, operation: 'insert', context }, (name) => reg.getObject(name) as never, reg, (line) => lines.push(line));
   } catch (error) {
-    return error as Refusal;
+    expect(lines).toHaveLength(1);
+    const { code, status, message, details } = error as Refusal;
+    return { code, status, message, details, logged: lines[0]! };
   }
+  expect(lines).toEqual([]);
+  return undefined;
 }
-/** The refusal's envelope and its reason. */
-const refusedFor = (reason: string) => ({ code: 'PERMISSION_DENIED', status: 403, details: { operation: 'insert', managedBy: 'append-only', reason } });
+/** The refusal's one envelope, and the case its log line names. */
+const refusedFor = (reason: string) => ({
+  code: 'PERMISSION_DENIED', status: 403, details: { operation: 'insert', managedBy: 'append-only', reason: 'not_own_ledger' },
+  logged: expect.stringContaining(`(${reason})`),
+});
 const own = (reg: SchemaRegistry, object: string, context: object) => isOwnLedgerInsert(context, object, reg.getObject(object), reg);
 
 describe('1. the owner is the registry\'s fact, on both sides', () => {
@@ -172,32 +179,51 @@ describe('5. one rule, whatever kind of body inserts', () => {
   });
 });
 
-describe('6. the refusal names the object, its owner and the way out', () => {
-  const sentence = (object: string, owner: AppAutomationOwner | undefined) => {
+describe('6. one answer for every case; the log names the owners', () => {
+  const refused = (object: string, owner: AppAutomationOwner | undefined) => {
     const reg = registry();
     reg.registerObject(ledger('sys_activity') as never, 'com.objectstack.audit');
-    return refusalOf(reg, object, BODIES.action!(owner))!.message;
+    reg.registerObject(ledger('sys_email') as never, 'com.objectstack.email');
+    reg.registerObject(ledger('sys_audit_log') as never, 'com.objectstack.audit');
+    return refusalOf(reg, object, BODIES.action!(owner))!;
+  };
+  /** What the caller is told, with the object's name taken out. */
+  const told = (object: string, owner: AppAutomationOwner | undefined) => {
+    const { logged: _logged, ...answer } = refused(object, owner);
+    return JSON.stringify(answer).replaceAll(object, 'OBJECT');
   };
 
-  it('another owner: names the package that ships the object', () => {
-    const message = sentence('a_entry', shippedByPackage(B));
-    expect(message).toContain("'a_entry' belongs to package 'com.example.a', which ships it");
-    expect(message).toContain("write to an append-only object the app's own package declares");
+  it('another owner, a stored copy, an unknown source, an unknown or environment object and a platform ledger answer the same', () => {
+    const cases: ReadonlyArray<readonly [string, AppAutomationOwner | undefined]> = [
+      ['a_entry', shippedByPackage(B)], ['a_entry', storedInEnvironment(A)], ['a_entry', undefined],
+      ['a_made_here', shippedByPackage(A)], ['env_entry', shippedByPackage(A)], ['unattributed_entry', shippedByPackage(A)],
+      ['sys_audit_log', shippedByPackage(A)], ['sys_audit_log', undefined],
+    ];
+    const answers = new Set(cases.map(([object, owner]) => told(object, owner)));
+    expect([...answers]).toHaveLength(1);
+    const [answer] = answers;
+    expect(answer).toContain('only to an append-only object that its own app is known to own');
+    for (const word of [A, B, 'platform', 'environment', 'package', 'source']) expect(answer).not.toContain(word);
   });
 
-  it('an unknown source: says the source is not known, not that the object is somebody else\'s', () => {
-    const message = sentence('a_entry', undefined);
-    expect(message).toContain('the server does not know which app the code that writes comes from');
-    expect(message).not.toContain('the code that writes does not');
+  it.each([
+    ['a_entry', shippedByPackage(B), "(other_owner): the object belongs to package 'com.example.a' as shipped; the code that writes belongs to package 'com.example.b' as shipped."],
+    ['a_entry', storedInEnvironment(A), "belongs to package 'com.example.a' as shipped; the code that writes belongs to package 'com.example.a' as stored in this environment."],
+    ['a_entry', undefined, "(source_unknown): the object belongs to package 'com.example.a' as shipped; the code that writes belongs to an owner the server does not know."],
+    ['unattributed_entry', shippedByPackage(A), '(object_owner_unknown): the object belongs to an owner the server does not know;'],
+    ['env_entry', shippedByPackage(A), 'the object belongs to this environment, in no package;'],
+    ['sys_audit_log', shippedByPackage(A), '(platform_object): the object belongs to the platform;'],
+  ] as const)('the log line of %s, case %#, names the case and both owners', (object, owner, line) => {
+    expect(refused(object, owner).logged).toContain(line);
+    expect(refused(object, owner).logged).toContain(`'${object}' from an action body`);
   });
 
-  it('an object nobody is known to own, and one stored here', () => {
-    expect(sentence('unattributed_entry', shippedByPackage(A))).toContain("The owner of 'unattributed_entry' is not known to the server");
-    expect(sentence('env_entry', shippedByPackage(A))).toContain("'env_entry' belongs to this environment");
-  });
-
-  it('the activity feed: names its door', () => {
-    expect(sentence('sys_activity', shippedByPackage(A))).toMatch(/belongs to the platform.*ctx\.activity\.append/);
+  it('a platform ledger with a door of its own names it, by the name of the object alone', () => {
+    for (const owner of [shippedByPackage(A), undefined]) {
+      expect(refused('sys_activity', owner).message).toContain('ctx.activity.append');
+      expect(refused('sys_email', owner).message).toMatch(/ctx\.email\.send in the body of an action or a job .*notify node in a flow/);
+    }
+    expect(told('sys_activity', undefined)).toBe(told('sys_activity', shippedByPackage(A)));
   });
 });
 

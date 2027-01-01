@@ -309,29 +309,32 @@ export function assertAppAutomationAppendOnlyWriteAllowed(
 
 /** What the author does instead, for a platform ledger that has a door of its own. */
 const PLATFORM_LEDGER_DOOR: Readonly<Record<string, string>> = {
-  sys_email: 'Send mail with ctx.email.send in a body (capability email.send), or with a notify node in a flow.',
+  sys_email: 'Send mail with ctx.email.send in the body of an action or a job (capability email.send), or with a notify node in a flow.',
   sys_activity:
     'Add a timeline entry with ctx.activity.append in the body of a hook, an action or a job (capability activity.append).',
 };
 
-/** What each reason of {@link ledgerInsertRefusal} says, and the way out it has. */
-function insertRefusalText(object: string, { reason, owner }: LedgerInsertRefusal): string {
-  const own = "write to an append-only object the app's own package declares";
-  switch (reason) {
-    case 'platform_object':
-      return `'${object}' belongs to ${owner}, and only the platform service that owns it adds to it. `
-        + `${PLATFORM_LEDGER_DOOR[object] ?? `To keep a record of the app's own, ${own}.`}`;
-    case 'object_owner_unknown':
-      return `The owner of '${object}' is ${owner}, so no app's code is known to own it. `
-        + `Declare the object in the app's package, or ${own}.`;
-    case 'source_unknown':
-      return `'${object}' belongs to ${owner}, and the server does not know which app the code that writes comes from: `
-        + 'it was registered from code without a source, or it is an old version of a flow that a waiting run goes on with. '
-        + `Declare the action, hook, job or flow in the package that owns '${object}', or start the run again on the current flow.`;
-    case 'other_owner':
-      return `'${object}' belongs to ${owner}, and the code that writes does not. `
-        + `Either ${own}, or call an action or a flow of the owner that adds the row.`;
+/**
+ * The one answer of every refused insert. ⛔ It does not say which case of
+ * {@link ledgerInsertRefusal} it is, and names no owner: that is for the
+ * server's log ({@link insertRefusalLogLine}). What follows the object's name
+ * is a fact of the name alone.
+ */
+function insertRefusalText(object: string): string {
+  return 'An automation may add rows only to an append-only object that its own app is known to own. '
+    + "Call an action or a flow of the app that owns the object, or write to an append-only object the automation's own app declares."
+    + (PLATFORM_LEDGER_DOOR[object] ? ` ${PLATFORM_LEDGER_DOOR[object]}` : '');
+}
+
+/** What the server's log says of one refused insert: the case, the two owners, and what to change. */
+function insertRefusalLogLine(object: string, source: string, { reason, owner, writer }: LedgerInsertRefusal): string {
+  const said = `[Security] Refused an insert into the append-only object '${object}' from ${source} (${reason}): `
+    + `the object belongs to ${owner}; the code that writes belongs to ${writer}.`;
+  if (reason === 'source_unknown') {
+    return `${said} It was registered from code without a source, or it is an old version of a flow that a waiting run goes on with. `
+      + `Declare it in the package that owns '${object}', or start the run again on the current flow.`;
   }
+  return reason === 'object_owner_unknown' ? `${said} Declare the object in the app's package.` : said;
 }
 
 /**
@@ -339,7 +342,8 @@ function insertRefusalText(object: string, { reason, owner }: LedgerInsertRefusa
  * append-only object from app-authored automation's system elevation (the
  * elevation {@link elevationSource} names), unless the body that inserts is of
  * the app that owns the object. {@link isOwnLedgerInsert} decides, and nothing
- * else: an owner that is not established, on either side, is refused.
+ * else: an owner that is not established, on either side, is refused. The
+ * answer is one for every case; `log` gets the case and the owners.
  *
  * Called by the data middleware beside
  * {@link assertAppAutomationAppendOnlyWriteAllowed}, with the same asking
@@ -355,7 +359,8 @@ export function assertAppAutomationAppendOnlyInsertAllowed(
     context?: { isSystem?: unknown; flowRunId?: unknown } | null;
   },
   schemaOf: (object: string) => { managedBy?: unknown } | null | undefined,
-  registry?: Partial<ObjectOwnerRegistry>,
+  registry: Partial<ObjectOwnerRegistry> | undefined,
+  log: (line: string) => void,
 ): void {
   const source = elevationSource(opCtx?.context);
   if (!source || opCtx.operation !== 'insert') return;
@@ -364,12 +369,12 @@ export function assertAppAutomationAppendOnlyInsertAllowed(
   const schema = schemaOf(object);
   if (schema?.managedBy !== APPEND_ONLY_BUCKET) return;
   if (isOwnLedgerInsert(opCtx.context, object, schema, registry)) return;
-  const refusal = ledgerInsertRefusal(opCtx.context, object, schema, registry);
+  log(insertRefusalLogLine(object, SUBJECT[source], ledgerInsertRefusal(opCtx.context, object, schema, registry)));
   throw new PermissionDeniedError(
     `[Security] Access denied: 'insert' on '${object}' from ${SUBJECT[source]} is refused — ` +
       `'${object}' is append-only (managedBy: 'append-only'): only its owner adds to it, and ${ELEVATION[source]} does not lift that. ` +
-      insertRefusalText(object, refusal),
-    { operation: 'insert', object, managedBy: APPEND_ONLY_BUCKET, reason: refusal.reason },
+      insertRefusalText(object),
+    { operation: 'insert', object, managedBy: APPEND_ONLY_BUCKET, reason: 'not_own_ledger' },
   );
 }
 

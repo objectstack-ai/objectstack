@@ -26,7 +26,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
@@ -209,18 +209,25 @@ describe('an app inserts into its own append-only object', () => {
     expect(added).toHaveLength(1);
     return added[0];
   }
-  /** Runs `act`: its insert into `object` is refused as `kind`'s, for `why`, and no row is added. */
-  async function isRefused(act: () => Promise<Answer>, object: string, kind: string, why: RegExp = /and the code that writes does not/, where: Record<string, unknown> = {}): Promise<void> {
+  /** Runs `act`: its insert into `object` is refused as `kind`'s, in the one answer of every case, the log names the case `why`, and no row is added. */
+  async function isRefused(act: () => Promise<Answer>, object: string, kind: string, why = 'other_owner', where: Record<string, unknown> = {}): Promise<void> {
     const before = await rows(object, where);
-    const answer = await act();
+    const lines: string[] = [];
+    const spies = ([process.stdout, process.stderr] as const).map((stream) => vi.spyOn(stream, 'write').mockImplementation(((chunk: unknown) => {
+      lines.push(String(chunk));
+      return true;
+    }) as never));
+    const answer = await act().finally(() => spies.forEach((spy) => spy.mockRestore()));
     expect(answer.ok, answer.text).toBe(false);
     if (kind === 'action' || kind === 'hook') expect(answer.status, answer.text).toBe(403);
     if (kind !== 'job') expect(answer.text).toContain('PERMISSION_DENIED');
     expect(answer.text).toMatch(new RegExp(`'insert' on '${object}' from an? ${kind}`));
-    expect(answer.text).toMatch(why);
+    expect(answer.text).toContain('only to an append-only object that its own app is known to own');
+    expect(answer.text).not.toMatch(/belongs to|other_owner|platform_object|_unknown/);
+    expect(lines.join('')).toMatch(new RegExp(`Refused an insert into the append-only object '${object}' from an? ${kind}.*\\(${why}\\): the object belongs to `));
     expect(await rows(object, where)).toEqual(before);
   }
-  const SOURCE_UNKNOWN = /the server does not know which app the code that writes comes from/;
+  const SOURCE_UNKNOWN = 'source_unknown';
 
   /** How each kind of body is started, and the word the refusal names it by. */
   const START: Record<string, (from: string, to: string, ledgerName?: string) => Promise<Answer>> = {
@@ -374,13 +381,13 @@ describe('an app inserts into its own append-only object', () => {
       await save('new version');
       await boot();
       await isRefused(goOn, `${C}_open`, 'flow', SOURCE_UNKNOWN);
-      // The remedy the refusal names: the same flow, started again.
+      // The remedy the log names: the same flow, started again.
       await posts(await waiting(`${C}_waits`), `${C}_open`, 'new version');
     }, 120_000);
   });
 
   it("sys_audit_log is the platform's: an app's insert is refused, and the platform records the app's writes as before", async () => {
-    await isRefused(() => ask('POST', '/actions/ownla_doc/ownla_audit', {}), 'sys_audit_log', 'action', /'sys_audit_log' belongs to the platform/,
+    await isRefused(() => ask('POST', '/actions/ownla_doc/ownla_audit', {}), 'sys_audit_log', 'action', 'platform_object',
       // The platform's own row about the invocation is another one.
       { action: 'create', object_name: 'ownla_doc' });
     await send('POST', '/actions/ownla_doc/ownla_touch_plain', {});

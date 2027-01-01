@@ -28,7 +28,7 @@
  *
  * The one reader of the rule: the refusal of the inserts it does not cover
  * (`assertAppAutomationAppendOnlyInsertAllowed`) asks it, ⛔ never a second
- * spelling. {@link ledgerInsertRefusal} only words that refusal.
+ * spelling. {@link ledgerInsertRefusal} only words the log line of that refusal.
  */
 
 import { appAutomationOwnerOf, sameAppAutomationOwner, shippedByPackage, storedInEnvironment, type AppAutomationOwner } from '@objectstack/core';
@@ -103,7 +103,7 @@ export function isOwnLedgerInsert(
   return sameAppAutomationOwner(body, owner) && !platform;
 }
 
-/** Why an insert that {@link isOwnLedgerInsert} does not cover is refused, for the refusal's sentence and details. */
+/** Why an insert that {@link isOwnLedgerInsert} does not cover is refused, for the server's log. ⛔ Never for the caller's answer. */
 export interface LedgerInsertRefusal {
   /**
    * `platform_object`: the platform's ledger. `object_owner_unknown`,
@@ -113,16 +113,21 @@ export interface LedgerInsertRefusal {
   reason: 'platform_object' | 'object_owner_unknown' | 'source_unknown' | 'other_owner';
   /** Whose the object is, in words. */
   owner: string;
+  /** Whose the body that writes is, in words. */
+  writer: string;
 }
 
-const inWords = ({ packageId, stored }: AppAutomationOwner): string =>
-  packageId === null
-    ? 'this environment (an object created here, in no package)'
+const inWords = (owner: AppAutomationOwner | undefined): string => {
+  if (!owner) return 'an owner the server does not know';
+  const { packageId, stored } = owner;
+  return packageId === null
+    ? 'this environment, in no package'
     : stored
       ? `package '${packageId}' as stored in this environment`
-      : `package '${packageId}', which ships it`;
+      : `package '${packageId}' as shipped`;
+};
 
-/** Words the refusal of an insert {@link isOwnLedgerInsert} answered `false` for. Decides nothing. */
+/** Words, for the log, the refusal of an insert {@link isOwnLedgerInsert} answered `false` for. Decides nothing. */
 export function ledgerInsertRefusal(
   context: unknown,
   object: string,
@@ -130,7 +135,6 @@ export function ledgerInsertRefusal(
   registry: Partial<ObjectOwnerRegistry> | undefined,
 ): LedgerInsertRefusal {
   const { body, object: owner, platform } = ownersOf(context, object, schema, registry);
-  if (platform) return { reason: 'platform_object', owner: 'the platform' };
-  if (!owner) return { reason: 'object_owner_unknown', owner: 'not known to the server' };
-  return { reason: body ? 'other_owner' : 'source_unknown', owner: inWords(owner) };
+  const reason = platform ? 'platform_object' : !owner ? 'object_owner_unknown' : body ? 'other_owner' : 'source_unknown';
+  return { reason, owner: platform ? 'the platform' : inWords(owner), writer: inWords(body) };
 }

@@ -578,7 +578,8 @@ From 19.2, any other insert by an app's automation is refused with
 `403 PERMISSION_DENIED`: into a platform ledger, into another app's, and where the
 platform cannot tell whose code writes. 19.1 stored such a row and logged
 `[Security] Deprecated: inserting into …` once, so search the log of a 19.1 server
-before you upgrade. Instead:
+before you upgrade. The refusal says what the automation may not do; the server log
+names the owner. Instead:
 
 - send mail with `ctx.email.send`, and add a timeline entry with `ctx.activity.append`;
 - declare a ledger of your own for your app's records;
