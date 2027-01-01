@@ -584,7 +584,7 @@ describe('a subtraction, and what is around it', () => {
   it.each([
     ['the length itself', SPAN], ['the other order', `${COMPUTED} - today()`], ['in an arm', `record.a > 1 ? ${SPAN} : duration("0h")`],
     ['two of them added', `(${SPAN}) + (${SPAN})`], ['bound to a name', `cel.bind(x, ${SPAN}, x)`],
-    ['a list', `[duration("1h"), ${SPAN}]`], ['a list a macro makes', 'record.rows.map(r, r.d - today())'], ['a map', `{"spans": [${SPAN}]}`],
+    ['a list', `[${SPAN}, ${SPAN}]`], ['a list a macro makes', 'record.rows.map(r, r.d - today())'], ['a map', `{"spans": [${SPAN}]}`],
   ])('no length of time comes out as the whole value of a formula: %s', (_name, source) => {
     for (const ahead of ['', 'coalesce(record.nil, record.d) <= today() ? ', 'record.rows.exists(r, r.d == today()) ? ']) {
       const whole = ahead ? `${ahead}dyn(${source}) : dyn(${source})` : source;
