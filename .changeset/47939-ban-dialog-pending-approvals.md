@@ -1,14 +1,14 @@
 ---
-"@objectstack/core": minor
-"@objectstack/rest": minor
-"@objectstack/client": minor
-"@object-ui/app-shell": minor
-"@object-ui/i18n": minor
+'@objectstack/core': minor
+'@objectstack/rest': minor
+'@objectstack/client': minor
+'@object-ui/app-shell': minor
+'@object-ui/i18n': minor
 ---
 
-The ban dialog counts the approval requests waiting on the person and can hand them over
+feat(core,rest,client,app-shell): the ban dialog counts the approval requests waiting on the person and can hand them over
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 An administrator who bans a leaver now sees how many approval requests wait for that person, beside the records they hold, and the optional hand-over moves both to somebody else. Each request is reassigned under the rules of the Reassign action: the administrator needs the authority to reassign it, the new approver is notified, and the history records it. A request that may not go to the chosen person stays and is listed with the reason.
