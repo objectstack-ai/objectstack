@@ -198,6 +198,14 @@ describe('the hand-over', () => {
     expect(await moves(row.id)).toMatchObject([{ reassign_from: slot, reassign_to: 'bob' }]);
   });
 
+  it.each(['ann', 'ann@example.test'])('a request that holds a person twice loses the place `from` spells: %s', async (was) => {
+    const row = await waiting('ann', 'ann@example.test');
+    expect((await slateOf(row.id)).sort()).toEqual(['ann', 'ann@example.test']);
+    expect((await run('follow', row, { was })).ok).toBe(true);
+    expect((await slateOf(row.id)).sort()).toEqual(['ann', 'ann@example.test', 'bob'].filter((slot) => slot !== was));
+    expect(await moves(row.id)).toMatchObject([{ reassign_from: was, reassign_to: 'bob' }]);
+  });
+
   it.each([['ann', 'ann@example.test'], ['ann@example.test', 'ann']])(
     'a place held as %s does not move to the same person named as %s', async (slot, now) => {
       const row = await waiting(slot);

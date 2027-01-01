@@ -1568,7 +1568,9 @@ the app a record-change flow with an `approval_reassign` step:
 
 The step does what the *Reassign* action does: the previous approver can no
 longer decide, the new one is notified, and the history of the request holds a
-`reassign` row. It does not pause the run.
+`reassign` row. It does not pause the run. A request that holds one person twice,
+by user id and by email, loses one of the two places per step, and that person
+can still decide in the other.
 
 | Key | |
 | :--- | :--- |

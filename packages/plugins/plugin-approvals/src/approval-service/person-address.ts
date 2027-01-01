@@ -75,12 +75,15 @@ export async function accountOfAddress(deps: CurrentMembersDeps, address: string
 /**
  * The account `address` names, by its id or by an e-mail address
  * ({@link accountOfAddress}); `undefined` where it names none. A `kind:value`
- * address names no account. A failed read throws.
+ * address names no account. An id is the one spelled exactly as written: the
+ * text decides, not the store's comparison. A failed read throws.
  */
 export async function accountNamedBy(deps: CurrentMembersDeps, address: string): Promise<AddressedAccount | undefined> {
   const named = address.trim();
   if (!named || named.includes(':')) return undefined;
-  return isEmailAddress(named) ? accountOfAddress(deps, named) : (await accountsBy(deps, { id: named }, 1))[0];
+  return isEmailAddress(named)
+    ? accountOfAddress(deps, named)
+    : (await accountsBy(deps, { id: named }, MEMBER_SCREEN_READ_LIMIT)).find((account) => account.id === named);
 }
 
 /** The accounts whose `email` answers `email`, an exact value or an operator. */
