@@ -48,7 +48,7 @@ const LANDED_KEY: TestObject = {
 
 const AUDIT_LOG: TestObject = {
     name: 'sys_audit_log', managedBy: 'engine-owned', pkg: 'com.sys',
-    fields: { object_name: NAME, action: NAME, record_id: NAME, user_id: NAME },
+    fields: { object_name: NAME, action: NAME, record_id: NAME, user_id: NAME, new_value: NAME },
 };
 
 /**
@@ -488,5 +488,24 @@ describe('deleteSampleRows: the same purge, for rows named by id', () => {
         expect(purge).toEqual({ deleted: 2, skipped: 0, errors: 0, kept: { count: 1, holdingRecords: 1, needed: 0 } });
         expect(await names(ql, account)).toEqual(['Held']);
         expect(await names(ql, line)).toEqual(['Mine']);
+    });
+});
+
+describe('a sample with no recorded id, in an object registered under a prefixed name (#47862)', () => {
+    it.each(['account', 'smp__account'])('is found in the audit log when the dataset says %s', async (object) => {
+        const ql = await boot([{ name: 'smp__account', fields: { name: NAME, city: NAME } }]);
+        // The audit log's writer copies the name the engine gives a hook.
+        ql.registerHook('afterInsert', async (ctx: any) => {
+            if (ctx.object.startsWith('sys_')) return;
+            await ql.insert('sys_audit_log', {
+                object_name: ctx.object, action: 'create', record_id: String(ctx.result.id), organization_id: 'org_a', new_value: JSON.stringify(ctx.result),
+            }, { context: SYSTEM });
+        });
+        await ql.insert(object, { name: 'Acme', city: 'Oslo', organization_id: 'org_a' }, { context: SYSTEM });
+        expect(await ql.find('sys_audit_log', { context: SYSTEM })).toHaveLength(1);
+
+        const graph = { insertOrder: [object], nodes: [{ object, dependsOn: [], references: [] }] };
+        const datasets: PurgeSeedDataset[] = [{ object, externalId: 'name', records: [{ name: 'Acme', city: 'Oslo' }] }];
+        expect(await countSeedRows({ engine: ql, datasets, graph, report: vi.fn() })).toMatchObject({ count: 1 });
     });
 });

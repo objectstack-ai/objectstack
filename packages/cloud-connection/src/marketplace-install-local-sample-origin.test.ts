@@ -115,13 +115,6 @@ describe('who created a row that carries a sample\'s key', () => {
         expect(await originOf(engineOver({ acc: [{ ...ACME, created_at }], [LANDED]: [landed('r1')] }))).toBe('unclear');
     });
 
-    it('an object the datasets name by its short name is found in the audit log under its registered one', async () => {
-        const engine = engineOver({ acc: [{ ...ACME }], [LANDED]: [], [AUDIT]: [{ ...created('r1', SEEDED), object_name: 'crm__acc' }] });
-        const { getObject } = engine.registry;
-        engine.registry.getObject = (name: string) => (name === 'acc' ? { name: 'crm__acc', fields: {} } : getObject(name));
-        expect(await originOf(engine)).toBe('sample');
-    });
-
     it('the recorded id, and the audit log cannot be read: unclear', async () => {
         expect(await originOf(engineOver({ acc: [{ ...ACME }], [LANDED]: [landed('r1')] }, [AUDIT]))).toBe('unclear');
     });

@@ -40,6 +40,7 @@
 
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { isSeedRecordAsCreated, SEED_LANDED_KEY_OBJECT, seedLandedKey } from '@objectstack/metadata-protocol';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import { isMissingTableError } from '@objectstack/types';
 
 /** The seed created it, somebody else did, or neither can be shown. */
@@ -164,8 +165,8 @@ export async function readSampleOrigins(input: {
     const creations = new Map<string, Creation>();
     let unread: string | undefined;
     try {
-        // The log names an object as the registry does, a dataset may use its short name.
-        const logged = { object_name: definition?.name ?? object, action: 'create' };
+        // The log names an object by its storage name, as the engine hands it to every hook.
+        const logged = { object_name: StorageNameMapping.resolveTableName({ name: definition?.name ?? object }), action: 'create' };
         const entries = await rowsAbout(AUDIT_LOG_OBJECT, 'record_id', [...undecided, ...replaced], logged,
             ['record_id', 'user_id', 'actor', 'new_value', 'created_at']);
         if (entries === undefined) unread = 'this runtime keeps no audit log';
