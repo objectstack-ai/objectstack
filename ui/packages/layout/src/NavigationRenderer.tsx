@@ -1085,9 +1085,9 @@ export function navRecordIdFromData(value: unknown): string | null {
 
 /**
  * An `object` entry's `recordId` with its template variables substituted, or
- * `null` when one has no value. `{data}` is the entry's own bound value where
- * the entry declares a `dataSource`; on any other entry it stays a context
- * selector's id, as every other `{name}` is.
+ * `null` when one has no value. `{data}` is the entry's own bound value. An entry
+ * that writes it with no `dataSource` is refused by the spec; one stored before
+ * that rule has no value for it, as for any name nothing fills.
  */
 function resolveNavRecordId(item: NavigationItem, raw: string, ctx: NavTemplateContext | undefined): string | null {
   if (!navRecordIdReadsData(item)) return applyNavTemplate(raw, ctx);

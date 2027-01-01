@@ -134,8 +134,8 @@ implementation detail:
    **email-verified** `sys_user` row — is sufficient under every posture. An
    **`admin_full_access` grant owned by the Default Organization** is
    sufficient only under `single`; a grant owned by no organization anchors
-   nothing in any posture, and under the walled postures (`group` /
-   `isolated`) no grant is an anchor — the set it names still grants what any held set grants, but it
+   nothing in any posture, and under the walled posture
+   (`isolated`) no grant is an anchor — the set it names still grants what any held set grants, but it
    confers no `PLATFORM_ADMIN` standing, so there standing comes from
    configuration alone. See
    [who holds `admin_full_access`](/docs/permissions/permission-sets#built-in-permission-sets)
@@ -274,7 +274,7 @@ only what it owns:
   environment's definition ledger (`sys_metadata`), served from the registry
   beside the packages' sets. No row mirrors it: the `sys_permission_set`
   object is no longer registered, so no data route serves one. The save
-  requires `manage_metadata`; under a `group` or `isolated` tenancy posture it
+  requires `manage_metadata`; under the `isolated` tenancy posture it
   is the platform operator's, and anyone else is refused `403`.
   The name is the item's identity, so there is no rename — clone instead. A
   delete cannot remove a set a package ships: its definition stays served from

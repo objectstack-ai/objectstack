@@ -301,10 +301,21 @@ describe('`recordId: \'{data}\'` — the entry\'s own bound value (objectstack#4
     expect(resolveActiveNavItem([SYSTEM], `${BASE}/env`, '', BASE, bound(value))).toBeNull();
   });
 
-  it('reads only the entry\'s own binding: with no `dataSource`, `{data}` stays a context selector\'s id', () => {
+  it('reads only the entry\'s own binding: a context value named `data` never stands in for it', () => {
     const { dataSource: _own, ...plain } = SYSTEM;
-    expect(resolveHref(plain, BASE, { ...bound('env_1'), contextValues: { data: 'ctx_9' } }).href).toBe(`${BASE}/env/record/ctx_9`);
+    // Refused by the spec (objectstack#43544); stored before the rule, it reads no binding.
+    expect(resolveHref(plain, BASE, bound('env_1')).href).toBe(`${BASE}/env`);
     expect(resolveHref(SYSTEM, BASE, { ...bound('env_1'), contextValues: { data: 'ctx_9' } }).href).toBe(`${BASE}/env/record/env_1`);
+  });
+});
+
+describe('the two session variables are never a context selector\'s value (objectstack#46060)', () => {
+  it.each(['current_user_id', 'current_org_id'])('`{%s}` resolves from the session, whatever a selector of that name holds', (name) => {
+    const item: NavigationItem = { id: 'nav_mine', type: 'object', label: 'Mine', objectName: 'lead', filters: { owner: `{${name}}` } };
+    const contextValues = { [name]: 'picked' };
+    const session = { currentUserId: 'session_value', currentOrgId: 'session_value' };
+    expect(resolveHref(item, BASE, { ...session, contextValues }).href).toBe(`${BASE}/lead/data?filter%5Bowner%5D=session_value`);
+    expect(resolveHref(item, BASE, { contextValues }).href).toBe(`${BASE}/lead/data`);
   });
 });
 

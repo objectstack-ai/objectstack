@@ -20,6 +20,7 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { confirmUnsavedTabSwitch } from '../../chrome/unsavedEdits.js';
 import {
   ITEM_TOOL_TAB_PARAM,
   itemToolAddress,
@@ -107,11 +108,17 @@ export function useObjectDesignerTab(tools: readonly ItemToolTab[]): ObjectDesig
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, inAddress]);
 
+  // objectstack#46635 — an edit the open tab holds itself (a new validation
+  // rule that is not complete yet) is asked about before the tab goes.
+  const select = React.useCallback((next: string | null) => {
+    if (next === address) return;
+    confirmUnsavedTabSwitch(() => setChoice(next));
+  }, [address]);
   const selectView = React.useCallback((view: ObjectDesignerView) => {
-    setChoice(objectDesignerTabAddress({ view, tool: null }));
-  }, []);
+    select(objectDesignerTabAddress({ view, tool: null }));
+  }, [select]);
   const selectTool = React.useCallback((tool: ItemToolLocation) => {
-    setChoice(itemToolAddress(tool));
-  }, []);
+    select(itemToolAddress(tool));
+  }, [select]);
   return { location, address, selectView, selectTool };
 }

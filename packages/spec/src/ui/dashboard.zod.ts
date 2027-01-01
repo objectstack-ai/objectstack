@@ -583,16 +583,14 @@ export function checkDashboardWidgetStageOrder(
  * The widget `type`s that render exactly ONE number — the metric FAMILY.
  *
  * Read off `ChartTypeSchema`'s own "Performance (single value)" group, which
- * is the taxonomy's word for the same set: `metric`/`kpi` render a number and
- * `gauge`/`solid-gauge`/`bullet` "render a value today and gain a dial when a
- * gauge renderer lands". A dial is still one value; nothing in the group has a
- * second mark to put a second measure on.
+ * is the taxonomy's word for the same set: the console draws each of the five
+ * as one plain number tile, with no dial and no target band, so nothing in the
+ * group has a second mark to put a second measure on.
  *
  * Declared here beside the check rather than exported from `chart.zod.ts`: the
  * taxonomy groups by RENDERER FAMILY in a comment, and a comment is not a set.
- * Widening it later (a real gauge that draws a target band, say) is a one-line
- * edit here plus a relaxation of this rule — the direction that costs an author
- * nothing.
+ * Taking a type out of the set is a one-line edit here plus a relaxation of
+ * this rule — the direction that costs an author nothing.
  */
 const SINGLE_MEASURE_WIDGET_TYPES = ['metric', 'kpi', 'gauge', 'solid-gauge', 'bullet'] as const;
 
