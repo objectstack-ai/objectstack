@@ -615,6 +615,22 @@ describe('notify records the package its email template resolves from (ADR-0150 
         expect(await send(['team:ops', 'queue_of:lead:l1'], true)).toEqual([['team:ops', 'queue_of:lead:l1'], undefined]);
     });
 
+    it('the guarded home-queue recipient the guide teaches names the queue, and with none adds no recipient', async () => {
+        const home = { dialect: 'cel', source: "isBlank(record.queue) ? null : 'queue:' + record.queue" };
+        const run = async (recipients: unknown, queue: unknown) => {
+            messaging.emitted.length = 0;
+            engine.registerFlow('notify_flow', notifyFlow({ recipients, title: 'Claimed' }));
+            const result = await engine.execute('notify_flow', { record: { id: 'case_1', owner_id: 'usr_7', queue } } as any);
+            return { result, audience: messaging.emitted[0]?.audience };
+        };
+        expect((await run(home, 'lead_intake')).audience).toEqual(['queue:lead_intake']);
+        expect((await run([home, 'usr_7'], null)).audience).toEqual(['usr_7']);
+        // Left with nobody at all, the step fails, so the guide guards the start condition too.
+        const alone = await run(home, null);
+        expect(alone.result.success).toBe(false);
+        expect(alone.audience).toBeUndefined();
+    });
+
     it('CONTROL — the inline path names no caller package even from a package\'s own body', async () => {
         engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Hi' }), { source: 'package', packageId: P } as never);
         const result = await engine.execute('notify_flow');

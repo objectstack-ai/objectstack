@@ -694,14 +694,17 @@ describe('queue: and queue_of: — the members of an ownership queue (ADR-0142)'
     };
 
     /** A resolver over that directory. */
-    function build(members: Record<string, string[] | Error> | null, opts: { failRecord?: boolean } = {}) {
+    function build(members: Record<string, string[] | Error> | null, opts: { failRecord?: boolean; memberships?: 'no rows' | 'no object' | 'fails' } = {}) {
         const warns: string[] = [];
         const reads: any[] = [];
         const engine = {
             getSchema: (object: string) => SCHEMAS[object],
             async find(object: string, query: any) {
+                if (object === 'sys_member' && opts.memberships === 'fails') throw new Error('locked');
+                if (object === 'sys_member' && opts.memberships === 'no object') throw new Error('no such table: sys_member');
                 const where = Object.entries(query?.where ?? {}).filter(([key]) => key !== 'organization_id');
-                const rows = (DIRECTORY[object] ?? []).filter((row) => where.every(([key, want]: [string, any]) =>
+                const table = object === 'sys_member' && opts.memberships === 'no rows' ? [] : DIRECTORY[object] ?? [];
+                const rows = table.filter((row) => where.every(([key, want]: [string, any]) =>
                     want?.$in ? want.$in.includes(row[key]) : row[key] === want));
                 return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
             },
@@ -728,6 +731,30 @@ describe('queue: and queue_of: — the members of an ownership queue (ADR-0142)'
         expect(calls).toEqual([['lead_intake', 'org_a', { purpose: 'addressing', onFailedRead: 'refuse' }]]);
         expect(warns).toHaveLength(1);
         expect(warns[0]).toContain("'u_out'");
+    });
+
+    it('queue: a member row that names no person, by an address or an unknown id, is no recipient and is logged', async () => {
+        const { resolver, warns } = build({ lead_intake: ['u_a', 'desk@example.com', 'u_deleted'], text_only: ['desk@example.com'] });
+        expect(await resolver.resolve('queue:lead_intake', IN_A)).toEqual(['u_a']);
+        expect(warns).toHaveLength(1);
+        expect(warns[0]).toContain("('desk@example.com', 'u_deleted')");
+        expect(await resolver.resolve('queue:text_only', IN_A)).toEqual([]);
+        expect(warns).toHaveLength(2);
+    });
+
+    it('queue: a deployment that keeps no memberships still reaches the users in a queue, and only them', async () => {
+        for (const keeps of ['no rows', 'no object'] as const) {
+            const { resolver, warns } = build({ lead_intake: ['u_a', 'u_b', 'desk@example.com', 'u_deleted'] }, { memberships: keeps });
+            expect(await resolver.resolve('queue:lead_intake', IN_A), keeps).toEqual(['u_a', 'u_b']);
+            expect(warns).toHaveLength(1);
+        }
+    });
+
+    it('queue: a membership read that fails confirms nobody, and is not logged as "no members"', async () => {
+        const { resolver, warns } = build({ lead_intake: ['u_a'] }, { memberships: 'fails' });
+        expect(await resolver.resolve('queue:lead_intake', IN_A)).toEqual([]);
+        expect(warns).toHaveLength(1);
+        expect(warns[0]).toContain('could not be read');
     });
 
     it('queue: is read from the package the audience was written in; the queue of a record is not', async () => {
