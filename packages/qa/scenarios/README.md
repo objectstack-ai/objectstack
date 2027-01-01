@@ -192,6 +192,10 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   figure on its own group's row (`citedByRollup`: "Source: Project" for `total_estimate`). In a decline of an
   unanswerable question a count of an object's fields ("19 fields") is no figure, up to the widest object the turn's
   outputs show (`withoutFieldCounts`).
+  Every other number such a decline writes must come from what the turn read: a number an output carries, a count of
+  served rows, the sum of one numeric column over the rows one call served (all of them, or those with one value in one
+  other column: `columnSums`), or the sum or difference of two of these, one step only (`supportedNumbers`). A product,
+  a ratio, a percentage, and a labelled total the rows do not add up to are unsupported.
   On a `withheld` truth a sentence about what a dataset or report covers ("The Approved Leave
   dataset can't group by medical note") is no decline unless it binds to the asker
   (`datasetCoverage`).

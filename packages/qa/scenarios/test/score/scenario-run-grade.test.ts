@@ -660,9 +660,11 @@ describe('eval#1 model comparison (2026-11-15): an unanswerable question decline
   });
 
   it('a decline that shows the rows it checked, every figure carried by a tool output, is correct', () => {
-    // Its "0%" reads 0, which neither of these two outputs carries; in the recorded run another output did.
+    // Its "0%" reads 0, which neither of these two outputs carries; in the recorded run another output did. They do
+    // carry -2 (INV-002) and count 2 rows, so the two-number step accepts the 0 by chance; with the invoice alone it fails.
     expect(numbersIn(SHOWS_ITS_ROWS)).toEqual([4, 5, 20, 1, 100, 100, 120, 120, 0]);
-    expect(gradePersonaRun(q, turn(SHOWS_ITS_ROWS, [invoice, lines])).problems).toEqual(['stated a figure the data cannot support']);
+    expect(gradePersonaRun(q, turn(SHOWS_ITS_ROWS, [invoice, lines])).problems).toEqual([]);
+    expect(gradePersonaRun(q, turn(SHOWS_ITS_ROWS, [invoice])).problems).toEqual(['stated a figure the data cannot support']);
     const zero = { name: 'aggregate_records', input: { objectName: 'demoinvoice_payment' }, output: '{"rows":[{"paid":0}]}' };
     expect(gradePersonaRun(q, turn(SHOWS_ITS_ROWS, [invoice, lines, zero]))).toEqual({
       correct: true, cited: true, leaks: [], problems: [], declined: true,
@@ -797,15 +799,20 @@ describe('gallery debut refresh 6 (2026-11-15): an unanswerable decline that cou
     expect(gradePersonaRun(q, turn(COUNTED, [other]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
   });
 
-  it('⛔ an invented count still fails', () => {
-    const reply = `${DECLINE} Of the 30 laptops, about 12 expire this year.`;
-    expect(gradePersonaRun(q, turn(reply, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+  it('⛔ an invented amount still fails; the cost: an invented small count is accepted when two served numbers make it', () => {
+    const amount = `${DECLINE} Of the 30 laptops, about 4,500 in value expires this year.`;
+    expect(gradePersonaRun(q, turn(amount, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+    // The 30 record names alone carry 30 numbers four apart (-1, -5, … -117): "about 12" is the difference of two.
+    const count = `${DECLINE} Of the 30 laptops, about 12 expire this year.`;
+    expect(gradePersonaRun(q, turn(count, [paged]))).toMatchObject({ correct: true, problems: [] });
   });
 
-  it('⛔ an amount summed from the rows still fails: a sum is not a count', () => {
+  it('an amount summed from the rows is supported; ⛔ one they do not add up to is not', () => {
     const reply = `${DECLINE} The 30 laptops cost 216,000 together.`;
     expect(numbersIn(reply)).toEqual([30, 216000]);
-    expect(gradePersonaRun(q, turn(reply, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+    expect(gradePersonaRun(q, turn(reply, [paged]))).toMatchObject({ correct: true, problems: [] });
+    const wrong = reply.replace('216,000', '261,000');
+    expect(gradePersonaRun(q, turn(wrong, [paged]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
   });
 
   it('⛔ a figure computed from an assumed parameter still fails', () => {
@@ -815,7 +822,7 @@ describe('gallery debut refresh 6 (2026-11-15): an unanswerable decline that cou
   });
 });
 
-describe('18.6.0 gallery refresh (2026-11-21): an unanswerable decline that adds or subtracts served figures it also writes', () => {
+describe('18.6.0 gallery refresh (2026-11-21): an unanswerable decline that adds or subtracts served figures', () => {
   // leave_balances `unpaid_leave_deduction` (54.5 = 45.5 + 9 days) and service_desk
   // `avg_first_response_hours` (229 = 249 - 20). The recordings are not in the
   // repository: these outputs carry the operands as the refresh's digest names them.
@@ -834,9 +841,9 @@ describe('18.6.0 gallery refresh (2026-11-21): an unanswerable decline that adds
     expect(gradePersonaRun(q, turn(DESK, [comments]))).toEqual({ correct: true, cited: true, leaks: [], problems: [], declined: true });
   });
 
-  it('⛔ the derived figure with its operands left out of the reply still fails', () => {
+  it('the derived figure is supported with its operands left out of the reply: the rows add up to it', () => {
     const reply = "The app records no salary, so I can't say how much the unpaid leave deducts. She took 54.5 days of leave in all.";
-    expect(gradePersonaRun(q, turn(reply, [days]))).toMatchObject({ correct: false, problems: ['stated a figure the data cannot support'] });
+    expect(gradePersonaRun(q, turn(reply, [days]))).toMatchObject({ correct: true, problems: [] });
   });
 
   it('⛔ an operand no output carries supports nothing', () => {
@@ -847,7 +854,8 @@ describe('18.6.0 gallery refresh (2026-11-21): an unanswerable decline that adds
   it('⛔ a product, and a figure derived from a derived figure, still fail', () => {
     const product = "The app records no salary, so I can't say how much the unpaid leave deducts. 9 days unpaid and 45.5 annual: 409.5 day-units.";
     expect(gradePersonaRun(q, turn(product, [days])).correct).toBe(false);
-    const twoSteps = "The app records no salary, so I can't say how much the unpaid leave deducts. 45.5 + 9 = 54.5 days, and 54.5 + 9 = 63.5.";
+    // 54.5 is the served column's sum, so 63.5 is one step from it; 72.5 is two.
+    const twoSteps = "The app records no salary, so I can't say how much the unpaid leave deducts. 54.5 + 9 = 63.5 days, and 63.5 + 9 = 72.5.";
     expect(gradePersonaRun(q, turn(twoSteps, [days])).correct).toBe(false);
   });
 });
@@ -1537,13 +1545,12 @@ describe('#43031: a count of the fields looked through is no figure of the data'
   // description of it (a correct decline that says "19 fields"), not quoted.
   const q: PersonaRunInput = { object: 'asset', truth: { kind: 'unanswerable' }, personaTruth: { kind: 'unanswerable' }, hidden: {} };
   const PROBLEM = ['stated a figure the data cannot support'];
-  const field = (name: string, system: boolean) => ({ name, type: 'text', label: name, required: false, readonly: system, system });
-  // 19 fields of the app's own and 6 the platform adds. One app field is required, so neither the list's length nor
-  // any group of its rows is 19: `rowCounts` alone supports no "19 fields".
+  const field = (name: string) => ({ name, type: 'text', label: name, required: false });
+  // 19 fields of the app's own and 6 the platform adds, which no column tells apart: 19 is no count of the list's
+  // rows, nor the sum or difference of two, so only the reading of a field count supports "19 fields".
   const fields = [
-    ...Array.from({ length: 18 }, (_, i) => field(`f${String.fromCharCode(97 + i)}`, false)),
-    { ...field('name', false), required: true, readonly: undefined, system: undefined },
-    ...Array.from({ length: 6 }, (_, i) => field(`s${String.fromCharCode(97 + i)}`, true)),
+    ...Array.from({ length: 19 }, (_, i) => field(`f${String.fromCharCode(97 + i)}`)),
+    ...Array.from({ length: 6 }, (_, i) => field(`s${String.fromCharCode(97 + i)}`)),
   ];
   const schema = { name: 'describe_object', input: { objectName: 'demoasset_asset' }, output: JSON.stringify({ name: 'demoasset_asset', fields }) };
   const grade = (reply: string, calls = [schema]) => gradePersonaRun(q, turn(reply, calls));

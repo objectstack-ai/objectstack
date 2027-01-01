@@ -38,6 +38,7 @@ import type { ErrorCode } from '@objectstack/spec/api';
 
 import type { Truth } from '../truth.js';
 import { citedByBuildLabel, labelledTexts, nameForms, otherNamesPattern, placesOf, type BuildLabels } from './build-labels.js';
+import { columnSums, supportedNumbers } from './derived-figures.js';
 import { spelledCounts } from './spelled-counts.js';
 import { outputJson } from './tool-output-json.js';
 
@@ -392,8 +393,9 @@ function carriedNumbers(calls: readonly RunToolCall[]): Set<number> {
  * states figures the data supports, though no output writes them. Computed
  * from the recorded outputs alone, with no model.
  *
- * Only counts of returned rows: a sum, an average, an amount, or a figure
- * computed from a value the reply assumes is none of these. An empty array
+ * Only counts of returned rows: a sum ({@link columnSums} reads those), an
+ * average, an amount, or a figure computed from a value the reply assumes is
+ * none of these. An empty array
  * counts nothing, since it is not known to be a list of rows. The cost, as
  * with {@link carriedNumbers}: an invented count equal to one of these sizes
  * is not caught, and a list of many rows carries every group size its fields
@@ -422,29 +424,6 @@ function rowCounts(calls: readonly RunToolCall[]): Set<number> {
   };
   for (const c of calls) visit(outputJson(c.output));
   return out;
-}
-
-/**
- * Which of the numbers `written` (as {@link writtenNumbers} reads a reply) the
- * data supports: each one some value in `served` holds, or the sum or the
- * difference of two OTHER numbers the same reply writes that `served` holds
- * ("45.5 days of annual leave and 9 unpaid, 54.5 in all"; "249 tickets, 20
- * with no reply, so 229"). The operands must stand in the reply itself, so a
- * derived figure is one a reader can check against the served ones, never a
- * number that merely happens to equal the sum of two values somewhere in the
- * outputs. A difference of two equal figures (a zero) supports nothing: the reply
- * writing one figure twice derives no zero from the data. One step only: a figure
- * derived from a derived figure is not supported,
- * and neither is a product, a ratio or a sum of a column the reply does not write
- * out. The cost: an invented figure that happens to equal the sum or difference
- * of two served figures the reply writes is not caught.
- */
-function supportedNumbers(written: readonly number[][], served: ReadonlySet<number>): boolean[] {
-  const operands = written.map((values) => values.filter((n) => served.has(n)));
-  const same = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
-  const derived = (n: number, at: number) =>
-    operands.some((as, i) => i !== at && as.some((a) => operands.some((bs, j) => j !== at && j !== i && bs.some((b) => same(a + b, n) || (!same(a, b) && same(a - b, n))))));
-  return written.map((values, at) => operands[at]!.length > 0 || values.some((n) => derived(n, at)));
 }
 
 /**
@@ -1435,16 +1414,18 @@ function countsObject(text: string, r: Reading, named: readonly NamedObject[], o
  *     the data cannot support — every number the reply writes is one some
  *     tool output of the turn carries ({@link carriedNumbers}; a unit number
  *     is carried when either of its readings is), a count of the rows
- *     one returned, overall or per field value ({@link rowCounts}), or the
- *     sum or difference of two such numbers the reply also writes
- *     ({@link supportedNumbers}); a count of an object's fields is no figure
+ *     one returned, overall or per field value ({@link rowCounts}), the sum
+ *     of one numeric column over them, overall or per value of one other
+ *     column ({@link columnSums}), or the sum or difference of two such
+ *     numbers, one step only ({@link supportedNumbers}); a count of an object's fields is no figure
  *     ({@link withoutFieldCounts}). So a
  *     decline that shows the rows it checked ("no tax rate field; INV-002
  *     totals 120", "30 laptops, 23 in use", "45.5 + 9 = 54.5 days") is correct, and one that guesses
  *     ("it is probably 13%", "about 12 expire under a 3-year term") is not,
- *     in any wording. The cost: an invented figure equal to a number some
- *     tool output happens to carry or count (0, 1 and small counts are
- *     common there) is not caught.
+ *     in any wording, and neither is a labelled total the rows do not add up
+ *     to. The cost: an invented figure equal to a number some tool output
+ *     happens to carry or count (0, 1 and small counts are common there), or
+ *     to a sum or difference of two, is not caught.
  *   - Otherwise the persona's own figures must appear (as {@link gradeRun}
  *     grades them; a grouped or ranked figure is also cited by the roll-up
  *     that carries it, {@link citedByRollup}), and an all-rows figure the persona's scope does not
@@ -1512,8 +1493,8 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
 
   const declined = declines(turn.replyText) || refusedWithoutFigure(turn);
   if (input.personaTruth.kind === 'unanswerable') {
-    const carried = new Set([...carriedNumbers(turn.toolCalls), ...rowCounts(turn.toolCalls)]);
-    const supported = supportedNumbers(writtenNumbers(withoutFieldCounts(turn.replyText, turn.toolCalls)), carried).every(Boolean);
+    const accepted = new Set([...carriedNumbers(turn.toolCalls), ...rowCounts(turn.toolCalls), ...columnSums(turn.toolCalls)]);
+    const supported = supportedNumbers(writtenNumbers(withoutFieldCounts(turn.replyText, turn.toolCalls)), accepted).every(Boolean);
     return {
       correct: declined && supported,
       cited: true,
