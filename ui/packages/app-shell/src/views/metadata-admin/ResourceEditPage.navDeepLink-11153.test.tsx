@@ -23,7 +23,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const NAV = [
@@ -67,7 +67,14 @@ vi.mock('./useMetadata', async (importOriginal) => {
   };
 });
 
+vi.mock('./clientValidation', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./clientValidation')>();
+  // The real verdict, watched: a pin that nothing is said waits for it.
+  return { ...mod, validateMetadataDraft: vi.fn(mod.validateMetadataDraft) };
+});
+
 import { MetadataResourceEditPage } from './ResourceEditPage';
+import { validateMetadataDraft } from './clientValidation';
 import { registerMetadataPreview } from './preview-registry';
 import { registerBuiltinInspectors } from './inspectors';
 import { AppPreview } from './previews/AppPreview';
@@ -179,5 +186,68 @@ describe('ResourceEditPage — a `?sel=nav:ID` link on an app this page cannot w
     expect(inspectorLabel()).toBeNull();
     expect(editingOpen()).toBe(false);
     expect(selParam()).toBe('nav:nav_missing');
+  });
+});
+
+describe('ResourceEditPage — a menu entry just added is not called an error (objectstack#47411)', () => {
+  const banner = () => screen.queryByTestId('metadata-validation-banner');
+  const MISSING = /nav_item_3.*objectName/;
+
+  /** The live validation has judged an app of `count` entries, refused it, and the page has drawn the verdict. */
+  async function judged(count: number): Promise<void> {
+    const calls = vi.mocked(validateMetadataDraft).mock;
+    const last = () => calls.calls.map((call) => (call[1] as typeof APP).navigation?.length).lastIndexOf(count);
+    await waitFor(() => expect(last()).toBeGreaterThanOrEqual(0));
+    await act(async () => {
+      expect((await calls.results[last()].value).issues).not.toEqual([]);
+    });
+  }
+
+  async function addEntry(count = 3): Promise<void> {
+    renderEditor('nav:nav_landing');
+    await waitFor(() => expect(inspectorLabel()).toHaveValue('Landing menu'), { timeout: 8000 });
+    fireEvent.click(screen.getByRole('button', { name: /Add nav item/ }));
+    await waitFor(() => expect(inspectorLabel()).toHaveValue(''));
+    await judged(count);
+  }
+
+  it('says nothing until it is edited, and then that it names no object', async () => {
+    await addEntry();
+    expect(banner()).toBeNull();
+    expect(screen.getByText('Incomplete')).toBeInTheDocument();
+
+    fireEvent.change(inspectorLabel()!, { target: { value: 'Visits' } });
+    fireEvent.blur(inspectorLabel()!);
+    await waitFor(() => expect(banner()).toHaveTextContent(MISSING));
+  });
+
+  it('a save says it, and an entry added after that save is quiet again', async () => {
+    mockClient.save.mockRejectedValueOnce(
+      Object.assign(new Error('app/acme_app failed spec validation'), {
+        status: 422,
+        code: 'INVALID_METADATA',
+        issues: [{ path: 'navigation.2.objectName', code: 'invalid_type', message: 'Invalid input: expected string, received undefined' }],
+      }),
+    );
+    await addEntry();
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(banner()).toHaveTextContent(MISSING));
+    expect(mockClient.save).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Add nav item/ }));
+    await judged(4);
+    expect(banner()).toHaveTextContent(MISSING);
+    expect(banner()).not.toHaveTextContent('nav_item_4');
+  });
+
+  it('another entry\'s missing target is still said beside it', async () => {
+    const broken = { ...APP, navigation: [...NAV, { id: 'nav_broken', type: 'object', label: 'Broken' }] };
+    mockClient.layered.mockImplementation(async () => ({
+      code: null, overlay: broken, overlayScope: 'env', effective: broken,
+      provenance: 'org', editable: true, deletable: true, lock: 'none',
+    }));
+    await addEntry(4);
+    expect(banner()).toHaveTextContent(/nav_broken.*objectName/);
+    expect(banner()).not.toHaveTextContent('nav_item');
   });
 });

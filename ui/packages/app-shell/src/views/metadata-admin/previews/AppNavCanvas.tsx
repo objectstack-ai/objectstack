@@ -47,6 +47,7 @@ import type { NavTargetLabelResolver } from '@object-ui/layout';
 import { useNavTargetLabel } from '../../../hooks/useNavTargetLabel.js';
 import { appendArray, spliceArray } from '../inspectors/_shared.js';
 import { t, tFormat, useMetadataLocale } from '../i18n.js';
+import { navEntryAdded } from './navEntryAsAdded.js';
 import { navEntryLabelText, navItemLabelText, renamedLabel } from './navItemLabel.js';
 
 const DND_MIME = 'text/x-objectui-nav';
@@ -532,7 +533,7 @@ export function AppNavCanvas({
     const taken = new Set(items.map((it) => (typeof it.id === 'string' ? it.id : '')).filter(Boolean));
     let navId = `nav_item_${items.length + 1}`;
     for (let n = items.length + 2; taken.has(navId); n++) navId = `nav_item_${n}`;
-    const newItem: RawNav = { id: navId, type: 'object' };
+    const newItem: RawNav = navEntryAdded({ id: navId, type: 'object' });
     const next = appendArray(items, newItem);
     setItems(next);
     onSelectionChange?.({
