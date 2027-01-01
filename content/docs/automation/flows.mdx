@@ -4385,7 +4385,9 @@ sweeps the window of today, runs the failed records again and leaves out those
 already done. A record with no result on record, because its run is still going
 or the server stopped during it, is only named.
 `replay(name, undefined, { force: true })` runs that one too, so check first
-that it was not handled.
+that it was not handled. Use `force` only while no sweep of the job is running:
+nothing holds the replay back, and a record the sweep is still working on would
+run twice.
 
 Both modes count whole days from today, and **today is the day in the acting
 organization's time zone**: its own **Localization** setting, else the

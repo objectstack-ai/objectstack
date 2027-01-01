@@ -2,7 +2,7 @@
 
 /**
  * objectstack#47367 — a notify step's Record field row suggests the fields that
- * can name a person, and keeps a stored field of any other kind.
+ * can name a person, and a phone field where the step sends SMS, and keeps a stored field of any other kind.
  */
 
 // Paid at collection, not inside a clocked case (check:test-source-alias).
@@ -18,6 +18,7 @@ const FIELDS = vi.hoisted(() => ({
   owner_id: { type: 'lookup', reference: 'sys_user' },
   approver: { type: 'master_detail', reference: 'sys_user' },
   contact_email: { type: 'email' },
+  mobile: { type: 'phone' },
   company: { type: 'lookup', reference: 'account' },
   deposit: { type: 'currency' },
   photo: { type: 'image' },
@@ -41,7 +42,7 @@ import { FlowRecipientsField } from './FlowRecipientsField';
 
 afterEach(cleanup);
 
-function mount(field: string, channels: string[]) {
+function mount(field: string, channels: string | string[]) {
   const node = { id: 'tell', type: 'notify', config: { channels } };
   const draft = { nodes: [{ id: 'start', type: 'start', config: { triggerType: 'record-after-update', objectName: 'visitor' } }, node], edges: [] };
   const onCommit = vi.fn();
@@ -61,6 +62,16 @@ describe('the fields a notification can go to (objectstack#47367)', () => {
   it('on a step that sends email, an email field stays with the Email field row', () => {
     mount('host', ['email']);
     expect(suggested()).toEqual(['host', 'owner_id', 'approver']);
+  });
+
+  it.each([[['sms']], [['inbox', 'sms']], ['sms']])('on a step that sends SMS, a phone field too: %o', (channels) => {
+    mount('host', channels);
+    expect(suggested()).toEqual(['host', 'owner_id', 'approver', 'contact_email', 'mobile']);
+  });
+
+  it('on a step that sends email and SMS, a phone field and no email field', () => {
+    mount('host', ['email', 'sms']);
+    expect(suggested()).toEqual(['host', 'owner_id', 'approver', 'mobile']);
   });
 
   it('shows a stored field of another kind and does not touch it', () => {
