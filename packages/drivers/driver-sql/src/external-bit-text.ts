@@ -11,7 +11,8 @@
  * answers what it answers over a text column: `'101'` and `'5'` are no value of a
  * `bit(8)`, and match no row. A record's key is compared bare where the record is
  * changed or deleted by it, so its index is used. A read that filters by the key
- * compares the text on MySQL, as any filter does, and uses no index there.
+ * compares the text, as any filter does, and uses no index: on PostgreSQL once the
+ * table's types are read, which a filter by a key of digits alone does not do.
  *
  * A field already declared a boolean or a number over such a column keeps what it
  * did (`sql-driver-federated-key-text.ts`, "A yes/no over a wider bit column").
