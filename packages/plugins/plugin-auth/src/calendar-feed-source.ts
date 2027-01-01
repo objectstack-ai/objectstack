@@ -38,6 +38,13 @@
  * the engine in the nested form the calendar on screen asks it in, so the
  * related record is read as the owner too ({@link comparisonReader}).
  *
+ * An event is titled by the view's title field, else by the record's own name
+ * field. Where that field points at another record, the title is that record's
+ * name, read by the engine's own `expand` as the owner, in one read for the
+ * whole feed. The link is read with no sign-in, so a record whose name the
+ * owner may not be shown leaves neither its name nor its id in the title
+ * ({@link titleReader}).
+ *
  * The object's field types and name field shape every event, so a read of the
  * object's metadata that FAILED rejects, and the feed door answers its fault;
  * an object the metadata service does not hold is read without them.
@@ -48,6 +55,8 @@ import {
   isMultiValueField,
   parseFilterAST,
   referenceTargetOf,
+  REFERENCE_VALUE_TYPES,
+  resolveDisplayField,
   type EnableLike,
   type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
@@ -55,6 +64,7 @@ import { SystemObjectName } from '@objectstack/spec/system';
 import { resolveThrownHttpError } from '@objectstack/types';
 
 import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
+import { isPlaceholderEmail } from './placeholder-email.js';
 
 /** The most records one feed answers with. */
 export const CALENDAR_FEED_MAX_EVENTS = 1000;
@@ -374,6 +384,65 @@ function comparisonReader(registry: CalendarFeedEngine['registry'], objectName: 
   };
 }
 
+/** What the data door judges the object of a referenced record as, before it expands the reference. */
+const TITLE_TARGET_OPERATION = 'get';
+
+/**
+ * How the fields an event may be titled by are read: what the records' read
+ * must expand, and a row's value of one of them.
+ *
+ * A field that points at another record is titled by that record's name, never
+ * by what the row stores, which is its id. The engine expands the reference as
+ * the link's owner, and leaves the id where the owner may not read the record
+ * or its name, or where the record is gone; the value is then none, and the
+ * event is titled by the next field it has. So it is, with nothing expanded,
+ * for a field that holds several records, which the calendar on screen names by
+ * none of them, and for a record of an object the data door does not expand
+ * (its package is disabled, or its `enable` block closes it; the engine asks
+ * neither) or one that is itself named by a reference.
+ */
+function titleReader(
+  registry: CalendarFeedEngine['registry'],
+  fields: Record<string, any>,
+  titleFields: readonly (string | undefined)[],
+): { expand: Record<string, unknown>; valueOf(row: Record<string, any>, field: string): unknown } {
+  const expand: Record<string, unknown> = {};
+  /** The reference fields, each with the field that names its record; `undefined` where none may be shown. */
+  const references = new Map<string, string | undefined>();
+  for (const field of titleFields) {
+    const def = field === undefined ? undefined : asRecord(fields[field]);
+    if (!field || !REFERENCE_VALUE_TYPES.has(def?.type)) continue;
+    references.set(field, undefined);
+    const target = holdsSeveral(def) ? undefined : targetOf(def);
+    const object = target === undefined ? undefined : asRecord(registry?.getObject?.(target));
+    if (!target || !object || registry?.isObjectPackageDisabled?.(target) === true) continue;
+    if (!canServeApiOperation(object.enable as EnableLike | undefined, TITLE_TARGET_OPERATION)) continue;
+    const name = resolveDisplayField(object);
+    if (!name || REFERENCE_VALUE_TYPES.has(asRecord(asRecord(object.fields)?.[name])?.type)) continue;
+    references.set(field, name);
+    expand[field] = { object: target, fields: ['id', name] };
+  }
+  return {
+    expand,
+    valueOf: (row, field) => (references.has(field) ? referencedName(row[field], references.get(field)) : row[field]),
+  };
+}
+
+/**
+ * The name of an expanded record, or `undefined` for one the owner was not
+ * given. A record served by name alone (`referenceNameVisible`) has it under
+ * `name`, where the floor `Record #<id>` stands for a name that is withheld.
+ * An address minted for a user who has none is no name, as on screen.
+ */
+function referencedName(value: unknown, nameField: string | undefined): string | undefined {
+  const record = asRecord(value);
+  if (!record || nameField === undefined) return undefined;
+  const name = record.readRefused === true ? record.name : record[nameField];
+  if (typeof name !== 'string' && typeof name !== 'number') return undefined;
+  const text = String(name).trim();
+  return text === '' || text === `Record #${record.id}` || isPlaceholderEmail(text) ? undefined : text;
+}
+
 /**
  * A view filter (the rule array a `ListView.filter` holds: rules ANDed, an
  * `{ or: [...] }` element matching when any of its rules does) as the AST the
@@ -475,14 +544,16 @@ export async function readCalendarFeedEvents(input: {
   recordUrl?: (recordId: string) => string | undefined;
 }): Promise<CalendarFeedEvent[] | undefined> {
   const { view, engine, metadata, ownerContext, now } = input;
-  let fields: Record<string, any> = {};
-  let nameField: string | undefined;
-  if (metadata) {
-    const object = await readObjectDefinition(metadata, view.objectName);
-    fields = asRecord(object?.fields) ?? {};
-    const n = object?.nameField ?? object?.displayNameField;
-    nameField = typeof n === 'string' ? n : undefined;
-  }
+  const object = metadata ? await readObjectDefinition(metadata, view.objectName) : undefined;
+  const fields: Record<string, any> = asRecord(object?.fields) ?? {};
+  // The metadata service may hold no object of an installed package, or not a
+  // field another package adds to it. What a title points at is read from the
+  // engine's definition too, or the stored id would be the title.
+  const served = asRecord(engine.registry?.getObject?.(view.objectName));
+  const named = object ?? served;
+  const n = named?.nameField ?? named?.displayNameField;
+  const nameField: string | undefined = typeof n === 'string' ? n : undefined;
+  const titles = titleReader(engine.registry, { ...fields, ...asRecord(served?.fields) }, [view.titleField, nameField ?? 'name']);
   const startType: string | undefined = asRecord(fields[view.startDateField])?.type;
   const from = addMonths(now, -CALENDAR_FEED_WINDOW_MONTHS_BEFORE);
   const to = addMonths(now, CALENDAR_FEED_WINDOW_MONTHS_AFTER);
@@ -504,6 +575,7 @@ export async function readCalendarFeedEvents(input: {
     where,
     orderBy: [{ field: view.startDateField, order: 'asc' }],
     limit: CALENDAR_FEED_MAX_EVENTS,
+    ...(Object.keys(titles.expand).length > 0 ? { expand: titles.expand } : {}),
     context: ownerContext,
   }));
 
@@ -523,9 +595,10 @@ export async function readCalendarFeedEvents(input: {
         end = end ? asDate(end) : undefined;
       }
     }
-    const titleValue = view.titleField ? row[view.titleField] : nameField ? row[nameField] : undefined;
+    const titleField = view.titleField ?? nameField;
+    const titleValue = titleField ? titles.valueOf(row, titleField) : undefined;
     const title = titleValue === null || titleValue === undefined || titleValue === ''
-      ? String(row[nameField ?? 'name'] ?? id)
+      ? String(titles.valueOf(row, nameField ?? 'name') ?? id)
       : typeof titleValue === 'object' ? labelText(titleValue, String(id)) : String(titleValue);
     const updated = row.updated_at ? new Date(row.updated_at) : undefined;
     events.push({

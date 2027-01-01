@@ -26,7 +26,7 @@ The link is shown **only once**. If you lose it, reset it (see below); the platf
 ## What the calendar shows
 
 - The view's records from **three months back to twelve months ahead**, at most 1000 events.
-- The view's own calendar settings decide each event: its start and end field, its title field (else the record's name) and its all-day field. A **date** field becomes an all-day event; a **date-time** field is shown in the time zone of your calendar app.
+- The view's own calendar settings decide each event: its start and end field, its title field (else the record's name) and its all-day field. A title field that points at another record, such as an employee, shows that record's name. If you may not read that name, the event has its own record's name instead. A **date** field becomes an all-day event; a **date-time** field is shown in the time zone of your calendar app.
 - Each event links back to the record (*Open in the platform*), and keeps the record's id, so an edited record updates its event instead of adding a second one.
 - The view's **current filter** applies. Change the view's filter and the next refresh follows it.
 - **Your access applies on every refresh**: records and fields you can no longer read drop out of the feed.
