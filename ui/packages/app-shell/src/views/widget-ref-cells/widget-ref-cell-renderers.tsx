@@ -27,6 +27,7 @@
 
 import * as React from 'react';
 import { FIELD_RECIPIENT_TYPE, SelectCellRenderer, TextCellRenderer, registerFieldRenderer, type CellRendererProps } from '@object-ui/fields';
+import { LongTextCell } from './LongTextCell.js';
 
 const loadFaces = () => import('./WidgetRefCellFaces.js');
 const LazyObjectRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.ObjectRefCellFace })));
@@ -144,10 +145,10 @@ export function NotificationChannelCell(props: CellRendererProps) {
 
 registerFieldRenderer('notification-channel', NotificationChannelCell);
 
-/** The `approval-note` key's face: the lazily loaded face, text until it lands. */
+/** The `approval-note` key's face: the lazily loaded face, the stored note until it lands. */
 export function ApprovalNoteCell(props: CellRendererProps) {
   return (
-    <React.Suspense fallback={<TextCellRenderer {...props} />}>
+    <React.Suspense fallback={<LongTextCell {...props} />}>
       <LazyApprovalNoteFace {...props} />
     </React.Suspense>
   );

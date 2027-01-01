@@ -5560,7 +5560,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fonte de conhecimento",
-        help: "A única fonte de conhecimento à qual o termo se aplica, pelo nome mostrado no campo “Fonte” de Estado de sincronização de conhecimento. Vazio: todas as fontes de conhecimento da implantação."
+        help: "A única fonte de conhecimento à qual o termo se aplica, pelo nome mostrado no campo “Fonte” de Status de sincronização do conhecimento. Vazio: todas as fontes de conhecimento da implantação."
       },
       enabled: {
         label: "Habilitado",
@@ -5590,7 +5590,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fonte de conhecimento",
-            helpText: "O nome mostrado no campo “Fonte” de Estado de sincronização de conhecimento. Se informado, os termos de pesquisa próprios dessa fonte se aplicam e os trechos de cada termo são contados nela."
+            helpText: "O nome mostrado no campo “Fonte” de Status de sincronização do conhecimento. Se informado, os termos de pesquisa próprios dessa fonte se aplicam e os trechos de cada termo são contados nela."
           }
         },
         resultDialog: {

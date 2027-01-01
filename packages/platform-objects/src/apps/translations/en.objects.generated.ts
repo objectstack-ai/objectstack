@@ -5560,7 +5560,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Knowledge Source",
-        help: "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync State. Empty: every knowledge source of the deployment."
+        help: "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync Status. Empty: every knowledge source of the deployment."
       },
       enabled: {
         label: "Enabled",
@@ -5590,7 +5590,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Knowledge Source",
-            helpText: "The name shown in the Source field of Knowledge Sync State. When set, that source's own search terms apply and each term's passages are counted there."
+            helpText: "The name shown in the Source field of Knowledge Sync Status. When set, that source's own search terms apply and each term's passages are counted there."
           }
         },
         resultDialog: {

@@ -28,6 +28,7 @@ import {
   type EscalationNote,
   type OooSubstituteNote,
 } from '../approval-progress/approvalNotes.js';
+import { LongTextCell } from './LongTextCell.js';
 import { SetupAccessInlineFrame, useSetupAccessWords } from '../setup/positions/setupAccessWords.js';
 import { useNotificationTopicLabel, useRecipientLabel, type RefLabel } from './refLabelDirectory.js';
 
@@ -111,10 +112,18 @@ function useEscalationTargetName(target: string): string | null | undefined {
 }
 
 /** The words of a note, then whatever the server wrote after them; `stored` where the words leave part of it out. */
-function NoteText({ text, after, stored }: { text: string; after: string | null; stored?: string }) {
+function NoteText({ cell, text, after, stored }: { cell: CellRendererProps; text: string; after: string | null; stored?: string }) {
   const said = after ? `${text} — ${after}` : text;
+  const title = stored ? `${said} (${stored})` : said;
+  if (cell.wholeText) {
+    return (
+      <div title={stored ? title : undefined} data-slot="approval-note">
+        <LongTextCell {...cell} value={said} />
+      </div>
+    );
+  }
   return (
-    <span className="block max-w-full truncate" title={stored ? `${said} (${stored})` : said} data-slot="approval-note">
+    <span className="block max-w-full truncate" title={title} data-slot="approval-note">
       {said}
     </span>
   );
@@ -123,11 +132,12 @@ function NoteText({ text, after, stored }: { text: string; after: string | null;
 interface NoteProps<N> {
   note: N;
   stored: string;
+  cell: CellRendererProps;
   /** The stored note as the column's text, while a name is being read or where none can be. */
   asStored: React.ReactElement;
 }
 
-function OooNote({ note, stored, asStored }: NoteProps<OooSubstituteNote>) {
+function OooNote({ note, stored, cell, asStored }: NoteProps<OooSubstituteNote>) {
   const from = usePersonName(note.from);
   const to = usePersonName(note.to);
   const { t } = useObjectTranslation();
@@ -135,22 +145,50 @@ function OooNote({ note, stored, asStored }: NoteProps<OooSubstituteNote>) {
   if (from === undefined || to === undefined) return asStored;
   const unknown = say('unknownPerson');
   const text = t('approvalsInbox.reassignFromTo', { from: from ?? unknown, to: to ?? unknown });
-  return <NoteText text={text} after={note.reason} stored={from && to ? undefined : stored} />;
+  return <NoteText cell={cell} text={text} after={note.reason} stored={from && to ? undefined : stored} />;
 }
 
-function EscalateNote({ note, stored, asStored }: NoteProps<EscalationNote>) {
+/** What an escalation's note says, and whether that leaves part of the stored one out; `undefined` while a name is being read. */
+function useEscalationWords(note: EscalationNote): { text: string; whole: boolean } | undefined {
   // An automatic decision is made by nobody, so a target the step also names takes no part in it.
   const named = note.does === 'reassign' || note.does === 'notify' ? note.target : null;
   const name = useEscalationTargetName(named ?? '');
   const { say } = useSetupAccessWords('approvalNote');
-  if (named !== null && name === undefined) return asStored;
+  if (named !== null && name === undefined) return undefined;
   const to = name ?? say('unknownTarget');
   const text = note.does === 'auto_approve' ? say('autoApprove')
     : note.does === 'auto_reject' ? say('autoReject')
     // A hand-over with nobody to hand to notifies the approvers.
     : named === null ? say('notify')
     : say(note.does === 'reassign' ? 'handOver' : 'notifyWith', { to });
-  return <NoteText text={text} after={note.detail} stored={note.target === null || (named !== null && name) ? undefined : stored} />;
+  return { text, whole: note.target === null || (named !== null && Boolean(name)) };
+}
+
+function EscalateNote({ note, stored, cell, asStored }: NoteProps<EscalationNote>) {
+  const words = useEscalationWords(note);
+  return words ? <NoteText cell={cell} text={words.text} after={note.detail} stored={words.whole ? undefined : stored} /> : asStored;
+}
+
+function EscalationLines({ note, stored, asStored }: Omit<NoteProps<EscalationNote>, 'cell'>) {
+  const words = useEscalationWords(note);
+  if (!words) return asStored;
+  return (
+    <>
+      <div className="text-muted-foreground mt-0.5" title={words.whole ? undefined : stored} data-testid="escalation-does">
+        {words.text}
+      </div>
+      {note.detail && <div className="text-muted-foreground italic mt-0.5">"{note.detail}"</div>}
+    </>
+  );
+}
+
+/** An escalation's note as a row of a request's timeline draws one: what it does, then the server's sentence as the row's note. */
+export function EscalationTimelineNote(props: Omit<NoteProps<EscalationNote>, 'cell'>) {
+  return (
+    <SetupAccessInlineFrame fallback={props.asStored}>
+      <EscalationLines {...props} />
+    </SetupAccessInlineFrame>
+  );
 }
 
 /**
@@ -159,11 +197,12 @@ function EscalateNote({ note, stored, asStored }: NoteProps<EscalationNote>) {
  * sentence with the people's names; a person the reader cannot be told of is
  * "unknown person". Every other kind's note is what someone wrote, and draws
  * as written. Which kind it is is the row's `action`, so the face reads
- * `dependentValues`; without them it draws the stored text.
+ * `dependentValues`; without them it draws the stored text. On a record page
+ * (`wholeText`) every note is there in full, line breaks included.
  */
 export function ApprovalNoteCellFace(props: CellRendererProps) {
   const { value, dependentValues } = props;
-  const asStored = <TextCellRenderer {...props} />;
+  const asStored = <LongTextCell {...props} />;
   if (typeof value !== 'string') return asStored;
   const row = { action: String(dependentValues?.action ?? ''), comment: value } as Parameters<typeof parseOooSubstituteNote>[0];
   const ooo = parseOooSubstituteNote(row);
@@ -171,8 +210,8 @@ export function ApprovalNoteCellFace(props: CellRendererProps) {
   if (!ooo && !escalation) return asStored;
   return (
     <SetupAccessInlineFrame fallback={asStored}>
-      {ooo ? <OooNote note={ooo} stored={value} asStored={asStored} /> : null}
-      {escalation ? <EscalateNote note={escalation} stored={value} asStored={asStored} /> : null}
+      {ooo ? <OooNote note={ooo} stored={value} cell={props} asStored={asStored} /> : null}
+      {escalation ? <EscalateNote note={escalation} stored={value} cell={props} asStored={asStored} /> : null}
     </SetupAccessInlineFrame>
   );
 }

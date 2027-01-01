@@ -624,6 +624,15 @@ export interface CellRendererProps {
    * keep the relative default.
    */
   absoluteDate?: boolean;
+  /**
+   * The cell stands on a record page's field row, where a long text is read in
+   * full (objectstack#47693). Read by a face drawn over a `textarea`, which
+   * then wraps and keeps the line breaks, as the plain field does there.
+   *
+   * The record page's field sections pass it. Absent or `false`, a face draws
+   * the one line a list row, a card or the highlights strip has room for.
+   */
+  wholeText?: boolean;
 }
 
 // `coerceToSafeValue` lives in `./coerceToSafeValue.ts` (objectui#8580) so

@@ -5560,7 +5560,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Fuente de conocimiento",
-        help: "La única fuente de conocimiento a la que se aplica el término, con el nombre que muestra el campo «Fuente» de Estado de sincronización de conocimiento. Vacío: todas las fuentes de conocimiento de la implementación."
+        help: "La única fuente de conocimiento a la que se aplica el término, con el nombre que muestra el campo «Fuente» de Estado de sincronización del conocimiento. Vacío: todas las fuentes de conocimiento de la implementación."
       },
       enabled: {
         label: "Habilitado",
@@ -5590,7 +5590,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Fuente de conocimiento",
-            helpText: "El nombre que muestra el campo «Fuente» de Estado de sincronización de conocimiento. Si se indica, se aplican los términos de búsqueda propios de esa fuente y se cuentan allí los pasajes de cada término."
+            helpText: "El nombre que muestra el campo «Fuente» de Estado de sincronización del conocimiento. Si se indica, se aplican los términos de búsqueda propios de esa fuente y se cuentan allí los pasajes de cada término."
           }
         },
         resultDialog: {

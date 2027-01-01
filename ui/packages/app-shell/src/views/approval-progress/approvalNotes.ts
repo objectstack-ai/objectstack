@@ -5,9 +5,10 @@
  * into their parts.
  *
  * The approvals service writes the ids on purpose: the row is an audit trail
- * of identities, so naming the people is the reader's job. Two surfaces do it:
- * the timeline of one request (`ApprovalActionTimeline.tsx`) and the Comment
- * column of Setup's Approval History (`../widget-ref-cells/SetupLogCellFaces.tsx`).
+ * of identities, so naming the people is the reader's job. Two surfaces do it
+ * for both notes: the timeline of one request (`ApprovalActionTimeline.tsx`)
+ * and the comment of Setup's Approval History
+ * (`../widget-ref-cells/SetupLogCellFaces.tsx`).
  * A note of any other shape, or on any other kind, is `null`: the reader then
  * shows it as written.
  */

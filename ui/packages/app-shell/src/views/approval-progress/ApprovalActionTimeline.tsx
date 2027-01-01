@@ -36,8 +36,12 @@ import type { ApprovalActionAttachmentLite, ApprovalActionLite } from '../../hoo
 import { isViaOverrideRow } from '../../utils/approvalOverride.js';
 import { isSystemNote } from '../../utils/approvalSystemNote.js';
 import { formatIdentity } from '../../utils/approverIdentity.js';
-import { parseOooSubstituteNote } from './approvalNotes.js';
+import { parseEscalationNote, parseOooSubstituteNote } from './approvalNotes.js';
 import { useApproverDirectory, type ApproverDirectory } from '../../hooks/useApproverDirectory.js';
+
+/** Loaded with the first escalation drawn: its words and its names are Setup's own (objectstack#47693). */
+const EscalationTimelineNote = React.lazy(() =>
+  import('../widget-ref-cells/SetupLogCellFaces.js').then((m) => ({ default: m.EscalationTimelineNote })));
 
 /** Timeline dot color per action kind — same palette as the Approval Center. */
 const ACTION_DOT: Record<string, string> = {
@@ -282,6 +286,8 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
     <ol className="relative space-y-3 ps-5 before:absolute before:start-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
       {actions.map((a) => {
         const ooo = oooSubstituteNames(a, directory);
+        const escalation = parseEscalationNote(a);
+        const storedNote = <div className="text-muted-foreground italic mt-0.5">"{a.comment}"</div>;
         return (
         <li key={a.id} className="relative text-xs">
           {/* objectui#5178 — an admin override does not wear the ordinary
@@ -356,9 +362,11 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="restore-refused-cause">
               {refusedCauseText(a)}
             </div>
-          ) : a.comment && (
-            <div className="text-muted-foreground italic mt-0.5">"{a.comment}"</div>
-          )}
+          ) : escalation ? (
+            <React.Suspense fallback={storedNote}>
+              <EscalationTimelineNote note={escalation} stored={a.comment ?? ''} asStored={storedNote} />
+            </React.Suspense>
+          ) : a.comment && storedNote}
           {Array.isArray(a.attachments) && a.attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-1">
               {a.attachments.map((att, i) => (

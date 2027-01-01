@@ -5560,7 +5560,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "Wissensquelle",
-        help: "Die eine Wissensquelle, für die der Begriff gilt, mit dem Namen, den das Feld „Quelle“ im Wissens-Synchronisierungsstatus zeigt. Leer: alle Wissensquellen der Bereitstellung."
+        help: "Die eine Wissensquelle, für die der Begriff gilt, mit dem Namen, den das Feld „Quelle“ unter „Wissenssynchronisierung“ zeigt. Leer: alle Wissensquellen der Bereitstellung."
       },
       enabled: {
         label: "Aktiviert",
@@ -5590,7 +5590,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "Wissensquelle",
-            helpText: "Der Name, den das Feld „Quelle“ im Wissens-Synchronisierungsstatus zeigt. Angegeben, gelten die eigenen Suchbegriffe dieser Quelle, und die Passagen jedes Begriffs werden dort gezählt."
+            helpText: "Der Name, den das Feld „Quelle“ unter „Wissenssynchronisierung“ zeigt. Angegeben, gelten die eigenen Suchbegriffe dieser Quelle, und die Passagen jedes Begriffs werden dort gezählt."
           }
         },
         resultDialog: {

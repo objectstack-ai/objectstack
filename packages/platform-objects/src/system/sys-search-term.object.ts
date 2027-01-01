@@ -168,7 +168,7 @@ export const SysSearchTerm = ObjectSchema.create({
       required: false,
       maxLength: 255,
       description:
-        "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync State. " +
+        "The one knowledge source the term applies to, by the name shown in the Source field of Knowledge Sync Status. " +
         'Empty: every knowledge source of the deployment.',
       group: 'Term',
     }),
@@ -258,7 +258,7 @@ export const SysSearchTerm = ObjectSchema.create({
           label: 'Knowledge Source',
           required: false,
           helpText:
-            "The name shown in the Source field of Knowledge Sync State. When set, that source's own search terms apply and each term's passages are counted there.",
+            "The name shown in the Source field of Knowledge Sync Status. When set, that source's own search terms apply and each term's passages are counted there.",
         },
       ],
       resultDialog: {

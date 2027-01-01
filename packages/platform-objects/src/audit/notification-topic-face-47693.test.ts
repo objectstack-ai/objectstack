@@ -30,4 +30,19 @@ describe('#47693: the help about a knowledge source says where its name is read'
       expect(text).not.toContain('NAMESPACE-NAME');
     }
   });
+
+  it('names the page by the words of its Setup menu entry, in every language', () => {
+    const languages = Object.entries(bundles).filter(([, b]) => (b as { apps?: unknown }).apps !== undefined);
+    expect(languages.length).toBe(11);
+    for (const [language, bundle] of languages) {
+      const { apps, objects } = bundle as unknown as {
+        apps: { setup: { navigation: Record<string, { label: string }> } };
+        objects: Record<string, { fields: Record<string, { help?: string }>; _actions: Record<string, { params: Record<string, { helpText?: string }> }> }>;
+      };
+      const entry = apps.setup.navigation.nav_knowledge_sync_states.label;
+      const terms = objects.sys_search_term;
+      expect(terms.fields.knowledge_source.help, language).toContain(entry);
+      expect(terms._actions.preview_terms.params.knowledge_source.helpText, language).toContain(entry);
+    }
+  });
 });

@@ -16,6 +16,8 @@ import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 // Imported at module scope so the lazy factories resolve at once.
 import '../SetupLogCellFaces';
 import { ApprovalNoteCell, NotificationChannelCell, NotificationTopicCell } from '../widget-ref-cell-renderers';
+import { ApprovalActionTimeline } from '../../approval-progress/ApprovalActionTimeline.js';
+import { DetailSection } from '@object-ui/plugin-detail';
 import { parseEscalationNote } from '../../approval-progress/approvalNotes';
 
 afterEach(() => {
@@ -183,6 +185,70 @@ describe('approval-note', () => {
     expect(cell(1)).toHaveTextContent(/^notify$/);
     expect(cell(2)).toHaveTextContent('u_amy → u_bob');
     expect(cell(3)).toHaveTextContent('SLA escalated by hand');
+  });
+});
+
+describe('approval-note on a record page', () => {
+  const onRecordPage = (row: Record<string, unknown>) => render(
+    <I18nProvider instance={createI18n({ defaultLanguage: 'zh-CN', detectBrowserLanguage: false })}>
+      <MetadataCtx.Provider value={store}>
+        <SchemaRendererProvider dataSource={source() as any}>
+          <DetailSection
+            section={{ title: 'Action', fields: [{ name: 'comment', label: 'Comment', type: 'textarea', widget: 'approval-note' }] } as any}
+            data={row}
+          />
+        </SchemaRendererProvider>
+      </MetadataCtx.Provider>
+    </I18nProvider>,
+  );
+  const drawn = (start: string) => screen.getByText((_, el) => el?.children.length === 0 && !!el.textContent?.startsWith(start));
+
+  it('shows all the lines a person wrote', async () => {
+    const written = '金额不对。\n请按合同第三条重新计算，\n再提交一次。';
+    onRecordPage({ action: 'reject', comment: written });
+    await waitFor(() => expect(drawn('金额不对').textContent).toBe(written));
+    expect(drawn('金额不对')).toHaveClass('whitespace-pre-wrap');
+    expect(drawn('金额不对')).not.toHaveClass('truncate');
+  });
+
+  it('shows a hand-over and an escalation in full, their explanation included', async () => {
+    onRecordPage({ action: 'escalate', comment: 'reassign → u_bob — not applied: nobody can act. The approvers were kept.' });
+    await waitFor(() => expect(drawn('转给 Bob Li').textContent).toBe('转给 Bob Li — not applied: nobody can act. The approvers were kept.'));
+    expect(drawn('转给 Bob Li')).toHaveClass('whitespace-pre-wrap');
+    cleanup();
+    onRecordPage({ action: 'ooo_substitute', comment: 'u_amy → u_bob — 休假' });
+    await waitFor(() => expect(drawn('从 Amy Chen 转给 Bob Li')).toHaveClass('whitespace-pre-wrap'));
+  });
+
+  it('CONTROL: a list cell stays one line', async () => {
+    draw('approval-note', 'textarea', [{ action: 'reject', value: '第一行\n第二行' }], 'zh-CN');
+    await waitFor(() => expect(cell(0).querySelector('.truncate')).not.toBeNull());
+  });
+});
+
+describe("an escalation on a request's timeline", () => {
+  const timeline = (comment: string) => render(
+    <I18nProvider instance={createI18n({ defaultLanguage: 'zh-CN', detectBrowserLanguage: false })}>
+      <MetadataCtx.Provider value={store}>
+        <SchemaRendererProvider dataSource={source() as any}>
+          <ApprovalActionTimeline
+            actions={[{ id: 'a1', request_id: 'r1', action: 'escalate', actor_id: 'system:sla', comment, created_at: '2026-12-14T08:00:00Z' }]}
+          />
+        </SchemaRendererProvider>
+      </MetadataCtx.Provider>
+    </I18nProvider>,
+  );
+
+  it("names the person, with the server's sentence as the row's note", async () => {
+    timeline('reassign → u_bob — not applied: nobody can act.');
+    await waitFor(() => expect(screen.getByTestId('escalation-does').textContent).toBe('转给 Bob Li'));
+    expect(screen.getByRole('listitem').textContent).toContain('"not applied: nobody can act."');
+    expect(screen.getByRole('listitem').textContent).not.toContain('u_bob');
+  });
+
+  it('CONTROL: a note of another shape shows as written', () => {
+    timeline('handled by phone');
+    expect(screen.getByText('"handled by phone"')).toBeInTheDocument();
   });
 });
 

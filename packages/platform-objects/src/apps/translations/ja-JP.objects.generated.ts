@@ -5560,7 +5560,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "ナレッジソース",
-        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状態」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
+        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状況」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
         label: "有効",
@@ -5590,7 +5590,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "ナレッジソース",
-            helpText: "「ナレッジ同期状態」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+            helpText: "「ナレッジ同期状況」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
           }
         },
         resultDialog: {
