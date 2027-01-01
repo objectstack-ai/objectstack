@@ -18,7 +18,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "共有の明細",
     pluralLabel: "共有の明細",
-    description: "所有者以外にも共有されたレコード。付与ごとに 1 行です。",
+    description: "所有者以外に共有されているレコードと共有先。付与ごとに 1 行です。表示のみで、レコードの共有や共有ルールによって行が作成されます。",
     fields: {
       id: {
         label: "共有 ID"
@@ -89,7 +89,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "すべて"
+        label: "すべて",
+        emptyState: {
+          title: "共有されたレコードはまだありません",
+          message: "誰かがレコードを共有するか、共有ルールが適用されると、ここに表示されます。レコードが誰に、何によって共有されているかを確認するときに使います。"
+        }
       },
       granted_to_me: {
         label: "自分への付与"

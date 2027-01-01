@@ -18,7 +18,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "승인 요청",
     pluralLabel: "승인 요청",
-    description: "제출마다 추적되는 진행 중인 승인 인스턴스",
+    description: "제출된 모든 승인: 누가 제출했고, 어느 단계에 있으며, 누구를 기다리는지 보여 줍니다. 승인 플로가 만듭니다.",
     fields: {
       id: {
         label: "요청 ID"
@@ -145,7 +145,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "전체"
+        label: "전체",
+        emptyState: {
+          title: "아직 승인 요청 없음",
+          message: "승인이 필요한 레코드를 누군가 제출하면 여기에 나타납니다. 승인이 멈춰서 누구를 기다리는지 알아야 할 때 확인하세요."
+        }
       },
       my_pending: {
         label: "내 승인 대기",
@@ -421,7 +425,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "활성",
         emptyState: {
           title: "위임이 없습니다",
-          message: "부재 위임을 설정하면 자리를 비운 동안 승인이 대리인에게 갑니다."
+          message: "각자 자리를 비우기 전에 직접 설정하며, 관리자가 대신 설정할 수 없습니다. 누구의 승인이 누구에게 가는지 확인할 때 보세요."
         }
       },
       mine: {

@@ -2914,7 +2914,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "SCIM 연결 자격 증명",
     pluralLabel: "SCIM 연결 자격 증명",
-    description: "SCIM 프로비저닝 연결을 인증하는 Bearer 자격 증명(단방향 다이제스트)",
+    description: "ID 공급자가 이 시스템의 계정을 자동으로 만들고 비활성화할 때 쓰는 자격 증명입니다. 비밀 값은 발급할 때 한 번만 표시됩니다.",
     fields: {
       id: {
         label: "ID"
@@ -2968,7 +2968,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "전체"
+        label: "전체",
+        emptyState: {
+          title: "아직 SCIM 자격 증명 없음",
+          message: "ID 공급자가 이 시스템의 계정을 관리하게 할 때만 필요합니다. '자격 증명 발급'을 사용한 다음 비밀 값을 ID 공급자에 입력하세요."
+        }
       }
     },
     _actions: {
@@ -3451,7 +3455,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "알림 이벤트",
     pluralLabel: "알림 이벤트",
-    description: "플랫폼이 보낸 모든 알림으로, 이벤트당 한 행입니다.",
+    description: "시스템이 보낸 모든 알림으로, 이벤트당 한 행입니다. 누구에게 보냈고 발송에 성공했는지는 '발송 기록'에서 확인하세요.",
     fields: {
       id: {
         label: "알림 ID"
@@ -3502,7 +3506,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "최근",
         emptyState: {
           title: "이벤트 없음",
-          message: "발생한 알림 이벤트가 없습니다."
+          message: "시스템이 알림을 보낼 때마다 여기에 한 행이 생깁니다. 예정된 점검 같은 소식을 모두에게 알리려면 '앱 내 메시지 보내기'를 사용하세요."
         }
       },
       by_topic: {
@@ -5121,7 +5125,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "환율",
     pluralLabel: "환율",
-    description: "조직의 기준 통화에서 외화로의 적용일별 환율로, 외화 금액을 기준 통화로 환산하는 데 쓰입니다.",
+    description: "외화 금액을 조직의 기준 통화로 환산하는 환율로, 적용일마다 한 행입니다. 변경 내용은 그 뒤에 저장하는 금액에 적용됩니다.",
     fields: {
       id: {
         label: "ID"
@@ -5154,7 +5158,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "조직 기준 통화(설정 → 회사 설정 → 언어 및 지역 → 기본 통화) 1단위 = 이 통화의 환율 단위입니다. 예: 기준 통화 USD, 통화 EUR, 환율 0.92이면 1 USD = 0.92 EUR입니다.",
         emptyState: {
           title: "아직 환율 없음",
-          message: "환율이 바뀌는 날짜마다 통화당 한 행을 추가하세요. 예를 들어 매월 초에 통화당 한 행씩 추가합니다."
+          message: "외화를 쓸 때만 필요합니다. 환율이 바뀌는 날짜마다 통화당 한 행을 추가하세요. 예: 매월 초."
         }
       }
     }
@@ -5162,7 +5166,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "측정 단위",
     pluralLabel: "측정 단위",
-    description: "모든 조직이 쓰는 표준 단위 외에 조직이 직접 정의한 측정 단위입니다. 단위마다 한 행이며, 조직 네임스페이스의 코드로 식별합니다.",
+    description: "킬로그램, 개 같은 표준 단위에 더해 조직이 직접 정하는 측정 단위입니다. 조직의 모든 사람이 쓸 수 있습니다.",
     fields: {
       id: {
         label: "ID"
@@ -5235,7 +5239,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "표준 단위 소수 자릿수",
     pluralLabel: "표준 단위 소수 자릿수",
-    description: "표준 측정 단위(KGM, H87 등)의 수량을 이 조직에서 소수점 이하 몇 자리까지 표시할지 정합니다. 조직이 설정한 표준 단위마다 한 행입니다.",
+    description: "킬로그램 같은 표준 단위를 이 조직에서 기본적으로 소수점 이하 몇 자리까지 표시할지 정하며, 단위마다 한 행입니다. 표시에만 영향을 주고 저장된 값은 바뀌지 않습니다.",
     fields: {
       id: {
         label: "ID"
@@ -5271,7 +5275,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "근무 캘린더",
     pluralLabel: "근무 캘린더",
-    description: "근무 캘린더: 주간 근무 시간, 그 시간의 기준 시간대, 공휴일이 어디까지 관리되었는지를 담습니다. 근무 시간으로 계산하는 기한이 이를 참조합니다.",
+    description: "주간 근무 시간, 시간대, 공휴일을 어디까지 입력했는지를 정합니다. 승인 기한처럼 근무 시간으로 계산하는 기한이 이를 따릅니다.",
     fields: {
       code: {
         label: "코드",
@@ -5333,7 +5337,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "전체",
         emptyState: {
           title: "아직 근무 캘린더 없음",
-          message: "주간 근무 시간과 함께 캘린더를 추가하고 하나를 기본값으로 지정한 다음, 공휴일과 대체 근무일을 입력하세요."
+          message: "승인 기한 같은 기한을 근무 시간만으로 계산해야 할 때 추가하세요. 주간 근무 시간을 입력하고 하나를 기본값으로 지정한 다음, 공휴일과 대체 근무일을 입력합니다."
         }
       },
       needs_maintenance: {
@@ -5353,7 +5357,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "공휴일 및 대체 근무일",
     pluralLabel: "공휴일 및 대체 근무일",
-    description: "근무 캘린더의 날짜별 재정의: 공휴일, 대체 근무일, 휴업일. 근무일에는 그날의 전체 근무 시간대를 입력합니다.",
+    description: "주간 근무 시간과 다른 날: 공휴일, 대체 근무일, 휴업일. 해당 근무 캘린더로 계산하는 기한에 영향을 줍니다.",
     fields: {
       id: {
         label: "ID"
@@ -5394,7 +5398,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "지식 동기화 상태",
     pluralLabel: "지식 동기화 상태",
-    description: "지식 소스마다 한 행: 마지막 빌드와, 실패했으며 아직 복구되지 않은 레코드 동기화. 지식 서비스만 기록합니다.",
+    description: "각 지식 소스의 색인이 만들어졌는지, 레코드가 동기화되었는지 보여 줍니다. 시스템이 기록하며 보기만 할 수 있습니다. 동기화되지 않은 내용은 AI 답변에서 빠질 수 있습니다.",
     fields: {
       id: {
         label: "소스 키",
@@ -5510,12 +5514,21 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "수정 시각"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "전체",
+        emptyState: {
+          title: "아직 색인된 지식 소스 없음",
+          message: "시스템이 지식 소스를 처음 색인하면 여기에 행이 나타납니다. 방금 바뀐 내용이 AI 답변에 나오지 않을 때 여기에서 확인하세요."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "검색어",
     pluralLabel: "검색어",
-    description: "관리자가 검색에 추가하는 단어: 질문을 자를 때 그대로 유지하는 사용자 단어와 질문에서 제외하는 불용어입니다. 배포 전체에 하나의 세트이며 플랫폼 단어 위에 적용됩니다.",
+    description: "지식 검색에 쓰는 자체 단어입니다. 그대로 유지할 단어와 무시할 단어를 정합니다. 시스템 전체가 하나의 목록을 함께 쓰며, 모든 사람의 지식 검색과 AI 답변에 영향을 줍니다.",
     fields: {
       id: {
         label: "ID"
@@ -5556,6 +5569,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "메모",
         help: "이 단어를 추가한 이유(다음 관리자를 위해)."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "전체",
+        emptyState: {
+          title: "아직 검색어 없음",
+          message: "대부분의 조직에는 필요하지 않습니다. 지식 검색이 자체 용어를 잘라서 찾아야 할 내용을 찾지 못할 때 추가하세요."
+        }
       }
     },
     _actions: {

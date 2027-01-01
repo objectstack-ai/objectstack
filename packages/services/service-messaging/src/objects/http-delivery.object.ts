@@ -66,7 +66,9 @@ export const HttpDelivery = ObjectSchema.create({
     // Admin-facing copy (Setup → Integrations → HTTP Deliveries). The design
     // reference — a durable outbox row per outbound-HTTP attempt (ADR-0018 M3),
     // written only by this package — lives in the docblock above.
-    description: 'Outgoing HTTP calls made by webhooks and flows, one row per call, with its delivery status.',
+    description:
+        'Calls to outside systems from webhooks, and from flow steps that send in the background, and whether each succeeded. ' +
+        'Written by the system, view only.',
     // [ADR-0079] The record title is `display_title`, a text formula over the
     // same two columns `titleFormat` named. The pointer used to be `id`: once a
     // renderer honours ADR-0079's order (an explicit `nameField` wins over
@@ -89,6 +91,12 @@ export const HttpDelivery = ObjectSchema.create({
             columns: ['source', 'event', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
             sort: [{ field: 'updated_at', order: 'desc' }],
             pagination: { pageSize: 50 },
+            emptyState: {
+                title: 'No outgoing calls yet',
+                message:
+                    'Rows appear when a webhook, or a flow step that sends in the background, calls an outside system. ' +
+                    'Come here when that system says it received nothing.',
+            },
         },
         failures: {
             type: 'grid',

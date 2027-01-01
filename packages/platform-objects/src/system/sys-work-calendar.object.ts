@@ -64,8 +64,8 @@ export const SysWorkCalendar = ObjectSchema.create({
   // Platform-defined schema, organization-administered data.
   managedBy: 'system-data',
   description:
-    'Working calendars: the weekly working hours, the time zone they are local to, and how far the holidays are maintained. ' +
-    'Due dates counted in working time read them.',
+    'The weekly working hours, their time zone, and how far ahead holidays are entered. ' +
+    'Due dates counted in working time, such as approval deadlines, follow them.',
   displayNameField: 'name',
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['code', 'timezone', 'is_default', 'maintained_through'],
@@ -161,7 +161,9 @@ export const SysWorkCalendar = ObjectSchema.create({
       pagination: { pageSize: 50 },
       emptyState: {
         title: 'No working calendars yet',
-        message: 'Add a calendar with its weekly hours and mark one as the default, then enter its holidays and make-up workdays.',
+        message:
+          'Add one when due dates, such as approval deadlines, should count working time only. ' +
+          'Enter its weekly hours and mark one as the default, then enter its holidays and make-up workdays.',
       },
     },
     // [ADR-0157 D8] The notice ahead of the refusals: every calendar whose

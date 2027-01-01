@@ -233,6 +233,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:converted-value-follows-source-field-permission': ['objects', 'objectExtensions'],
   '19:object-ownership-business-unit-retired': ['objects'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
+  '19:platform-column-label-duplicate-in-platform-languages': ['objects', 'objectExtensions'],
   '19:object-extension-patched-label-clash-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
   '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
