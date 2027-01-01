@@ -23,6 +23,7 @@
 // is paid here, at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
 import '@object-ui/core';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
