@@ -2857,8 +2857,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // runtime REFUSES to execute), plus `flow-branch-label-unmatched` and
   // `flow-default-edge-with-condition` (#4414 — a declaration that is inert, so
   // the route silently differs from what the author wrote), and others since,
-  // `flow-approval-decision-unrouted` among them (an approval whose edges do not
-  // claim both decisions runs every branch on either). The bar for
+  // `flow-approval-decision-unrouted` among them (an approval step has one
+  // out-edge labelled `approve` and one labelled `reject`, and a decision goes on
+  // along the edge that carries its label). The bar for
   // promoting one is stated at the top of `lint-flow-patterns.ts`.
   {
     name: 'lintFlowPatterns',

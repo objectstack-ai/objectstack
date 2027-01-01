@@ -382,10 +382,12 @@ export const FLOW_LOOP_BODY_UNCONTAINED = 'flow-loop-body-uncontained';
  */
 export const FLOW_TRY_CATCH_WITHOUT_CATCH = 'flow-try-catch-without-catch';
 /**
- * An `approval` node whose out-edges do not claim both decisions. `error`: the
- * engine routes the decision by out-edge `label`, matched exactly, and a
- * decision no edge claims falls back to EVERY out-edge. The way out of a revise
- * window is judged with it: a resubmit no labelled out-edge claims is refused.
+ * An `approval` node without one out-edge labelled `approve` and one labelled
+ * `reject`. `error`: a decision goes on along the out-edge that carries its
+ * label, matched exactly. Where the out-edges carry other labels the decision
+ * is refused; where they carry none, either decision takes them all. The way out
+ * of a revise window is judged with it: it carries the label `resubmit`, or no
+ * out-edge of the window carries a label.
  * See {@link scanApprovalDecisionEdges}.
  */
 export const FLOW_APPROVAL_DECISION_UNROUTED = 'flow-approval-decision-unrouted';
@@ -1881,15 +1883,16 @@ function scanBulkUpdatesMovingStoredInputs(
 }
 
 /**
- * An approval decision continues ONLY down an out-edge whose `label` is exactly
- * `approve` or `reject` (`APPROVAL_BRANCH_LABELS`, `@objectstack/spec/automation`):
- * the engine narrows the out-edges to that label (`traverseNext`), and a label no
- * edge carries falls back to every out-edge. So an approval whose edges are
- * labelled `Approved` / `通过`, or that claims one decision and not the other,
- * publishes clean and then runs the approving AND the rejecting branch on the
- * same decision. An approval with no out-edge at all ends the flow on either
- * decision and is not reported; a `fault` edge routes failures, not decisions,
- * and is not counted.
+ * An approval step has one out-edge labelled `approve` and one labelled `reject`
+ * (`APPROVAL_BRANCH_LABELS`, `@objectstack/spec/automation`), and a decision goes
+ * on along the edge that carries its label, matched exactly. Where the out-edges
+ * are labelled `Approved` / `通过`, or claim one decision and not the other, the
+ * decision without an edge is refused before anything is recorded and the
+ * request stays pending (`branchesNotNaming`, the engine's rule and the
+ * approvals service's). Where no out-edge carries a label there are no branches
+ * to choose from, and an approval and a rejection both take every out-edge. An
+ * approval with no out-edge at all ends the flow on either decision and is not
+ * reported; a `fault` edge routes failures, not decisions, and is not counted.
  *
  * The revise window an approval sends a request back to is the same reading one
  * step on: a resubmit names `resubmit`, and a window whose out-edges carry labels
@@ -1918,8 +1921,9 @@ function scanApprovalDecisionEdges(
       ...(sites?.nodes.get(node) ? { path: sites.nodes.get(node)!.path } : {}),
       message:
         `approval '${node.id}' has no out-edge labelled ${missing.map((d) => `'${d}'`).join(' or ')} ` +
-        `(its out-edge labels: ${written}). The decision is routed by an exact edge label, and a decision no ` +
-        'edge claims runs EVERY out-edge — approving and rejecting branches alike.',
+        `(its out-edge labels: ${written}). A decision goes on along the out-edge that carries its exact label: ` +
+        'where the out-edges carry other labels it is refused, and where they carry none an approval and a ' +
+        'rejection both take every out-edge.',
       hint:
         "Label the out-edge the approved request takes `label: 'approve'` and the rejected one " +
         "`label: 'reject'`, exactly as written.",
@@ -2799,9 +2803,9 @@ export function lintFlowPatterns(stack: AnyRec): FlowLintFinding[] {
       // (c) ADR-0044 — approval send-back-for-revision loop footguns.
       scanApprovalReviseLoops(at, graphNodes, graphEdges, findings);
 
-      // (c') An approval whose out-edges do not claim both decisions runs every
-      //      branch on either decision; an http node without a timeout can hold
-      //      its run indefinitely.
+      // (c') An approval without an `approve` and a `reject` out-edge cannot
+      //      send each decision its own way; an http node without a timeout can
+      //      hold its run indefinitely.
       scanApprovalDecisionEdges(at, graphNodes, graphEdges, findings, sites);
       // (c'') ADR-0019 amendment R6 ▲7 — `restorePriorValues` where it cannot
       //       act, and a reject that leads on to more approval with it on.
