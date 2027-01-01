@@ -1108,11 +1108,15 @@ export class SharingServicePlugin implements Plugin {
     await this.declaredSource?.stop();
     this.mutationsUnheard?.();
     this.otherObjectsRuleHooks?.stop();
+    // `DbJobAdapter.disarmHere`: a `cancel` switches the job off for the other servers too.
+    const takeOff = async (jobs: (IJobService & { disarmHere?(name: string): Promise<void> }) | undefined, name: string) => {
+      try { await (jobs?.disarmHere?.(name) ?? jobs?.cancel?.(name)); } catch { /* the job service is already gone */ }
+    };
     // The pass over passed dates likewise: it ends before its next person, and
     // leaves its watermark where the next boot's run starts.
-    try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
+    await takeOff(this.passedDatesJobs, PASSED_DATES_JOB_NAME);
     await this.passedDates?.idle();
-    try { await this.unitRowUpkeepJobs?.cancel?.(UNIT_ROW_UPKEEP_JOB_NAME); } catch { /* as above */ }
+    await takeOff(this.unitRowUpkeepJobs, UNIT_ROW_UPKEEP_JOB_NAME);
     await this.unitRowUpkeep?.idle();
     await this.declaredRuleBackfill;
   }

@@ -303,7 +303,8 @@ function uid(prefix: string): string {
  *   - `schedule(name, …)` upserts a `sys_job` row (active=true); scheduling
  *     again what this adapter already armed, unchanged, writes nothing
  *   - `cancel(name)` marks the row inactive; `standDown(name)` leaves it
- *     active for the other servers on the database
+ *     active for the other servers on the database, and `disarmHere(name)`
+ *     writes nothing to it
  *   - every execution writes a `sys_job_run` row per attempt, its `trigger`
  *     the call that ran it: `schedule` for a scheduled fire, `manual` for
  *     `trigger()`, `replay` for {@link DbJobAdapter.replay} — unless
@@ -535,7 +536,19 @@ export class DbJobAdapter implements IJobService {
     await this.engine.update(JOB_TABLE, { id: row.id, held_off_since: new Date().toISOString() }, { context: SYSTEM_CTX });
   }
 
-  private async disarmHere(name: string): Promise<void> {
+  /**
+   * Take the job off THIS server and write nothing to its row: what a plugin
+   * does with its own job when its server stops. {@link cancel} would switch the
+   * job off on record for the other servers on the database. {@link standDown}
+   * would mark the time from here on as no silence of a stopped kernel, which
+   * the time after an ordinary stop is ({@link readArming}).
+   *
+   * No run of the job starts here afterwards. A scheduled one in flight goes on,
+   * and {@link destroy} waits for it. Like {@link setReplayGuard}, NOT part of
+   * `IJobService`: a plugin asks for it structurally and falls back to `cancel`,
+   * which on an in-memory adapter does the same.
+   */
+  async disarmHere(name: string): Promise<void> {
     this.armings.delete(name);
     this.replayGuards.delete(name);
     await this.inner.cancel(name);
@@ -577,7 +590,8 @@ export class DbJobAdapter implements IJobService {
    * never cancels its jobs: {@link destroy} releases the timers and leaves
    * every row `active`. A deliberate unbind (a flow disabled, republished or
    * withdrawn) goes through {@link cancel}, which clears `active`, and a
-   * server that runs no scheduled work goes through {@link standDown}. So a row
+   * server that runs no scheduled work goes through {@link standDown}. A plugin
+   * whose server stops leaves the row alone ({@link disarmHere}). So a row
    * that reads active when the next kernel arrives was armed and then stopped
    * ticking, and its last-alive instant is where the silence began.
    *
