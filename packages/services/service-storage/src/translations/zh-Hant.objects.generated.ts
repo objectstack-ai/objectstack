@@ -59,7 +59,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "系統檔案",
     pluralLabel: "系統檔案",
-    description: "儲存服務的檔案中繼資料（fileId ↔ key 對應）",
+    description: "儲存服務保存的檔案：每個檔案的資訊，以及內容存放的位置。",
     fields: {
       id: {
         label: "檔案 ID"

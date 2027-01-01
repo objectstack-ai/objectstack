@@ -1398,7 +1398,7 @@ driver is schemaless — it issues no DDL and stores the value it is given.
 <Callout type="warn">
 There is no Redis persistence backend. ObjectQL's data drivers are SQL
 (PostgreSQL / MySQL / SQLite, plus a SQLite-WASM build of the same driver for the
-browser), MongoDB, and in-memory. Redis appears in the platform only as an
+browser, and Turso / libSQL). Redis appears in the platform only as an
 optional *cluster-primitives* driver (pub/sub, locks, KV, counters), never as a
 place records are stored.
 </Callout>

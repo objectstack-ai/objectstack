@@ -31,7 +31,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "二要素認証 有効",
-        help: "このユーザーの二要素認証が有効かどうか。better-auth の `twoFactor` プラグインが管理します。"
+        help: "このユーザーが二要素認証を設定済みかどうか。システムが管理します。"
       },
       role: {
         label: "プラットフォームロール",
@@ -73,7 +73,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "電話番号",
-        help: "サインイン用の電話番号（E.164 形式を推奨）。ユーザーごとに一意。phoneNumber プラグイン有効時は better-auth が管理します。"
+        help: "電話番号でのサインインが有効なときに、ユーザーがサインインに使う電話番号。+819012345678 のように国番号を付けてください。同じ番号を複数のユーザーで使うことはできません。"
       },
       phone_number_verified: {
         label: "電話番号確認済み",
@@ -1083,7 +1083,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "配属先ポジション",
-        help: "承認時に割り当てられるポジション名。各ポジションの権限セットは、発行者の adminScope で許可されている必要があります。"
+        help: "招待を承認したときに割り当てられるポジション。招待する人は、自分が割り当てられるポジションだけを選べます。委任管理者の場合は、権限セットがすべて自分の「委任管理スコープ」に含まれるポジションです。"
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "クライアントシークレット",
-        help: "OAuth クライアントシークレット（保存時にハッシュ/暗号化済み）"
+        help: "アプリケーションが身元を証明するためのシークレット。保存されるのはハッシュだけなので、アプリケーションの登録時かシークレットの更新時に一度だけ表示されます。"
       },
       redirect_uris: {
         label: "リダイレクト URI",
@@ -2480,11 +2480,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC 設定",
-        help: "JSON: clientId、clientSecret、エンドポイント、scopes、マッピング、pkce（better-auth が管理）"
+        help: "OIDC の接続設定（JSON）。クライアント ID、各エンドポイント、スコープ、属性の対応付けが入ります。シークレットは「OIDC クライアントシークレット」に保存されます。システムが管理します。"
       },
       saml_config: {
         label: "SAML 設定",
-        help: "JSON: entryPoint、cert、identifierFormat、マッピング（better-auth が管理）"
+        help: "SAML の接続設定（JSON）。サインイン先のアドレス、証明書、名前 ID の形式、属性の対応付けが入ります。システムが管理します。"
       },
       allow_idp_initiated: {
         label: "IdP 起点のサインインを許可",
@@ -3040,19 +3040,19 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "表示名",
-        help: "IdP から送信された SCIM displayName"
+        help: "ID プロバイダーが送信するグループ名。"
       },
       display_name_key: {
         label: "表示名キー",
-        help: "@better-auth/scim が管理する、大文字小文字を正規化した派生 displayName 一意性キー。直接書き込まないでください。"
+        help: "大文字と小文字を区別しない形のグループ名。グループ名の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP が割り当てた externalId（IdP が送信した場合）"
+        help: "ID プロバイダーがこのグループに付けた ID。送信されない場合は空です。"
       },
       external_id_key: {
         label: "外部 ID キー",
-        help: "@better-auth/scim が管理する派生 externalId 一意性キー。直接書き込まないでください。"
+        help: "外部 ID から作られる値。外部 ID の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       order_key: {
         label: "並び順キー",
@@ -3122,11 +3122,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "削除された ID の、IdP が割り当てた externalId"
+        help: "削除された ID 情報に ID プロバイダーが付けていた ID。"
       },
       external_id_key: {
         label: "外部 ID キー",
-        help: "@better-auth/scim が管理する派生 externalId 一意性キー。直接書き込まないでください。"
+        help: "外部 ID から作られる値。外部 ID の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       user_id: {
         label: "ユーザー",
@@ -3263,11 +3263,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "ユーザー名",
-        help: "IdP から送信された SCIM userName"
+        help: "ID プロバイダーが送信するユーザー名。"
       },
       user_name_key: {
         label: "ユーザー名キー",
-        help: "@better-auth/scim が管理する、大文字小文字を正規化した派生 userName 一意性キー。直接書き込まないでください。"
+        help: "大文字と小文字を区別しない形のユーザー名。ユーザー名の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       primary_email: {
         label: "プライマリメールアドレス"
@@ -3302,11 +3302,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP が割り当てた externalId（IdP が送信した場合）"
+        help: "ID プロバイダーがこのユーザーに付けた ID。送信されない場合は空です。"
       },
       external_id_key: {
         label: "外部 ID キー",
-        help: "@better-auth/scim が管理する派生 externalId 一意性キー。直接書き込まないでください。"
+        help: "外部 ID から作られる値。外部 ID の重複を防ぐためにシステムが使います。変更しないでください。"
       },
       active: {
         label: "有効",
@@ -3351,11 +3351,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "グループ外部 ID",
-        help: "ID プロバイダーが送信するグループの externalId。表示名とどちらか一方を設定し、両方は設定しません。"
+        help: "ID プロバイダーが送信するグループの ID。これと「グループ表示名」のどちらか一方だけを入力します。"
       },
       group_display_name: {
         label: "グループ表示名",
-        help: "グループの displayName（完全一致）。マッピングに外部 ID がない場合に使用します。"
+        help: "ID プロバイダーが送信するグループ名（完全一致）。「グループ外部 ID」が空の場合に使用します。"
       },
       permission_set: {
         label: "権限セット",
@@ -3545,7 +3545,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "添付ファイル",
     pluralLabel: "添付ファイル",
-    description: "sys_file と他のレコードを結ぶポリモーフィックリンク",
+    description: "ファイルと、それが添付されているレコードを結び付けます。",
     fields: {
       id: {
         label: "添付ファイル ID"
@@ -4599,7 +4599,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "シークレット",
     pluralLabel: "シークレット",
-    description: "3 つの特権的な書き込み経路が書き込む暗号ストア（managedBy を参照）。ハンドルはそれぞれの経路が自身の列で保持します。平文は保持しません。",
+    description: "設定、レコード、データソース、監査ログが使う秘密の値を暗号化して保存します。使う側は参照だけを持ちます。平文がここに保存されることはありません。",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4615,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "名前空間",
-        help: "書き込み経路ごとに意味が決まるラベルであり、一般に設定名前空間とは限りません：`SettingsService` は設定名前空間を、エンジンの `secret` フィールド暗号化はオブジェクト名を、データソースバインダーは呼び出し側が指定したスコープ（既定は `datasource`）を書き込みます。managedBy を参照。"
+        help: "シークレットがどこで使われるかを示します。設定の場合はその名前空間、暗号化された項目や監査ログの封印の場合はそのオブジェクト、データソースの場合は書き込み時に指定された名前（通常は「datasource」）です。「キー」と合わせてシークレットを探すために使いますが、何が使っているかを確実に示すものではありません。"
       },
       key: {
         label: "キー",
@@ -4631,7 +4631,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "バージョン",
-        help: "rotateKey() でこの行が再ラップされるたびに増加。"
+        help: "シークレットが再び暗号化されるたびに増えます。"
       },
       ciphertext: {
         label: "暗号文",
@@ -4792,7 +4792,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "リクエスト ID",
-        help: "sys_audit_log / トレーシングとの相関用。"
+        help: "変更を行ったリクエストの ID。記録されていない場合は空です。"
       }
     },
     _views: {
@@ -5079,7 +5079,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "シードキー",
-        help: "シード行の自然キー。データセットの externalId 項目名と、行の照合に使った値を JSON で表します（`[[\"name\",\"Acme\"]]`）。"
+        help: "初期データの 1 行を識別する値。照合に使った項目とその値を JSON で示します。例：`[[\"name\",\"Acme\"]]`。"
       },
       record_id: {
         label: "レコード ID",

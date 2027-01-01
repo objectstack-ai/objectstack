@@ -31,7 +31,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "已启用双因素认证",
-        help: "该用户是否已启用双因素认证。由 better-auth 的 `twoFactor` 插件维护。"
+        help: "该用户是否已设置双因素认证。由系统维护。"
       },
       role: {
         label: "平台角色",
@@ -73,7 +73,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "手机号码",
-        help: "用于登录的手机号（建议 E.164 格式）。每个用户唯一；启用 phoneNumber 插件时由 better-auth 管理。"
+        help: "启用手机号登录时，用户用来登录的手机号。请包含国家代码，例如 +8613800138000。两个用户不能使用同一个手机号。"
       },
       phone_number_verified: {
         label: "手机已验证",
@@ -1083,7 +1083,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "分配岗位",
-        help: "接受邀请时分配的岗位名称。每个岗位的权限集都必须在邀请发起人的 adminScope 允许列表内。"
+        help: "接受邀请后分配的岗位。发出邀请的人只能选择自己有权分配的岗位；对委派管理员来说，就是权限集都列在其“委派管理范围”中的岗位。"
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "客户端密钥",
-        help: "OAuth 客户端密钥（静态存储时会哈希/加密）"
+        help: "应用用来证明身份的密钥。系统只保存它的哈希值，因此只在注册应用或轮换密钥时显示一次。"
       },
       redirect_uris: {
         label: "重定向 URI",
@@ -2480,11 +2480,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC 配置",
-        help: "JSON：clientId、clientSecret、端点、scopes、映射、pkce（由 better-auth 管理）"
+        help: "OIDC 连接设置，JSON 格式：客户端 ID、各个地址、授权范围和属性映射。客户端密钥保存在“OIDC 客户端密钥”中。由系统维护。"
       },
       saml_config: {
         label: "SAML 配置",
-        help: "JSON：entryPoint、cert、identifierFormat、映射（由 better-auth 管理）"
+        help: "SAML 连接设置，JSON 格式：登录地址、证书、名称 ID 格式和属性映射。由系统维护。"
       },
       allow_idp_initiated: {
         label: "允许 IdP 发起的登录",
@@ -3040,19 +3040,19 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "显示名称",
-        help: "IdP 发送的 SCIM displayName"
+        help: "身份提供商发送的组名称。"
       },
       display_name_key: {
         label: "显示名称键",
-        help: "由 @better-auth/scim 维护的派生 displayName 唯一键（已做大小写折叠）；请勿直接写入。"
+        help: "不区分大小写的组名称。系统用它保证组名称不重复，请勿修改。"
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP 分配的 externalId（当 IdP 发送时）"
+        help: "身份提供商给这个组的 ID，没有发送时为空。"
       },
       external_id_key: {
         label: "外部 ID 键",
-        help: "由 @better-auth/scim 维护的派生 externalId 唯一键；请勿直接写入。"
+        help: "由外部 ID 生成。系统用它保证外部 ID 不重复，请勿修改。"
       },
       order_key: {
         label: "排序键",
@@ -3122,11 +3122,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "已删除身份的 IdP 分配 externalId"
+        help: "身份提供商给这个已删除身份的 ID。"
       },
       external_id_key: {
         label: "外部 ID 键",
-        help: "由 @better-auth/scim 维护的派生 externalId 唯一键；请勿直接写入。"
+        help: "由外部 ID 生成。系统用它保证外部 ID 不重复，请勿修改。"
       },
       user_id: {
         label: "用户",
@@ -3263,11 +3263,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "用户名",
-        help: "IdP 发送的 SCIM userName"
+        help: "身份提供商发送的用户名。"
       },
       user_name_key: {
         label: "用户名键",
-        help: "由 @better-auth/scim 维护的派生 userName 唯一键（已做大小写折叠）；请勿直接写入。"
+        help: "不区分大小写的用户名。系统用它保证用户名不重复，请勿修改。"
       },
       primary_email: {
         label: "主邮箱"
@@ -3302,11 +3302,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "外部 ID",
-        help: "IdP 分配的 externalId（当 IdP 发送时）"
+        help: "身份提供商给这个用户的 ID，没有发送时为空。"
       },
       external_id_key: {
         label: "外部 ID 键",
-        help: "由 @better-auth/scim 维护的派生 externalId 唯一键；请勿直接写入。"
+        help: "由外部 ID 生成。系统用它保证外部 ID 不重复，请勿修改。"
       },
       active: {
         label: "启用",
@@ -3351,11 +3351,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "组外部 ID",
-        help: "身份提供商发送的组 externalId。与显示名称二选一，不可同时设置。"
+        help: "身份提供商发送的组 ID。与“组显示名称”二选一，不要同时填写。"
       },
       group_display_name: {
         label: "组显示名称",
-        help: "组的 displayName，精确匹配。映射未指定外部 ID 时使用。"
+        help: "身份提供商发送的组名称，必须完全一致。“组外部 ID”为空时使用。"
       },
       permission_set: {
         label: "权限集",
@@ -3545,7 +3545,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "附件",
     pluralLabel: "附件",
-    description: "sys_file 与任意其他记录之间的多态关联",
+    description: "把文件关联到它所附加的记录。",
     fields: {
       id: {
         label: "附件 ID"
@@ -4599,7 +4599,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "密钥",
     pluralLabel: "密钥",
-    description: "由三个特权写入方写入的密文存储（见 managedBy）；每个写入方各自在自己的列中保存句柄。绝不保存明文。",
+    description: "加密保存设置、业务记录、数据源和审计日志所用的机密值。使用方只保存一个引用，这里绝不保存明文。",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4615,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "命名空间",
-        help: "按写入方限定的标签，并非普遍意义上的设置命名空间：`SettingsService` 写入设置命名空间，引擎的 `secret` 字段加密写入对象名，数据源绑定器写入调用方提供的范围（默认 `datasource`）。见 managedBy。"
+        help: "说明机密用在哪里：设置的命名空间、加密字段或审计日志封存所属的对象；数据源的机密则是写入时给出的名称，通常为“datasource”。与“键”一起用来查找机密，但不能据此断定是谁在使用它。"
       },
       key: {
         label: "键",
@@ -4631,7 +4631,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "版本",
-        help: "每次 rotateKey() 重新包裹该记录时递增。"
+        help: "机密每次重新加密时增加。"
       },
       ciphertext: {
         label: "密文",
@@ -4792,7 +4792,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "请求 ID",
-        help: "用于与审计日志和链路追踪关联。"
+        help: "作出此次更改的请求的 ID。没有记录时为空。"
       }
     },
     _views: {
@@ -5079,7 +5079,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "种子键",
-        help: "种子行的自然键：其数据集的 externalId 字段名，以及匹配该行时所用的值，以 JSON 编码（`[[\"name\",\"Acme\"]]`）。"
+        help: "用来识别一条初始数据：匹配时所用的字段和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
       },
       record_id: {
         label: "记录 ID",

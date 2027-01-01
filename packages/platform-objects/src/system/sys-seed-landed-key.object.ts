@@ -86,7 +86,7 @@ export const SysSeedLandedKey = ObjectSchema.create({
       required: true,
       readonly: true,
       description:
-        'The seed row\'s natural key: its dataset\'s externalId field names with the values the row was matched by, JSON-encoded (`[["name","Acme"]]`).',
+        'Identifies a row of the seed data: the fields it was matched by and their values, as JSON, for example `[["name","Acme"]]`.',
     }),
 
     record_id: Field.text({

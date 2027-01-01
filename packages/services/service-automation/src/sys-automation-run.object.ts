@@ -208,7 +208,7 @@ export const SysAutomationRun = ObjectSchema.create({
       label: 'Node',
       required: false,
       maxLength: 255,
-      description: 'For a suspended run, the node it is paused at (resume continues from its out-edges); for a terminal run, the last node reached — except the one class of terminal row that carries a consumed suspension (a run whose resume consumed its pause and then failed downstream, answered `status: \'stranded\'`), which keeps the PAUSED node so a restore re-arms the pause rather than the node that threw. On that row the last node reached is the final entry of steps_json and the failure is in error; the Runs surface titles the row with this column, so a stranded run reads as its pause node there.',
+      description: 'For a paused run, the node it is waiting at; for a finished run, the last node it reached. If a run failed after it was continued from a pause, this stays the node it paused at, so that it can be restored. The last entry of “Steps” then shows the last node reached, and “Error” shows the cause.',
       group: 'State',
     }),
 
@@ -261,7 +261,7 @@ export const SysAutomationRun = ObjectSchema.create({
         label: 'Status',
         required: true,
         defaultValue: 'paused',
-        description: 'paused = a live suspended run (resumable); completed / failed / cancelled / timed_out / refused / missed = a terminal run kept as durable history. refused = the flow reached an `end` node declaring `outcome: \'refused\'` — a successful evaluation that said no, distinct from failed, with the rendered reason in refusal_message. missed = a scheduled run that came due while the environment was not running; it is recorded afterwards and never run (started_at is the due time, finished_at when it was found).',
+        description: 'A “paused” run is waiting and can be continued. Runs that are “completed”, “failed”, “cancelled”, “timed out”, “refused” or “missed” have ended and are kept as history. “refused” means the flow ran correctly and its answer was no. That is not a failure; the reason is in “Refusal Message”. “missed” is a scheduled run that came due while the environment was not running. It is recorded afterwards and never run: “Started At” is the time it was due, “Finished At” the time it was found.',
         group: 'State',
       },
     ),
@@ -278,7 +278,7 @@ export const SysAutomationRun = ObjectSchema.create({
       label: 'User',
       required: false,
       maxLength: 255,
-      description: 'User who triggered the run (from context.userId).',
+      description: 'ID of the user who triggered the run.',
       group: 'State',
     }),
 
@@ -356,7 +356,7 @@ export const SysAutomationRun = ObjectSchema.create({
       label: 'Trigger Record',
       required: false,
       maxLength: 255,
-      description: 'Id of the record that fired this run — the correlation from a run back to its cause, and the reason the run log is usable as an audit trail for record_change flows. Null for record-less trigger kinds and for rows written before run history recorded its trigger (they were not backfilled).',
+      description: 'ID of the record that triggered the run. Use it to find what caused a run. Empty for runs without a record and for older entries.',
       group: 'Trigger',
     }),
 
@@ -399,7 +399,7 @@ export const SysAutomationRun = ObjectSchema.create({
     variables_json: Field.textarea({
       label: 'Variables',
       required: false,
-      description: 'JSON snapshot of the flow variable map at suspend time. On a terminal row its PRESENCE is the discriminator: nothing but the consumed-suspension path writes it there, so variables_json present on a completed/failed row ⇒ the row\'s run had a pause that its resume consumed before a downstream node failed — the store\'s deserializer keys off exactly this. ⛔ It does NOT hold in reverse: the terminal write is an upsert that always writes these columns, NULL included, so a stranded run that was restored and then finished has its row rewritten with NULLs. Absence therefore means "nothing to restore NOW", never "this run never had a consumed suspension" — the restore verb says exactly that when it refuses, naming the status it observed instead of claiming which. Two shapes on such a row: the snapshot itself (a restorable suspension), or a one-key notice `{"$consumedSuspensionDropped": …}` recording that the snapshot existed and was NOT persisted (over the store\'s row budget) — the notice is not a restorable snapshot; such a run can be restored only by the process that stranded it, while it runs.',
+      description: 'The values of the flow variables when the run paused, as JSON. A finished run keeps them only if it failed after it was continued from a pause, so that it can be restored. If they were too large to store, this holds only a note that says so. They are cleared once the run has been restored and has ended, so an empty value does not mean that the run never paused.',
       group: 'State',
     }),
 
@@ -443,7 +443,7 @@ export const SysAutomationRun = ObjectSchema.create({
     active_ms: Field.number({
       label: 'Active Time Before Pause (ms)',
       required: false,
-      description: 'On a paused run: the milliseconds it had spent executing when it paused (its age minus every earlier pause) — the clock its resume derives `wait_ms` from. On a failed run whose resume consumed a pause: that pause\'s value, for a restore. Null otherwise, and on rows written before this was tracked.',
+      description: 'For a paused run: how many milliseconds it had actually been running when it paused, without earlier pauses. “Wait (ms)” is worked out from it when the run continues. If the run failed after it was continued, the value is kept so that the run can be restored. Otherwise empty, also for older entries.',
       group: 'State',
     }),
 
@@ -466,7 +466,7 @@ export const SysAutomationRun = ObjectSchema.create({
     wait_ms: Field.number({
       label: 'Wait (ms)',
       required: false,
-      description: 'The part of `duration_ms` the run spent suspended (at a screen, approval, wait or other pausing node), summed over all its pauses — so `duration_ms - wait_ms` is the time it spent executing. 0 for a run that never paused; null on rows written before this was tracked, which is not the same as zero.',
+      description: 'The part of “Duration (ms)” in which the run was paused, for example at a screen, an approval or a wait, added up over all its pauses. “Duration (ms)” minus this value is the time it was actually running. 0 for a run that never paused. Empty for older entries, which does not mean 0.',
       group: 'Outcome',
     }),
 
@@ -553,28 +553,28 @@ export const SysAutomationRun = ObjectSchema.create({
     acted_count: Field.number({
       label: 'Records Acted On',
       required: false,
-      description: 'Records this run created / updated / deleted, plus effects dispatched (notifications delivered). `selected_count > 0 AND acted_count = 0 AND unmeasured_count = 0` is the FIRST FILTER for a broken sweep, not a verdict: a healthy idempotent sweep that re-selects the same records and gates each one on "already handled" satisfies it on every run while that work stands, so "over N consecutive runs" does not separate the two. `summary_json` does: a healthy skip is accounted for by a read this run performed — the lookup the gate depends on shows `runs > 0` and `selected > 0` in `nodes[]` — while a dead gate skips just as often with nothing behind it (`runs: 0`, or `selected: 0`).',
+      description: 'How many records the run created, updated and deleted, plus the notifications it delivered. If records were selected but this and “Uncountable Effects” are both 0, something may be wrong, or all the records may have been handled before. “Run Summary” shows the difference: when records were skipped for a good reason, the lookup behind the condition ran and found records; when the condition is broken, the lookup did not run or found nothing.',
       group: 'Outcome',
     }),
 
     skipped_count: Field.number({
       label: 'Gate Skips',
       required: false,
-      description: 'Node executions a closed gate prevented — one per loop iteration whose conditional edge evaluated false. Many skips with no writes names the gate as the suspect; `summary_json` is what convicts or clears it — `gates[]` names which edge closed and how often, and `nodes[]` says whether the lookup that gate depends on ran and found anything (see `acted_count`).',
+      description: 'How many times a node did not run because a condition was not met, counted once for each pass of a loop. If many were skipped and nothing was written, check the condition first. “Run Summary” says which connection was not taken and how often.',
       group: 'Outcome',
     }),
 
     unmeasured_count: Field.number({
       label: 'Uncountable Effects',
       required: false,
-      description: 'Executions that reached something the platform cannot count (a `connector_action`, a mutating `http` call whose response was lost, a notification queued for delivery). The qualifier `acted_count` needs to be trusted: the broken-sweep filter is `selected_count > 0 AND acted_count = 0 AND unmeasured_count = 0` (a filter, not a verdict — see `acted_count`), because a run with uncountable effects has an INCOMPLETE acted count, not a zero one. Null on rows written before this was tracked.',
+      description: 'How many actions the platform cannot count: connector actions, HTTP calls that write data and whose response was lost, and notifications still waiting to be sent. When this is above 0, “Records Acted On” is incomplete and must not be read as 0. Empty for older entries.',
       group: 'Outcome',
     }),
 
     summary_json: Field.textarea({
       label: 'Run Summary',
       required: false,
-      description: 'JSON per-node breakdown (terminal status, runs, failures, selected/acted) plus which gates closed and how often — AND the run-level totals, which is where `failed` lives: the count of node executions that failed (`failed = Σ nodes[].failures`, contained ones included, so a green run can carry a non-zero `failed`). READ LOST-ROW COUNTS FROM HERE — `failed` has no column of its own, deliberately (see the comment above `selected_count`), so "which runs lost rows?" is answered by parsing this blob, not by a WHERE clause. Absent `failed` = not tracked (an older run), which is not the same as zero. Folded from the FULL step log, so its counts stay exact even when `steps_json` is compacted — and the totals survive this blob\'s own compaction too, which drops only the per-node detail (`detailOmitted`).',
+      description: 'The summary, as JSON: for each node its status, runs, failures and the records selected and acted on, how often each condition skipped a node, and the totals of the whole run. The number of node runs that failed (`failed`) is only here, and a completed run can have some too. When it is missing it was not counted, which does not mean 0. The numbers stay right even when “Steps” has been shortened.',
       group: 'Outcome',
     }),
 

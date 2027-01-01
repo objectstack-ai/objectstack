@@ -31,7 +31,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "Zwei-Faktor aktiviert",
-        help: "Ob die Zwei-Faktor-Authentifizierung für diesen Benutzer aktiviert ist. Wird vom better-auth-Plugin `twoFactor` gepflegt."
+        help: "Ob dieser Benutzer die Zwei-Faktor-Authentifizierung eingerichtet hat. Wird vom System gepflegt."
       },
       role: {
         label: "Plattformrolle",
@@ -73,7 +73,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "Telefonnummer",
-        help: "Telefonnummer für die Anmeldung (E.164 empfohlen). Pro Benutzer eindeutig; wird von better-auth verwaltet, wenn das phoneNumber-Plugin aktiviert ist."
+        help: "Telefonnummer, mit der sich der Benutzer anmelden kann, wenn die Anmeldung per Telefon aktiviert ist. Geben Sie die Landesvorwahl mit an, zum Beispiel +4915112345678. Zwei Benutzer können nicht dieselbe Nummer haben."
       },
       phone_number_verified: {
         label: "Telefon bestätigt",
@@ -1083,7 +1083,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "Positionen für die Zuordnung",
-        help: "Namen der Positionen, die bei Annahme zugewiesen werden. Die Berechtigungssätze jeder Position müssen im adminScope des Ausstellers zugelassen sein."
+        help: "Positionen, die die Person bei Annahme der Einladung erhält. Wer einlädt, kann nur Positionen wählen, die er selbst zuweisen darf; bei delegierten Administratoren sind das Positionen, deren Berechtigungssätze alle in ihrem „Administrationsbereich“ stehen."
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "Client-Geheimnis",
-        help: "OAuth-Client-Geheimnis – gespeichert als SHA-256-Digest, nie im Klartext (`storeClientSecret` von `@better-auth/oauth-provider`, standardmäßig gehasht, sobald das jwt-Plugin aktiviert ist; eingebunden in `AuthManager.buildPluginList()` von plugin-auth, Zweig oidcProvider). Wird bei der Registrierung einmal angezeigt."
+        help: "Das Geheimnis, mit dem die Anwendung ihre Identität nachweist. Gespeichert wird nur ein Hash davon. Deshalb wird es nur einmal angezeigt: beim Registrieren der Anwendung oder beim Erneuern des Geheimnisses."
       },
       redirect_uris: {
         label: "Weiterleitungs-URIs",
@@ -2480,11 +2480,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC-Konfiguration",
-        help: "JSON: clientId, clientSecret, endpoints, scopes, mapping, pkce (von better-auth verwaltet)"
+        help: "Die OIDC-Verbindungseinstellungen als JSON: Client-ID, Endpunkte, Scopes und Attributzuordnung. Das Geheimnis steht in „OIDC-Client-Geheimnis“. Wird vom System gepflegt."
       },
       saml_config: {
         label: "SAML-Konfiguration",
-        help: "JSON: entryPoint, cert, identifierFormat, mapping (von better-auth verwaltet)"
+        help: "Die SAML-Verbindungseinstellungen als JSON: Anmeldeadresse, Zertifikat, Format der Namens-ID und Attributzuordnung. Wird vom System gepflegt."
       },
       allow_idp_initiated: {
         label: "Vom IdP initiierte Anmeldung zulassen",
@@ -3040,19 +3040,19 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "Anzeigename",
-        help: "SCIM-displayName, wie vom IdP gesendet"
+        help: "Der Name der Gruppe, wie der Identitätsanbieter ihn sendet."
       },
       display_name_key: {
         label: "Schlüssel des Anzeigenamens",
-        help: "Abgeleiteter Eindeutigkeitsschlüssel des displayName ohne Groß-/Kleinschreibung, gepflegt von @better-auth/scim; nicht direkt beschreiben."
+        help: "Der Name der Gruppe ohne Unterscheidung von Groß- und Kleinschreibung. Das System verhindert damit doppelte Gruppennamen; bitte nicht ändern."
       },
       external_id: {
         label: "Externe ID",
-        help: "Vom IdP vergebene externalId, sofern der IdP eine sendet"
+        help: "Die ID, die der Identitätsanbieter der Gruppe gegeben hat. Leer, wenn er keine sendet."
       },
       external_id_key: {
         label: "Schlüssel der externen ID",
-        help: "Abgeleiteter Eindeutigkeitsschlüssel der externalId, gepflegt von @better-auth/scim; nicht direkt beschreiben."
+        help: "Wird aus der externen ID gebildet. Das System verhindert damit doppelte externe IDs; bitte nicht ändern."
       },
       order_key: {
         label: "Sortierschlüssel",
@@ -3122,11 +3122,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "Externe ID",
-        help: "Die vom IdP vergebene externalId der gelöschten Identität"
+        help: "Die ID, die der Identitätsanbieter der gelöschten Identität gegeben hatte."
       },
       external_id_key: {
         label: "Schlüssel der externen ID",
-        help: "Abgeleiteter Eindeutigkeitsschlüssel der externalId, gepflegt von @better-auth/scim; nicht direkt beschreiben."
+        help: "Wird aus der externen ID gebildet. Das System verhindert damit doppelte externe IDs; bitte nicht ändern."
       },
       user_id: {
         label: "Benutzer",
@@ -3263,11 +3263,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "Benutzername",
-        help: "SCIM-userName, wie vom IdP gesendet"
+        help: "Der Benutzername, wie der Identitätsanbieter ihn sendet."
       },
       user_name_key: {
         label: "Schlüssel des Benutzernamens",
-        help: "Abgeleiteter Eindeutigkeitsschlüssel des userName ohne Groß-/Kleinschreibung, gepflegt von @better-auth/scim; nicht direkt beschreiben."
+        help: "Der Benutzername ohne Unterscheidung von Groß- und Kleinschreibung. Das System verhindert damit doppelte Benutzernamen; bitte nicht ändern."
       },
       primary_email: {
         label: "Primäre E-Mail-Adresse"
@@ -3302,11 +3302,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "Externe ID",
-        help: "Vom IdP vergebene externalId, sofern der IdP eine sendet"
+        help: "Die ID, die der Identitätsanbieter dem Benutzer gegeben hat. Leer, wenn er keine sendet."
       },
       external_id_key: {
         label: "Schlüssel der externen ID",
-        help: "Abgeleiteter Eindeutigkeitsschlüssel der externalId, gepflegt von @better-auth/scim; nicht direkt beschreiben."
+        help: "Wird aus der externen ID gebildet. Das System verhindert damit doppelte externe IDs; bitte nicht ändern."
       },
       active: {
         label: "Aktiv",
@@ -3351,11 +3351,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "Externe Gruppen-ID",
-        help: "Die externalId der Gruppe, wie der Identitätsanbieter sie sendet. Legen Sie diese oder den Anzeigenamen fest, nicht beides."
+        help: "Die ID der Gruppe, wie der Identitätsanbieter sie sendet. Füllen Sie entweder dieses Feld oder „Gruppen-Anzeigename“ aus, nicht beide."
       },
       group_display_name: {
         label: "Gruppen-Anzeigename",
-        help: "Der displayName der Gruppe, exakt abgeglichen. Wird verwendet, wenn die Zuordnung keine externe ID nennt."
+        help: "Der Name der Gruppe, wie der Identitätsanbieter ihn sendet; er muss genau übereinstimmen. Wird verwendet, wenn „Externe Gruppen-ID“ leer ist."
       },
       permission_set: {
         label: "Berechtigungssatz",
@@ -3545,7 +3545,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "Anhang",
     pluralLabel: "Anhänge",
-    description: "Polymorphe Verknüpfung zwischen einer sys_file und einem beliebigen anderen Datensatz",
+    description: "Verknüpft eine Datei mit dem Datensatz, an den sie angehängt ist.",
     fields: {
       id: {
         label: "Anhangs-ID"
@@ -4599,7 +4599,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "Geheimnis",
     pluralLabel: "Geheimnisse",
-    description: "Geheimtextspeicher, in den drei privilegierte Erzeuger schreiben (siehe managedBy); jeder hält sein Handle in einer eigenen Spalte. Enthält nie Klartext.",
+    description: "Speichert verschlüsselt die geheimen Werte, die Einstellungen, Datensätze, Datenquellen und das Audit-Protokoll verwenden. Wer einen Wert verwendet, behält nur einen Verweis darauf. Klartext wird hier nie gespeichert.",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4615,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "Namespace",
-        help: "Erzeugerbezogene Bezeichnung, nicht allgemein ein Einstellungs-Namespace: `SettingsService` schreibt den Einstellungs-Namespace, die Verschlüsselung von `secret`-Feldern der Engine den Objektnamen, der Datenquellen-Binder den vom Aufrufer gelieferten Bereich (Standard `datasource`). Siehe managedBy."
+        help: "Wo das Geheimnis verwendet wird: der Namespace einer Einstellung, das Objekt eines verschlüsselten Felds oder eines Audit-Siegels oder bei einer Datenquelle der beim Speichern angegebene Name, meist „datasource“. Zusammen mit „Schlüssel“ hilft er, ein Geheimnis zu finden; was es verwendet, zeigt er nicht sicher."
       },
       key: {
         label: "Schlüssel",
@@ -4631,7 +4631,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "Version",
-        help: "Erhöht sich jedes Mal, wenn rotateKey() diese Zeile neu umhüllt."
+        help: "Erhöht sich jedes Mal, wenn das Geheimnis neu verschlüsselt wird."
       },
       ciphertext: {
         label: "Geheimtext",
@@ -4792,7 +4792,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "Anfrage-ID",
-        help: "Korreliert mit sys_audit_log / Tracing."
+        help: "ID der Anfrage, die die Änderung vorgenommen hat. Leer, wenn keine erfasst wurde."
       }
     },
     _views: {
@@ -5079,7 +5079,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "Seed-Schlüssel",
-        help: "Der natürliche Schlüssel der Seed-Zeile: die Namen der externalId-Felder ihres Datasets mit den Werten, über die die Zeile zugeordnet wurde, als JSON (`[[\"name\",\"Acme\"]]`)."
+        help: "Kennzeichnet eine Zeile der Startdaten: die Felder, über die sie abgeglichen wurde, mit ihren Werten, als JSON, zum Beispiel `[[\"name\",\"Acme\"]]`."
       },
       record_id: {
         label: "Datensatz-ID",

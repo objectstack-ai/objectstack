@@ -240,7 +240,7 @@ it is published.
 | `object-master-detail-form` | `details[].relationshipField`, when the form edits a record (`mode: 'edit'` with a `recordId`) | every other field, and `details[].relationshipField` when the form creates |
 | `object-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
 | `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
-| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
+| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` with `userFilters.element: 'tabs'` | `userFilters.fields`, a column's `summary.field` and `prefix.field`, and a tab filter with any other `userFilters.element`, or none, because no tabs are drawn |
 | An app page's `record` | `filter` | none |
 
 A `sort` and a `dataSource.filter` are checked too:
@@ -337,9 +337,10 @@ An axis naming a measure the dataset declares but this chart does not *select*
 nothing.
 
 The react `<ObjectChart>` block binds either way. Given a `dataset` with
-`dimensions` and `values`, it is the dataset case, but the react-page gate does
-not read that selection: a name the dataset does not declare is not reported
-there. Given `objectName` + an inline `aggregate`, it is **object-bound** and is
+`dimensions` and `values`, it is the dataset case: a dataset, dimension or
+measure that is not declared is an error, as on a page chart component. A dataset
+that may come from a package these commands do not load (a declared dependency, a
+plugin, or the platform) is a warning. Given `objectName` + an inline `aggregate`, it is **object-bound** and is
 checked by the react-page prop gate below against a different rule — its result
 rows are keyed by the raw field names, exactly the opposite of the dataset case.
 
@@ -497,7 +498,7 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
 a chart given static `data` (its columns are the author's own), a chart given a
-`dataset` and no `aggregate` (its columns are the dataset's), and objects another
+`dataset` and no `aggregate` (§6 checks it), and objects another
 package defines.
 
 ### 9. Authoring keys the schema never declared

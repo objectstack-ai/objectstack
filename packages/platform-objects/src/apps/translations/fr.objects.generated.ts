@@ -31,7 +31,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "Authentification à deux facteurs activée",
-        help: "Indique si l’authentification à deux facteurs est activée pour cet utilisateur. Géré par le plugin better-auth `twoFactor`."
+        help: "Indique si cet utilisateur a configuré l’authentification à deux facteurs. Tenu à jour par le système."
       },
       role: {
         label: "Rôle de plateforme",
@@ -73,7 +73,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "Numéro de téléphone",
-        help: "Numéro de téléphone de connexion (format E.164 recommandé). Unique par utilisateur ; géré par better-auth lorsque le plugin phoneNumber est activé."
+        help: "Numéro de téléphone avec lequel l’utilisateur peut se connecter, quand la connexion par téléphone est activée. Indiquez l’indicatif du pays, par exemple +33612345678. Deux utilisateurs ne peuvent pas avoir le même numéro."
       },
       phone_number_verified: {
         label: "Téléphone vérifié",
@@ -1083,7 +1083,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "Postes d’affectation",
-        help: "Noms des postes attribués lors de l’acceptation. Les ensembles d’autorisations de chaque poste doivent figurer dans la liste autorisée par l’adminScope de l’émetteur."
+        help: "Postes attribués à la personne quand elle accepte l’invitation. La personne qui invite ne peut choisir que des postes qu’elle a le droit d’attribuer ; pour un administrateur délégué, ce sont ceux dont tous les ensembles d’autorisations figurent dans sa « Portée d’administration »."
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "Secret client",
-        help: "Secret client OAuth — stocké sous forme d’empreinte SHA-256, jamais en clair (`storeClientSecret` de `@better-auth/oauth-provider`, haché par défaut dès que le plugin jwt est activé ; câblé dans `AuthManager.buildPluginList()` de plugin-auth, branche oidcProvider). Affiché une seule fois lors de l’enregistrement."
+        help: "Le secret avec lequel l’application prouve son identité. Seul son hachage est conservé : il n’est donc affiché qu’une fois, à l’enregistrement de l’application ou au renouvellement du secret."
       },
       redirect_uris: {
         label: "URI de redirection",
@@ -2480,11 +2480,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "Configuration OIDC",
-        help: "JSON : clientId, clientSecret, points de terminaison, portées, mappage, pkce (géré par better-auth)"
+        help: "Les paramètres de connexion OIDC, en JSON : ID client, points de terminaison, portées et correspondance des attributs. Le secret est conservé dans « Secret client OIDC ». Tenu à jour par le système."
       },
       saml_config: {
         label: "Configuration SAML",
-        help: "JSON : entryPoint, cert, identifierFormat, mappage (géré par better-auth)"
+        help: "Les paramètres de connexion SAML, en JSON : adresse de connexion, certificat, format de l’identifiant de nom et correspondance des attributs. Tenu à jour par le système."
       },
       allow_idp_initiated: {
         label: "Autoriser la connexion initiée par l’IdP",
@@ -3040,19 +3040,19 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "Nom d’affichage",
-        help: "displayName SCIM tel qu’envoyé par l’IdP"
+        help: "Le nom du groupe tel que l’envoie le fournisseur d’identité."
       },
       display_name_key: {
         label: "Clé du nom d’affichage",
-        help: "Clé d’unicité dérivée du displayName normalisé en casse, maintenue par @better-auth/scim ; ne pas écrire directement."
+        help: "Le nom du groupe sans distinction entre majuscules et minuscules. Le système s’en sert pour éviter les noms de groupe en double ; ne le modifiez pas."
       },
       external_id: {
         label: "ID externe",
-        help: "externalId attribué par l’IdP, lorsque l’IdP en envoie un"
+        help: "L’ID que le fournisseur d’identité donne au groupe. Vide s’il n’en envoie pas."
       },
       external_id_key: {
         label: "Clé d’ID externe",
-        help: "Clé d’unicité dérivée de l’externalId, maintenue par @better-auth/scim ; ne pas écrire directement."
+        help: "Formé à partir de l’ID externe. Le système s’en sert pour éviter les ID externes en double ; ne le modifiez pas."
       },
       order_key: {
         label: "Clé d’ordre",
@@ -3122,11 +3122,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "ID externe",
-        help: "L’externalId attribué par l’IdP à l’identité supprimée"
+        help: "L’ID que le fournisseur d’identité avait donné à l’identité supprimée."
       },
       external_id_key: {
         label: "Clé d’ID externe",
-        help: "Clé d’unicité dérivée de l’externalId, maintenue par @better-auth/scim ; ne pas écrire directement."
+        help: "Formé à partir de l’ID externe. Le système s’en sert pour éviter les ID externes en double ; ne le modifiez pas."
       },
       user_id: {
         label: "Utilisateur",
@@ -3263,11 +3263,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "Nom d’utilisateur",
-        help: "userName SCIM tel qu’envoyé par l’IdP"
+        help: "Le nom d’utilisateur tel que l’envoie le fournisseur d’identité."
       },
       user_name_key: {
         label: "Clé du nom d’utilisateur",
-        help: "Clé d’unicité dérivée du userName normalisé en casse, maintenue par @better-auth/scim ; ne pas écrire directement."
+        help: "Le nom d’utilisateur sans distinction entre majuscules et minuscules. Le système s’en sert pour éviter les noms d’utilisateur en double ; ne le modifiez pas."
       },
       primary_email: {
         label: "E-mail principal"
@@ -3302,11 +3302,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "ID externe",
-        help: "externalId attribué par l’IdP, lorsque l’IdP en envoie un"
+        help: "L’ID que le fournisseur d’identité donne à l’utilisateur. Vide s’il n’en envoie pas."
       },
       external_id_key: {
         label: "Clé d’ID externe",
-        help: "Clé d’unicité dérivée de l’externalId, maintenue par @better-auth/scim ; ne pas écrire directement."
+        help: "Formé à partir de l’ID externe. Le système s’en sert pour éviter les ID externes en double ; ne le modifiez pas."
       },
       active: {
         label: "Actif",
@@ -3351,11 +3351,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "ID externe du groupe",
-        help: "L’externalId du groupe tel que l’envoie le fournisseur d’identité. Renseignez-le ou le nom d’affichage, pas les deux."
+        help: "L’ID du groupe tel que l’envoie le fournisseur d’identité. Renseignez ce champ ou « Nom d’affichage du groupe », pas les deux."
       },
       group_display_name: {
         label: "Nom d’affichage du groupe",
-        help: "Le displayName du groupe, en correspondance exacte. Utilisé quand la correspondance ne nomme aucun ID externe."
+        help: "Le nom du groupe tel que l’envoie le fournisseur d’identité, en correspondance exacte. Utilisé quand « ID externe du groupe » est vide."
       },
       permission_set: {
         label: "Ensemble d’autorisations",
@@ -3545,7 +3545,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "Pièce jointe",
     pluralLabel: "Pièces jointes",
-    description: "Lien polymorphe entre un sys_file et n’importe quel autre enregistrement",
+    description: "Relie un fichier à l’enregistrement auquel il est joint.",
     fields: {
       id: {
         label: "ID de la pièce jointe"
@@ -4599,7 +4599,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "Secret",
     pluralLabel: "Secrets",
-    description: "Magasin de textes chiffrés alimenté par trois producteurs privilégiés (voir managedBy) ; chacun conserve sa référence dans sa propre colonne. Ne contient jamais de texte en clair.",
+    description: "Conserve chiffrées les valeurs secrètes utilisées par les paramètres, les enregistrements, les sources de données et le journal d’audit. Ce qui utilise une valeur n’en garde qu’une référence. Aucun texte en clair n’est jamais stocké ici.",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4615,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "Espace de noms",
-        help: "Libellé propre au producteur, et non un espace de noms de paramètres en général : `SettingsService` y écrit l’espace de noms des paramètres, le chiffrement des champs `secret` du moteur y écrit le nom de l’objet, le liant de source de données y écrit la portée fournie par l’appelant (par défaut `datasource`). Voir managedBy."
+        help: "Où le secret est utilisé : l’espace de noms d’un paramètre, l’objet d’un champ chiffré ou d’un scellé du journal d’audit, ou, pour une source de données, le nom donné à l’enregistrement, en général « datasource ». Avec « Clé », il aide à retrouver un secret ; il ne montre pas avec certitude ce qui l’utilise."
       },
       key: {
         label: "Clé",
@@ -4631,7 +4631,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "Version",
-        help: "Incrémentée chaque fois que rotateKey() ré-enveloppe cette ligne."
+        help: "Augmente chaque fois que le secret est chiffré de nouveau."
       },
       ciphertext: {
         label: "Texte chiffré",
@@ -4792,7 +4792,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID de la requête",
-        help: "Corrélé avec sys_audit_log / le traçage."
+        help: "ID de la requête à l’origine de la modification. Vide si aucun n’a été enregistré."
       }
     },
     _views: {
@@ -5079,7 +5079,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "Clé d’amorçage",
-        help: "La clé naturelle de la ligne d’amorçage : les noms des champs externalId de son jeu de données avec les valeurs ayant servi à identifier la ligne, en JSON (`[[\"name\",\"Acme\"]]`)."
+        help: "Identifie une ligne des données de départ : les champs qui ont servi à la reconnaître et leurs valeurs, en JSON, par exemple `[[\"name\",\"Acme\"]]`."
       },
       record_id: {
         label: "ID de l'enregistrement",

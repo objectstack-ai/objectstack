@@ -96,6 +96,8 @@ const holderClient = {
     if (draftsFail !== null) throw Object.assign(new Error(`HTTP ${draftsFail}`), { status: draftsFail });
     return draftsHeld.filter((d) => d.type === type);
   }),
+  // objectstack#46873 — the object's owner, asked before its designer mounts: none served.
+  get: vi.fn(async () => null),
 };
 let canAuthor = true;
 vi.mock('../../hooks/useCanAuthorMetadata.js', async (importOriginal) => ({
