@@ -3961,14 +3961,14 @@ export class AnalyticsService implements IAnalyticsService {
    * applied to what the answer was computed from (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
    *
+   * [#47780] `options.labelLocale` is the language the answer's texts are in:
+   * option labels and the label sort, standard unit names, column headers and
+   * the no-value label. Absent, the context's. It decides nothing else.
+   *
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields
    * the selection's filter names (`dimension-labels.ts`), answered once the
    * query ran, for the fields this caller may be told of. [#45413] So does
    * `options.notAnOption`, for the filter's values that are none of their field's options.
-   *
-   * [#47780] `options.labelLocale` is the language the answer's texts are in:
-   * option labels and the label sort, standard unit names, column headers and
-   * the no-value label. Absent, the context's. It decides nothing else.
    */
   async queryDataset(
     dataset: Dataset,
