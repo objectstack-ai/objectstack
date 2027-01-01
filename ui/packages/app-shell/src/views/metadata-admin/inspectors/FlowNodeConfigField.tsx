@@ -776,6 +776,12 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
   const conditionVerdictPath = startIndex >= 0 ? `nodes.${startIndex}.${field.path.join('.')}` : undefined;
   const conditionHeld = useServerHoldAt(conditionVerdictPath, conditionVerdictPath ? expressionSource(value) : '');
   const conditionRefusals = asConditionBuilder ? [] : conditionHeld;
+  // As on a connection: a refusal that already quotes the check is not drawn twice.
+  const exprIssueShown =
+    exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.served ?? exprIssue.message)) ? exprIssue.message : undefined;
+  // The condition builder draws it in its own place, and not at all beside its
+  // expression editor, which reports the same text itself.
+  const builderDrawsIssue = asConditionBuilder && (value == null || typeof value === 'string');
 
   const { t: tPack } = useObjectTranslation();
   const channelText = (channel: string) => tPack(`notificationChannels.${channel}`, { defaultValue: channel });
@@ -817,6 +823,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // objectstack#43487 — the start condition the publish refused: the
           // builder shows the server's sentence in place of "Valid CEL".
           verdictPath={conditionVerdictPath}
+          rowsIssue={builderDrawsIssue ? exprIssueShown : undefined}
           // A subject reads by its field label, its CEL spelling beside it
           // (`ux-conventions.labels-over-machine-names`).
           labelSubjects
@@ -1297,10 +1304,9 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           {field.unsetNotice}
         </p>
       )}
-      {/* As on a connection: a refusal that already quotes the check is not drawn twice. */}
-      {exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.served ?? exprIssue.message)) && (
+      {exprIssueShown && !builderDrawsIssue && (
         <p className="text-[11px] leading-snug text-destructive" role="alert">
-          {exprIssue.message}
+          {exprIssueShown}
         </p>
       )}
       {conditionRefusals.map((e, i) => (

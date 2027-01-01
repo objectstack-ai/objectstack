@@ -1436,6 +1436,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.auditCount': 'events',
   'engine.edit.auditEmptyTitle': 'No audit events yet',
   'engine.edit.auditEmptyDescription': 'No save, publish, rollback, delete or reset attempts have been recorded for this item. Once someone tries to change it (allowed or denied), the attempt will appear here.',
+  'engine.edit.auditPackageEmptyTitle': 'No record names this package',
+  'engine.edit.auditPackageEmptyDescription': 'The records that are not shown may be about this item, but they do not say so.',
+  'engine.edit.auditOmittedOne': '{count} more record is not shown: it does not say which package it belongs to.',
+  'engine.edit.auditOmittedOther': '{count} more records are not shown: they do not say which package they belong to.',
   // …and the FAILED read (objectui#5169). The empty copy above is a POSITIVE
   // CLAIM about the record — true for a read that completed and found nothing,
   // a lie for one that never completed — and it used to render next to the

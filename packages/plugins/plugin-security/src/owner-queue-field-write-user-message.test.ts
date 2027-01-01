@@ -300,9 +300,10 @@ describe('the field-write 403 names field labels only where the caller may learn
 });
 
 /**
- * The field-write sentence's label list, pinned as LITERAL text per catalog
- * locale plus two locales the catalog does not register (`zh-TW` reaches
- * `zh-CN`, its sentence and its label alike; `fr` falls through to `en`). The quote marks and the separator are
+ * The field-write sentence's label list, pinned as LITERAL text for the
+ * catalog locales with a region, two of the others (`zh-TW` reaches `zh-Hant`,
+ * and `fr`), and one the catalog does not carry (`it` falls through to `en`).
+ * The quote marks and the separator are
  * catalog entries (`field_label_quoted`, `field_label_list_separator`), so
  * these strings are written out rather than re-rendered: a pin that renders
  * through the same catalog would move with it.
@@ -314,9 +315,10 @@ describe('the field-write label list is quoted and separated by the catalog, byt
     ['ja-JP', '「Grade」、「Salary」を編集する権限がありません。その変更を取り消して再試行するか、管理者にお問い合わせください。'],
     ['es-ES', 'No tiene permiso para editar «Grade», «Salary». Deshaga esos cambios e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.'],
     // [#34030] The label is read as the metadata route serves it, and that read
-    // negotiates `zh-TW` to the `zh-CN` rows as the sentence does.
-    ['zh-TW', '您无权编辑「Grade」、「薪资」，请撤销这些修改后重试，或联系管理员。'],
-    ['fr', 'You do not have permission to edit “Grade”, “Salary”. Undo those changes and try again, or contact your administrator if you need access.'],
+    // negotiates `zh-TW` to the `zh-CN` rows, the only Chinese this deployment ships.
+    ['zh-TW', '您無權編輯「Grade」、「薪资」，請復原這些修改後再試，或聯絡管理員。'],
+    ['fr', 'Vous n’avez pas l’autorisation de modifier « Grade », « Salary ». Annulez ces modifications et réessayez, ou contactez votre administrateur si vous avez besoin d’y accéder.'],
+    ['it', 'You do not have permission to edit “Grade”, “Salary”. Undo those changes and try again, or contact your administrator if you need access.'],
   ];
 
   for (const [locale, text] of PINS) {

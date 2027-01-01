@@ -1376,7 +1376,7 @@ describe('a restore that would close a parent loop', () => {
     expect(made.published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
   });
 
-  it('reads nothing as the caller when nothing is refused: the re-link comes after the check and the system\'s look for the parent', async () => {
+  it('reads nothing as the caller when nothing is refused: the re-link comes after the check and the system\'s looks for the parent and for the row to re-link', async () => {
     const { made, entryId } = await deleteMiddle();
     const seen: string[] = [];
     made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
@@ -1384,7 +1384,7 @@ describe('a restore that would close a parent loop', () => {
       await next();
     });
     await made.engine.restore(entryId, ORG1_USER);
-    expect(seen.slice(0, 3)).toEqual(['caller restore', 'system find', 'caller update']);
+    expect(seen.slice(0, 4)).toEqual(['caller restore', 'system find', 'system find', 'caller update']);
   });
 
   it('is answered before a parent in the recycle bin: restoring that one first would not let this one through', async () => {
@@ -1797,6 +1797,103 @@ describe('a restore whose optional reference names a record that is gone', () =>
     made.engine.on('afterRestore', 'ticket', async () => { throw new Error('no'); });
     await expect(made.engine.restore(made.entryId, ORG1_USER)).rejects.toThrow('no');
     expect([entriesOf(made.driver), made.ticket()]).toEqual(before);
+  });
+
+  describe('the other order: the record went while the row was live, and comes back while the row is in the bin', () => {
+    /** As the delete of `person` records the multi-valued reference it cleared, which this double's probe does not find. */
+    const clearedWatcher = (made: { driver: any }, person: string, id: string) =>
+      (entryOf(made.driver, person).snapshot as { clearedReferences: unknown[] }).clearedReferences.push({ object: 'ticket', id, field: 'watchers', value: person });
+
+    /** The ticket `t1`, which names `p1` and `t0`, is live while they are deleted, and is deleted after `between`. */
+    async function deleteTargetsFirst(between: (made: Awaited<ReturnType<typeof deleteTicket>>) => Promise<void> = async () => {}) {
+      const made = await deleteTicket({});
+      await made.engine.restore(made.entryId, ORG1_USER);
+      made.driver.seed('ticket', { id: 't1', organization_id: 'org_1', watchers: ['p2'], parent: 't0', related: 't0' });
+      const personEntry = await made.remove('person', 'p1');
+      clearedWatcher(made, 'p1', 't1');
+      const parentEntry = await made.remove('ticket', 't0');
+      expect(made.ticket()).toMatchObject({ watchers: ['p2'], parent: null, related: null });
+      await between(made);
+      return { ...made, personEntry, parentEntry, entryId: await made.remove('ticket', 't1') };
+    }
+
+    it('the row is linked again once both are back, in either order, and its answer names no lost link', async () => {
+      const first = await deleteTargetsFirst();
+      // `relinked` counts live rows, and there is none yet.
+      await expect(first.engine.restore(first.personEntry, ORG1_USER)).resolves.toMatchObject({ relinked: 0 });
+      await first.engine.restore(first.parentEntry, ORG1_USER);
+      await expect(first.engine.restore(first.entryId, ORG1_USER)).resolves.not.toHaveProperty('emptied');
+      expect(first.ticket()).toMatchObject({ watchers: ['p2', 'p1'], parent: 't0', related: 't0' });
+      expect(entriesOf(first.driver)).toEqual([]);
+
+      const last = await deleteTargetsFirst();
+      await last.engine.restore(last.entryId, ORG1_USER);
+      await last.engine.restore(last.personEntry, ORG1_USER);
+      await last.engine.restore(last.parentEntry, ORG1_USER);
+      expect(last.ticket()).toMatchObject({ watchers: ['p2', 'p1'], parent: 't0', related: 't0' });
+    });
+
+    it('a field somebody changed before the row was deleted stays as they left it', async () => {
+      const made = await deleteTargetsFirst(async ({ engine, driver }) => {
+        driver.seed('ticket', { id: 't2', organization_id: 'org_1' });
+        await engine.update('ticket', { id: 't1', parent: 't2', watchers: ['p1', 'p3'] } as any, SYSTEM as any);
+      });
+      await made.engine.restore(made.parentEntry, ORG1_USER);
+      await made.engine.restore(made.personEntry, ORG1_USER);
+      await made.engine.restore(made.entryId, ORG1_USER);
+      expect(made.ticket()).toMatchObject({ parent: 't2', related: 't0', watchers: ['p1', 'p3'] });
+    });
+
+    it('a record deleted again before the row is back: the field is empty and named, and filled when that one returns', async () => {
+      const made = await deleteTargetsFirst();
+      await made.engine.restore(made.parentEntry, ORG1_USER);
+      const again = await made.remove('ticket', 't0');
+      const result = await made.engine.restore(made.entryId, ORG1_USER);
+      expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'parent' }, { object: 'ticket', id: 't1', field: 'related' }]);
+      await expect(made.engine.restore(again, ORG1_USER)).resolves.toMatchObject({ relinked: 2 });
+      expect(made.ticket()).toMatchObject({ parent: 't0', related: 't0' });
+    });
+
+    it('several rows that named the record, one of them a line of another entry and one still live', async () => {
+      const made = await deleteTicket({});
+      const { engine, driver } = made;
+      driver.seed('ticket', { id: 't2', organization_id: 'org_1' });
+      driver.seed('ticket', { id: 't3', organization_id: 'org_1' });
+      for (const id of ['n1', 'n2']) driver.seed('ticket_note', { id, ticket: 't2', author: 'p1', organization_id: 'org_1' });
+      const personEntry = await made.remove('person', 'p1');
+      for (const id of ['t2', 't3']) clearedWatcher(made, 'p1', id);
+      const held = await made.remove('ticket', 't2');
+      await expect(engine.restore(personEntry, ORG1_USER)).resolves.toMatchObject({ relinked: 1 });
+      await engine.restore(held, ORG1_USER);
+      expect(['t2', 't3'].map((id) => driver.rowOf('ticket', id)?.watchers)).toEqual([['p1'], ['p1']]);
+      expect(['n1', 'n2'].map((id) => driver.rowOf('ticket_note', id)?.author)).toEqual(['p1', 'p1']);
+    });
+
+    it('two records that named each other are linked both ways again, in either order', async () => {
+      for (const order of [['a', 'b'], ['b', 'a']]) {
+        const made = await deleteTicket({});
+        made.driver.seed('ticket', { id: 'a', related: 'b', organization_id: 'org_1' });
+        made.driver.seed('ticket', { id: 'b', related: 'a', organization_id: 'org_1' });
+        const entry: Record<string, string> = { b: await made.remove('ticket', 'b'), a: await made.remove('ticket', 'a') };
+        for (const id of order) await made.engine.restore(entry[id], ORG1_USER);
+        expect(['a', 'b'].map((id) => made.driver.rowOf('ticket', id)?.related), order.join()).toEqual(['b', 'a']);
+      }
+    });
+
+    it('a row that was removed for good is passed over', async () => {
+      const made = await deleteTargetsFirst();
+      await made.engine.purge(made.entryId, SYSTEM as any);
+      await expect(made.engine.restore(made.personEntry, ORG1_USER)).resolves.toMatchObject({ relinked: 0 });
+      expect(made.ticket()).toBeUndefined();
+    });
+
+    it('a restore that fails takes back what it wrote into the other entry', async () => {
+      const made = await deleteTargetsFirst();
+      const before = structuredClone(entriesOf(made.driver));
+      made.engine.on('afterRestore', 'person', async () => { throw new Error('no'); });
+      await expect(made.engine.restore(made.personEntry, ORG1_USER)).rejects.toThrow('no');
+      expect(entriesOf(made.driver)).toEqual(before);
+    });
   });
 
   it('the hooks and the event see the row as it is written', async () => {
