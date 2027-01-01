@@ -1559,20 +1559,23 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       {schema.showStepIndicator !== false && totalSteps > 0 && (
         <nav aria-label={t('wizard.progressLabel')} className="mb-8">
           <ol className="flex items-center sm:flex-wrap sm:gap-y-3">
-            {steps.map((index, position) => {
-              const section = schema.sections[index];
-              const isActive = index === currentStep;
-              const isCompleted = completedSteps.has(index);
-              const isClickable = canOpenStep(index);
+            {schema.sections.map((section, step) => {
+              // `step` is the authored index the form's state holds, `index` the
+              // place among the steps this reader has.
+              const index = steps.indexOf(step);
+              if (index === -1) return null;
+              const isActive = step === currentStep;
+              const isCompleted = completedSteps.has(step);
+              const isClickable = canOpenStep(step);
               // The last submit found a required field outstanding on this step.
-              const hasError = invalidSteps.has(index);
+              const hasError = invalidSteps.has(step);
 
               return (
                 <li
-                  key={index}
+                  key={step}
                   className={cn(
                     'relative flex-1 sm:flex sm:items-center',
-                    position !== totalSteps - 1 && 'pe-8 sm:pe-0'
+                    index !== totalSteps - 1 && 'pe-8 sm:pe-0'
                   )}
                 >
                   <button
@@ -1581,9 +1584,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                       'group relative flex items-center',
                       isClickable ? 'cursor-pointer' : 'cursor-not-allowed'
                     )}
-                    onClick={() => handleStepClick(index)}
+                    onClick={() => handleStepClick(step)}
                     disabled={!isClickable}
-                    data-testid={`wizard-step:${section.name || index}`}
+                    data-testid={`wizard-step:${section.name || step}`}
                     data-error={hasError || undefined}
                   >
                     {/* Step circle - smaller on mobile */}
@@ -1603,7 +1606,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                       ) : isCompleted ? (
                         <Check className="h-3 w-3 sm:h-4 sm:w-4" />
                       ) : (
-                        position + 1
+                        index + 1
                       )}
                     </span>
 
@@ -1616,7 +1619,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                             : isActive ? 'text-foreground' : 'text-muted-foreground'
                         )}
                       >
-                        {section.label || t('wizard.stepFallback', { n: position + 1 })}
+                        {section.label || t('wizard.stepFallback', { n: index + 1 })}
                       </span>
                     </span>
                   </button>
@@ -1624,7 +1627,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                   {/* Connector line. From `sm` up the step's name shows, and the
                       line takes the room the name leaves, never the room behind
                       it (objectstack#43887). */}
-                  {position !== totalSteps - 1 && (
+                  {index !== totalSteps - 1 && (
                     <div
                       className="absolute top-3 start-6 -end-4 h-0.5 sm:static sm:ms-3 sm:min-w-4 sm:flex-1"
                       aria-hidden="true"
@@ -1729,11 +1732,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         
         <div className="flex items-center gap-2 max-sm:contents">
           {/* Step counter */}
-          {totalSteps > 0 && (
-            <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full">
-              {t('form.stepOf', { current: stepPosition + 1, total: totalSteps })}
-            </span>
-          )}
+          <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full" hidden={totalSteps === 0}>
+            {totalSteps > 0 && t('form.stepOf', { current: stepPosition + 1, total: totalSteps })}
+          </span>
           <FormErrorCount count={errorCount} className="me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full" />
 
           <div className="flex items-center gap-2 max-sm:ms-auto max-sm:flex-wrap max-sm:justify-end">
