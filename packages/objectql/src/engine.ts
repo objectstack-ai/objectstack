@@ -4580,8 +4580,8 @@ export class ObjectQL implements IObjectQLEngine {
    * binds the header it leaves as `previousParent` for the ADR-0113
    * pre-check. A preview that bound neither refused, as unevaluable, rows the
    * write admits. So the preview binds both, from the same view and under the
-   * same gate as the write (an object with no parent-scoped `requiredWhen`
-   * reads no header). It reads the header under the caller's own access, as
+   * same gate as the write (an object with no parent-scoped `requiredWhen`,
+   * or lock on a sent field, reads no header). It reads the header under the caller's own access, as
    * the write does since #22519 ({@link resolvePreviewParents}): a header the
    * caller cannot read binds as a missing one. ⛔ Unlike the write, a header
    * column the read door served transformed or not at all is judged as empty.

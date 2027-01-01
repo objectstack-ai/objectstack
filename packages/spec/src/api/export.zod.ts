@@ -432,9 +432,9 @@ export type ImportRequestParsed = z.infer<typeof ImportRequestSchema>;
  *   places it cannot, which is why the describe says an absent key does not
  *   prove nothing was dropped: a create batched through `createManyData`,
  *   whose report is a batch-level union that names no row; and the
- *   `readonlyWhen` / primary-key strips of a row the import UPDATES, which an
- *   `update`-mode preview does not run (see `ValidateDataResponseSchema`),
- *   so that row's dry run can name fewer fields than its commit. The element
+ *   primary-key strip of a row the import UPDATES, which an `update`-mode
+ *   preview does not run (see `ValidateDataResponseSchema`), so that row's
+ *   dry run can name fewer fields than its commit. The element
  *   IS {@link DroppedFieldsEventSchema}, so the `reason` vocabulary is the
  *   engine's — ⛔ never a second enum here.
  *
@@ -488,7 +488,8 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     'Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per '
     + 'reason, in the engine\'s own `droppedFields` shape and reason vocabulary. A committed row reports the '
     + 'strips its write made. A dry-run row reports the strips its preview runs, which for a row the import '
-    + 'would update excludes `readonlyWhen` and primary-key strips, so that row can name fewer fields than '
+    + 'would update excludes the primary-key strip, and a `readonlyWhen` lock that reads a stored value the '
+    + 'caller cannot read may be missed, so that row can name fewer fields than '
     + 'its commit. The row still succeeds: '
     + '`ok` and `action` are unchanged. Present only when at least one field was dropped. A server or write '
     + 'path that does not produce this report omits the key too, so an absent key alone does not prove nothing was '

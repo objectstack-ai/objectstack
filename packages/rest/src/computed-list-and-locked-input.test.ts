@@ -35,7 +35,26 @@ const TAGGED = {
     held: { name: 'held', type: 'number' as const, expression: cel('size(record.tags)') },
   },
 };
-const OBJECTS = [TAGGED];
+const MASTER = {
+  name: 'rest_invoice_46967', label: 'Invoice', tenancy: { enabled: false },
+  fields: { status: { name: 'status', type: 'text' as const } },
+};
+const DUES = {
+  name: 'rest_dues_46967', label: 'Dues', tenancy: { enabled: false },
+  fields: {
+    title: { name: 'title', type: 'text' as const },
+    invoice: { name: 'invoice', type: 'master_detail' as const, reference: MASTER.name, readonlyWhen: cel('record.title == "pinned"') },
+    locked: { name: 'locked', type: 'number' as const, readonlyWhen: cel('record.title == "closed"') },
+    billed: { name: 'billed', type: 'number' as const, readonlyWhen: cel('parent.status == "paid"') },
+    // Locked by a value the update computes.
+    capped: { name: 'capped', type: 'number' as const, readonlyWhen: cel('record.dues > 40') },
+    // Cannot be evaluated on a title that is no number.
+    broken: { name: 'broken', type: 'number' as const, readonlyWhen: cel('int(record.title) > 3') },
+    both: { name: 'both', type: 'number' as const, readonly: true, readonlyWhen: cel('record.title == "closed"') },
+    dues: { name: 'dues', type: 'number' as const, max: 50, expression: cel('coalesce(record.locked, 0) + coalesce(record.billed, 0)') },
+  },
+};
+const OBJECTS = [TAGGED, MASTER, DUES];
 
 describe('stored computed fields on an update', () => {
   let engine: ObjectQL;
@@ -136,6 +155,75 @@ describe('stored computed fields on an update', () => {
       expect(await preview(TAGGED.name, { id: 't1', title: 'x' })).toEqual({ said: 'saved', drops: [] });
       expect(await update(TAGGED.name, { id: 't1', title: 'x' })).toEqual({ said: 'saved', drops: [] });
       expect(await column('tags', 't1')).toEqual(['z']);
+    });
+  });
+
+  describe('[#46967] validate() and an input a readonlyWhen lock takes out', () => {
+    beforeEach(async () => {
+      await engine.insert(MASTER.name, [{ id: 'paid', status: 'paid' }, { id: 'open', status: 'open' }] as never, SYS);
+    });
+    const event = (reason: string, ...fields: string[]) => ({ object: DUES.name, fields, reason });
+
+    it.each<[string, Row, Row, { said: string; drops: unknown[] }]>([
+      ['a lock that holds: the edit saves without the input', { title: 'closed', locked: 10 }, { locked: 90 }, { said: 'saved', drops: [event('readonly_when', 'locked')] }],
+      ['a lock that does not hold: the limit is judged', { title: 'new', locked: 10 }, { locked: 90 }, { said: 'dues:max_value', drops: [] }],
+      ['a lock the same edit opens still holds', { title: 'closed', locked: 10 }, { title: 'new', locked: 90 }, { said: 'saved', drops: [event('readonly_when', 'locked')] }],
+      ['the header locks the line', { invoice: 'paid', billed: 10 }, { billed: 90 }, { said: 'saved', drops: [event('readonly_when', 'billed')] }],
+      ['the header does not', { invoice: 'open', billed: 10 }, { billed: 90 }, { said: 'dues:max_value', drops: [] }],
+      ['the header the line leaves', { invoice: 'paid', billed: 10 }, { invoice: 'open', billed: 90 }, { said: 'saved', drops: [event('readonly_when', 'billed')] }],
+      ['the header the line moves to', { invoice: 'open', billed: 10 }, { invoice: 'paid', billed: 90 }, { said: 'saved', drops: [event('readonly_when', 'billed')] }],
+      ['a header the line may not move to', { title: 'pinned', invoice: 'open', billed: 10 }, { invoice: 'paid', billed: 90 }, { said: 'dues:max_value', drops: [] }],
+      ['a lock that reads a value the edit computes', { title: 'new', locked: 10 }, { locked: 45, capped: 7 }, { said: 'saved', drops: [event('readonly_when', 'capped')] }],
+      ['a lock that cannot be evaluated refuses the edit, whatever else is wrong', { title: 'new', locked: 10 }, { broken: 1, locked: 90 }, { said: 'broken:rule_violation', drops: [] }],
+    ])('%s', async (_name, stored, edit, answer) => {
+      await engine.insert(DUES.name, { id: 'd1', ...stored } as never, SYS);
+      const asked = await preview(DUES.name, { id: 'd1', ...edit });
+      expect(await update(DUES.name, { id: 'd1', ...edit })).toEqual(answer);
+      expect(asked).toEqual(answer);
+    });
+
+    it('a field that is read-only as well is named once, for the reason the update names', async () => {
+      await engine.insert(DUES.name, { id: 'd1', title: 'closed', both: 1 } as never, SYS);
+      const person = { context: { userId: 'u1' } };
+      const asked = await preview(DUES.name, { id: 'd1', both: 2 }, person);
+      expect(asked).toEqual({ said: 'saved', drops: [event('readonly_when', 'both')] });
+      expect(await update(DUES.name, { id: 'd1', both: 2 }, person)).toEqual(asked);
+    });
+
+    it('a value the caller is not served is never read for a lock', async () => {
+      await engine.insert(DUES.name, [{ id: 'd1', title: 'new', invoice: 'paid' }, { id: 'd2', title: 'new', invoice: 'open' }] as never, SYS);
+      const clerk = { context: { userId: 'clerk' } };
+      engine.registerHook('afterFind', async (ctx: any) => {
+        if (ctx.session?.userId !== 'clerk') return;
+        for (const row of [ctx.result].flat()) { delete row.invoice; delete row.title; }
+      }, { object: DUES.name, packageId: 'clerk-view' });
+      try {
+        // The same answer for both lines: the link, or the title, would tell them apart.
+        for (const id of ['d1', 'd2']) {
+          expect(await preview(DUES.name, { id, billed: 1 }, clerk), id).toEqual({ said: 'saved', drops: [] });
+          expect(await preview(DUES.name, { id, broken: 1 }, clerk), id).toEqual({ said: 'saved', drops: [] });
+        }
+        // A patch that names the link leaves a header nobody can name: the lock holds, as in the update.
+        const asked = await preview(DUES.name, { id: 'd2', invoice: 'open', billed: 90 }, clerk);
+        expect(asked).toEqual({ said: 'saved', drops: [event('readonly_when', 'billed')] });
+        expect(await update(DUES.name, { id: 'd2', invoice: 'open', billed: 90 }, clerk)).toEqual(asked);
+      } finally {
+        engine.unregisterHooksByPackage('clerk-view');
+      }
+    });
+
+    it('several rows, each with its own stored row and header', async () => {
+      await engine.insert(DUES.name, [
+        { id: 'd1', title: 'closed', locked: 1 }, { id: 'd2', title: 'new', locked: 1 }, { id: 'd3', invoice: 'paid', billed: 1 }, { id: 'd4', invoice: 'open', billed: 1 },
+      ] as never, SYS);
+      const edits = [{ id: 'd1', locked: 90 }, { id: 'd2', locked: 90 }, { id: 'd3', billed: 90 }, { id: 'd4', billed: 90 }];
+      const { results } = await engine.validate(DUES.name, edits, { mode: 'update', ...(SYS as object) } as never);
+      expect(results!.map((r) => r.valid)).toEqual([true, false, true, false]);
+    });
+
+    it('a create judges no lock', async () => {
+      const { results } = await engine.validate(DUES.name, { title: 'closed', locked: 90 }, SYS);
+      expect(said(results![0]!.errors)).toBe('dues:max_value');
     });
   });
 });

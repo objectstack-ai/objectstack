@@ -2432,8 +2432,8 @@ export function stripComputedWriteFields(
 
 /**
  * The strip report as `DroppedFieldsEvent`s: one event per reason, `computed`
- * before `readonly`, then `stored_expression` (#24690) — the order the passes
- * run — and an empty list when nothing was taken.
+ * before `readonly_when` (an update's preview, #46967), `readonly`, then
+ * `stored_expression` (#24690) — the order the passes run — and an empty list when nothing was taken.
  *
  * ONE builder for both channels the create-side strips report through, so
  * they cannot disagree on a reason or its order: the batch-level union (the
@@ -2449,9 +2449,11 @@ export function droppedFieldEvents(
   computed: readonly string[],
   readonly: readonly string[],
   storedExpression: readonly string[] = [],
+  readonlyWhen: readonly string[] = [],
 ): DroppedFieldsEvent[] {
   const events: DroppedFieldsEvent[] = [];
   if (computed.length > 0) events.push({ object, fields: [...computed], reason: 'computed' });
+  if (readonlyWhen.length > 0) events.push({ object, fields: [...readonlyWhen], reason: 'readonly_when' });
   if (readonly.length > 0) events.push({ object, fields: [...readonly], reason: 'readonly' });
   // [#24690] Last: the stored-expression pass runs after every strip.
   if (storedExpression.length > 0) events.push({ object, fields: [...storedExpression], reason: 'stored_expression' });
