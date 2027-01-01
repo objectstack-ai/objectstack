@@ -18,6 +18,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { missingSchemaNote, previewedBoot, sayBeside } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
@@ -305,9 +306,11 @@ export default class MigrateProtocol extends Command {
         // The boot holds its DDL back: the switch writes metadata rows and one
         // `sys_migration` row. Its only DDL is the flush below, after the
         // verdict, on a database that has no table for that row yet.
+        ...previewedBoot(apply),
         deferSchemaDdl: true,
-        ...(apply ? {} : { readOnlyProbe: true }),
       });
+      // [#47324] The one case in which `--apply` changes the schema: see the flush below.
+      if (!apply && stack.tableAbsent('sys_migration')) sayBeside(missingSchemaNote(stack, '--apply'), json);
     } catch (error: any) {
       if (json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }
       printError(error.message || String(error));
