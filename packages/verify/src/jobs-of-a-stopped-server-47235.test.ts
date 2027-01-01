@@ -88,6 +88,7 @@ describe('one of two servers on a database stops', () => {
       await engineOf(stays).update('sys_job', { id, last_status: 'failed' }, { ...SYSTEM });
       expect(await jobsOf(stays).runAgain({ job: name }), name).toMatchObject({ started: true, job: name });
     }
+    await vi.waitFor(async () => expect((await rows(stays)).map((row) => row.run_count)).toEqual(JOBS.map(() => 1)), { timeout: 20_000 });
   }, 60_000);
 
   it('the last one that stops leaves them active too, so the next start can read how long nothing ran', async () => {
