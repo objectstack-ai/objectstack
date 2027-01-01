@@ -90,6 +90,10 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's sources load these with `import()`; importing them here pays
+// that load at collection, outside every case's wait.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider, useSidebar } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { usePhoneNavDrawerHistory } from '../usePhoneNavDrawerHistory';

@@ -7,6 +7,7 @@
  * in place, and a form not yet submitted keeps what was typed.
  */
 
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -52,7 +53,8 @@ const FORM = '/apps/shop/forms/showcase_task.new';
 let go: NavigateFunction;
 function Shell() {
   const navigate = useNavigate();
-  go = navigate;
+  // Published after the commit, not during render (react-hooks/globals).
+  useEffect(() => { go = navigate; }, [navigate]);
   return null;
 }
 
