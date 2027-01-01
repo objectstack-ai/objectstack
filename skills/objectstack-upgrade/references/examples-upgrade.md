@@ -129,7 +129,7 @@ add `?mode=draft`, for one listed with `package=ID`, `?package=ID`: without
 it an override of an installed package's item is refused. A row over such
 a package's permission set cannot be saved. Deleting it puts the package's
 own set in force, without the row's grants and rules: make the rule the owner
-chooses again in a copy of the set (an adjustment holds none).
+chooses in a copy of the set (an adjustment holds no row rule).
 
 ## 2 · Semantic residue
 
