@@ -1,33 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import {
-  recordTitleAsServed,
-  recordTitleCandidates,
-  recordTitleFieldOf,
-  type RecordFieldAnswer,
-} from './record-title-as-served.js';
+import { recordTitleAsServed, type RecordFieldAnswer } from './record-title-as-served.js';
 
 const WHOLE: RecordFieldAnswer = { kind: 'unnarrowed' };
 const only = (...fields: string[]): RecordFieldAnswer => ({ kind: 'narrowed', fields });
-
-describe('recordTitleFieldOf', () => {
-  it('answers the declared title field, the deprecated alias after it', () => {
-    const fields = { code: {}, ref: {}, name: {} };
-    expect(recordTitleFieldOf({ fields, nameField: 'code', displayNameField: 'ref' })).toBe('code');
-    expect(recordTitleFieldOf({ fields, displayNameField: 'ref' })).toBe('ref');
-  });
-
-  it('falls back to the common names when the declared field is absent, or is the id', () => {
-    expect(recordTitleFieldOf({ fields: { subject: {}, title: {} }, nameField: 'gone' })).toBe('title');
-    expect(recordTitleFieldOf({ fields: { id: {}, label: {} }, nameField: 'id' })).toBe('label');
-  });
-
-  it('answers nothing for an object with no title field, or no schema', () => {
-    expect(recordTitleFieldOf({ fields: { amount: {} } })).toBeUndefined();
-    expect(recordTitleFieldOf(undefined)).toBeUndefined();
-  });
-});
 
 describe('recordTitleAsServed', () => {
   const record = { id: 'r1', code: 'C-1', name: 'Acme', amount: 5 };
@@ -54,9 +31,11 @@ describe('recordTitleAsServed', () => {
     expect(recordTitleAsServed(undefined, 'name', WHOLE)).toBeUndefined();
   });
 
-  it('a field with no declared place in the order is never a title', () => {
-    expect(recordTitleCandidates('code')).toEqual(['code', 'name', 'title', 'subject', 'label']);
-    expect(recordTitleCandidates()).toEqual(['name', 'title', 'subject', 'label']);
+  it('tries the title field, then name, title, subject and label, and no other field', () => {
+    const order = ['code', 'name', 'title', 'subject', 'label'];
+    const full = Object.fromEntries(['amount', ...order].map((f) => [f, `the ${f}`]));
+    expect(order.map((_, i) => recordTitleAsServed(full, 'code', only('amount', ...order.slice(i))))).toEqual(order.map((f) => `the ${f}`));
+    expect(recordTitleAsServed(full, 'code', only('amount'))).toBeUndefined();
     expect(recordTitleAsServed({ amount: 5 }, undefined, WHOLE)).toBeUndefined();
   });
 });

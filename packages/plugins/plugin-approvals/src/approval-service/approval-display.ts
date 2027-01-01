@@ -30,7 +30,7 @@
 // late-bound slots, asked on every read
 // through the getters the host hands in, never kept from construction.
 
-import { accountIdsByAddress, recordTitleAsServed, recordTitleCandidates, recordTitleFieldOf, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { accountIdsByAddress, recordTitleAsServed, resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import type { ApprovalRequestRow, SecurityContext } from '@objectstack/spec/contracts';
 import { canServeApiOperation, referenceTargetOf } from '@objectstack/spec/data';
 import type { EnableLike } from '@objectstack/spec/data';
@@ -257,8 +257,15 @@ export class ApprovalDisplay {
    */
   resolveDisplayField(object: string): string | undefined {
     try {
-      // [ADR-0079] `nameField`, its deprecated alias, then the common names.
-      return recordTitleFieldOf((this.engine as any).getSchema?.(object));
+      const schema: any = (this.engine as any).getSchema?.(object);
+      const fields = schema?.fields ?? {};
+      // [ADR-0079] `nameField` is the canonical primary-title pointer;
+      // `displayNameField` is the deprecated alias (still honored).
+      const declared = schema?.nameField ?? schema?.displayNameField;
+      if (declared && declared !== 'id' && fields[declared]) return declared;
+      for (const cand of ['name', 'title', 'subject', 'label']) {
+        if (fields[cand]) return cand;
+      }
     } catch { /* schema unavailable — heuristics below still apply */ }
     return undefined;
   }
@@ -269,7 +276,9 @@ export class ApprovalDisplay {
    * the free-text search's title arm (`ApprovalService.recordsTitledWith`).
    */
   static titleCandidates(displayField?: string): string[] {
-    return recordTitleCandidates(displayField);
+    return displayField
+      ? [displayField, 'name', 'title', 'subject', 'label']
+      : ['name', 'title', 'subject', 'label'];
   }
 
   static pickTitle(rec: any, displayField?: string): string | undefined {

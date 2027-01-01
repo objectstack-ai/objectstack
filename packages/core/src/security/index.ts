@@ -1124,9 +1124,4 @@ export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';
 // Which title names a record to one reader, in a text written for that reader.
 // Here because its callers (`@objectstack/plugin-approvals` and
 // `@objectstack/plugin-audit`) cannot import each other.
-export {
-  recordTitleAsServed,
-  recordTitleCandidates,
-  recordTitleFieldOf,
-  type RecordFieldAnswer,
-} from './record-title-as-served.js';
+export { recordTitleAsServed } from './record-title-as-served.js';
