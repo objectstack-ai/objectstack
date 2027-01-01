@@ -891,6 +891,7 @@
         "target": "dr06",
         "values": {"status": "approved", "decided_on": "2026-10-31"},
         "actingAs": "dept_manager",
+        "via": "decide_scrap_request",
         "outcome": {
           "kind": "applied",
           "state": [

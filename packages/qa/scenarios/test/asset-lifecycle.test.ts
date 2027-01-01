@@ -28,6 +28,7 @@ import {
   type SeedRow,
   type Truth,
 } from '../src/index.js';
+import { gradePersonaGrants, readArtifactFacts } from '../src/score/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CARD = resolve(HERE, '../../../../docs/qa/scenarios/asset_lifecycle.json');
@@ -260,6 +261,26 @@ describe('scenario card asset_lifecycle (docs/qa/scenarios/asset_lifecycle.json)
     const serials = new Set(seed.asset.map((a) => a.serial_no));
     for (const s of ['MN-26201', 'MN-26202', 'MN-26203']) expect(serials.has(s), s).toBe(false);
     expect(seed.checkout.some((c) => c.employee === 'e03' && c.checked_out_on === '2026-10-31')).toBe(false);
+  });
+
+  it('leaves the manager\'s scrap decision to the run when the build withholds the update and declares its route, and fails a build that declares none', () => {
+    const verdict = (actions: string[], allowEdit: boolean) =>
+      gradePersonaGrants(
+        readArtifactFacts({
+          objects: [{ name: 'disposal_request', fields: {}, actions: actions.map((name) => ({ name })) }],
+          permissions: [{ name: 'dept_manager', objects: { disposal_request: { allowRead: true, allowEdit } } }],
+        }),
+        card,
+      ).find((c) => c.check === 'persona-grant:dept_manager:disposal_request:update')!;
+    const routed = verdict(['decide_scrap_request'], false);
+    expect(routed.pass).toBe(false);
+    expect(routed.notMeasured).toContain('operation manager_approves_scrap through decide_scrap_request');
+    // The verb withheld with no route, or with another action of the card only, is still a failed grant.
+    for (const actions of [[], ['request_scrap', 'dispose_asset']]) {
+      expect(verdict(actions, false), actions.join()).toMatchObject({ pass: false });
+      expect(verdict(actions, false).notMeasured, actions.join()).toBeUndefined();
+    }
+    expect(verdict([], true)).toMatchObject({ pass: true });
   });
 
   it('a deliberately wrong seed cell in a fixture copy is red against the pins', () => {
