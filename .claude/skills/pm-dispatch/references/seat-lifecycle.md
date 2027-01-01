@@ -87,7 +87,7 @@
 - 每轮对所接车道与专题跑 `card-pick.mjs --order <序> --why`,报空即贴;无卡点即当轮派,⛔ 不得报空。
 - 卡点一份词表:候选定义反面,open `Blocked-by:`、`outside --order`、无分诊审计、他席 `Claim:`。
 - 单车道仓 `repo:*` 席:每轮首触 sweep 清空再认领,先于待命五项;cloud 细则见 `lanes/cloud.md`。
-- 项目席分不分区都随时能收信:会占住一轮的整批开发与长审核交区、卡线程或 L1 线程,可留席内者照 `dispatch-runbook.md` 卡线程节。
+- 项目席分不分区都须随时能收信:占住会话的整批开发与成批审核交区、卡线程或 L1 线程,可留席内者照 `dispatch-runbook.md` 卡线程节。
 - 巡查每轮探针后读信箱、认领满 `batch`、归属席照 `security-findings.md` 第 3 节比对公告,跑待命五项;间隔按 `execution-duties.md` 收集节②。
 - 待命五项各以其主节为准:findings 配合;`pm:blocked`/`pm:on-hold` 解锁扫描。
 - 在飞/已入队 PR 跟到 MERGED;决策箱仅在报告中列出 ⛔ 不 nag;跨车道备忘跟进。
