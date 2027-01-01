@@ -181,14 +181,21 @@ function sameNumbersEverywhere(ask: Ask) {
       measures: ['closing'], ...monthly, ...between('2026-04-01T00:00:00.000Z', '2026-04-30T23:59:59.999Z'),
       compareTo: { kind: 'previousPeriod', dimension: 'posted' }, totals: { groupings: [[]] },
     };
-    // The first line alone: the axis of every measure has a line for May here too.
     const days = await ask(april, 'day');
-    expect(cells(days.rows, ['posted', 'closing', 'closing__compare'])[0]).toEqual(['2026-04', 168, 165]);
+    expect(cells(days.rows, ['posted', 'closing', 'closing__compare'])).toEqual([['2026-04', 168, 165]]);
     // In Shanghai it ends at 8:00 on 1 May, and the one before it at 8:00 on 1 April.
     const moments = await ask(april, 'moment');
     expect(cells(moments.rows, ['posted', 'closing', 'closing__compare'])).toEqual([['2026-04', 168, 165], ['2026-05', 161, 165]]);
     for (const [{ totals }, closing] of [[days, 168], [moments, 161]]) {
       expect(cells(totals[0].rows, ['closing', 'closing__compare'])).toEqual([[closing, 165]]);
+    }
+  });
+
+  it.each(['Asia/Shanghai', 'America/New_York'])('a period written as instants has the lines of its days, in %s', async (timezone) => {
+    const [from, to] = ['2026-04-01T00:00:00.000Z', '2026-04-30T23:59:59.999Z'];
+    for (const period of [between(from, to), { runtimeFilter: { posted: { $gte: from, $lte: to } } }]) {
+      const { rows } = await ask({ measures: ['opening', 'moved', 'closing'], ...monthly, ...period, timezone }, 'day');
+      expect(cells(rows, ['posted', 'opening', 'moved', 'closing'])).toEqual([['2026-04', 165, 3, 168]]);
     }
   });
 

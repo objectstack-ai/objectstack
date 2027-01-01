@@ -27,6 +27,9 @@
  *     bound (HotCRM's `{ $gte: '{12_months_ago}' }`) being one edge;
  *   - another grid dimension is filled per combination that holds a row;
  *   - a non-UTC zone: the keys the fill writes are the keys the query writes;
+ *   - #47042, a period written as instants: over a `date` column the buckets are
+ *     those of the days it is written on, in any zone; over a `datetime` column
+ *     those of the days it falls on in the query's zone;
  *   - the controls — a full window, a top-N, an order on a measure, no time
  *     dimension — come back as they always have;
  *   - the bound: a fill past `MAX_ZERO_FILLED_GRID_ROWS` does not run at all;
@@ -448,6 +451,62 @@ describe('[#26893] a non-UTC zone: the fill writes the keys the query writes', (
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * [#47042] One record inside each period, and one on the day just outside either
+ * end, which the query leaves out. The zones lie on either side of UTC: an instant
+ * read in them names the next day at the end of a period, or the day before at its
+ * start.
+ */
+describe.each(['Asia/Shanghai', 'America/New_York'])('[#47042] a period written as instants over a date column, in %s', (timezone) => {
+  const stage = `instant_probe_${timezone}`;
+  beforeAll(async () => {
+    for (const day of ['2025-12-31', '2026-03-31', '2026-04-05', '2026-04-15', '2026-04-27', '2026-07-01', '2027-01-01']) {
+      await engine.insert(DEAL, { id: `${stage}_${day}`, close_date: day, closed_at: `${day}T12:00:00.000Z`, stage, owner: 'ann', amount: 1 } as any);
+    }
+  });
+
+  const ask = (dateGranularity: string, more: Record<string, unknown>, axis = 'close_date') => run({
+    dimensions: [axis], measures: ['opp_count'], dateGranularity, timezone, runtimeFilter: { stage }, ...more,
+  } as DatasetSelection);
+  const counts = async (...args: Parameters<typeof ask>) => series((await ask(...args)).rows, args[2], 'opp_count');
+  const opens = (day: string) => `${day}T00:00:00.000Z`;
+  const closes = (day: string) => `${day}T23:59:59.999Z`;
+
+  it.each([
+    ['day', '2026-04-14', '2026-04-16', [['2026-04-14', 0], ['2026-04-15', 1], ['2026-04-16', 0]]],
+    ['week', '2026-04-06', '2026-04-26', [['2026-W15', 0], ['2026-W16', 1], ['2026-W17', 0]]],
+    ['month', '2026-04-01', '2026-06-30', [['2026-04', 3], ['2026-05', 0], ['2026-06', 0]]],
+    ['quarter', '2026-04-01', '2026-06-30', [['2026-Q2', 3]]],
+    ['year', '2026-01-01', '2026-12-31', [['2026', 5]]],
+  ] as const)('by %s it has the buckets of its days', async (granularity, first, last, expected) => {
+    const [from, to] = [opens(first), closes(last)];
+    const dateRange = (range: string[]) => ({ timeDimensions: [{ dimension: 'close_date', dateRange: range }] });
+    expect(await counts(granularity, dateRange([first, last]))).toEqual(expected);
+    expect(await counts(granularity, dateRange([from, to]))).toEqual(expected);
+    expect(await counts(granularity, { runtimeFilter: { stage, close_date: { $gte: from, $lte: to } } })).toEqual(expected);
+  });
+
+  it('an exclusive bound leaves out the whole day it is written on', async () => {
+    // The query compares days, so a record of 31 March or 1 July is not counted.
+    const period = { $gt: '2026-03-31T12:00:00.000Z', $lt: '2026-07-01T12:00:00.000Z' };
+    expect(await counts('month', { runtimeFilter: { stage, close_date: period } }))
+      .toEqual([['2026-04', 3], ['2026-05', 0], ['2026-06', 0]]);
+  });
+
+  it('an offset in the instant does not move the day', async () => {
+    const period = { $gte: '2026-04-01T00:00:00+08:00', $lte: '2026-06-30T23:59:59-05:00' };
+    expect(await counts('month', { runtimeFilter: { stage, close_date: period } }))
+      .toEqual([['2026-04', 3], ['2026-05', 0], ['2026-06', 0]]);
+  });
+
+  it('over a datetime column the same period still reaches into the day next to it', async () => {
+    const [from, to] = [opens('2026-04-01'), closes('2026-04-30')];
+    const expected = timezone === 'Asia/Shanghai' ? [['2026-04', 3], ['2026-05', 0]] : [['2026-03', 0], ['2026-04', 3]];
+    expect(await counts('month', { timeDimensions: [{ dimension: 'closed_at', dateRange: [from, to] }] }, 'closed_at')).toEqual(expected);
+    expect(await counts('month', { runtimeFilter: { stage, closed_at: { $gte: from, $lte: to } } }, 'closed_at')).toEqual(expected);
   });
 });
 
