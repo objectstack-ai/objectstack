@@ -33,7 +33,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "Источник",
-        help: "Происхождение запроса — `flow:<flowName|nodeId>` для согласований, запускаемых узлом"
+        help: "Откуда пришёл запрос: `flow:` и имя потока или, если оно неизвестно, ID узла."
       },
       process_package: {
         label: "Приложение-источник",
