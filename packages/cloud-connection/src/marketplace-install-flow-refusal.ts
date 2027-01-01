@@ -87,7 +87,8 @@ interface FlowOwner {
  *  1. the registry stamps the package's id and version, and turns the
  *     `protection` block into the lock family (`stampPackage`, `registerItem`);
  *  2. the protocol's list read writes the lock family anew, as the lock that
- *     binds states it, and takes it off where none binds (`withItemLockFamily`).
+ *     binds states it, and takes it off where none binds (`withItemLockFamily`),
+ *     but leaves it on a flow marked `_draft: true`.
  *     A lock another package or a stored row holds on the name is not read;
  *  3. the automation plugin takes off the keys a metadata read adds
  *     (`readMetaItemsFromProtocol`).
@@ -96,8 +97,9 @@ interface FlowOwner {
  * what the engine is handed.
  */
 function asRegistered(flow: Rec, name: unknown, { id, version }: FlowOwner): Rec {
-    const stamped = applyProtection({ ...flow, name }, { packageId: id, packageVersion: version as string | undefined });
-    const { _lock, _lockReason, _lockDocsUrl, _lockSource, ...rest } = stamped as Rec;
+    const stamped: Rec = applyProtection({ ...flow, name }, { packageId: id, packageVersion: version as string | undefined });
+    if (stamped._draft === true) return stripReadDecorations(stamped) as Rec;
+    const { _lock, _lockReason, _lockDocsUrl, _lockSource, ...rest } = stamped;
     const { lock, lockReason, lockDocsUrl, lockSource } = extractProtection({ _lock, _lockReason, _lockDocsUrl, _lockSource });
     return stripReadDecorations(lock === 'none' ? rest : {
         ...rest,

@@ -144,8 +144,10 @@ describe('dogfood: a package with a flow that cannot be registered is not instal
     expect(await run(`${ns}_run`)).toBe(200);
   });
 
-  it('the long reason of a lock that binds, and a version that is no string, are refused as the registration refuses them', async () => {
+  it('the long reason of a lock that binds or of a flow marked a draft, and a version that is no string, are refused as the registration refuses them', async () => {
     refusedFor(await install(pkg('bflock', [flow('bflock_run', { protection: { lock: 'full', reason: 'r'.repeat(600) } })])), 'bflock_run', /_lockReason/);
+    const draft = { _draft: true, protection: { lock: 'none', reason: 'r'.repeat(600) } };
+    refusedFor(await install(pkg('bfdraft', [flow('bfdraft_run', draft)])), 'bfdraft_run', /_lockReason/);
     refusedFor(await install({ ...pkg('bfver', [flow('bfver_run')]), version: 2 }), 'bfver_run', /_packageVersion/);
     expect((await call('GET', '/meta/flow/bflock_run')).status).toBe(404);
     expect((await call('GET', '/meta/flow/bfver_run')).status).toBe(404);

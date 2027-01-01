@@ -125,6 +125,17 @@ describe('flowInstallRefusals: which flows are judged', () => {
         ]);
     });
 
+    it('a flow marked a draft keeps the lock family as stamped, as the list read leaves it', () => {
+        const seen: unknown[] = [];
+        flowInstallRefusals(
+            { id: APP, flows: [{ ...good('a'), _draft: true, protection: { lock: 'none', reason: 'Audit' } }] },
+            { judgePackagedFlow: (_name, definition) => { seen.push(definition); } }, undefined,
+        );
+        expect(seen).toEqual([{
+            ...good('a'), _packageId: APP, _provenance: 'package', _lock: 'none', _lockReason: 'Audit', _lockSource: 'package',
+        }]);
+    });
+
     it('nothing without an automation service, or with one that has no such judge', () => {
         const artifact = { id: APP, flows: [broken('b')] };
         expect(flowInstallRefusals(artifact, undefined, undefined)).toEqual([]);
