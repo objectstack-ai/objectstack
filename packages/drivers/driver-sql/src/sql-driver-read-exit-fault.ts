@@ -183,19 +183,29 @@ export function unresolvableColumnNameOf(error: unknown): string | null {
  * refused at two layers must not be explained two different ways. This one adds
  * what only the driver knows — that the column is missing from the TABLE, which
  * a caller whose field map declares it can only fix by syncing the schema.
+ *
+ * [#47409] That wording is for a column the request is PROVEN to name. With
+ * `column` null the condition may be a row rule the platform added, so the
+ * sentence says so instead of sending the caller to check a filter they may
+ * never have written. It is one text for a rule's condition and for an
+ * unattributed one (#20020): ⛔ never a sentence that says which.
  */
 function unresolvableFilterColumnError(object: string, column: string | null): Error {
+  if (column === null) {
+    return unsupportedFilterError(
+      `A condition on object '${object}' names a column the database could not resolve, so the ` +
+        'query was refused and no record was read. The condition may come from the request or ' +
+        'from an access rule the platform adds to it. If the request filters on no such field, ' +
+        "ask an administrator to check the object's access rules against the columns of its " +
+        'table. The name the database reported is in the server log.',
+    );
+  }
   return unsupportedFilterError(
-    (column === null
-      ? `A filter on object '${object}' names a column the database could not resolve`
-      : `Filter on '${column}' names a column that object '${object}' has no column for`) +
+    `Filter on '${column}' names a column that object '${object}' has no column for` +
       ', so the predicate never ran. A filter on a field that does not exist can only match ' +
       'zero records, so the query was refused instead of answered with an empty list. Check ' +
       "the name against the object's fields; if the field was declared recently, run schema " +
-      'sync so the column exists before filtering on it.' +
-      (column === null
-        ? ' The name the database reported is in the server log.'
-        : ''),
+      'sync so the column exists before filtering on it.',
   );
 }
 

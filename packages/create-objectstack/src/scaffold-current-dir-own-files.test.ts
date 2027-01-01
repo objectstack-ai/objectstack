@@ -32,7 +32,7 @@ const MINE = [
   "export const mine = { name: 'biz_mine', label: 'Mine' };",
   "export const theirs = { name: 'blank_mine', label: 'Theirs' };",
   'export const keyed = { biz_mine: 1, blank_mine: 2 };',
-  "export const packages = { 'com.example.starter': { name: 'Starter' }, 'com.example.blank': { name: 'Blank' } };",
+  "export const packages = { 'com.example.starter': { name: 'Sample: Companies & Knowledge' }, 'com.example.blank': { name: 'Blank' } };",
   '',
 ].join('\n');
 const MINE_REL = path.join('src', 'objects', 'mine.object.ts');

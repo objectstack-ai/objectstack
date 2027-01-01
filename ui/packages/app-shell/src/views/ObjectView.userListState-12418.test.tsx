@@ -196,7 +196,7 @@ import '@objectstack/lint';
 import { ObjectView, type ConsoleObjectViewProps } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { listLayoutStorageKey, resetListLayoutStoreForTests } from './listLayoutStore';
-import { listDraftScope, patchListDraft, readListDraft, resetListDraftStoreForTests } from './listDraftStore';
+import { listDraftScope, nextColumnOrderDraft, patchListDraft, readListDraft, resetListDraftStoreForTests } from './listDraftStore';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
 
@@ -226,6 +226,8 @@ const AUTHORED_ROW_HEIGHT = 'tall';
 const AUTHORED_HIDDEN = ['amount'];
 /** The saved view: an overlay row the adapter's `listViews` serves. */
 const SAVED_ROW = { name: SAVED_ID, object: OBJECT_NAME, label: 'Pipeline', type: 'grid', columns: ['name'] };
+/** The same view over three columns, where a column can move past another while one is hidden. */
+const THREE_COLUMN_ROW = { ...SAVED_ROW, columns: ['id', 'name', 'amount'] };
 const OBJECT = {
   name: OBJECT_NAME,
   label: 'Deal',
@@ -402,6 +404,8 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     mount(ds);
     await listReady();
 
+    // The view hides `amount`: shown, it can move.
+    act(() => listProps.onHiddenFieldsChange([]));
     act(() => listProps.onColumnStateChange({ order: ['amount', 'name'], widths: { name: 300 } }));
     await wait(50);
 
@@ -414,16 +418,16 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
   });
 
   it('a header drag names the hidden columns too, last, where the list draws them once shown again (objectstack#47052)', async () => {
-    mount(makeDataSource());
+    mount(makeDataSource(THREE_COLUMN_ROW), SAVED_ID);
     await listReady();
 
     act(() => listProps.onHiddenFieldsChange(['name']));
-    // The grid draws, and so names, the other column alone.
-    act(() => listProps.onColumnStateChange({ order: ['amount'] }));
-    await waitFor(() => expect(draftOf().columnOrder).toEqual(['amount', 'name']));
+    // The grid draws, and so names, the other columns alone.
+    act(() => listProps.onColumnStateChange({ order: ['amount', 'id'] }));
+    await waitFor(() => expect(draftOf(SAVED_ID).columnOrder).toEqual(['amount', 'id', 'name']));
     // A width reported afterwards hands the same order back.
-    act(() => listProps.onColumnStateChange({ order: ['amount', 'name'], widths: { amount: 120 } }));
-    await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'name'], widths: { amount: 120 } }));
+    act(() => listProps.onColumnStateChange({ order: ['amount', 'id', 'name'], widths: { amount: 120 } }));
+    await waitFor(() => expect(listProps.schema.columnState).toEqual({ order: ['amount', 'id', 'name'], widths: { amount: 120 } }));
   });
 
   it('the schema-level sort relay is the same draft write', async () => {
@@ -491,6 +495,76 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     await wait(300);
     expect(puts).toEqual([]);
     expect(viewWrites(ds)).toBe(0);
+  });
+});
+
+describe('columns moved back to the open view\'s own order are no unsaved change (objectstack#47152)', () => {
+  const report = (state: { order?: string[]; widths?: Record<string, number> }) => act(() => listProps.onColumnStateChange(state));
+
+  it('a saved view: Discard and Save go with the order, and the widths stay', async () => {
+    makeLayout();
+    mount(makeDataSource(THREE_COLUMN_ROW), SAVED_ID);
+    await listReady();
+
+    report({ order: ['id', 'amount', 'name', '_actions'], widths: { name: 300 } });
+    expect(screen.getByTestId('list-draft')).toBeTruthy();
+
+    report({ order: ['id', 'name', 'amount', '_actions'], widths: { name: 300 } });
+    expect(draftOf(SAVED_ID)).toEqual({});
+    expect(screen.queryByTestId('list-draft')).toBeNull();
+    expect(listProps.schema.columnState).toEqual({ widths: { name: 300 } });
+  });
+
+  it('the order compared with is the open view\'s: its `fieldOrder`, over its columns', async () => {
+    mount(makeDataSource({ ...THREE_COLUMN_ROW, fieldOrder: ['amount'] }), SAVED_ID);
+    await listReady();
+
+    report({ order: ['id', 'name', 'amount'] });
+    expect(draftOf(SAVED_ID).columnOrder).toEqual(['id', 'name', 'amount']);
+    report({ order: ['amount', 'id', 'name'] });
+    expect(draftOf(SAVED_ID)).toEqual({});
+  });
+
+  it('a hidden column is not compared, and stays an unsaved change', async () => {
+    mount(makeDataSource(THREE_COLUMN_ROW), SAVED_ID);
+    await listReady();
+
+    act(() => {
+      listProps.onHiddenFieldsChange(['name']);
+      listProps.onPersonalizationChange(['columns']);
+    });
+    report({ order: ['amount', 'id'] });
+    expect(draftOf(SAVED_ID).columnOrder).toEqual(['amount', 'id', 'name']);
+    report({ order: ['id', 'amount', 'name'] });
+    expect(draftOf(SAVED_ID)).toEqual({ hiddenFields: ['name'] });
+    expect(screen.getByTestId('list-draft')).toBeTruthy();
+  });
+
+  it('on the object\'s own view, a sort, a filter and an added column outlive the order', async () => {
+    mount(makeDataSource());
+    await listReady();
+
+    const filters = { id: 'g', logic: 'and', conditions: [{ id: 'c', field: 'name', operator: 'equals', value: 'A' }] };
+    act(() => {
+      listProps.onSortChange([{ field: 'amount', order: 'desc' }]);
+      listProps.onHiddenFieldsChange([]);
+      patchListDraft(listDraftScope(session.userId, OBJECT_NAME, SYSTEM_ID), { addedFields: ['id'], filters });
+      listProps.onPersonalizationChange(['sort', 'filters', 'columns']);
+    });
+    report({ order: ['id', 'name', 'amount'] });
+    expect(draftOf().columnOrder).toEqual(['id', 'name', 'amount']);
+    report({ order: ['name', 'amount', 'id'] });
+    expect(draftOf()).toEqual({
+      sort: [{ field: 'amount', order: 'desc' }], filters, hiddenFields: [], addedFields: ['id'],
+    });
+    expect(screen.getByTestId('list-draft')).toBeTruthy();
+  });
+
+  it('a pinned column is compared at its edge, and an order over unknown columns is kept', () => {
+    const columns = [{ field: 'id' }, { field: 'name' }, { field: 'amount', pinned: 'left' }];
+    expect(nextColumnOrderDraft(['amount', 'id', 'name'], { columns })).toBeUndefined();
+    expect(nextColumnOrderDraft(['amount', 'name', 'id'], { columns })).toEqual(['amount', 'name', 'id']);
+    expect(nextColumnOrderDraft(['id', 'name'], { columns: [] })).toEqual(['id', 'name']);
   });
 });
 

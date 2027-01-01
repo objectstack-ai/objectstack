@@ -288,7 +288,7 @@ describe('[#44090] a webhook limited to one company', () => {
         expect((await path.bodies(1))[0].action).toBe('updated');
     });
 
-    it('is saved only with a company of its own organization', async () => {
+    it('is refused, in a system write too, with a unit that write can read and no record can belong to', async () => {
         const path = await boot(EAST);
         await path.engine.insert(UNIT, { id: 'dept', name: 'Sales', kind: 'department', parent_business_unit_id: 'east' }, SYSTEM);
         await path.engine.getDriverForObject('sys_organization').create('sys_organization', { id: 'org_other', name: 'Other' });
@@ -311,6 +311,13 @@ describe('[#44090] a webhook limited to one company', () => {
         // Another edit of a limited webhook is no new choice of its company.
         await path.engine.update('sys_webhook', { label: 'ERP East' }, { where: { id: path.saved.id }, ...SYSTEM });
         expect(await path.engine.findOne('sys_webhook', { where: { id: path.saved.id }, ...SYSTEM })).toMatchObject({ record_company_id: 'east', label: 'ERP East' });
+    });
+
+    it('a system write stores an id its own read does not return, as in any lookup', async () => {
+        const path = await boot(EAST);
+        // No unit has this id. Another organization's unit answers the same where a wall keeps it from this read.
+        expect(await refusalOf(path.saveWebhook({ name: 'limited', record_company_id: 'nowhere' }))).toBeUndefined();
+        expect(await path.engine.findOne('sys_webhook', { where: { name: 'limited' }, ...SYSTEM })).toMatchObject({ record_company_id: 'nowhere' });
     });
 
     it('tells a writer who may not read units nothing about one: every id answers as one that exists nowhere', async () => {
@@ -355,12 +362,32 @@ describe('[#44090] a webhook limited to one company', () => {
         expect(await save('later', { object_name: 'not_installed', record_company_id: 'east' })).toBeUndefined();
     });
 
+    it('asks what the insert asks: an object whose company column is not the platform\'s own is refused', async () => {
+        const path = await boot(EAST);
+        // The registry takes no such object, so the definition is served as one. The insert
+        // writes no company on it, and the save must not promise one.
+        const getSchema = path.engine.getSchema.bind(path.engine);
+        path.engine.getSchema = (name: string) => (name === 'contract'
+            ? { name, label: 'Contract', fields: { title: TEXT, owning_company_id: TEXT } }
+            : getSchema(name));
+        const refused = await refusalOf(path.saveWebhook({ name: 'limited', object_name: 'contract', record_company_id: 'east' }));
+        expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_company_id', code: 'invalid_value' }] });
+    });
+
     it('is refused in the language of the writer, the name of the field too', async () => {
         const path = await boot(EAST);
         const refused = await refusalOf(path.engine.update('sys_webhook', { record_company_id: 'group' }, {
             where: { id: path.saved.id }, context: { userId: 'u1', tenantId: DEFAULT_ORGANIZATION_ID, locale: 'zh-CN' },
         }));
         expect(refused.message).toMatch(/^公司:“Group”不是本组织的公司/);
+
+        path.engine.registry.registerObject({ name: 'rate_table', label: 'Rate Table', ownership: 'org', fields: { title: TEXT } }, 'test');
+        const onRates = async (locale: string) => (await refusalOf(path.engine.update('sys_webhook', { object_name: 'rate_table', record_company_id: 'east' }, {
+            where: { id: path.saved.id }, context: { userId: 'u1', tenantId: DEFAULT_ORGANIZATION_ID, locale },
+        }))).message;
+        expect(await onRates('zh-CN')).toBe('公司:“rate_table”的记录不属于任何公司,因此这个 Webhook 永远不会发送内容。请将“公司”留空,或选择其他对象。');
+        expect(await onRates('fr')).toContain('n’appartiennent à aucune entreprise');
+        expect(await onRates('xx')).toContain("records of 'rate_table' belong to no company");
     });
 
     it('a record moved to another company goes to that company alone, and the one it left hears nothing', async () => {

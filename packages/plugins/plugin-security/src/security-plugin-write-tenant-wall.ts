@@ -600,6 +600,33 @@ export async function organizationWallRefusal(
   return null;
 }
 
+/**
+ * [#47409] The wall's scope refusal of a by-id `update` whose write predicates
+ * matched no row, asked before that is worded as a missing or a closed record.
+ *
+ * With no active organization the wall refuses every tenant-scoped update
+ * (ADR-0123 D2), but the row checks run first and its denial sits inside their
+ * predicate, so the caller was told "not found", or "no access" where their
+ * read does return the row, while their insert was told what is missing. The
+ * answer discloses nothing: it is derived from the session and the object
+ * alone, the same for every id. `null` = the wall has no such objection.
+ *
+ * ⛔ Update only. ADR-0123 D2 leaves `delete` to the read rule on purpose.
+ */
+export async function scopeRefusalOfAddressedUpdate(
+  this: Pick<WriteTenantWallHost, 'composeWriteTenantWall' | 'resolveOperationPrincipals'>,
+  opCtx: any,
+): Promise<WriteWallRefusal | null> {
+  const { object, operation, context } = opCtx;
+  if (operation !== 'update') return null;
+  const principals = await this.resolveOperationPrincipals(operation, object, context);
+  const wall = await this.composeWriteTenantWall(object, operation, context, [], true, principals, {
+    positions: context.positions ?? [],
+    permissionSets: context.permissions ?? [],
+  });
+  return wall.preTest;
+}
+
 /** The body of `SecurityPlugin#writeWallVerdict`; the method's docblock there is its contract. */
 export async function writeWallVerdict(
   this: Pick<WriteTenantWallHost, 'composeWriteTenantWall' | 'resolveOperationPrincipals'>,

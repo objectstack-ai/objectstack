@@ -16,8 +16,8 @@
  * installed.
  */
 
-import type { LocalInstallEntry } from './marketplaceApi.js';
-import { isNewerVersion } from './versionPrecedence.js';
+import type { LocalInstallEntry, MarketplacePackageVersion } from './marketplaceApi.js';
+import { compareVersionPrecedence, isNewerVersion } from './versionPrecedence.js';
 
 export interface InstallIndex {
   /** Each installed package's entry — loaded, or refused at startup (`notLoaded`). */
@@ -57,4 +57,26 @@ export function updateTarget(
 ): string | null {
   if (!installedVersion || !latest) return null;
   return isNewerVersion(latest, installedVersion) ? latest : null;
+}
+
+/**
+ * What a catalog card says of the latest listed version, given what is
+ * installed: an update to it, or that this system cannot run it
+ * (objectstack#47392). Never both: an update the install door refuses is not
+ * available, and the package page holds its button too.
+ *
+ * - `unfit` is the server's verdict on the row (`protocol_check`), ⛔ never the
+ *   range read here. Not said of a version that is running here already, as on
+ *   the package page.
+ * - `updateTo` is for a loaded install only: a refused one reads "Not loaded",
+ *   which Details explains.
+ */
+export function offerOf(
+  installed: LocalInstallEntry | undefined,
+  latest: MarketplacePackageVersion | null | undefined,
+): { updateTo: string | null; unfit: boolean } {
+  const running = installed && !installed.notLoaded ? installed.version : null;
+  const runsLatest = !!running && !!latest?.version && (compareVersionPrecedence(running, latest.version) ?? -1) >= 0;
+  const unfit = latest?.protocol_check?.compatible === false && !runsLatest;
+  return { updateTo: unfit ? null : updateTarget(running, latest?.version), unfit };
 }

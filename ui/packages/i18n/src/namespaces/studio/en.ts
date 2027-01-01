@@ -488,7 +488,7 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.address.postalCode': 'ZIP / Postal Code',
   'designer.field.address.country': 'Country',
   'designer.field.lookup.referenceNameVisible': 'Show Name When Unreadable',
-  'designer.field.lookup.referenceNameVisible.help': "Lets a reader of this record see the referenced record's name, as plain text with no link, even when they may not open that record. Nothing else of it is shown, and a field-level rule on the name still holds (the name then reads Record # and the id). Unset: such a reference shows as a restricted record.",
+  'designer.field.lookup.referenceNameVisible.help': "Lets a reader of this record see the referenced record's name, as plain text with no link, even when they may not open that record. Nothing else of it is shown, and a field-level rule on the name still holds (the name then reads Record # and the id). With this on, a record of some platform tables still reads Record # and the id to a reader who may not open it: the activity stream, comments and their reactions, attachments and their versions, sent and received mail and its links to records, in-app notifications, and a person's devices and chat-workspace links. Unset: such a reference shows as a restricted record.",
   'designer.field.deleteBehavior': 'Delete Behavior',
   'designer.field.deleteBehavior.help': 'What happens when the referenced record is deleted',
   'designer.field.deleteBehavior.set_null': 'Set Null (clear the reference)',

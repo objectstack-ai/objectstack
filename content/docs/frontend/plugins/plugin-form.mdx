@@ -92,6 +92,15 @@ its own drawer or dialog around it. The `split` form type and its `SplitForm`
 renderer were removed: use `tabbed`, or an
 `object-master-detail-form` block to edit child records beside the parent.
 
+## Tabs and steps closed to the reader
+
+A section whose every field is closed to the reader gets no tab and no step: the
+tabs and the step numbers count what is left. A section that is empty for another
+reason stays: one its author gave no fields, such as a closing review step, and one
+naming a field or a group that does not exist, for a reader who is served the
+object's whole definition. A wizard's `onStepChange` still reports the step's index
+in `sections`.
+
 ## Where a record dialog puts focus
 
 `ModalForm` opens with focus on its first editable field, once the body has

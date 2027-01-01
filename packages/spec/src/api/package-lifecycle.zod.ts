@@ -333,9 +333,12 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * refusing an export that carries the key.
  *
  * `leftOut` (#43792) names what the package holds and the export does not
- * carry, one entry per metadata type or manifest key and reason: every item
- * and every key of a package is either in the export or named here. Seeds travel as `data` and translations
- * as `translations`, the keys a built package uses. An entry never carries a
+ * carry whole, one entry per metadata type or manifest key and reason: every
+ * item and every key of a package is either whole in the export or named here. Seeds travel as `data` and translations
+ * as `translations`, the keys a built package uses. An item the reader is
+ * served only part of is in the export as served and is named here under
+ * `served_in_part`, so an export by a reader who may not read every item whole
+ * never reads as the complete package. An entry never carries a
  * value of what it names: no connection setting, credential or record. The
  * install door sets the key aside in both modes (its own `door` row).
  */
@@ -403,11 +406,11 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
   ),
   leftOut: z.array(z.object({
     type: z.string().min(1).describe(
-      'What was left out: the metadata type of the items, singular (e.g. `datasource`), or the manifest key itself '
+      'What was left out, or is carried in part: the metadata type of the items, singular (e.g. `datasource`), or the manifest key itself '
       + '(e.g. `functions`).',
     ),
     count: z.number().int().positive().describe(
-      'How many items of the type, or entries of the key, were left out for this reason. A key that is no list counts as one.',
+      'How many items of the type, or entries of the key, were left out, or are carried in part, for this reason. A key that is no list counts as one.',
     ),
     names: z.array(z.string()).optional().describe(
       'The names of those items. Absent when the reader may not read items of the type, and when no item has a '
@@ -423,6 +426,7 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       'deployment_settings',
       'not_readable',
       'not_supported',
+      'served_in_part',
     ]).describe(
       'Why they were left out. `connection_details`: a datasource holds the connection details of this '
       + 'environment, so it is set up again in the target environment. `database_snapshot`: a catalog read from a '
@@ -435,16 +439,19 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       + '`not_readable`: the reader may not open these items; an export made by a reader who may carries them. '
       + 'A `seed` listed so is in `data` without its records. '
       + '`not_supported`: this version of the export cannot carry the type or '
-      + 'key, or the value does not match its declaration.',
+      + 'key, or the value does not match its declaration. '
+      + '`served_in_part`: the items are in the export, each without the parts that the reader is not served, such as '
+      + 'the code of an action or the instructions of a skill; an export made by a reader who holds `manage_metadata` '
+      + 'carries them whole. An entry says that a part is absent, never what it holds.',
     ),
   }).strict()).optional().describe(
-    'What the package holds and this export does not carry, one entry per metadata type or manifest key and reason. '
-    + 'Every other item and key of the package is in the export. An entry never holds a value: no setting, credential, '
+    'What the package holds and this export does not carry, or carries only in part, one entry per metadata type or '
+    + 'manifest key and reason. Every other item and key of the package is whole in the export, save the credentials no export carries. An entry never holds a value: no setting, credential, '
     + 'code or record. '
     + 'Business records, users and position assignments are not part of a package and are not listed. An install '
     + 'accepts the key and does not act on it. Absence says nothing about what was left out when the exporter '
     + 'predates this key; from an exporter that writes it, absence means no item was left out. An older exporter names items '
-    + 'only, and no manifest key.',
+    + 'only, and no manifest key, and does not say which items it carries in part.',
   ),
 }).catchall(z.unknown().describe(
   'One key per metadata type present in the package (plural spelling, e.g. '

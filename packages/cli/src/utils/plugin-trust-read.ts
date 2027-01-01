@@ -3,6 +3,7 @@
 import { TRUSTED_KEY_OBJECT, resolveTrustedKey, type TrustedKeyResolution } from '@objectstack/runtime';
 import { isExitSignal } from './format.js';
 import { bootSchemaStack } from './schema-migrate.js';
+import { previewedBoot } from './previewed-boot.js';
 import { absentTableReads } from './absent-table-reads.js';
 import { NO_TRUST_STORE_ENGINE, trustStoreEngine, trustStorePlugins } from './plugin-trust-store.js';
 
@@ -48,8 +49,7 @@ export async function readTrustedKeys(
       extraPlugins: await trustStorePlugins(false),
       // An environment that has no database yet trusts no key: that answer names what to do.
       unbuiltProject: opts.insideBoot ? 'caller-asks' : 'may-be-new',
-      deferSchemaDdl: true,
-      readOnlyProbe: true,
+      ...previewedBoot(false),
     });
   } catch (error) {
     return { ok: false, error: 'boot_failed', message: error instanceof Error ? error.message : String(error) };

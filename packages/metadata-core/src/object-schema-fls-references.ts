@@ -547,7 +547,9 @@ const actionNotices: EntryRead = (value, denied, scope) => {
 /**
  * [#46075] The keys of an action that hold its handler: the script (`body`,
  * or the `handler` function `os build` lowers into it) and what the script may
- * use (`capabilities`, `timeoutMs`, `memoryMb`). Never a read (ADR-0106,
+ * use (`capabilities`, `timeoutMs`, `memoryMb`), and the note of the hidden
+ * fields it was checked for (`handlerReads`, #47065), which every exit serves
+ * with the handler's source alone. Never a read (ADR-0106,
  * amendment "an action's handler"): an action is withheld for what the caller
  * would be served of it, and a handler runs as the system, reads every field
  * of the record, and returns what its author decided. A field name in its
@@ -555,7 +557,7 @@ const actionNotices: EntryRead = (value, denied, scope) => {
  * record, says nothing of what the caller is shown. Who may run the action is
  * `requiredPermissions`.
  */
-export const ACTION_SCRIPT_KEYS = ['body', 'handler', 'capabilities', 'timeoutMs', 'memoryMb'] as const;
+export const ACTION_SCRIPT_KEYS = ['body', 'handler', 'capabilities', 'timeoutMs', 'memoryMb', 'handlerReads'] as const;
 
 /** An action's handler: never a read, whatever its shape. */
 const actionScript: EntryRead = () => false;

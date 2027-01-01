@@ -23,6 +23,7 @@ import type {
   StoredFormRowRef,
 } from '@objectstack/metadata-protocol';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
@@ -272,8 +273,7 @@ export default class MigrateStoredForms extends Command {
         // [#44990] Whose form a stored row holds is read from the packages, the INSTALLED ones included.
         composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
-        deferSchemaDdl: true,
-        readOnlyProbe: true,
+        ...previewedBoot(false),
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }

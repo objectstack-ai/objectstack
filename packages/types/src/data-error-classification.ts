@@ -842,8 +842,8 @@ function isSandboxCrash(error: any): boolean {
  * 5xx keeps {@link resolveErrorResponse}'s prose-withholding arm (#5437 / #5582 /
  * #5907), and — this rule — a 5xx-answering arm never overrides a caller-facing
  * 4xx the producer named. Only one arm answers a 5xx today
- * (`ERR_DATASOURCE_UNAVAILABLE`'s 503) and its producer declares no `status` at
- * all, so this changes nothing on the wire; it is here because the review
+ * (`ERR_DATASOURCE_UNAVAILABLE`'s 503) and its producer declares that same 503,
+ * so this changes nothing on the wire; it is here because the review
  * measured the two doors giving `503` and `400` for the same synthesised error,
  * which made "identical by construction" false in a shape no test held.
  *
