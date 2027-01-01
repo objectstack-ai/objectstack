@@ -96,7 +96,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       ref: {
         label: "憑證參照",
-        help: "連接器執行個體所參照的憑證名稱（`auth.credentialRef`），與撰寫時完全一致。"
+        help: "連接器執行個體所參照的憑證名稱，與撰寫時完全一致。"
       },
       value: {
         label: "值",
@@ -402,7 +402,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source_kind: {
         label: "來源類型",
-        help: "對應宣告的來源：「連接器」（`connectorSource`）或「資料來源」（`datasourceSource`）。如果同步在讀取對應之前就被拒絕，則為空。",
+        help: "對應宣告的來源：「連接器」或「資料來源」。如果同步在讀取對應之前就被拒絕，則為空。",
         options: {
           connector: "連接器",
           datasource: "資料來源"
@@ -438,7 +438,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "「已完成」：讀到的列全部寫入，之前的同步拒絕的列也沒有遺留。「降級」：同步已結束，但有些列在寫入時被拒絕（見「已拒絕」），或者之前被拒絕的列仍未寫入（見「仍未寫入的列數」），或者連接器的回應在對應的 `paging.nextPath` 位置上什麼也沒有，來源可能還有沒讀到的記錄。「失敗」：同步被拒絕或中途停止（見「失敗原因」）。",
+        help: "「已完成」：讀到的列全部寫入，之前的同步拒絕的列也沒有遺留。「降級」：同步已結束，但有些列在寫入時被拒絕（見「已拒絕」），或者之前被拒絕的列仍未寫入（見「仍未寫入的列數」），或者連接器的回應在對應指定的下一頁位置上什麼也沒有，來源可能還有沒讀到的記錄。「失敗」：同步被拒絕或中途停止（見「失敗原因」）。",
         options: {
           running: "執行中",
           completed: "已完成",
@@ -476,7 +476,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       marked_deleted_count: {
         label: "已標記刪除",
-        help: "此次同步標記為「來源中已刪除」的列數：完整的全量讀取中沒有出現的列，或者帶有來源 `deletedField` 值的列。"
+        help: "此次同步標記為「來源中已刪除」的列數：完整的全量讀取中沒有出現的列，或者帶有來源刪除標記的列。"
       },
       cleared_deleted_count: {
         label: "已取消刪除標記",
@@ -484,7 +484,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       deletes: {
         label: "刪除處理",
-        help: "此次同步怎樣處理來源中已刪除的列。`judged`：完整的全量讀取，沒有讀到的列都已標記為刪除。`by deletedField`：增量同步，按來源的 `deletedField` 標記。`ignored`：對應設為忽略刪除（`deletePolicy: 'ignore'`）。`unjudged, …`：沒有判斷，後面是全量同步沒有把未讀到的列標記為刪除的原因：`null watermark`（有列的位置欄位為空）、`no paging declared`（沒有宣告分頁）、`next page marker not found`（回應在 `paging.nextPath` 位置上什麼也沒有，路徑可能寫錯了）或 `rows refused`（有列被拒絕）；在連接器同步能讀取所有頁之前的記錄中，還可能是 `pages not followed`（沒有讀取後續頁）。`unjudged, deletedField not seen`：宣告了 `deletedField`，但讀到的列都不帶它，所以都當作未刪除；如果全量同步還有上面的某個原因，則記錄那個原因。來源只在已刪除的列上傳送這個標記時，這是正常的；否則說明來源可能去掉了這個欄位，「已取消刪除標記」不為 0 時尤其如此。同步失敗時為空；目標物件沒有同步來源欄的連接器同步不判斷刪除，也為空。"
+        help: "此次同步怎樣處理來源中已刪除的列。`judged`：完整的全量讀取，沒有讀到的列都已標記為刪除。`by deletedField`：增量同步，按來源的刪除標記來標記。`ignored`：對應設為忽略刪除。`unjudged, …`：沒有判斷，後面是全量同步沒有把未讀到的列標記為刪除的原因：`null watermark`（有列的位置欄位為空）、`no paging declared`（沒有宣告分頁）、`next page marker not found`（回應在對應指定的下一頁位置上什麼也沒有，路徑可能寫錯了）或 `rows refused`（有列被拒絕）；在連接器同步能讀取所有頁之前的記錄中，還可能是 `pages not followed`（沒有讀取後續頁）。`unjudged, deletedField not seen`：對應指定了存放刪除標記的欄位，但讀到的列都不帶它，所以都當作未刪除；如果全量同步還有上面的某個原因，則記錄那個原因。來源只在已刪除的列上傳送這個標記時，這是正常的；否則說明來源可能去掉了這個欄位，「已取消刪除標記」不為 0 時尤其如此。同步失敗時為空；目標物件沒有同步來源欄的連接器同步不判斷刪除，也為空。"
       },
       skipped_null_watermark: {
         label: "已跳過（位置欄位為空）",
@@ -492,11 +492,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       refused_rows: {
         label: "被拒絕的列",
-        help: "此次同步拒絕的前 50 列，每列列出它在來源中的鍵、原因代碼和欄位；總數見「已拒絕」。鍵是該列的 `upsertKey` 值，可能是個人資料，因此只有管理員可以檢視。沒有拒絕任何列時為空。"
+        help: "此次同步拒絕的前 50 列，每列列出它在來源中的鍵、原因代碼和欄位；總數見「已拒絕」。鍵是對應用來比對列的值，可能是個人資料，因此只有管理員可以檢視。沒有拒絕任何列時為空。"
       },
       open_refused_rows: {
         label: "仍未寫入的列",
-        help: "此次或之前的同步拒絕、此後一直沒有寫入的列，最多 200 列，每列列出它在來源中的鍵、原因代碼、欄位，以及最近一次拒絕它的執行和時間；`more: true` 表示還有更多。只保存在持有讀取位置的執行上。一列在被同步寫入後移出，或在全量同步結束且沒有再拒絕它時移出；來源中已刪除的列和沒有鍵的列只能以後一種方式移出。`connectorSource` 沒有宣告 `paging` 時，全量同步只移出它寫入的列。鍵可能是個人資料，因此只有管理員可以檢視。"
+        help: "此次或之前的同步拒絕、此後一直沒有寫入的列，最多 200 列，每列列出它在來源中的鍵、原因代碼、欄位，以及最近一次拒絕它的執行和時間；`more: true` 表示還有更多。只保存在持有讀取位置的執行上。一列在被同步寫入後移出，或在全量同步結束且沒有再拒絕它時移出；來源中已刪除的列和沒有鍵的列只能以後一種方式移出。連接器來源沒有宣告分頁時，全量同步只移出它寫入的列。鍵可能是個人資料，因此只有管理員可以檢視。"
       },
       open_refused_count: {
         label: "仍未寫入的列數",
@@ -504,15 +504,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "來源欄位檢查",
-        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷 `deletedField` 欄位。同步失敗時為空；發現缺少欄位的同步會失敗，見「失敗原因」。"
+        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷 存放刪除標記的欄位。同步失敗時為空；發現缺少欄位的同步會失敗，見「失敗原因」。"
       },
       watermark_field: {
         label: "位置欄位",
-        help: "讀取位置是哪個欄位的值：`datasourceSource.watermark.field`，或連接器來源的 `watermark` 所寫入的目標欄位。"
+        help: "讀取位置是哪個欄位的值：對應指定為讀取位置的資料來源欄位，或連接器的讀取位置所寫入的目標欄位。"
       },
       watermark_from: {
         label: "讀取起點",
-        help: "此次同步從哪裡開始讀取：最近一次保存了讀取位置的執行所保存的位置；對應宣告了要重讀的一段（`rereadSeconds` 或 `rereadAmount`）時，再往回退這一段。沒有保存的位置時，資料來源同步從 `watermark.start` 開始（宣告了 `full: true` 的資料來源同步總是如此）；連接器同步從來源的開頭讀取，此處為空。值為 ISO 日期時間、ISO 日期或數字，或者連接器來源的目標欄位中的文字。"
+        help: "此次同步從哪裡開始讀取：最近一次保存了讀取位置的執行所保存的位置；對應宣告了要重讀的一段時，再往回退這一段。沒有保存的位置時，資料來源同步從對應給出的起始值開始（設為每次全量讀取的資料來源同步總是如此）；連接器同步從來源的開頭讀取，此處為空。值為 ISO 日期時間、ISO 日期或數字，或者連接器來源的目標欄位中的文字。"
       },
       watermark_committed: {
         label: "已保存的讀取位置",
@@ -528,7 +528,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       degraded_reason: {
         label: "降級原因",
-        help: "同步為什麼以 `degraded` 結束：拒絕了多少列、還有多少被拒絕的列沒有寫入，或者來源的回應在哪個 `paging.nextPath` 處沒有任何內容。其他狀態下為空；新增此欄位之前記錄的執行也為空。"
+        help: "同步為什麼以 `degraded` 結束：拒絕了多少列、還有多少被拒絕的列沒有寫入，或者來源的回應在哪個下一頁位置上沒有任何內容。其他狀態下為空；新增此欄位之前記錄的執行也為空。"
       },
       failure_reason: {
         label: "失敗原因",

@@ -495,6 +495,9 @@ describe('objectstack#43544 — a `recordId` that reads `{data}` needs a `dataSo
   it.each<[string, Record<string, unknown>, string]>([
     ['the entry itself', ENTRY, 'recordId'],
     ['nested under a group', { id: 'nav_grp', type: 'group', label: 'G', children: [ENTRY] }, 'children.0.recordId'],
+    // objectstack#46060: `{data}` where nothing fills it, a `dataSource` or not.
+    ['an object entry\'s `filters`', { ...ENTRY, recordId: undefined, dataSource: DATA_SOURCE, filters: { owner: '{data}' } }, 'filters.owner'],
+    ['a page entry\'s `params`', { id: 'nav_page', type: 'page', label: 'P', pageName: 'home', params: { account: '{data}' } }, 'params.account'],
   ])('%s — refused by the spec and by the mirror, with the same issue', (_name, entry, at) => {
     const spec = issues(SpecNavigationItemSchema.safeParse(entry));
     expect(spec.map((i) => `${i.code} @ ${i.path}`)).toEqual([`custom @ ${at}`]);
@@ -508,11 +511,11 @@ describe('objectstack#43544 — a `recordId` that reads `{data}` needs a `dataSo
     }
   });
 
-  it('a context selector with the id `data` is refused by the mirror as by the spec', () => {
-    const selector = (id: string) => ({ id, label: 'Scope', optionsSource: { endpoint: '/api/v1/packages' } });
-    const spec = issues(SpecAppContextSelectorSchema.safeParse(selector('data')));
+  it.each(['data', 'current_user_id', 'current_org_id'])('a context selector with the id `%s` is refused by the mirror as by the spec', (id) => {
+    const selector = (selectorId: string) => ({ id: selectorId, label: 'Scope', optionsSource: { endpoint: '/api/v1/packages' } });
+    const spec = issues(SpecAppContextSelectorSchema.safeParse(selector(id)));
     expect(spec.map((i) => `${i.code} @ ${i.path}`)).toEqual(['invalid_format @ id']);
-    expect(issues(AppContextSelectorSchema.safeParse(selector('data')))).toEqual(spec);
+    expect(issues(AppContextSelectorSchema.safeParse(selector(id)))).toEqual(spec);
     expect(AppContextSelectorSchema.safeParse(selector('active_package')).success).toBe(true);
   });
 });

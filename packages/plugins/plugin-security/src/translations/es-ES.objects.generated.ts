@@ -108,7 +108,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Unidad de negocio",
-        help: "Ancla de UN a nivel de asignación: dónde se aplica esta asignación de puesto. Ancla de profundidad para readScope/writeScope, límite de administración delegada y hecho de auditoría. Nulo = sin unidad: la profundidad se aplica en las unidades de negocio a las que pertenece la persona; los administradores delegados DEBEN anclar las asignaciones dentro de su subárbol. Una unidad de negocio que todavía ancla una asignación no se puede eliminar hasta que la asignación se mueva a otra unidad o se elimine."
+        help: "La unidad de negocio en la que se aplica este puesto. Si los permisos del puesto limitan la lectura o la modificación a los registros de una unidad de negocio, es esta; si el campo está vacío, son las unidades a las que pertenece la persona. Los administradores delegados deben elegir una unidad que administren. Una unidad que todavía usa una asignación no se puede eliminar hasta que la asignación se mueva a otra unidad o se elimine."
       },
       organization_id: {
         label: "Organización",
