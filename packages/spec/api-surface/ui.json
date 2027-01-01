@@ -658,6 +658,7 @@
     "matchesInlineLocaleMap (function)",
     "misplacedDefaultPageRefusal (function)",
     "misspeltBrowserTimeZoneHole (function)",
+    "navItemFiltersParamsReadNoData (function)",
     "navItemRecordIdDataNeedsDataSource (function)",
     "navItemVisibleDataNeedsDataSource (function)",
     "navigationTargetRefusal (function)",
