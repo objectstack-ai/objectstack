@@ -971,6 +971,22 @@ export function objectHeldEdit(body: SentBody, locale: string): StudioHeld | nul
   if (guardMessageFor(body) === null) {
     return formulaHeldEdit(body, locale) ?? summaryHeldEdit(body, locale) ?? actionHeldEdit(body, locale);
   }
+  return guardHeldEdit(body, locale);
+}
+
+/**
+ * objectstack#47151 — the same hold for an installed app's object, whose new
+ * fields are saved into the extension: asked of the fields the extension
+ * declares and of nothing the app ships, which that save does not send.
+ * Only what the write guard refuses is held. The server takes an extension
+ * whose formula or roll-up is not set up yet, so those are still sent.
+ */
+export function extensionHeldEdit(ext: SentBody, locale: string): StudioHeld | null {
+  return guardHeldEdit({ fields: ext.fields }, locale);
+}
+
+/** The first field of `body` the write guard refuses for want of its options or its target. */
+function guardHeldEdit(body: SentBody, locale: string): StudioHeld | null {
   for (const { name, def, named } of guardFieldEntries(body.fields)) {
     if (guardMessageFor({ fields: { [name]: def } }) === null) continue;
     const need = guardNeedOf(def);

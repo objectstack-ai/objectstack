@@ -2037,6 +2037,11 @@ function SectionedSchemaForm({
     const fields = visibleFields(s);
     if (fields.length === 0) return null;
     const cols = s.columns ?? 1;
+    // objectstack#46635 — `colSpan` is clamped to the grid's columns, as the
+    // spec says of it. The extra columns would be implicit ones, which squeeze
+    // the declared ones to nothing where an inspector draws the rows of a
+    // two-column section in one.
+    const span = (f: { colSpan?: number }) => `span ${Math.min(f.colSpan ?? 1, Number(cols))}`;
     const fieldsGrid = (
         <div
           className="grid gap-4"
@@ -2051,7 +2056,7 @@ function SectionedSchemaForm({
                 <div
                   key={f.field}
                   className="rounded border border-dashed border-amber-500/40 bg-amber-500/5 p-2 text-xs text-amber-700 dark:text-amber-300"
-                  style={{ gridColumn: `span ${f.colSpan ?? 1}` }}
+                  style={{ gridColumn: span(f) }}
                 >
                   {tFormat('engine.form.missingField', locale, { field: f.field })}
                 </div>
@@ -2069,7 +2074,7 @@ function SectionedSchemaForm({
             return (
               <div
                 key={f.field}
-                style={{ gridColumn: `span ${f.colSpan ?? 1}` }}
+                style={{ gridColumn: span(f) }}
               >
                 <FieldRow
                   name={f.field}
