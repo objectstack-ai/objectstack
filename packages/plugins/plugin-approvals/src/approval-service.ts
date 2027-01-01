@@ -6178,8 +6178,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const cancelledRuns: string[] = [];
     const suspendedRuns: string[] = [];
     // [ADR-0090 D10] The deleter's delegation, carried to the batch a voided
-    // item wakes: read once, never thrown.
-    const wake = sentBy(context, deletionDelegationOf(context));
+    // item wakes: read once, never thrown. A delete reads no answer: it names no language.
+    const wake = deletionDelegationOf(context);
     for (const v of voided) {
       const ended = await this.runs.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
       cancelledRuns.push(...ended.cancelled);

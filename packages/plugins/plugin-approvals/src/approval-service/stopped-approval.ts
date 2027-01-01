@@ -39,10 +39,10 @@
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
 
+import { carryAdmittedSession } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ApprovalRuns } from './approval-runs.js';
 import { deletionDelegationOf, type DeletionWake } from './decision-delegation.js';
-import { sentBy } from './resume-sender.js';
 import { newerApprovalOnRecord, type ApprovalOnRecord, type NewerApproval } from './newer-approval.js';
 import type { ApprovalClock, ApprovalEngine, ApprovalResumeSurface, ApprovalServiceOptions } from './options.js';
 import { parseJson } from './parse-json.js';
@@ -260,7 +260,8 @@ export async function settleStoppedApproval(host: StopHost, latest: Row, marked:
     if (!noted) return 'in_progress';
   }
   if (parked !== 'ended') {
-    const { left } = await host.runs.cancelRunsOfVoidedRequest(id, stop.run, stop.recordRun, sentBy(by, stop.wake ?? {}), { newerRequest: stop.newer, flow });
+    // Nobody reads what a batch this wakes answers: no language goes with it.
+    const { left } = await host.runs.cancelRunsOfVoidedRequest(id, stop.run, stop.recordRun, carryAdmittedSession(by, stop.wake ?? {}), { newerRequest: stop.newer, flow });
     if (left.length > 0 || await host.automation?.suspensionOf?.(stop.run)) return 'in_progress';
   }
   if (!(await hasLine(host, line.id))) {

@@ -1057,8 +1057,9 @@ export const OrderBanner: Hook = {
 - **A run somebody else continues** answers that person. When one person starts a
   flow and another approves its step, the hooks of the steps after it refuse, and
   answer a marked text, in the approver's language; a wizard's next screen is in
-  the language of whoever sent the one before it. The run itself keeps the
-  starter's: a screen it waits at reads in it for whoever opens the run next, and
+  the language of whoever sent the one before it. The run's history keeps each
+  refusal as the person was told it. The run itself keeps the starter's
+  language: a screen it waits at reads in it for whoever opens the run next, and
   so does everything it does later with nobody waiting for an answer, such as the
   steps after a timed wait.
 - **Shown, never stored.** A marked text written into a record stays in the

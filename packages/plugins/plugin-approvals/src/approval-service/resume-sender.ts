@@ -9,7 +9,9 @@
  *
  * Both are the request's own and are never journalled: a continuation the
  * platform replays later answers nobody, and the run then renders in its own
- * language. A context that names no language (the clock's, an action link's)
+ * language. So does a batch woken by a record delete or by the settling of a
+ * stopped approval: neither act reads the answer, and neither comes through
+ * here. A context that names no language (the clock's, an action link's)
  * adds none.
  */
 

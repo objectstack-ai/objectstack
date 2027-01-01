@@ -8,9 +8,12 @@
  * reads what the next steps answer: the refusal a write met, the sentence of a
  * refusing `end`, the next screen. So the leg a resume runs carries the
  * sender's language (`ResumeSignal.locale`) as its `locale`, and the run's own
- * beside it, under a key of this module. What is stored is the run's:
- * {@link asTheRunKeeps} gives a context back as the run keeps it, and the next
- * leg, whoever or whatever resumes it, starts from there.
+ * beside it, under a key of this module. What a pause
+ * stores is the run's: {@link asTheRunKeeps} gives a context back as the run
+ * keeps it, and the next leg, whoever or whatever resumes it, starts from
+ * there. What the leg said is recorded as it was told: a refusing `end`'s
+ * sentence, and a refused write's message in the run's error and step log, stay
+ * in the sender's language.
  *
  * The run's own rides every spread of the context, so a child the leg starts
  * (`subflow`, `map`) answers in the same language and is stored with the

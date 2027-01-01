@@ -652,7 +652,7 @@ describe('a record delete cancels the run its voided request gated (#37763)', ()
     expect(runLogs()).toEqual([]);
   });
 
-  it('the batch goes on with the session that admitted the deleter, as the delete hook hands it over', async () => {
+  it('the batch goes on with the session that admitted the deleter, and not in their language: a delete reads no answer', async () => {
     const hooks = new Map<string, (ctx: any) => unknown>();
     bindRecordDeleteCancelHook({ registerHook: (event: string, handler: any) => { hooks.set(event, handler); } } as any, service);
     await automation.execute('release_signoff', {
@@ -661,12 +661,12 @@ describe('a record delete cancels the run its voided request gated (#37763)', ()
     const resume = vi.spyOn(automation, 'resume');
     const mark = { [Symbol.for('objectstack.core.admittedSession')]: { sessionId: 'deleter', userId: 'u1' } };
 
-    for (const [id, context] of [['t1', { ...asUser('u1'), ...mark }], ['t2', asUser('u1')]] as const) {
+    for (const [id, context] of [['t1', { ...asUser('u1'), ...mark, locale: 'zh-CN' }], ['t2', asUser('u1')]] as const) {
       await hooks.get('afterDelete')!({ object: 'rel_task', input: { id, options: { context } }, previous: { id } });
     }
 
-    expect(resume.mock.calls.map(([, signal]) => [signal?.correlation?.split(':')[0], admittedSessionOf(signal)?.sessionId]))
-      .toEqual([['map', 'deleter'], ['map', undefined]]);
+    expect(resume.mock.calls.map(([, signal]) => [signal?.correlation?.split(':')[0], admittedSessionOf(signal)?.sessionId, signal?.locale]))
+      .toEqual([['map', 'deleter', undefined], ['map', undefined, undefined]]);
     expect(await requestFor('t3', 'pending')).toBeDefined();
   });
 

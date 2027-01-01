@@ -189,7 +189,8 @@ export interface AutomationContext {
      */
     email?: string;
     /**
-     * The language of the person who started the run (BCP-47, e.g. `zh-CN`):
+     * The language of the person who started the run, or on a resumed leg of
+     * the person who sent the resume, when it names one (BCP-47, e.g. `zh-CN`):
      * the door's already-resolved `ExecutionContext.locale`, forwarded as-is.
      * It is never resolved a second time here. The request's own
      * `Accept-Language` wins over the user's and the workspace's `localization`
@@ -546,7 +547,8 @@ export interface ScreenSpec {
     visitId?: string;
     /**
      * The heading, rendered: `config.title`, or the node label when the screen
-     * declares none, with its `{{ }}` holes filled — in the run's language. The
+     * declares none, with its `{{ }}` holes filled — in the language of the person
+     * it answers, and of the person who started the run when it is read later. The
      * engine picks the translated template (`flowScreenCopyKey`, #22507) in
      * {@link AutomationContext.locale} before it renders, so a client draws
      * this as served and ⛔ never overlays a translation on it: the holes are
@@ -893,7 +895,9 @@ export interface AutomationResult {
      * show a meaningful toast instead of a generic "Done" / the raw error.
      * `successMessage` is set on terminal success, `errorMessage` on failure.
      * Each is the flow's `{{ }}` template already rendered over the run's
-     * variables, in the run's locale (#28054), so a runner draws it as served.
+     * variables, in the language of the person it answers: whoever started the
+     * run, or sent the resume that ended it ({@link AutomationContext.locale},
+     * #28054), so a runner draws it as served.
      */
     successMessage?: string;
     errorMessage?: string;
@@ -1280,10 +1284,13 @@ export interface ResumeSignal {
      * closing message, the next screen. Of a run that waits for a run it
      * called, and of the run that waits for this one, the same.
      *
-     * For this answer only. The run keeps its own
-     * {@link AutomationContext.locale}: it is what is stored with the next
-     * pause, a screen's texts included. Absent when nobody waits for the
-     * answer (a timer, a sweep), and then the leg renders in the run's own.
+     * It moves no later leg: the run keeps its own
+     * {@link AutomationContext.locale}, and stores it with the next pause, as
+     * it does the texts of the screen it waits at. What this leg words is
+     * recorded as it was told: the sentence of a refusing `end`, and a
+     * refused write's message in the run's error and step log, stay on the
+     * run's record in this language, for every later reader. Absent when nobody waits for the answer (a
+     * timer, a sweep), and then the leg renders in the run's own.
      *
      * Presentation, not authorization: who the run acts for and what it may
      * read do not move with it. No request body sets it.
