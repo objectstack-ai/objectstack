@@ -385,3 +385,63 @@ describe('changing a right in Setup', () => {
     expect(unjudged()).toHaveLength(2);
   });
 });
+
+describe('two packages hold a permission set of one name (#45788)', () => {
+  /** The customer's own package holds a set named as the app's finance set. */
+  const withNamesake = async (finance: Record<string, unknown>, ours: Record<string, unknown>) => {
+    const booted = await boot(finance);
+    const saved = await booted.save('permission', set('buy_finance_set', ours));
+    return { ...booted, savedNamesake: saved.warned };
+  };
+
+  it('judges the app\'s position by the app\'s own set, not by the customer\'s', async () => {
+    const { save } = await withNamesake(EDIT, READ);
+    expect((await save('flow', approval())).warned).toEqual([]);
+  });
+
+  it('warns when only the customer\'s set may edit', async () => {
+    const { save } = await withNamesake(READ, EDIT);
+    expect((await save('flow', approval())).warned).toEqual(['buy_finance']);
+  });
+
+  it('answers the same with one set of the name', async () => {
+    expect((await (await boot(READ)).save('flow', approval())).warned).toEqual(['buy_finance']);
+    expect((await (await boot(EDIT)).save('flow', approval())).warned).toEqual([]);
+  });
+
+  it('does not blame the customer\'s set for a right it never gave, first saved or saved again', async () => {
+    const { save } = await boot(EDIT);
+    await save('flow', approval());
+    expect((await save('permission', set('buy_finance_set', EDIT))).warned).toEqual([]);
+    expect((await save('permission', set('buy_finance_set', READ))).warned).toEqual([]);
+  });
+
+  it('reads the app\'s set as it is in force when the customer saves a set of its name', async () => {
+    const { save, changeSet } = await boot(READ);
+    await changeSet('buy_finance_set', { objects: { buy_request: { allowEdit: true } } });
+    await save('flow', approval());
+    expect((await save('permission', set('buy_finance_set', READ))).warned).toEqual([]);
+  });
+
+  it.each([
+    ['the customer\'s, which may edit', READ, EDIT, OURS, []],
+    ['the customer\'s, which may not', EDIT, READ, OURS, ['buy_finance']],
+    ['the app\'s, which may edit', EDIT, READ, BUYING, []],
+    ['the app\'s, which may not', READ, EDIT, BUYING, ['buy_finance']],
+  ])('reads a set added in Setup by name and package: %s', async (_which, finance, ours, added, warned) => {
+    const { engine, save, changePosition } = await withNamesake(finance, ours);
+    // The position names no set of the app's, so the added one decides.
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_member'] } as any, 'name' as any, BUYING);
+    await changePosition({ addSets: [{ name: 'buy_finance_set', package: added }] });
+    expect((await save('flow', approval())).warned).toEqual(warned);
+  });
+
+  it('answers the same when Setup makes the change', async () => {
+    const { engine, save, changePosition } = await withNamesake(EDIT, READ);
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_editor_set'] } as any, 'name' as any, BUYING);
+    await save('flow', approval());
+    const added = (package_: string) => changePosition({ removeSets: ['buy_editor_set'], addSets: [{ name: 'buy_finance_set', package: package_ }] });
+    expect(((await added(OURS)).advisories ?? []).map((a: any) => a.rule)).toEqual([RULE]);
+    expect((await added(BUYING)).advisories ?? []).toEqual([]);
+  });
+});
