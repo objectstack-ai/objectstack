@@ -1330,9 +1330,11 @@ the request is refused with `400 VALIDATION_FAILED`, and `fields` names each
 unknown position. The issuer's authority is checked first, so an issuer who may
 not place people is refused with `INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. So is an
 organization administrator or a delegated admin who names an unknown position,
-because it cannot be shown to be inside what they may hand out. The names are not looked up again
-for an invitation that is already stored, so a position that was deleted since
-does not stop the person from joining.
+because it cannot be shown to be inside what they may hand out.
+
+An invitation that is already stored is not checked again. If it carries the name
+of a position that does not exist, it can still be accepted: the person joins the
+organization, and the assignment is written but grants nothing.
 
 On acceptance the person becomes a member of the unit, where one is named (a
 `sys_business_unit_member` row), and the positions become real
