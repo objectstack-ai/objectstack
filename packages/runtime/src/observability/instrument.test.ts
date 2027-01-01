@@ -118,6 +118,20 @@ describe('instrumentRouteHandler', () => {
             expect(res.headers['X-Request-Id']).toBe('safe-id');
         });
 
+        it('reads the id the transport already made, and makes no second one', async () => {
+            let made = 0;
+            const wrapped = instrumentRouteHandler('GET', '/x', async () => {}, {
+                metrics,
+                generateRequestId: () => `second-${++made}`,
+            });
+            const res = makeRes();
+            const req = { requestId: 'from-transport', headers: { 'x-request-id': 'a'.repeat(200) } };
+            await wrapped(req, res);
+            expect(res.headers['X-Request-Id']).toBe('from-transport');
+            expect(req.requestId).toBe('from-transport');
+            expect(made).toBe(0);
+        });
+
         it('honors a custom requestIdHeader name', async () => {
             const wrapped = instrumentRouteHandler(
                 'GET',

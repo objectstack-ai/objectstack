@@ -153,6 +153,9 @@ async function hostedDoor(opts: { approvals?: boolean } = {}) {
     };
 }
 
+/** Both doors echo the caller's request id, so a comparison of their headers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 const formPost = (token: string): RequestInit => ({
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -221,9 +224,9 @@ describe('[#22576] HEAD — one pin holding both doors equal', () => {
         const h = await hosted.openWithTokens();
 
         for (const [label, sToken, hToken] of [['live', s.tokens.approve, h.tokens.approve], ['dead', 'not-a-token', 'not-a-token']] as const) {
-            const sHead = await snapshot(await selfHosted.send(`${ACT_PATH}?token=${encodeURIComponent(sToken)}`, { method: 'HEAD' }));
-            const hHead = await snapshot(await hosted.send(`${ACT_PATH}?token=${encodeURIComponent(hToken)}`, { method: 'HEAD' }));
-            const sGet = await snapshot(await selfHosted.send(`${ACT_PATH}?token=${encodeURIComponent(sToken)}`));
+            const sHead = await snapshot(await selfHosted.send(`${ACT_PATH}?token=${encodeURIComponent(sToken)}`, { method: 'HEAD', headers: REQUEST_ID }));
+            const hHead = await snapshot(await hosted.send(`${ACT_PATH}?token=${encodeURIComponent(hToken)}`, { method: 'HEAD', headers: REQUEST_ID }));
+            const sGet = await snapshot(await selfHosted.send(`${ACT_PATH}?token=${encodeURIComponent(sToken)}`, { headers: REQUEST_ID }));
 
             // The self-hosted answer, as measured: the GET's status and headers, no body.
             expect(sHead.status, label).toBe(200);

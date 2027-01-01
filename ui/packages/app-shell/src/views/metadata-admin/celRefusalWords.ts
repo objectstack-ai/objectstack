@@ -120,5 +120,6 @@ export function celRefusalText(
     if (row === undefined) return undefined;
     parts.push(row.replace(/\{(\w+)\}/g, (hole, name: string) => (name in vars ? vars[name] : hole)));
   }
-  return parts.join('');
+  // A full-width stop carries its own space; any other ending needs one.
+  return parts.reduce((said, part) => (/[。？！]$/.test(said) ? said + part : `${said} ${part}`));
 }

@@ -3916,11 +3916,11 @@ export const ValidateDataRequestSchema = lazySchema(() => z.object({
  * write's computed-field strip (every context) and its strips of static
  * `readonly` and runtime-owned fields (`isSystem`-gated), records what each
  * takes from each row, and reports it on a row the verdict accepts;
- * `validateData` relays it. An `update`-mode preview does not run the
- * `readonlyWhen` or primary-key strips, which the update runs against its prior
- * record and its dispatch, so it can report fewer drops than the update it
- * predicts — including for a row whose stored row it reads (see `mode` on the
- * request).
+ * `validateData` relays it. An `update`-mode row whose stored row is read (see
+ * `mode` on the request) also loses what the update's `readonlyWhen` locks take,
+ * judged on the stored values. A lock that reads a stored value the caller
+ * cannot read is not judged, and the preview does not run the primary-key
+ * strip, so it can report fewer drops than the update it predicts.
  * The element IS {@link DroppedFieldsEventSchema} — the same shape and `reason`
  * vocabulary the write reports, ⛔ never a second enum — so a preview and the
  * write it predicts answer in one vocabulary, exactly as `errors` / `warnings`
