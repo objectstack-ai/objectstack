@@ -1806,10 +1806,11 @@ export function validateListViewFieldRefs(
       where,
       path,
       message:
-        `binds object "${object}", which exists nowhere in this deployment (no installed package, platform ` +
-        `object or saved object has that name), so none of the view's field references are checked.`,
+        `binds object "${object}", which is not a published object of this deployment (no installed package, platform ` +
+        `object or published object has that name; a draft does not count), so none of the view's field references ` +
+        `are checked.`,
       hint:
-        `Bind the view to an object that exists, or save the object "${object}" before you publish the view.` +
+        `Bind the view to an object that exists, or publish the object "${object}" before the view or together with it.` +
         suggestName(object, graph.keys()),
     });
   };

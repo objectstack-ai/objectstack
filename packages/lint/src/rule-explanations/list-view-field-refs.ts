@@ -309,20 +309,21 @@ export const LIST_VIEW_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
 
 export const LIST_VIEW_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'list-view-object-unknown',
-  covers: 'why the save door can say an object exists nowhere',
+  covers: 'why the save door can say an object is not published',
   paragraphs: [
     'A view written at the runtime save door with no package named (an overlay write) is judged ' +
       'against the whole collection the deployment serves: every installed package\'s objects, enabled ' +
-      'or not, the platform\'s, and the objects saved at run time — the same merge the object metadata ' +
-      'listing answers from. Nothing narrows it, so a list view bound to an object missing from it is ' +
-      'bound to an object that exists nowhere: there is no other package for it to come from.',
+      'or not, the platform\'s, and the objects published at run time — the same merge the object ' +
+      'metadata listing answers from. An object that is still a draft is not among them, unless the same ' +
+      'publish carries it. Nothing narrows the collection, so there is no other package for a missing ' +
+      'object to come from.',
     'An error, so the publish is refused (`422`): left in, the view would be stored with none of its ' +
       'field references checked and fail only when it renders. The nearest object name rides the ' +
       '`fix:` line, never the verdict, so a stored view\'s verdict does not change when an unrelated ' +
       'write creates an object with a similar name.',
     LIST_VIEW_BINDING_SCOPE,
-    'To fix it, bind the view to an object that exists, or save the object before you publish the ' +
-      'view. Not judged: a write into a package, which is judged against that package\'s closure ' +
+    'To fix it, bind the view to an object that exists, or publish the object before the ' +
+      'view or together with it. Not judged: a write into a package, which is judged against that package\'s closure ' +
       'instead (`list-view-object-outside-closure`); an empty collection, which means the host supplied ' +
       'none, because no deployment serves zero objects; and `os validate`, `os build` and `os lint`, ' +
       'where a stack is one app and an unresolved binding may be a dependency package\'s object the ' +

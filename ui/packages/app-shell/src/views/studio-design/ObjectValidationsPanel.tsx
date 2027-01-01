@@ -1082,6 +1082,7 @@ export function ObjectValidationsPanel({
         // objectui#11861 — the New menu's presets pick their fields by `type`
         // and leave out `system` ones.
         system: e.def.system === true,
+        readonly: e.def.readonly === true,
         // objectstack#39405 — the options a choice field's value cell picks
         // from. Without them the builder kept a text box, an admin typed the
         // label they see (`紧急`), and the rule compared the stored value

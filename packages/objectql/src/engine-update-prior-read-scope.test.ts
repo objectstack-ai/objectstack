@@ -47,9 +47,15 @@
  *      has this demand, and no cheaper question answers it — so demands 1–4 can
  *      no longer gate the read, only explain who else consumes it.
  *
+ * ## [#47837] Demand 2 costs a second read
+ *
+ * `previous` in `afterUpdate` is the row the statement replaced, so an object
+ * with such a hook reads it once more, right before the statement. Object A,
+ * which has none, still reads once.
+ *
  * What survives intact, and is still pinned below: the demand is asked PER
  * OBJECT for DISPATCH (`hasHooksFor` mirroring `triggerHooks`' own filter),
- * `previous` is bound from ONE read, the never-fabricate rule, and the
+ * `previous` is bound from ONE read in each phase, the never-fabricate rule, and the
  * PREDICATE path's gate — a `multi: true` update matching zero rows is
  * legitimately "0 rows affected", not a missing record.
  */
@@ -278,7 +284,8 @@ describe('[#5284] the prior-row demand is asked per object', () => {
     const before = reads.findOne;
     await engine.update('scope_task_b', { status: 'in_progress' }, { where: { id: row.id } } as any);
 
-    expect(reads.findOne - before).toBe(1);
+    // [#47837] One more than object A: the row again, right before the statement.
+    expect(reads.findOne - before).toBe(2);
     expect(seen).toEqual([{ id: row.id, title: 'B', status: 'todo', done: false }]);
   });
 
@@ -297,7 +304,7 @@ describe('[#5284] the prior-row demand is asked per object', () => {
     const before = reads.findOne;
     await engine.update('scope_task_a', { status: 'in_progress' }, { where: { id: row.id } } as any);
 
-    expect(reads.findOne - before).toBe(1);
+    expect(reads.findOne - before).toBe(2);
     expect(seen).toEqual([{ id: row.id, title: 'A', status: 'todo', done: false }]);
   });
 
