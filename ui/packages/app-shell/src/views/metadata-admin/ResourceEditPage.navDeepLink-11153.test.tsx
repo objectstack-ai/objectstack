@@ -73,6 +73,11 @@ vi.mock('./clientValidation', async (importOriginal) => {
   return { ...mod, validateMetadataDraft: vi.fn(mod.validateMetadataDraft) };
 });
 
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { validateMetadataDraft } from './clientValidation';
 import { registerMetadataPreview } from './preview-registry';
