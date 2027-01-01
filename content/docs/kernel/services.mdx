@@ -113,8 +113,8 @@ must not be used for real work. `handlerReady: false` additionally means no HTTP
 handler serves it.
 
 Dev mode adds no fakes here: `@objectstack/plugin-dev` registers no
-implementations of its own — it composes the same real plugins (ObjectQL, the
-in-memory driver, auth, security, the HTTP server, REST) you would compose in
+implementations of its own — it composes the same real plugins (ObjectQL, an
+in-memory SQLite database, auth, security, the HTTP server, REST) you would compose in
 production — so a slot no plugin fills is empty in dev exactly as in production.
 
 ## Standard Services

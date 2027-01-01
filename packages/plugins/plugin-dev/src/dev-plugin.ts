@@ -168,7 +168,7 @@ function productionOverrideWarnings(
   }
   if (opts.driverEnabled) {
     lines.push(
-      '    • Data goes to the in-memory driver with persistence disabled — every record is lost '
+      '    • Data goes to an in-memory SQLite database — every record is lost '
       + 'when this process exits.',
     );
   }
@@ -252,9 +252,8 @@ function isModuleNotFound(err: unknown): boolean {
  *
  * Printed by BOTH arms, whole chain included. The defect this replaces (#7926)
  * was a bare `catch` that discarded the one thing capable of naming the real
- * cause: `driver-memory` refused to construct under a multi-tenant posture with
- * a message that named the posture, both env knobs and the remedy, and an
- * operator saw none of it.
+ * cause: a driver refused to construct with a message that named the setting it
+ * refused and the remedy, and an operator saw none of it.
  */
 function loadFailureDetail(err: unknown): string {
   return errorChain(err)
@@ -343,7 +342,7 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * ```ts
  * plugins: [
  *   new ObjectQLPlugin(),
- *   new DriverPlugin(new InMemoryDriver()),
+ *   new DefaultDatasourcePlugin({ driver: 'sqlite', config: { filename: ':memory:' } }),
  *   new AuthPlugin({ secret: '...', baseUrl: '...' }),
  *   new HonoServerPlugin({ port: 3000 }),
  *   createRestApiPlugin(),
@@ -364,7 +363,7 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * | Service      | Package                           | Description                               |
  * |--------------|-----------------------------------|-------------------------------------------|
  * | ObjectQL     | `@objectstack/objectql`           | Data engine (query, CRUD, hooks)          |
- * | Driver       | `@objectstack/driver-memory`      | In-memory database (no DB install)        |
+ * | Driver       | `@objectstack/runtime`            | In-memory SQLite database                 |
  * | Auth         | `@objectstack/plugin-auth`        | Authentication with dev credentials       |
  * | Security     | `@objectstack/plugin-security`    | RBAC, RLS, field-level masking            |
  * | HTTP Server  | `@objectstack/plugin-hono-server` | HTTP server on configured port            |
@@ -459,7 +458,9 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * One deliberate exception, and it is not about malformed metadata: a PRESENT
  * `OrganizationsPlugin` that declines leaves the organization wall INACTIVE,
  * and ADR-0093 D5 forbids serving traffic in that state, so the child-`init()`
- * loop rethrows for that one plugin (#5301).
+ * loop rethrows for that one plugin (#5301). The database is the other: with
+ * none, no record can be read or written, so a stack whose SQLite cannot be
+ * opened refuses with that failure (#47612).
  *
  * ## Production guard (ADR-0115 D6)
  *
@@ -468,8 +469,8 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * Escape hatch for the rare deliberate case: `OS_ALLOW_DEV_PLUGIN=1`.
  *
  * Taking the escape hatch is never silent (#3900). The boot log names the
- * live hazards — a published default auth secret, an in-memory driver with
- * persistence off — and the ready banner repeats the brand, so a process
+ * live hazards — a published default auth secret, an in-memory database
+ * — and the ready banner repeats the brand, so a process
  * running the dev assembly under a production `NODE_ENV` cannot look like an
  * ordinary production start.
  */
@@ -557,28 +558,25 @@ export class DevPlugin implements Plugin {
       }
     }
 
-    // 2. In-Memory Driver
+    // 2. Database — an in-memory SQLite, connected the way `os dev` connects
+    //    its default datasource: the native build, wasm SQLite where that cannot
+    //    load, and a refusal naming the repair where neither can. It is gone when
+    //    the process exits. The plugin connects in its `init()` and closes the
+    //    connection in its `destroy()`.
+    let databasePlugin: Plugin | undefined;
     if (enabled('driver')) {
       try {
-        const { DriverPlugin } = await import('@objectstack/runtime') as any;
-        const { InMemoryDriver } = await import('@objectstack/driver-memory') as any;
-        // Ephemeral, like every other service this plugin stubs (cache, queue,
-        // job, i18n, storage, search are all in-memory). Stated explicitly
-        // rather than inherited: the driver used to default to writing
-        // `.objectstack/data/memory-driver.json` into the CWD, which made this
-        // stack the one piece of DevPlugin that quietly outlived the process.
-        const driver = new InMemoryDriver({ persistence: false });
-        const driverPlugin = new DriverPlugin(driver, 'memory');
-        this.childPlugins.push(driverPlugin);
-        ctx.logger.info('  ✔ InMemoryDriver enabled');
+        const { DefaultDatasourcePlugin } = await import('@objectstack/runtime');
+        databasePlugin = new DefaultDatasourcePlugin(
+          { driver: 'sqlite', config: { filename: ':memory:' } },
+          { dev: true },
+        );
+        this.childPlugins.push(databasePlugin);
+        ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
       } catch (err) {
-        // [#7926] The measured instance of this defect: `InMemoryDriver`'s
-        // constructor refuses a non-`single` tenancy posture (#6915) with a
-        // message naming the posture, both env knobs and the `driver-sql`
-        // remedy — all of which this catch used to replace with "not installed".
         reportOptionalLoadFailure(ctx, err, {
-          packages: ['@objectstack/runtime', '@objectstack/driver-memory'],
-          absent: '  ✘ @objectstack/runtime or @objectstack/driver-memory not installed — skipping driver',
+          packages: ['@objectstack/runtime'],
+          absent: '  ✘ @objectstack/runtime not installed — skipping driver',
           absentLevel: 'warn',
           outcome: 'skipping driver',
         });
@@ -1064,6 +1062,8 @@ export class DevPlugin implements Plugin {
         if (this.requiredSecurityPlugin !== undefined && plugin === this.requiredSecurityPlugin) {
           throw securityPluginRefusal('failed to initialize', err);
         }
+        // [#47612] No database, no stack: the failure names its own repair.
+        if (databasePlugin !== undefined && plugin === databasePlugin) throw err;
         ctx.logger.error(`Failed to init child plugin ${plugin.name}: ${err.message}`);
       }
     }

@@ -1,0 +1,128 @@
+// Copyright (c) 2027 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * DevPlugin's database is a real in-memory SQLite (#47612).
+ *
+ * Every boot here is real: a kernel, the engine, the datasource plugin, auth
+ * and security. The sibling suites mock those packages away, so none of them
+ * would notice a stack whose tables were never created.
+ *
+ * `@objectstack/organizations` is the one stand-in. No framework package may
+ * declare it (ADR-0132), and without it a walled posture is refused before the
+ * database is asked for.
+ */
+
+// Paid here, at collection, rather than inside the first test's clock.
+import '@objectstack/objectql';
+import '@objectstack/runtime';
+import '@objectstack/plugin-auth';
+import '@objectstack/plugin-security';
+import '@objectstack/plugin-sharing';
+import '@objectstack/service-realtime';
+import '@objectstack/service-storage';
+import '@objectstack/service-i18n';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/rest';
+import '@objectstack/setup';
+import '@objectstack/account';
+import '@objectstack/workbench';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { DevPlugin } from './dev-plugin';
+
+vi.mock('@objectstack/organizations', () => ({
+  OrganizationsPlugin: class {
+    name = 'com.objectstack.plugin.organizations';
+    version = '1.0.0';
+    async init(ctx: { registerService(name: string, service: unknown): void }) {
+      ctx.registerService('org-scoping', { supportedPostures: ['isolated'] });
+    }
+  },
+}));
+
+const stack = {
+  manifest: { id: 'com.example.notes', name: 'notes', namespace: 'notes', version: '1.0.0', type: 'app' },
+  objects: [{ name: 'notes_note', label: 'Note', fields: { title: { type: 'text', label: 'Title' } } }],
+};
+const SYSTEM = { isSystem: true, positions: [], permissions: [] };
+
+/** No listener and no files: what is left is the engine, the database, the app, auth and security. */
+const services = { server: false, rest: false, dispatcher: false, storage: false, realtime: false, setup: false };
+
+let kernel: ObjectKernel | undefined;
+async function boot(): Promise<any> {
+  kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
+  await kernel.use(new DevPlugin({ seedAdminUser: false, services, stack }) as never);
+  await kernel.bootstrap();
+  return kernel.getServiceAsync('objectql');
+}
+
+beforeEach(() => {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('OS_TENANCY_POSTURE', 'single');
+  vi.stubEnv('OS_MULTI_ORG_ENABLED', undefined);
+  // AuthPlugin refuses a walled posture without one.
+  vi.stubEnv('OS_PLATFORM_OWNER_EMAIL', 'owner@example.com');
+  vi.stubEnv('OS_SEED_ADMIN', '0');
+});
+afterEach(async () => {
+  await kernel?.shutdown().catch(() => {});
+  kernel = undefined;
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe('DevPlugin stores records in an in-memory SQLite', () => {
+  // The in-memory document driver this replaced refused to be built under a
+  // walled posture, and the stack ran on with no database at all.
+  it.each(['single', 'isolated'])('tenancy posture %s: the app\'s table exists, and a record is written and read back', async (posture) => {
+    vi.stubEnv('OS_TENANCY_POSTURE', posture);
+    const ql = await boot();
+
+    const driver = ql.getDriverForObject('notes_note');
+    const tables = await driver.execute("select name from sqlite_master where type = 'table' and name = 'notes_note'");
+    expect(JSON.stringify(tables)).toContain('notes_note');
+
+    const organization = await ql.insert('sys_organization', { name: 'Acme', slug: 'acme' }, { context: SYSTEM });
+    const context = { ...SYSTEM, tenantId: String(organization.id) };
+    await ql.insert('notes_note', { title: 'first' }, { context });
+    const rows = await ql.find('notes_note', { where: {}, context });
+    expect(rows.map((r: { title: string }) => r.title)).toEqual(['first']);
+  }, 60_000);
+
+  it('two stacks share nothing, and stopping one closes its database', async () => {
+    const first = await boot();
+    const firstKernel = kernel!;
+    const second = await boot();
+    await second.insert('notes_note', { title: 'second' }, { context: SYSTEM });
+    expect(await first.find('notes_note', { where: {}, context: SYSTEM })).toEqual([]);
+
+    const driver = first.getDriverForObject('notes_note');
+    await firstKernel.shutdown();
+    await expect(driver.execute('select 1')).rejects.toThrow();
+  }, 60_000);
+
+  it('runs on wasm SQLite when the native build cannot load, and refuses to start when neither can', async () => {
+    const native = (await boot()).getDriverForObject('notes_note');
+    // Where `better-sqlite3` loads its addon; wasm SQLite's client is another class.
+    vi.spyOn(Object.getPrototypeOf(native.knex.client), 'acquireRawConnection').mockRejectedValue(
+      Object.assign(new Error("Cannot find module '/x/better_sqlite3.node'"), { code: 'MODULE_NOT_FOUND' }),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await kernel!.shutdown();
+
+    const wasmStack = await boot();
+    const wasm = wasmStack.getDriverForObject('notes_note');
+    expect(Object.getPrototypeOf(wasm)).not.toBe(Object.getPrototypeOf(native));
+    expect(warn.mock.calls.flat().join('\n')).toContain('dev using wasm SQLite');
+    await wasmStack.insert('notes_note', { title: 'on wasm' }, { context: SYSTEM });
+    expect(await wasmStack.find('notes_note', { where: {}, context: SYSTEM })).toHaveLength(1);
+    await kernel!.shutdown();
+
+    vi.spyOn(Object.getPrototypeOf(wasm), 'connect').mockRejectedValue(new Error('sql-wasm.wasm could not be read'));
+    const message = await boot().then(() => 'started', (e: Error) => e.message);
+    expect(message).toContain('neither build of SQLite can be loaded');
+    expect(message).toContain('npm rebuild better-sqlite3');
+    expect(message).toContain('npm install @objectstack/driver-sqlite-wasm');
+  }, 60_000);
+});

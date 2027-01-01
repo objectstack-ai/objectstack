@@ -138,6 +138,13 @@
  * accepted cost is a contributor whose install is stale enough to lack the link
  * itself: they are pointed at the package's install, not at `pnpm install`.
  *
+ * ## Neither build of SQLite could be loaded (#47612)
+ *
+ * {@link SqliteEngineUnavailableError} already names both load failures and the
+ * command that repairs each. Its text quotes a module-not-found more often than
+ * not, so it is recognised by class before the specifier reads above: they would
+ * pick one of the two failures, or send the reader to a build.
+ *
  * ## Scope: a message branch, nothing else
  *
  * This changes no behaviour. The fail-fast verdict, when it fires, which error
@@ -152,6 +159,7 @@ import {
   SQLITE_WASM_DRIVER_PACKAGE,
   TURSO_DRIVER_PACKAGE,
 } from './default-datasource-driver-factory.js';
+import { SqliteEngineUnavailableError } from './sqlite-driver-fallback.js';
 
 /**
  * The remedy for every cause except the unbuilt workspace — a database that is
@@ -246,6 +254,15 @@ export function missingOptionalDriverPackageRemedy(packageName: string): string 
   );
 }
 
+/**
+ * The remedy when neither build of SQLite could be loaded. It defers to the two
+ * commands the refusal names above it, for the reason
+ * {@link missingOptionalDriverPackageRemedy} gives.
+ */
+export const SQLITE_ENGINE_UNAVAILABLE_REMEDY =
+  `The fix is either of the two commands named above, then start again: the install is broken, not ` +
+  `the datasource configuration, and no boot-time override can open this database.`;
+
 /** `Cannot find module 'x'` (CJS `require`) and `Cannot find package 'x'` (ESM `import`). */
 const UNRESOLVED_SPECIFIER = /Cannot find (?:module|package) '([^']+)'/;
 
@@ -333,6 +350,7 @@ export function isUnbuiltWorkspaceFailure(cause: unknown): boolean {
  * @param cause the value `connect()`/the factory threw, when there is one.
  */
 export function connectFailureRemedy(cause: unknown): string {
+  if (cause instanceof SqliteEngineUnavailableError) return SQLITE_ENGINE_UNAVAILABLE_REMEDY;
   const client = missingDriverClient(cause);
   if (client !== undefined) return missingDriverClientRemedy(client);
   const driverPackage = missingOptionalDriverPackage(cause);

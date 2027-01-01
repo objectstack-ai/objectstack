@@ -1,8 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Shared native-`better-sqlite3` → wasm SQLite → in-memory step-down for any
- * sqlite-via-`better-sqlite3` construction (issue #2229).
+ * Shared native-`better-sqlite3` → wasm SQLite step-down for any
+ * sqlite-via-`better-sqlite3` construction (issue #2229). Both rungs are
+ * SQLite; when neither loads, the caller is refused.
  *
  * ## Why a probe is necessary
  *
@@ -22,15 +23,19 @@
  *
  *   1. native `better-sqlite3`  — fast, real SQL
  *   2. wasm SQLite              — pure-JS, real SQL + on-disk persistence, slower   [dev only]
- *   3. in-memory (mingo)        — neither real SQL nor persistent                   [dev only, last resort]
+ *
+ * When neither loads, it throws {@link SqliteEngineUnavailableError}, which
+ * names both failures and the commands that repair them. There is no third
+ * engine: a third rung used to answer over an in-memory document store, which
+ * judges filters, types and unwritten columns differently from SQLite, so an
+ * app could pass there and fail on its real database (#47612).
  *
  * ## Dev vs production
  *
- * The wasm + in-memory step-down is GATED to dev. In production a native load
+ * The wasm step-down is GATED to dev. In production a native load
  * failure is NOT silently swapped for a different engine: the error is re-thrown
  * so it surfaces loudly (fail-closed) instead of an operator unknowingly running
- * on wasm/mingo. This mirrors the existing `serve.ts` default-dev fallback and
- * hoists it into one place shared by every sqlite construction site.
+ * on wasm. One place, shared by every sqlite construction site.
  *
  * ## Which probe failures step down, and which do not (#24950)
  *
@@ -56,8 +61,7 @@
  *     open moved the operator's file aside and wrote an empty database in its
  *     place (#24960). Every rung opens
  *     the same file, so no rung can cure this. Before, the step-down answered
- *     in its place: the in-memory rung when wasm failed on the same path, or a
- *     wasm driver whose connect resolved over a file it could not read. So a
+ *     in its place, with a store that never read the file. So a
  *     declared datasource that could not answer one query read `connected`,
  *     and a maintenance command reported a store it never opened as examined
  *     and clean. Now the datasource's connect fails and its connection state
@@ -70,20 +74,21 @@
  *     never reads the file, so a file that is not a database, or a damaged
  *     one, reaches the wasm rung. wasm SQLite refuses it with the same
  *     `SQLITE_NOTADB` / `SQLITE_CORRUPT` and leaves it as it was found; it
- *     used to move it aside and connect over an empty database. The in-memory
- *     rung is not tried: it would answer over no file at all.
+ *     used to move it aside and connect over an empty database.
  *
  * An ABSENT file in a directory that exists, or can be made, is not an open
  * failure: the driver makes the directory and SQLite creates the file. A dev
  * boot on a fresh checkout keeps working.
  *
- * Every other probe failure keeps today's path.
+ * Every other native probe failure goes on to wasm SQLite, and every other wasm
+ * failure is refused with both failures named.
  */
 
 import type { SqliteAbsentFileMode } from '@objectstack/driver-sql';
+import { SQLITE_WASM_DRIVER_INSTALL_COMMAND } from './default-datasource-driver-factory.js';
 
 /** Which engine the resolver ultimately produced. */
-export type SqliteFallbackEngine = 'better-sqlite3' | 'sqlite-wasm' | 'memory';
+export type SqliteFallbackEngine = 'better-sqlite3' | 'sqlite-wasm';
 
 export interface ResolveSqliteDriverOptions {
   /**
@@ -94,8 +99,9 @@ export interface ResolveSqliteDriverOptions {
    */
   filename: string;
   /**
-   * Gates the wasm + in-memory step-down. When `true` (dev) a native ABI/load
-   * failure steps down the chain with a warning. When `false` (production) the
+   * Gates the wasm step-down. When `true` (dev) a native ABI/load failure steps
+   * down to wasm SQLite with a warning, and is refused when wasm cannot load
+   * either. When `false` (production) the
    * native driver is returned unprobed so a failure surfaces loudly at first use
    * (fail-closed) — we never silently degrade behind the operator's back.
    * Defaults to `process.env.NODE_ENV === 'development'`.
@@ -137,10 +143,59 @@ export const NATIVE_SQLITE_WASM_FALLBACK_WARNING =
   '  ⚠ native better-sqlite3 unavailable (ABI mismatch or not built) — dev using wasm SQLite (real SQL, slower).\n' +
   '    Rebuild better-sqlite3 for native speed, or set OS_DATABASE_DRIVER=sqlite-wasm to silence this.';
 
-/** Warning emitted when neither native nor wasm SQLite loads (dev last resort). */
-export const NATIVE_SQLITE_MEMORY_FALLBACK_WARNING =
-  '  ⚠ neither native nor wasm SQLite available — dev falling back to InMemoryDriver (mingo, not real SQL).\n' +
-  '    Rebuild better-sqlite3, or set OS_DATABASE_URL / OS_DATABASE_DRIVER for SQL fidelity.';
+/**
+ * The command that makes native SQLite loadable again: a rebuild of the addon,
+ * or the install of the package where the project does not have it (knex then
+ * names the bare specifier, where an absent addon is a path into the package).
+ */
+function nativeRepairCommand(nativeReason: string): string {
+  return nativeReason.includes("Cannot find module 'better-sqlite3'")
+    ? 'npm install better-sqlite3   (with pnpm: pnpm add better-sqlite3)'
+    : 'npm rebuild better-sqlite3   (with pnpm: pnpm rebuild better-sqlite3)';
+}
+
+/** The innermost `cause`, without Node's require stack: what the loader said, not what wrapped it. */
+function loadFailureReason(err: unknown): string {
+  let current = err;
+  for (let depth = 0; depth < 8; depth += 1) {
+    const cause = (current as { cause?: unknown } | null | undefined)?.cause;
+    if (cause === undefined || cause === null) break;
+    current = cause;
+  }
+  const message = current instanceof Error ? current.message : String(current);
+  return message.split('\nRequire stack:', 1)[0]!.replace(/\s*\n\s*/g, ' ').trim() || 'no reason given';
+}
+
+/**
+ * Neither build of SQLite could be loaded in development, so no database was
+ * opened (#47612). The message says why each one failed and which command
+ * repairs it. `cause` is the native failure, the engine to repair first.
+ *
+ * A caller tells this apart by class or by `name`: it carries no `code`, as it
+ * is a broken install for the operator to fix, not an answer to a request.
+ */
+export class SqliteEngineUnavailableError extends Error {
+  readonly cause: unknown;
+  /** What `better-sqlite3` failed with. */
+  readonly nativeError: unknown;
+  /** What `@objectstack/driver-sqlite-wasm` failed with. */
+  readonly wasmError: unknown;
+  constructor(args: { filename: string; nativeError: unknown; wasmError: unknown }) {
+    const nativeReason = loadFailureReason(args.nativeError);
+    super(
+      `Cannot open the SQLite database "${args.filename}": neither build of SQLite can be loaded, and no other store is opened in its place.\n` +
+        `  better-sqlite3 (native): ${nativeReason}\n` +
+        `  @objectstack/driver-sqlite-wasm: ${loadFailureReason(args.wasmError)}\n` +
+        `Repair either one, then start again:\n` +
+        `  ${nativeRepairCommand(nativeReason)}\n` +
+        `  ${SQLITE_WASM_DRIVER_INSTALL_COMMAND}`,
+    );
+    this.name = 'SqliteEngineUnavailableError';
+    this.cause = args.nativeError;
+    this.nativeError = args.nativeError;
+    this.wasmError = args.wasmError;
+  }
+}
 
 /** `:memory:` and other `:`-prefixed pseudo-filenames are never persisted. */
 function isEphemeralFilename(filename: string): boolean {
@@ -181,7 +236,7 @@ function isEphemeralFilename(filename: string): boolean {
  * fails at construction with knex's install hint, which has no code. None of
  * these matches.
  *
- * ⛔ No message text is read. A failure this misses keeps today's path.
+ * ⛔ No message text is read. A failure this misses goes on to the next engine.
  */
 function isSqliteFileOpenFailure(err: unknown): boolean {
   const code = (err as { code?: unknown } | null | undefined)?.code;
@@ -201,9 +256,10 @@ async function closeQuietly(driver: any): Promise<void> {
 
 /**
  * Probe a `better-sqlite3` SQLite construction and, in dev, step down to wasm
- * SQLite (then in-memory) when the native addon cannot load. A database file
- * that cannot be opened or created is re-thrown instead, in dev as in
- * production (#24950).
+ * SQLite when the native addon cannot load. A database file that cannot be
+ * opened or created is re-thrown instead, in dev as in production (#24950).
+ *
+ * @throws {SqliteEngineUnavailableError} in dev, when neither engine loads.
  *
  * @see {@link ResolveSqliteDriverOptions}
  */
@@ -254,6 +310,7 @@ export async function resolveSqliteDriver(
 
   // 1. Native better-sqlite3.
   let nativeDriver: any;
+  let nativeError: unknown;
   let nativeOk = false;
   try {
     nativeDriver = buildNative();
@@ -267,6 +324,7 @@ export async function resolveSqliteDriver(
     nativeOk = true;
   } catch (err) {
     nativeOk = false;
+    nativeError = err;
     await closeQuietly(nativeDriver);
     // The FILE cannot be opened or created: no other engine can cure that, so
     // the datasource's connect fails here, as it does in production (#24950).
@@ -280,7 +338,6 @@ export async function resolveSqliteDriver(
 
   // 2. wasm SQLite — real SQL semantics + on-disk persistence, no native build.
   let wasmDriver: any;
-  let wasmOk = false;
   try {
     const { SqliteWasmDriver } = await import('@objectstack/driver-sqlite-wasm');
     wasmDriver = new SqliteWasmDriver({
@@ -291,35 +348,16 @@ export async function resolveSqliteDriver(
       persist: isEphemeralFilename(wasmFilename) ? 'on-disconnect' : 'on-write',
     } as any);
     await wasmDriver.connect();
-    wasmOk = true;
   } catch (err) {
-    wasmOk = false;
     await closeQuietly(wasmDriver);
     // wasm SQLite read the file and refused it (#25019): its bytes are not a
-    // database, or not one it can read. The in-memory rung would answer in its
-    // place over no file at all, so the refusal is the datasource's answer, as
-    // at the native rung. Every other wasm failure, sql.js itself not loading
-    // first among them, goes on to the in-memory rung as before.
+    // database, or not one it can read. That refusal is the datasource's
+    // answer, as at the native rung.
     if (isSqliteFileOpenFailure(err)) throw err;
+    // Every other wasm failure, sql.js itself not loading first among them,
+    // leaves no SQLite to open the file with.
+    throw new SqliteEngineUnavailableError({ filename, nativeError, wasmError: err });
   }
-  if (wasmOk) {
-    warn(NATIVE_SQLITE_WASM_FALLBACK_WARNING);
-    return { driver: wasmDriver, engine: 'sqlite-wasm', label: 'SqliteWasmDriver' };
-  }
-
-  // 3. In-memory (mingo) — dev-only last resort. Not real SQL, not persistent.
-  // `persistence: false` says the second half out loud. It used to be the only
-  // thing making it true: the driver defaulted to `'auto'`, which in Node
-  // flushed the whole store to `.objectstack/data/memory-driver.json` in the CWD
-  // and reloaded it next boot — a shared file every memory pool in the process
-  // aliased (#4083). #4065 made `false` the driver's own default, so this is now
-  // a restatement rather than a correction; it stays because a rung that MUST
-  // NOT persist should not be one edit away from persisting again.
-  const { InMemoryDriver } = await import('@objectstack/driver-memory');
-  warn(NATIVE_SQLITE_MEMORY_FALLBACK_WARNING);
-  return {
-    driver: new InMemoryDriver({ persistence: false }),
-    engine: 'memory',
-    label: 'InMemoryDriver',
-  };
+  warn(NATIVE_SQLITE_WASM_FALLBACK_WARNING);
+  return { driver: wasmDriver, engine: 'sqlite-wasm', label: 'SqliteWasmDriver' };
 }
