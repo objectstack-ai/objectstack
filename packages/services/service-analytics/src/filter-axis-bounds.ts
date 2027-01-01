@@ -37,12 +37,19 @@
  *
  * A bare `YYYY-MM-DD` is that day on a `date` column and on a `datetime` one
  * (which reads it in the query's zone, ADR-0053 D-D1 items 11 to 14). An
- * instant is the day it falls on in the query's zone, the zone its buckets are
- * keyed in. An exclusive bound stops short of itself: `$lt` a midnight names the
- * day before, and `$gt` a bare day the day after. The last is the `date`
- * column's reading; a `datetime` column also admits the rest of that day, but
- * the executor is told no column type, and the narrower reading never draws a
- * bucket the period may not hold.
+ * instant depends on the column:
+ *
+ * - On a `date` column it is the day it is written on, in any zone, because that
+ *   is the day the query compares with. Read in the query's zone instead, the end
+ *   of April in UTC named 1 May in Shanghai and drew a month with nothing in it.
+ * - On any other column it is the day it falls on in the query's zone, the zone
+ *   its buckets are keyed in. A column whose type nobody can name reads so too.
+ *
+ * An exclusive bound stops short of itself: `$lt` a midnight names the day
+ * before, and `$gt` a bare day the day after. On a `date` column that is a whole
+ * day for an instant too. A `datetime` column also admits the rest of a bare day
+ * under `$gt`; the narrower reading is kept there, which never draws a bucket the
+ * period may not hold.
  */
 
 import { bucketDateKey, temporalStorageForm, zonedDateStartToUtcMs } from '@objectstack/core';
@@ -72,12 +79,14 @@ const BOUND_OPERATORS: Readonly<Record<string, { side: keyof AxisBounds; step: -
  *
  * @param filter - The selection's `runtimeFilter`, placeholders resolved.
  * @param timezone - The zone the query's buckets are keyed in.
+ * @param dateColumn - Whether the axis's column stores days (`date`).
  */
 export function axisBoundsStatedByFilter(
   filter: unknown,
   cube: Cube,
   axis: string,
   timezone: string,
+  dateColumn = false,
 ): AxisBounds | undefined {
   const column = cubeMemberColumn(cube, axis);
   if (filter == null || column.includes('.')) return undefined;
@@ -85,7 +94,8 @@ export function axisBoundsStatedByFilter(
   for (const leaf of conjunctLeaves(normalizeAnalyticsFilterTree({ where: filter }, NO_DATETIME_COLUMNS))) {
     const bound = BOUND_OPERATORS[leaf.operator];
     if (!bound || cubeMemberColumn(cube, leaf.member) !== column) continue;
-    const day = dayOfBound(leaf.values[0], bound.step, timezone);
+    const value = leaf.values[0];
+    const day = dayOfBound(dateColumn ? temporalStorageForm(value, 'date') : value, bound.step, timezone);
     if (day === undefined) continue;
     const stated = bounds[bound.side];
     if (stated === undefined || (bound.side === 'first' ? day > stated : day < stated)) bounds[bound.side] = day;

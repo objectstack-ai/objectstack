@@ -104,6 +104,9 @@ const SPEC_TRANSLATION_GROUPS = [
   // commit (objectui#13478), copied through onto `app` the same way.
   'positions',
   'permissions',
+  // objectstack #47663 serves `capabilities` (a capability's label and description
+  // are translatable), copied through onto `app` the same way.
+  'capabilities',
   // objectstack #44750 serves `queues` (a declared ownership queue's label and
   // description are translatable), copied through onto `app` the same way.
   'queues',

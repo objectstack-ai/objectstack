@@ -20,6 +20,7 @@ vi.mock('../utils/terminal-confirm.js', () => ({
   askYesNo: async (question: string) => { terminal.asked.push(question); return terminal.answer; },
 }));
 const { default: Push } = await import('../commands/push.js');
+const { default: Pull } = await import('../commands/pull.js');
 const { isExitSignal } = await import('../utils/format.js');
 
 const config = await Config.load({ root: resolve(dirname(fileURLToPath(import.meta.url)), '../..') });
@@ -56,12 +57,14 @@ function put(files: ReadonlyMap<string, string>): void {
   }
 }
 
-async function push(...argv: string[]): Promise<{ exit: number; said: string }> {
+const push = (...argv: string[]): Promise<{ exit: number; said: string }> => run((args) => Push.run(args, config), argv);
+const pull = (): Promise<{ exit: number; said: string }> => run((args) => Pull.run(args, config), []);
+async function run(command: (args: string[]) => Promise<unknown>, argv: string[]): Promise<{ exit: number; said: string }> {
   const said: string[] = [];
   const spies = (['log', 'warn', 'error'] as const).map((face) => vi.spyOn(console, face).mockImplementation((...args: unknown[]) => void said.push(args.map(String).join(' '))));
   const args = argv.includes('--url') ? argv : [...argv, '--url', LOCAL];
   try {
-    await Push.run([ID, '--token', 'key-1234', ...args], config);
+    await command([ID, '--token', 'key-1234', ...args]);
     return { exit: 0, said: said.join('\n') };
   } catch (error) {
     if (!isExitSignal(error)) throw error;
@@ -262,4 +265,111 @@ describe('exits 1', () => {
     put(withoutType);
     expect(await push(...DELETE_IT)).toMatchObject({ exit: 1, said: expect.stringContaining('The next push tries again') });
   });
+});
+
+describe('a push whose end nobody saw', () => {
+  /** Both items say `label`. */
+  const saying = (label: string): ReadonlyMap<string, string> => folderWith({
+    'apps/leave_app.app.ts': swap("label: 'Leave'", `label: '${label}'`), 'objects/leave_type.object.ts': swap('Leave type', `${label} type`),
+  });
+  const live = (): unknown[] => ['app/leave_app', 'object/leave_type'].map((key) => doors.items.get(key)!.body.label);
+  const isPublish = (method: string, path: string): boolean => method === 'POST' && path.endsWith('/publish-drafts');
+  /** Pushes `files`, and loses the line to the server on the way. */
+  async function cutOff(files: ReadonlyMap<string, string>, at: (method: string, path: string) => boolean, done: boolean): Promise<void> {
+    put(files);
+    doors.cut = { at, done };
+    expect((await push()).exit).toBe(1);
+    doors.back();
+  }
+
+  it.each([
+    ['the server went away before the second draft', 2, false],
+    ['the answer to a saved draft was lost', 1, true],
+  ])('when %s: the next push goes on with what the files say by then', async (_, nth, done) => {
+    put(folderWith());
+    await push();
+    let saves = 0;
+    await cutOff(saying('Absence'), (method) => method === 'PUT' && (saves += 1) === nth, done);
+    expect([doors.drafts.size, live()]).toEqual([1, ['Leave', 'Leave type']]);
+
+    put(saying('Time off'));
+    const next = await push();
+    expect(next.exit, next.said).toBe(0);
+    expect([doors.drafts.size, live()]).toEqual([0, ['Time off', 'Time off type']]);
+    expect((await push()).said).toContain('already holds everything');
+  });
+
+  it.each([
+    ['before the publish', false, 'Leave'],
+    ['with the answer to the publish', true, 'Absence'],
+  ])('when the line went dead %s: the next push goes on with what the files say by then', async (_, done, meanwhile) => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, done);
+    expect([doors.drafts.size, live()[0]]).toEqual([done ? 0 : 2, meanwhile]);
+
+    put(saying('Time off'));
+    const next = await push();
+    expect(next.exit, next.said).toBe(0);
+    expect([doors.drafts.size, live()]).toEqual([0, ['Time off', 'Time off type']]);
+  });
+
+  it('a pull after one that went through merges from what it sent, and finds no conflict', async () => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, true);
+    doors.save('object/leave_request', { ...doors.items.get('object/leave_request')!.body, label: 'Request' });
+
+    put(saying('Time off'));
+    const pulled = await pull();
+    expect(pulled.exit, pulled.said).toBe(0);
+    expect(pulled.said).toContain("object 'leave_request'");
+    expect((await push()).exit).toBe(0);
+    expect([...live(), doors.items.get('object/leave_request')!.body.label]).toEqual(['Time off', 'Time off type', 'Request']);
+  });
+
+  it('a draft of it that the files no longer ask for is taken back, and a pull between the two changes nothing about that', async () => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, false);
+    put(folderWith());
+    expect((await pull()).exit).toBe(0);
+    doors.writes.length = 0;
+    expect(await push()).toMatchObject({ exit: 0, said: expect.stringContaining("take back the draft of app 'leave_app' that an earlier push left") });
+    expect([doors.drafts.size, live(), doors.writes.some((w) => w.startsWith('POST'))]).toEqual([0, ['Leave', 'Leave type'], false]);
+    expect((await push()).said).toContain('already holds everything');
+  });
+
+  it('a draft of it that somebody changed since is theirs', async () => {
+    put(folderWith());
+    await push();
+    await cutOff(saying('Absence'), isPublish, false);
+    const theirs = { body: { ...doors.drafts.get('app/leave_app')!.body, label: 'Desk' }, version: 'theirs' };
+    doors.drafts.set('app/leave_app', theirs);
+    put(saying('Time off'));
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining('Somebody drafted another change') });
+    expect(doors.drafts.get('app/leave_app')).toBe(theirs);
+  });
+
+  it('a package it created is its own, though the answer was lost', async () => {
+    await cutOff(folderWith(), (method, path) => method === 'POST' && path === '/packages', true);
+    expect([doors.manifest?.id, doors.items.size]).toEqual([ID, 0]);
+    put(saying('Time off'));
+    const next = await push();
+    expect(next.exit, next.said).toBe(0);
+    expect(live()).toEqual(['Time off', 'Time off type']);
+  });
+});
+
+it('a record of another database behind the same address does not count: a push undoes nothing there', async () => {
+  put(folderWith());
+  await push();
+  const first = doors;
+  doors = new Doors();
+  vi.stubGlobal('fetch', doors.fetch);
+  doors.manifest = { ...first.manifest };
+  for (const [key, { body }] of first.items) doors.save(key, key === 'app/leave_app' ? { ...body, label: 'Absence' } : body);
+
+  expect(await push()).toMatchObject({ exit: 1, said: expect.stringMatching(/the server is not the one of the last sync: [^]*app 'leave_app'/) });
+  expect(doors.writes).toEqual([]);
 });
