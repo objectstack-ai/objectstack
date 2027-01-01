@@ -10,14 +10,14 @@
  * passes the check of a push with the file in it.
  */
 
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { findConfigPath } from '../utils/config.js';
-import type { ProjectNamespace } from '../utils/project-namespace.js';
-import { stackOf } from './package-source.js';
+import { readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
+import { readFolder, readPackageSource, stackOf, type FolderFiles } from './package-source.js';
 import { SyncStop, judgeLogicTypes, readLocalPackage, syncablePackages, type LocalPackage } from './session.js';
 import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, importOf, rowOf, type SyncedType } from './synced-types.js';
-import { withBarrelLine } from './write-source.js';
+import { newPackageFolder, withBarrelLine } from './write-source.js';
 
 export interface PackageToFill {
   local: LocalPackage;
@@ -89,25 +89,55 @@ export interface PackageFile {
 }
 
 /**
- * Write files into the package, export each from its folder and hand the folder
- * to `defineStack`. Resolves the files it made or changed. When the package
- * then fails the check of a push, everything is put back and the reason thrown.
+ * A package nobody has written yet, as a package to fill: {@link fillPackage}
+ * writes its `index.ts` with the files it is given. Throws {@link SyncStop}
+ * when its id cannot be a syncable package's, or is taken in this project, or
+ * when its namespace is: a server takes one package with a namespace.
  */
-export async function fillPackage(local: LocalPackage, added: readonly PackageFile[]): Promise<Array<{ file: string; isNew: boolean }>> {
-  const before = local.folder!;
-  let after = before;
+export async function newPackage(projectRoot: string, manifest: { id: string; namespace: string } & Record<string, unknown>): Promise<LocalPackage> {
+  const { id, namespace } = manifest;
+  const local = await readLocalPackage(projectRoot, id);
+  if (existsSync(local.packageDir)) throw new SyncStop(`packages/${id} exists already`, [`\`os generate TYPE NAME --package ${id}\` adds to a syncable package.`]);
+  const { PLATFORM_RESERVED_NAMESPACES, validateNamespaceNotAddressLiteral } = await import('@objectstack/spec/kernel');
+  const reserved = PLATFORM_RESERVED_NAMESPACES.has(namespace) ? 'It is one of the platform\'s own.' : validateNamespaceNotAddressLiteral(namespace);
+  if (reserved) throw new SyncStop(`the last part of the id makes the namespace '${namespace}', which no package may take`, [reserved, 'Choose an id that ends in another word.']);
+  const project = await readProjectNamespace(projectRoot);
+  const own = project.kind === 'loaded' ? (project.config as { manifest?: { id?: unknown } } | undefined)?.manifest?.id : undefined;
+  if (own === id) throw new SyncStop(`'${id}' is the id of this project's own package`, ['Give the syncable package an id of its own.']);
+  const holder = project.kind === 'loaded' && project.namespace === namespace ? 'this project\'s own package'
+    : syncablePackages(projectRoot).find((other) => readPackageSource(local.reader, other, readFolder(join(projectRoot, 'packages', other))!).manifest.value.namespace === namespace);
+  if (holder) throw new SyncStop(`the namespace '${namespace}' is taken by ${holder}`, ['It is made of the last part of the id, and a server takes one package with a namespace. Choose an id that ends in another word.']);
+  return { ...local, folder: newPackageFolder(manifest) };
+}
+
+/** The files of a package with some more in it: each exported from its folder, and the folder handed to `defineStack`. */
+export function withPackageFiles({ id, reader, folder: files }: LocalPackage, added: readonly PackageFile[]): FolderFiles {
+  let after = files!;
   for (const { type, name, exportName, text } of added) {
     const { folder } = rowOf(type);
     const path = `${folder}/${name}`;
-    if (before.has(path)) {
-      throw new SyncStop(`packages/${local.id}/${path} exists already`, type === 'view' ? ['It holds every list view of that object: add one to its `listViews`.'] : []);
+    if (after.has(path)) {
+      throw new SyncStop(`packages/${id}/${path} exists already`, type === 'view' ? ['It holds every list view of that object: add one to its `listViews`.'] : []);
     }
-    after = withBarrelLine(local.reader, new Map(after).set(path, text), folder, exportName, name);
+    after = withBarrelLine(reader, new Map(after).set(path, text), folder, exportName, name);
   }
-  const changed = [...after].filter(([rel, text]) => before.get(rel) !== text);
+  return after;
+}
+
+/**
+ * Write files into the package, as {@link withPackageFiles} adds them. Resolves
+ * the files it made or changed. When the package then fails the check of a
+ * push, everything is put back and the reason thrown.
+ */
+export async function fillPackage(local: LocalPackage, added: readonly PackageFile[]): Promise<Array<{ file: string; isNew: boolean }>> {
+  // A new package has files to write and none on disk yet.
+  const before: FolderFiles = local.source ? local.folder! : new Map();
+  const changed = [...withPackageFiles(local, added)].filter(([rel, text]) => before.get(rel) !== text);
   const at = (rel: string): string => join(local.packageDir, rel);
+  const madeDirs: string[] = [];
   for (const [rel, text] of changed) {
-    mkdirSync(dirname(at(rel)), { recursive: true });
+    const made = mkdirSync(dirname(at(rel)), { recursive: true });
+    if (made) madeDirs.push(made);
     writeFileSync(at(rel), text);
   }
   try {
@@ -117,7 +147,7 @@ export async function fillPackage(local: LocalPackage, added: readonly PackageFi
       if (before.has(rel)) writeFileSync(at(rel), before.get(rel)!);
       else rmSync(at(rel), { force: true });
     }
-    for (const folder of new Set(added.map(({ type }) => at(rowOf(type).folder)))) if (readdirSync(folder).length === 0) rmSync(folder, { recursive: true });
+    for (const made of madeDirs) rmSync(made, { recursive: true, force: true });
     throw error;
   }
   return changed.map(([rel]) => ({ file: `packages/${local.id}/${rel}`, isNew: !before.has(rel) }))
