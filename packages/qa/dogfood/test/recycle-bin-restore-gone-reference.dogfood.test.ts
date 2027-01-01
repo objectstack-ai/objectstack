@@ -100,6 +100,21 @@ describe('a restore over HTTP of a record that names a record that is gone', () 
     expect(await ticket(id)).toEqual({ agent: p1, watchers: [p2, p1] });
   });
 
+  it('is linked again when the other record was deleted first and is restored first', async () => {
+    const [p1, p2] = [await create('rgr_person', {}), await create('rgr_person', {})];
+    const id = await create('rgr_ticket', { agent: p1, watchers: [p1, p2] });
+    const personEntry = await remove('rgr_person', p1);
+    expect(await ticket(id)).toEqual({ agent: null, watchers: [p2] });
+    const entry = await remove('rgr_ticket', id);
+
+    const person = await restore('rgr_person', personEntry);
+    expect(person.status, person.text).toBe(200);
+    const back = await restore('rgr_ticket', entry);
+    expect(back.status, back.text).toBe(200);
+    expect(back.json.data).not.toHaveProperty('emptied');
+    expect(await ticket(id)).toEqual({ agent: p1, watchers: [p2, p1] });
+  });
+
   it('comes back empty when the other record was removed for good', async () => {
     const p1 = await create('rgr_person', {});
     const id = await create('rgr_ticket', { agent: p1 });
