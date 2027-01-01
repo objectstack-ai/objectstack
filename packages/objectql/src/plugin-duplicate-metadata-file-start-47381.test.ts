@@ -31,6 +31,21 @@ const hook = (name: string) => JSON.stringify({ name, object: 'task', events: ['
 const action = (name: string) => JSON.stringify({ name, label: name, type: 'script', body });
 const flow = (name: string) => JSON.stringify({ name, label: name, type: 'autolaunched', nodes: [], edges: [] });
 
+/**
+ * A store that answers every read and holds no row. The re-sync has two sources, files
+ * and rows, and keeps its bindings when neither can be read, so a running server whose
+ * rows are unreadable would keep them for that reason and prove nothing here.
+ */
+const emptyStore = (): any => ({
+    name: 'memory', version: '0.0.0', supports: {},
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; },
+    async syncSchema() {}, async execute() { return null; },
+    async find() { return []; }, async findOne() { return null; }, async count() { return 0; },
+    async create(_object: string, data: Record<string, unknown>) { return { id: 'r_1', ...data }; },
+    async update(_object: string, id: string, data: Record<string, unknown>) { return { ...data, id }; },
+    async delete() { return false; },
+});
+
 describe('two metadata files with one name, over a real start (#47381)', () => {
     const roots: string[] = [];
     const live: ObjectKernel[] = [];
@@ -54,6 +69,7 @@ describe('two metadata files with one name, over a real start (#47381)', () => {
         const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
         live.push(kernel);
         const engine = new ObjectQL();
+        engine.registerDriver(emptyStore(), true);
         engine.setDefaultBodyRunner(() => async () => undefined);
         engine.setDefaultActionRunner(() => async () => undefined);
         await kernel.use(new MetadataPlugin({
@@ -123,6 +139,8 @@ describe('two metadata files with one name, over a real start (#47381)', () => {
             const before = { hooks: boundHooks(engine), actions: boundActions(engine) };
             expect(before.hooks).toHaveLength(1);
             expect(before.actions).toHaveLength(1);
+
+            expect(await engine.find('sys_metadata', { where: { type: 'hook' }, context: { isSystem: true } } as any)).toEqual([]);
 
             const context = (kernel as any).context;
             const error = vi.spyOn(context.logger, 'error');
