@@ -116,6 +116,9 @@ describe('reference-integrity suite — membership', () => {
       // [ADR-0162 D5, #37766] The approval opening conditions at authoring,
       // the same two writes and the same subject as the member above.
       'validateApprovalClosedStates',
+      // [#45895] The outcome an approval step leaves to its flow, against the
+      // steps that flow can go on to.
+      'validateApprovalOutcomeNotice',
       // [#41954] A live hook's condition that reads through a field the object
       // write makes a reference: the hook half of the same reverse order.
       'validateHookConditionTraversals',

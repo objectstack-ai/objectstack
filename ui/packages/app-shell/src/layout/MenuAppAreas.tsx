@@ -18,6 +18,7 @@ import { getIcon } from '../utils/getIcon.js';
 import { appAddressSegment, appIdentityKey, isSameApp } from '../utils/appRoute.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
+import { declaredSelectorIds } from '../views/navUnknownName.js';
 import { OTHER_AREA_ID, areasOnAppAddress, declaresAreas, hasAreas, servedAreas, visibleAppAreas, type AppAreasView, type OpenAppAreas } from './appAreas.js';
 
 /** The areas of a listed app, or `null` for an app without any: one visible area alone is none. */
@@ -86,7 +87,7 @@ function OtherAppAreas({
       basePath: `/apps/${appAddressSegment(apps, app)}`,
       areas,
       gates,
-      templateContext,
+      templateContext: { ...templateContext, contextSelectorIds: declaredSelectorIds(app) },
     });
   }
   return <>{children((app) => openAreas(app) ?? views.get(app) ?? null)}</>;

@@ -384,9 +384,10 @@ A link to a deleted record can still be stored in these cases:
   `READ COMMITTED`.
 - One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
 - The record with the link is restored from the recycle bin at the moment the record
-  it names is deleted. When that record was already gone, the restore is refused if
-  the `lookup` is required and none of its records is left; otherwise the link comes
-  back as it was.
+  it names is deleted. When that record was already gone, an
+  optional link comes back empty, and the restore is refused if the `lookup` is
+  required and none of its records is left. A required `lookup` that still has one of
+  its records comes back as it was, the missing ones included.
 - The link is changed through `updateEach`.
 - The save is a system write, or the link was filled in by a hook or a default value
   and not sent by the caller. Neither is checked for missing records at all. A flow

@@ -1,0 +1,48 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #46735 — the collection a runtime write is judged against holds published
+ * objects, and the drafts of the same package publish. A name missing from it
+ * may be a saved draft, so the three refusals, and their `os explain` texts,
+ * say "not published" and never that no saved object has the name.
+ */
+import { describe, expect, it } from 'vitest';
+import { explainRule } from './rule-explanations.js';
+import { FORM_OBJECT_UNKNOWN, validateFormObjectBindings } from './validate-form-items.js';
+import { LIST_VIEW_OBJECT_UNKNOWN, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
+import { PAGE_OBJECT_UNKNOWN, validatePageObjectBindings } from './validate-page-object-bindings.js';
+
+const objects = (...names: string[]) => names.map((name) => ({ name, label: name, fields: { title: { type: 'text', label: 'Title' } } }));
+const view = { name: 'crm_quote.all', object: 'crm_quote', viewKind: 'list', type: 'grid', data: { provider: 'object', object: 'crm_quote' }, columns: [{ field: 'title' }] };
+const page = { name: 'board', type: 'app', regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: 'crm_quote', columns: ['title'] } }] }] };
+const form = { name: 'quote.web', object: 'crm_quote', sections: [{ fields: ['title'] }] };
+
+const whole = { wholeCollection: true } as const;
+const CASES = [
+  ['view', LIST_VIEW_OBJECT_UNKNOWN, (known: string[]) => validateListViewFieldRefs({ objects: objects(...known), views: [view] }, whole)],
+  ['page', PAGE_OBJECT_UNKNOWN, (known: string[]) => validatePageObjectBindings({ objects: objects(...known), pages: [page] }, whole)],
+  ['form', FORM_OBJECT_UNKNOWN, (known: string[]) => validateFormObjectBindings({ objects: objects(...known), forms: [form] }, whole)],
+] as const;
+const DENIES_A_DRAFT = /exists nowhere|saved object|saved at run time|save the object/;
+
+describe('a name the published objects do not hold (#46735)', () => {
+  it.each(CASES)('the %s refusal says the object is not published, and to publish it', (_type, rule, judge) => {
+    const findings = judge(['crm_account']);
+    expect(findings.map((f) => f.rule)).toEqual([rule]);
+    const { message, hint } = findings[0]!;
+    expect(message).toContain('"crm_quote", which is not a published object of this deployment');
+    expect(message).toContain('a draft does not count');
+    expect(hint).toContain('publish the object "crm_quote"');
+    expect(`${message} ${hint}`).not.toMatch(DENIES_A_DRAFT);
+  });
+
+  it.each(CASES)('CONTROL: a %s published together with its object is not refused', (_type, _rule, judge) => {
+    expect(judge(['crm_account', 'crm_quote'])).toEqual([]);
+  });
+
+  it.each(CASES)('`os explain` says the same of the %s', (_type, rule) => {
+    const text = explainRule(rule)!.paragraphs.join(' ');
+    expect(text).toMatch(/draft/);
+    expect(text).not.toMatch(DENIES_A_DRAFT);
+  });
+});

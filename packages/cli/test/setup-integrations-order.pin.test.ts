@@ -7,8 +7,8 @@
 // ---------------------------------------------------------------------------
 // `SETUP_APP` declares `group_integrations_dev` as an empty anchor (ADR-0029 D7),
 // answering for the retired `group_integrations` through `renamedFrom` (#39053).
-// The platform contributes its own entries (API Keys and OAuth Applications at
-// 100, Public Forms at 500, Data Retention and File Storage at 520,
+// The platform contributes its own entries (API Keys, OAuth Applications and Calendar
+// Subscriptions at 100, Public Forms at 500, Data Retention and File Storage at 520,
 // `setup-nav.contributions.ts`); every other entry is contributed at runtime by the package that owns
 // the capability, and `SchemaRegistry.applyNavContributions` orders the
 // contributions by their `priority`, lowest first. Since #39058 placed each
@@ -36,6 +36,11 @@
 // literals: a pin that restated `110` / `120` would pass beside a source that
 // had moved, as long as nobody re-ran the arithmetic. What the file does state
 // is the ORDER of the ids, which is the user-visible fact under protection.
+//
+// The group carries no gate (#47926), so a contribution into it is judged entry
+// by entry. The last test holds every entry this repository puts in the group
+// to a gate of its own; Calendar Subscriptions, every Setup reader's, is the
+// one exception, by name.
 //
 // Each contributor holds a priority of its own, so every tier boundary is
 // pinned as an order. Inside a tier (one contribution's items) the ids are
@@ -251,5 +256,22 @@ describe('Setup → Integrations: the merged order follows each contributor\'s p
         for (const id of ['nav_search_terms', 'nav_knowledge_sync_states']) {
             expect(groupChildren(app, 'group_apps_ai')).not.toContain(id);
         }
+    });
+
+    it('the group carries no gate, so every entry put in it carries its own, Calendar Subscriptions alone excepted (#47926)', async () => {
+        expect(ANCHOR).toBeDefined();
+        expect(ANCHOR?.requiredPermissions).toBeUndefined();
+        const entries = (await setupContributions())
+            .filter(({ contribution }) => GROUP_IDS.has(String(contribution.group)))
+            .flatMap(({ packageId, contribution }) => (contribution.items ?? []).map((item: AnyRec) => ({ packageId, item })));
+        // Control: the walk reads the platform's entries and the plugins'.
+        const ids = entries.map(({ item }) => item.id);
+        expect(ids).toEqual(expect.arrayContaining(['nav_api_keys', ...EXPECTED_TIERS.flat()]));
+        // ⛔ Do not add an id here to get past a red: an entry with no gate is
+        // shown to everyone who may open Setup.
+        const ungated = entries.filter(({ item }) => !(item.requiredPermissions?.length > 0));
+        expect(ungated.map(({ packageId, item }) => `${item.id} (${packageId})`)).toEqual([
+            `nav_settings_calendar_feeds (${PLATFORM})`,
+        ]);
     });
 });

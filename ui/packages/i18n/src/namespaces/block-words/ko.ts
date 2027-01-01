@@ -98,6 +98,9 @@ const ko = {
   recordReadBasis: {
     approvalStep: "이 레코드는 귀하의 승인을 기다리는 동안에만 열려 있습니다. 내용을 확인하고 결정할 수 있습니다.",
   },
+  navUnknownName: {
+    reason: "이 메뉴 항목을 열 수 없습니다. 설정에 존재하지 않는 이름 “{{name}}”이(가) 사용되었습니다. 관리자에게 수정을 요청하세요.",
+  },
 };
 
 export default ko;

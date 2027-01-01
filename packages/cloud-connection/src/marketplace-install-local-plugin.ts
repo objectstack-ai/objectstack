@@ -57,6 +57,9 @@
  *            message as `hotLoadError` — in the ledger, loaded at the next
  *            restart.
  *
+ *          [#46064] A menu entry the save door refuses is refused here in both
+ *          modes, `422 INVALID_METADATA`, before any write (step 1c-navigation).
+ *
  *          `installMode: 'managed' | 'unmanaged'` (ADR-0131 D6; absent means
  *          `managed`, the key parsed against `InstallModeSchema`) chooses
  *          HOW the package is installed, on either source:
@@ -379,6 +382,7 @@ import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
+import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
@@ -475,6 +479,8 @@ import {
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+// [#46064] The menus of the install, judged as the save door judges them (step 1c-navigation).
+import { navigationInstallRefusalError, navigationInstallRefusals } from './marketplace-install-navigation-refusal.js';
 // [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
 import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
@@ -3910,6 +3916,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
         }
 
+        // 1c-navigation. [#46064] A menu entry the save door refuses is
+        //     refused here, in both modes, with that door's code and finding:
+        //     see `marketplace-install-navigation-refusal.ts`.
+        {
+            const error = navigationInstallRefusalError(
+                manifestId, navigationInstallRefusals(converted, { contributions: installMode !== 'unmanaged' }),
+            );
+            if (error !== undefined) return c.json({ success: false, error }, 422);
+        }
+
         // 1c-external-scope. [ADR-0015 §10, #44522] ⭐ UNDER A WALLED POSTURE
         //     AN EXTERNAL OBJECT STATES ITS ORGANIZATION SCOPE, judged where the
         //     steps above are and for the same reason: before the manifest
@@ -4599,6 +4615,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { storedExpressionEngine = ctx.getService('objectql'); } catch { /* no data engine: nothing to fill */ }
         const storedExpressionCaptures = captureInstallStoredExpressions(storedExpressionEngine, converted);
 
+        // 2h. [#44414] Which flows answer at their bare address before the register.
+        const endedFlowAddresses = captureInstallFlowAddresses(ctx, c, manifestId);
+
         this.installProgress.mark(c, 'register');
         // 3. Hot-register FIRST so a malformed inline manifest fails the
         //    install loudly rather than persisting a broken record that
@@ -4842,6 +4861,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // A hot load that failed synced no schema: nothing was built, so there is nothing to name.
             ...(hotLoadError === undefined ? await uniqueRuleAdvisories(ctx, manifestId, bodyDeclarations(converted)) : []),
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
+            ...endedFlowAddresses(),
         ];
 
         // 8. [ADR-0090 D5] The package's `isDefault` permission sets still
@@ -5209,7 +5229,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         if (problem.kind === 'read') failedReads.push(`${problem.object}: ${problem.detail}`);
                     },
                 });
-                if (match.rows.length > 0) present.add(entry.manifestId);
+                if (match.rows.length + match.unclear.length > 0) present.add(entry.manifestId);
                 else if (failedReads.length > 0) unread(entry.manifestId, failedReads.join('; '));
             } catch (err: any) {
                 unread(entry.manifestId, String(err?.message ?? err));
@@ -7462,6 +7482,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // 5. Every item, through the save door. A refusal here came after a
         //    clean check: two items of the body conflict, something changed in
         //    between, or the store failed. What was written is put back.
+        const endedFlowAddresses = captureInstallFlowAddresses(ctx, c, manifestId);
         const written: Array<{ type: string; name: string }> = [];
         const emptied = new Map<string, string | undefined>();
         const planned = plannedObjectsOf(items);
@@ -7532,7 +7553,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
-        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
+        const advisories = [...await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items)), ...endedFlowAddresses()];
         return c.json({
             success: true,
             data: {
@@ -9858,7 +9879,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const locales: string[] = [];
             for (const [locale, sets] of byLocale) {
                 const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
-                if (match.rows.length > 0) locales.push(locale);
+                if (match.rows.length + match.unclear.length > 0) locales.push(locale);
             }
             return { count, locales, ...(kept ? { kept } : {}) };
         } catch (err: any) {

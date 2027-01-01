@@ -84,6 +84,13 @@ interface SourceCopy {
   readonly latestPer: (by: string, orderedBy: string) => string;
   readonly related: (paths: string) => string;
   readonly records: (n: number) => string;
+  /**
+   * Whose records the figures cover. [#47771] What the caller may see is not
+   * what is their own (a manager sees their team's records), and the words say
+   * so: read as "your own records", they gave "my" questions everybody's sum.
+   * The dataset tools' `sourceRestricted` (`dataset-next-step.ts`,
+   * `@objectstack/service-analytics`) is the same text in each language.
+   */
   readonly scope: string;
 }
 
@@ -117,7 +124,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `one record per ${by}, the first by ${orderedBy}`,
     related: (paths) => `with related ${paths}`,
     records: (n) => (n === 1 ? '1 record' : `${n} records`),
-    scope: 'only records visible to you',
+    scope: 'only records you may see, which can be other people\'s too',
   },
   'zh-Hans': {
     lead: '来源：',
@@ -148,7 +155,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `每个${by}一条，按${orderedBy}取第一条`,
     related: (paths) => `关联 ${paths}`,
     records: (n) => `共 ${n} 条记录`,
-    scope: '仅含你可见的记录',
+    scope: '仅含你有权查看的记录，可能包括他人的',
   },
   'zh-Hant': {
     lead: '來源：',
@@ -179,7 +186,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `每個${by}一筆，按${orderedBy}取第一筆`,
     related: (paths) => `關聯 ${paths}`,
     records: (n) => `共 ${n} 筆記錄`,
-    scope: '僅含你可見的記錄',
+    scope: '僅含你有權檢視的記錄，可能包括他人的',
   },
   ja: {
     lead: '出典：',
@@ -210,7 +217,7 @@ const SOURCE_COPY: Readonly<Record<SourceLocale, SourceCopy>> = {
     latestPer: (by, orderedBy) => `${by}ごとに1件（${orderedBy}の先頭）`,
     related: (paths) => `関連 ${paths}`,
     records: (n) => `${n} 件のレコード`,
-    scope: 'あなたが閲覧できるレコードのみ',
+    scope: 'あなたが閲覧できるレコードのみ（他の人のレコードを含む場合あり）',
   },
 };
 

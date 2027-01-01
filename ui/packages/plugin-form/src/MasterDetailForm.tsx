@@ -34,7 +34,7 @@ import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, u
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { documentLineOrder, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
-import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, withStoredFiles, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, cn, toast, FormErrorCount, FormErrorCountContext, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -274,7 +274,9 @@ interface SavedChildRows {
 /**
  * Whether a `create` operation's payload was built from `row`: every field it
  * writes, other than the parent link the builder sets, holds the row's value.
- * The builder only drops keys from a row (sanitize) and never rewrites one.
+ * The builder only drops keys from a row (sanitize) and writes its files as the
+ * ids the server stores, so `row` is handed in with its files in that form too
+ * (objectstack#47935).
  */
 function isBuiltFrom(
   data: Record<string, unknown> | undefined,
@@ -342,7 +344,7 @@ function childRowsAfterSave(
       if (pairingLost) break;
       if (idOf(row) != null || isBlankRow(row, relationshipField)) continue;
       const pair = creates[nextCreate];
-      if (!pair || pair.op.object !== childObject || !isBuiltFrom(pair.op.data, row, relationshipField)) {
+      if (!pair || pair.op.object !== childObject || !isBuiltFrom(pair.op.data, withStoredFiles(row, input.childSchema?.fields), relationshipField)) {
         pairingLost = true;
         break;
       }

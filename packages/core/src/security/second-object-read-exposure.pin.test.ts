@@ -159,6 +159,17 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'servesLabelTarget(' },
     pin: 'packages/services/service-analytics/src/__tests__/dimension-label-exposure.test.ts',
   },
+  // [#47764] The values a dataset filter compares a reference field with, read through the label face.
+  'packages/services/service-analytics/src/filter-reference-values.ts': {
+    kind: 'decided',
+    read:
+      "the dataset door's note on a filter value that is no record's id (`answerReferenceValues`: which values are ids of " +
+      'the target; then, only when the target serves `list` too, the id of the one record a value names)',
+    operation: 'get',
+    decision: { file: 'packages/services/service-analytics/src/api-exposure-door.ts', fn: 'servesLabelTarget' },
+    wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'servesLabelTarget(target, declarations, this.logger, operation)' },
+    pin: 'packages/services/service-analytics/src/__tests__/filter-reference-values.test.ts',
+  },
   'packages/core/src/utils/import-field-meta.ts': {
     kind: 'decided',
     read: "the import door's reference resolution (`resolveRef` matches a cell against the target; the export and template doors read the same map, the export's expansion decided in protocol.ts)",
@@ -235,6 +246,14 @@ const CALLERS: Record<string, Classification> = {
       'reads no record of the target and no title: `referenceTargetOf` names the object whose title field and read ' +
       'admission a reader is judged against; the title was read at write time, only from a target whose exposure ' +
       'serves `get` (`servesSummaryTitleTarget`). Pinned in `activity-field-redaction.test.ts`',
+  },
+  // [#46823] Whether a comment notice may name its record by the record's title field.
+  'packages/plugins/plugin-audit/src/mention-recipient-gate.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'the comment notice names the record it opens by that record\'s title field, and asks the arbiter only to turn away ' +
+      'a title field that is a reference, whose value is an id: it reads no record of the target and serves nothing of it. ' +
+      'Pinned in `mention-recipient-gate.integration.test.ts`',
   },
   // The activity query guard's referenced-title judgement: the query side of the redaction row above.
   'packages/plugins/plugin-audit/src/parent-field-query-guard.ts': {
@@ -724,7 +743,7 @@ const CALLERS: Record<string, Classification> = {
       "the sample-data purge's guard (`refusingReferences`) names the object a reference field points at only to find " +
       'the records whose reference refuses the delete of a sample row. As the system, it reads the `id` and the ' +
       'reference value of the record that HOLDS the reference, and no field of the target; the purge and the count ' +
-      'before it answer what the guard found as numbers only (`kept: { count, holdingRecords, needed }`)',
+      'before it answer what the guard found as numbers only (`kept: { count, holdingRecords, needed, unclear? }`)',
   },
 };
 
@@ -841,6 +860,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
         'refuseUnservedRelationTarget',
         'relatedReadOf',
         'servesExpansionTarget',
+        'servesLabelTarget',
         'servesLabelTarget',
         'servesPayloadDisplayTarget',
         'servesReferenceTarget',

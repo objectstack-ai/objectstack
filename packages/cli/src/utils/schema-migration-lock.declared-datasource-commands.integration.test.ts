@@ -263,9 +263,18 @@ const localTables = async (): Promise<string[]> => {
     (await k('sqlite_master').where({ type: 'table' }).whereNot('name', 'like', 'sqlite_%').select('name')).map((t: { name: string }) => t.name));
 };
 
-/** One command that adds a row, one that reads it and the five that write in one transaction, each on `home`. */
-async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], database: string): Promise<void> {
+/** The default local file, which is no database of a project that declares its own. */
+const localFile = (): string => join(dir, '.objectstack', 'data', 'objectstack.db');
+
+/**
+ * One command that adds a row, one that reads it and the five that write in one
+ * transaction, each on `home`. [#47541] `inLocalFile` is what `apply` creates in
+ * the local file beside it. The others run without that file and do not create it.
+ */
+async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], database: string, inLocalFile: string[] = []): Promise<void> {
   await runJson(MigrateApply, ['--yes']);
+  expect(await localTables()).toEqual(inLocalFile);
+  rmSync(dirname(localFile()), { recursive: true, force: true });
   const now = new Date().toISOString();
   await onDatabase(home, (k) => k('sys_metadata').insert({
     id: 'fx47247', type: 'flow', name: LEGACY_FLOW.name, state: 'active', version: 1, checksum: 'sha256:fx47247',
@@ -314,6 +323,7 @@ async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], datab
   await plant('fx47276_form', OLDER_ROWS.form);
   await runJson(MigrateProtocol, ['--to', '19', '--apply', '--yes']);
   expect(await stored(OLDER_ROWS.form)).toEqual([]);
+  expect(existsSync(localFile())).toBe(false);
 }
 
 /** A port nothing listens on. */
@@ -490,6 +500,7 @@ describe('[#47291] `os migrate meta --stored` in a project without build output'
     // `--apply` finds the row there too, and rewrites it there, as it does with build output (`runFamily`).
     expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes']))
       .toMatchObject({ database: found.database, scanned: 1, rewritten: 1, failed: 0 });
+    expect(existsSync(local())).toBe(false);
   }, CASE_TIMEOUT_MS);
 
   it('a local file that holds the package registry alone is refused', async () => {
@@ -562,7 +573,6 @@ describe('[#47322] the other commands that compose no config, in a project witho
     const found: Record<string, unknown> = {};
     for (const [name, command, read] of READINGS) found[name] = read(await runJson(command, []));
     expect(found).toEqual(Object.fromEntries(READINGS.map(([name, , , expected]) => [name, expected])));
-    expect(await localTables()).toEqual([]);
 
     // What they write goes there too, and nowhere else.
     await runJson(MigrateRecordedBy, ['--apply', '--yes']);
@@ -571,6 +581,7 @@ describe('[#47322] the other commands that compose no config, in a project witho
     const added = await run(PluginTrustAdd, [join(dir, 'publisher.pub.pem'), '--key-id', 'fx47322b']);
     expect(added.exitCode, added.all.slice(-1500)).toBe(0);
     expect((await runJson(PluginTrustList, [])).keys.map((k: { key_id: string }) => k.key_id).sort()).toEqual(['fx47322', 'fx47322b']);
+    expect(existsSync(local())).toBe(false);
   }, CASE_TIMEOUT_MS);
 
   it('a config that declares no datasource: the default file is the project\'s, empty or not there yet', async () => {
@@ -665,17 +676,19 @@ async function runCeremony(home: ConstructorParameters<typeof SqlDriver>[0], dat
 }
 
 describe('[#47290] os migrate organization-ownership on a default datasource declared by a SQLite filename', () => {
-  it('it plans the declared file, and the plan is applied there', async () => {
+  // [#47541] Without build output the boot opens the local file beside the declared one.
+  it.each(['with', 'without'])('it plans the declared file, and the plan is applied there, %s build output', async (output) => {
     withAuth();
     const file = join(dir, 'data', 'home.db');
     writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
     await runJson(MigrateApply, ['--yes']);
     await ageDatabase(sqlite(file));
-    await runCeremony(sqlite(file), file, async () => onDatabase(sqlite(file), async (k) => {
+    if (output === 'without') unbuild('with a config');
+    await runCeremony(sqlite(file), output === 'without' ? 'data/home.db' : file, async () => onDatabase(sqlite(file), async (k) => {
       const tables = (await k('sqlite_master').where({ type: 'table' }).orderBy('name').select('name', 'sql'));
       return Promise.all(tables.map(async (t: any) => [t.name, t.sql, await k(t.name).select('*')]));
     }));
-    expect(await localTables()).toEqual([]);
+    expect(existsSync(localFile())).toBe(false);
   }, CASE_TIMEOUT_MS);
 
   it('a declared default that is down refuses the plan and the apply, and the local file does not stand in for it', async () => {
@@ -732,9 +745,7 @@ if (!PG_URL) {
 
     it('they read and write the server declared by host and port', async () => {
       writeArtifact({ driver: 'postgres', config: { host: server.hostname, port, database: LIVE_DATABASE, username: LOGIN } });
-      await runFamily(reached(LIVE_DATABASE), `${server.hostname}:${port}/${LIVE_DATABASE}`);
-      // The primary, the local file, was never the place of any of it.
-      expect(await localTables()).toEqual(['sys_packages']);
+      await runFamily(reached(LIVE_DATABASE), `${server.hostname}:${port}/${LIVE_DATABASE}`, ['sys_packages']);
 
       // [#47291] The same server, read off the config where the build output is gone: the flow and
       // the overlay that `runFamily` leaves stored there, both canonical.

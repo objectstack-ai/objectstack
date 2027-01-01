@@ -13,8 +13,8 @@ Instead, the framework defines a thin **Knowledge Protocol** — a
 spec-level contract for knowledge sources, documents, hits, and the
 service that orchestrates them — and ships individual adapters as
 **plugins**. This mirrors the same pattern already proven by
-`IDataEngine` / driver plugins (`driver-sql`, `driver-mongodb`,
-`driver-memory`) and `IStorageService` / S3 + local FS adapters.
+`IDataEngine` / driver plugins (`driver-sql`, `driver-sqlite-wasm`,
+`driver-turso`) and `IStorageService` / S3 + local FS adapters.
 
 <Callout type="info">
 The Knowledge Protocol contract and the `service-knowledge` orchestrator are open

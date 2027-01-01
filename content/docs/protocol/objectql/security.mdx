@@ -531,7 +531,7 @@ an object declared `access: { default: 'private' }`, which no wildcard grant
 covers — so a member can share a record of their own there. A hierarchy manager
 whose write depth covers the owner is **not** admitted without visibility: a
 link creates access, so they need to see the record to mint one. Under the
-`group` and `isolated` tenancy postures the owner and Modify-All alternatives
+`isolated` tenancy posture the owner and Modify-All alternatives
 are withheld and visibility alone admits, so no mint crosses the organization
 wall. Nor do they apply past a capability the object requires
 (`requiredPermissions`): a caller who lacks it is refused even on a record they

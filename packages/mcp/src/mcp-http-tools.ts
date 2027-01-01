@@ -2091,10 +2091,12 @@ function dataDoorErrorResult(
 }
 
 /**
- * [#35138] What a record read's refusal says about data the caller's app does
- * not record: `notRecorded` names it, as the caller sent it, and
- * `ifNotRecorded` tells the model, in the caller's language, to say so rather
- * than answer around a bare not-found. Rendered beside the coded refusal
+ * [#35138] What a record read's refusal says about data the caller's schema
+ * does not show: `notRecorded` names it, as the caller sent it, and
+ * `ifNotRecorded` tells the model, in the caller's language, to say that the
+ * user cannot see it here and it may be hidden ([#47686]: the schema cannot
+ * tell hidden from absent, so nobody is told it is not recorded) rather than
+ * answer around a bare not-found. Rendered beside the coded refusal
  * (`{ error, notRecorded, ifNotRecorded }`), whose `error` is unchanged.
  *
  * - `{ object }`: the caller's schema shows no object by the name they sent,
@@ -2114,16 +2116,17 @@ const NOT_RECORDED_LOCALES = ['en', 'zh-Hans', 'zh-Hant', 'ja'] as const;
 /**
  * [#35138, ADR-0149 M1] The `ifNotRecorded` sentence, one per language, in
  * the executor: the spec fixes no wording. ⛔ One sentence for every case the
- * member is served on, naming nothing: what is not recorded is the
+ * member is served on, naming nothing: the names are the
  * `notRecorded` member's, built from the caller's own words.
  */
 const NOT_RECORDED_SENTENCE: Readonly<Record<(typeof NOT_RECORDED_LOCALES)[number], string>> = {
   en:
-    'What notRecorded names is not recorded here, so nothing was read: tell the user this data is not recorded, '
-    + 'never report 0 or an empty result for it, and do not answer with another object or field in its place.',
-  'zh-Hans': 'notRecorded 所列的内容在这里没有记录，因此没有读取任何数据：请告诉用户这项数据没有记录，不要为它报告 0 或空结果，也不要用其他对象或字段代替回答。',
-  'zh-Hant': 'notRecorded 所列的內容在這裡沒有記錄，因此沒有讀取任何資料：請告訴使用者這項資料沒有記錄，不要為它回報 0 或空結果，也不要用其他物件或欄位代替回答。',
-  ja: 'notRecorded に挙げたものはここに記録されていないため、何も読み取っていません：このデータは記録されていないとユーザーに伝え、0 や空の結果を報告せず、別のオブジェクトやフィールドで代わりに答えないでください。',
+    'You cannot see what notRecorded names here, so nothing was read: tell the user you cannot see this data and it may '
+    + 'be hidden from you, never that it is not recorded. Never report 0 or an empty result for it, and do not answer '
+    + 'with another object or field in its place.',
+  'zh-Hans': '你在这里看不到 notRecorded 所列的内容，因此没有读取任何数据：请告诉用户你看不到这项数据、它可能对你隐藏，不要说它没有记录，也不要为它报告 0 或空结果，也不要用其他对象或字段代替回答。',
+  'zh-Hant': '你在這裡看不到 notRecorded 所列的內容，因此沒有讀取任何資料：請告訴使用者你看不到這項資料、它可能對你隱藏，不要說它沒有記錄，也不要為它回報 0 或空結果，也不要用其他物件或欄位代替回答。',
+  ja: 'notRecorded に挙げたものはここでは見えないため、何も読み取っていません：このデータは見えず非表示の可能性があるとユーザーに伝え、記録されていないとは言わず、0 や空の結果を報告せず、別のオブジェクトやフィールドで代わりに答えないでください。',
 };
 
 /**
@@ -2321,20 +2324,20 @@ const PREFIXED_OBJECT_SENTENCE: Readonly<Record<
   en: (names, more) =>
     `Nothing was read. Objects you can see whose name is the sent one with a prefix: ${names.join(', ')}`
     + `${more ? ', and more (call list_objects)' : ''}. If one holds what the user asked for, call again with its full `
-    + 'name, and do not say this data is not recorded. If none does, tell the user this data is not recorded, and never '
-    + 'report 0 or an empty result for it.',
+    + 'name. If none does, tell the user you cannot see this data and it may be hidden from you, never that it is not '
+    + 'recorded, and never report 0 or an empty result for it.',
   'zh-Hans': (names, more) =>
     `没有读取任何数据。你能看到的对象中，名称为所发名称加前缀的有：${names.join('、')}`
-    + `${more ? '，还有更多（请调用 list_objects）' : ''}。如果其中有用户要的数据，请用完整名称重新调用，不要说这项数据没有记录；`
-    + '如果都不是，请告诉用户这项数据没有记录，不要为它报告 0 或空结果。',
+    + `${more ? '，还有更多（请调用 list_objects）' : ''}。如果其中有用户要的数据，请用完整名称重新调用；`
+    + '如果都不是，请告诉用户你看不到这项数据、它可能对你隐藏，不要说它没有记录，也不要为它报告 0 或空结果。',
   'zh-Hant': (names, more) =>
     `沒有讀取任何資料。你能看到的物件中，名稱為所送名稱加前綴的有：${names.join('、')}`
-    + `${more ? '，還有更多（請呼叫 list_objects）' : ''}。如果其中有使用者要的資料，請用完整名稱重新呼叫，不要說這項資料沒有記錄；`
-    + '如果都不是，請告訴使用者這項資料沒有記錄，不要為它回報 0 或空結果。',
+    + `${more ? '，還有更多（請呼叫 list_objects）' : ''}。如果其中有使用者要的資料，請用完整名稱重新呼叫；`
+    + '如果都不是，請告訴使用者你看不到這項資料、它可能對你隱藏，不要說它沒有記錄，也不要為它回報 0 或空結果。',
   ja: (names, more) =>
     `何も読み取っていません。あなたに見えるオブジェクトのうち、送信された名前に接頭辞を付けた名前のもの：${names.join('、')}`
-    + `${more ? '（ほかにもあります。list_objects を呼び出してください）' : ''}。ユーザーが求めるデータがその中にあれば、完全な名前で呼び出し直し、`
-    + 'このデータは記録されていないと伝えないでください。どれも違う場合は、このデータは記録されていないとユーザーに伝え、0 や空の結果を報告しないでください。',
+    + `${more ? '（ほかにもあります。list_objects を呼び出してください）' : ''}。ユーザーが求めるデータがその中にあれば、完全な名前で呼び出し直してください。`
+    + 'どれも違う場合は、このデータは見えず非表示の可能性があるとユーザーに伝え、記録されていないとは言わず、0 や空の結果を報告しないでください。',
 };
 
 /**
@@ -3259,13 +3262,35 @@ const OBJECT_QUERY_SOURCE_DESCRIPTION =
   'Quote the answer\'s source.line as the source of any figure you give from it.';
 
 /**
+ * [#47686] What a schema, a catalogue or a refusal that lacks something means:
+ * it holds what the caller may read, so what is missing may be hidden, and
+ * nobody is told that the app does not record it. Carried by
+ * `describe_object`'s description and the open server's `initialize` text; the
+ * `no_measure` note of `list_datasets` closes with it (`notHereTail`,
+ * `dataset-next-step.ts`, `@objectstack/service-analytics`), pinned equal.
+ * ⛔ One fixed sentence for every caller and every object (ruling record
+ * 6977609191): it never says whether anything is hidden.
+ */
+export const VISIBLE_ONLY_SENTENCE =
+  'These tools show only what you may read: when something is in none of them, say you cannot see it and it '
+  + 'may be hidden from you, never that it is not recorded.';
+
+/**
+ * [#47771] The two object query tools' line on a question about the asker's own
+ * records; `query_dataset` and the `initialize` rule say it for a selection.
+ */
+const OWN_RECORDS_DESCRIPTION =
+  'You may read other people\'s records too: for "my" or "me", filter the field that holds the person as a user, '
+  + '{"person":"{current_user_id}"}, or {"employee":{"user":"{current_user_id}"}} through a related record. ';
+
+/**
  * [#35138] The one line `query_records`, `aggregate_records` and `get_record`
  * describe the `notRecorded` / `ifNotRecorded` members with
  * ({@link NotRecordedMembers}): read up front, so a refusal that carries them
  * is never read as an empty answer. It names nothing; the members do.
  */
 const NOT_RECORDED_DESCRIPTION =
-  'A refusal that carries notRecorded means what it names is not recorded in this app: '
+  'A refusal that carries notRecorded means you cannot see what it names here: '
   + 'follow its ifNotRecorded, and never report 0 or empty for it.';
 
 /**
@@ -4388,7 +4413,9 @@ export function registerFederationTools(
         'digits a field cannot declare, and the digits an import over an existing object narrows. The table\'s ' +
         'key column is saved as the field id; the review says so where the column has another name, or why ' +
         'no column could be and what to do: where it names a rename, import again with that rename and, if an ' +
-        'object of the table is already saved, a new name. ' +
+        'object of the table is already saved, a new name. Where it says to delete the object and import the ' +
+        'table again, which no tool here does, a new name works too. The first object stays, so tell the user ' +
+        'that two objects now read one table. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {
@@ -4426,8 +4453,10 @@ export function registerFederationTools(
             .optional()
             .describe(
               'Remote column to field name, for the columns to name yourself: { "order_no": "id" } saves column ' +
-                'order_no as the field a record is opened by. Use it when the review asks for it. Columns left ' +
-                'out keep the names the import gives them.',
+                'order_no as the field a record is opened by. Use it when the review asks for it, with every ' +
+                'entry it prints: a column that is called id itself needs another name too. A name you give away ' +
+                'is not given twice: a later column of that name gets a number, and the review says so. A ' +
+                'column the table does not have is refused.',
             ),
         },
       ),
@@ -4640,7 +4669,8 @@ export function registerObjectTools(
           + 'validations; the enabled features; the object\'s uiReadonlyWhen where set (while true no person edits '
           + 'the record at the console, but a field listing its own uiReadonly / uiReadonlyWhen is judged by that, '
           + 'which may lock it too; use an action; your write may still set every field). '
-          + 'readonly is the schema\'s, not your edit permission.',
+          + 'readonly is the schema\'s, not your edit permission. '
+          + VISIBLE_ONLY_SENTENCE,
         inputSchema: strictToolInput(
           { surface: 'this describe_object call', aliases: { ...OBJECT_NAME_ALIASES, name: 'objectName' } },
           { objectName: z.string().describe('The object/table name, e.g. "task"') },
@@ -4899,7 +4929,8 @@ export function registerObjectTools(
           'Name an option value by its <field>__label. ' +
           OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
           NOT_RECORDED_DESCRIPTION + ' ' +
-          'A filter value "{current_user_id}" stands for you, e.g. approvals waiting on you: objectName ' +
+          OWN_RECORDS_DESCRIPTION +
+          'Approvals waiting on you: objectName ' +
           '"sys_approval_request", where {"status":"pending","pending_approvers":{"$contains":"{current_user_id}"}}. ' +
           // [ruling B] A person field holds a user id; names repeat, so email.
           'A person field takes a user id: find it on objectName "sys_user", where {"email":"..."}. ' +
@@ -5072,6 +5103,7 @@ export function registerObjectTools(
             'its currency code field. Name a lookup or option group by its <key>__label, never by the id or stored value. ' +
             OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
             NOT_RECORDED_DESCRIPTION + ' ' +
+            OWN_RECORDS_DESCRIPTION +
             // [#42284] A forbidden refusal may name withheldFields (#42105).
             WITHHELD_FIELDS_DESCRIPTION + ' ' +
             // [aggregate order and cut] A ranking question ("the top five
@@ -5410,7 +5442,7 @@ export function registerObjectTools(
           }));
           return textResult({ record: served, related: lists });
         } catch (err) {
-          // [#35138] …and an object the caller's schema does not show is said to be not recorded.
+          // [#35138] …and an object the caller's schema does not show is named in `notRecorded`.
           return recordReadErrorResult(bridge, err, 'get_record', refusedOn ?? objectName, [], faultLogger, listedNames);
         }
       },

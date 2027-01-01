@@ -54,6 +54,7 @@ import type { DatasourceDef } from './engine-top-level.js';
 import { expandPackagedViewContainer, packageBodyDeclaresObject } from '@objectstack/metadata/view-container';
 import { warnSameObjectViewContainers } from './view-container-same-object.js';
 import { unboundViewContainer } from './view-container-unbound.js';
+import { reportInvalidNavContributions } from './nav-contribution-spec-report.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -381,6 +382,7 @@ export class RegistrationFacet {
               this._registry.registerAppNavContribution(contribution, id);
           }
       }
+      reportInvalidNavContributions(navigationContributions, id);
       if (navigationContributions.length > 0) {
           this.logger.debug('Registered navigation contributions', {
               from: id,

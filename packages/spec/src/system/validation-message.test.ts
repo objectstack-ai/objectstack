@@ -69,6 +69,14 @@ describe('validation message catalog — completeness', () => {
     }
   });
 
+  // A name set in running Arabic text without marks reads as part of the sentence.
+  it('every Arabic sentence quotes the name it is given, unless the name leads with a colon', () => {
+    for (const [key, template] of Object.entries(BUILTIN_VALIDATION_MESSAGES.ar)) {
+      const rest = template.replace(/^\{\{label\}\}: /, '').replace(/«\{\{(label|object|target)\}\}»/g, '');
+      expect(rest, key).not.toMatch(/\{\{(label|object|target)\}\}/);
+    }
+  });
+
   it('every template names the field via {{label}}, never a bare API name', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
       for (const [key, template] of Object.entries(catalog)) {
@@ -454,7 +462,7 @@ describe('reference_not_found — true of a missing record and of one the caller
     ['ja-JP', 'File:閲覧権限のあるsys_fileレコードの中に、id が「f1」のものはありません'],
     ['es-ES', 'File: ningún registro de sys_file que usted tenga permiso para leer tiene el id «f1»'],
     ['zh-Hant', 'File：在您有權讀取的sys_file記錄中，沒有 ID 為「f1」的記錄'],
-    ['ar', 'File: لا يوجد بين سجلات sys_file التي لديك إذن بقراءتها سجل معرّفه «f1»'],
+    ['ar', 'File: لا يوجد بين سجلات «sys_file» التي لديك إذن بقراءتها سجل معرّفه «f1»'],
     ['fr', 'File : aucun enregistrement de sys_file que vous êtes autorisé à lire n’a l’identifiant « f1 »'],
     ['pt-BR', 'File: nenhum registro de sys_file que você tem permissão para ler tem o id “f1”'],
     ['ru', 'File: среди записей «sys_file», которые вам разрешено читать, нет записи с идентификатором «f1»'],

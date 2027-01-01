@@ -5909,7 +5909,7 @@
       "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
       "since": "v19",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5941,15 +5941,15 @@
       ],
       "acceptance": [
         {
-          "clause": "the admin is shown all ten groups in the ruled order, the pinned System Overview above them, and six entries in Access & Sharing",
+          "clause": "the admin is shown all nine groups in the ruled order, the pinned System Overview above them, and five entries in Access & Sharing",
           "oracle": "dom",
-          "verify": "group labels in DOM order are Users & Organization, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Access Overview, Upgrade Notices, Positions, Permission Sets, Sharing Rules, Sharing Details (#41584, #42579); no link reads All Settings, Approvals Inbox, Positions and Permissions, Position Members or Permission Set Grants",
+          "verify": "group labels in DOM order are Users & Organization, Company Settings, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Access Overview, Upgrade Notices, Positions, Permission Sets, Sharing Rules (#41584, #42579); Sharing Details, Delivery Log and Notification Events are in Audit & Data, Company Information and Exchange Rates in Company Settings, Calendar subscriptions in Integrations & Developer (#47926); no link reads All Settings, Approvals Inbox, Positions and Permissions, Position Members or Permission Set Grants",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
           "clause": "the auditor is shown the Audit Log and the entries no capability gates, and nothing gated on manage_platform_settings or studio.access",
           "oracle": "dom",
-          "verify": "groups shown, in order: Users & Organization, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; no System Overview, Access Overview, Upgrade Notices, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Sessions link",
+          "verify": "groups shown, in order: Users & Organization, Company Settings, Audit & Data, Notifications, Login & Security, Integrations & Developer (Apps & AI has every entry gated, Routing & Approvals carries the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; Integrations & Developer lists exactly Calendar subscriptions; no System Overview, Access Overview, Upgrade Notices, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Sessions link",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
@@ -6028,6 +6028,12 @@
           "date": "2027-01-01",
           "change": "acceptance[1]: the entry nav_sessions reads Sessions, its page's own title, where the menu said Active Sessions; the former name stays a search word (packages/platform-objects/src/apps/setup-nav-page-title-47384.test.ts compares menu and title in every language). Not re-run",
           "ref": "#47384"
+        },
+        {
+          "revision": 7,
+          "date": "2027-01-01",
+          "change": "acceptance[0] and [1]: Setup has nine groups. Company Settings is second and holds Company Information and the former Currency & Units entries; Sharing Details, Delivery Log and Notification Events are in Audit & Data; Calendar subscriptions is in Integrations & Developer, which lost its group gate, so the auditor is shown that group with that one entry",
+          "ref": "#47926"
         }
       ]
     },

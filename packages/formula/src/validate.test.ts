@@ -1613,11 +1613,11 @@ describe('a record read ordered against a number ahead of a bare date\'s arithme
  */
 describe('an operator on an optional read names both ways out (#46194)', () => {
   type Role = 'predicate' | 'value';
-  const only = (source: string, schema?: ExprSchemaHint, role: Role = 'predicate') => {
+  const only = (source: string, schema?: ExprSchemaHint, role: Role = 'predicate', code = 'cel-optional-read') => {
     const { ok, errors } = validateExpression(role, source, schema);
     expect(ok, source).toBe(false);
     expect(errors, source).toHaveLength(1);
-    expect(errors[0]!.code, source).toBe('invalid-cel');
+    expect(errors[0]!.code, source).toBe(code);
     return errors[0]!.message;
   };
   const evaluates = (source: string, record: Record<string, unknown>) =>
@@ -1828,8 +1828,9 @@ describe('an operator on an optional read names both ways out (#46194)', () => {
       // The engine blames the first operator, which has no optional operand: no hint on the second.
       "1 + 'a' > 2 && record.?a > 1", "(1 + 'a') > record.?a",
     ]) {
-      expect(only(source), source).toContain(' — predicates are bare CEL (e.g. `record.rating >= 4`).');
-      expect(only(source), source).not.toContain('is an optional read');
+      const message = only(source, undefined, 'predicate', 'invalid-cel');
+      expect(message, source).toContain(' — predicates are bare CEL (e.g. `record.rating >= 4`).');
+      expect(message, source).not.toContain('is an optional read');
     }
   });
 });

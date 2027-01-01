@@ -36,6 +36,7 @@ import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, 
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { LocalManifestSource } from './local-manifest-source.js';
 import { installerAuthService, installerEmail, INSTALLER_USER_ID, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { seedLoadHistory } from './seed-load-history.fixtures.js';
 // The purge route loads the REAL `SeedLoaderService` through a dynamic import;
 // paid here, during collection, so no clocked window measures that load.
 import '@objectstack/runtime';
@@ -45,12 +46,18 @@ type Row = Record<string, unknown> & { id: string };
 /**
  * An in-memory engine over `tables`. `refuse` names an `object#id` the engine
  * throws on, the way a hook or a `restrict` reference refuses a delete.
+ *
+ * The record of landed seed rows and the audit log show every row as a load's,
+ * save the `u…` ids, which are people's. Their reads are not in `reads`.
  */
 function makeEngine(tables: Record<string, Row[]>, refuse: Record<string, string> = {}) {
     const reads: Array<{ object: string; query: any }> = [];
     const deletes: Array<{ object: string; id: string; context: unknown }> = [];
+    const people = new Set(Object.values(tables).flat().filter((row) => row.id.startsWith('u')));
     const engine = {
         async find(object: string, query?: any): Promise<any[]> {
+            const history = seedLoadHistory(object, query, tables, (row) => !people.has(row as Row));
+            if (history) return history;
             reads.push({ object, query });
             const where: Record<string, unknown> = query?.where ?? {};
             const rows = (tables[object] ?? []).filter((row) => Object.entries(where).every(([k, v]) => {
@@ -299,6 +306,7 @@ describe('matchSeedRows — the identification, read-only', () => {
         const match = await matchSeedRows({ engine, datasets: DATASETS, graph: GRAPH, report: vi.fn() });
         expect(match).toEqual({
             rows: [{ object: 'acc', id: 'a1' }, { object: 'acc', id: 'a2' }, { object: 'con', id: 'c1' }],
+            unclear: [],
             absent: 0,
             unidentified: 0,
         });
@@ -306,14 +314,14 @@ describe('matchSeedRows — the identification, read-only', () => {
         expect(tables.acc).toHaveLength(3);
     });
 
-    it('`firstOnly` stops at the first identified row: one object read when the first parent matches', async () => {
+    it('`firstOnly` stops at the first object that holds a seed row: one object read when the first parent matches', async () => {
         const tables: Record<string, Row[]> = {
             acc: [{ id: 'a1', name: 'Acme' }, { id: 'a2', name: 'Globex' }],
             con: [{ id: 'c1', email: 'ada@acme.test', account: 'a1' }],
         };
         const { engine, reads } = makeEngine(tables);
         const match = await matchSeedRows({ engine, datasets: DATASETS, graph: GRAPH, report: vi.fn(), firstOnly: true });
-        expect(match.rows).toEqual([{ object: 'acc', id: 'a1' }]);
+        expect(match.rows).toEqual([{ object: 'acc', id: 'a1' }, { object: 'acc', id: 'a2' }]);
         expect(reads.map((r) => r.object)).toEqual(['acc']);
     });
 

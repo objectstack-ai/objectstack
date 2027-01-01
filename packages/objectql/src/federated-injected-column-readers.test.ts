@@ -455,6 +455,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the tenant column off the snapshotted row to scope the unique probe; a federated row has none, so the probe matches the value alone',
   },
+  // [#47088] A restore empties an optional link whose record is gone, never the organization column.
+  'recycle-bin/restore-gone-references.ts#emptyGoneReferences :: resolveTenantFieldName()': {
+    disposition: 'not-a-read',
+    why: 'names the tenant column in order to pass it by; no value of it is read, on a federated object either',
+  },
   // [ADR-0120, note of 2026-12-27] …and a per-company value to the row's own company.
   'recycle-bin/restore.ts#<module> :: owning_company_id': {
     disposition: 'row-value',
