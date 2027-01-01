@@ -24,6 +24,7 @@ import type { MetadataLoader, MetadataKeyedItem } from './loader-interface.js';
 import type { MetadataSerializer } from '../serializers/serializer-interface.js';
 import { TypeScriptSerializer, serializeTypeScriptForMetadataType } from '../serializers/typescript-serializer.js';
 import { AmbiguousMetadataStemError } from './ambiguous-metadata-stem.js';
+import { findDuplicateName, type ReadMetadataFile } from './metadata-file-identity.js';
 import { containedItemPath, containedTypeDir, realPathInside, tempPathBeside, writableDirInside, writableFileInside } from './contained-path.js';
 
 /**
@@ -293,7 +294,8 @@ export class FilesystemLoader implements MetadataLoader {
    * The body is handed back by reference, unchanged: nothing is written into a
    * body that deliberately has no `name`. `limit` bounds the items LOADED,
    * exactly as `loadMany()` does — an entry the key rule drops has still been
-   * read and still counts against it.
+   * read and still counts against it. Every matched file is READ either way:
+   * see {@link loadManyEntries}.
    */
   async loadManyKeyed<T = any>(
     type: string,
@@ -322,6 +324,13 @@ export class FilesystemLoader implements MetadataLoader {
    * requires `data` to be "the same body `loadMany()` would return for the
    * item", and a second copy of this walk is how that would quietly stop being
    * true.
+   *
+   * It is also where two files whose bodies carry one `name` are refused
+   * ({@link findDuplicateName}), over everything read and before `limit`
+   * cuts, so a limit cannot buy a caller past the refusal. A file being moved
+   * can be seen in both places, so a collision is confirmed by a second walk
+   * after {@link DUPLICATE_NAME_SETTLE_MS} and only then refused. A tree with
+   * no collision never waits.
    */
   private async loadManyEntries<T = any>(
     type: string,
@@ -330,55 +339,21 @@ export class FilesystemLoader implements MetadataLoader {
     const { patterns = ['**/*'], recursive: _recursive = true, limit } = options || {};
 
     const typeDir = await this.readableTypeDir(type);
-    const items: { file: string; data: T }[] = [];
-    if (typeDir === null) return items;
+    if (typeDir === null) return [];
 
     try {
-
-      // [commit c1d274de7] Matched first, read second. The two-body answer this card
-      // names is produced HERE, not by `list()`: the walk reads both files of
-      // a colliding stem and hands back both bodies while only one of them can
-      // ever be addressed. The refusal therefore has to sit in front of the
-      // whole matched set — not per pattern, and not after `limit` truncates —
-      // so whether a tree is refused cannot depend on how many items the
-      // caller happened to ask for. The walk runs in the type directory
-      // (`cwd`), as `list()`'s does, and keeps only this type's own files
-      // ({@link ownFiles}).
-      const owned: { file: string; realPath: string }[] = [];
-      for (const pattern of patterns) {
-        const matched = await glob(pattern, {
-          cwd: typeDir,
-          ignore: ['**/node_modules/**', '**/*.test.*', '**/*.spec.*', '**/*[*]*'],
-          nodir: true,
-        });
-        owned.push(...(await this.ownFiles(type, typeDir, matched)));
-      }
-
-      this.resolvableNames(type, typeDir, owned.map((own) => own.file));
-
-      for (const { file, realPath } of owned) {
-        if (limit && items.length >= limit) {
-          break;
-        }
-
-        try {
-          const content = await fs.readFile(realPath, 'utf-8');
-          const format = this.detectFormat(file);
-          const serializer = this.getSerializer(format);
-
-          if (serializer) {
-            const data = serializer.deserialize<T>(content);
-            items.push({ file, data });
-          }
-        } catch (error) {
-          this.logger?.warn('Failed to load file', {
-            file,
-            error: error instanceof Error ? error.message : String(error),
-          });
+      let read = await this.readMatched(type, typeDir, patterns);
+      if (this.duplicateNameIn(type, read) !== null) {
+        await new Promise<void>((resolve) => setTimeout(resolve, FilesystemLoader.DUPLICATE_NAME_SETTLE_MS));
+        read = await this.readMatched(type, typeDir, patterns);
+        const duplicate = this.duplicateNameIn(type, read);
+        if (duplicate !== null) {
+          throw new AmbiguousMetadataStemError(type, duplicate.name, duplicate.paths, 'name');
         }
       }
 
-      return items;
+      const items = read.map(({ file, data }) => ({ file, data: data as T }));
+      return limit ? items.slice(0, limit) : items;
     } catch (error) {
       this.logger?.error('Failed to load many', undefined, {
         type,
@@ -387,6 +362,68 @@ export class FilesystemLoader implements MetadataLoader {
       });
       throw error;
     }
+  }
+
+  /** How long a file that is being moved may be seen in both places before the pair is refused. */
+  private static readonly DUPLICATE_NAME_SETTLE_MS = 250;
+
+  /**
+   * {@link findDuplicateName} over the files that are metadata files by their
+   * extension. A file without one (the `.bak` copy {@link save} makes, an
+   * extension-less file) is still read, as before, and never compared.
+   */
+  private duplicateNameIn(type: string, read: readonly ReadMetadataFile[]): { name: string; paths: string[] } | null {
+    const extensions = this.resolvableExtensions();
+    return findDuplicateName(type, read.filter(({ file }) => extensions.includes(path.extname(file).toLowerCase())));
+  }
+
+  /**
+   * One walk of a type directory for {@link loadManyEntries}: every file the
+   * patterns match, read and deserialized, in path order within each pattern.
+   * The order is for the pairs that are legal and still answered as one (one
+   * action name on two objects, read by name): the same one every time.
+   */
+  private async readMatched(type: string, typeDir: string, patterns: readonly string[]): Promise<ReadMetadataFile[]> {
+    const read: ReadMetadataFile[] = [];
+    // [commit c1d274de7] Matched first, read second. The two-body answer this card
+    // names is produced HERE, not by `list()`: the walk reads both files of
+    // a colliding stem and hands back both bodies while only one of them can
+    // ever be addressed. The refusal therefore has to sit in front of the
+    // whole matched set — not per pattern, and not after `limit` truncates —
+    // so whether a tree is refused cannot depend on how many items the
+    // caller happened to ask for. The walk runs in the type directory
+    // (`cwd`), as `list()`'s does, and keeps only this type's own files
+    // ({@link ownFiles}).
+    const owned: { file: string; realPath: string }[] = [];
+    for (const pattern of patterns) {
+      const matched = await glob(pattern, {
+        cwd: typeDir,
+        ignore: ['**/node_modules/**', '**/*.test.*', '**/*.spec.*', '**/*[*]*'],
+        nodir: true,
+      });
+      owned.push(...(await this.ownFiles(type, typeDir, matched.sort())));
+    }
+
+    this.resolvableNames(type, typeDir, owned.map((own) => own.file));
+
+    for (const { file, realPath } of owned) {
+      try {
+        const content = await fs.readFile(realPath, 'utf-8');
+        const format = this.detectFormat(file);
+        const serializer = this.getSerializer(format);
+
+        if (serializer) {
+          read.push({ file, realPath, data: serializer.deserialize(content) });
+        }
+      } catch (error) {
+        this.logger?.warn('Failed to load file', {
+          file,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    return read;
   }
 
   async exists(type: string, name: string): Promise<boolean> {
