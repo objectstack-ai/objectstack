@@ -62,7 +62,9 @@ HotCRM's module split.
 (the tree outside `docs/adr/` is identical at the record's head). `objectstack-ai/hotcrm` and `objectstack-ai/cloud` are
 not readable from the drafting session; their facts are cited as the rulings and the HotCRM seat cite them and marked
 **not re-verified**. The sentences on where a cross-app reference is judged — TL;DR item 2, D1, D7, the Consequences
-and Execution plan items 4 and 5 — were re-read at `f5dd057587` and corrected on 2026-10-30 (#27616).
+and Execution plan items 4 and 5 — were re-read at `f5dd057587` and corrected on 2026-10-30 (#27616). TL;DR item 2,
+D1 and the Consequences bullet on an undeclared reference were rewritten on 2027-01-01 (#46872) to the rule the
+maintainer's ruling on #46731 set, and their clauses and D1's new anchor were read at `15ebac5f2d`.
 
 ---
 
@@ -74,8 +76,8 @@ added; one gate learns a second source of co-owners:
 1. **Declaration** is the `dependencies` key every manifest already has — `{ "PACKAGE_ID": "SEMVER_RANGE" }`.
 2. **Reference** is what the runtime save door already admits: a package's own objects, the objects of the packages its
    `dependencies` declare (transitively), platform objects, and tenant objects that belong to no package. An undeclared
-   cross-app reference that door judges — a flow's trigger, a dataset's base, a list view's object — is refused there
-   today, `422`, with "declare a dependency" as the fix. Since the maintainer's ruling on
+   cross-app reference that door judges — such as a flow's trigger, a dataset's base, a list view's object — is refused
+   there today, `422`, with "declare a dependency" as the fix. Since the maintainer's ruling on
    [#46731](https://github.com/objectstack-ai/objectstack/issues/46731) (record
    [`8173965370`](https://github.com/objectstack-ai/objectstack/issues/46731#issuecomment-8173965370), option B)
    that door also judges the object a `lookup`, `master_detail` or `summary` field points at, when the field goes live:
@@ -633,8 +635,9 @@ one way to declare a dependency.
 
 **Unchanged** — the consumer model (ADR-0019 D1–D4: one app installs, opens, uninstalls — a standalone module is itself
 an App), the artifact as a control-plane noun that installs whole (ADR-0130 D2), the one sorter (ADR-0130 D5), one
-version per artifact (ADR-0130 D6), permission sets (ADR-0086 D4), the save door's closure rules, the snapshot shape
-(D8, until its own card), and the compile-time boundary (`os validate` refuses a lookup into another artifact, D1).
+version per artifact (ADR-0130 D6), permission sets (ADR-0086 D4), the save door's closure (what it reaches; D1 records
+what is judged against it), the snapshot shape (D8, until its own card), and the compile-time boundary (`os validate`
+refuses a lookup into another artifact, D1).
 
 > ⚠️ **Pointer (2026-11-14): ADR-0019 D3 was amended on 2026-11-12**
 > ([#32585](https://github.com/objectstack-ai/objectstack/issues/32585), merged as `958734cbac`). The consumer-model
