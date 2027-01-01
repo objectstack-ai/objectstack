@@ -6,9 +6,7 @@
  * there, and the server that still runs them can run each again.
  *
  * Two real kernels over one SQLite file, each with the engine, the job service
- * and every plugin that schedules a platform job. The jobs are not listed by
- * the product code under test but by the rows, so a further plugin that
- * switches its job off at a stop shows here once it is composed.
+ * and every plugin that schedules a platform job.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
@@ -35,10 +33,14 @@ const JOBS = [
   'sharing_unit_row_upkeep',
 ];
 
+/** Longer than a run of this file, so no timer writes to a row while it is read. */
+const DAY = 24 * 60 * 60_000;
+
 const directory = mkdtempSync(join(tmpdir(), 'os-two-servers-'));
 const running = new Set<ObjectKernel>();
 
 async function server({ jobs = true } = {}): Promise<ObjectKernel> {
+  const startedAt = Date.now();
   const kernel = new ObjectKernel({ logger: { level: 'silent' } });
   running.add(kernel);
   await kernel.use(new ObjectQLPlugin());
@@ -46,18 +48,23 @@ async function server({ jobs = true } = {}): Promise<ObjectKernel> {
   await kernel.use(new PlatformObjectsPlugin());
   await kernel.use(new JobServicePlugin());
   if (jobs) {
-    await kernel.use(new ApprovalsServicePlugin());
+    await kernel.use(new ApprovalsServicePlugin({ escalationScanIntervalMs: DAY }));
     await kernel.use(new SharingServicePlugin());
     await kernel.use(new KnowledgeServicePlugin());
-    await kernel.use(new MailboxServicePlugin({ imap: { accountFor: () => null } }));
+    await kernel.use(new MailboxServicePlugin({ imap: { accountFor: () => null, pollIntervalMs: DAY } }));
   }
   await kernel.bootstrap();
-  // Two of them are scheduled beside the boot, not within it.
-  if (jobs) await vi.waitFor(async () => expect((await jobsOf(kernel).listJobs()).sort()).toEqual(JOBS), { timeout: 20_000 });
+  // Two of them are scheduled beside the boot, not within it: this server has written each row.
+  if (jobs) {
+    await vi.waitFor(async () => {
+      const written = (await rows(kernel)).filter((row) => new Date(row.updated_at).getTime() >= startedAt);
+      expect(written.map((row) => row.name)).toEqual(JOBS);
+    }, { timeout: 20_000 });
+  }
   return kernel;
 }
 const jobsOf = (kernel: ObjectKernel) => kernel.getService<DbJobAdapter>('job');
-const engineOf = (kernel: ObjectKernel) => kernel.getService<any>('objectql');
+const engineOf = (kernel: ObjectKernel) => kernel.getService<ObjectQL>('objectql');
 const rows = async (kernel: ObjectKernel): Promise<Record<string, any>[]> =>
   (await engineOf(kernel).find('sys_job', { ...SYSTEM })).sort((a: any, b: any) => a.name.localeCompare(b.name));
 
