@@ -114,8 +114,38 @@ run's error, and the job service records the run `failed`, counts it and goes on
 to the next tick. For a flow with a `schedule`, the failed window can be run
 again with a plain `replay()`, or by an administrator with **Run Again** on the
 job run in Setup, until the next tick begins a new one. It starts from the
-beginning. A run that
-completes or pauses is a successful job run, and nothing is retried by itself.
+beginning. A run that completes is a successful job run, and nothing is retried
+by itself.
+
+## Runs that pause
+
+A run that pauses (for an approval, a screen, a `wait`) leaves a successful job
+run too, and its job is over by the time it ends. Until then its claim in
+`sys_flow_dispatch` says `waiting`, for a flow with a `schedule` and for a
+time-relative one:
+
+- No second run is started beside it. A later tick, sweep or `trigger()` passes
+  it without a word. A replay runs nothing, with `force` too: its job run is
+  `degraded` and says that the run still waits.
+- The automation service writes the result when the run ends, whoever or
+  whatever ended it, on any server, also after a restart. A run that somebody
+  cancelled, or that its flow ended as refused, counts as done.
+- When the run fails, the next job run of the flow says so, once: it is
+  `degraded`, or it failed itself and says both, and it names the run. That is
+  the next one of any window, so a failure is named although its own window has
+  passed. The job's count of failures in a row stays as it was.
+- From then on it is a failed run like any other. A plain `replay()` runs it
+  again while its window lasts.
+
+Limits:
+
+- A flow with a `once` schedule has no next job run. Look in the runs of the flow.
+- A result that could not be written is made up for when the claim is next read.
+  The job runs of these flows also look through all waiting claims, once an hour.
+  A claim whose run is gone from the database stops waiting and has no result.
+- A server of a release that does not know `waiting` starts no second run by a
+  timer. A plain `replay()` of a cron flow there does, as it does beside any run
+  that is still going. Update every server before you replay a run that waits.
 
 ## Time-relative trigger (`TimeRelativeTriggerPlugin`)
 
@@ -215,7 +245,8 @@ the run ended. What happens to a record that already has a claim:
 
 | The record's run in this window | Later sweep, or `trigger()` | `replay()` | `replay()` with `force` |
 |:---|:---|:---|:---|
-| succeeded (a paused run counts) | skipped | skipped | skipped |
+| waiting ([paused](#runs-that-pause)) | skipped | skipped, and named | skipped, and named |
+| succeeded | skipped | skipped | skipped |
 | failed | skipped, and named | **runs again** | runs again |
 | no result on record | skipped, and named | skipped, and named | **runs again** |
 
@@ -244,5 +275,5 @@ replay that found nothing to run is `degraded` too, and says so.
   `degraded` and names it. After a first run the record has no result instead,
   and only `force` runs it again.
 - The claims are rows of `sys_flow_dispatch`, kept for 30 days: the row's id
-  names the flow, the day and the record. The flow's own run history keeps its
+  names the flow, the day and the record, and a row that waits names its run. The flow's own run history keeps its
   newest 100 runs, which a large sweep can fill in one go.

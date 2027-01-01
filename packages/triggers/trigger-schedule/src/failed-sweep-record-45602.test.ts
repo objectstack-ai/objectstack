@@ -23,13 +23,14 @@ const TOMORROW = new Date('2026-09-08T08:00:00Z');
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise<void>((r) => setTimeout(r, 0)); };
 
-/** What outlives a process: the ledger's table. `$in` and equality on `find`, `limit` honoured, statements counted. */
+/** What outlives a process: the ledger's table. `$in`, `$null` and equality on `find`, `limit` honoured, statements counted. */
 function database() {
     const tables: Record<string, any[]> = { sys_flow_dispatch: [] };
     const statements: string[] = [];
     /** What the ledger refuses while it is set. */
     const refuses = { bulkRead: false, update: false };
-    const matches = (value: unknown, wanted: any) => (wanted && typeof wanted === 'object' ? wanted.$in.includes(value) : value === wanted);
+    const matches = (value: unknown, wanted: any) =>
+        wanted === null || typeof wanted !== 'object' ? value === wanted : '$null' in wanted ? (value == null) === wanted.$null : wanted.$in.includes(value);
     return {
         tables,
         statements,
@@ -273,12 +274,12 @@ describe('a record that succeeded is never run twice', () => {
         expect(await d.ranBy(() => p.replay())).toEqual(['b']);
     });
 
-    it('a run that pauses is delivered', async () => {
+    it('a run that pauses is not started a second time', async () => {
         const d = deployment();
         d.records.matching = ['pause1'];
         const p = await d.boot();
         await p.sweep();
-        expect(Object.values(d.outcomes())).toEqual(['succeeded']);
+        expect(Object.values(d.outcomes())).toEqual(['waiting']);
         expect(await d.ranBy(() => p.replay(true))).toEqual([]);
     });
 
@@ -515,14 +516,15 @@ describe('a sweep of many records', () => {
             return d.db.statements.filter((s) => s === 'read sys_flow_dispatch').length;
         };
         await p.sweep();
-        expect(await ledgerReads(p.sweep)).toBe(1);
+        // And one for the runs that failed after a pause.
+        expect(await ledgerReads(p.sweep)).toBe(1 + 1);
         expect(d.lastRun().error).toContain("'r3'");
         expect(Object.entries(d.outcomes()).filter(([, outcome]) => outcome === 'failed').map(([key]) => key))
             .toEqual(['time-relative:renewals:2026-09-07:within30:r3']);
         d.records.failing.clear();
         // The sweep's one read, the read before the run, the settle's own, and
         // the one that checks what was put on record.
-        expect(await ledgerReads(() => p.replay())).toBe(4);
+        expect(await ledgerReads(() => p.replay())).toBe(4 + 1);
     });
 
     it('names the first five records it left behind and counts the rest', async () => {
