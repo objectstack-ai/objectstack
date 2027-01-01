@@ -16,7 +16,9 @@ import { MOVED, MovedStop, PushStop, adoptDrafts, planPush, sendPush, type Refus
 import { SyncStop, confirmed, dataLossFlag, judgeLogicTypes, lastSync, noteUnfinished, onlySyncablePackage, readServed, recordSync, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { hasScript } from '../sync/scripts.js';
 import type { SyncServer } from '../sync/server.js';
+import { startingPoint } from '../sync/starting-point.js';
 import { syncedManifest } from '../sync/state.js';
+import { sayFound, sayUnpushed } from './pull.js';
 
 export default class Push extends Command {
   static override description =
@@ -74,7 +76,10 @@ export async function pushPackage(session: SyncSession, flags: { yes: boolean; r
     served = held && await readServed(session, held);
   }
   const last = served && await lastSync(session, served);
-  const state = last?.state ?? null;
+  // After a pull in the same run there is a record, and what the files went back behind is settled.
+  const start = served && last && !session.served && !flags.replace && !last.elsewhere ? await startingPoint(session, served, last.state, false) : undefined;
+  if (start?.found) sayFound();
+  const state = (start ?? last)?.state ?? null;
 
   const plan = planPush({ id, source, state, served, elsewhere: last?.elsewhere, replace: flags.replace, allowDataLoss: flags.allow });
   const { adopted, stale, left } = await adoptDrafts(id, server, plan, served?.drafts ?? [], last?.unfinished);
@@ -95,6 +100,10 @@ export async function pushPackage(session: SyncSession, flags: { yes: boolean; r
   console.log(`  On ${server.url} this will:`);
   for (const { type, name } of stale) console.log(`    take back the draft of ${type} '${name}' that an earlier push left`);
   for (const line of plan.lines) console.log(`    ${line}`);
+  if (start && start.wentBack.length > 0) {
+    printWarning('These files went back to an older version, so this undoes what was changed on the server after it:');
+    sayUnpushed(start.wentBack);
+  }
   for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
   await sayWhatWillNotRun(server, plan.save.filter(hasScript));
   await sayFlowsWillNotRun(server, plan.save.filter(({ type }) => type === 'flow'));

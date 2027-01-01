@@ -13,6 +13,7 @@
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { ASSEMBLED_VIEW_ITEMS_KEY } from '@objectstack/spec/ui';
 import { itemKey, type StoredItem, type StoredItems } from './documents.js';
+import type { HistoryEntry } from './live-versions.js';
 import { SYNCED_TYPES, type SyncedType } from './synced-types.js';
 
 /** A request the server refused, or that never got an answer (`status` 0). */
@@ -48,6 +49,25 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
 
 /** At most this many reads at once. */
 const READS = 6;
+
+/** What `work` makes of each element, {@link READS} at a time. */
+async function each<T, R>(list: readonly T[], work: (element: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = [];
+  for (let i = 0; i < list.length; i += READS) done.push(...await Promise.all(list.slice(i, i + READS).map(work)));
+  return done;
+}
+
+/** The records of a page. Where a server allows none so long (`OS_DATA_MAX_PAGE_SIZE`), a sync does without these lists. */
+const PAGE = 200;
+/** The names or ids in one filter: an address has a longest length. */
+const ASKED = 50;
+/** The pages that are read of one history. */
+const PAGES = 10;
+
+/** A body without what a read adds to it. */
+const ownKeys = (body: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(body).filter(([key]) => !key.startsWith('_')));
+
+const HISTORY = 'sys_metadata_history';
 
 /** The keys of a package export that describe the package rather than list items. */
 const EXPORT_IDENTITY = new Set(['id', 'name', 'version', 'namespace', 'type', 'scope', 'description', 'dependencies', 'engines', 'leftOut', 'withheldMaps', 'syncable']);
@@ -185,9 +205,7 @@ export class SyncServer {
   /** One item as it was saved, or null when nothing of the package is published under the name. */
   async item(id: string, type: SyncedType, name: string): Promise<StoredItem | null> {
     const { overlay, overlayVersion } = await this.layers(id, type, name);
-    if (!isRecord(overlay)) return null;
-    const body = Object.fromEntries(Object.entries(overlay).filter(([key]) => !key.startsWith('_')));
-    return { type, name, body, version: typeof overlayVersion === 'string' ? overlayVersion : null };
+    return isRecord(overlay) ? { type, name, body: ownKeys(overlay), version: typeof overlayVersion === 'string' ? overlayVersion : null } : null;
   }
 
   /** A pending draft as it was saved, with the version a discard of it answers to. */
@@ -217,15 +235,29 @@ export class SyncServer {
     return (Array.isArray(drafts) ? drafts : []).filter(isRecord).map((d) => ({ type: String(d.type), name: String(d.name) }));
   }
 
-  /** The published items of the synced types. */
-  async items(id: string): Promise<StoredItems> {
-    const wanted: Array<{ type: SyncedType; name: string }> = [];
-    for (const { type } of SYNCED_TYPES) for (const name of await this.names(id, type)) wanted.push({ type, name });
-    const read: Array<StoredItem | null> = [];
-    for (let i = 0; i < wanted.length; i += READS) {
-      read.push(...await Promise.all(wanted.slice(i, i + READS).map(({ type, name }) => this.item(id, type, name))));
-    }
-    return new Map(read.filter((item): item is StoredItem => item !== null).map((item) => [itemKey(item), item]));
+  /**
+   * The published items of the synced types. One whose version is in `known`
+   * is taken from there and not read: a version is the checksum of the body.
+   */
+  async items(id: string, known: StoredItems = new Map()): Promise<StoredItems> {
+    const [names, versions] = await Promise.all([
+      each(SYNCED_TYPES, async ({ type }) => (await this.names(id, type)).map((name) => ({ type, name }))),
+      known.size > 0 ? this.versions(id) : undefined,
+    ]);
+    const read = await each(names.flat(), async (item) => {
+      const held = known.get(itemKey(item));
+      return held?.version && versions?.get(itemKey(item)) === held.version ? held : this.item(id, item.type, item.name);
+    });
+    return new Map(read.filter((item) => item !== null).map((item) => [itemKey(item), item]));
+  }
+
+  /** The versions of the package's published items, from one list, or undefined where this key may not read it. */
+  private async versions(id: string): Promise<Map<string, unknown> | undefined> {
+    const rows = await this.records('sys_metadata', { select: 'type,name,checksum', filter: { package_id: id, state: 'active' }, sort: 'id' });
+    const versions = new Map<string, unknown>();
+    // Two rows of one name are for the server to choose from.
+    for (const { type, name, checksum } of rows ?? []) versions.set(`${String(type)}/${String(name)}`, versions.has(`${String(type)}/${String(name)}`) ? undefined : checksum);
+    return rows && versions;
   }
 
   /**
@@ -239,20 +271,65 @@ export class SyncServer {
    * would stop as on another database. Nothing is lost that way.
    */
   async newestEntry(): Promise<string | undefined> {
-    const id = (await this.entries('sort=-event_seq&limit=1'))?.[0]?.id;
+    const id = (await this.page(HISTORY, { select: 'id', sort: '-event_seq', limit: '1' }))?.[0]?.id;
     return typeof id === 'string' ? id : undefined;
   }
 
   /** Whether the metadata history holds an entry; undefined where that cannot be told. */
   async holdsEntry(id: string): Promise<boolean | undefined> {
-    const found = await this.entries(`filter=${encodeURIComponent(JSON.stringify(['id', '=', id]))}&limit=1`);
+    const found = await this.page(HISTORY, { select: 'id', filter: JSON.stringify(['id', '=', id]), limit: '1' });
     return found && found.length > 0;
   }
 
-  /** Entries of the metadata history, or undefined where the server does not let this key read them. */
-  private async entries(query: string): Promise<Array<Record<string, unknown>> | undefined> {
+  /** The entries of the metadata history for items of some names, newest first, or undefined where this key may not read them. */
+  async historyOf(id: string, names: readonly string[]): Promise<HistoryEntry[] | undefined> {
+    const entries: HistoryEntry[] = [];
+    for (let i = 0; i < names.length; i += ASKED) {
+      const rows = await this.records(HISTORY, {
+        select: 'id,event_seq,type,name,operation_type,checksum,previous_checksum,change_note,package_id',
+        filter: { name: { $in: names.slice(i, i + ASKED) } }, sort: '-event_seq',
+      }, PAGES);
+      if (!rows) return undefined;
+      const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+      // An object's entries name no package.
+      for (const row of rows) {
+        if (text(row.package_id) !== null && row.package_id !== id) continue;
+        entries.push({
+          id: String(row.id), seq: Number(row.event_seq), type: String(row.type), name: String(row.name), operation: String(row.operation_type),
+          checksum: text(row.checksum), replaced: text(row.previous_checksum), note: text(row.change_note),
+        });
+      }
+    }
+    return entries.sort((a, b) => b.seq - a.seq);
+  }
+
+  /** The bodies that entries of the metadata history hold, by the entry's id. */
+  async bodiesOf(ids: readonly string[]): Promise<Map<string, Record<string, unknown>>> {
+    const bodies = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < ids.length; i += ASKED) {
+      for (const { id, metadata } of await this.page(HISTORY, { select: 'id,metadata', filter: JSON.stringify({ id: { $in: ids.slice(i, i + ASKED) } }), limit: String(ASKED) }) ?? []) {
+        const body: unknown = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+        if (isRecord(body)) bodies.set(String(id), ownKeys(body));
+      }
+    }
+    return bodies;
+  }
+
+  /** The records of an object that a filter matches, or undefined where the server does not let this key read them. */
+  private async records(object: string, { select, filter, sort }: { select: string; filter: unknown; sort: string }, pages = Infinity): Promise<Array<Record<string, unknown>> | undefined> {
+    const found: Array<Record<string, unknown>> = [];
+    for (let page = 0; page < pages; page += 1) {
+      const more = await this.page(object, { select, filter: JSON.stringify(filter), sort, limit: String(PAGE), offset: String(page * PAGE) });
+      if (!more) return undefined;
+      found.push(...more);
+      if (more.length < PAGE) break;
+    }
+    return found;
+  }
+
+  private async page(object: string, query: Record<string, string>): Promise<Array<Record<string, unknown>> | undefined> {
     try {
-      const { records } = await this.request('GET', `/data/sys_metadata_history?select=id&${query}`);
+      const { records } = await this.request('GET', `/data/${object}?${new URLSearchParams(query).toString()}`);
       return Array.isArray(records) ? records.filter(isRecord) : undefined;
     } catch (error) {
       if (error instanceof SyncRequestError && error.saidNo) return undefined;
@@ -301,15 +378,14 @@ export class SyncServer {
   }
 
   /**
-   * Everything a sync compares. The manifest is the one `package` answered. A
+   * Everything a sync compares. The manifest is the one `package` answered, and
+   * `known` the items of the last sync. A
    * list leaves out what the caller may not see as it leaves out what is gone;
    * the package's export is the door that tells the two apart.
    */
-  async read(id: string, manifest: Record<string, unknown>): Promise<ServedPackage> {
+  async read(id: string, manifest: Record<string, unknown>, known?: StoredItems): Promise<ServedPackage> {
     const entry = await this.newestEntry();
-    const items = await this.items(id);
-    const drafts = await this.drafts(id);
-    const content = await this.request('GET', `/packages/${encodeURIComponent(id)}/export`);
+    const [items, drafts, content] = await Promise.all([this.items(id, known), this.drafts(id), this.request('GET', `/packages/${encodeURIComponent(id)}/export`)]);
     const synced = new Set<string>([...SYNCED_TYPES.map((f) => f.folder), ASSEMBLED_VIEW_ITEMS_KEY]);
     const others = Object.entries(content)
       .filter(([key, value]) => !synced.has(key) && !EXPORT_IDENTITY.has(key) && (Array.isArray(value) ? value.length > 0 : isRecord(value) && Object.keys(value).length > 0))
