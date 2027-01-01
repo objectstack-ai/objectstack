@@ -19,9 +19,11 @@ The condition of a sharing rule and of a row-level rule may be a yes/no field al
 | `!record.active` | `record.active == false` | does not match |
 | `record.active != true` | as before | matches |
 
+Inside a negated group the field keeps that meaning: `!(record.active || record.score > 1)` never matches a record where either one is empty, while `!(record.active == true || record.score > 1)` can, as before.
+
 A rule that is already written with a comparison answers as before.
 
-Only a field declared `boolean` or `toggle` may stand alone. A text, number or lookup field, a field the object does not declare and a path through a lookup (`record.account.active`) are refused as before. The type is read from the object as the server serves it now. When the field is removed or changed to another type, the rule gives no access: a sharing rule is skipped and logged, a row-level rule matches no row and admits no write.
+Only a field declared `boolean` or `toggle` may stand alone. A text, number or lookup field, a field the object does not declare and a path through a lookup (`record.account.active`) are refused as before. The type is read from the object as the server serves it now. When the field is removed or changed to another type, the rule gives no access: a sharing rule is skipped and logged, and the access it gave is withdrawn soon after the change, without a restart; a row-level rule matches no row and admits no write.
 
 `os validate` refuses a field alone where it cannot see the type: on an object that is not in the project, and in a policy on `object: '*'`. Compare the field with `true` or `false` there.
 

@@ -449,9 +449,13 @@ A yes/no field (`boolean` or `toggle`) of the rule's own object may stand alone
 in the `condition`: `record.active` means `record.active == true`, and
 `!record.active` means `record.active == false`. A record where nobody has
 answered the field matches neither, so it is not shared; write
-`record.active != true` to share it with the "no" ones. A field of any other
+`record.active != true` to share it with the "no" ones. That also holds inside a
+negated group: `!(record.active || record.amount > 1000)` leaves out every
+record where either field is empty, while
+`!(record.active == true || record.amount > 1000)` can share one. A field of any other
 type needs a comparison (`record.code != null`). If the field is later removed
-or changed to another type, the rule is skipped and logged. `os validate`
+or changed to another type, the rule is skipped and logged, and the access it
+gave is withdrawn soon after. `os validate`
 refuses a field alone on an object the project does not declare, because it
 cannot see the field's type there; compare it with `true` or `false` instead.
 

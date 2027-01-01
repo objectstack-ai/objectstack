@@ -115,7 +115,7 @@ import {
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
 import type { RuleHooksOnOtherObjects } from './rule-hooks-other-objects.js';
-import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { awaitsCommit, repeatAfterCommit, reportError, runAfterCommit } from './after-commit-repeat.js';
 import { againOnLockConflict } from './lock-conflict-retry.js';
 import { RULE_PASS_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
@@ -653,6 +653,12 @@ export class SharingServicePlugin implements Plugin {
     this.mutationsUnheard = followMutations(protocol, () => {
       void this.followRegistry().catch((err: any) => ctx.logger.warn(
         'SharingServicePlugin: the sharing-rule hooks could not follow a change of the metadata; the next one, or the next start, binds them',
+        { error: err?.message },
+      ));
+      // ⛔ Not waited for, and outside a transaction that is open: one that rolls back changed nothing of what is declared.
+      const follow = async () => { await this.declaredSource?.follow(); };
+      void (awaitsCommit(engine) ? runAfterCommit(engine, follow) : follow()).catch((err: any) => ctx.logger.warn(
+        'SharingServicePlugin: the grants of the declared sharing rules could not follow a change of the metadata; the next one, or the next start, puts them right',
         { error: err?.message },
       ));
     });

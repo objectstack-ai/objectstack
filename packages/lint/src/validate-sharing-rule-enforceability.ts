@@ -20,7 +20,8 @@
  *   `createDeclaredSharingRuleSource` (plugin-sharing — the registry read
  *   enforcement uses since ADR-0131 D2 retired the boot seeder), and the ONLY
  *   thing it does with the key is hand it to `compileCelToFilter(condition,
- *   { variables: {} })`. A condition that does not lower is not degraded, not
+ *   { variables: {}, fields })`, `fields` being the columns the object declares.
+ *   A condition that does not lower is not degraded, not
  *   partially applied and not deferred — the rule is SKIPPED (ADR-0049: never
  *   served as a permissive match-all), so enforcement never reads it and it
  *   grants nothing at all. The only trace is one WARN line.

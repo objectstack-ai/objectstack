@@ -1981,8 +1981,10 @@ export function validateRlsPredicateEnforceability(
   // object, so a predicate naming a field a sibling package adds resolves.
   // A field two packages write at the same deciding priority (`objectsAsServed`'s
   // `tied`) is kept as the fold keeps it, the last writer: its list-holding and
-  // cross-class questions are answered on that definition, although which one
-  // the registry serves is its registration order.
+  // cross-class questions are answered on that definition, and so is whether it
+  // may stand alone as a yes/no field, although which one the registry serves is
+  // its registration order. Where the served one is no yes/no field, a policy
+  // accepted here matches no row.
   const graph: ObjectGraph = indexServedObjectGraph(cfg);
   // [#25234] The declared membership keys every predicate below is judged
   // against: bound as lists, traced to their targets — see `## Membership keys`.
