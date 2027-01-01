@@ -227,6 +227,20 @@ describe('objectui#5827 — the empty dimension bucket sorts last', () => {
 });
 
 describe('objectui#5827 — sortable headers', () => {
+  it('keeps the sort a real button on screen and gives it no box on paper (objectstack#47736)', async () => {
+    installMetaRouter();
+    render(<DatasetWidget widget={TABLE_WIDGET} dataSource={industrySource()} />);
+    await screen.findByText('Industry');
+
+    // Chromium does not paint a button in a header repeated on the next sheet.
+    // `e2e/print-dashboard-47736.spec.ts` reads the printed sheets themselves.
+    for (const button of sortButtons()) {
+      expect(button.tagName).toBe('BUTTON');
+      expect(button).toHaveClass('inline-flex', 'print:contents', 'print:[&>svg]:inline');
+    }
+    expect(screen.getByRole('button', { name: 'Industry' })).toBeInTheDocument();
+  });
+
   it('cycles a DIMENSION column asc → desc → the default order and reports it via aria-sort', async () => {
     // A grouping axis keeps the console DataTable idiom, A→Z first. objectui#5845
     // moved the MEASURE columns only; this case is the unchanged half.

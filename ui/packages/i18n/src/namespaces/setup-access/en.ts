@@ -1190,6 +1190,10 @@ const en = {
         celBraces: "This expression can't be worked out. If the braces are meant to refer to a field, take them away and write {{ref}}. The reason: {{detail}}",
         celListCompare: "\"{{reference}}\" holds several values, so comparing it with one value by {{operator}} always gives {{answer}}. Write {{rewrite}}.",
         celInvalid: "This expression can't be worked out: something is missing, extra, out of place, or doesn't fit the values beside it. The reason: {{detail}}",
+        celOptionalRead: "\"{{reference}}\" is an optional read, which may hold no value, so {{operator}} can't be applied to it.",
+        celOptionalNullTest: "Write {{nullTest}}.",
+        celOptionalGuard: "You can check for a value first: {{guarded}}. Put the original expression in the parentheses, with {{reference}} changed to {{plain}}.",
+        celOptionalDefault: "You can give it a default: {{defaulted}}. The default is used only where there is no value, not where the field holds null.",
       },
     },
     // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.

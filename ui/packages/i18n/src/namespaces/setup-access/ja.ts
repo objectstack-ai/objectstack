@@ -1161,6 +1161,10 @@ const ja = {
         celBraces: "この式は計算できません。波括弧で項目を参照するつもりなら、波括弧を外して {{ref}} と書いてください。理由：{{detail}}",
         celListCompare: "「{{reference}}」は複数の値を持つ項目なので、{{operator}} で 1 つの値と比較すると結果は常に {{answer}} になります。{{rewrite}} と書いてください。",
         celInvalid: "この式は計算できません。不足しているもの、余分なもの、位置の誤り、または隣の値と合わないものがあります。理由：{{detail}}",
+        celOptionalRead: "「{{reference}}」は値がない場合もある省略可能な読み取りなので、{{operator}} をそのまま使うことはできません。",
+        celOptionalNullTest: "{{nullTest}} と書いてください。",
+        celOptionalGuard: "先に値があるかを確かめることができます：{{guarded}}。括弧の中に元の式を入れ、その中の {{reference}} を {{plain}} に変えてください。",
+        celOptionalDefault: "既定値を付けることもできます：{{defaulted}}。既定値が使われるのは値がない場合だけで、項目に null が入っている場合は使われません。",
       },
     },
     sharingRule: {

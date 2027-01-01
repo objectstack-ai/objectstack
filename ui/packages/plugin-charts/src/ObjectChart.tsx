@@ -542,8 +542,9 @@ export interface ObjectChartProps {
    * (`servedPackageId`): a host-owned value, never a schema key. A
    * dataset-bound chart names it as the reader's package, `callerPackage`
    * (ADR-0150 D3), on its query and on its dataset definition read, so both
-   * resolve the same dataset. A host that knows no package leaves it out, and
-   * both send the bare name.
+   * resolve the same dataset. A host that passes none leaves the chart to the
+   * package of the page it is drawn on (`SchemaRendererContext.packageId`);
+   * with neither, both send the bare name.
    */
   packageId?: string;
 }
@@ -553,6 +554,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const onSegmentClick: ((ev: ChartSegmentClickEvent) => void) | undefined = props.onSegmentClick;
   const context = useContext(SchemaRendererContext);
   const dataSource = props.dataSource || context?.dataSource;
+  const packageId = props.packageId ?? context?.packageId ?? undefined;
   // Host-authenticated fetch for the metadata probes below (#4114). Read from
   // the context directly rather than `useSchemaContext()`, which throws with no
   // provider mounted: a standalone chart embed has no host fetch and must keep
@@ -718,7 +720,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // resolves. A refusal (a `409` naming the candidates) answers no
           // definition, so the chart keeps the theme palette; it is never
           // retried bare.
-          const callerQuery = props.packageId ? `?${new URLSearchParams({ callerPackage: props.packageId })}` : '';
+          const callerQuery = packageId ? `?${new URLSearchParams({ callerPackage: packageId })}` : '';
           const defRes = await doFetch(`/api/v1/meta/dataset/${encodeURIComponent(schema.dataset)}${callerQuery}`, reqOpts);
           if (!defRes.ok) { if (!cancelled) setOptionMeta(null); return; }
           const defJson = await defRes.json().catch(() => null);
@@ -781,7 +783,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, schema.dataset, datasetKey, aggregateKey, schema.xAxisKey, apiFetch, dataSource, props.packageId]);
+  }, [schema.objectName, schema.dataset, datasetKey, aggregateKey, schema.xAxisKey, apiFetch, dataSource, packageId]);
 
   // ── The label net's OUTPUT, with the locale bundle applied (objectui#4030) ─
   // The net above RESOLVES a select dimension's option label; before this it
@@ -921,7 +923,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
                   dimensions: Array.isArray(schema.dimensions) ? schema.dimensions : [],
                   measures: Array.isArray(schema.values) ? schema.values : [],
                   ...(runtimeFilter ? { runtimeFilter } : {}),
-              }, ...(props.packageId ? [{ callerPackage: props.packageId }] : []));
+              }, ...(packageId ? [{ callerPackage: packageId }] : []));
               if (mounted.current) {
                   setFetchedData(Array.isArray(res?.rows) ? res.rows : []);
                   setDatasetRawRows(Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined);
@@ -1117,7 +1119,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       // this list (`schema.aggregate`, `schema.dataset`, ...), which predate
       // this change.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, datasetKey, aggregateKey, filterKey, compareToKey, schema.xAxisKey, chartFamily, runAggregate, filterScope, fieldOptionLabel, props.packageId]);
+  }, [schema.objectName, datasetKey, aggregateKey, filterKey, compareToKey, schema.xAxisKey, chartFamily, runAggregate, filterScope, fieldOptionLabel, packageId]);
 
   // objectui#10035 — the refresh input this chart had none of, so a host could
   // show it a write only by remounting it (AGENTS.md #8's corollary: refresh
@@ -1783,7 +1785,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
             dataSource={dataSource}
             dataset={schema.dataset}
             objectName={schema.objectName}
-            callerPackage={props.packageId}
+            callerPackage={packageId}
           />
         </DataEmptyState>
       );
