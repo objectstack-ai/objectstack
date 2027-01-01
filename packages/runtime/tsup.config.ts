@@ -25,7 +25,6 @@ const shared = {
   shims: true,
   // Mark driver packages as external so they are resolved at runtime, not bundled
   external: [
-    '@objectstack/driver-memory',
     '@objectstack/driver-sql',
     '@objectstack/driver-sqlite-wasm',
     '@objectstack/driver-mongodb',

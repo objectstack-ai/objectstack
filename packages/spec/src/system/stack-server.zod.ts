@@ -32,7 +32,7 @@
  *
  * `cors` is the registered exception-in-waiting: the 2026-08-04 ruling named it
  * the FIRST per-key admission candidate for this shape, because embedding
- * (`example-embed-objectql`) is a real scenario with real pull. When that work
+ * is a real scenario with real pull. When that work
  * is scheduled it arrives the #4910 way — key and executor in one change — not
  * by un-retiring a declaration.
  *
