@@ -7305,7 +7305,7 @@ const en = {
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
     // Beside the run's own toast: a step that creates a list of records was
     // refused some of them (objectstack#46716), then why.
-    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    recordsNotCreated: 'Records not created ({{object}}): {{refused}} of {{total}}',
     firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.

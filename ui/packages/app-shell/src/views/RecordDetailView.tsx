@@ -2407,9 +2407,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         triggerParams: flowParams,
         objects,
         language,
-        // The run's `droppedFields` warning (objectstack#33009): labels read
+        // The run's `droppedFields` and `refusedWrites` warnings: labels read
         // through this page's data source, the console's adapter.
-        droppedFields: { t: t as TranslateFn, fieldLabel, dataSource },
+        droppedFields: { t: t as TranslateFn, fieldLabel, objectLabel, dataSource },
       });
       const judged = launch.judged;
       // Paused at a `screen` node: FlowRunner renders the form + resumes, and
@@ -2440,7 +2440,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }
-  }, [authFetch, pureRecordId, objectName, objects, language, t, fieldLabel, dataSource, enqueueScreenFlow]);
+  }, [authFetch, pureRecordId, objectName, objects, language, t, fieldLabel, objectLabel, dataSource, enqueueScreenFlow]);
 
   // Server-side action handler — POST /api/v1/actions/{object}/{action},
   // built from @object-ui/core's `createServerActionHandler` via the shared
