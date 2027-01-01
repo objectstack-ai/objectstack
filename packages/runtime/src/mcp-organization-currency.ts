@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { resolveLocalizationContext } from '@objectstack/core';
-import type { DomainHandlerDeps } from '../domain-handler-registry.js';
-import type { HttpProtocolContext } from '../http-dispatcher.js';
+import type { DomainHandlerDeps } from './domain-handler-registry.js';
+import type { HttpProtocolContext } from './http-dispatcher.js';
 
 /**
  * [#47750] The default currency of this caller's organization, for an amount

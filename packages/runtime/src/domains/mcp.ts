@@ -61,7 +61,7 @@ import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
 import { createPackageDocMembers, packageDocsReadGate, type PackageDocsProtocol } from './mcp-package-docs.js';
 // [#42678] `list_actions`' ask for the edit right a declarative update needs.
 import { createActionEditGate } from './mcp-action-edit-gate.js';
-import { mcpOrganizationCurrency } from './mcp-organization-currency.js';
+import { mcpOrganizationCurrency } from '../mcp-organization-currency.js';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
