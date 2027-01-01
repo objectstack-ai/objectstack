@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 180 — with a sqld binary: a sealing pass in one child, then the built CLI sixteen times, 110 s here on a shared machine; CI has no sqld and skips it
+// test-budget: 180 — with a sqld binary: a sealing pass in one child, then the built CLI twenty times, 120 s here on a shared machine; CI has no sqld and skips it
 
 /**
  * [#47324] The runs that rewrite sealed rows (`lifecycle.seal`, ADR-0154 D7)
@@ -343,7 +343,7 @@ describe.skipIf(!SQLD)('sealed rows on a Turso REMOTE database (sqld)', () => {
     const dry = await unchanged(() => os('migrate', 'blank-single-values', '--json'));
     expect(doc(dry), told(dry)).toMatchObject({ report: { applied: false, blankValues: 1, cleared: 0, sealed: { amended: 1, refused: [] } } });
     expect(dry.code).toBe(0);
-    expect(dry.stderr).toContain('This dry run writes nothing. --apply first brings the tables of rs_form and of the amendments up to date');
+    expect(dry.stderr).toContain('This dry run writes nothing. --apply first brings the tables of rs_log, rs_mark, rs_form and of the amendments up to date');
     const applied = await os('migrate', 'blank-single-values', ...APPLY, '--json');
     expect(doc(applied), told(applied)).toMatchObject({ report: { applied: true, blankValues: 1, cleared: 1, sealed: { amended: 1, refused: [] } } });
     expect((await dump()).rs_form![0]!.remark).toBeNull();
@@ -352,7 +352,7 @@ describe.skipIf(!SQLD)('sealed rows on a Turso REMOTE database (sqld)', () => {
   // Last: over everything the runs above wrote.
   it('os audit verify reads each amended row redacted, and no row modified', async () => {
     const r = await os('audit', 'verify', '--json');
-    expect(doc(r).report.rows.map((row: any) => `${row.object} ${row.record_id ?? row.id} ${row.verdict}`).sort(), told(r)).toEqual([
+    expect(doc(r).report.rows.map((row: any) => `${row.object} ${row.row} ${row.verdict}`).sort(), told(r)).toEqual([
       'rs_form f1 redacted', 'rs_mark r1 redacted',
       ...[0, 1, 2, 3].map((i) => `sys_audit_log aud_${i} redacted`),
     ]);
