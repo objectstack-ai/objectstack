@@ -1145,6 +1145,10 @@ const de = {
         columnEveryTable: "Jede ausgewählte Tabelle muss diese Spalte haben.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Wählen Sie zuerst ein Objekt.",
+      fieldsMissing: "Dieses Objekt hat folgende Felder nicht: {{fields}}. Ändern Sie die Bedingung vor dem Speichern.",
+    },
     sharingRule: {
       record_unit: "Geschäftsbereich im Datensatz",
       record_unit_and_below: "Geschäftsbereich im Datensatz und untergeordnete",
@@ -1169,6 +1173,11 @@ const de = {
         decides: "Wer „{{field}}“ bearbeiten darf, entscheidet, wer den Datensatz sieht.",
         editRights: "Bearbeitungsrechte dieses Felds in den Berechtigungssätzen ansehen",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Genehmigungs-Flows werden im App Studio gestaltet.",
+      assignmentRule: "Zuweisungsregeln, die Apps mitbringen, werden im App Studio gestaltet.",
     },
   },
 };

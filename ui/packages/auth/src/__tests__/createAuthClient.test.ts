@@ -362,9 +362,10 @@ describe('createAuthClient — phone-number OTP (framework#2780)', () => {
       '/phone-number/verify': { body: { status: true, token: null, user: null } },
     });
     const client = createAuthClient({ baseURL: 'http://localhost/api/auth', fetchFn: mockFn });
-    await expect(client.signInWithPhoneOtp('+8613800000000', '123456')).rejects.toThrow(
-      /No account is registered/,
-    );
+    await expect(client.signInWithPhoneOtp('+8613800000000', '123456')).rejects.toMatchObject({
+      message: expect.stringMatching(/No account is registered/),
+      code: 'PHONE_NUMBER_NOT_EXIST',
+    });
     expect(TokenStorage.get()).toBeNull();
   });
 
@@ -391,6 +392,15 @@ describe('createAuthClient — phone-number OTP (framework#2780)', () => {
     const client = createAuthClient({ baseURL: 'http://localhost/api/auth', fetchFn: mockFn });
     await expect(client.signInWithPhonePassword('+8613800000000', 'wrong')).rejects.toMatchObject({
       status: 401,
+    });
+    expect(TokenStorage.get()).toBeNull();
+  });
+
+  it('signInWithPhonePassword gives an answer that signs nobody in the wrong-password code (objectstack#47402)', async () => {
+    const { mockFn } = createMockFetch({ '/sign-in/phone-number': { body: { token: null, user: null } } });
+    const client = createAuthClient({ baseURL: 'http://localhost/api/auth', fetchFn: mockFn });
+    await expect(client.signInWithPhonePassword('+8613800000000', 'wrong')).rejects.toMatchObject({
+      code: 'INVALID_PHONE_NUMBER_OR_PASSWORD',
     });
     expect(TokenStorage.get()).toBeNull();
   });

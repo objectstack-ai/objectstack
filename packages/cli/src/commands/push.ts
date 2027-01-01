@@ -7,8 +7,10 @@
 
 import { Command, Flags } from '@oclif/core';
 import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
+import { quoted, setsOfNobody } from '../sync/access.js';
 import { itemKey, type StoredItem } from '../sync/documents.js';
 import { writePushedMaps } from '../sync/logic.js';
+import type { Document } from '../sync/package-source.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
 import { SyncStop, confirmed, judgeLogicTypes, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { hasScript } from '../sync/scripts.js';
@@ -91,6 +93,7 @@ export default class Push extends Command {
     for (const what of left) printInfo(`Not published by this push: ${what} has a draft that nobody published yet. It stays as it is.`);
     await this.sayWhatWillNotRun(server, plan.save.filter(hasScript));
     await this.sayFlowsWillNotRun(server, plan.save.filter(({ type }) => type === 'flow'));
+    await this.saySetsOfNobody(server, source.docs.values());
     const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
     if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
@@ -138,11 +141,12 @@ export default class Push extends Command {
   private async sayWhatWillNotRun(server: SyncServer, scripted: ReadonlyArray<Pick<StoredItem, 'type' | 'name'>>): Promise<void> {
     if (scripted.length === 0) return;
     const unrun = await server.unrunScripts();
-    const kinds = (['hook', 'action'] as const).filter((kind) => unrun.has(kind) && scripted.some(({ type }) => (type === 'hook') === (kind === 'hook')));
+    const kindOf = (type: string): 'hook' | 'action' | 'flow' => (type === 'hook' || type === 'flow' ? type : 'action');
+    const kinds = (['hook', 'action', 'flow'] as const).filter((kind) => unrun.has(kind) && scripted.some(({ type }) => kindOf(type) === kind));
     if (kinds.length === 0) return;
     printWarning(`${server.url} runs no ${kinds.join(' or ')} script that comes from a push or from Studio. These are saved there, and their scripts will not run:`);
-    for (const { type, name } of scripted) if (unrun.has(type === 'hook' ? 'hook' : 'action')) console.log(`    ${type} '${name}'`);
-    printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind.toUpperCase()}S`).join(' and ')}.`);
+    for (const { type, name } of scripted) if (unrun.has(kindOf(type))) console.log(`    ${type} '${name}'`);
+    printInfo(`Whoever runs that server decides this, with ${kinds.map((kind) => `OS_DISABLE_AUTHORED_${kind === 'flow' ? 'FLOW_SCRIPT' : kind.toUpperCase()}S`).join(' and ')}.`);
   }
 
   /** A server whose config does not ask for automation stores a flow, and nothing starts it. */
@@ -151,6 +155,14 @@ export default class Push extends Command {
     printWarning(`${server.url} runs no flows. These are saved there, and will not run:`);
     for (const { name } of flows) console.log(`    flow '${name}'`);
     printInfo("The config of that server turns flows on, with `requires: ['automation', 'triggers']`.");
+  }
+
+  /** The set may still come, with another package, so the push goes on. */
+  private async saySetsOfNobody(server: SyncServer, docs: Iterable<Document>): Promise<void> {
+    const nobodys = await setsOfNobody(docs, () => server.permissionSets());
+    if (nobodys.length === 0) return;
+    printWarning(`Neither these files nor ${server.url} holds a permission set of this name, so it gives the holders of the position nothing:`);
+    for (const { position, sets } of nobodys) console.log(`    position '${position}' names ${quoted(sets)}`);
   }
 
   private refusals(id: string, refusals: readonly Refusal[]): void {

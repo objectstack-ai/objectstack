@@ -107,10 +107,11 @@ export const ru: TranslationData = {
         // Setup for the approvals app; its key is tombstoned in
         // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Запросы на согласование' },
-        nav_approval_actions: { label: 'История действий' },
-        // `Делегирования согласований` matches sys_approval_delegation's object
-        // plural label; `(отсутствие)` renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: 'Делегирования согласований (отсутствие)' },
+        nav_approval_actions: { label: 'История согласований' },
+        // `Делегирования согласований` is sys_approval_delegation's object
+        // plural label, the page the entry opens; the former name stays a
+        // search word.
+        nav_approval_delegations: { label: 'Делегирования согласований', keywords: ['Делегирования согласований (отсутствие)'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' ru bundle (`setup-nav-hub-parity.test.ts`), so the

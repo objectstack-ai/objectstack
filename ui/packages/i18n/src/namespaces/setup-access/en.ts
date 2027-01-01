@@ -1135,6 +1135,11 @@ const en = {
         columnEveryTable: "Every selected table must have this column.",
       },
     },
+    // The assignment-rule form: the condition over the records of the object the rule names.
+    assignmentRule: {
+      objectFirst: "Choose an object first.",
+      fieldsMissing: "This object does not have these fields: {{fields}}. Change the condition before you save.",
+    },
     // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.
     sharingRule: {
       record_unit: "Business unit on the record",
@@ -1160,6 +1165,11 @@ const en = {
         decides: "Whoever can edit “{{field}}” decides who sees the record.",
         editRights: "See the edit permissions of this field in the permission sets",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Approval flows are designed in App Studio.",
+      assignmentRule: "Assignment rules that come with apps are designed in App Studio.",
     },
   },
 };

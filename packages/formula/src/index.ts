@@ -153,7 +153,7 @@ export { normalizeExpression, normalizeExpressionTree } from './normalize';
 // two backends). Replaces the regex/celToFilter front-ends in plugin-security
 // and plugin-sharing; honours ADR-0055 (no subquery / no cross-object traversal).
 export { compileCelToFilter, isPushdownableCel, lowerCelAst } from './cel-to-filter';
-export type { CelFilterCompileResult, CelFilterCompileOptions, CelFilterFailReason } from './cel-to-filter';
+export type { CelFilterCompileResult, CelFilterCompileOptions, CelFilterFailReason, CelFilterFieldTypes } from './cel-to-filter';
 // #6132 — the dated switch governing what the pushdown path does with a
 // predicate that overruns `DEFAULT_LIMITS`: compile-and-WARN during 17.0.0-rc.x,
 // refuse (⇒ `RLS_DENY_FILTER`) from v17 GA. See `cel-pushdown-limits.ts` for the

@@ -89,6 +89,15 @@ reverse of the `mcp` connector below (which lets your app *call* other MCP
 servers). See [Connect an MCP Client](https://objectstack.ai/docs/ai/connect-mcp)
 for OAuth, API keys, and which objects/actions become tools.
 
+## The project's name
+
+The scaffolder made this project's name from its folder, and wrote it the same
+in every language. Setup's Installed Apps and Studio's package list show it.
+
+- To change it, edit `name` under `manifest` in `objectstack.config.ts`, and
+  `name` under `packages` in each file in `src/translations/`.
+- To translate it, edit `name` under `packages` in that language's file only.
+
 ## Languages
 
 The app ships in every language the platform does — English, Simplified and

@@ -26,6 +26,7 @@ import { renderHook, act } from '@testing-library/react';
 const navigateSpy = vi.fn();
 vi.mock('react-router-dom', () => ({
   useNavigate: () => navigateSpy,
+  useHref: (to: string) => to,
   useParams: () => ({ appName: 'crm' }),
 }));
 

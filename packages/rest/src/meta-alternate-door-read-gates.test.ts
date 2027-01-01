@@ -1483,8 +1483,16 @@ describe('[#46075] handler source is served to authors', () => {
     // A hook that names its code and carries none: nothing to withhold.
     const NAMED_HOOK = { name: 'named_hook', label: 'Named', object: 'invoice', events: ['afterInsert'], handler: 'registeredHandler', _packageId: 'crm' };
     const NIGHTLY = { name: 'nightly_sweep', label: 'Nightly sweep', schedule: { type: 'cron', expression: '0 1 * * *' }, enabled: true, body: scriptBody(NIGHTLY_SOURCE), _packageId: 'crm' };
+    // [#47329] A flow's script steps, one of them inside a loop.
+    const scriptStep = (id: string) => ({ id, type: 'script', label: id, config: { body: scriptBody(FLOW_SOURCE), outputVariable: id } });
+    const FLOW_SOURCE = 'return ctx.input.total * 2;';
+    const COUNT_TOTALS = {
+        name: 'count_totals', label: 'Count totals', type: 'autolaunched', _packageId: 'crm', edges: [],
+        nodes: [scriptStep('top'), { id: 'each', type: 'loop', label: 'Each', config: { collection: 'rows', body: { nodes: [scriptStep('nested')], edges: [] } } }],
+    };
     const SOURCE_STORE: Record<string, any[]> = {
         object: [INVOICE, VENDOR], action: [SETTLE_NOW, FLAG_NOW], hook: [GUARD_TOTAL, STAMP_TOTAL, NAMED_HOOK], job: [NIGHTLY],
+        flow: [COUNT_TOTALS],
     };
     const findSourced = (type: unknown, name: unknown): any => (SOURCE_STORE[singular(type)] ?? []).find((i) => i.name === name);
     const ALL_FIELDS: Record<string, string[]> = { invoice: ['name', 'total', 'bill'], vendor: ['name', 'rate'] };
@@ -1685,7 +1693,7 @@ describe('[#46075] handler source is served to authors', () => {
     });
 
     describe('one validator is never shared by a caller served the source and one served without it', () => {
-        for (const [type, name] of [['object', 'invoice'], ['action', 'settle_now'], ['hook', 'guard_total'], ['job', 'nightly_sweep']] as const) {
+        for (const [type, name] of [['object', 'invoice'], ['action', 'settle_now'], ['hook', 'guard_total'], ['job', 'nightly_sweep'], ['flow', 'count_totals']] as const) {
             it(`${type}: the cached arm answers an author and a member who reads every field two validators, on one server`, async () => {
                 const server = setupSourced('author');
                 const author = await driveItem(server.rest, type, name);
@@ -1731,8 +1739,8 @@ describe('[#46075] handler source is served to authors', () => {
     }
 
     describe('the shared chains the runtime dispatcher calls (both transports)', () => {
-        for (const type of ['object', 'action', 'hook', 'job'] as const) {
-            const name = { object: 'invoice', action: 'settle_now', hook: 'guard_total', job: 'nightly_sweep' }[type];
+        for (const type of ['object', 'action', 'hook', 'job', 'flow'] as const) {
+            const name = { object: 'invoice', action: 'settle_now', hook: 'guard_total', job: 'nightly_sweep', flow: 'count_totals' }[type];
             it(`createMetaListAnswer, ${type}: no source for a non-author, the source for an author`, async () => {
                 for (const who of EVERY_CALLER) {
                     const answer: any = await createMetaListAnswer(sourcedChainSources(who), { metaType: type, query: {}, previewDrafts: false })(
@@ -1764,6 +1772,30 @@ describe('[#46075] handler source is served to authors', () => {
             const listed = await createMetaListReadGate(sourcedChainSources('member'), 'action')([help]);
             expect(listed[0]).toBe(help);
         });
+    });
+
+    describe('[#47329] a flow: the source of its script steps is served to authors', () => {
+        const { source: _text, ...withoutText } = scriptBody(FLOW_SOURCE);
+        const expectFlow = (res: any, who: SourceCallerName) => {
+            expect(res.statusCode).toBe(200);
+            const documents = documentsNamed(res.body, 'count_totals', 'nodes');
+            expect(documents.length).toBeGreaterThan(0);
+            for (const { nodes: [top, each] } of documents) {
+                for (const step of [top, each.config.body.nodes[0]]) {
+                    expect(step.config.body).toEqual(AUTHORS.includes(who) ? scriptBody(FLOW_SOURCE) : withoutText);
+                    expect(step.config.outputVariable).toBe(step.id);
+                }
+            }
+            if (!AUTHORS.includes(who)) expectNoSource(res);
+        };
+        for (const who of EVERY_CALLER) {
+            it(`GET /meta/flow (the list) — ${who}`, async () => expectFlow(await driveList(setupSourced(who).rest, 'flow'), who));
+            for (const [doorName, door] of Object.entries(SOURCED_DOORS)) {
+                it(`GET /meta/flow/count_totals — ${doorName} — ${who}`, async () => {
+                    expectFlow(await door.drive(setupSourced(who).rest, 'flow', 'count_totals'), who);
+                });
+            }
+        }
     });
 
     /** What a hook or a job door owes `who` for `stored`: every key as stored, its body with or without its text. */

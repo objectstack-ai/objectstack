@@ -51,6 +51,8 @@ import { EMAIL_TEMPLATE_FLOOR_LOCALE } from '@objectstack/spec/system';
  * a token's label is still its authored text, one `warn` names the tokens and
  * the locale, the same way the thrown read does. The mail still goes; the
  * deployment learns that its i18n service never reached this locale's labels.
+ * A platform language the project leaves out of `i18n.supportedLocales` is not
+ * such a case: the read serves the platform's own objects in it all the same.
  */
 export async function invitationRoleLabel(
   role: string,
@@ -124,8 +126,7 @@ export async function invitationRoleLabel(
         `[AuthManager] invitation mail: no '${mailLocale}' label was found for the membership role(s) ` +
           `${untranslated.map((t) => `'${t}'`).join(', ')}; the mail names the authored (English) label instead. ` +
           'The i18n service served no translation of sys_member.role for this locale: check that it holds the ' +
-          'platform translation bundles and that its locales (i18n.supportedLocales, when declared) name this ' +
-          'locale as the bundles spell it (zh-CN, not zh)',
+          'platform translation bundles. A platform language needs no entry in i18n.supportedLocales',
         { role, locale: mailLocale, i18nService: i18nService !== undefined },
       );
     }

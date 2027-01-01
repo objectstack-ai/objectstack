@@ -264,7 +264,7 @@ process.on('SIGTERM', async () => {
 await kernel.shutdown();
 // Triggers:
 // 1. kernel:shutdown hook
-// 2. Plugin destroy() in reverse order
+// 2. Plugin destroy() in reverse order, the plugins that close a database last
 // 3. Custom shutdown handlers
 // 4. Logger cleanup
 ```

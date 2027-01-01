@@ -18,7 +18,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "공유 내역",
     pluralLabel: "공유 내역",
-    description: "소유자 외의 사람에게 공유된 레코드로, 부여마다 한 행입니다.",
+    description: "소유자 외에 공유된 레코드와 공유 대상으로, 부여마다 한 행입니다. 보기 전용이며, 레코드를 공유하거나 공유 규칙이 적용되면 행이 생깁니다.",
     fields: {
       id: {
         label: "공유 ID"
@@ -89,7 +89,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "전체"
+        label: "전체",
+        emptyState: {
+          title: "아직 공유된 레코드 없음",
+          message: "누군가 레코드를 공유하거나 공유 규칙이 적용되면 여기에 나타납니다. 레코드가 누구에게, 무엇을 통해 공유되었는지 확인할 때 보세요."
+        }
       },
       granted_to_me: {
         label: "나에게 부여됨"
@@ -399,7 +403,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "조건",
-        help: "이 규칙이 가져갈 새 레코드입니다. 비워 두면 앞선 규칙이 가져가지 않은 모든 새 레코드를 가져갑니다. 레코드에 대한 식으로 작성합니다(예: record.priority == \"high\")."
+        help: "이 규칙이 가져갈 새 레코드입니다. 비워 두면 앞선 규칙이 가져가지 않은 모든 새 레코드를 가져갑니다. 레코드에 대한 식으로 작성할 수도 있습니다(예: record.priority == \"high\")."
       },
       sort_order: {
         label: "순서",
@@ -427,7 +431,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "미완료 작업",
-        help: "\"최소 부하\"에서 필수: 어떤 레코드를 구성원의 미완료 작업으로 셀지 레코드에 대한 식으로 작성합니다(예: record.status != \"closed\")."
+        help: "\"최소 부하\"에서 필수: 어떤 레코드를 구성원의 미완료 작업으로 셀지 정합니다. 레코드에 대한 식으로 작성할 수도 있습니다(예: record.status != \"closed\")."
       },
       active: {
         label: "활성",

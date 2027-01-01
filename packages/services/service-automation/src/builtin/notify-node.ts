@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { PluginContext } from '@objectstack/core';
+import { accountIdsByAddress, type PluginContext } from '@objectstack/core';
 import type { AutomationContext, IDataEngine } from '@objectstack/spec/contracts';
 import { createRecordWallOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import {
@@ -414,10 +414,11 @@ const MEMBER_OBJECT = 'sys_member';
 type OrganizationOf = () => Promise<string | undefined>;
 
 /**
- * The id of the user who holds `address`, or `undefined` when no user does —
+ * Who holds each of `addresses`: the user's id, or why there is none, from
  * the lookups the messaging resolver makes, so "a user holds it" means here
- * what it means there: `sys_user` by `email` (the id projected), and, when
- * the notification belongs to an organization, that user's `sys_member` row
+ * what it means there: `sys_user` by `email`, whatever the letter case it is
+ * written in (`accountIdsByAddress`), and, when the notification belongs to an
+ * organization, that user's `sys_member` row
  * in it (projected to `user_id`). Every recipient the resolver hands on is a
  * member of the emitting organization, so a user outside it holds no address
  * this node can deliver to a user: the resolver keeps the address as one no
@@ -429,24 +430,60 @@ type OrganizationOf = () => Promise<string | undefined>;
  * (ADR-0131 D9), which the node cannot read ahead of the write: there the
  * holder is any user, as before.
  */
-async function holderOf(data: IDataEngine, address: string, organizationId: string | undefined): Promise<Holder> {
+async function holdersOf(
+    data: IDataEngine,
+    addresses: readonly string[],
+    organizationId: string | undefined,
+): Promise<(address: string) => Holder> {
     // With an organization, an address no member holds gets the one answer,
     // whether or not any user of the install holds it: the step says nothing
     // about users outside the notification's organization.
     const none: Holder = { why: organizationId === undefined ? 'no user holds' : `no member of organization '${organizationId}' holds` };
-    const user = await data.findOne(USER_OBJECT, { where: { email: address }, fields: ['id'] }, RECIPIENT_READ);
-    const id = toStr(user?.id);
-    if (id === undefined) return none;
-    if (organizationId === undefined) return { id };
-    const membership = await data.find(
-        MEMBER_OBJECT,
-        { where: { organization_id: organizationId, user_id: id }, fields: ['user_id'], limit: 1 },
-        RECIPIENT_READ,
-    );
-    return Array.isArray(membership) && membership.length > 0 ? { id } : none;
+    const users = await accountIdsByAddress(addresses, (email, limit) => data.find(
+        USER_OBJECT, { where: { email }, fields: ['id', 'email'], limit }, RECIPIENT_READ,
+    ));
+    const members = new Set<string>();
+    const ids = organizationId === undefined ? [] : [...new Set(users.values())];
+    for (let start = 0; start < ids.length; start += MEMBERS_PER_READ) {
+        const some = ids.slice(start, start + MEMBERS_PER_READ);
+        const rows = await data.find(
+            MEMBER_OBJECT,
+            {
+                where: { organization_id: organizationId, user_id: some.length === 1 ? some[0] : { $in: some } },
+                fields: ['user_id'],
+                limit: some.length,
+            },
+            RECIPIENT_READ,
+        );
+        for (const row of Array.isArray(rows) ? rows : []) members.add(String(row?.user_id ?? ''));
+    }
+    return (address) => {
+        const id = users.get(address);
+        return id !== undefined && (organizationId === undefined || members.has(id)) ? { id } : none;
+    };
 }
 
-/** {@link holderOf}'s answer: the holder's id, or why there is none, as a failure says it. */
+/** How many people one membership read of {@link holdersOf} asks about. */
+const MEMBERS_PER_READ = 100;
+
+/**
+ * {@link holdersOf} `addresses`, read when the first of them is asked about and
+ * once for all of them: a list of addresses costs no more reads than one.
+ * Every address asked about after a failed read rejects with it.
+ */
+function holderLookup(
+    data: IDataEngine,
+    addresses: readonly string[],
+    organizationOf: OrganizationOf,
+): (address: string) => Promise<Holder> {
+    let holders: ReturnType<typeof holdersOf> | undefined;
+    return async (address) => {
+        holders ??= organizationOf().then((organizationId) => holdersOf(data, addresses, organizationId));
+        return (await holders)(address);
+    };
+}
+
+/** {@link holdersOf}'s answer: the holder's id, or why there is none, as a failure says it. */
 type Holder = { readonly id: string; readonly why?: undefined } | { readonly id?: undefined; readonly why: string };
 
 /**
@@ -540,9 +577,9 @@ function readsAsAddress(recipient: string): boolean {
  * receive it ({@link refuseUndeliverableAddresses}, #25758).
  *
  * The lookup is the one the messaging resolver makes (`sys_user` by `email`,
- * the id projected), so "a user holds it" means here what it means there. No
- * data engine, or a lookup that fails, fails the node: an address that could
- * not be checked is not sent.
+ * whatever the letter case), so "a user holds it" means here what it means
+ * there. No data engine, or a lookup that fails, fails the node: an address
+ * that could not be checked is not sent.
  */
 async function screenComputedAddresses(
     data: IDataEngine | undefined,
@@ -552,10 +589,11 @@ async function screenComputedAddresses(
 ): Promise<Resolved<string[]>> {
     if (computed.length === 0) return { ok: true, value: recipients };
     const screened = [...recipients];
+    const holderOf = data && holderLookup(data, computed.map((entry) => entry.address), organizationOf);
     for (const entry of computed) {
         const address = entry.address;
         const located = `notify: ${entry.what} an email address — source: \`${entry.source}\``;
-        if (!data) {
+        if (!holderOf) {
             return {
                 ok: false,
                 error: `${located}. A computed recipient must be a user, and there is no data engine to look up `
@@ -564,7 +602,7 @@ async function screenComputedAddresses(
         }
         let holder: Holder;
         try {
-            holder = await holderOf(data, address, await organizationOf());
+            holder = await holderOf(address);
         } catch (err) {
             return {
                 ok: false,
@@ -610,7 +648,7 @@ async function screenComputedAddresses(
  *
  * ⛔ Never re-routed: the node does not add the `email` channel its author did
  * not declare, and never writes the row. The lookup is the resolver's own
- * (`sys_user` by `email`, the id projected), as in
+ * (`sys_user` by `email`), as in
  * {@link screenComputedAddresses}; no data engine, or a lookup that fails,
  * fails the node, because an address that could not be checked would reach
  * nobody either.
@@ -636,6 +674,8 @@ async function refuseUndeliverableAddresses(
     const nameOf = (entry: AddressedRecipient): string => (entry.computed
         ? `${entry.computed.what} an email address — source: \`${entry.computed.source}\``
         : `\`${entry.recipient}\``);
+    const bare = addressed.filter((entry) => !namesAddressAsUserId(entry));
+    const holderOf = data && holderLookup(data, bare.map((entry) => entry.address), organizationOf);
     const undeliverable: string[] = [];
     for (const entry of addressed) {
         if (namesAddressAsUserId(entry)) {
@@ -645,13 +685,13 @@ async function refuseUndeliverableAddresses(
         const which = entry.computed ? nameOf(entry) : `its recipient ${nameOf(entry)} is an email address`;
         const lead = `notify: node \`${nodeId}\` ${where}, and ${which}. `
             + 'Only the email channel sends to an address; the others deliver to a user';
-        if (!data) {
+        if (!holderOf) {
             return `${lead}, and there is no data engine to look up whether a user holds it, so nothing was sent. `
                 + fixFor(entry.computed !== undefined);
         }
         let holder: Holder;
         try {
-            holder = await holderOf(data, entry.address, await organizationOf());
+            holder = await holderOf(entry.address);
         } catch (err) {
             return `${lead}, and looking up the user who holds it failed (${(err as Error).message}), so nothing was `
                 + `sent. ${fixFor(entry.computed !== undefined)}`;
@@ -695,15 +735,17 @@ async function mailOnlyAddresses(
     organizationOf: OrganizationOf,
 ): Promise<ReadonlySet<string>> {
     const mailOnly = new Set<string>();
-    for (const entry of addressed) {
-        if (entry.computed !== undefined) continue;
-        if (namesAddressAsUserId(entry) || !data) {
+    const written = addressed.filter((entry) => entry.computed === undefined);
+    const bare = written.filter((entry) => !namesAddressAsUserId(entry));
+    const holderOf = data && holderLookup(data, bare.map((entry) => entry.address), organizationOf);
+    for (const entry of written) {
+        if (namesAddressAsUserId(entry) || !holderOf) {
             mailOnly.add(entry.recipient);
             continue;
         }
         let holder: string | undefined;
         try {
-            holder = (await holderOf(data, entry.address, await organizationOf())).id;
+            holder = (await holderOf(entry.address)).id;
         } catch {
             holder = undefined;
         }

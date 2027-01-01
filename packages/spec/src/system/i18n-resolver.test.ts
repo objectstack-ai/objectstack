@@ -21,7 +21,7 @@ import {
   resolveBundleLocale,
   resolveLocaleAmong,
 } from './i18n-resolver';
-import { PLATFORM_LOCALE_TAGS } from './platform-locales';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales';
 // #14253 — the dataset fixture is PARSED by the authoring schema rather than
 // hand-shaped, so a translator addressing a member name the schema does not
 // carry cannot pass here.
@@ -3644,13 +3644,18 @@ describe('translateObject system-field label fallback', () => {
     expect((zh.fields as any).owner_id.label).toBe('负责人');
     const ja = translateObject(contract, undefined, { locale: 'ja' });
     expect((ja.fields as any).created_by.label).toBe('作成者');
+    const fr = translateObject(contract, undefined, { locale: 'fr-FR' });
+    expect((fr.fields as any).created_by.label).toBe('Créé par');
+    // Traditional Chinese has a row of its own, so its readers are not handed the Simplified one (#47374).
+    const hant = translateObject(contract, undefined, { locale: 'zh-TW' });
+    expect((hant.fields as any).owner_id.label).toBe('負責人');
   });
 
   it('keeps English labels for en and unknown locales', () => {
     const en = translateObject(contract, undefined, { locale: 'en' });
     expect((en.fields as any).owner_id.label).toBe('Owner');
-    const fr = translateObject(contract, undefined, { locale: 'fr-FR', fallbackChain: [] });
-    expect((fr.fields as any).owner_id.label).toBe('Owner');
+    const th = translateObject(contract, undefined, { locale: 'th', fallbackChain: [] });
+    expect((th.fields as any).owner_id.label).toBe('Owner');
   });
 
   it('never overrides an author-customized system-field label', () => {
@@ -3775,6 +3780,18 @@ describe('translateObject localises every platform-injected column', () => {
       owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
+  });
+
+  // A platform language with no row here is served the English label, whatever
+  // the project ships (objectstack#47374).
+  it('every injected column has a label of its own in every platform language', () => {
+    const rows = new Set(BUILTIN_SYSTEM_FIELD_LABEL_LOCALES.map((code) => platformLocaleTagOf(code)));
+    expect(PLATFORM_LOCALE_TAGS.filter((tag) => !rows.has(tag))).toEqual([]);
+    for (const locale of PLATFORM_LOCALE_TAGS) {
+      if (locale === 'en') continue;
+      const fields = translateObject(doc, undefined, { locale, fallbackChain: [] }).fields as Record<string, any>;
+      for (const [name, def] of Object.entries(injected)) expect(fields[name].label, `${locale} ${name}`).not.toBe(def.label);
+    }
   });
 
   it('translates no label of an app\'s own owning_business_unit_id: the platform adds no such column', () => {

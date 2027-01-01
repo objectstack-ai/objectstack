@@ -25,6 +25,7 @@ import {
   countUntranslated,
   readDeclaredStack,
   readTranslationAt,
+  referencedKeys,
   referencedObjects,
   translatableEntries,
   withPackageManifests,
@@ -145,6 +146,26 @@ describe('referencedObjects', () => {
   });
 });
 
+describe('referencedKeys', () => {
+  it("marks a referenced object's own texts, not what the package declares on it", () => {
+    const own = { ...STACK, views: [{ name: 'all_users', object: 'sys_user', type: 'grid', label: 'All users' }] };
+    const user = { name: 'sys_user', label: 'User', fields: { email: { type: 'text', label: 'Email' } } };
+    const entries = collectExpectedEntries({ ...own, objects: [...own.objects, user] });
+    const keys = referencedKeys(entries, collectExpectedEntries(own), ['sys_user']);
+    expect(keys).toContain('objects.sys_user.label');
+    expect(keys).toContain('objects.sys_user.fields.email.label');
+    const views = entries.map((e) => e.path.join('.')).filter((key) => key.startsWith('objects.sys_user._views.'));
+    expect(views.length).toBeGreaterThan(0);
+    for (const key of views) expect(keys).not.toContain(key);
+    expect([...keys].every((key) => key.startsWith('objects.sys_user.'))).toBe(true);
+
+    const rows = buildTranslationRows(entries, {}, null, 'vi-VN', keys);
+    expect(rows.filter((row) => row.referenced).map((row) => row.key).sort()).toEqual(
+      translatableEntries(entries).map((e) => e.path.join('.')).filter((key) => keys.has(key)).sort(),
+    );
+  });
+});
+
 describe('readDeclaredStack', () => {
   type Doc = Record<string, unknown>;
   /** `byPackage[pkg][type]` holds `{ code, effective }` layers; `platform[name]` a platform object's. */
@@ -194,15 +215,17 @@ describe('readDeclaredStack', () => {
     };
     const fake = fakeClient({ 'com.example.crm': crm }, { sys_user: { code: { name: 'sys_user', label: 'User', fields: {} }, effective: { name: 'sys_user', label: 'User', fields: {} } } });
     const progress: Array<[number, number]> = [];
-    const { stack, requests } = await readDeclaredStack(fake.client, ['com.example.crm'], (done, total) => progress.push([done, total]));
+    const { stack, own, referenced, requests } = await readDeclaredStack(fake.client, ['com.example.crm'], (done, total) => progress.push([done, total]));
 
     const objects = stack.objects as Doc[];
     expect(objects[0]).toEqual(declared);
     expect((stack.views as Doc[])[0]).toMatchObject({ name: 'all_open', object: 'repair_ticket' });
     // The owner the platform injects points at the user object, which is walked too.
     expect(objects.map((o) => o.name).at(-1)).toBe('sys_user');
-    // 16 list reads, 11 item reads, 1 platform object.
-    expect(requests).toBe(16 + 11 + 1);
+    expect(referenced).toEqual(['sys_user']);
+    expect(own).toEqual({ ...stack, objects: objects.slice(0, -1) });
+    // 17 list reads, 11 item reads, 1 platform object.
+    expect(requests).toBe(17 + 11 + 1);
     expect(fake.calls).toHaveLength(requests);
     expect(fake.calls).toContain('layered object sys_user ');
     expect(fake.peak()).toBeLessThanOrEqual(DECLARED_STACK_READ_CONCURRENCY);

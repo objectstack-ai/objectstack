@@ -13,6 +13,10 @@
  * The record is then linked to a record that nobody chose. In strict mode
  * the server refuses each of them itself. Measured on MySQL 8.0.
  *
+ * [#47224, #47313] It also cuts a text to the length of its column, so a record
+ * is stored under a key that nobody was told, or linked to another record. A
+ * lookup that holds several ids is one text of JSON, which a cut breaks.
+ *
  * `sql-driver-federated-key-text.ts` reads the catalog and asks here, before the
  * statement, for a row's own id and for every field that holds a related
  * record's id. Any other field is a quantity, and is stored as the server has it.
@@ -65,6 +69,43 @@ export function outsideRange(value: unknown, range: StoredRange): 'max_value' | 
   const units = BigInt(significant.slice(0, kept).padEnd(kept, '0') || '0') + (significant.charAt(kept) >= '5' ? 1n : 0n);
   const signed = sign === '-' ? -units : units;
   return signed < range.least || signed > range.most ? past : undefined;
+}
+
+/** The most a text column holds, in characters or in bytes. */
+export interface TextLength {
+  readonly most: number;
+  readonly bytes: boolean;
+  /** Holds text, whose spaces at the end are cut in every mode; bytes are not. */
+  readonly text: boolean;
+}
+
+/**
+ * The length of a text column by the catalog's `DATA_TYPE`, `CHARACTER_MAXIMUM_LENGTH`
+ * and `CHARACTER_SET_NAME`; `undefined` for another column, an `enum` included, and
+ * where the catalog gives none. A `char` counts characters. A `text` counts the bytes
+ * of its own character set, and a binary column those of `spoken`, the session's
+ * `character_set_connection`, in which MySQL stores a text there: four `\u00e9` fit a
+ * `varbinary(4)` over latin1, and two over UTF-8. The bytes of UTF-8 are known here;
+ * for another set, or none, no text is judged longer than its characters.
+ */
+export function mysqlTextLength(
+  type: string, length: number | string | null, charset: string | null | undefined, spoken: string | null | undefined,
+): TextLength | undefined {
+  if (length == null || !/char|binary|text|blob/i.test(type)) return undefined;
+  const text = !/binary|blob/i.test(type);
+  return { most: Number(length), text, bytes: (!text || /text/i.test(type)) && /^utf8/i.test((text ? charset : spoken) ?? '') };
+}
+
+/** Whether MySQL, without strict mode, cuts `value` in a column of `length`, as strict mode refuses it. A number is stored as its text, and `json` says that any value is. */
+export function isCut(value: unknown, length: TextLength, json = false): boolean {
+  if (value == null || (!json && !['string', 'number', 'bigint'].includes(typeof value))) return false;
+  const text = json ? JSON.stringify(value) : String(value);
+  let end = text.length;
+  while (length.text && text[end - 1] === ' ') end -= 1;
+  // A character is one or two units, and a unit is at most three bytes.
+  if (end * (length.bytes ? 3 : 1) <= length.most) return false;
+  const kept = text.slice(0, end);
+  return (length.bytes ? Buffer.byteLength(kept) : [...kept].length) > length.most;
 }
 
 /** How a door stores its rows: a statement for each, or one for several. */

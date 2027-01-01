@@ -243,6 +243,13 @@ export default withSharedTestLimits(defineConfig({
       // the #4567 regression (croner rejecting the expression envelope) is
       // reproduced by the actual scheduler rather than by a double.
       { find: '@objectstack/service-job', replacement: path.resolve(__dirname, '../services/service-job/src/index.ts') },
+      // Dev-only: kernel-stop-writers-before-database.test.ts stops a kernel that
+      // holds the REAL `AuditPlugin`, so what its `destroy()` still writes is the
+      // checkout's. Anchored: the package publishes only its root entry.
+      {
+        find: /^@objectstack\/plugin-audit$/,
+        replacement: path.resolve(__dirname, '../plugins/plugin-audit/src/index.ts'),
+      },
       // Dev-only: packages-knowledge-source-gate.test.ts drives the package
       // duplicate and the `/meta` save over the REAL `KnowledgeServicePlugin`
       // (ADR-0161 K4, guard two), so the verdict each door words is the

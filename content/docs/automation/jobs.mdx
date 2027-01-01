@@ -152,7 +152,16 @@ accepts exactly these:
   it into the platform's expression envelope, and the cron adapter hands the
   source string to the cron engine.
 - **`interval`** — `intervalMs` is a positive integer in **milliseconds**. A
-  fixed delay between fires, not an aligned wall-clock schedule.
+  fixed delay between fires, not an aligned wall-clock schedule. The runs count
+  from the moment the job was first registered: with an hour's interval first
+  registered at 10:07, they are due at 11:07, 12:07 and so on. A restart, a run
+  started by hand or a second server moves none of them, and a changed
+  `intervalMs` counts from the same moment. A run that came due while no server
+  was running is not made up for at the next start; the next one runs when it is
+  due. For a scheduled flow it stands in the run history as `missed`. The
+  in-memory adapters keep nothing across a restart, so there an interval counts
+  from each start, and a server restarted more often than the interval never runs
+  the job.
 - **`once`** — `at` is an ISO 8601 datetime. A `once` job whose time has already
   passed when it is registered simply never fires.
 

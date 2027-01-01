@@ -44,6 +44,7 @@ import path from 'path';
 import { SourceMap } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { formatZodError } from '@objectstack/spec';
+import { missingHelperSentence, nameMistypedFieldTypes } from './config-load-typo.js';
 
 /** The bundle bundle-require evaluated: its path on disk and its text. */
 export interface EvaluatedConfigBundle {
@@ -232,18 +233,48 @@ export class ConfigLoadRefusalError extends Error {
  *   ✗ list.columns: `columns` mixes field-name strings and column objects, and one list takes one spelling: …
  *     ✗ list.columns.0: Invalid input: expected string, received object
  * ```
+ *
+ * A mistyped field type is named with the nearest one, and when it is the only
+ * issue the location is that `type`'s own (#47350).
  */
-export function configLoadRefusal(
+export async function configLoadRefusal(
   error: Error & { issues: unknown[] },
   configPath: string,
   bundle: EvaluatedConfigBundle | undefined,
   cwd: string,
-): ConfigLoadRefusalError {
+): Promise<ConfigLoadRefusalError> {
   const location = locateConfigLoadZodError(error.stack, bundle, cwd);
+  const { issues, position } = location
+    ? await nameMistypedFieldTypes(error.issues, location)
+    : { issues: error.issues, position: undefined };
+  const { line, column } = position ?? location ?? {};
   const where = location
-    ? `${displayPath(location.file, cwd)}:${location.line}:${location.column}`
+    ? `${displayPath(location.file, cwd)}:${line}:${column}`
     : `${displayPath(configPath, cwd)} (loading it threw; the stack does not say which module)`;
   const label = location?.helper ? `${location.helper} validation failed` : undefined;
-  const block = formatZodError(error as unknown as Parameters<typeof formatZodError>[0], label);
+  const block = formatZodError({ issues } as unknown as Parameters<typeof formatZodError>[0], label);
   return new ConfigLoadRefusalError(`${where} · ${block}`, error);
+}
+
+/**
+ * The refusal for a call of a helper that does not exist, thrown while the
+ * config loaded (#47350), or `undefined` when the stack or the source cannot
+ * tell which call it was: the engine's own error is then left as it is.
+ *
+ * ```text
+ * src/objects/company.object.ts:35:19 · Field.txet is not a function. Did you mean 'Field.text'?
+ * ```
+ */
+export async function missingHelperRefusal(
+  error: TypeError,
+  bundle: EvaluatedConfigBundle | undefined,
+  cwd: string,
+): Promise<ConfigLoadRefusalError | undefined> {
+  const location = locateConfigLoadZodError(error.stack, bundle, cwd);
+  const sentence = location ? await missingHelperSentence(error, location) : undefined;
+  if (!location || !sentence) return undefined;
+  return new ConfigLoadRefusalError(
+    `${displayPath(location.file, cwd)}:${location.line}:${location.column} · ${sentence}`,
+    error,
+  );
 }

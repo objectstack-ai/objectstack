@@ -249,7 +249,8 @@ describe('the page refuses a submit that leaves a required row empty', () => {
     await userEvent.click(agree);
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
 
-    expect(await screen.findByText('Required: Priority')).toBeInTheDocument();
+    expect(await screen.findByText('Priority is required')).toBeInTheDocument();
+    expect(document.querySelectorAll('[id$="-error"]')).toHaveLength(1);
     expect(writes).toHaveLength(0);
   });
 

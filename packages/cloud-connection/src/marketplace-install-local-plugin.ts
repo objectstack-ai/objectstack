@@ -482,7 +482,7 @@ import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } f
 // [#42515] The organization customization package, checked whole before its first write.
 import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, declareFileDependencies, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody, plannedObjectsOf,
-    removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence, type DeclaredFileDependencies,
+    removeCreatedPair, fileItemTerms, undoneDetails, undoSentences, wasLiveSentence, type DeclaredFileDependencies,
 } from './marketplace-install-local-pair-check.js';
 import {
     checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody,
@@ -7449,7 +7449,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     mode: 'publish',
                     packageId: manifestId,
                     ...planned,
-                    ...replacesLiveFields(entry.type),
+                    ...fileItemTerms(entry.type),
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
@@ -7713,7 +7713,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     mode: 'publish',
                     packageId: manifestId,
                     inheritedGrantObjects: check.inheritedGrantObjects, requestObjectExtensions: requestObjectExtensionsOf(items),
-                    ...replacesLiveFields(entry.type), ...(userId ? { actor: userId } : {}),
+                    ...fileItemTerms(entry.type), ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
             } catch (err: any) {

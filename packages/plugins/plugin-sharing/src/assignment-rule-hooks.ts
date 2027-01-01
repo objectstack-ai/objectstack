@@ -197,8 +197,9 @@ export async function assignmentRuleRowIssues(
   }
 
   const object = present(row.object_name);
+  let schema: unknown;
   if (object !== null && typeof engine.registry?.getObject === 'function') {
-    const schema = engine.registry.getObject(object);
+    schema = engine.registry.getObject(object);
     if (!schema) {
       issues.push({ field: 'object_name', code: 'reference_not_found', message: `There is no object named '${object}'.` });
     } else if (resolveInjectedColumnProvenance(schema, 'queue') !== 'injected-provisioned') {
@@ -233,7 +234,7 @@ export async function assignmentRuleRowIssues(
     }
   }
 
-  for (const refusal of assignmentExpressionRefusals({ criteria: entry.criteria, load: entry.load })) {
+  for (const refusal of assignmentExpressionRefusals({ criteria: entry.criteria, load: entry.load }, schema)) {
     if (issues.some((i) => i.field === refusal.field)) continue;
     issues.push({
       field: refusal.field,

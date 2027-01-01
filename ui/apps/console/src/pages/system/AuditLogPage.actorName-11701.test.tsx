@@ -27,7 +27,7 @@
  *  - a change by the seeded admin shows "Admin User", with the id on hover;
  *  - a user the engine could not resolve shows the id, never a blank;
  *  - a change no user made reads "System", with the principal on hover;
- *  - the drawer names the actor and keeps the full id;
+ *  - the drawer names the actor, prints no id, and copies it (objectstack#47393);
  *  - choosing the admin in the filter sends `user_id` equal to the admin's id,
  *    and the admin's row is listed;
  *  - removing the chosen user removes the filter.
@@ -158,12 +158,20 @@ describe('AuditLogPage — the actor is named (objectui#11701)', () => {
     expect(within(cell).getByText('System')).toHaveAttribute('title', 'svc:nightly_sync');
   });
 
-  it('names the actor in the drawer and keeps the full id', async () => {
+  it('names the actor in the drawer; the id is not printed and can be copied', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
     render(<MemoryRouter><AuditLogPage /></MemoryRouter>);
     fireEvent.click(await rowOf('account'));
     const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).getByText('Admin User')).toBeInTheDocument();
-    expect(within(drawer).getByText(ADMIN.id)).toBeInTheDocument();
+    const actor = within(drawer).getByText('Actor').parentElement as HTMLElement;
+    expect(within(actor).getByText('Admin User')).toBeInTheDocument();
+    expect(drawer).not.toHaveTextContent(ADMIN.id);
+    await act(async () => {
+      fireEvent.click(within(actor).getByRole('button', { name: 'Copy record ID' }));
+    });
+    expect(writeText).toHaveBeenCalledWith(ADMIN.id);
+    expect(within(actor).getByRole('button', { name: 'Copied!' })).toBeInTheDocument();
   });
 });
 

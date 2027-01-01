@@ -94,6 +94,14 @@ describe('validateRlsPredicateEnforceability — predicates the runtime can only
     expect(explanationOf(RLS_PREDICATE_UNENFORCEABLE)).toMatch(/INTERPRETED/);
   });
 
+  it('[#47507] a negated test of the caller beside a bare field is quoted as what it is, never as always true', () => {
+    const findings = validateRlsPredicateEnforceability(policyWith('using', '!(current_user.is_guest == true) && record.is_public'));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ severity: 'error', rule: RLS_PREDICATE_UNENFORCEABLE });
+    expect(findings[0].message).toContain('the negated `current_user.is_guest == true` reads no field of the record');
+    expect(findings[0].message).not.toContain('always true');
+  });
+
   it.each([
     ['a cross-object path', "record.account.region == 'EU'"],
     ['arithmetic', 'amount + 1 > 2'],

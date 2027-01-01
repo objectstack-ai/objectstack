@@ -1028,6 +1028,14 @@ interface CurrentUserLocalization {
     locale: string;
     /** The reference time zone. Always a string — the cascade's floor is `UTC`. */
     timezone: string;
+    /**
+     * [#47387] The organization's own language: `localization.locale` when
+     * somebody set it, else the app's `i18n.defaultLocale`. Not `locale`, which
+     * is the caller's. The console opens a new language-tagged record on it.
+     * `undefined` when neither names one or the setting cannot be read: a guess
+     * would be offered as the organization's choice.
+     */
+    organizationLocale?: string;
 }
 
 /**
@@ -1106,20 +1114,21 @@ async function resolveCurrentUserLocalization(
     const i18n = (() => {
         try { return ctx.getService<unknown>('i18n'); } catch { return undefined; }
     })();
-    // Rung 2 needs no read, so it is known before the reads leave: the
-    // organization's language is asked for only when the request names no
-    // language the app lists, and then beside the other two reads, not after
-    // them (the console races this endpoint on a first visit).
+    // Rung 2 needs no read. The organization's language is always asked for: the
+    // answer carries it as `organizationLocale` whichever rung decides `locale`
+    // (#47387), and it goes beside the other two reads, not after them (the
+    // console races this endpoint on a first visit).
     const requested = requestedServedLocale(input.acceptLanguage, i18n);
     const [stored, deployment, organization] = await Promise.all([
         storedSignedInUserLocale(ql, userId, ctx.logger, held),
         resolveLocalizationContext({ ql, settings, organizationId: tenantId, userId }),
-        requested ? undefined : organizationDefaultLocale(settings, i18n, tenantId, ctx.logger),
+        organizationDefaultLocale(settings, i18n, tenantId, ctx.logger),
     ]);
     return {
         currency: deployment.currency,
         locale: stored ?? requested ?? organization ?? deployment.locale,
         timezone: deployment.timezone,
+        organizationLocale: organization,
     };
 }
 
@@ -1511,6 +1520,7 @@ export function registerCurrentUserEndpoints(
             currency: localization.currency ?? null,
             locale: localization.locale,
             timezone: localization.timezone,
+            organizationLocale: localization.organizationLocale ?? null,
         };
         // [#27627] Read by every renderer on every load, and per caller (the
         // user's own `locale`, their tenant's defaults): `private, no-cache`

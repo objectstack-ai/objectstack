@@ -1215,6 +1215,10 @@ const ru = {
         columnEveryTable: "Этот столбец должен быть в каждой выбранной таблице.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Сначала выберите объект.",
+      fieldsMissing: "У этого объекта нет следующих полей: {{fields}}. Измените условие перед сохранением.",
+    },
     sharingRule: {
       record_unit: "Подразделение из записи",
       record_unit_and_below: "Подразделение из записи и подчинённые",
@@ -1239,6 +1243,11 @@ const ru = {
         decides: "Кто может изменять поле «{{field}}», тот решает, кому видна запись.",
         editRights: "Посмотреть права на изменение этого поля в наборах разрешений",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Потоки согласования проектируются в App Studio.",
+      assignmentRule: "Правила назначения из приложений проектируются в App Studio.",
     },
   },
 };

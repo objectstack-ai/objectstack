@@ -41,7 +41,7 @@
  * branch — keyed on a change of record — is not entered for the record already
  * on screen.
  *
- * `onDirtyChange` and `saved` are the same two functions for the life of the
+ * `onDirtyChange`, `saved` and `reload` are the same functions for the life of the
  * component (a state value that is never set, closing over refs and a state
  * setter), so a host may name them in a dependency list without resting on a
  * memo's identity (AGENTS.md #10).
@@ -65,6 +65,11 @@ export interface RecordInvalidation {
    * dirty and replays a held re-read once (the write's own bus echo included).
    */
   saved: () => void;
+  /**
+   * The user gave up their input for the record as it is stored (the conflict
+   * dialog's **Load their version**): re-reads now, dirty or not.
+   */
+  reload: () => void;
 }
 
 /**
@@ -96,10 +101,10 @@ export function useRecordInvalidation(
     }
     setRefetch((n) => n + 1);
   }, [busNonce]);
-  // Created once, as a state value that is never set: both close over the refs
+  // Created once, as a state value that is never set: all close over the refs
   // above and the state setter, none of which change for the life of the
-  // component, so the two functions are the same two for its whole life.
-  const [handlers] = useState<Pick<RecordInvalidation, 'onDirtyChange' | 'saved'>>(() => {
+  // component, so the functions are the same for its whole life.
+  const [handlers] = useState<Pick<RecordInvalidation, 'onDirtyChange' | 'saved' | 'reload'>>(() => {
     const replayHeld = () => {
       if (!heldRef.current) return;
       heldRef.current = false;
@@ -113,6 +118,11 @@ export function useRecordInvalidation(
       saved: () => {
         dirtyRef.current = false;
         replayHeld();
+      },
+      reload: () => {
+        dirtyRef.current = false;
+        heldRef.current = false;
+        setRefetch((n) => n + 1);
       },
     };
   });

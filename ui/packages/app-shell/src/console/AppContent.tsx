@@ -18,7 +18,7 @@ import { FormCompanyFieldHost } from '../views/consoleFormCompanyField.js';
 import { UnitCompanyChangeHost } from '../views/UnitCompanyChangeHost.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
-import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type RecordSaveFeedback } from '@object-ui/react';
+import { useActionRunner, useGlobalUndo, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type RecordSaveFeedback } from '@object-ui/react';
 import { useRecordApprovals, openApprovalOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage as buildRecordSaveMessage } from '@object-ui/i18n';
 import type { AppAccessVerdict, ConnectionState } from '@object-ui/data-objectstack';
@@ -42,6 +42,7 @@ import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-
 import { RecordDuplicateContext, useRecordDuplicateNotice, type OpenRecordDuplicate } from '../views/recordDuplicateHost.js';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
+import { toastUndoFailure } from '../hooks/undoToast.js';
 import { isWorkbenchApp } from './workbenchApp.js';
 import { WORKBENCH_HOME_ROUTE } from './workbench/workbenchApp.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
@@ -789,15 +790,25 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // objectstack#29102 — and the create form beside them (`/apps/setup/OBJECT/
   // new`), which a member reached the same way. It names no record, so no
   // inbox link lands on it.
+  //
+  // objectstack#47411 — and Setup's own dashboards, pages, reports and
+  // component pages (`dashboard/NAME`, `page/NAME`, `report/NAME`,
+  // `component/NS/NAME`): each is a menu entry of the Setup app and names no
+  // record, so a member the app refuses gets the refusal there too.
   const isSetupRootRoute = location.pathname === '/apps/setup' || location.pathname === '/apps/setup/';
   const [appSubRoot, appSubPage] = appSubPath.split('/');
   const isSettingsOrMarketplaceRoute =
     appSubRoot === 'system' && (appSubPage === 'settings' || appSubPage === 'marketplace');
   const isSetupObjectCollectionRoute = isSetupRoute && isObjectCollectionAppRoute(appSubPath, hostRoutePaths);
+  const isSetupMenuPageRoute = isSetupRoute && ['dashboard', 'page', 'report', 'component'].includes(appSubRoot);
   const appSurfaceAwaitsVerdict =
     !!appName &&
     !matchedApp &&
-    (isMetadataRoute || isSetupRootRoute || isSettingsOrMarketplaceRoute || isSetupObjectCollectionRoute);
+    (isMetadataRoute ||
+      isSetupRootRoute ||
+      isSettingsOrMarketplaceRoute ||
+      isSetupObjectCollectionRoute ||
+      isSetupMenuPageRoute);
 
   // Post-publish readiness: when a requested app isn't in the loaded metadata,
   // re-check ONCE (the registry can lag a beat behind a publish) before
@@ -1010,12 +1021,6 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
 
   const { execute: executeAction, runner } = useActionRunner();
 
-  // objectui#2269 — bridge every dataSource write (create/update/delete →
-  // MutationEvent) onto the invalidation bus, ONCE for the whole console.
-  // Readers (record detail, related lists, count badges) refetch in place;
-  // nothing is remounted for a data refresh.
-  useMutationInvalidationBridge(dataSource);
-
   // objectui#11080 — both toasts read the session's language: the words around
   // the operation's description are pack keys beside `actions.undo`, and the
   // description itself is interpolated unchanged.
@@ -1040,6 +1045,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
       toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
+    onError: (_op, error) => toastUndoFailure(t, error),
   });
 
   useEffect(() => {

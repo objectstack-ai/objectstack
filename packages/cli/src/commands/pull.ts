@@ -116,8 +116,8 @@ export default class Pull extends Command {
     }
     if (edited.length > 0) {
       printWarning('These scripts changed on the server, and the files take them from `logic/`, so the change is not in the files. If somebody pushed a newer `logic/`, get it with git and pull again. If somebody edited the script, carry over what you want to keep, then push: a push puts the text from `logic/` back.');
-      for (const { what, type, name, from, source } of edited) {
-        const file = join(dirname(stateFile), `${id}.scripts`, `${name}.${type}.js`);
+      for (const { key, what, from, source } of edited) {
+        const file = join(dirname(stateFile), `${id}.scripts`, `${key.slice(key.indexOf('/') + 1).replace(/[^\p{L}\p{N}_-]/gu, '.')}.${key.slice(0, key.indexOf('/'))}.js`);
         if (source !== null) {
           mkdirSync(dirname(file), { recursive: true });
           writeFileSync(file, source);

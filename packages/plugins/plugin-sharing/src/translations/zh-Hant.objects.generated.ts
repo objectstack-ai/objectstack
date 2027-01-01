@@ -18,7 +18,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "共用明細",
     pluralLabel: "共用明細",
-    description: "共用給擁有者以外人員的記錄，每筆授權一列。",
+    description: "哪些記錄共用給了擁有者以外的人，每筆授權一列。只能檢視：有人共用記錄，或共用規則生效時自動產生。",
     fields: {
       id: {
         label: "共用 ID"
@@ -89,7 +89,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "還沒有共用出去的記錄",
+          message: "有人共用記錄，或共用規則生效後，這裡會自動出現。想知道一筆記錄共用給了誰、是怎麼共用的，來這裡查。"
+        }
       },
       granted_to_me: {
         label: "授予我的"
@@ -399,7 +403,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "條件",
-        help: "此規則接收哪些新記錄；留空則接收所有未被先前規則接收的新記錄。以針對記錄的運算式撰寫，例如 record.priority == \"high\"。"
+        help: "此規則接收哪些新記錄；留空則接收所有未被先前規則接收的新記錄。也可以寫成針對記錄的運算式，例如 record.priority == \"high\"。"
       },
       sort_order: {
         label: "順序",
@@ -427,7 +431,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "未完成工作",
-        help: "選擇「負載最少」時必填：哪些記錄算作成員的未完成工作，以針對記錄的運算式撰寫，例如 record.status != \"closed\"。"
+        help: "選擇「負載最少」時必填：哪些記錄算作成員的未完成工作。也可以寫成針對記錄的運算式，例如 record.status != \"closed\"。"
       },
       active: {
         label: "啟用",

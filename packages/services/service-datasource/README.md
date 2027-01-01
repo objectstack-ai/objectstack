@@ -74,6 +74,8 @@ contributes a **Datasources** entry to the Setup app's `group_integrations_dev` 
 slot (→ the engine route `…/metadata/datasource`), where
 the list/create/edit/test/**sync objects**/delete UI lives. Runtime records are
 persisted to `sys_metadata` and restored (pools rehydrated) on restart.
+The start waits only for the pools of datasources that hold the app's own data;
+every other one connects beside it.
 
 ## Exports
 

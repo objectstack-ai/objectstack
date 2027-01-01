@@ -130,6 +130,7 @@ import { registerMetadataInspector } from '../metadata-admin/inspector-registry'
 import { FlowPreview } from '../metadata-admin/previews/FlowPreview';
 import { FlowInspector } from '../metadata-admin/inspectors/FlowInspector';
 import { t, tFormat } from '../metadata-admin/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The source under test reaches these dynamic imports (the command palette's
 // record preview, the drafts panel's lint, the code editor): their first load
 // is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
@@ -231,6 +232,23 @@ describe('Flows — Save and Cancel in the top bar, live at once (objectstack#36
     expect(nodeLabel('start'), 'the live row holds the edit').toBe('Kick-off');
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull());
     expect(toast.success).toHaveBeenCalledWith(tFormat('engine.studio.save.done', 'en', { items: FLOW.label }), { id: 'studio-save' });
+  }, 30_000);
+
+  it('a switched-off flow is told as saved and not running, never as live; it stays switched off (objectstack#47388)', async () => {
+    server.active.set(`flow/${FLOW.name}`, { ...JSON.parse(JSON.stringify(FLOW)), status: 'obsolete' });
+    mount();
+    await screen.findByTestId('auto-tab-canvas', undefined, { timeout: 8000 });
+    await waitFor(() => expect(statusText()).toHaveTextContent(en('engine.studio.auto.disabled')), { timeout: 8000 });
+    await editStartLabel('Kick-off');
+    await screen.findByTestId('studio-save');
+    await pressStudioSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(toast.success).toHaveBeenCalledWith('Saved: Notify owner (switched off; it runs once you switch it on)', { id: 'studio-save' });
+    expect(nodeLabel('start')).toBe('Kick-off');
+    expect(server.active.get(`flow/${FLOW.name}`)?.status).toBe('obsolete');
+    // The Chinese row, from the namespace's lazily loaded catalogue.
+    const zh = await loadStudioCatalogue('zh-CN');
+    expect(zh['engine.studio.save.savedOff']).toBe('已保存：{items}（已停用，启用后才会运行）');
   }, 30_000);
 
   // objectstack#45022 — Run as needs no Source tab.

@@ -408,6 +408,7 @@ export class SuspensionModule {
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
             resolveSuspensionChainForCancel: (...a) => this.admission.resolveSuspensionChainForCancel(...a),
             getRun: (...a) => this.getRun(...a),
+            readNodeExecutors: () => this.readExtensions().readNodeExecutors(),
             askResumeJudges: (...a) => askResumeJudges.call({
                 nodeExecutors: this.readExtensions().readNodeExecutors(),
                 nodeTypeVocabularySealed: this.readExtensions().isNodeTypeVocabularySealed(),

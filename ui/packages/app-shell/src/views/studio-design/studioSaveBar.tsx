@@ -69,8 +69,12 @@ export const STUDIO_SAVE_TOAST_ID = 'studio-save';
 
 /** What one buffer's Save did. */
 export type StudioSaveResult =
-  /** The item was written and is live. */
-  | { kind: 'saved' }
+  /**
+   * The item was written and is live. `off`: it is switched off, so nothing of
+   * it runs until it is switched on, and the toast says that instead of "live"
+   * (objectstack#47388).
+   */
+  | { kind: 'saved'; off?: boolean }
   /** The server refused it; `reason` is the author sentence shown on the page too. */
   | { kind: 'refused'; reason: string }
   /** The author was asked and chose not to send it (a confirmation declined). */
@@ -227,6 +231,7 @@ export function useStudioSaveCoordinator(locale: string): StudioSaveCoordinator 
       return;
     }
     const saved: string[] = [];
+    const savedOff: string[] = [];
     const refused: Array<{ label: string; reason: string }> = [];
     try {
       for (const entry of entries) {
@@ -236,7 +241,7 @@ export function useStudioSaveCoordinator(locale: string): StudioSaveCoordinator 
         } catch (e) {
           result = { kind: 'refused', reason: e instanceof Error ? e.message : String(e) };
         }
-        if (result.kind === 'saved') saved.push(entry.label);
+        if (result.kind === 'saved') (result.off ? savedOff : saved).push(entry.label);
         else if (result.kind === 'refused') refused.push({ label: entry.label, reason: result.reason });
       }
     } finally {
@@ -246,14 +251,21 @@ export function useStudioSaveCoordinator(locale: string): StudioSaveCoordinator 
     }
     const sep = t('engine.studio.save.itemSeparator', locale);
     const names = (labels: string[]) => [...new Set(labels)].join(sep);
+    const offLine = () => tFormat('engine.studio.save.savedOff', locale, { items: names(savedOff) });
     if (refused.length > 0) {
       const lines = refused.map((r) => tFormat('engine.studio.save.refusedLine', locale, { item: r.label, reason: r.reason }));
       if (saved.length > 0) lines.push(tFormat('engine.studio.save.savedLine', locale, { items: names(saved) }));
+      if (savedOff.length > 0) lines.push(offLine());
       toast.error(tFormat('engine.studio.save.refused', locale, { items: names(refused.map((r) => r.label)) }), {
         description: lines.join('\n'),
       });
     } else if (saved.length > 0) {
-      toast.success(tFormat('engine.studio.save.done', locale, { items: names(saved) }), { id: STUDIO_SAVE_TOAST_ID });
+      toast.success(tFormat('engine.studio.save.done', locale, { items: names(saved) }), {
+        id: STUDIO_SAVE_TOAST_ID,
+        ...(savedOff.length > 0 ? { description: offLine() } : {}),
+      });
+    } else if (savedOff.length > 0) {
+      toast.success(offLine(), { id: STUDIO_SAVE_TOAST_ID });
     }
   }, [dirtyEntries, locale, readDirty, rendersSettled]);
   const cancel = React.useCallback(() => {

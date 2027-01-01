@@ -2,7 +2,7 @@
 
 /**
  * [ADR-0171 D2, D6] The functions in a syncable package's `logic/` folder that
- * its hooks and actions name in `handler`.
+ * its hooks, its actions and the script steps of its flows name in `handler`.
  *
  * Such a definition has two forms. Its file says `handler: checkDays` with
  * `capabilities` beside it; the environment stores the `body` that `os build`
@@ -18,13 +18,16 @@ import { join } from 'node:path';
 import { bundledScriptHeader, type BundledScriptOrigin } from '@objectstack/spec/data';
 import { bodyChecksum } from '../utils/body-maps.js';
 import { SYNCED_PACKAGE_LAYOUT, bundleHandlers, type BundledHandler, type LogicExport } from '../utils/bundle-handlers.js';
+import type { StoredItem } from './documents.js';
+import { scriptSteps } from './flow-steps.js';
 import type { Document } from './package-source.js';
 import type { SyncedType } from './synced-types.js';
 
 type Value = Record<string, unknown>;
+type Path = Array<string | number>;
 
-/** The types whose definition may name a function, and the slot its script runs in. */
-export const HANDLER_TYPES = ['hook', 'action'] as const satisfies readonly SyncedType[];
+/** The types whose definition may name a function: a hook and an action in `handler`, a flow in the `config.handler` of a script step. */
+export const HANDLER_TYPES = ['hook', 'action', 'flow'] as const satisfies readonly SyncedType[];
 type HandlerType = (typeof HANDLER_TYPES)[number];
 
 export const takesHandler = (type: SyncedType): type is HandlerType => (HANDLER_TYPES as readonly SyncedType[]).includes(type);
@@ -32,39 +35,82 @@ export const takesHandler = (type: SyncedType): type is HandlerType => (HANDLER_
 /** The value `handler` has where a file is read: the function's file and name, `logic/rules.ts#checkDays`. */
 export const handlerValue = ({ file, name }: BundledScriptOrigin): string => `${file}#${name}`;
 
-/** The function a document names, or undefined when its script, if any, is text. */
-export function handlerOf(doc: Pick<Document, 'type' | 'value'> | undefined): BundledScriptOrigin | undefined {
-  const handler = doc && takesHandler(doc.type) ? doc.value.handler : undefined;
-  if (typeof handler !== 'string') return undefined;
-  const at = handler.lastIndexOf('#');
-  return { file: handler.slice(0, at), name: handler.slice(at + 1) };
+/** A place of a definition that holds a script or names its function. */
+interface ScriptPlace {
+  /** `hook/check_days`, or `flow/count_days/compute` for a step. */
+  key: string;
+  /** Where the holder is in the definition. */
+  path: Path;
+  holder: Value;
+  /** The step, in a flow. */
+  step?: string;
 }
 
-/** The script of a stored hook or action, or undefined when it has none. */
-export function scriptOf(body: Value | undefined): string | undefined {
-  const script = body?.body as { language?: unknown; source?: unknown } | undefined;
+function placesOf({ type, name, value }: Document): ScriptPlace[] {
+  if (type === 'flow') return scriptSteps(value).map(({ id, path, config }) => ({ key: `flow/${name}/${id}`, path: [...path, 'config'], holder: config, step: id }));
+  return takesHandler(type) ? [{ key: `${type}/${name}`, path: [], holder: value }] : [];
+}
+
+/** A place that names a function, and the function. */
+export interface NamedFunction extends ScriptPlace {
+  from: BundledScriptOrigin;
+}
+
+/** The functions a document names. A script that is text is none. */
+export function functionsOf(doc: Document | undefined): NamedFunction[] {
+  return (doc ? placesOf(doc) : []).flatMap((place) => {
+    const { handler } = place.holder;
+    if (typeof handler !== 'string') return [];
+    const at = handler.lastIndexOf('#');
+    return [{ ...place, from: { file: handler.slice(0, at), name: handler.slice(at + 1) } }];
+  });
+}
+
+const sourceIn = ({ body }: Value): string | undefined => {
+  const script = body as { language?: unknown; source?: unknown } | undefined;
   return script?.language === 'js' && typeof script.source === 'string' ? script.source : undefined;
+};
+
+/** The place `key` of a stored item: undefined when the item has none, and `source` is undefined when the place holds no script. */
+export function storedScript(item: Pick<StoredItem, 'type' | 'name' | 'body'> | undefined, key: string): { source: string | undefined } | undefined {
+  const place = item && placesOf({ type: item.type, name: item.name, value: item.body }).find((place) => place.key === key);
+  return place && { source: sourceIn(place.holder) };
 }
 
-/** The stored form of a definition that names a function, given the script made of it. */
-export function storedForm<D extends Pick<Document, 'type' | 'value'>>(doc: D, source: string): D {
-  const { handler: _handler, capabilities, memoryMb, timeoutMs, ...rest } = doc.value;
-  const limit = timeoutMs === undefined ? {} : { timeoutMs };
-  const body = { language: 'js', source, capabilities, ...limit, ...(memoryMb === undefined ? {} : { memoryMb }) };
-  return { ...doc, value: { ...rest, ...(doc.type === 'hook' ? limit : {}), body } };
+function withHolder(value: unknown, [step, ...rest]: Path, holder: Value): unknown {
+  if (step === undefined) return holder;
+  if (Array.isArray(value)) return value.map((el, i) => (i === step ? withHolder(el, rest, holder) : el));
+  return { ...(value as Value), [step]: withHolder((value as Value)[step], rest, holder) };
 }
 
-/** The file form of a stored definition, for a file that names a function. */
-export function fileForm(type: SyncedType, stored: Value, handler: BundledScriptOrigin): Value {
-  const { body, ...rest } = stored;
-  const { capabilities = [], memoryMb, timeoutMs } = (body ?? {}) as Value;
-  return {
-    ...rest,
-    handler: handlerValue(handler),
-    capabilities,
-    ...(memoryMb === undefined ? {} : { memoryMb }),
-    ...(type === 'hook' || timeoutMs === undefined ? {} : { timeoutMs }),
-  };
+/** The stored form of a definition: each function it names as the script that `sourceOf` has for its place. */
+export function storedForm<D extends Document>(doc: D, sourceOf: (key: string) => string): D {
+  const value = functionsOf(doc).reduce<unknown>((value, { key, path, holder }) => {
+    const { handler: _handler, capabilities, memoryMb, timeoutMs, ...rest } = holder;
+    const limit = timeoutMs === undefined ? {} : { timeoutMs };
+    const body = { language: 'js', source: sourceOf(key), capabilities, ...limit, ...(memoryMb === undefined ? {} : { memoryMb }) };
+    return withHolder(value, path, { ...rest, ...(doc.type === 'hook' ? limit : {}), body });
+  }, doc.value);
+  return { ...doc, value: value as Value };
+}
+
+/** A stored definition in the form of the file that `written` is read from: a script whose place names a function there is left out. */
+export function fileForm(stored: Document, written: Document): Value {
+  const now = new Map(placesOf(stored).map((place) => [place.key, place]));
+  return functionsOf(written).reduce<unknown>((value, { key, from }) => {
+    const place = now.get(key);
+    // A step that is gone, or that runs something else now, is a change of the flow.
+    if (!place || (stored.type === 'flow' && sourceIn(place.holder) === undefined)) return value;
+    const { body, ...rest } = place.holder;
+    const { capabilities = [], memoryMb, timeoutMs } = (body ?? {}) as Value;
+    return withHolder(value, place.path, {
+      ...rest,
+      handler: handlerValue(from),
+      capabilities,
+      ...(memoryMb === undefined ? {} : { memoryMb }),
+      ...(stored.type === 'hook' || timeoutMs === undefined ? {} : { timeoutMs }),
+    });
+  }, stored.value) as Value;
 }
 
 export interface MadeScript {
@@ -75,33 +121,35 @@ export interface MadeScript {
 }
 
 export interface MadeScripts {
-  /** By document key. */
+  /** By the place that names the function: `hook/check_days`, `flow/count_days/compute`. */
   scripts: Map<string, MadeScript>;
-  /** Why a script could not be made, complete on its own, by document key. */
+  /** Why a script could not be made, complete on its own, by the same key. */
   refusals: Array<{ key: string; message: string }>;
   /** What is said about one that could. */
   remarks: string[];
 }
 
-/** Bundle the function of each document that names one. Reads `packageDir/logic/` and runs nothing of it. */
+/** Bundle each function that a document names. Reads `packageDir/logic/` and runs nothing of it. */
 export async function makeScripts(packageDir: string, docs: ReadonlyMap<string, Document>): Promise<MadeScripts> {
   const made: MadeScripts = { scripts: new Map(), refusals: [], remarks: [] };
   // The bundler looks a function up by its identity. Nothing is loaded here, so each stands for one.
   const exports = new Map<unknown, LogicExport>();
-  const wanted: Record<`${HandlerType}s`, Value[]> = { hooks: [], actions: [] };
-  for (const doc of docs.values()) {
-    const from = handlerOf(doc);
-    if (!from) continue;
-    const wrong = doc.value.body !== undefined ? 'It holds a `body` and a `handler`: keep one of them.'
-      : !Array.isArray(doc.value.capabilities) ? "Add `capabilities` beside `handler`, for example `capabilities: ['api.read']`, or `capabilities: []` when the script uses nothing."
+  const wanted: Record<'hooks' | 'actions' | 'flowSteps', Value[]> = { hooks: [], actions: [], flowSteps: [] };
+  const origins = new Map<string, BundledScriptOrigin>();
+  for (const [doc, { key, holder, step, from }] of [...docs.values()].flatMap((doc) => functionsOf(doc).map((named) => [doc, named] as const))) {
+    const second = ['body', ...(step === undefined ? [] : ['function'])].find((other) => holder[other] !== undefined);
+    const wrong = second ? `It holds a \`${second}\` and a \`handler\`: keep one of them.`
+      : !Array.isArray(holder.capabilities) ? `Add \`capabilities\` beside \`handler\`, for example \`capabilities: ['${step === undefined ? 'api.read' : 'log'}']\`, or \`capabilities: []\` when the script uses nothing.`
         : !existsSync(join(packageDir, from.file)) ? `It names \`${from.name}\` in \`${from.file}\`, and there is no such file.` : undefined;
     if (wrong) {
-      made.refusals.push({ key: `${doc.type}/${doc.name}`, message: wrong });
+      made.refusals.push({ key, message: wrong });
       continue;
     }
     const handler = (): void => undefined;
     exports.set(handler, { file: join(packageDir, from.file), name: from.name });
-    wanted[`${doc.type as HandlerType}s`].push({ ...doc.value, handler });
+    origins.set(key, from);
+    if (step === undefined) wanted[doc.type === 'hook' ? 'hooks' : 'actions'].push({ ...holder, handler });
+    else wanted.flowSteps.push({ ...holder, name: `${doc.name}/${step}`, handler });
   }
   if (exports.size === 0) return made;
 
@@ -109,10 +157,10 @@ export async function makeScripts(packageDir: string, docs: ReadonlyMap<string, 
   const { bundling } = await bundleHandlers(wanted, join(packageDir, 'index.ts'), exports, SYNCED_PACKAGE_LAYOUT);
   for (const bundled of bundling.bundled) {
     const key = keyOf(bundled);
-    const text = scriptOf(bundled.definition as Value)!;
+    const text = sourceIn(bundled.definition as Value)!;
     const map = JSON.parse(bundled.map) as { mappings: string };
     made.scripts.set(key, {
-      source: `${bundledScriptHeader(handlerOf(docs.get(key))!)}\n${text}`,
+      source: `${bundledScriptHeader(origins.get(key)!)}\n${text}`,
       map: JSON.stringify({ ...map, mappings: `;${map.mappings}` }),
       bundled,
     });

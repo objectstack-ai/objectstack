@@ -169,8 +169,8 @@ describe('script retired branches, as a stored flow meets them (#4343)', () => {
         ['the example shape, payload in `inputs`', { actionType: 'email', inputs: { to: 'a@b.c' } }],
         ['an inline body', { script: 'return { ok: true };' }],
         ['the bare marker', { actionType: 'invoke_function' }],
-    ] as const)('%s no longer succeeds silently — it refuses, naming the callable it lacks', async (_name, config) => {
-        expect(() => engine.registerFlow('script_flow', scriptFlow({ ...config }))).toThrow(/config leaves out `function`/);
+    ] as const)('%s no longer succeeds silently — it refuses, naming the undeclared key', async (_name, config) => {
+        expect(() => engine.registerFlow('script_flow', scriptFlow({ ...config }))).toThrow(/Unrecognized key\(s\) on this script node config/);
         expect(await engine.getFlow('script_flow')).toBeNull();
     });
 

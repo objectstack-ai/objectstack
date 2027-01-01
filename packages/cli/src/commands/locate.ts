@@ -9,7 +9,7 @@ import { pushedMapsFolder } from '../sync/logic.js';
 
 export default class Locate extends Command {
   static override description =
-    'Find the source file and line of a failed hook, action or job in a server log. Reads the `[BodyRunner]` lines of the log and the source maps that `os build` wrote beside the artifact or `os push` kept in `.objectstack/sync`.';
+    'Find the source file and line of a failed hook, action, job or flow script in a server log. Reads the `[BodyRunner]` lines of the log and the source maps that `os build` wrote beside the artifact or `os push` kept in `.objectstack/sync`.';
 
   static override examples = [
     '$ os locate server.log',
@@ -42,7 +42,7 @@ export default class Locate extends Command {
     const folder = bodyMapsFolder(path.resolve(flags.artifact));
     const bodies = locateBodies(log, folder, pushedMapsFolder(process.cwd()));
     if (bodies.length === 0) {
-      printError('The log has no line of a failed hook, action or job with `at` and `checksum`.');
+      printError('The log has no line of a failed hook, action, job or flow script with `at` and `checksum`.');
       this.exit(1);
     }
     for (const { at, checksum, places } of bodies) {

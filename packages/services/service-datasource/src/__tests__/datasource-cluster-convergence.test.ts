@@ -61,6 +61,7 @@ import type {
 } from '../contracts/datasource-driver-factory.js';
 import type { DatasourceDraft } from '../contracts/index.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 
 type Row = Record<string, unknown>;
 
@@ -264,7 +265,7 @@ async function makeReplica(
   const factory = fakeFactory({ failWhen: opts.failWhen });
   const plugin = new DatasourceAdminServicePlugin({ driverFactory: factory, logger });
   await plugin.init(ctx);
-  await plugin.start(ctx);
+  await startAndConnect(plugin, ctx);
 
   return { service: service!, drivers, defs, evicted, factory, registry, logger, plugin, ctx };
 }

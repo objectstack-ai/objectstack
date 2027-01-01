@@ -781,6 +781,7 @@ runProjectCliOverridePreflight({
 //     until a later file moves the cut past it, and then reds the same way.
 const DECLARATION_READER_SLICE = 1;
 export const DECLARATION_READER_FILES = Object.freeze([
+  'src/sync/flow-scripts-47330.test.ts',
   'src/utils/typecheck-handlers.test.ts',
   'test/create-in-repo-scaffold-typechecks.test.ts',
   'test/generate-types-app-objects.test.ts',
@@ -1017,6 +1018,16 @@ export default withSharedTestLimits(defineConfig({
       {
         find: /^@objectstack\/service-record-context$/,
         replacement: path.resolve(__dirname, '../services/service-record-context/src/index.ts'),
+      },
+      // `setup-integrations-order.pin.test.ts` boots both to read the Setup menu
+      // entries they contribute (#47491): the verdict is about this checkout.
+      {
+        find: /^@objectstack\/service-knowledge$/,
+        replacement: path.resolve(__dirname, '../services/service-knowledge/src/index.ts'),
+      },
+      {
+        find: /^@objectstack\/service-segmenter$/,
+        replacement: path.resolve(__dirname, '../services/service-segmenter/src/index.ts'),
       },
       // `serve-capability-identity.test.ts` imports the package as the `print`
       // provider and constructs `PrintServicePlugin` to read its registered

@@ -6,8 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { isValueDomainMember } from '@objectstack/spec/browser-safe';
-
 /**
  * The stored shape of a quiet-hours window, as the messaging service reads it
  * (`parseQuietHours` / `quietHoursDeferral` in `@objectstack/service-messaging`):
@@ -81,22 +79,4 @@ export function runsPastMidnight(start: string, end: string): boolean {
 /** True when start and end are the same minute, which the service reads as no window at all. */
 export function isEmptyWindow(start: string, end: string): boolean {
   return timeInputValue(start) === timeInputValue(end);
-}
-
-let zoneListCache: readonly string[] | undefined;
-
-/**
- * The time zones the picker offers: UTC first, then every zone ICU lists
- * (`Intl.supportedValuesOf('timeZone')`), kept only where the spec's
- * `iana_time_zone` membership test agrees. The enumeration omits `UTC`, which
- * is why it is added. A runtime without `Intl.supportedValuesOf` offers UTC
- * alone; a stored zone is still shown.
- */
-export function quietHoursZones(): readonly string[] {
-  if (zoneListCache) return zoneListCache;
-  const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
-  const candidates = typeof supported === 'function' ? supported('timeZone') : [];
-  const listed = candidates.filter((zone) => zone !== 'UTC' && isValueDomainMember('iana_time_zone', zone));
-  zoneListCache = ['UTC', ...listed];
-  return zoneListCache;
 }

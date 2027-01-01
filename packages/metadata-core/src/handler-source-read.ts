@@ -3,7 +3,7 @@
 /**
  * Handler source is served to authors.
  *
- * The code of an action, a hook or a job (`body.source`) is authoring
+ * The code of an action, a hook, a job or a flow's script step (`body.source`) is authoring
  * material: the runtime that runs it reads it from the registry, and nothing a
  * caller does with a served document needs it. So every exit that serves such
  * a document to a caller serves the source to a caller who may author
@@ -29,6 +29,8 @@
  * whole document.
  */
 
+import { FLOW_REGION_SLOTS_BY_TYPE } from '@objectstack/spec/automation';
+
 type AnyRec = Record<string, unknown>;
 
 function isRec(value: unknown): value is AnyRec {
@@ -47,19 +49,30 @@ export const HANDLER_SOURCE_READ_CAPABILITIES: readonly string[] = Object.freeze
 /** The key of a script body that holds its text. */
 export const HANDLER_SOURCE_KEY = 'source';
 
+/** A step of a path in {@link HANDLER_SOURCE_PLACES}: each `script` step of a list of flow nodes, nested ones included. */
+export const FLOW_SCRIPT_STEPS = '[script]';
+
+/** How deep the walk of {@link FLOW_SCRIPT_STEPS} goes: the depth the flow contract itself reads steps to. */
+const MAX_FLOW_REGION_DEPTH = 32;
+
 /**
  * Where a document of each metadata type carries a script body: one path per
- * place, a key per step, `[]` for "each entry of this array". A type that is
- * not a key carries none.
+ * place, a key per step, `[]` for "each entry of this array", and
+ * {@link FLOW_SCRIPT_STEPS} for "each script step of this list of flow nodes".
+ * A type that is not a key carries none.
  *
  *  - `action`, `hook`, `job`: the document's own `body`.
  *  - `object`: the `body` of each of its `actions`.
+ *  - `flow`: the `config.body` of each `script` step (#47329). Every other node
+ *    type means something else by that key: a loop its steps, an `http` step
+ *    what it sends.
  */
 export const HANDLER_SOURCE_PLACES: Readonly<Record<string, ReadonlyArray<readonly string[]>>> = Object.freeze({
     action: Object.freeze([Object.freeze(['body'])]),
     hook: Object.freeze([Object.freeze(['body'])]),
     job: Object.freeze([Object.freeze(['body'])]),
     object: Object.freeze([Object.freeze(['actions', '[]', 'body'])]),
+    flow: Object.freeze([Object.freeze(['nodes', FLOW_SCRIPT_STEPS, 'config', 'body'])]),
 });
 
 /** Does a document of this metadata type have a place for a handler's source? */
@@ -110,6 +123,67 @@ function withoutOwnSource<T>(holder: T): T {
     return { ...holder, body } as T;
 }
 
+/** The keys of `config` that hold steps of their own on a node of this type, by the flow contract's table. */
+function stepListsOf(node: AnyRec): ReadonlyArray<{ readonly key: string }> {
+    return typeof node.type === 'string' && isRec(node.config) ? FLOW_REGION_SLOTS_BY_TYPE.get(node.type) ?? [] : [];
+}
+
+/** `items` through `serve`; the same array when no entry changed. */
+function mapped(items: readonly unknown[], serve: (item: unknown) => unknown): readonly unknown[] {
+    let changed = false;
+    const out = items.map((item) => {
+        const served = serve(item);
+        if (served !== item) changed = true;
+        return served;
+    });
+    return changed ? out : items;
+}
+
+/**
+ * A list of flow nodes with the script body at `path` under each `script` step
+ * served without its text, the steps inside a loop, a parallel branch or a
+ * `try_catch` included. Below the depth the contract reads, a container is
+ * served without its `config`: never unjudged.
+ */
+function withoutStepSources(nodes: unknown, path: readonly string[], depth = 0): unknown {
+    if (!Array.isArray(nodes)) return nodes;
+    return mapped(nodes, (node) => {
+        if (!isRec(node)) return node;
+        if (node.type === 'script') return withoutSourceAt(node, path);
+        const slots = stepListsOf(node);
+        if (slots.length === 0) return node;
+        if (depth >= MAX_FLOW_REGION_DEPTH) {
+            const { config: _unjudged, ...rest } = node;
+            return rest;
+        }
+        const region = (value: unknown): unknown => {
+            if (!isRec(value)) return value;
+            const served = withoutStepSources(value.nodes, path, depth + 1);
+            return served === value.nodes ? value : { ...value, nodes: served };
+        };
+        let config = node.config as AnyRec;
+        for (const { key } of slots) {
+            const held = config[key];
+            const served = Array.isArray(held) ? mapped(held, region) : region(held);
+            if (served !== held) config = { ...config, [key]: served };
+        }
+        return config === node.config ? node : { ...node, config };
+    });
+}
+
+/** The `script` steps of a list of flow nodes, nested ones included, in document order. */
+function scriptStepsOf(nodes: unknown, depth = 0): unknown[] {
+    if (!Array.isArray(nodes) || depth > MAX_FLOW_REGION_DEPTH) return [];
+    return nodes.flatMap((node) => {
+        if (!isRec(node)) return [];
+        if (node.type === 'script') return [node];
+        return stepListsOf(node).flatMap(({ key }) => {
+            const held = (node.config as AnyRec)[key];
+            return (Array.isArray(held) ? held : [held]).flatMap((region) => (isRec(region) ? scriptStepsOf(region.nodes, depth + 1) : []));
+        });
+    });
+}
+
 /**
  * `value` with the script body at `path` served without its text. The same
  * object when nothing along the path carries one.
@@ -118,16 +192,8 @@ function withoutSourceAt<T>(value: T, path: readonly string[]): T {
     const [step, ...rest] = path;
     // The last step names the body itself: its holder is `value`.
     if (rest.length === 0) return step === 'body' ? withoutOwnSource(value) : value;
-    if (step === '[]') {
-        if (!Array.isArray(value)) return value;
-        let changed = false;
-        const out = value.map((entry) => {
-            const served = withoutSourceAt(entry, rest);
-            if (served !== entry) changed = true;
-            return served;
-        });
-        return (changed ? out : value) as T;
-    }
+    if (step === FLOW_SCRIPT_STEPS) return withoutStepSources(value, rest) as T;
+    if (step === '[]') return (Array.isArray(value) ? mapped(value, (entry) => withoutSourceAt(entry, rest)) : value) as T;
     if (!isRec(value) || !(step in value)) return value;
     const served = withoutSourceAt(value[step], rest);
     return served === value[step] ? value : ({ ...value, [step]: served } as T);
@@ -137,6 +203,7 @@ function withoutSourceAt<T>(value: T, path: readonly string[]): T {
 function holdersAt(value: unknown, path: readonly string[]): unknown[] {
     const [step, ...rest] = path;
     if (rest.length === 0) return [value];
+    if (step === FLOW_SCRIPT_STEPS) return scriptStepsOf(value).flatMap((node) => holdersAt(node, rest));
     if (step === '[]') return Array.isArray(value) ? value.flatMap((entry) => holdersAt(entry, rest)) : [];
     return isRec(value) && step in value ? holdersAt(value[step], rest) : [];
 }

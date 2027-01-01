@@ -23,6 +23,7 @@ import type { MetadataClient } from '@object-ui/data-objectstack';
 import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { toast } from 'sonner';
 import type { UsePendingDraftsResult } from '../../preview/usePendingDrafts.js';
+import { usePublicFormLiveQuestion } from '../../preview/PublicFormLiveQuestion.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import type { DraftPublishOptions } from '../../preview/DraftChangesPanel.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
@@ -93,6 +94,8 @@ export function useStudioPublishAction({
   // The publish toast's way to the package's permission sets; set once the router's
   // navigate is in hand below.
   const openAccessRef = React.useRef<() => void>(() => {});
+  // objectstack#47493 — asked before the publish opens a public form.
+  const { confirm: confirmPublicForms, dialog: publicFormQuestion } = usePublicFormLiveQuestion();
 
   // `options` is the review sheet's (objectui#12929): its checked backfill
   // choices, or nothing.
@@ -141,6 +144,12 @@ export function useStudioPublishAction({
       );
     };
     try {
+      // objectstack#28562 — on a read-only base, its pair's drafts.
+      const publishTarget = pairId ?? packageId;
+      // objectstack#47493 — read now, not off the sheet: a draft saved since
+      // counts. Answered no, nothing is published and nothing is re-read.
+      const drafts = await shellClient.listDrafts({ packageId: publishTarget });
+      if (!(await confirmPublicForms(shellClient, drafts))) return;
       // objectui#10039 — through `MetadataClient`, not a bare `fetch`. The
       // route answers the runtime authoring gate's per-draft advisories on
       // each `published[]` element (objectstack#9343), and the client is the
@@ -150,8 +159,6 @@ export function useStudioPublishAction({
       // PR objectui#10038 made for the two sibling call sites.
       // objectui#12929 — the sheet's options ride only when it gave some, so an
       // unchecked publish is the very call it was before.
-      // objectstack#28562 — on a read-only base, its pair's drafts.
-      const publishTarget = pairId ?? packageId;
       const payload = (await (options
         ? shellClient.publishPackageDrafts(publishTarget, options)
         : shellClient.publishPackageDrafts(publishTarget))) as {
@@ -284,6 +291,7 @@ export function useStudioPublishAction({
     setPublishRefusals,
     setChangesOpen,
     setPublishNonce,
+    confirmPublicForms,
   ]);
-  return { openAccessRef, doPublish };
+  return { openAccessRef, doPublish, publicFormQuestion };
 }

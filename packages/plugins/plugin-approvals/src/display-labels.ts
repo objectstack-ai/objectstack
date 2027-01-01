@@ -91,3 +91,16 @@ export function slateLabelOf(labels: ReadonlyArray<string | null>): string | nul
   if (!labels.length || labels.some((label) => label === null)) return null;
   return labels.join(', ');
 }
+
+/**
+ * The `acted_as_label` of an action its actor took in their own slot: they
+ * stood in for nobody. The empty string, because null already means "not
+ * labelled yet" and the boot fill walks the nulls (`display-label-backfill.ts`).
+ */
+export const ACTED_FOR_THEMSELVES = '';
+
+/** One action, as its `acted_as_label` is decided: the slot it took and who took it. */
+export interface ActedAs {
+  readonly actedAs: string | null;
+  readonly actorId: string | null;
+}

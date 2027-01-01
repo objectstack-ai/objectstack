@@ -27,6 +27,7 @@
  * a status and a revision, never the value.
  */
 
+import { isCloudManaged } from '@objectstack/core';
 import {
     borrowedCredentialForms,
     CONNECTOR_ENV_CREDENTIALS_ENV,
@@ -534,14 +535,19 @@ export function isSuppliedByEnv(chain: ConnectorCredentialChain, ref: string): b
  * never a value — there is none. A name the platform owns, or a reference that is
  * no variable name, is answered with the one thing to do about it, another name: the environment is never read for it.
  * A name the operator cannot list is never offered to them to list. The reason never says whether a variable is set.
+ *
+ * On a cloud-managed deployment the answer is shorter: its reader administers the environment, not the server, so a
+ * stored value is the one place open to them. That holds for a name the environment is never read for too: the store
+ * takes a value under any declared reference.
  */
 export function missingCredentialReason(ref: string, vaultWired: boolean): string {
-    const unread = unreadEnvReferenceReason(ref);
-    if (unread !== undefined) return unread;
-    const vault = vaultWired ? ", or in the host's credential resolver" : '';
     const unlistable = unlistableConnectorEnvCredentialReason(ref);
     const unset = `credential ${shownCredentialReference(ref)} is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
         + `(PUT /api/v1/automation/connectors/credential-refs/${unlistable === undefined ? encodeURIComponent(ref) : ':ref'})`;
+    if (isCloudManaged()) return `${unset}; the instance materializes once it is set`;
+    const unread = unreadEnvReferenceReason(ref);
+    if (unread !== undefined) return unread;
+    const vault = vaultWired ? ", or in the host's credential resolver" : '';
     if (unlistable !== undefined) return `${unset}${vault}. ${unlistable}; the instance materializes once it is set`;
     const listed = readConnectorEnvCredentialList().names.has(ref);
     return `${unset} or as the environment variable '${ref}'${listed

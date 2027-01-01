@@ -46,7 +46,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface FavoriteItem {
-  /** Unique key, e.g. "object:contact" or "dashboard:sales_overview" or "nav:<navId>" */
+  /** Unique key, e.g. "object:contact" or "dashboard:sales_overview" or "nav:<app>:<navId>" */
   id: string;
   label: string;
   href: string;
@@ -61,9 +61,12 @@ export interface FavoriteItem {
    *   drawer's header (objectstack#37863), id `conversation:ID`. The sidebar
    *   row opens it in the drawer in place; `href` is its `/ai…` address, the
    *   fallback where no drawer can take it. It counts against the content cap.
-   * - `nav` — a sidebar navigation entry promoted to the "Pinned" position via
-   *   the in-tree pin toggle (see `useNavPins`). Excluded from Home/Starred and
-   *   from the generic sidebar Favorites list so it doesn't render twice.
+   * - `nav` — a sidebar navigation entry the member starred in its app (see
+   *   `useNavPins`), id `nav:APP:NAVID` with the app also in {@link app}
+   *   (objectstack#47342); one stored before that carries `nav:NAVID` and no
+   *   `app`, and is read as it is, never rewritten. An app's own sidebar draws
+   *   it in its pinned section; the workbench lists every app's. Excluded from
+   *   Home/Starred and from an app's own content rows.
    */
   type: 'object' | 'dashboard' | 'page' | 'report' | 'record' | 'view' | 'conversation' | 'nav';
   /** ISO timestamp of when the item was favorited */
@@ -86,6 +89,12 @@ export interface FavoriteItem {
    * tree node without leaking the synthesized favorite into other UIs.
    */
   navId?: string;
+  /**
+   * For `type === 'nav'` items: the app whose menu holds the entry, by its
+   * address segment (`/apps/SEGMENT`). Absent on a pin stored before
+   * objectstack#47342, whose app is read from its `href` (`navPinOwner`).
+   */
+  app?: string;
   /** For `type === 'conversation'` items: the conversation the drawer opens. */
   conversationId?: string;
   /** For `type === 'conversation'` items: the agent the conversation is with, by route name. */
@@ -124,8 +133,9 @@ interface FavoritesContextValue {
    */
   pinnedNavIds: Set<string>;
   /**
-   * Put the named nav pins in this order (objectui#12059). `navIds` lists the
-   * `navId`s of nav favorites as the user arranged them; they take the
+   * Put the named nav pins in this order (objectui#12059). `navIds` lists nav
+   * favorites as the user arranged them, each by its favorite `id` or by its
+   * `navId` (the first favorite of that `navId`); they take the
    * positions those favorites already hold, in the order given, so a pin that
    * is not named (one another app's sidebar draws, say) and every content
    * favorite keep their places. An id with no nav favorite is ignored.
@@ -155,8 +165,11 @@ const LEGACY_NAV_PINS_KEY = 'objectui-nav-pins';
  * favorites list shows the count against it (objectstack#39947).
  */
 export const MAX_FAVORITES = 20;
-/** Independent cap for nav-pin favorites — they live in a separate bucket. */
-const MAX_NAV_PINS = 20;
+/**
+ * Independent cap for nav-pin favorites — they live in a separate bucket. The
+ * workbench's full list shows their count against it (objectstack#47342).
+ */
+export const MAX_NAV_PINS = 20;
 
 /**
  * Enforce per-bucket caps while preserving order within each bucket. Content
@@ -255,15 +268,36 @@ export function withEvictionUndone(items: FavoriteItem[], eviction: FavoriteEvic
 }
 
 /**
- * `items` with the nav favorites named by `navIds` put in that order, in the
- * positions they already hold; `items` itself when nothing moves.
+ * `items` with the nav favorites named by `navIds` (favorite ids, else nav
+ * ids) put in that order, in the positions they already hold; `items` itself
+ * when nothing moves.
  */
 function withNavPinOrder(items: FavoriteItem[], navIds: string[]): FavoriteItem[] {
+  const byId = new Map<string, FavoriteItem>();
   const byNavId = new Map<string, FavoriteItem>();
   for (const f of items) {
-    if (f.type === 'nav' && f.navId && !byNavId.has(f.navId)) byNavId.set(f.navId, f);
+    if (f.type !== 'nav') continue;
+    if (!byId.has(f.id)) byId.set(f.id, f);
+    if (f.navId && !byNavId.has(f.navId)) byNavId.set(f.navId, f);
   }
-  return withNamedOrder(items, navIds, byNavId);
+  const ids = navIds.map((key) => (byId.has(key) ? key : (byNavId.get(key)?.id ?? key)));
+  return withNamedOrder(items, ids, byId);
+}
+
+/** The app a nav pin names: the one it records, else the one its address names. */
+function navPinApp(pin: FavoriteItem): string | undefined {
+  return pin.app ?? /^\/apps\/([^/?#]+)/.exec(pin.href ?? '')?.[1];
+}
+
+/**
+ * Whether two nav pins are of one entry: the same `navId`, in the same app
+ * where both name one (objectstack#47342: two apps may use one id).
+ */
+function isSameNavPin(a: FavoriteItem, b: FavoriteItem): boolean {
+  if (a.id === b.id) return true;
+  if (a.navId !== b.navId) return false;
+  const [appA, appB] = [navPinApp(a), navPinApp(b)];
+  return appA === undefined || appB === undefined || appA === appB;
 }
 
 /**
@@ -473,11 +507,9 @@ export function FavoritesProvider({ children }: FavoritesProviderProps) {
         // THIS organization's copy, so the push-back below can only carry this
         // organization's own extras into its row (objectstack#36244).
         const local = loadFavorites(userId, orgId);
-        const remoteNavIds = new Set(
-          sane.filter(f => f.type === 'nav' && f.navId).map(f => f.navId!),
-        );
+        const remotePins = sane.filter(f => f.type === 'nav' && f.navId);
         const localNavExtras = local.filter(
-          f => f.type === 'nav' && f.navId && !remoteNavIds.has(f.navId),
+          f => f.type === 'nav' && f.navId && !remotePins.some(pin => isSameNavPin(pin, f)),
         );
 
         let merged = sane;

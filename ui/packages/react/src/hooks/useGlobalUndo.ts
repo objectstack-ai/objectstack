@@ -38,6 +38,12 @@ export interface UseGlobalUndoOptions {
    * is off both stacks. Without it the refusal rejects the `undo` / `redo` call.
    */
   onConflict?: (op: UndoableOperation) => void;
+  /**
+   * Callback when the write of an undo or redo failed for any other reason: a
+   * refusal (403), a server fault, no network (objectstack#47536). The record
+   * is as it was. Without it the failure rejects the `undo` / `redo` call.
+   */
+  onError?: (op: UndoableOperation, error: unknown) => void;
 }
 
 function getSnapshot() {
@@ -113,15 +119,31 @@ function inTurn(run: () => Promise<void>): Promise<void> {
   return turn;
 }
 
-function runStep(optionsRef: OptionsRef, mode: 'undo' | 'redo'): Promise<void> {
+/** Undo `own` when it is given, else the newest operation of the stack `mode` names. */
+function runStep(optionsRef: OptionsRef, mode: 'undo' | 'redo', own?: UndoableOperation): Promise<void> {
   return inTurn(async () => {
-    const op = mode === 'undo' ? globalUndoManager.popUndo() : globalUndoManager.popRedo();
+    if (own && globalUndoManager.hasNewerUndo(own)) {
+      // A newer change of the same record stands on this one. Nothing is sent,
+      // and both stay on the stack for Ctrl+Z to undo in their order.
+      const { onConflict } = optionsRef.current;
+      if (!onConflict) throw new Error('A newer change of the same record is not undone.');
+      onConflict(own);
+      return;
+    }
+    const op = own
+      ? globalUndoManager.takeUndo(own)
+      : mode === 'undo' ? globalUndoManager.popUndo() : globalUndoManager.popRedo();
     if (!op) return;
     let answer: unknown;
     try {
       answer = await executeOp(optionsRef, op, mode);
     } catch (err) {
-      if (!isConcurrentUpdateError(err)) throw err;
+      if (!isConcurrentUpdateError(err)) {
+        const { onError } = optionsRef.current;
+        if (!onError) throw err;
+        onError(op, err);
+        return;
+      }
       globalUndoManager.discard(op);
       const { onConflict } = optionsRef.current;
       if (!onConflict) throw err;
@@ -198,8 +220,12 @@ function registerKeyboardInstance(optionsRef: OptionsRef): () => void {
  * target is an `input`, `textarea`, `select` or contenteditable region is left
  * to that field: nothing is popped and the default is not prevented.
  *
- * The returned `undo` / `redo` (e.g. a toast's Undo button) always run through
- * THIS instance's `dataSource` and callbacks.
+ * The returned `undo` / `redo` / `undoOperation` always run through THIS
+ * instance's `dataSource` and callbacks. `undo` takes the newest operation of
+ * the shared stack, as Ctrl+Z does. `undoOperation` takes the one it is given,
+ * and is what a toast's Undo button calls (objectstack#47537): it does nothing
+ * when that operation is already undone, and calls `onConflict` without a write
+ * when a newer change of the same record is not undone.
  *
  * An undo or redo of an update is a guarded write: it sends the version the
  * record was left at as `If-Match`, so a change made to the record since is
@@ -226,10 +252,14 @@ export function useGlobalUndo(options: UseGlobalUndoOptions = {}) {
 
   const undo = useCallback(() => runUndo(optionsRef), []);
   const redo = useCallback(() => runRedo(optionsRef), []);
+  const undoOperation = useCallback(
+    (operation: UndoableOperation) => runStep(optionsRef, 'undo', operation),
+    [],
+  );
 
   // Registered once per mount, keyed on the ref and on no memoised identity, so
   // this instance's place in the keyboard order is its mount order.
   useEffect(() => registerKeyboardInstance(optionsRef), []);
 
-  return useMemo(() => ({ ...state, undo, redo }), [state, undo, redo]);
+  return useMemo(() => ({ ...state, undo, redo, undoOperation }), [state, undo, redo, undoOperation]);
 }

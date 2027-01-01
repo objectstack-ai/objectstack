@@ -84,7 +84,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Gestionado por",
-        help: "De dónde procede este webhook: Administrador = creado en Setup o mediante la API; Paquete = copia de un webhook integrado en una aplicación, dejada por una versión anterior (ya no se crean); Plataforma = reservado.",
+        help: "De dónde procede este webhook: Administrador = creado en Configuración o mediante la API; Paquete = copia de un webhook integrado en una aplicación, dejada por una versión anterior (ya no se crean); Plataforma = reservado.",
         options: {
           platform: "Plataforma",
           package: "Paquete",

@@ -115,6 +115,10 @@ const buildFindings = (...objects: unknown[]) => {
 
 const dump = (r: unknown) => JSON.stringify(r, null, 2);
 
+/** A build finding's `path` as the door re-spells it: the top-level index by the object's name. */
+const asAtDoor = <T extends { path: string }>(fs: readonly T[], objects: readonly unknown[]): T[] =>
+  fs.map((f) => ({ ...f, path: f.path.replace(/^objects\[(\d+)\]/, (_, i) => `objects.${(objects[Number(i)] as { name: string }).name}`) }));
+
 describe('#22032 pass 2 — the object door gives the build\'s field-rule-slot verdict', () => {
   it('needs no registry change: `validateStackExpressions` is already on the object door', () => {
     expect(runtimeAuthoringRulesFor('object').map((r) => r.name)).toContain('validateStackExpressions');
@@ -128,7 +132,7 @@ describe('#22032 pass 2 — the object door gives the build\'s field-rule-slot v
       const errs = expressionFindings(result.errors);
       const where = `object 'fx_field' · field 'name' ${slot}`;
       expect(errs, dump(result)).toHaveLength(1);
-      expect(errs[0]).toMatchObject({ severity: 'error', where, path: where });
+      expect(errs[0]).toMatchObject({ severity: 'error', where, path: `objects.fx_field.fields.name.${slot}` });
       expect(errs[0]!.message).toContain(subject);
     });
   }
@@ -155,7 +159,7 @@ describe('#22032 pass 2 — the object door gives the build\'s field-rule-slot v
 
       // Non-vacuous: the build refuses each of them.
       expect(atBuild.length, dump(slots)).toBeGreaterThan(0);
-      expect(atDoor, dump(slots)).toEqual(atBuild);
+      expect(atDoor, dump(slots)).toEqual(asAtDoor(atBuild, [body]));
     }
   });
 

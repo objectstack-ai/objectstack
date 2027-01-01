@@ -3,7 +3,7 @@
 /**
  * What a host draws at the bottom of an app's sidebar (objectstack#36739).
  *
- * The console's is the administrator's 「Get started n/m」 pill: the first-run
+ * The console's is the administrator's 「Initial setup n/m」 pill: the first-run
  * checklist's progress, in every app, opening the list in place. The host
  * decides who sees it and when it stands aside; the sidebar only gives it the
  * place, so the shell names no product feature here (ADR-0060).

@@ -21,7 +21,8 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "LICENSE-MIT"
+    "LICENSE-MIT",
+    "LICENSE-UNICODE.txt"
   ],
   "scripts": {
     "build": "tsc && vite build && node scripts/build-css.mjs",

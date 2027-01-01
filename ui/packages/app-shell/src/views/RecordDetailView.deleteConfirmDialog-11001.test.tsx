@@ -99,6 +99,7 @@ type Pack = {
     deleteConfirmButton: string;
     deletedNamed: string;
     movedToRecycleBinNamed: string;
+    recycleBin: string;
     deleteSuccess: string;
   };
   console: { objectView: { bulkDeleteConfirm: string } };
@@ -624,6 +625,37 @@ describe('record page Delete on a task the member owns goes through the owner do
     await waitFor(() => expect(dataSource.delete).toHaveBeenCalledTimes(1));
     expect(dataSource.delete).toHaveBeenCalledWith(TASK, TASK_ID, { onRecycleBinEntry: expect.any(Function) });
     expect(door).not.toHaveBeenCalled();
+  });
+
+  it('the toast opens this object\'s recycle bin for its manager who can open Setup, and for nobody else (objectstack#47369)', async () => {
+    const deleteAs = async (extra: object, grants: object) => {
+      const { dataSource } = doorDataSource({ id: RECORD_ID, name: 'Intro call', owner_id: 'u1' });
+      dataSource.delete = vi.fn(async (_r: string, _id: string, o?: { onRecycleBinEntry?: (id: string) => void }) => {
+        o?.onRecycleBinEntry?.('rb1');
+        return true;
+      });
+      dataSource.restoreRecycleBinEntry = vi.fn(async () => ({}));
+      await mountAs(
+        { ...member({ [OBJECT_NAME]: { ...GRANTS, allowDelete: true, ...grants } as never }), ...extra },
+        dataSource, OBJECT_NAME, RECORD_ID, OBJECTS,
+      );
+      await overflowItems();
+      await confirmDelete();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+      return (toast.success as any).mock.calls[0][1];
+    };
+    const setup = { systemPermissions: ['setup.access'] };
+
+    const undoOnly = await deleteAs(setup, { allowRestoreOwnDeleted: true });
+    expect(undoOnly.cancel).toBeUndefined();
+    expect(undoOnly.action).toBeDefined();
+    cleanup();
+    vi.mocked(toast.success).mockClear();
+
+    const manager = await deleteAs(setup, { manageRecycleBin: true });
+    expect(manager.cancel.label).toBe(EN.objectActions.recycleBin);
+    act(() => manager.cancel.onClick());
+    await waitFor(() => expect(currentPath()).toContain('/apps/setup/component/data/recycle-bin'));
   });
 
   it('CONTROL: an object with no owner door keeps the generic delete — offered with the grant, absent without', async () => {

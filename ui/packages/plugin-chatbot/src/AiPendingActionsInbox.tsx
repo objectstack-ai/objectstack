@@ -82,6 +82,7 @@ import {
 import {
   isLapsedPendingAction,
   isPendingActionLapsedConflict,
+  LAPSED_REJECTION_REASON,
   PENDING_ACTION_SESSION_REQUIRED_REASON,
 } from './pendingActionLapse';
 import { outcomeSentenceOf } from './approvalOutcome';
@@ -235,33 +236,58 @@ function isLapsedConflict(err: unknown): boolean {
   return isPendingActionLapsedConflict(status, body);
 }
 
+/** The `error.details` of a refused decision's body, or `{}` when it carries none. */
+function errorDetailsOf(err: unknown): { reason?: unknown; pendingAction?: unknown } {
+  const { body } = (err ?? {}) as { body?: unknown };
+  const error = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+  const details = error && typeof error === 'object' ? (error as { details?: unknown }).details : undefined;
+  return details && typeof details === 'object' ? details : {};
+}
+
+/**
+ * True when the item was approved and ran, and the execution failed: the
+ * approval is spent (objectstack#32603). A refusal that decided nothing
+ * carries no `pendingAction`.
+ */
+function isSpentApproval(err: unknown): boolean {
+  const { pendingAction } = errorDetailsOf(err);
+  return Boolean(pendingAction) && typeof pendingAction === 'object';
+}
+
 /**
  * The words for a refused decision: the localized sentence when the server
  * said why in `error.details.reason` and this inbox knows that reason, else
  * the server's own message as `usePendingActions` read it.
  */
 function decisionErrorMessage(err: unknown, t: InboxTranslate): string {
-  if (err instanceof Error) {
-    const { body } = err as Error & { body?: unknown };
-    const error = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
-    const details = error && typeof error === 'object' ? (error as { details?: unknown }).details : undefined;
-    const reason = details && typeof details === 'object' ? (details as { reason?: unknown }).reason : undefined;
-    if (reason === PENDING_ACTION_SESSION_REQUIRED_REASON) return t('aiApprovals.sessionRequired');
-    // The item was approved and ran, and the execution failed: the approval is
-    // spent (objectstack#32603). Say so before the execution's own words,
-    // which are server-authored data, passed through as-is.
-    const spent = details && typeof details === 'object' && (details as { pendingAction?: unknown }).pendingAction;
-    if (spent && typeof spent === 'object') return `${t('aiApprovals.outcomeExecuteFailed')}: ${err.message}`;
-    return err.message;
-  }
-  return String(err);
+  if (!(err instanceof Error)) return String(err);
+  if (errorDetailsOf(err).reason === PENDING_ACTION_SESSION_REQUIRED_REASON) return t('aiApprovals.sessionRequired');
+  // Say that it failed while running before the execution's own words, which
+  // are server-authored data, passed through as-is.
+  if (isSpentApproval(err)) return `${t('aiApprovals.outcomeExecuteFailed')}: ${err.message}`;
+  return err.message;
 }
+
+/** What the server answered to the last decision made here, and the row it is about. */
+interface DecisionOutcome {
+  id: string;
+  kind: 'approve' | 'reject';
+  ok: boolean;
+  held?: boolean;
+  expired?: boolean;
+  /** The decision was answered with an error: `message` is the whole line. */
+  refused?: boolean;
+  message: string;
+}
+
+/** What a decision made here left on its row, for as long as the list has not said it itself. */
+type DecidedState = Pick<PendingActionRow, 'status' | 'rejection_reason'>;
 
 /**
  * The outcome line for a decision that met a lapsed item: not an error to fix
  * and not a rejection, so it reads "Expired" and why, in the neutral style.
  */
-function expiredOutcome(id: string, kind: 'approve' | 'reject', t: InboxTranslate) {
+function expiredOutcome(id: string, kind: 'approve' | 'reject', t: InboxTranslate): DecisionOutcome {
   return {
     id,
     kind,
@@ -305,8 +331,9 @@ export function AiPendingActionsInbox({
   const [rejectFor, setRejectFor] = React.useState<string | null>(null);
   const [rejectReason, setRejectReason] = React.useState('');
   const [busyId, setBusyId] = React.useState<string | null>(null);
-  const [mutationError, setMutationError] = React.useState<string | null>(null);
-  const [lastOutcome, setLastOutcome] = React.useState<{ id: string; kind: 'approve' | 'reject'; ok: boolean; held?: boolean; expired?: boolean; message?: string } | null>(null);
+  const [lastOutcome, setLastOutcome] = React.useState<DecisionOutcome | null>(null);
+  const [decided, setDecided] = React.useState<Record<string, DecidedState>>({});
+  const markDecided = (id: string, state: DecidedState) => setDecided((all) => ({ ...all, [id]: state }));
 
   const hookOptions: UsePendingActionsOptions = {
     apiBase,
@@ -326,10 +353,15 @@ export function AiPendingActionsInbox({
     return items.filter(r => r.status !== 'pending');
   }, [items, tab]);
 
-  const selected = React.useMemo<PendingActionRow | null>(
-    () => (openId ? items.find(r => r.id === openId) ?? null : null),
-    [openId, items],
-  );
+  // A decided action never waits again, but the list can go on saying it does:
+  // the read after the decision failed, or one that began before it answered
+  // late. So a row decided here offers no decision, and its panel reads as
+  // decided, until the list says how itself.
+  const selected = React.useMemo<PendingActionRow | null>(() => {
+    const row = openId ? items.find(r => r.id === openId) : undefined;
+    if (!row) return null;
+    return row.status === 'pending' ? { ...row, ...decided[row.id] } : row;
+  }, [openId, items, decided]);
   // The panel lies over the outcome line, so it closes once its row has left
   // the list (decided here or by somebody else). A read in flight and a failed
   // one keep the rows, and the panel with them.
@@ -339,9 +371,10 @@ export function AiPendingActionsInbox({
 
   const handleApprove = React.useCallback(async (id: string) => {
     setBusyId(id);
-    setMutationError(null);
+    setLastOutcome(null);
     try {
       const out = await approve(id);
+      markDecided(id, { status: out.status });
       // `held`: the approval was accepted, and a host policy holds the write
       // for an approver outside the conversation — nothing written yet, so
       // neither "Executed" nor a failure.
@@ -363,12 +396,12 @@ export function AiPendingActionsInbox({
       });
     } catch (err) {
       if (isLapsedConflict(err)) {
+        markDecided(id, { status: 'rejected', rejection_reason: LAPSED_REJECTION_REASON });
         setLastOutcome(expiredOutcome(id, 'approve', t));
         return;
       }
-      const msg = decisionErrorMessage(err, t);
-      setMutationError(msg);
-      setLastOutcome({ id, kind: 'approve', ok: false, message: msg });
+      if (isSpentApproval(err)) markDecided(id, { status: 'failed' });
+      setLastOutcome({ id, kind: 'approve', ok: false, refused: true, message: decisionErrorMessage(err, t) });
     } finally {
       setBusyId(null);
     }
@@ -376,26 +409,72 @@ export function AiPendingActionsInbox({
 
   const handleReject = React.useCallback(async (id: string, reason: string) => {
     setBusyId(id);
-    setMutationError(null);
+    setLastOutcome(null);
     try {
       await reject(id, reason.trim() || undefined);
+      markDecided(id, { status: 'rejected' });
       setLastOutcome({ id, kind: 'reject', ok: true, message: t('aiApprovals.statusRejected') });
       setRejectFor(null);
       setRejectReason('');
     } catch (err) {
       if (isLapsedConflict(err)) {
+        markDecided(id, { status: 'rejected', rejection_reason: LAPSED_REJECTION_REASON });
         setLastOutcome(expiredOutcome(id, 'reject', t));
         setRejectFor(null);
         setRejectReason('');
         return;
       }
-      const msg = decisionErrorMessage(err, t);
-      setMutationError(msg);
-      setLastOutcome({ id, kind: 'reject', ok: false, message: msg });
+      setLastOutcome({ id, kind: 'reject', ok: false, refused: true, message: decisionErrorMessage(err, t) });
     } finally {
       setBusyId(null);
     }
   }, [reject, t]);
+
+  // One line for what the server answered, drawn in the layer the person looks
+  // at: an open sheet hides everything below it, from assistive technology too.
+  // A sheet shows only the line of its own row; the others stay on the page.
+  let outcomeOver: 'page' | 'panel' | 'reject' = 'page';
+  if (lastOutcome?.kind === 'reject' && lastOutcome.id === rejectFor) outcomeOver = 'reject';
+  else if (lastOutcome && lastOutcome.id === selected?.id) outcomeOver = 'panel';
+
+  const decisionOutcome = lastOutcome ? (
+    <Alert variant={lastOutcome.ok || lastOutcome.expired ? 'default' : 'destructive'}>
+      {lastOutcome.refused ? (
+        <AlertCircle className="h-4 w-4" />
+      ) : lastOutcome.held || lastOutcome.expired ? (
+        <Clock className="h-4 w-4" />
+      ) : lastOutcome.ok ? (
+        <CheckCircle2 className="h-4 w-4" />
+      ) : (
+        <XCircle className="h-4 w-4" />
+      )}
+      {/* An action's own sentence may hold a word longer than a phone's line. */}
+      <AlertDescription className="[overflow-wrap:anywhere]">
+        {/*
+          One key with `{{id}}` and `{{message}}` holes, not an English
+          sentence assembled from fragments around a `<code>` element: word
+          order differs per locale, so the fragments could not be reordered.
+          The id keeps its truncation; it loses the monospace styling, which
+          is the deliberate cost of making the sentence translatable.
+        */}
+        {lastOutcome.refused
+          ? lastOutcome.message
+          : t(
+              lastOutcome.kind === 'approve'
+                ? 'aiApprovals.outcomeApprove'
+                : 'aiApprovals.outcomeReject',
+              { id: `${lastOutcome.id.slice(0, 8)}…`, message: lastOutcome.message },
+            )}
+      </AlertDescription>
+    </Alert>
+  ) : null;
+
+  const readFailure = error ? (
+    <Alert variant="destructive">
+      <AlertCircle className="h-4 w-4" />
+      <AlertDescription>{error.message}</AlertDescription>
+    </Alert>
+  ) : null;
 
   const body = (
     <div className="space-y-3">
@@ -419,52 +498,8 @@ export function AiPendingActionsInbox({
         </Button>
       </div>
 
-      {error ? (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error.message}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {mutationError ? (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{mutationError}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {lastOutcome && !mutationError ? (
-        <Alert variant={lastOutcome.ok || lastOutcome.expired ? 'default' : 'destructive'}>
-          {lastOutcome.held || lastOutcome.expired ? (
-            <Clock className="h-4 w-4" />
-          ) : lastOutcome.ok ? (
-            <CheckCircle2 className="h-4 w-4" />
-          ) : (
-            <XCircle className="h-4 w-4" />
-          )}
-          {/* An action's own sentence may hold a word longer than a phone's line. */}
-          <AlertDescription className="[overflow-wrap:anywhere]">
-            {/*
-              One key with `{{id}}` and `{{message}}` holes, not an English
-              sentence assembled from fragments around a `<code>` element: word
-              order differs per locale, so the fragments could not be reordered.
-              The id keeps its truncation; it loses the monospace styling, which
-              is the deliberate cost of making the sentence translatable.
-            */}
-            {t(
-              lastOutcome.kind === 'approve'
-                ? 'aiApprovals.outcomeApprove'
-                : 'aiApprovals.outcomeReject',
-              {
-                id: `${lastOutcome.id.slice(0, 8)}…`,
-                message:
-                  lastOutcome.message ??
-                  (lastOutcome.ok ? t('common.ok') : t('aiApprovals.statusFailed')),
-              },
-            )}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {readFailure}
+      {outcomeOver === 'page' ? decisionOutcome : null}
 
       {/*
         The empty state is an ANSWER ("nothing is waiting"), so it is shown
@@ -518,7 +553,7 @@ export function AiPendingActionsInbox({
             </TableHeader>
             <TableBody>
               {rows.map((row) => {
-                const isPending = row.status === 'pending';
+                const isPending = row.status === 'pending' && !decided[row.id];
                 const isBusy = busyId === row.id;
                 return (
                   <TableRow key={row.id}>
@@ -578,7 +613,7 @@ export function AiPendingActionsInbox({
 
         <div className="md:hidden space-y-2" data-testid="ai-inbox-cards">
           {rows.map((row) => {
-            const isPending = row.status === 'pending';
+            const isPending = row.status === 'pending' && !decided[row.id];
             const isBusy = busyId === row.id;
             return (
               <div key={row.id} className="rounded-md border p-3 space-y-2" data-testid={`ai-inbox-card-${row.id}`}>
@@ -764,6 +799,15 @@ export function AiPendingActionsInbox({
                 </div>
               ) : null}
 
+              {/* Right above the buttons the person pressed, so it is on screen; a
+                  list that could not be read again is part of the same answer. */}
+              {outcomeOver === 'panel' ? (
+                <>
+                  {decisionOutcome}
+                  {readFailure}
+                </>
+              ) : null}
+
               {selected.status === 'pending' ? (
                 <div className="pt-2 flex flex-wrap gap-2">
                   <Button
@@ -792,7 +836,7 @@ export function AiPendingActionsInbox({
 
       {/* Reject reason dialog (re-uses Sheet for portability) */}
       <Sheet open={!!rejectFor} onOpenChange={(o) => { if (!o) { setRejectFor(null); setRejectReason(''); } }}>
-        <SheetContent side="bottom" className="max-h-[40vh]">
+        <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto">
           <SheetHeader>
             <SheetTitle>{t('aiApprovals.rejectTitle')}</SheetTitle>
             <SheetDescription>{t('aiApprovals.rejectBody')}</SheetDescription>
@@ -805,6 +849,7 @@ export function AiPendingActionsInbox({
               rows={4}
               data-testid="ai-inbox-reject-reason"
             />
+            {outcomeOver === 'reject' ? decisionOutcome : null}
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => { setRejectFor(null); setRejectReason(''); }}>
                 {t('common.cancel')}

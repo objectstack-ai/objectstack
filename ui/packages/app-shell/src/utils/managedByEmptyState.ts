@@ -95,6 +95,27 @@ export function listToolbarDrawsAction(
 }
 
 /**
+ * objectstack#47492 — the one declared `list` action a system-kept page repeats
+ * in its empty state: a first step that only shows something and writes
+ * nothing. Named one by one, because no declaration says an action is safe:
+ * Preview Terms cuts a sentence the way knowledge search cuts it, which is how
+ * an administrator finds out whether a term is needed at all. An action that
+ * sends, issues or creates something never belongs here.
+ */
+const SAFE_FIRST_STEPS: ReadonlyMap<string, string> = new Map([['sys_search_term', 'preview_terms']]);
+
+/**
+ * The action {@link SAFE_FIRST_STEPS} names for this object, as the object
+ * declares it, or `undefined`. Whether this reader is offered it is the
+ * action's own gates, asked by the renderer that draws it.
+ */
+export function safeFirstStep<A>(objectName: string, actions: readonly A[] | null | undefined): A | undefined {
+  const name = SAFE_FIRST_STEPS.get(objectName);
+  if (!name || !Array.isArray(actions)) return undefined;
+  return actions.find((action: A) => (action as { name?: unknown } | null)?.name === name && actionRendersAt(action as never, 'list'));
+}
+
+/**
  * @param pageOffersCreate The list page offers a way to add a row: its generic
  *   New button, or a `list` action it draws
  *   ({@link listToolbarDrawsAction}). The `better-auth` arm's copy says rows

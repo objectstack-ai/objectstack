@@ -11,6 +11,8 @@ import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
+// The source loads these on demand; the first load is paid here, outside any test's clock.
+import '@objectstack/spec/kernel';
 import { ObjectFormDesigner } from './ObjectFormDesigner';
 import { toFormFieldType } from './formFieldType';
 import { t } from '../metadata-admin/i18n';
@@ -119,7 +121,7 @@ describe('ObjectFormDesigner — the canvas draws the record page\'s columns (#3
     );
     const control = screen.getByTestId('form-designer-group-columns-main');
     expect(control).toHaveAttribute('role', 'group');
-    expect(control).toHaveAccessibleName(t('engine.studio.designer.group.columnsLabel', 'en-US'));
+    expect(control).toHaveAccessibleName(t('engine.studio.designer.group.columnsOnRecordPage', 'en-US'));
     const auto = within(control).getByRole('button', { name: t('engine.studio.designer.group.columnsAuto', 'en-US') });
     expect(auto).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(control).getByRole('button', { name: t('engine.studio.designer.group.columnsTwo', 'en-US') }));

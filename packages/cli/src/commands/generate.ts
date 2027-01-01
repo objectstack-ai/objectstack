@@ -54,7 +54,7 @@ import {
 } from '@objectstack/spec/data';
 // #20197 — the namespace-prefix gate's own verdict, IMPORTED for the reason
 // the block above gives: `objectNameFor` asks it rather than restating it.
-import { validateObjectNamespacePrefix } from '@objectstack/spec/kernel';
+import { MANIFEST_ID_PATTERN, deriveNamespaceFromPackageId, validateObjectNamespacePrefix } from '@objectstack/spec/kernel';
 // #20215 — the collection key a type's items live under in a stack, the same
 // derivation the stack schema's own plural keys follow. Imported, not a second
 // table: `os init` wires, and `os g` looks up, exactly this key.
@@ -63,7 +63,8 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
 import { printHeader, printSuccess, printError, printInfo, printStep, printWarning, createTimer, isReportedError, CLI_ALIAS } from '../utils/format.js';
 import { metadataFileName } from '../utils/metadata-file-name.js';
 import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
-import { fillPackage, inPackageForm, packageFileName, packageToFill, syncablePackageAt, type PackageToFill } from '../sync/generate-into.js';
+import { fillPackage, inPackageForm, newPackage, packageFileName, packageToFill, syncablePackageAt, withPackageFiles, type PackageFile, type PackageToFill } from '../sync/generate-into.js';
+import { readPackageSource, stackOf } from '../sync/package-source.js';
 import { SyncStop } from '../sync/session.js';
 import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
 import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js';
@@ -2014,6 +2015,7 @@ async function runMetadataGeneration(
       for (const [key, gen] of Object.entries(GENERATORS)) {
         console.log(`    ${chalk.cyan(key.padEnd(12))} ${chalk.dim(gen.description)}`);
       }
+      console.log(`    ${chalk.cyan('package'.padEnd(12))} ${chalk.dim('A new syncable package, by its id')}`);
       console.log('');
       console.log(chalk.dim('  Usage: objectstack generate <type> <name>'));
       console.log(chalk.dim('  Example: objectstack generate object project'));
@@ -2177,7 +2179,7 @@ async function runMetadataGeneration(
     // — see `metadataFileName`, which carries why it is derived rather than
     // tabulated.
     const fileName = fill
-      ? packageFileName(fill, generator.itemName(name, namespace, bindings))
+      ? packageFileName(fill.row.type, generator.itemName(name, namespace, bindings))
       : metadataFileName(type, toSnakeCase(name));
     if (fileName === null) {
       // Unreachable for every registered generator, and pinned that way by
@@ -2228,23 +2230,27 @@ async function runMetadataGeneration(
     // every emission site of every generator (14 across 7 when it landed)
     // instead of one patch per site.
     const scaffold = generator.generate(name, namespace, bindings);
-    const content = fill ? inPackageForm(fill, scaffold) : scaffold;
+    const content = fill ? inPackageForm(fill.row.type, scaffold) : scaffold;
     const { binding, line: exportLine } = barrelExportLine(type, name, moduleSpecifier);
     // `os g form NAME --notify` (ruling D on #40329): the flow that tells
     // someone about each new submission, planned here with the form so every
     // check below covers both files. See `scaffold-form-notify.ts`.
+    const notifyFlowName = itemNameFor(`${toSnakeCase(name)}_notify`, namespace);
     const notify: FormNotifyPlan | undefined = flags.notify && type === 'form'
       ? planFormNotifyFlow({
         cwd: process.cwd(),
-        dir: GENERATORS.flow.defaultDir,
-        fileName: metadataFileName('flow', `${toSnakeCase(name)}_notify`) ?? `${toSnakeCase(name)}_notify.flow.ts`,
-        flowName: itemNameFor(`${toSnakeCase(name)}_notify`, namespace),
+        dir: fill ? path.join('packages', fill.local.id, 'flows') : GENERATORS.flow.defaultDir,
+        fileName: fill
+          ? packageFileName('flow', notifyFlowName)
+          : metadataFileName('flow', `${toSnakeCase(name)}_notify`) ?? `${toSnakeCase(name)}_notify.flow.ts`,
+        flowName: notifyFlowName,
         binding: scaffoldBinding('flow', `${name}_notify`),
         formName: generator.itemName(name, namespace, bindings),
         object: requireBinding('form', bindings, 'object'),
         requires: FLOW_SCAFFOLD_REQUIRES,
       })
       : undefined;
+    if (fill && notify) notify.content = inPackageForm('flow', notify.content);
 
     // ⛔ REFUSE rather than rewrite (#16541).
     //
@@ -2344,9 +2350,13 @@ async function runMetadataGeneration(
     }
 
     if (fill) {
-      const written = await orRefuse(fillPackage(fill, { name: fileName, exportName: binding, text: content }));
+      const written = await orRefuse(fillPackage(fill.local, [
+        { type: fill.row.type, name: fileName, exportName: binding, text: content },
+        ...(notify ? [{ type: 'flow' as const, name: path.basename(notify.filePath), exportName: notify.binding, text: notify.content }] : []),
+      ]));
       for (const { file, isNew } of written) printSuccess(`${isNew ? 'Created' : 'Updated'} ${file}`);
       reportFilledPackage(fill, { type, itemName: generator.itemName(name, namespace, bindings), navEntry: generator.navEntry?.(name, namespace) });
+      if (type === 'form') reportFormNextStep(requireBinding('form', bindings, 'object').name, notify?.flowName);
       return;
     }
 
@@ -2502,6 +2512,69 @@ async function runMetadataGeneration(
       await reportObjectTranslationNote(itemName, reach.configPath, [viewKey]);
     }
     reportGenerateLocaleHint(project.kind === 'loaded' ? project.config : undefined);
+}
+
+/** The object of a new syncable package when `--object` names none. */
+const FIRST_OBJECT = 'item';
+
+/**
+ * `os g package ID` (ADR-0171): a new syncable package, `packages/ID/`, that
+ * `os push` takes as it is. It holds one object, its list view and an app that
+ * opens it, the scaffolds `os g object`, `os g view` and `os g app` write.
+ */
+async function runPackageGeneration(
+  id: string | undefined,
+  flags: { dir?: string; output?: string; package?: string; object?: string; flow?: string; notify?: boolean; 'dry-run'?: boolean },
+): Promise<void> {
+  printHeader('Generate');
+  const usage = `\`${CLI_ALIAS} g package com.acme.leave\` writes \`packages/com.acme.leave/\`.`;
+  const unused = (['dir', 'output', 'package', 'flow', 'notify'] as const).find((key) => flags[key] !== undefined && flags[key] !== false);
+  if (unused) refuseGeneration(`\`${CLI_ALIAS} g package\` takes no --${unused}`, [usage, 'Nothing was written.']);
+  if (!id) refuseGeneration('a new package needs an id', [usage, 'Nothing was written.']);
+  if (!MANIFEST_ID_PATTERN.test(id)) {
+    refuseGeneration(`'${id}' is not a package id`, ["An id is lowercase words with dots between them, such as 'com.acme.leave'.", 'Nothing was written.']);
+  }
+  const namespace = deriveNamespaceFromPackageId(id);
+  if (!namespace) {
+    refuseGeneration(`no namespace can be made of '${id}'`, [
+      'The last part of the id becomes the start of each object name, so it needs a letter and one more letter or digit,',
+      "such as the `leave` of 'com.acme.leave'. Nothing was written.",
+    ]);
+  }
+  const first = flags.object ?? FIRST_OBJECT;
+  const refusal = nameCharsetRefusal(first) ?? validateObjectNamespacePrefix(objectNameFor(first, namespace), namespace);
+  if (refusal) refuseGeneration(`\`${first}\` is not a name for an object`, [refusal, 'Nothing was written.']);
+
+  const manifest = { id, namespace, version: '1.0.0', type: 'app', name: toTitleCase(id.slice(id.lastIndexOf('.') + 1)) };
+  const local = await orRefuse(newPackage(process.cwd(), manifest));
+  const fileOf = (type: 'object' | 'view' | 'app', name: string, bindings?: ScaffoldBindings): PackageFile => ({
+    type, name: packageFileName(type, GENERATORS[type].itemName(name, namespace, bindings)),
+    exportName: scaffoldBinding(type, name), text: inPackageForm(type, GENERATORS[type].generate(name, namespace, bindings)),
+  });
+  const object = fileOf('object', first);
+  // The view and the app are bound to the object as its own file declares it.
+  const { docs } = readPackageSource(local.reader, id, withPackageFiles(local, [object]));
+  const bindings = { object: stackBindingCandidates(stackOf(manifest, docs.values())).objects[0] };
+  const added = [object, fileOf('view', first, bindings), fileOf('app', namespace, bindings)];
+  const files = [...withPackageFiles(local, added)];
+
+  const broken = await findEmissionParseFailures(files.map(([label, source]) => ({ label, source })));
+  if (broken.length > 0) {
+    refuseGeneration(`\`${first}\` cannot name the first object`, [...broken.flatMap(({ label, diagnostics }) => diagnostics.map((said) => `${label}: ${said}`)), 'Nothing was written.']);
+  }
+  if (flags['dry-run']) {
+    printInfo('Dry run — no files written');
+    for (const [file, text] of files) {
+      console.log(`\n  ${chalk.white(`packages/${id}/${file}`)}`);
+      for (const line of text.trimEnd().split('\n')) console.log(chalk.dim(`    ${line}`));
+    }
+    console.log('');
+    return;
+  }
+
+  for (const { file } of await orRefuse(fillPackage(local, added))) printSuccess(`Created ${file}`);
+  reportObjectPermissionNote(objectNameFor(first, namespace), undefined, id);
+  printInfo(`\`os push ${id}\` sends it to the server. \`${CLI_ALIAS} g TYPE NAME --package ${id}\` adds to it.`);
 }
 
 /** What a step on a syncable package resolves; its stop is a refusal of this command. */
@@ -4864,12 +4937,12 @@ export default class Generate extends Command {
   static override args = {
     // Derived from `GENERATORS`, never typed out: the hand-kept list named six
     // types and left out `skill`, which the command accepts.
-    type: Args.string({ description: `Metadata type to generate (${Object.keys(GENERATORS).join(', ')})`, required: true }),
+    type: Args.string({ description: `Metadata type to generate (${Object.keys(GENERATORS).join(', ')}), or \`package\` for a new syncable package`, required: true }),
     // ⛔ NOT "use kebab-case" any more (#16726): a name outside the charset
     // spec declares for an object `name` is refused at the door, and
     // kebab-case is outside it. What this string advertises and what the
     // command accepts have to be the same set.
-    name: Args.string({ description: 'Name for the metadata (snake_case)', required: false }),
+    name: Args.string({ description: 'Name for the metadata (snake_case); for package, its id, such as com.acme.leave', required: false }),
   };
 
   static override flags = {
@@ -4885,7 +4958,7 @@ export default class Generate extends Command {
     // here are (a long name, a value), and described from the roster so the
     // types they apply to cannot drift from the generators that read them.
     object: Flags.string({
-      description: `Object the scaffold binds (${typesTakingFlag('object')}). The name as declared, or without the namespace prefix. Default: the stack's only object; for view, the object its name names (with --object, the name is the view's own)`,
+      description: `Object the scaffold binds (${typesTakingFlag('object')}). The name as declared, or without the namespace prefix. Default: the stack's only object; for view, the object its name names (with --object, the name is the view's own). For package, the name of its first object (default: ${FIRST_OBJECT})`,
     }),
     flow: Flags.string({
       description: `Flow the scaffold runs (${typesTakingFlag('flow')}). Default: the stack's only flow; an action in a stack with no flow is a declarative update`,
@@ -4908,6 +4981,8 @@ export default class Generate extends Command {
     if (Object.prototype.hasOwnProperty.call(RETIRED_GENERATORS, args.type)) {
       refuseRetiredGenerator(args.type);
     }
+
+    if (args.type === 'package') return runPackageGeneration(args.name, flags);
 
     // ⛔ `--object` / `--flow` on a type that takes neither is refused, not
     // ignored (#21325): a reference the author named and the command dropped

@@ -7,7 +7,8 @@ import type { Page } from '@objectstack/spec/ui';
  * ALL sys_approval_request records).
  *
  * **Audience**: the people on a request — its submitter and its approvers —
- * opening it from the approvals inbox or from Setup → Approvals → Requests.
+ * opening it from the approvals inbox or from Setup → Routing & Approvals →
+ * Approval Requests.
  *
  * This is the page the console mounts `RecordDetailView` over for a request:
  * the placement of every block on it is metadata served from here, through

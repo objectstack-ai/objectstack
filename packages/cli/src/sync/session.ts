@@ -16,6 +16,7 @@ import { makeScripts, type MadeScripts } from './logic.js';
 import {
   checkPackageSource, configImportOfPackage, readFolder, readPackageSource, storedSource, type FolderFiles, type PackageSource,
 } from './package-source.js';
+import { publishRefusals } from './publish-rules.js';
 import { SyncServer, isLoopbackAddress, type ServedPackage } from './server.js';
 import { PACKAGE_INDEX_FILE, sourceReader, type Finding, type SourceReader } from './source-file.js';
 import { SYNCED_TYPES_IN_WORDS } from './synced-types.js';
@@ -104,14 +105,15 @@ export async function readLocalPackage(projectRoot: string, id: string): Promise
   const source = folder && readPackageSource(reader, id, folder);
   const made = source && await makeScripts(packageDir, source.docs);
   const stored = source && made && storedSource(source, made);
-  if (stored) {
-    const findings = await checkPackageSource(stored);
-    if (findings.length > 0) {
-      throw new PackageStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`,
-        findings.map((finding) => ({ ...finding, file: fromProject(join(packageDir, finding.file)) })));
-    }
-  }
-  return { id, projectRoot, packageDir, reader, folder, source, stored, made };
+  const local = { id, projectRoot, packageDir, reader, folder, source, stored, made };
+  if (stored) refuseFindings(local, await checkPackageSource(stored));
+  return local;
+}
+
+function refuseFindings({ id }: LocalPackage, findings: readonly Finding[]): void {
+  if (findings.length === 0) return;
+  throw new PackageStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`,
+    findings.map((finding) => ({ ...finding, file: `packages/${id}/${finding.file}` })));
 }
 
 /** The types of the functions in `logic/`, which bundling leaves unread. A push asks this, a pull does not. */
@@ -130,8 +132,9 @@ export function judgeLogicTypes({ id, projectRoot, made }: LocalPackage): void {
 
 /**
  * What `os validate` asks of a project: the files of every syncable package,
- * checked as a push checks them before it looks at a server. Resolves the ids
- * it read, and what stops a push, empty when nothing does. A stop on the files
+ * checked as a push checks them before it looks at a server, then what the
+ * server's publish would refuse ({@link publishRefusals}). Resolves the ids it
+ * read, and what stops a push, empty when nothing does. A stop on the files
  * themselves carries what is wrong by file and line.
  */
 export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids: string[]; stops: Array<{ id: string; stop: SyncStop; findings?: PackageStop['findings'] }> }> {
@@ -139,7 +142,9 @@ export async function judgeSyncablePackages(projectRoot: string): Promise<{ ids:
   const stops: Awaited<ReturnType<typeof judgeSyncablePackages>>['stops'] = [];
   for (const id of ids) {
     try {
-      judgeLogicTypes(await readLocalPackage(projectRoot, id));
+      const local = await readLocalPackage(projectRoot, id);
+      judgeLogicTypes(local);
+      if (local.stored) refuseFindings(local, await publishRefusals(local.stored, projectRoot));
     } catch (error) {
       if (!(error instanceof SyncStop)) throw error;
       stops.push({ id, stop: error, ...(error instanceof PackageStop ? { findings: error.findings } : {}) });

@@ -2,19 +2,24 @@
 
 /**
  * [ADR-0171 D2] The scripts an item carries: a hook's or an action's own, and
- * those of the actions an object holds. Whoever pushes them makes code run on
- * the server, so the plan says which are new or changed and what each may do.
+ * those of the actions an object holds and of the script steps of a flow.
+ * Whoever pushes them makes code run on the server, so the plan says which are
+ * new or changed and what each may do.
  * It says the same of a `react` page's code, which runs in the browser of each
- * person who opens the page, and of a flow that runs as the system.
+ * person who opens the page, and of a flow that runs as the system. And it says
+ * when a form opens its address to people who are not signed in, as Studio
+ * does before it publishes one, and when that address closes.
  */
 
+import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 import { sameValue, type StoredItem } from './documents.js';
+import { scriptSteps } from './flow-steps.js';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 interface Script {
   body: Record<string, unknown>;
-  /** An action's script always does; a hook's where the hook asks for it. A formula reads and writes nothing. */
+  /** An action's script always does; a hook's where the hook asks for it. A formula and a flow's step read and write nothing. */
   asSystem: boolean;
   /** `leave_request (beforeInsert)`: what makes a hook run. Nothing for an action, which a person starts. */
   at?: string;
@@ -26,11 +31,12 @@ const list = (v: unknown): string => (Array.isArray(v) ? v : [v]).map(String).so
 function scriptsOf({ type, body }: Pick<StoredItem, 'type' | 'body'>): Map<string, Script> {
   const holders: Array<[string, string, unknown]> = type === 'hook' || type === 'action'
     ? [['its', '', body]]
-    : type === 'object' && Array.isArray(body.actions) ? body.actions.filter(isRecord).map((action) => ['the', ` of action '${String(action.name)}'`, action]) : [];
+    : type === 'flow' ? scriptSteps(body).map(({ id, config }) => ['the', ` of step '${id}'`, config])
+      : type === 'object' && Array.isArray(body.actions) ? body.actions.filter(isRecord).map((action) => ['the', ` of action '${String(action.name)}'`, action]) : [];
   return new Map(holders.flatMap(([whose, of, holder]): Array<[string, Script]> => {
     if (!isRecord(holder) || !isRecord(holder.body)) return [];
     const at = type === 'hook' ? { at: `${list(holder.object)} (${list(holder.events)})` } : {};
-    if (holder.body.language === 'js') return [[`${whose} script${of}`, { body: holder.body, asSystem: type !== 'hook' || holder.runAs === 'system', ...at }]];
+    if (holder.body.language === 'js') return [[`${whose} script${of}`, { body: holder.body, asSystem: type === 'hook' ? holder.runAs === 'system' : type !== 'flow', ...at }]];
     return holder.body.language === 'expression' ? [[`${whose} formula${of}`, { body: holder.body, asSystem: false, ...at }]] : [];
   }));
 }
@@ -41,11 +47,11 @@ function scriptsOf({ type, body }: Pick<StoredItem, 'type' | 'body'>): Map<strin
  * named too when it runs on another object or at another event than before.
  */
 export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: StoredItem | undefined): string {
-  if (item.type === 'flow') return item.body.runAs === 'system' ? ' (it runs as the system)' : '';
   if (item.type === 'page') {
     const [code, was] = [item.body, stored?.body].map((page) => (page?.kind === 'react' ? page.source : undefined));
     return code === undefined || code === was ? '' : ` (its code ${was === undefined ? 'is new' : 'changes'}, runs in the browser of everyone who opens the page)`;
   }
+  if (item.type === 'form') return addressNote(item.body, stored?.body);
   const before = stored ? scriptsOf(stored) : new Map<string, Script>();
   const notes = [...scriptsOf(item)].flatMap(([called, { body, asSystem, at }]) => {
     const was = before.get(called);
@@ -54,8 +60,22 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
     const uses = Array.isArray(body.capabilities) && body.capabilities.length > 0 ? body.capabilities.join(', ') : 'no capability';
     return [[`${called} ${was ? 'changes' : 'is new'}`, ...(body.language === 'js' ? [`may use ${uses}`] : []), ...(asSystem ? ['runs as the system'] : []), ...moved].join(', ')];
   });
+  if (item.type === 'flow' && item.body.runAs === 'system') notes.unshift('it runs as the system');
   return notes.length > 0 ? ` (${notes.join('; ')})` : '';
 }
 
-/** Whether an item carries a script or a formula. An object's are those of its actions. */
+/**
+ * What becomes of a form's public address when the form changes, or is deleted.
+ * No other form takes that address in the same push: the server refuses it.
+ */
+export function addressNote(form: Record<string, unknown> | undefined, stored: Record<string, unknown> | undefined): string {
+  const [now, was] = [form, stored].map((body) => anonymousFormIntakeSlug(body?.sharing));
+  const notes = now === was ? [] : [
+    ...(now === null ? [] : [`anyone who has the address /forms/${now} can submit it, without signing in`]),
+    ...(was === null ? [] : [`/forms/${was} takes no more submissions`]),
+  ];
+  return notes.length > 0 ? ` (${notes.join('; ')})` : '';
+}
+
+/** Whether an item carries a script or a formula. An object's are those of its actions, a flow's those of its steps. */
 export const hasScript = (item: Pick<StoredItem, 'type' | 'body'>): boolean => scriptsOf(item).size > 0;

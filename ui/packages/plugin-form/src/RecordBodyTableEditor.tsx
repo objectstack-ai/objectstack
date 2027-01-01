@@ -256,7 +256,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const parentObject = record?.objectName;
   const parentId = record?.recordId;
   const perms = usePermissions();
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const { t } = useFormChromeTranslation();
   const booleanLabel = useBooleanValueLabel();
   const booleanTrue = booleanLabel(true);
@@ -353,9 +353,9 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const newRowValues = useMemo(
     () =>
       childSchema
-        ? schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone })
+        ? schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone, homeLocale })
         : undefined,
-    [childSchema, perms.userId, homeCurrency, homeTimeZone],
+    [childSchema, perms.userId, homeCurrency, homeTimeZone, homeLocale],
   );
 
   // objectstack#36249 — the currency of each money column, as the record form

@@ -28,6 +28,12 @@
  * where it finds no equal, the texts that name the very date beside them are
  * exchanged for it and cel-js is asked again. So cel-js still decides everything,
  * lists in lists included, and only that one reading is added.
+ *
+ * [#47410] `<`, `<=`, `>` and `>=` read a date's text beside a date the same way
+ * ({@link registerDateTextOrdering}). cel-js has no answer there but a fault.
+ *
+ * [#47500] So does `-` ({@link registerDateTextSubtraction}): the answer is the length
+ * of time cel-js gives for two dates. No other arithmetic takes two dates.
  */
 
 import type { ASTNode, Environment } from '@marcbachmann/cel-js';
@@ -38,15 +44,16 @@ declare const console: { warn(message: string): void };
 /**
  * Where a date's text beside a date is read as a date. A row that faults is asked
  * again with the next, which is how it answered before (`celEngine.evaluate`):
- * first also inside lists and maps (#47316), then only by the operator itself
- * (#47111), then nowhere.
+ * first by a subtraction too (#47500), then by the ordering operators (#47410), then
+ * by equality alone, also inside lists and maps (#47316), then only by the operator
+ * itself (#47111), then nowhere.
  */
-export const DATE_TEXT_REACHES = ['members', 'operands', 'none'] as const;
+export const DATE_TEXT_REACHES = ['subtraction', 'ordering', 'members', 'operands', 'none'] as const;
 
 /** How the evaluation now running reads a date's text beside a date. */
 export interface DateTextReading {
   readonly reach: (typeof DATE_TEXT_REACHES)[number];
-  /** Set once an answer depended on {@link reach}: with `none`, a comparison had come out the other way. */
+  /** Set once an answer depended on {@link reach}: with `none`, a comparison had come out the other way, or faulted. */
   decided: boolean;
   /** True while a list, a map or an `in` is compared: the ones inside it are part of that question. */
   comparing?: boolean;
@@ -80,7 +87,129 @@ export function registerDateTextEquality(
   return env;
 }
 
-type Compare = (a: unknown, b: unknown, ast: unknown, evaluator: unknown) => boolean;
+/** The answer of each ordering operator for two moments. */
+const ORDERINGS: ReadonlyArray<readonly [operator: string, answer: (a: Date, b: Date) => boolean]> = [
+  ['<', (a, b) => a < b], ['<=', (a, b) => a <= b], ['>', (a, b) => a > b], ['>=', (a, b) => a >= b],
+];
+
+/** A type as cel-js 8.0 hands it to {@link OverloadSet.findBinaryOverload}: `dyn<string>` unwraps to `string`. */
+interface OperandType {
+  readonly kind: string;
+  readonly unwrappedType: { readonly name: string };
+}
+
+const TIMESTAMP = 'google.protobuf.Timestamp';
+
+/** The run cel-js 8.0 hands an overload last: what makes its own faults. */
+interface Evaluator {
+  createError(code: string, message: string, node: unknown): Error;
+}
+
+/** The reaches at which an ordering, and a subtraction, reads a date's text. */
+const READS_ORDERINGS: ReadonlySet<DateTextReading['reach']> = new Set(['subtraction', 'ordering']);
+const READS_SUBTRACTIONS: ReadonlySet<DateTextReading['reach']> = new Set(['subtraction']);
+
+/**
+ * [#47410] `<`, `<=`, `>` and `>=` between a date's text and a date, by the rule of
+ * {@link registerDateTextEquality}. cel-js has no overload for the pair and faults.
+ * What is no date here (other text, an invalid Date) keeps that fault, so it never
+ * passes for an answer. Text beside text is ordered as text, by cel-js.
+ */
+export function registerDateTextOrdering(
+  env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText,
+): Environment {
+  for (const [operator, answer] of ORDERINGS) {
+    const overloads = overloadsOf(env, `1 ${operator} 1`);
+    if (typeof overloads?.findBinaryOverload !== 'function') {
+      warnUnknownOverloads(operator, 'not ordered beside a date where the formula computes it or reads it from a list row');
+      continue;
+    }
+    answerBesideDate(overloads, operator, READS_ORDERINGS, answer, reading, isDateText);
+  }
+  return env;
+}
+
+/**
+ * [#47500] `-` between a date's text and a date, in either order, as
+ * {@link registerDateTextOrdering} reads the pair. The answer is cel-js's own for the
+ * two dates, a length of time. Text minus text stays a fault, as it is for two fields,
+ * and so does text beside a length of time.
+ */
+export function registerDateTextSubtraction(
+  env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText,
+): Environment {
+  const overloads = overloadsOf(env, '1 - 1');
+  const ofDates = overloads?.declarations.find(
+    ({ leftType, rightType }) => leftType?.name === TIMESTAMP && rightType?.name === TIMESTAMP,
+  );
+  if (typeof overloads?.findBinaryOverload !== 'function' || !ofDates) {
+    warnUnknownOverloads('-', 'not subtracted from a date, nor a date from it, where the formula computes it or reads it from a list row');
+    return env;
+  }
+  answerBesideDate(overloads, '-', READS_SUBTRACTIONS, ofDates.handler, reading, isDateText);
+  return env;
+}
+
+/**
+ * True for a length of time, and for a list or a map that holds one at any depth. No
+ * field holds one: it is written out as `{}`, and a text or a number column refuses it.
+ * So {@link registerDateTextSubtraction} never makes one the whole value of a formula
+ * (`celEngine.evaluate`). `cel-js` does not export the class; it names itself.
+ */
+export function holdsLengthOfTime(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || value instanceof Date) return false;
+  if ((value as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === 'google.protobuf.Duration') return true;
+  if (Array.isArray(value) || value instanceof Set) return [...value].some(holdsLengthOfTime);
+  return [...(entriesOf(value)?.values() ?? [])].some(holdsLengthOfTime);
+}
+
+/** Told with the fault a row keeps because of {@link holdsLengthOfTime}. */
+export const WHOLE_VALUE_IS_LENGTH_OF_TIME =
+  'the whole value is a length of time, which no field holds: count the days with daysBetween(a, b)';
+
+/**
+ * Give `operator` an `answer` for a date's text beside a date, at the `reaches`.
+ *
+ * It answers where cel-js looks for an overload with the two values in hand, and not
+ * through `registerOperator`: for these operators, unlike `==`, cel-js lets such an
+ * overload match two operands whose types the check knows, and `"2026-06-20" < today()`
+ * would be accepted. So the check never meets this, and its verdict cannot move. Like
+ * {@link readMembersAsDates}, it lives in the overload sets of this environment alone.
+ */
+function answerBesideDate(
+  overloads: OverloadSet, operator: string, reaches: ReadonlySet<DateTextReading['reach']>,
+  answer: (a: Date, b: Date, ast: unknown, evaluator: unknown) => unknown,
+  reading: () => DateTextReading | undefined, isDateText: IsDateText,
+): void {
+  const dateOf = (side: unknown): Date | undefined => {
+    const date = side instanceof Date ? side : isDateText(side as string) ? new Date((side as string).trim()) : undefined;
+    return date && !Number.isNaN(date.getTime()) ? date : undefined;
+  };
+  /** `left` and `right` print as cel-js names them in its own fault. */
+  const handlerFor = (left: OperandType, right: OperandType): Handler => (a, b, ast, evaluator) => {
+    const [first, second] = [dateOf(a), dateOf(b)];
+    if (!first || !second) {
+      throw (evaluator as Evaluator).createError(
+        'no_such_overload', `no such overload: ${String(left)} ${operator} ${String(right)}`, ast,
+      );
+    }
+    const current = reading();
+    if (current) current.decided = true;
+    return answer(first, second, ast, evaluator);
+  };
+  const find = overloads.findBinaryOverload!;
+  overloads.findBinaryOverload = function findBesideDate(left, right) {
+    const found = find.call(this, left, right);
+    const reach = reading()?.reach;
+    if (found || !reach || !reaches.has(reach) || (left.kind !== 'dyn' && right.kind !== 'dyn')) return found;
+    const [a, b] = [left.unwrappedType.name, right.unwrappedType.name];
+    return (a === 'string' && b === TIMESTAMP) || (a === TIMESTAMP && b === 'string')
+      ? { handler: handlerFor(left, right) } : found;
+  };
+}
+
+type Handler = (a: unknown, b: unknown, ast: unknown, evaluator: unknown) => unknown;
+type Compare = (...operands: Parameters<Handler>) => boolean;
 
 /**
  * An overload as cel-js 8.0 keeps it. Its typings name neither this nor
@@ -88,7 +217,8 @@ type Compare = (a: unknown, b: unknown, ast: unknown, evaluator: unknown) => boo
  * source before that range moves.
  */
 interface Overload {
-  readonly rightType: { readonly kind: string } | null;
+  readonly leftType: { readonly name: string } | null;
+  readonly rightType: { readonly kind: string; readonly name: string } | null;
   readonly handler: Compare;
 }
 
@@ -96,7 +226,12 @@ interface Overload {
 interface OverloadSet {
   declarations: Overload[];
   add(overload: Overload): void;
+  /** The one overload for two operand types, or false. The run asks it where the check knew not both. */
+  findBinaryOverload?(left: OperandType, right: OperandType): { readonly handler: Handler } | false;
 }
+
+/** The reaches at which a member of a list or a map is read as a date. */
+const READS_MEMBERS: ReadonlySet<DateTextReading['reach']> = new Set(['subtraction', 'ordering', 'members']);
 
 /**
  * Give `in` a list, and `==` and `!=` of two lists or two maps, the rule of
@@ -107,7 +242,7 @@ interface OverloadSet {
 function readMembersAsDates(env: Environment, reading: () => DateTextReading | undefined, isDateText: IsDateText): void {
   const wrap = (equal: Compare, equalAsDates: Compare): Compare => (a, b, ast, evaluator) => {
     const current = reading();
-    if (current?.reach !== 'members' || current.comparing) return equal(a, b, ast, evaluator);
+    if (!current || !READS_MEMBERS.has(current.reach) || current.comparing) return equal(a, b, ast, evaluator);
     current.comparing = true;
     try {
       if (equal(a, b, ast, evaluator)) return true;
@@ -140,7 +275,7 @@ function readMembersAsDates(env: Environment, reading: () => DateTextReading | u
   for (const [operator, sample] of [['in', '1 in [1]'], ['==', '1 == 1'], ['!=', '1 != 1']] as const) {
     const overloads = overloadsOf(env, sample);
     if (!overloads) {
-      warnUnknownOverloads(operator);
+      warnUnknownOverloads(operator, 'not found equal to a date inside a list or a map');
       continue;
     }
     const declared = overloads.declarations;
@@ -154,10 +289,10 @@ function readMembersAsDates(env: Environment, reading: () => DateTextReading | u
 }
 
 /** A later cel-js can keep its overloads otherwise. Every formula then runs, and this rule is missing. */
-function warnUnknownOverloads(operator: string): void {
+function warnUnknownOverloads(operator: string, consequence: string): void {
   console.warn(
     `[formula] The installed @marcbachmann/cel-js does not show its overloads of \`${operator}\`, so a date stored as `
-    + 'text is not found equal to a date inside a list or a map, and no formula says so. '
+    + `text is ${consequence}, and no formula says so. `
     + 'Install the version @objectstack/formula was built with (8.0.x).',
   );
 }

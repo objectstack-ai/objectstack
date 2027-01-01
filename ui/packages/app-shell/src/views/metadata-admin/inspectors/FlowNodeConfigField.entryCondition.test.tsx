@@ -40,6 +40,10 @@
  * fallback to swallow the corpus would score zero here, not full marks.
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
@@ -384,10 +388,10 @@ describe('#6226 the flow entry field offers the FLATTENED trigger vocabulary', (
 
   it('re-emits a double-quoted literal as authored, so an adopted flow is not rewritten', () => {
     const onCommit = vi.fn();
-    const container = mountField({ value: 'status == "done" && previous.status != "done"', onCommit });
+    const container = mountField({ value: 'status == "done" && previous.status != "open"', onCommit });
     const valueBox = container.querySelectorAll('input')[0] as HTMLInputElement;
     fireEvent.change(valueBox, { target: { value: 'shipped' } });
-    expect(onCommit).toHaveBeenCalledWith('status == "shipped" && previous.status != "done"');
+    expect(onCommit).toHaveBeenCalledWith('status == "shipped" && previous.status != "open"');
   });
 });
 
@@ -403,9 +407,9 @@ describe('objectstack#33864 the flow entry field names each subject by its field
     await userEvent.click(container.querySelectorAll('[role="combobox"]')[0] as HTMLElement);
     const opts = await screen.findAllByRole('option');
     return opts.map((o) => {
-      const hint = o.querySelector('.font-mono')?.textContent ?? null;
+      const hint = o.querySelector('.text-muted-foreground')?.textContent ?? null;
       const text = o.textContent ?? '';
-      return [hint === null ? text : text.slice(0, text.length - hint.length), hint];
+      return [hint === null ? text : text.slice(0, text.length - hint.length).trimEnd(), hint];
     });
   }
 

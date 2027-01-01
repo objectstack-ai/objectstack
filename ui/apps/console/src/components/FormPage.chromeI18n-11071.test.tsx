@@ -7,18 +7,18 @@
  * success toast, the thank-you panel) onto the pack keys. What it left behind
  * was the page's own action chrome, still typed as English literals: the
  * submit button's `Submit` / `Submitting…` / `Uploading…`, the `Redirecting…`
- * line a redirect submit shows, and the frame of the `Required: …` refusal. So
+ * line a redirect submit shows, and the required refusal. So
  * a zh visitor read a Chinese form with an English button and an English
  * refusal. They now resolve through the same catalogue:
  * `publicForm.submit`, `publicForm.submitting`, `fields.file.uploading` (the
  * key every other form's in-flight Save label already reads),
- * `publicForm.redirectPending` and `publicForm.requiredFields`.
+ * `publicForm.redirectPending`, and `validation.required` under each refused row
+ * with `form.sectionNavErrors` beside the button (objectstack#47471).
  *
- * The `Required: …` frame is ONE key with a `{{fields}}` hole, not a
- * concatenation: the colon, its spacing and the word order are the pack's.
- * The labels that fill the hole are the FORM'S own — an authored field label
- * still reads exactly as authored inside the localised frame (the `CONTROL`
- * case).
+ * `validation.required` is ONE key with a `{{field}}` hole, not a concatenation:
+ * the word order is the pack's. The label that fills the hole is the FORM'S own —
+ * an authored field label still reads exactly as authored inside the localised
+ * sentence (the `CONTROL` case).
  *
  * Same harness as `FormPage.chromeI18n-11039.test.tsx`: the route under test is
  * the one `App` declares, the catalogue reaches it through the global instance
@@ -202,33 +202,36 @@ describe('FormPage action chrome resolves through the i18n catalogue (objectui#1
     expect(document.body.textContent).not.toContain('Redirecting');
   });
 
-  it('zh: the required refusal is the pack frame around the row labels, on the page and in the toast', async () => {
+  it('zh: the required refusal is the pack sentence around the row label, with the count and no toast', async () => {
     inLanguage('zh');
     vi.stubGlobal('fetch', stubFetch(publicPayload()));
     renderPublic();
     await userEvent.click(await screen.findByRole('button', { name: '提交' }));
 
-    expect(await screen.findByText('必填项：Title')).toBeInTheDocument();
-    expect(toastError).toHaveBeenCalledWith('必填项：Title', expect.anything());
+    expect(await screen.findByText('Title 不能为空')).toBeInTheDocument();
+    expect(screen.getByTestId('form-error-count')).toHaveTextContent('待修正字段：1');
+    expect(toastError).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain('Required');
   });
 
-  it('zh: two empty rows are joined with the pack\'s own list separator', async () => {
+  it('zh: two empty rows each say so under their own control', async () => {
     inLanguage('zh');
     vi.stubGlobal('fetch', stubFetch(publicPayload({ withPriority: true })));
     renderPublic();
     await userEvent.click(await screen.findByRole('button', { name: '提交' }));
 
-    expect(await screen.findByText('必填项：Title、Priority')).toBeInTheDocument();
+    expect(await screen.findByText('Title 不能为空')).toBeInTheDocument();
+    expect(screen.getByText('Priority 不能为空')).toBeInTheDocument();
+    expect(screen.getByTestId('form-error-count')).toHaveTextContent('待修正字段：2');
   });
 
-  it('CONTROL zh: an authored field label reads as authored inside the localised frame', async () => {
+  it('CONTROL zh: an authored field label reads as authored inside the localised sentence', async () => {
     inLanguage('zh');
     vi.stubGlobal('fetch', stubFetch(publicPayload({ titleLabel: 'Ticket subject' })));
     renderPublic();
     await userEvent.click(await screen.findByRole('button', { name: '提交' }));
 
-    expect(await screen.findByText('必填项：Ticket subject')).toBeInTheDocument();
+    expect(await screen.findByText('Ticket subject 不能为空')).toBeInTheDocument();
   });
 
   it('en: the English is the en pack\'s, byte for byte what the literals were', async () => {
@@ -237,7 +240,7 @@ describe('FormPage action chrome resolves through the i18n catalogue (objectui#1
     const { container } = renderPublic();
     await userEvent.click(await screen.findByRole('button', { name: 'Submit' }));
 
-    expect(await screen.findByText('Required: Title')).toBeInTheDocument();
+    expect(await screen.findByText('Title is required')).toBeInTheDocument();
     expect(submitButton(container).textContent).toBe('Submit');
   });
 });

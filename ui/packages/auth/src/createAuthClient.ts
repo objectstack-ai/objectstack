@@ -1118,7 +1118,12 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       const token = typeof payload.token === 'string' ? payload.token : undefined;
       const user = (payload.user ?? null) as AuthUser | null;
       if (!token || !user) {
-        throw new Error('No account is registered for this phone number.');
+        // better-auth's own code for a number no account holds, so the console
+        // can say it in the user's language (objectstack#47402).
+        throw toAuthError({
+          code: 'PHONE_NUMBER_NOT_EXIST',
+          message: 'No account is registered for this phone number.',
+        });
       }
       TokenStorage.set(token);
       return { user, session: { token } as AuthClientSession };
@@ -1136,7 +1141,10 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       const token = typeof payload.token === 'string' ? payload.token : undefined;
       const user = (payload.user ?? null) as AuthUser | null;
       if (!token || !user) {
-        throw new Error('Invalid phone number or password.');
+        throw toAuthError({
+          code: 'INVALID_PHONE_NUMBER_OR_PASSWORD',
+          message: 'Invalid phone number or password.',
+        });
       }
       TokenStorage.set(token);
       return { user, session: { token } as AuthClientSession };

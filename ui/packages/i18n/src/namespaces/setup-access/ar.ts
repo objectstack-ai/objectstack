@@ -1270,6 +1270,10 @@ const ar = {
         columnEveryTable: "يجب أن يحتوي كل جدول محدد على هذا العمود.",
       },
     },
+    assignmentRule: {
+      objectFirst: "اختر كائنًا أولًا.",
+      fieldsMissing: "لا يحتوي هذا الكائن على الحقول التالية: {{fields}}. عدّل الشرط قبل الحفظ.",
+    },
     sharingRule: {
       record_unit: "وحدة الأعمال في السجل",
       record_unit_and_below: "وحدة الأعمال في السجل والوحدات التابعة لها",
@@ -1294,6 +1298,11 @@ const ar = {
         decides: "مَن يمكنه تحرير «{{field}}» هو مَن يقرر مَن يرى السجل.",
         editRights: "عرض أذونات تحرير هذا الحقل في مجموعات الأذونات",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "تُصمَّم تدفقات الموافقة في App Studio.",
+      assignmentRule: "تُصمَّم قواعد الإسناد المرفقة بالتطبيقات في App Studio.",
     },
   },
 };

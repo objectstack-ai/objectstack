@@ -106,6 +106,10 @@ describe('passwordDoorRefusalMessages — the reset doors carry the managed sent
     const map = passwordDoorRefusalMessages(t);
     expect(Object.keys(map)).toEqual([
       'RESOURCE_CONFLICT',
+      'INVALID_OTP',
+      'OTP_EXPIRED',
+      'OTP_NOT_FOUND',
+      'TOO_MANY_ATTEMPTS',
       'PASSWORD_TOO_SHORT',
       'PASSWORD_TOO_LONG',
       'PASSWORD_POLICY_VIOLATION:dev_seed_password',
