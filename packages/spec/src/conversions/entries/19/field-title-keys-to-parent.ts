@@ -576,6 +576,8 @@ function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => voi
         continue;
       }
       if (site.collection === 'objects') {
+        // The start log finds a title that is not kept by the words "; to keep this title, write " in `to`, here
+        // and below (`warnConvertedForward`, `engine-package-registration.ts` in `@objectstack/objectql`).
         deleted(`the field group '${site.key}' declares the label ${JSON.stringify(group.label)} in the package that defines `
           + `'${parent}', and it stands and heads the table; to keep this title, write it as that group's label there`);
         continue;
@@ -586,6 +588,8 @@ function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => voi
       }
       after[home.body] = withGroupAt(after[home.body]!, local, { ...group, label: title });
       outcomes.set(outcomeKey(child, field, 'inlineTitle'), moved);
+      // The start log finds a value left behind by this text: `from` is the site it left, a colon and a space,
+      // then the value (`warnLeftBehind`, `engine-package-registration.ts` in `@objectstack/objectql`).
       inPackage(home.body, emit)({
         from: `packages[${body}].manifest.${from}: ${JSON.stringify(title)}`,
         to: `label of the field group '${site.key}' of '${parent}' (was ${JSON.stringify(group.label)})`,
