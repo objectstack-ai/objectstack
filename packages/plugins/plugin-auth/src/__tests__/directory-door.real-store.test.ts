@@ -354,7 +354,7 @@ describe('where the door does not run (rules 2, 7, 12)', () => {
       await expectRefused(s.door.boundPeople(CORP), 'host_managed');
       await expectRefused(s.door.removedIds(CORP, ['m-1']), 'host_managed');
       await expectRefused(s.door.allowRemovedId(target('m-1', by)), 'host_managed');
-      await expectRefused(s.door.dropRemovedIds({ providerId: CORP, by }), 'host_managed');
+      await expectRefused(s.door.dropRemovedIds({ providerId: CORP, which: 'all', by }), 'host_managed');
     } finally {
       vi.stubEnv('OS_CLOUD_MANAGED', undefined);
       resetCloudManagedForTesting();
@@ -429,7 +429,7 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     expect((await removedIds(s, CORP, ['m-1'])).size).toBe(0);
     await s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never);
     expect((await removedIds(s, CORP, ['m-1', 'm-2'])).size).toBe(2);
-    expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+    expect(await s.door.dropRemovedIds({ providerId: CORP, which: 'all', by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
     expect((await removedIds(s, CORP, ['m-1', 'm-2'])).size).toBe(0);
   });
 
@@ -439,7 +439,7 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     await created(s, 'secret-id');
     await s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never);
     await s.door.allowRemovedId(target('secret-id', by));
-    await s.door.dropRemovedIds({ providerId: CORP, by });
+    await s.door.dropRemovedIds({ providerId: CORP, which: 'all', by });
     const rows = (await audits(s.knex)).filter((a: any) => a.action === 'delete');
     expect(rows.map((a: any) => [a.metadata.event, a.actor, a.object_name, a.record_id]))
       .toEqual(['directory.removed_id_allowed', 'directory.removed_ids_dropped'].map((e) => [e, s.admin.id, 'sys_verification', null]));
@@ -458,7 +458,7 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
     await expectRefused(s.door.removedIds(CORP, ['m-1']), 'unreadable');
     await expectRefused(s.door.allowRemovedId(target('m-1', { kind: 'administrator', userId: s.admin.id })), 'unreadable');
     expect(await counts(s.knex)).toEqual(before);
-    expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+    expect(await s.door.dropRemovedIds({ providerId: CORP, which: 'unreadable', by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
     expect(await s.door.createPerson(person('m-2'))).toMatchObject({ ok: true, created: true });
   });
 });
@@ -513,15 +513,21 @@ describe('every removal leaves the record', () => {
       const ids = ['own', 'by-admin', 'forced'];
       const people = await Promise.all(ids.map((id) => signUp(s.manager, s.knex, `${id}@acme.example.test`)));
       for (const [i, id] of ids.entries()) await bind(s, people[i]!.id, id);
+      await created(s, 'removed-before');
+      await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: 'removed-before' }, multi: true, context: { isSystem: true } } as never);
       const digest = vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(keyedDigest);
       expect((await post(s.manager, 'unlink-account', { accountId: 'row-own' }, people[0]!.cookies)).status).toBe(200);
       expect(await adminUnlink(s, people[1]!.id, 'row-by-admin')).toMatchObject({ status: 200 });
       expect(await revokeSessionsAndApiKeys(s.engine as never, people[2]!.id, {})).toMatchObject({ signInAccounts: 1, complete: true });
       for (const id of ids) expect(await binding(s.knex, id)).toBeUndefined();
+      // Said once, for whoever has to drop it; and with no key there is no telling which.
+      expect((await audits(s.knex)).filter((row: any) => row.metadata?.event === 'directory.removed_id_unreadable')).toMatchObject([{ action: 'create', user_id: people[0]!.id }]);
+      if (!keyedDigest) await expectRefused(s.door.dropRemovedIds({ providerId: CORP, which: 'unreadable', by: { kind: 'administrator', userId: s.admin.id } }), 'unreadable');
       digest.mockRestore();
       for (const id of ['own', 'somebody-else']) await expectRefused(s.door.createPerson(person(id)), 'unreadable');
-      expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+      expect(await s.door.dropRemovedIds({ providerId: CORP, which: 'unreadable', by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
       expect(await s.door.createPerson(person('somebody-else'))).toMatchObject({ ok: true, created: true });
+      await expectRefused(s.door.createPerson(person('removed-before')), 'remembered');
     }
   });
 

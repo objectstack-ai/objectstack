@@ -60,7 +60,7 @@ import { instantOf, runAsBanLiftHand } from './directory-ban-history.js';
 import { creatingSources, type CreatingSource } from './directory-creating-sources.js';
 import { waysIn } from './directory-hold.js';
 import { directorySyncPrincipal, runAsDirectorySync } from './directory-sync-actor.js';
-import { forgetId, forgetProvidersIds, readRememberedId, readRememberedIds, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
+import { forgetId, forgetProvidersIds, forgetUnreadableIds, readRememberedId, readRememberedIds, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
 import type { EnvironmentUserHostAccessor } from './environment-user-host.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
 import { linkByIdentityProviderIds, type IdentityLinkConfig } from './identity-link.js';
@@ -215,11 +215,12 @@ export interface DirectoryDoor {
   /** A platform administrator allows an id whose binding was removed here. */
   allowRemovedId(input: Target & { by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
-   * A platform administrator drops every removed id of one provider, one with no
-   * entry here any more included. It forgets all of them, those under today's key
-   * too, so the next list of people has to be confirmed.
+   * A platform administrator drops the removed ids of one provider, one with no
+   * entry here any more included. `unreadable`: those made under another crypto
+   * key or under none, which stop every creation; the others stay removed. `all`:
+   * every one, so that the next run may create each of these people again.
    */
-  dropRemovedIds(input: { providerId: string; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
+  dropRemovedIds(input: { providerId: string; which: 'unreadable' | 'all'; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
    * Say that this provider has a sync, and how to ask whether it is on. While
    * one is on, no new SCIM credential is minted (rule 12).
@@ -930,8 +931,10 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertOwnPeople();
       const engine = engineOf();
       await assertActor(engine, input.by, { administratorOnly: true });
-      await acting(input.providerId, input.by, () => forgetProvidersIds(engine, input.providerId));
-      await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_ids_dropped' });
+      await acting(input.providerId, input.by, () => (input.which === 'all'
+        ? forgetProvidersIds(engine, input.providerId)
+        : reading('The crypto key of the removed ids', () => forgetUnreadableIds(engine, input.providerId))));
+      await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_ids_dropped', detail: { which: input.which } });
       return { ok: true };
     }),
 

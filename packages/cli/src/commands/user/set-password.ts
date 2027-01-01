@@ -137,7 +137,7 @@ export default class UserSetPassword extends Command {
               printInfo(
                 'A directory sync does not create this person again. Where the server uses another data key than this '
                   + 'command found (one set only for the server, or a plugin that holds it), such a sync creates nobody '
-                  + 'for the unlinked providers until a platform administrator drops their records.',
+                  + 'for the unlinked providers until a platform administrator drops the records it cannot read.',
               );
             }
             if (outcome.sessionsEnded > 0) {
