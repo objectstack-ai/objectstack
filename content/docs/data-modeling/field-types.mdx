@@ -1216,8 +1216,9 @@ the most that a long-text field can promise for any language without emoji, and 
 
 The NUL character (`U+0000`) is refused on every database, SQLite and MySQL included, in a value of
 the text field types, the first two rows of the table, with `invalid_format` on the field. Not judged
-for it are the record `id`, a field flagged `readonly` or `system`, and a write in the system context,
-such as a flow with `runAs: 'system'`. There the column decides.
+for it are the record `id`, a field named `created_at`, `created_by`, `updated_at` or `updated_by`, a
+field flagged `readonly` or `system`, and a write in the system context, such as a flow with
+`runAs: 'system'`. There the column decides.
 
 **What a caller sees.** A record write with a value the column cannot hold answers `400` with
 `code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. PostgreSQL reports a
