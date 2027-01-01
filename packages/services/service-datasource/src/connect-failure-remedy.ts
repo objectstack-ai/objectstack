@@ -203,7 +203,7 @@ export function defaultDegradedBootConsequence(cause: unknown, until: string): s
   return (
     `so the start goes on without the main database. Only a host that mounts no plugin reading ` +
     `that database can finish it: \`os start\` and \`os serve\` mount auth, which does, so they ` +
-    `stop, and a plugin failure reported after this line has this cause. In a host that does ` +
+    `stop, and a failure to read it reported after this line has this cause. In a host that does ` +
     `start, nothing this database holds can be read or written ${until} ` +
     connectFailureRemedy(cause, true)
   );

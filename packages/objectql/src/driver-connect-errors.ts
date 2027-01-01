@@ -41,7 +41,7 @@ export const DEFAULT_DRIVER_REMEDY =
 export const DEFAULT_DRIVER_DEGRADED_BOOT =
   `so the start goes on without the main database. Only a host that mounts no plugin reading that ` +
   `database can finish it: \`os start\` and \`os serve\` mount auth, which does, so they stop, and ` +
-  `a plugin failure reported after this line has this cause. `;
+  `a failure to read it reported after this line has this cause. `;
 
 /**
  * One driver's verdict from `ObjectQL.checkDriversHealth()` (framework#3756) —
