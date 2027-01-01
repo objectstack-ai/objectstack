@@ -235,7 +235,7 @@ describe('[#46064] install-local refuses a menu the save door refuses', () => {
 
     // No conversion of the chain rewrites an app's menu today, so the engine's converter is replaced here.
     it('the CONVERTED body is judged: an old spelling the forward conversion repairs installs', async () => {
-        const convert = (b: Bag): Bag => JSON.parse(JSON.stringify(b).replaceAll('"hologram"', '"separator"').replaceAll(',"label":"Bad"', ''));
+        const convert = (b: Bag): Bag => JSON.parse(JSON.stringify(b).replace(/"hologram"/g, '"separator"').replace(/,"label":"Bad"/g, ''));
         const h = await start({ convert });
         const res = await h.install(body({ apps: [app({ navigation: [GOOD, UNKNOWN_TYPE] })] }));
         expect(res.status, JSON.stringify(res.payload)).toBe(200);
