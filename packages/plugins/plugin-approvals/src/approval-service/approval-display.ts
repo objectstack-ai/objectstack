@@ -462,8 +462,8 @@ export class ApprovalDisplay {
   /**
    * Field key → display label for an object's schema. Lets the inbox summary
    * show a human field name ("考核状态") instead of a title-cased machine key
-   * ("Assessment Status"). For a single-locale project the schema label already
-   * IS the localized string; symmetric with `resolveDisplayField`/lookup
+   * ("Assessment Status"). These are the AUTHORED labels; a row read lays the
+   * reader's language over them (`ReaderLabels.fieldLabels`). Symmetric with `resolveDisplayField`/lookup
    * resolution that power `payload_display`.
    */
   resolveFieldLabels(object: string): Record<string, string> {
@@ -1000,7 +1000,8 @@ export class ApprovalDisplay {
    * `pending_approver_names` (user-id approvers, and the platform
    * administrators' slot by its label), `payload_display`
    * (lookup foreign keys in the snapshot → referenced record titles), and
-   * `payload_labels` (snapshot field keys → the target object's field labels).
+   * `payload_labels` (snapshot field keys → the target object's field labels,
+   * in the reader's language).
    * Batched: one query per distinct object (target + referenced) plus one
    * `sys_user` lookup. Best-effort — a deleted record falls back to the
    * payload snapshot, and any failure leaves the field unset rather than
@@ -1049,12 +1050,14 @@ export class ApprovalDisplay {
 
     // Lookup foreign keys inside payload snapshots → referenced record titles.
     const lookupFieldsByObject = new Map<string, Array<{ key: string; reference: string }>>();
-    // Field key → label per object, for the snapshot summary's field names.
+    const readerLabels = this.readerLabels(context);
+    // Field key → label per object, for the snapshot summary's field names, in
+    // the reader's language ([#46600]), else as authored.
     const fieldLabelsByObject = new Map<string, Record<string, string>>();
     for (const object of byObject.keys()) {
       const lookups = this.resolveLookupFields(object);
       if (lookups.length) lookupFieldsByObject.set(object, lookups);
-      const labels = this.resolveFieldLabels(object);
+      const labels = { ...this.resolveFieldLabels(object), ...readerLabels?.fieldLabels(object) };
       if (Object.keys(labels).length) fieldLabelsByObject.set(object, labels);
     }
     const refIds = new Map<string, Set<string>>();
@@ -1105,7 +1108,7 @@ export class ApprovalDisplay {
     // [#34409 · ruling 7626577500 A] A row outside the reader's organization names it.
     await nameOtherOrganizations(this.engine, this.systemContext, rows, context);
     // The platform administrators' slot, labelled in the reader's language.
-    const platformSlotLabel = this.readerLabels(context)
+    const platformSlotLabel = readerLabels
       ?.sentence(approvalMessageKey('approvalPlatformAdminSlotLabel'), {}) ?? enMessages.approvalPlatformAdminSlotLabel;
 
     for (const r of rows as any[]) {
