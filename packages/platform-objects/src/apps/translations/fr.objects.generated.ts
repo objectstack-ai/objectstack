@@ -5095,7 +5095,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Chargée le",
-        help: "Date à laquelle le chargeur d’amorçage a enregistré cette clé pour la première fois dans cette organisation."
+        help: "Date à laquelle un chargement des données initiales a créé pour la dernière fois l’enregistrement de cette clé dans cette organisation, ou l’y a trouvé pour la première fois."
       }
     }
   },

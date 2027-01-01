@@ -5095,7 +5095,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "写入时间",
-        help: "种子加载器首次在本组织中记录该键的时间。"
+        help: "加载初始数据时，最近一次在本组织中创建该键的记录的时间，或首次发现它已存在的时间。"
       }
     }
   },

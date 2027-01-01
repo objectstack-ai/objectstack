@@ -5095,7 +5095,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Cargada el",
-        help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+        help: "Cuándo una carga de los datos iniciales creó por última vez el registro de esta clave en esta organización, o lo encontró allí por primera vez."
       }
     }
   },

@@ -385,7 +385,7 @@ import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedS
 import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
-import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { countSeedRows, matchSeedRows, purgeSeedRows, recordSamplePurge, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
@@ -4810,6 +4810,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             c,
             userId,
             ...(holdOnEarlierRows ? { holdOnEarlierRows } : {}),
+            // [#47863] A purge from before the record kept one: this entry's
+            // flag is the one trace of it, and the new entry replaces it.
+            ...(previousEntry?.sampleDataPurged === true ? { purgedBefore: true } : {}),
         });
         const heldOver = seededSummary.seeded.earlierSampleData;
         if (heldOver) {
@@ -4825,11 +4828,19 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // install carries sample data either way. Leaving the flag false here
         // is what made older ledgers claim "no sample data" over a seeded DB.
         // [#34405] A row the landed-key record keeps out (a person deleted it)
-        // is in `skipped` too; the listing reads the rows, not this flag.
-        const seededRows = (seededSummary.seeded.inserted ?? 0) + (seededSummary.seeded.updated ?? 0) + (seededSummary.seeded.skipped ?? 0);
+        // is in `skipped` too, and is not there: it is taken off again. The
+        // listing reads the rows, not this flag.
+        const keptOut = (seededSummary.seeded.objects ?? []).reduce((sum, tally) => sum + tally.withdrawn, 0);
+        const seededRows = (seededSummary.seeded.inserted ?? 0) + (seededSummary.seeded.updated ?? 0) + (seededSummary.seeded.skipped ?? 0) - keptOut;
         if (seededSummary.seeded.mode === 'inline' && seededRows > 0) {
             entry.withSampleData = true;
             entry.sampleDataPurged = false;
+            try {
+                this.ledger.write(entry);
+            } catch { /* non-fatal — entry already on disk */ }
+        } else if (previousEntry?.sampleDataPurged === true) {
+            // [#47863] Still purged: the next boot offers no load of it either.
+            entry.sampleDataPurged = true;
             try {
                 this.ledger.write(entry);
             } catch { /* non-fatal — entry already on disk */ }
@@ -7163,7 +7174,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             organizationId = resolved;
         }
         try {
-            const s = await this.runInlineSeed(ctx, datasets, door === 'reseed' ? 'reseed' : 'honour', organizationId, {
+            // [#47863] An unmanaged install loads samples only when its request
+            // asks for them, so over a purge it is the person loading them again.
+            const again = door === 'reseed' || await this.samplesPurged(ctx, targetPackageId, organizationId);
+            const s = await this.runInlineSeed(ctx, datasets, again ? 'reseed' : 'honour', organizationId, {
                 ...(userId ? { userId } : {}),
                 app,
             }, {
@@ -8625,6 +8639,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const { SeedLoaderService } = await import('@objectstack/runtime');
         const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
         const graph = await loader.buildDependencyGraph([...new Set(datasets.map((d: any) => String(d.object)))]);
+        // [#47863] Recorded before the first row goes: a purge that deleted the
+        // samples and could not be recorded would bring them back with the next
+        // version, after this answer said they were gone.
+        try {
+            await recordSamplePurge(loader, manifestId, organizationId);
+        } catch (err: any) {
+            ctx.logger?.error?.(`[MarketplaceInstallLocal] ${manifestId}: the purge of its sample data could not be recorded, so nothing was deleted: ${err?.message ?? err}`);
+            return c.json({
+                success: false,
+                error: {
+                    code: 'MARKETPLACE_STORAGE_FAILED',
+                    message: `The purge of this package's sample data could not be recorded, and a later version would load it again. Nothing was deleted. Try again. The server log has the cause.`,
+                },
+            }, 500);
+        }
         const { deleted, skipped, errors, kept } = await purgeSeedRows({
             engine: ql,
             datasets,
@@ -9618,7 +9647,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private applySideEffects = async (
         ctx: PluginContext,
         manifest: any,
-        opts: { seedNow: boolean; c?: any; door?: Exclude<SampleDataDoor, 'purge'>; userId?: string; holdOnEarlierRows?: boolean },
+        opts: { seedNow: boolean; c?: any; door?: Exclude<SampleDataDoor, 'purge'>; userId?: string; holdOnEarlierRows?: boolean; purgedBefore?: boolean },
     ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; errorList?: any[]; droppedRefs?: number; objects?: SeedObjectTally[]; earlierSampleData?: EarlierSampleData } }> => {
         const appId = String(manifest?.id ?? 'unknown');
         let translationsLoaded = 0;
@@ -9794,6 +9823,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         // package's own declared default locale.
                         // [#34405] The reseed re-seeds; the install and the
                         // upgrade honour the landed-key record.
+                        // [#47863] `purgedBefore`: the replaced entry says this
+                        // install's samples were purged, which one value per
+                        // install can say only where there is one organization.
+                        // Not recorded, nothing loads: this block's catch says why.
+                        if (opts.purgedBefore && !multiTenant) await recordSamplePurge(await this.seedLoader(ctx, ql, metadata), appId);
                         const s = await this.runInlineSeed(ctx, datasets, opts.door === 'reseed' ? 'reseed' : 'honour', organizationId, {
                             userId: opts.userId,
                             app: manifest,
@@ -10031,6 +10065,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // ADR-0036 / seed rename: the field is `seeds` (was `datasets`).
             seeds: datasets,
             ahead,
+            // [#47863] Whose samples these are, for a purge of them. The
+            // per-organization replay names no one package: the loader reads
+            // each dataset's off the shared list.
+            ...(sourceId !== undefined ? { packageId: sourceId } : {}),
             config: {
                 // [#30081] No mode of its own: an install, an upgrade or a
                 // reseed inserts the rows a dataset is missing and leaves the
@@ -10078,6 +10116,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // written. Which objects are the package's is the caller's to say.
             objects: tallySeedObjects(result?.results),
         };
+    };
+
+    /** [#47863] A loader for what it answers about a package's samples; it loads nothing. */
+    private seedLoader = async (ctx: PluginContext, ql: unknown, metadata: unknown): Promise<unknown> => {
+        const { SeedLoaderService } = await import('@objectstack/runtime');
+        return new (SeedLoaderService as any)(ql, metadata, ctx.logger);
+    };
+
+    /** [#47863] Did this organization (or the install's sole one) purge `packageId`'s samples, and not load them again since? */
+    private samplesPurged = async (ctx: PluginContext, packageId: string, organizationId?: string): Promise<boolean> => {
+        let ql: unknown;
+        let metadata: unknown;
+        try { ql = ctx.getService('objectql'); metadata = ctx.getService('metadata'); } catch { return false; /* the load says what is missing */ }
+        const loader = await this.seedLoader(ctx, ql, metadata) as { isSamplePurged?: (id: string, organization?: string) => Promise<boolean> };
+        return typeof loader.isSamplePurged === 'function' && loader.isSamplePurged(packageId, organizationId);
     };
 
     /**

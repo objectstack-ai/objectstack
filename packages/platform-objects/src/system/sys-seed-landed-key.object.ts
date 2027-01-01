@@ -28,8 +28,15 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * `record_id` (#47862) is the row the load CREATED for the key. With the audit log
  * it tells that row from one a person entered under the same key, or under the
  * same id, after the seed's own was deleted. A load that only matched a row writes none, and a load that
- * creates the row again writes the new id. The sample-data purge, count and
+ * creates the row again writes the new id and its time. The sample-data purge, count and
  * listing of `@objectstack/cloud-connection` read it.
+ *
+ * One more kind of row (#47863): that the organization purged a package's
+ * sample data. Its `object_name` is this object, for which no load records a
+ * key, and its `seed_key` is `[["purged_package","<package id>"]]`. While it
+ * stands, a load that honours the record inserts no row of that package, also
+ * none that never landed. The purge writes it, and a deliberate re-seed that
+ * put the rows back deletes it.
  *
  * Writer: `SeedLoaderService` (`@objectstack/metadata-protocol`)
  * alone, under the seed write context, on the loads that ask for this record
@@ -110,7 +117,7 @@ export const SysSeedLandedKey = ObjectSchema.create({
     created_at: Field.datetime({
       label: 'Landed At',
       readonly: true,
-      description: 'When the seed loader first recorded the key in this organization.',
+      description: 'When a load of seed data last created the record of this key in this organization, or first found it there.',
     }),
   },
 

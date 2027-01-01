@@ -5095,7 +5095,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Carregada em",
-        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+        help: "Quando um carregamento dos dados iniciais criou pela última vez o registro desta chave nesta organização, ou o encontrou ali pela primeira vez."
       }
     }
   },

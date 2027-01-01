@@ -5095,7 +5095,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Landed At",
-        help: "When the seed loader first recorded the key in this organization."
+        help: "When a load of seed data last created the record of this key in this organization, or first found it there."
       }
     }
   },
