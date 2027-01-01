@@ -464,6 +464,28 @@ an administrator adds and removes, so a name nobody holds yet saves, and it is
 resolved when the run reaches the node
 ([who an entry that resolves to nobody leaves on the slate](/docs/automation/approvals)).
 
+**A `notify` node's `topic` is what its notification is chosen by.** In Setup, a
+notification template and a notification preference each pick a topic, so a
+notification with a topic of its own can be reworded or turned off alone. A
+node with no `topic` sends under `notify`, together with every other node that
+names none: a template or a preference for `notify` covers them all. The topic
+is any text of up to 200 characters, read as written, with no `{{ }}` holes.
+
+- **Studio fills it on a new step.** A notify step you add on the canvas starts
+  with the flow's name as its topic (`visitor_arrived`), and another one in the same flow
+  with the next free number (`visitor_arrived.2`). You see it in the step's panel, in the
+  field *Category*. Change it, give two steps the same topic to turn them off together, or
+  clear it to send under `notify`.
+- **Nothing else fills it.** A step that exists keeps what it has, a step changed
+  to *Notify* from another type starts with no topic, and a copied flow keeps the
+  topics of the original until you change them. In a flow you write as
+  metadata, write the `topic` yourself.
+- **Changing it later starts anew.** Templates and preferences are kept under the
+  topic they were written for.
+
+Delivery Log and Notification Events in Setup show the title of each
+notification beside its topic.
+
 **A `notify` node with a `dedupKey` sends one notification per key.** Without
 one, a flow that runs again sends the same notice again: a record saved twice, a
 schedule that finds the same record every hour, a run started a second time.

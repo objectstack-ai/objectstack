@@ -3464,6 +3464,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Тема",
         help: "Тема уведомления, например task.assigned, collab.mention"
       },
+      title: {
+        label: "Заголовок",
+        help: "Заголовок, с которым отправлено уведомление, или его тема, если оно отправлено без заголовка."
+      },
       payload: {
         label: "Полезная нагрузка",
         help: "Входные данные шаблона, передаваемые в каналы (title/body/url/actor/source/…)"
