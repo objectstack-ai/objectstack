@@ -35,11 +35,14 @@
  * without it, or one whose call throws, answers nothing for rung 2.
  *
  * The other readers of the same ladder keep their own code because each
- * answers a different question: the auth mail binds the workspace's setting at
+ * answers a different question: a request that names no language asks it where
+ * its context is assembled (`security/workspace-locale.ts`), the auth mail binds the workspace's setting at
  * boot and on change, the notification text reads the recipient first, and the
  * seed load reads the installing user between the two rungs. The seed load's
  * rung 1 IS this one and calls {@link readOrganizationLocaleSetting}.
  */
+
+import { appDefaultLocale, isUnregisteredSetting } from './security/workspace-locale.js';
 
 /** Which rung answered. */
 export type OrganizationLocaleSource = 'organization-setting' | 'app-default';
@@ -93,18 +96,6 @@ export async function readOrganizationLocaleSetting(
   return value && resolved?.source !== 'default' ? value : undefined;
 }
 
-/** Rung 2 alone: the app's declared default language off the `i18n` service, probed. */
-function appDefaultLocale(i18n: unknown): string | undefined {
-  const service = i18n as { getDefaultLocale?: unknown } | null | undefined;
-  if (!service || typeof service.getDefaultLocale !== 'function') return undefined;
-  try {
-    return localeText((service.getDefaultLocale as () => unknown).call(service));
-  } catch {
-    // Optional on the contract and best-effort at every reader: no answer.
-    return undefined;
-  }
-}
-
 /** Resolve the organization's language. See the module docblock for the rungs. */
 export async function resolveOrganizationLocale(
   input: OrganizationLocaleInput,
@@ -113,16 +104,6 @@ export async function resolveOrganizationLocale(
   if (set) return { locale: set, source: 'organization-setting' };
   const declared = appDefaultLocale(input.i18n);
   return declared ? { locale: declared, source: 'app-default' } : undefined;
-}
-
-/**
- * The settings service's refusal of a namespace or key nobody REGISTERED —
- * `SETTINGS_UNKNOWN_NAMESPACE` / `SETTINGS_UNKNOWN_KEY`, as `@objectstack/objectql`'s
- * home-localization bridge reads them.
- */
-function isUnregisteredSetting(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null | undefined)?.code;
-  return code === 'SETTINGS_UNKNOWN_NAMESPACE' || code === 'SETTINGS_UNKNOWN_KEY';
 }
 
 /**

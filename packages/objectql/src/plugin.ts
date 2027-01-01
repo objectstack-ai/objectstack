@@ -159,6 +159,13 @@ interface ProtocolWithDbRestore {
   }>;
 }
 
+/**
+ * [#47175] The engine's slot for the kernel's `i18n` service, which core reads
+ * by this `Symbol.for` key (`security/workspace-locale.ts`). A wiring seam like
+ * `CONTEXT_TIMEZONE_SLOT`: ⛔ not a member of `ObjectQL`, and not exported.
+ */
+const I18N_SERVICE_SOURCE_SLOT: unique symbol = Symbol.for('objectstack.objectql.i18nServiceSource');
+
 /** Type guard — checks whether the service exposes `loadMetaFromDb`. */
 /**
  * [ADR-0139 D5.2 / D5.3 · ADR-0049] The boot refusal for every
@@ -1058,6 +1065,11 @@ export class ObjectQLPlugin implements Plugin {
         completed = await completeContextTimezone(context, { ql: this.ql, settings });
       }).then(() => completed);
     };
+    // [#47175] The kernel's `i18n` service, for the language of a request that
+    // names none where nobody set one (core's `security/workspace-locale.ts`):
+    // looked up at use, since `AppPlugin` may register the service after this
+    // plugin started. Not the bridge below, which binds the one present then.
+    (this.ql as unknown as Record<symbol, unknown>)[I18N_SERVICE_SOURCE_SLOT] = () => ctx.getService('i18n');
     // [ADR-0162 D8] Beside the source, a probe that answers whether a
     // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).
     // Only the closed-state refusal's title rule reads it, and only when the
