@@ -211,7 +211,7 @@ describe('objectui#12372 — the spec decides which positions are value slots', 
     'a served approval_reassign %s (a plain string in the descriptor) takes a text or an expression (objectstack#47724)',
     async (key) => {
       const properties = Object.fromEntries(['to', 'from', 'objectName', 'recordId', 'comment'].map((k) => [k, { type: 'string', title: k }]));
-      const served = jsonSchemaToFlowFields({ type: 'object', properties }).find((f) => f.path[1] === key)!;
+      const served = jsonSchemaToFlowFields({ type: 'object', properties })!.find((f) => f.path[1] === key)!;
       const node = { type: 'approval_reassign', config: { to: 'usr_1', objectName: 'invoice', recordId: 'inv_1' } };
       const onCommit = renderField(served, node, undefined);
       fireEvent.change(screen.getByRole('textbox'), { target: { value: 'typed' } });
