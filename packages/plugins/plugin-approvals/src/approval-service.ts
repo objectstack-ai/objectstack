@@ -343,6 +343,18 @@ import {
 } from './approval-service/rows.js';
 import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
 import {
+  addressOfEntry,
+  indexEntriesOf,
+  namedApproversOnly,
+  namedApproversRefusal,
+  NO_NAMED_APPROVER_FACTS,
+  someoneCanDecide,
+  STANDBY_SNAPSHOT_KEY,
+  standbyEntry,
+  standbySlateOf,
+  type NamedApproverFacts,
+} from './approval-service/named-approvers.js';
+import {
   filterAsksForPlatformSlot,
   foldOwnApproverId,
   platformSlotReach,
@@ -1056,7 +1068,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * Why an approval step may NOT name the platform administrators, or
    * `undefined` when it may (or names no `platform_admin` approver at all, in
-   * `approvers` or `fallbackApprovers`).
+   * `approvers`, `fallbackApprovers` or `standbyApprovers`).
    *
    * It may only in the running body of a flow a package ships, when that
    * package came from the deployment's own code: `callerPackageId` is the
@@ -1074,20 +1086,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * of `packagedFlowOwner`: it names who ships the flow's NAME, so an override
    * of a host flow would pass.
    */
-  /** Does the step's `approvers` or `fallbackApprovers` name the platform administrators? */
-  private namesPlatformAdminApprover(
-    config: { approvers?: unknown; fallbackApprovers?: unknown } | null | undefined,
-  ): boolean {
-    const names = (list: unknown): boolean => Array.isArray(list)
-      && list.some((a) => canonicalApproverType(String((a as { type?: unknown } | null)?.type ?? '')) === 'platform_admin');
-    return names(config?.approvers) || names(config?.fallbackApprovers);
+  /** Does one of `lists`, each a step's list of approvers, name the platform administrators? */
+  private namesPlatformAdminApprover(...lists: unknown[]): boolean {
+    return lists.some((list) => Array.isArray(list)
+      && list.some((a) => canonicalApproverType(String((a as { type?: unknown } | null)?.type ?? '')) === 'platform_admin'));
   }
 
   private platformAdminApproverRefusal(
-    config: { approvers?: unknown; fallbackApprovers?: unknown } | null | undefined,
+    config: { approvers?: unknown; fallbackApprovers?: unknown; standbyApprovers?: unknown } | null | undefined,
     callerPackageId: string | null,
   ): string | undefined {
-    if (!this.namesPlatformAdminApprover(config)) return undefined;
+    if (!this.namesPlatformAdminApprover(config?.approvers, config?.fallbackApprovers, config?.standbyApprovers)) return undefined;
     if (!callerPackageId) {
       return 'the body that runs is no package\'s own: a flow authored in this environment, an environment '
         + 'override of a packaged flow, or a body whose package the engine cannot name.';
@@ -3888,7 +3897,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // only a flow body a `code` package ships may name it. Refused here, fail
     // closed and before any slate is read or any row written.
     let platformAdminRefused = this.platformAdminApproverRefusal(input.config, callerPackageId);
-    if (!platformAdminRefused && this.namesPlatformAdminApprover(input.config)
+    if (!platformAdminRefused
+      && this.namesPlatformAdminApprover(input.config.approvers, input.config.fallbackApprovers, input.config.standbyApprovers)
       && !(await this.runs.stepRunsInArmedBody(input.node, flowSlot, input.flowName))) {
       platformAdminRefused = 'the body that runs is not the one armed under the flow\'s name, whose origin is the '
         + 'one this deployment records, so the origin of the running body cannot be answered.';
@@ -3974,6 +3984,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
       return kept;
     };
+    // [#47665] A step left to the approvers it names asks those people, never their out-of-office substitutes.
+    const slotsFollowDelegation = input.config.namedApproversOnly !== true;
     /** Which slate the request opens on — what the route note names. */
     let slateSource: 'approvers' | 'fallback' | 'administrators' | 'no_one' = 'approvers';
     // `let`, not `const`: the `fallback` empty-slate policy below REPLACES this
@@ -3983,7 +3995,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
         resolvedFrom,
-        callerPackageId, subject,
+        callerPackageId, subject, slotsFollowDelegation,
       },
     ), 'approvers', groups);
 
@@ -4009,7 +4021,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           now: nowDate.getTime(), substitutions, groups: slateGroups, origins, originLabels,
           exprCtx,
           resolvedFrom: fallbackResolvedFrom,
-          callerPackageId, subject,
+          callerPackageId, subject, slotsFollowDelegation,
         },
       ), 'fallback', slateGroups);
       // Keep the primary slate's resolution inputs (they explain WHY the
@@ -4258,6 +4270,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (open && !noApproverNote) noApproverNote = { action_id: uid('aact'), place: true };
     }
 
+    // [#47725] Who may decide the request without being asked, through the
+    // resolver `approvers` went through, with collectors of its own: these
+    // people are in no group, no tally and no route note. Somebody the step
+    // asks already is not listed twice.
+    const standby: string[] = [];
+    if (input.config.standbyApprovers?.length) {
+      const standbyResolvedFrom: Record<string, unknown> = {};
+      const found = await this.resolver.expandApprovers({ approvers: input.config.standbyApprovers }, liveRecord, requestOrg, {
+        now: nowDate.getTime(), exprCtx, resolvedFrom: standbyResolvedFrom, callerPackageId, subject, slotsFollowDelegation,
+      });
+      const open = this.namesPlatformAdminApprover(input.config.standbyApprovers) ? found : withoutPlatformAdminAddress(found);
+      standby.push(...new Set(open.filter((slot) =>
+        !approvers.includes(slot) && !submitterSlots.includes(slot) && !slotsName(excludedSlots, slot))));
+      for (const [k, v] of Object.entries(standbyResolvedFrom)) resolvedFrom[`standby:${k}`] = v;
+    }
+
     const now = nowDate.toISOString();
     const id = uid(REQUEST_ID_PREFIX);
     const processName = `flow:${input.flowName ?? input.nodeId}`;
@@ -4282,6 +4310,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     delete configSnapshot[STAND_INS_SNAPSHOT_KEY];
     if (asked) configSnapshot[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
     if (standIns.length) configSnapshot[STAND_INS_SNAPSHOT_KEY] = standIns;
+    delete configSnapshot[STANDBY_SNAPSHOT_KEY];
+    if (standby.length) configSnapshot[STANDBY_SNAPSHOT_KEY] = standby;
     // Every behavior: the origin of each slot the request opens on, for display.
     delete configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY];
     delete configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
@@ -4303,7 +4333,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#34218] Whether a `platform_admin` step opened the platform
     // administrators' slot: the record the doors honour the slot on
     // ({@link pendingSlateOf}). Written here alone, from this judgement alone.
-    const platformSlotOpened = this.namesPlatformAdminApprover(input.config)
+    const platformSlotOpened = this.namesPlatformAdminApprover(input.config.approvers, input.config.fallbackApprovers)
       && approvers.some(isPlatformAdminAddress);
     delete configSnapshot[PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY];
     if (platformSlotOpened) configSnapshot[PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY] = true;
@@ -4394,7 +4424,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     };
     await this.engine.insert('sys_approval_request', row, { context: SYSTEM_CTX });
     if (first) noteRequestOfActionRow(this.engine, row, { laterStep: false });
-    await this.syncApproverIndex(id, approvers, requestOrg, now, platformSlotOpened);
+    await this.syncApproverIndex(id, [...approvers, ...standby.map(standbyEntry)], requestOrg, now, platformSlotOpened);
     // [ADR-0162 Execution item 8] A new request of the approval ends the
     // passage its earlier decisions began: their marks are cleared.
     await this.clearEarlierMarks(row);
@@ -4983,17 +5013,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A privileged admin may override a stuck request (#3424) even when they
     // hold no slot — the escape hatch for an approval routed to an unstaffed
     // position or to approvers who have all left.
-    const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingApprovers);
+    // [#47665] Not on a step whose decision is left to the approvers it names.
+    const overrides = this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingApprovers);
+    const isOverride = overrides && (context.isSystem === true || !namedApproversOnly(raw));
     const slot = await this.slotTakenOn(raw, actorId, context);
     const isSlotHolder = slot !== undefined;
-    if (!isSlotHolder && !isOverride) {
+    // [#47725] Somebody the step names for when its approvers are away: they
+    // hold no slot, and their decision ends the step as an override's does.
+    const viaStandby = !isSlotHolder && await this.slotTakenOn(raw, actorId, context, standbySlateOf) !== undefined;
+    if (!isSlotHolder && !isOverride && !viaStandby) {
+      if (overrides) {
+        throw this.namedApproversRefusal(
+          `actor '${actorId}' is no approver of this step, and its namedApproversOnly leaves the decision to them: `
+          + 'the administrator override does not reach it', context);
+      }
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
     // #4466 — the audit fact this decision would otherwise drop: the actor was
     // admitted ONLY by the override branch, holding no slot in the staffed
     // slate. An admin who IS a slot holder is approving normally, so the two
     // conditions are recorded apart rather than collapsed into "actor is admin".
-    const viaOverride = isOverride && !isSlotHolder;
+    const viaOverride = isOverride && !isSlotHolder && !viaStandby;
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
@@ -5195,6 +5235,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // Written as an explicit `false` for an ordinary decision so a reader can
         // tell "checked, and it was not an override" from a legacy row's `null`.
         via_override: viaOverride,
+        // [#47725] And so is a stand-by approver's.
+        via_standby: viaStandby,
         attachments: input.attachments?.length ? input.attachments : null,
         created_at: now,
         // The row's writes act in the request's organization, so a file copy its
@@ -5753,6 +5795,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // toast. See {@link ApprovalService.userFacingRefusal}.
     const overrideAdmits = raw.status === 'pending'
       && this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingSlateOf(raw));
+    // [#47665] A waiting request of a step left to the approvers it names ends
+    // by their decision alone: nobody takes it back, its submitter included.
+    if (!context.isSystem && namedApproversOnly(raw)) {
+      throw this.namedApproversRefusal(
+        `request '${requestId}' waits at a step whose namedApproversOnly leaves it to its approvers, so actor `
+        + `'${actorId}' cannot recall it`, context);
+    }
     // A request with no submitter is recalled only through the arm above (a
     // system context or the override actor, on `pending`) or the arm below:
     // `actsAsSubmitter` answers no for every actor there.
@@ -6639,7 +6688,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // admitted only by the privileged branch, holding no slot themselves. A
     // reassign is the other action #3424 lets an admin take over a slate they
     // are not on, so it carries the same fact.
-    const viaOverride = isOverride && slot === undefined;
+    let viaOverride = isOverride && slot === undefined;
+    // [#47665] A step left to the approvers it names keeps its places where
+    // they are, with the one way out of {@link assertNobodyCanDecide}.
+    if (!bySystem && namedApproversOnly(raw)) {
+      await this.assertNobodyCanDecide(raw, to, { actorId, isOverride }, context);
+      viaOverride = true;
+    }
     // An administrator who holds no slot and names none replaces everyone still
     // pending, so the slots handed over are theirs. The administrator's own id
     // is not one of them. A system caller is not a person moving a request: its
@@ -6753,6 +6808,60 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
+  }
+
+  /** [#47665] A `FORBIDDEN` of a step left to the approvers it names, with the sentence the caller reads. */
+  private namedApproversRefusal(message: string, context: ExecutionContext): Error {
+    return namedApproversRefusal(
+      `FORBIDDEN: ${message}`, 'approvalNamedApproversOnly', this.display.readerLabels(context)?.sentence,
+    );
+  }
+
+  /** [#47665] Can anybody the waiting request's step names still decide it ({@link someoneCanDecide})? A failed read throws. */
+  private someoneCanDecide(raw: any): Promise<boolean> {
+    const subject = subjectOfRequest(raw);
+    return someoneCanDecide({
+      engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX, nowMs: this.clock.now().getTime(),
+      holdersOfPosition: (position) => this.holders.expandPositionUsers(position, raw.organization_id ?? null, subject),
+    }, raw);
+  }
+
+  /**
+   * [#47665] The one reassignment a step with `namedApproversOnly` allows: by
+   * an administrator, to a person, while nobody on the step can decide the
+   * request. Without it a request whose approvers have all left could never be
+   * decided. Whether anybody can is not guessed: a read that fails refuses the
+   * reassignment, which can be sent again.
+   */
+  private async assertNobodyCanDecide(
+    raw: any, to: string, { actorId, isOverride }: { actorId: string; isOverride: boolean }, context: ExecutionContext,
+  ): Promise<void> {
+    if (!isOverride) {
+      throw this.namedApproversRefusal(
+        `actor '${actorId}' may not hand this request on: its step sets namedApproversOnly`, context);
+    }
+    let held: boolean;
+    try {
+      held = await this.someoneCanDecide(raw);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      throw Object.assign(namedApproversRefusal(
+        `INVALID_STATE: whether anybody on the step of request '${String(raw.id)}' can still decide it could not be read `
+        + `(${why}), so it was not reassigned. Send the reassignment again once it can be read.`,
+        'approvalNamedApproversUnread', this.display.readerLabels(context)?.sentence,
+      ), { cause: err });
+    }
+    if (held) {
+      throw this.namedApproversRefusal(
+        `request '${String(raw.id)}' waits at a step that sets namedApproversOnly and somebody on it can still decide `
+        + 'it, so an administrator may not reassign it', context);
+    }
+    if (to.includes(':')) {
+      throw new Error(
+        `VALIDATION_FAILED: cannot reassign to '${to}': a step that sets namedApproversOnly is handed to a person. `
+        + 'Name a user id or an email.',
+      );
+    }
   }
 
   /**
@@ -9326,14 +9435,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
   }
 
-  /** The approvers the request waits on as it reads now: none unless it is still `pending`. */
+  /** What the approver index lists for the request as it reads now: nothing unless it is still `pending`. */
   private async storedSlate(requestId: string): Promise<{ slate: string[]; platformSlotOpened: boolean }> {
     const rows = await this.engine.find('sys_approval_request', {
       where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
     });
     const row: any = Array.isArray(rows) ? rows[0] : undefined;
     return {
-      slate: row?.status === 'pending' ? pendingSlateOf(row) : [],
+      slate: row?.status === 'pending' ? indexEntriesOf(row) : [],
       platformSlotOpened: platformAdminSlotOpened(row?.node_config_json),
     };
   }
@@ -9365,7 +9474,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     for await (const rows of requests.pages()) {
       for (const r of rows) {
         desired.set(String(r.id), {
-          approvers: new Set(pendingSlateOf(r)),
+          approvers: new Set(indexEntriesOf(r)),
           org: r.organization_id ?? null,
         });
       }
@@ -9733,7 +9842,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const ids = new Set<string>();
     const asked: Array<{ id: string; org: string; position: string }> = [];
     for (const row of rows) {
-      const position = heldPositionAt(row.slot, caller);
+      const position = heldPositionAt(addressOfEntry(row.slot), caller);
       if (position === undefined) ids.add(String(row.request_id));
       else asked.push({ id: String(row.request_id), org: String(row.organization_id ?? ''), position });
     }
@@ -9762,9 +9871,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * [ADR-0117 D6] The pending slate of each request, less the slots addressed to
    * a position `caller` holds and may not take there ({@link requestsAt} is the
    * same rule for a list of ids). What a slot is compared with the caller on.
+   * `slateOf` names another slate of the request: its stand-by approvers.
    */
-  private async slatesOpenTo(raws: readonly any[], caller: ActingCaller | null): Promise<string[][]> {
-    const slates = raws.map(pendingSlateOf);
+  private async slatesOpenTo(
+    raws: readonly any[], caller: ActingCaller | null, slateOf: (raw: any) => string[] = pendingSlateOf,
+  ): Promise<string[][]> {
+    const slates = raws.map((raw) => slateOf(raw));
     const asked = slates.flatMap((slate, at) => slate.flatMap((address) => {
       const position = heldPositionAt(address, caller);
       return position === undefined ? [] : [{ request: raws[at], at, address, position }];
@@ -9777,10 +9889,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /** The slot `actorId` takes on the request ({@link ApprovalActors.takenSlot}), of those open to the caller. */
   private async slotTakenOn(
-    raw: any, actorId: string, context: ExecutionContext,
+    raw: any, actorId: string, context: ExecutionContext, slateOf: (raw: any) => string[] = pendingSlateOf,
   ): Promise<string | undefined> {
     const caller = await this.actors.actingCaller(context);
-    const [open] = await this.slatesOpenTo([raw], caller);
+    const [open] = await this.slatesOpenTo([raw], caller, slateOf);
     return this.actors.takenSlot(open!, actorId, context, caller);
   }
 
@@ -9788,11 +9900,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The `sys_approval_approver` filter for "a pending slot one of `targets`
    * holds", inside the caller's organization scope; `null` when `targets` is empty. One filter
    * for both of its readers: {@link approverRequestIds} and the current-approver
-   * probe of {@link participantProbes}.
+   * probe of {@link participantProbes}, which also asks for the requests one of
+   * them is a stand-by approver of (`standby`): those they may open, and none of
+   * them waits on them.
    */
-  private approverIndexWhere(targets: string[], scope: ApprovalOrgScope): Record<string, unknown> | null {
+  private approverIndexWhere(targets: string[], scope: ApprovalOrgScope, standby = false): Record<string, unknown> | null {
     if (!targets.length) return null;
-    const addresses = [...new Set(targets.flatMap(equivalentApproverAddresses))];
+    const slots = [...new Set(targets.flatMap(equivalentApproverAddresses))];
+    const addresses = standby ? [...slots, ...slots.map(standbyEntry)] : slots;
     const where: any = addresses.length === 1
       ? { approver: addresses[0] }
       : { approver: { $in: addresses } };
@@ -9810,7 +9925,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * for why each one is a fact):
    *
    *   - current approver — a pending slot under one of the caller's acting
-   *     addresses, via the normalized `sys_approval_approver` index;
+   *     addresses, via the normalized `sys_approval_approver` index, or
+   *     [#47725] a place there as a stand-by approver;
    *   - submitter — the request row itself;
    *   - already acted — the person (`actor_id` = the caller's user id) or the
    *     slot (`acted_as` among the caller's acting addresses). ⛔ Neither is a
@@ -9825,7 +9941,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const uid = who.userId;
     const acting = actingAddresses(who);
     const probes: ParticipantProbe[] = [];
-    const approverWhere = this.approverIndexWhere(acting, scope);
+    const approverWhere = this.approverIndexWhere(acting, scope, true);
     if (approverWhere) {
       probes.push({ object: 'sys_approval_approver', where: approverWhere, key: 'request_id', orgScoped: true });
     }
@@ -10241,6 +10357,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const raws = Array.isArray(rows) ? rows : [];
     this.attachViewers(
       list, context, caller, raws, await supersededReturnedIds(this.engine, raws), await this.slatesOpenTo(raws, caller),
+      await this.namedApproverFacts(raws, context, caller),
     );
     await attachCanRecallAsEditor(list, raws, mayRecallAsEditor);
     // [#43126] The runs behind the rows, read once for the page.
@@ -10600,6 +10717,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     this.attachViewers(
       [row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]), await this.slatesOpenTo([raw], caller),
+      await this.namedApproverFacts([raw], context, caller),
     );
     await attachCanRecallAsEditor([row], [raw], mayRecallAsEditor);
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
@@ -10731,17 +10849,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     raws: readonly any[],
     superseded: ReadonlySet<string>,
     openSlates: readonly string[][],
+    facts: readonly NamedApproverFacts[] = [],
   ): void {
     const uid = context?.userId != null ? String(context.userId) : null;
     const person = recordedActor(context);
     rows.forEach((row, i) => {
       const pending = row.pending_approvers ?? [];
-      const canOverride = row.status === 'pending'
+      const { namedOnly, standby, rescue } = facts[i] ?? NO_NAMED_APPROVER_FACTS;
+      const canOverride = row.status === 'pending' && !namedOnly
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
       const canAct = row.status === 'pending' && !!caller && heldSlot(openSlates[i]!, caller.userId, caller) !== undefined;
-      const refusedUserId = reassignRefusedUserIdOf(raws[i], { canAct, canOverride });
+      const refusedUserId = reassignRefusedUserIdOf(raws[i], rescue ? { canAct: false, canOverride: true } : { canAct, canOverride });
       // [#46497] Whom the step keeps from approving; a request that does not say who they are is approved by nobody.
-      const excluded = row.status === 'pending' && (canAct || canOverride) ? excludedUserIdsShown(raws[i]) : [];
+      const excluded = row.status === 'pending' && (canAct || canOverride || rescue) ? excludedUserIdsShown(raws[i]) : [];
       (row as any).viewer = {
         can_act: canAct,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
@@ -10750,9 +10870,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           && excluded !== undefined && !(person !== null && excluded.includes(person)),
         reassign_refused_user_id: refusedUserId,
         reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId, excluded),
+        named_approvers_only: namedOnly,
+        can_decide_as_standby: standby,
+        can_override_reassign: rescue,
         superseded: superseded.has(String(row.id)),
       };
     });
+  }
+
+  /**
+   * [#47665, #47725] What the caller may do on each stored request by
+   * `namedApproversOnly` and `standbyApprovers`, for {@link attachViewers}: the
+   * doors' own questions, asked only of the rows that use the options. A
+   * question that cannot be read offers nothing; the door says why.
+   */
+  private async namedApproverFacts(
+    raws: readonly any[], context: ExecutionContext, caller: ActingCaller | null,
+  ): Promise<NamedApproverFacts[]> {
+    const waiting = (raw: any): boolean => raw?.status === 'pending';
+    const standbyOf = (raw: any): string[] => (waiting(raw) ? standbySlateOf(raw) : []);
+    const places = raws.some((raw) => standbyOf(raw).length) ? await this.slatesOpenTo(raws, caller, standbyOf) : [];
+    return Promise.all(raws.map(async (raw, i): Promise<NamedApproverFacts> => {
+      const pending = pendingSlateOf(raw);
+      const standby = !!caller && heldSlot(places[i] ?? [], caller.userId, caller) !== undefined
+        && heldSlot((await this.slatesOpenTo([raw], caller))[0]!, caller.userId, caller) === undefined;
+      const namedOnly = waiting(raw) && namedApproversOnly(raw);
+      const rescue = namedOnly && this.actors.isOverrideActor(context, raw.organization_id ?? null, pending)
+        && !await this.someoneCanDecide(raw).catch(() => true);
+      return { namedOnly, standby, rescue };
+    }));
   }
 
   /**
@@ -11154,7 +11300,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         hit = row?.[probe.key];
         // [ADR-0117 D6] A slot of a position they hold may not be theirs to
         // take: the door's own answer then says whether any request is.
-        const slot = String(row?.approver ?? row?.acted_as ?? '');
+        const slot = addressOfEntry(String(row?.approver ?? row?.acted_as ?? ''));
         if (hit != null && row.actor_id !== who.userId && heldPositionAt(slot, who) !== undefined
           && await this.holders.companyLevels(row.organization_id)) {
           return ((await this.visibleRequestIds(context, scope, undefined, who))?.size ?? 1) > 0;

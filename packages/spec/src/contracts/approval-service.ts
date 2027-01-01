@@ -756,6 +756,21 @@ export interface ApprovalRequestRow {
    *   (`listRequests` with `object` and `recordId`); a list that names no
    *   record, the inbox, serves `false` without asking. Optional only because
    *   a server that predates it does not send it.
+   * - `named_approvers_only` — true while the request waits at a step that sets
+   *   `namedApproversOnly: true`. `can_override` and `can_override_approve` are
+   *   `false` there, the reassign door refuses the approvers, and the recall
+   *   door refuses everyone, the submitter included. `false` on a request that
+   *   is not pending. Optional only because a server that predates it does not
+   *   send it.
+   * - `can_decide_as_standby` — the caller holds no place among the pending
+   *   approvers, and the step names them in `standbyApprovers`: they may
+   *   approve and reject the pending request, and nothing else. Optional only
+   *   because a server that predates it does not send it.
+   * - `can_override_reassign` — on a step with `namedApproversOnly`, the caller
+   *   is an administrator and nobody the step names can decide the request any
+   *   more, so the reassign door lets them hand it to a person. `false` wherever
+   *   `can_override` already says so. Optional only because a server that
+   *   predates it does not send it.
    *
    * A caller who sees a request only through that rule is served its row
    * alone: `payload`, the record's title and every value read from the record
@@ -776,6 +791,9 @@ export interface ApprovalRequestRow {
     reassign_refused_user_ids?: string[];
     superseded?: boolean;
     can_recall_as_editor?: boolean;
+    named_approvers_only?: boolean;
+    can_decide_as_standby?: boolean;
+    can_override_reassign?: boolean;
   };
 }
 
@@ -974,6 +992,13 @@ export interface ApprovalActionRow {
    * predates the column — "not recorded", which is not the same claim.
    */
   via_override?: boolean;
+  /**
+   * `true` when the person who decided was not among the pending approvers and
+   * was admitted because the step names them in `standbyApprovers`. Written on
+   * decisions; `undefined` on any other action and on a row that predates the
+   * column: "not recorded".
+   */
+  via_standby?: boolean;
   /**
    * The pending-approver slot this action was taken as: the slot's address in
    * its stored spelling, exactly as it stood in the request's
@@ -1238,8 +1263,8 @@ export interface ApprovalDecisionAdmissionInput {
    */
   actorId: string | null;
   /**
-   * `true` when the decider holds no slot on the request and is admitted only
-   * by the administrator override — the fact `sys_approval_action.via_override`
+   * `true` when the decider holds no slot on the request, is no stand-by
+   * approver of the step, and is admitted only by the administrator override — the fact `sys_approval_action.via_override`
    * records. Always `false` for a send-back, which the override does not reach.
    * On a `recall` it is `true` only when the override arm admitted the
    * caller under an address that is not the request's submitter — a system

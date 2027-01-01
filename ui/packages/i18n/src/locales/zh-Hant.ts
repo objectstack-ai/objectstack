@@ -6109,6 +6109,8 @@ const zhHant = {
     overrideRecallNoticeWho: '這不是你發起的請求。繼續將以管理員身份代為處理：該請求會被撤回，記錄隨即解鎖，尚未表態的審批人將無法再處理它 —— {{who}}。',
     viaOverrideChip: '管理員代辦',
     viaOverrideHint: '操作者在該步驟沒有審批人席位 —— 經管理員代辦通道進入。',
+    viaStandbyChip: '後備核准人',
+    viaStandbyHint: '這次核准沒有主動詢問操作者：該步驟將其指定為後備核准人，可以代替核准人做決定。',
     overrideActor: '以其他身份操作（管理員）',
     actor: '操作身份',
     auto: '自動',

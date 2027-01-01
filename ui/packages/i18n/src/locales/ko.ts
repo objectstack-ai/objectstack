@@ -5825,6 +5825,8 @@ const ko = {
     overrideRecallNoticeWho: '내가 제출한 요청이 아닙니다. 계속하면 관리자 재정의가 사용되어 요청이 회수되고 레코드 잠금이 해제되며, 아직 처리하지 않은 승인자 — {{who}} — 는 더 이상 처리할 수 없습니다.',
     viaOverrideChip: '관리자 재정의',
     viaOverrideHint: '실행자는 이 단계의 승인자 자리가 없으며 관리자 재정의 경로로 처리했습니다.',
+    viaStandbyChip: '예비 승인자',
+    viaStandbyHint: '이 승인을 요청받지 않았습니다. 이 단계에 예비 승인자로 지정되어 승인자를 대신해 결정할 수 있습니다.',
     overrideActor: '다른 ID로 작업(관리자)',
     actor: '작업 ID',
     auto: '자동',

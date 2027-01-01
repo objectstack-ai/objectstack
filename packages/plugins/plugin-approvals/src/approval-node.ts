@@ -216,7 +216,7 @@ function parseNodeConfig(
 ): { success: true; data: ApprovalNodeConfig } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } } {
   const config = { ...(raw as Record<string, unknown>) };
   const carried: Array<{ list: string; index: number; organization: string }> = [];
-  for (const list of ['approvers', 'fallbackApprovers']) {
+  for (const list of ['approvers', 'fallbackApprovers', 'standbyApprovers']) {
     const entries = config[list];
     if (!Array.isArray(entries)) continue;
     config[list] = entries.map((entry, index) => {

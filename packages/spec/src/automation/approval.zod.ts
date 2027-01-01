@@ -921,6 +921,63 @@ function checkExcludedUsersPolicyPairing(
   });
 }
 
+/**
+ * [#47665] `namedApproversOnly: true` beside a setting of the same step that
+ * lets somebody else decide the request, or end it, is refused as a pair:
+ *
+ *  - `escalation.action: 'reassign'`, which hands it to another person, and
+ *    `'auto_approve'` / `'auto_reject'`, which decide it with nobody deciding.
+ *    `'notify'` moves nothing and stands. A switched-off escalation is judged
+ *    too, so that switching it on later cannot open the way;
+ *  - `onEmptyApprovers: 'auto_approve'`. The other three stand: they name who
+ *    decides, or stop the run;
+ *  - `recallBy: 'record_editors'`, which lets a colleague take it back.
+ *
+ * One issue for each, on the key to edit, and each names both keys. A `revise`
+ * out-edge is no key of this config and stands: a request sent back is not
+ * waiting, and an approver sent it there.
+ */
+function checkNamedApproversOnlyPairing(
+  cfg: { namedApproversOnly?: unknown; escalation?: unknown; onEmptyApprovers?: unknown; recallBy?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (cfg.namedApproversOnly !== true) return;
+  const action = (cfg.escalation as { action?: unknown } | undefined)?.action;
+  if (action === 'reassign' || action === 'auto_approve' || action === 'auto_reject') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['escalation', 'action'],
+      message:
+        `escalation.action: '${action}' cannot be paired with namedApproversOnly: true. `
+        + `namedApproversOnly leaves the decision to the approvers the step names, and '${action}' `
+        + (action === 'reassign' ? 'hands the request to somebody else' : 'decides the request with nobody deciding')
+        + " when the deadline passes. Use escalation.action: 'notify', which tells people and moves nothing.",
+    });
+  }
+  if (cfg.onEmptyApprovers === 'auto_approve') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['onEmptyApprovers'],
+      message:
+        "onEmptyApprovers: 'auto_approve' cannot be paired with namedApproversOnly: true. "
+        + 'namedApproversOnly leaves the decision to the approvers the step names, and '
+        + "'auto_approve' approves the request with no one deciding when the step finds nobody. Choose "
+        + "'admin_rescue' (the default, which opens it on the organization's administrators), 'fail', or "
+        + "'fallback' with a fallbackApprovers list naming who decides.",
+    });
+  }
+  if (cfg.recallBy === 'record_editors') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['recallBy'],
+      message:
+        "recallBy: 'record_editors' cannot be paired with namedApproversOnly: true. "
+        + 'namedApproversOnly lets nobody take a waiting request back, and '
+        + "'record_editors' lets everyone who may edit the record do so. Remove recallBy.",
+    });
+  }
+}
+
 export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   {
     surface: "this approval node's config",
@@ -1063,6 +1120,73 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   ),
 
   /**
+   * [#47665] The step is decided only by the people it names. Every other way
+   * to decide, move or end a WAITING request of the step is closed:
+   *
+   * - **An administrator** who holds no place on it may not approve, reject or
+   *   recall it. They may reassign it only when nobody on the step, stand-by
+   *   approvers included, can decide it any more, and then only to a person; a
+   *   reassignment of that kind is recorded as an override. Without that one
+   *   door a request whose approvers have all left could never be decided.
+   * - **An approver** may not hand their place to somebody else.
+   * - **An out-of-office substitute** is not put in an approver's place as the
+   *   request opens.
+   * - **The submitter** may not recall it, nor may anyone `recallBy` names.
+   *
+   * "Can decide" is asked when the administrator reassigns: some place is held
+   * by an account that exists, is not banned, is a member where the request
+   * needs one, and is not kept out by `excludeSubmitter` or
+   * `excludeUsersInFields`. A read that fails is never "nobody".
+   *
+   * A request sent back for changes is not waiting: its submitter resubmits or
+   * recalls it as on any step. The system itself is not held by this key.
+   *
+   * - **Settings that would open another way** are refused beside it
+   *   ({@link checkNamedApproversOnlyPairing}).
+   * - **Absent when off**, as `excludeSubmitter` is, and read from the
+   *   request's opening snapshot: switching it changes the requests that open
+   *   from then on.
+   *
+   * Read by `plugin-approvals` (`approval-service/named-approvers.ts`).
+   */
+  namedApproversOnly: z.boolean().optional().describe(
+    'Leaves the decision to the approvers this step names: when on, nobody else can approve, reject, hand over or '
+    + 'take back a waiting request. An administrator cannot decide it in their place, an approver cannot pass it to '
+    + 'somebody else, an out-of-office substitute is not asked, and the person who submitted it cannot withdraw it. '
+    + 'Only when nobody on the step can decide any more, for example because they have all left, may an administrator '
+    + 'reassign it to a person. Name stand-by approvers (`standbyApprovers`) for when the approvers are away. An '
+    + "`escalation` that reassigns, approves or rejects, `onEmptyApprovers: 'auto_approve'` and "
+    + "`recallBy: 'record_editors'` cannot be chosen alongside this option. Off by default.",
+  ),
+
+  /**
+   * [#47725] People who may decide a request of this step without being asked.
+   * Same shape as `approvers` ({@link ApprovalNodeApproverSchema}), resolved by
+   * the same resolver as the request opens and kept with the request.
+   *
+   * - **Not asked**: no notification, no entry among the requests waiting for
+   *   them, no place in `pending_approvers`, and not counted among the
+   *   approvals the step needs (so a `group` on an entry counts for nothing).
+   * - **They may open the request and decide it.** Their decision ends the
+   *   step whatever `behavior` says, as an administrator's override does, and
+   *   its history says that a stand-by approver decided. Somebody who is also
+   *   an approver of the step decides as that approver.
+   * - **Nothing else**: they may not reassign, send back or recall through it.
+   * - **`excludeSubmitter` and `excludeUsersInFields` hold for them.**
+   * - **A list that finds nobody changes nothing**: it never takes the
+   *   `onEmptyApprovers` route, which is about `approvers` alone.
+   *
+   * Read by `plugin-approvals` (`approval-service/named-approvers.ts`).
+   */
+  standbyApprovers: z.array(ApprovalNodeApproverSchema).min(1).optional().describe(
+    'People who may decide this step in place of its approvers, without being asked: they get no notification, and '
+    + 'the request is not among those waiting for them, but they can open it and approve or reject it. One decision '
+    + 'by a stand-by approver completes the step, even when several approvals are needed, and the history says a '
+    + 'stand-by approver took it. Useful when the approvers are away, above all beside `namedApproversOnly`. If '
+    + 'nobody is found, the step works as if the list were empty.',
+  ),
+
+  /**
    * How multiple approvers combine (#3266):
    *  - `first_response` — any one approval (or rejection) finalizes the node.
    *  - `unanimous` — every resolved approver must approve.
@@ -1172,7 +1296,7 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    * Read by `plugin-approvals` (`approval-service/record-editor-recall.ts`).
    */
   recallBy: z.enum(['submitter', 'record_editors']).default('submitter').describe(
-    'Who may take a waiting request back, beside an administrator, who always can. By default only the person who '
+    'Who may take a waiting request back, beside an administrator. By default only the person who '
     + 'submitted it. Choose the people who may edit the record when a colleague must be able to release it while that '
     + 'person is away; on an object everyone may edit, that is everyone in the organization. Taking it back unlocks '
     + 'the record and puts it back to its values before the save that started the approval, also in fields the '
@@ -1311,7 +1435,7 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   maxRevisions: z.number().int().min(0).default(3)
     .describe('How many times a request can be sent back for changes before it is rejected automatically (0 turns send-back off)'),
 }).superRefine(checkFallbackApproversPairing).superRefine(checkExcludeSubmitterPolicyPairing)
-  .superRefine(checkExcludedUsersPolicyPairing));
+  .superRefine(checkExcludedUsersPolicyPairing).superRefine(checkNamedApproversOnlyPairing));
 export type ApprovalNodeConfig = z.input<typeof ApprovalNodeConfigSchema>;
 /** Post-parse shape of {@link ApprovalNodeConfig} — defaults applied, transforms run (ADR-0122). */
 export type ApprovalNodeConfigParsed = z.infer<typeof ApprovalNodeConfigSchema>;

@@ -5826,6 +5826,8 @@ const de = {
     overrideRecallNoticeWho: 'Sie haben diese Anfrage nicht eingereicht. Beim Fortfahren wird Ihre Administrator-Übersteuerung verwendet: Die Anfrage wird zurückgezogen, der Datensatz wird entsperrt, und die noch nicht entschiedenen Genehmiger können nicht mehr darüber entscheiden — {{who}}.',
     viaOverrideChip: 'Administrator-Übersteuerung',
     viaOverrideHint: 'Die handelnde Person hatte in diesem Schritt keine Genehmigerrolle — zugelassen über die Administrator-Übersteuerung.',
+    viaStandbyChip: 'Ersatzgenehmiger',
+    viaStandbyHint: 'Diese Person wurde nicht um die Genehmigung gebeten: Der Schritt benennt sie als Ersatz, der anstelle der Genehmigenden entscheiden darf.',
     overrideActor: 'Als andere Identität handeln (Admin)',
     actor: 'Akteur',
     auto: 'Auto',

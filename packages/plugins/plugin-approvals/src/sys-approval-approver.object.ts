@@ -23,6 +23,11 @@ import { F } from '@objectstack/spec';
  * Equality (or `$in`) on this column is the indexed replacement for the old
  * per-row substring match.
  *
+ * [#47725] A stand-by approver of the request has a row too, whose `approver` is
+ * their address behind `standby:` (`approval-service/named-approvers.ts`). They
+ * may open the request and it does not wait on them: the prefix keeps the row out
+ * of every read of what waits on somebody, which compares whole addresses.
+ *
  * @namespace sys
  */
 export const SysApprovalApprover = ObjectSchema.create({

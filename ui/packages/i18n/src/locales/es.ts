@@ -5955,6 +5955,8 @@ const es = {
     overrideRecallNoticeWho: 'No envió esta solicitud. Al continuar se usará su anulación de administrador: la solicitud se retira, el registro se desbloquea y los aprobadores que aún no han actuado ya no podrán actuar sobre ella — {{who}}.',
     viaOverrideChip: 'Anulación de administrador',
     viaOverrideHint: 'Quien actuó no ocupaba ningún puesto de aprobador en este paso: fue admitido por la vía de anulación de administrador.',
+    viaStandbyChip: 'Aprobador suplente',
+    viaStandbyHint: 'No se le pidió esta aprobación: el paso lo designa como aprobador suplente, que puede decidir en lugar de los aprobadores.',
     overrideActor: 'Actuar como otra identidad (admin)',
     actor: 'Actor',
     auto: 'Auto',

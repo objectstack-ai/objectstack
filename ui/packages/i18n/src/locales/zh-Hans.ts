@@ -6109,6 +6109,8 @@ const zh = {
     overrideRecallNoticeWho: '这不是你发起的请求。继续将以管理员身份代为处理：该请求会被撤回，记录随即解锁，尚未表态的审批人将无法再处理它 —— {{who}}。',
     viaOverrideChip: '管理员代办',
     viaOverrideHint: '操作者在该步骤没有审批人席位 —— 经管理员代办通道进入。',
+    viaStandbyChip: '后备审批人',
+    viaStandbyHint: '这次审批没有主动询问操作者：该步骤把其指定为后备审批人，可以代替审批人做决定。',
     overrideActor: '以其他身份操作（管理员）',
     actor: '操作身份',
     auto: '自动',

@@ -5828,6 +5828,8 @@ const ja = {
     overrideRecallNoticeWho: 'あなたが申請したリクエストではありません。続行すると管理者オーバーライドが使われ、リクエストは取り下げられ、レコードのロックが解除され、未対応の承認者 — {{who}} — は操作できなくなります。',
     viaOverrideChip: '管理者オーバーライド',
     viaOverrideHint: '操作者はこのステップの承認者枠を持たず、管理者オーバーライド経路で実行しました。',
+    viaStandbyChip: '予備の承認者',
+    viaStandbyHint: 'この承認は依頼されていません。このステップで予備の承認者に指定されており、承認者に代わって判断できます。',
     overrideActor: '別のIDで操作（管理者）',
     actor: '操作ID',
     auto: '自動',

@@ -6926,6 +6926,8 @@ const en = {
     overrideRecallNoticeWho: 'You did not submit this request. Continuing uses your admin override: the request is withdrawn, the record is unlocked, and the approvers who have not acted can no longer act on it — {{who}}.',
     viaOverrideChip: 'Admin override',
     viaOverrideHint: 'The actor held no approver slot on this step — admitted by the admin-override path.',
+    viaStandbyChip: 'Stand-by approver',
+    viaStandbyHint: 'They were not asked for this approval: the step names them as a stand-by approver, who may decide it in place of its approvers.',
     overrideActor: 'Act as another identity (admin)',
     actor: 'Actor',
     auto: 'Auto',

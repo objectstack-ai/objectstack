@@ -33,7 +33,7 @@ import { useObjectTranslation } from '@object-ui/react';
 import { Loader2, Paperclip, ShieldAlert } from 'lucide-react';
 import type { ApprovalActionKind, ApprovalActionRow } from '@objectstack/spec/contracts';
 import type { ApprovalActionAttachmentLite, ApprovalActionLite } from '../../hooks/useRecordApprovals.js';
-import { isViaOverrideRow } from '../../utils/approvalOverride.js';
+import { isViaOverrideRow, isViaStandbyRow } from '../../utils/approvalOverride.js';
 import { isSystemNote } from '../../utils/approvalSystemNote.js';
 import { formatIdentity } from '../../utils/approverIdentity.js';
 import { useApproverDirectory, type ApproverDirectory } from '../../hooks/useApproverDirectory.js';
@@ -343,6 +343,16 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
               >
                 <ShieldAlert className="h-3 w-3" aria-hidden />
                 {tr('viaOverrideChip', 'Admin override')}
+              </Badge>
+            )}
+            {isViaStandbyRow(a) && (
+              <Badge
+                variant="outline"
+                className="px-1.5 py-0 text-xs font-medium"
+                title={tr('viaStandbyHint', 'They were not asked for this approval: the step names them as a stand-by approver, who may decide it in place of its approvers.')}
+                data-testid="via-standby-chip"
+              >
+                {tr('viaStandbyChip', 'Stand-by approver')}
               </Badge>
             )}
             {actionStepText(a) && (

@@ -5950,6 +5950,8 @@ const pt = {
     overrideRecallNoticeWho: 'Você não enviou esta solicitação. Ao continuar, será usada a sua substituição de administrador: a solicitação é retirada, o registro é desbloqueado e os aprovadores que ainda não agiram não poderão mais agir sobre ela — {{who}}.',
     viaOverrideChip: 'Substituição de administrador',
     viaOverrideHint: 'Quem agiu não ocupava vaga de aprovador nesta etapa — admitido pela via de substituição de administrador.',
+    viaStandbyChip: 'Aprovador substituto',
+    viaStandbyHint: 'Esta aprovação não lhe foi solicitada: a etapa indica essa pessoa como aprovador substituto, que pode decidir no lugar dos aprovadores.',
     overrideActor: 'Agir como outra identidade (admin)',
     actor: 'Ator',
     auto: 'Auto',

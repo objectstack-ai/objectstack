@@ -31,6 +31,7 @@
 import type { ActingCaller } from '../approver-address.js';
 import { PLATFORM_ADMIN_ADDRESS, actingAddresses, slateHoldsPlatformAdminAddress } from '../approver-address.js';
 import type { ApprovalEngine } from './options.js';
+import { standbySlateOf } from './named-approvers.js';
 import { pendingSlateOf } from './rows.js';
 
 /** System-elevated context for this module's own reads, as the service's. */
@@ -120,7 +121,7 @@ export async function platformSlotReachesRequest(
   raw: { id?: unknown; pending_approvers?: unknown; node_config_json?: unknown } | null | undefined,
 ): Promise<boolean> {
   if (!raw || raw.id == null || !reachApplies(caller, tenantOrg)) return false;
-  if (slateHoldsPlatformAdminAddress(pendingSlateOf(raw))) return true;
+  if (slateHoldsPlatformAdminAddress([...pendingSlateOf(raw), ...standbySlateOf(raw)])) return true;
   const acted = await engine.find('sys_approval_action', {
     where: { request_id: String(raw.id), acted_as: PLATFORM_ADMIN_ADDRESS },
     fields: ['id'], limit: 1, context: SYSTEM_CTX,

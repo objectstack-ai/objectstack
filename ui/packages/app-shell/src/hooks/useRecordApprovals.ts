@@ -210,6 +210,10 @@ export interface ApprovalRequestLite {
     can_override?: boolean;
     /** objectstack#46496: the viewer may take the request back because they may edit the record. */
     can_recall_as_editor?: boolean;
+    /** objectstack#47665: on a step left to its named approvers, an administrator may hand the request on: none of them can decide it. */
+    can_override_reassign?: boolean;
+    /** objectstack#47725: the viewer is a stand-by approver of the step: they may approve and reject, and nothing else. */
+    can_decide_as_standby?: boolean;
   };
   /** ADR-0044 revision round on this (run, node): absent/1 = first round. */
   round?: number;
@@ -268,6 +272,8 @@ export interface ApprovalActionLite {
    * `true` — "not recorded" is not the same claim as "not an override".
    */
   via_override?: boolean;
+  /** objectstack#47725: the decision was a stand-by approver's. Tri-state, like `via_override`. */
+  via_standby?: boolean;
   /**
    * On a `restore` row: whether the restore put back no field (every field was
    * skipped, or the write was refused); `false` = at least one was put back.

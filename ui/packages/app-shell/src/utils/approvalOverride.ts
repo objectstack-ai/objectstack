@@ -70,6 +70,7 @@ interface ViewerBlockLike {
   can_act?: unknown;
   is_submitter?: unknown;
   can_override?: unknown;
+  can_override_reassign?: unknown;
 }
 
 function viewerOf(record: unknown): ViewerBlockLike | undefined {
@@ -86,11 +87,15 @@ function viewerOf(record: unknown): ViewerBlockLike | undefined {
  * names. Strict comparisons on both sides: a backend that never sent `viewer`
  * (or sent it without `can_act`) leaves us unable to tell, and "unable to tell"
  * must not render as "override".
+ *
+ * `can_override_reassign` is the same door on a step left to its named
+ * approvers (objectstack#47665): it opens for the reassign alone, and
+ * `can_override` is `false` beside it.
  */
 export function isOverrideOnlyViewer(record: unknown): boolean {
   const viewer = viewerOf(record);
   if (!viewer) return false;
-  return viewer.can_act === false && viewer.can_override === true;
+  return viewer.can_act === false && (viewer.can_override === true || viewer.can_override_reassign === true);
 }
 
 /**
@@ -241,4 +246,14 @@ export function bypassedApproverNames(
 export function isViaOverrideRow(action: unknown): boolean {
   if (!action || typeof action !== 'object') return false;
   return (action as { via_override?: unknown }).via_override === true;
+}
+
+/**
+ * Was this decision a stand-by approver's (objectstack#47725)? They were not
+ * asked, and the step names them for when its approvers are away. Only an
+ * explicit `true`, for the reason {@link isViaOverrideRow} gives.
+ */
+export function isViaStandbyRow(action: unknown): boolean {
+  if (!action || typeof action !== 'object') return false;
+  return (action as { via_standby?: unknown }).via_standby === true;
 }

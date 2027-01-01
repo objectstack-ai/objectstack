@@ -293,6 +293,18 @@ export const SysApprovalAction = ObjectSchema.create({
         + 'on any pending request so that one nobody in its slate can decide never stays stuck.',
     }),
 
+    // [#47725] The third way a decision is admitted: the step names the actor
+    // in `standbyApprovers`. Written on decisions only, and nullable for the
+    // reason `via_override` is: `null` reads as "not recorded".
+    via_standby: Field.boolean({
+      label: 'Via Stand-by Approver',
+      required: false,
+      group: 'Action',
+      description:
+        'True when the person who decided was not asked, and was admitted because the approval step names them '
+        + 'as a stand-by approver. Their decision completes the step.',
+    }),
+
     // Structured hand-off parties for `action: 'reassign'` (#4365). Before
     // these existed the pair lived only inside a default free-text comment
     // ("<from_id> → <to_id>"), which no client could parse or render readably.

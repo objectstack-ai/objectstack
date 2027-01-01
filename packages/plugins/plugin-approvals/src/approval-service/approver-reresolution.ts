@@ -250,7 +250,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const newLabels: Record<string, string | null> = {};
   const subject = { ...subjectOfRequest(raw), record, levels: Promise.resolve(levels) };
   /** Everyone `approvers` name now, a position by the record's company; `takenOff`, the places of those the record's fields keep out. */
-  const slateOf = async (approvers: readonly unknown[], slotsFollowDelegation = true) => {
+  const slateOf = async (approvers: readonly unknown[], slotsFollowDelegation = cfg.namedApproversOnly !== true) => {
     const groups: Record<string, string[]> = {};
     const slate = await deps.resolver.expandApprovers({ approvers }, record, org, {
       now, groups, origins: newOrigins, originLabels: newLabels, callerPackageId, slotsFollowDelegation, subject,

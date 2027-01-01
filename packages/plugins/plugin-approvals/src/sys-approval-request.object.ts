@@ -683,11 +683,21 @@ export const SysApprovalRequest = ObjectSchema.create({
   // says `recallBy: 'record_editors'`, for a person who did not submit it and
   // may edit its record: the recall door's own question
   // (`approval-service/record-editor-recall.ts`). The Recall action reads it.
+  //
+  // [#47665] `named_approvers_only` is true while the request waits at a step
+  // with `namedApproversOnly`: `can_override` is false there, an approver keeps
+  // their place and the submitter cannot recall, so Reassign's slot arm and
+  // Recall's submitter arm read it. `can_override_reassign` is the one door left
+  // to an administrator: nobody on the step can decide the request any more.
+  // [#47725] `can_decide_as_standby` is true for a stand-by approver who holds
+  // no place on the slate: Approve and Reject read it
+  // (`approval-service/named-approvers.ts`).
   attachedOnRead: {
     viewer: {
       can_act: 'boolean', can_send_back: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
       reassign_refused_user_id: 'text', reassign_refused_user_ids: 'tags', superseded: 'boolean',
       can_recall_as_editor: 'boolean',
+      named_approvers_only: 'boolean', can_decide_as_standby: 'boolean', can_override_reassign: 'boolean',
     },
   },
 
@@ -815,7 +825,8 @@ export const SysApprovalRequest = ObjectSchema.create({
       // exactly that. The slot holder's arm is unchanged.
       visible:
         'has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true' +
-        ' || has(record.viewer) && has(record.viewer.can_override_approve) && record.viewer.can_override_approve == true',
+        ' || has(record.viewer) && has(record.viewer.can_override_approve) && record.viewer.can_override_approve == true' +
+        ' || has(record.viewer) && has(record.viewer.can_decide_as_standby) && record.viewer.can_decide_as_standby == true',
       locations: ['record_section', 'record_row'],
       // Names what was approved, in the inbox's inline Approve wording. The
       // decide route answers `ApprovalDecisionResult`, whose `request` is the
@@ -832,7 +843,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Approve a pending approval request (the record: a sys_approval_request id) on behalf of the user, with an optional comment. Only a current approver of the request, or an administrator who may override a stuck request they did not submit, may approve it; anyone else is refused and the request stays pending. Ask the human to confirm before calling.',
+          'Approve a pending approval request (the record: a sys_approval_request id) on behalf of the user, with an optional comment. Only a current or stand-by approver of the request, or an administrator who may override a stuck request they did not submit, may approve it; anyone else is refused and the request stays pending. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },
@@ -870,14 +881,15 @@ export const SysApprovalRequest = ObjectSchema.create({
       ],
       visible:
         'has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true' +
-        ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true',
+        ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true' +
+        ' || has(record.viewer) && has(record.viewer.can_decide_as_standby) && record.viewer.can_decide_as_standby == true',
       locations: ['record_section', 'record_row'],
       successMessage: 'Rejected "{{ result.request.record_title }}"',
       refreshAfter: true,
       ai: {
         exposed: true,
         description:
-          'Reject a pending approval request (the record: a sys_approval_request id) on behalf of the user. The param comment, the reason for the rejection, is required: a call without one, or with a blank one, is refused. A rejection is final for every approver. Only a current approver of the request, or an administrator who may override a stuck request, may decide it; anyone else is refused. Ask the human to confirm before calling.',
+          'Reject a pending approval request (the record: a sys_approval_request id) on behalf of the user. The param comment, the reason for the rejection, is required: a call without one, or with a blank one, is refused. A rejection is final for every approver. Only a current or stand-by approver of the request, or an administrator who may override a stuck request, may decide it; anyone else is refused. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },
@@ -917,14 +929,16 @@ export const SysApprovalRequest = ObjectSchema.create({
       ],
       visible:
         'has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true' +
-        ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true',
+        ' && !(has(record.viewer.named_approvers_only) && record.viewer.named_approvers_only == true)' +
+        ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true' +
+        ' || has(record.viewer) && has(record.viewer.can_override_reassign) && record.viewer.can_override_reassign == true',
       locations: ['record_section'],
       successMessage: 'Reassigned "{{ result.request.record_title }}"',
       refreshAfter: true,
       ai: {
         exposed: true,
         description:
-          'Hand the user\'s pending step on an approval request (the record: a sys_approval_request id) to another person (param: to, that person\'s user id), with an optional comment. Only a current approver of the request, or an administrator who may override a stuck request, may reassign it. Ask the human to confirm before calling.',
+          'Hand the user\'s pending step on an approval request (the record: a sys_approval_request id) to another person (param: to, that person\'s user id), with an optional comment. Only a current approver of the request, or an administrator who may override a stuck request, may reassign it. Where the step leaves the decision to its named approvers, only an administrator may, and only when none of them can decide any more. Ask the human to confirm before calling.',
         requiresConfirmation: true,
         paramHints: {
           to: { description: 'The user id of the person who takes over this approval step.' },
@@ -1053,6 +1067,10 @@ export const SysApprovalRequest = ObjectSchema.create({
       // submitter arm reads the served `viewer.superseded`. An absent leaf (a
       // server that predates it) keeps the button; the door still refuses.
       //
+      // [#47665] Nor the submitter while the request waits at a step left to the
+      // approvers it names: `named_approvers_only` is pending-only where it is
+      // computed, so a returned request keeps the button.
+      //
       // [#46496] The third arm is the colleague who may edit the record, where
       // the step lets them. As with the override, the flag is pending-only
       // where it is computed.
@@ -1060,6 +1078,7 @@ export const SysApprovalRequest = ObjectSchema.create({
         'has(record.status) && (record.status == "pending" || record.status == "returned")' +
         ' && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
         ' && !(record.status == "returned" && has(record.viewer.superseded) && record.viewer.superseded == true)' +
+        ' && !(has(record.viewer.named_approvers_only) && record.viewer.named_approvers_only == true)' +
         ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true' +
         ' || has(record.viewer) && has(record.viewer.can_recall_as_editor) && record.viewer.can_recall_as_editor == true',
       locations: ['record_section'],

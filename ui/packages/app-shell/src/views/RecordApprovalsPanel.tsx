@@ -282,7 +282,7 @@ export function waitsOnAdministratorsOnly(request: ApprovalRequestLite | null | 
  * the server-declared actions, authorized server-side.
  */
 function mayHandOn(request: ApprovalRequestLite): boolean {
-  return isActingApprover(request) || request.viewer?.can_override === true;
+  return isActingApprover(request) || request.viewer?.can_override === true || request.viewer?.can_override_reassign === true;
 }
 
 type TagTranslate = (key: string, opts: Record<string, unknown>) => unknown;

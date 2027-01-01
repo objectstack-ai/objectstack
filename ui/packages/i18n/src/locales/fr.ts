@@ -5951,6 +5951,8 @@ const fr = {
     overrideRecallNoticeWho: "Vous n'avez pas soumis cette demande. En continuant, votre dérogation d'administrateur sera utilisée : la demande est retirée, l'enregistrement est déverrouillé, et les approbateurs n'ayant pas encore statué ne pourront plus agir sur elle — {{who}}.",
     viaOverrideChip: 'Dérogation administrateur',
     viaOverrideHint: "L'auteur n'occupait aucun poste d'approbateur à cette étape — admis par la voie de dérogation administrateur.",
+    viaStandbyChip: 'Approbateur suppléant',
+    viaStandbyHint: "Cette approbation ne lui a pas été demandée : l'étape désigne cette personne comme approbateur suppléant, qui peut décider à la place des approbateurs.",
     overrideActor: 'Agir sous une autre identité (admin)',
     actor: 'Acteur',
     auto: 'Auto',

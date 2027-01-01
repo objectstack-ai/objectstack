@@ -1218,7 +1218,7 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
         { value: 'record_editors', label: 'The submitter and everyone who can edit the record' },
       ],
       defaultValue: 'submitter',
-      help: 'An administrator can always recall a pending request. Choose everyone who can edit the record when a colleague must be able to release it while the submitter is away. Recalling puts the record back to its values before the save that started the approval, and the submitter is told.',
+      help: 'An administrator can always recall a pending request, unless the step is left to its named approvers. Choose everyone who can edit the record when a colleague must be able to release it while the submitter is away. Recalling puts the record back to its values before the save that started the approval, and the submitter is told.',
     }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },

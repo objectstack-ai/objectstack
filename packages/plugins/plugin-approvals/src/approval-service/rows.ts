@@ -242,6 +242,8 @@ export function rowFromAction(row: any): ApprovalActionRow {
     // `null` (a row written before the column existed) stays `undefined`:
     // "not recorded" is not the same claim as "not an override".
     via_override: row.via_override == null ? undefined : row.via_override === true,
+    // [#47725] The same convention: absent on a row written before the column.
+    via_standby: row.via_standby == null ? undefined : row.via_standby === true,
     // #21411 / #21458 — the slot the action was taken as, beside the person in
     // `actor_id`, so the action log shows both: "who" and "as which slot". A
     // row no slot admitted (the submitter's own actions, a system action, an

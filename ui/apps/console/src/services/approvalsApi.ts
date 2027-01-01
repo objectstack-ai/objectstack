@@ -184,6 +184,10 @@ export interface ApprovalRequestRow {
      * serves `false`. Absent from an older backend.
      */
     can_recall_as_editor?: boolean;
+    /** objectstack#47665: on a step left to its named approvers, an administrator may hand the request on: none of them can decide it. */
+    can_override_reassign?: boolean;
+    /** objectstack#47725: the viewer is a stand-by approver of the step: they may approve and reject, and nothing else. */
+    can_decide_as_standby?: boolean;
   };
   /** ADR-0044 revision round on this (run, node): absent/1 = first round. */
   round?: number;
@@ -249,6 +253,8 @@ export interface ApprovalActionRow {
    * NOT an override, `undefined` = a row written before the column existed.
    */
   via_override?: boolean;
+  /** objectstack#47725: the decision was a stand-by approver's. Tri-state, like `via_override`. */
+  via_standby?: boolean;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
