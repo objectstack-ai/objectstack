@@ -172,15 +172,19 @@ function Where() {
   return <output data-testid="where">{pathname}</output>;
 }
 
-function mount(path = '') {
-  return render(
+function pageAt(path: string) {
+  return (
     <MemoryRouter initialEntries={[`${BASE}${path}`]}>
       <Where />
       <Routes>
         <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+function mount(path = '') {
+  return render(pageAt(path));
 }
 
 const ZH = permissionSetsCopy('zh-CN');
@@ -1034,13 +1038,6 @@ describe('[objectstack#46994] a new set made from this one asks before it drops 
   ];
 
   const ORG_SET = 'south_export';
-  /** A server whose re-read answers with new rows, as a real one does: that is what drops the draft. */
-  const serveRenamed = (label: string) => {
-    writes.readSetForWrite.mockResolvedValue({ body: { name: ORG_SET, label: '华南导出', objects: {} }, pin: { ifMatch: 'v1' }, pendingDraft: false });
-    refresh.mockImplementationOnce(async () => {
-      data = served({ sets: SETS.map((s) => (s.name === ORG_SET ? { ...s, label } : { ...s })) });
-    });
-  };
 
   it('[objectstack#47734] 编辑, on an own set: staying opens nothing, writes nothing and keeps the edit', () => {
     confirm.mockReturnValue(false);
@@ -1055,7 +1052,8 @@ describe('[objectstack#46994] a new set made from this one asks before it drops 
 
   it('[objectstack#47734] 编辑: agreed, cancelling the form keeps the edit; saving a name ends it, asked once', async () => {
     confirm.mockReturnValue(true);
-    mount(`/${ORG_SET}/objects`);
+    const at = `/${ORG_SET}/objects`;
+    const view = mount(at);
     edit();
     fireEvent.click(screen.getByTestId('permission-set-edit'));
     fireEvent.click(within(screen.getByRole('dialog')).getByText(ZH['new.cancel']));
@@ -1063,13 +1061,19 @@ describe('[objectstack#46994] a new set made from this one asks before it drops 
     expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
 
     confirm.mockClear();
-    serveRenamed('华南导出二');
+    writes.readSetForWrite.mockResolvedValue({ body: { name: ORG_SET, label: '华南导出', objects: {} }, pin: { ifMatch: 'v1' }, pendingDraft: false });
+    // The re-read answers with new rows, as a server's does: that is what drops the draft.
+    refresh.mockImplementationOnce(async () => {
+      data = served({ sets: SETS.map((s) => (s.name === ORG_SET ? { ...s, label: '华南导出二' } : { ...s })) });
+      act(() => view.rerender(pageAt(at)));
+    });
     fireEvent.click(screen.getByTestId('permission-set-edit'));
     const form = screen.getByRole('dialog');
     fireEvent.change(within(form).getByDisplayValue('华南导出'), { target: { value: '华南导出二' } });
     fireEvent.submit(form.querySelector('form')!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes.writeSetLive).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('华南导出二');
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
     expect(confirm).toHaveBeenCalledTimes(1);
   });
