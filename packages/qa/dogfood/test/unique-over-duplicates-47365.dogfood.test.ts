@@ -258,7 +258,7 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
   });
 
   describe('publishing a draft asks the same question, over the rows of that moment', () => {
-    const publish = (name: string, query = '', type = 'object') => call('POST', `/meta/${type}/${name}/publish?package=${PKG}${query}`, {});
+    const publish = (name: string, type = 'object', body: unknown = {}) => call('POST', `/meta/${type}/${name}/publish?package=${PKG}`, body);
     const draftOf = async (name: string, pkg = PKG) =>
       (await call('GET', `/meta/object/${name}?package=${pkg}&state=draft`)).json?.item;
 
@@ -267,9 +267,9 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
       await seeded(object, [{ name: 'A', phone: PHONE }]);
       expect((await save(object, definition(object, UNIQUE_PHONE), '&mode=draft')).status).toBe(200);
       const second = await add(object, { name: 'B', phone: PHONE });
-      for (const query of ['', '&force=true']) {
-        const refused = await publish(object, query);
-        expect(refused.status, `${query}: ${refused.text}`).toBe(409);
+      for (const body of [{}, { force: true }]) {
+        const refused = await publish(object, 'object', body);
+        expect(refused.status, refused.text).toBe(409);
         expect(refused.json?.code, refused.text).toBe('DESTRUCTIVE_CHANGE');
         expect(refused.json?.issues).toEqual([
           { code: 'unique_over_duplicates', field: 'phone', message: expect.stringContaining('1 group of duplicates (2 rows)') },
@@ -293,7 +293,7 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
       await add('uod_extended_draft', { name: 'A', badge__c: '7' });
       expect((await putExtension(extension('uod_extended_draft', true), '&mode=draft')).status).toBe(200);
       await add('uod_extended_draft', { name: 'B', badge__c: '7' });
-      const refused = await publish('uod_extended_draft', '', 'object_extension');
+      const refused = await publish('uod_extended_draft', 'object_extension');
       expect(refused.status, refused.text).toBe(409);
       expect(refused.json?.issues?.map((i: any) => [i.code, i.field])).toEqual([['unique_over_duplicates', 'badge__c']]);
     });
@@ -490,7 +490,7 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
       const id = 'com.dogfood.uod-unmanaged';
       const copied = await call('POST', '/marketplace/install-local', {
         installMode: 'unmanaged',
-        manifest: { id, version: '0.1.0', name: 'Unmanaged', type: 'app', namespace: 'uodu', objects: [definition('uodu_item', UNIQUE_PHONE)] },
+        manifest: { id, version: '0.1.0', name: 'Unmanaged', type: 'app', namespace: 'uodu', installModes: ['unmanaged'], objects: [definition('uodu_item', UNIQUE_PHONE)] },
       });
       expect(copied.status, copied.text).toBeLessThan(300);
       expect(copied.json?.data?.installMode).toBe('unmanaged');

@@ -1219,6 +1219,10 @@ export const REMOTE_FACE_ANSWERS = {
   // "Remote schema drift" above for which entries, and why only those).
   detectManagedDrift: 'remote',
   applyMigrationEntries: 'remote',
+  // The unique rules over a column still to come: the inherited body reads the
+  // remote catalog, rows and probe through this face's own members. This face
+  // carries no rename, so a renamed column reads as a new one.
+  upcomingUniqueConflicts: 'inherited',
   // [#32590] The publish's column half: the inherited body reads this face's
   // own `detectManagedDrift` and `applyMigrationEntries` (late-bound through
   // the instance), so it diffs the remote catalog and applies what the remote
