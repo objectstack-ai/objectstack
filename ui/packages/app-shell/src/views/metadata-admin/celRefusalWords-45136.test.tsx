@@ -247,8 +247,9 @@ describe('the rows (objectstack#45136)', () => {
     const p = {
       field: 'f', name: 'n', suggestion: 's', objectName: 'o', receiver: 'r', ref: 'b',
       reference: 'e', operator: '==', operand: 'x', answer: 'false', rewrite: 'w', detail: 'd',
+      reads: [{ reference: 'e', nullTest: 't' }, { reference: 'e', plain: 'a', guarded: 'g', defaulted: 'd' }],
     };
-    for (const code of [...new Set(CASES.map((c) => c[1])), 'cel-template-brace', 'list-equality', 'invalid-cel']) {
+    for (const code of [...new Set(CASES.map((c) => c[1])), 'cel-template-brace', 'list-equality', 'cel-optional-read', 'invalid-cel']) {
       for (const drop of [[], ['suggestion'], ['objectName'], ['receiver']]) {
         const params = Object.fromEntries(Object.entries(p).filter(([k]) => !drop.includes(k)));
         const rows = celRefusalRows({ code, params });

@@ -1138,6 +1138,10 @@ const zh = {
         celBraces: "这个表达式无法计算。如果花括号是用来引用字段的，请去掉花括号，直接写 {{ref}}。具体原因：{{detail}}",
         celListCompare: "“{{reference}}”是多值字段，用 {{operator}} 与单个值比较，结果永远是 {{answer}}。请写成 {{rewrite}}。",
         celInvalid: "这个表达式无法计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。具体原因：{{detail}}",
+        celOptionalRead: "“{{reference}}”是可选读取，结果可能没有值，不能直接用于 {{operator}} 运算。",
+        celOptionalNullTest: "请写成 {{nullTest}}。",
+        celOptionalGuard: "可以先判断有没有值：{{guarded}}，括号里填原来的表达式，并把其中的 {{reference}} 改成 {{plain}}。",
+        celOptionalDefault: "可以给它一个默认值：{{defaulted}}。默认值只在没有值时起作用，字段里存的是 null 时不起作用。",
       },
     },
     sharingRule: {

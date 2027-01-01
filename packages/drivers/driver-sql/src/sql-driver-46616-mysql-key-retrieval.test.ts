@@ -19,11 +19,11 @@ import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dial
 const CODE = 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED';
 
 describe('§1 — the text of the refusal', () => {
-  it('names TLS first, then the option, each for a URL and for a datasource, and keeps the code and the cause', () => {
+  it('says the password may be wrong, then names TLS, then the option, each for a URL and for a datasource, and keeps the code and the cause', () => {
     const refusal = Object.assign(new Error('Server requested authentication using sha256_password, which needs …'), { code: CODE });
     const said = explainMysqlKeyRetrievalRefusal(refusal) as Error & { code: string; cause: unknown };
     expect([said.code, said.cause]).toEqual([CODE, refusal]);
-    const at = ['`sha256_password`', '`?ssl={"rejectUnauthorized":true}`', '`ssl: true`', '`?allowPublicKeyRetrieval=true`',
+    const at = ['`sha256_password`', 'password may be wrong', '`?ssl={"rejectUnauthorized":true}`', '`ssl: true`', '`?allowPublicKeyRetrieval=true`',
       '`allowPublicKeyRetrieval: true`', 'read the password', '`&` instead of `?`'].map((part) => said.message.indexOf(part));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
@@ -40,10 +40,10 @@ function measure(cell: DialectCell): void {
   describe(`§2 — a caching_sha2_password user on the server (${cell.label})`, () => {
     const USER = 'os46616_sha2';
     let root: SqlDriver;
-    const connectAs = async (query: string): Promise<unknown> => {
+    const connectAs = async (query: string, password = 'pw'): Promise<unknown> => {
       const url = new URL((cell.config() as { connection: string }).connection);
       url.username = USER;
-      url.password = 'pw';
+      url.password = password;
       const driver = new SqlDriver({ client: 'mysql2', connection: `${url}${query}` });
       try {
         await driver.connect();
@@ -76,6 +76,15 @@ function measure(cell: DialectCell): void {
       expect(error.code).toBe(CODE);
       expect(error.message).toContain('`caching_sha2_password`');
       expect(error.message).toContain('Turn on TLS');
+    });
+
+    it('answers a wrong password with that refusal where the right one signs in, and the text says it may be wrong', async () => {
+      // After one full sign-in the server remembers the right password and asks for no key.
+      expect(await connectAs('?allowPublicKeyRetrieval=true')).toBe('connected');
+      expect(await connectAs('')).toBe('connected');
+      const error = (await connectAs('', 'not-pw')) as Error & { code: string };
+      expect(error.code).toBe(CODE);
+      expect(error.message).toContain('password may be wrong');
     });
 
     it('connects with the option the text names', async () => {

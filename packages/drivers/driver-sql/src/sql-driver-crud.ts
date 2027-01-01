@@ -44,7 +44,8 @@ import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
 import { lockableWithoutWaiting } from './sql-driver-skip-locked.js';
-import { assertExactRowKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { assertExactRowKeys, isBinaryUuidColumn, wideBitsOf } from './sql-driver-federated-key-text.js';
+import { presentBits } from './external-bit-text.js';
 import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
@@ -416,9 +417,12 @@ export class CrudFacet {
     const keys = written.map((row) => this.oracleUuidBinding(object, 'id', row.id, 'comparand'));
     // [#43139] MySQL answers a uuid kept as bytes as those bytes, so both sides are read as its text.
     const keyIsBytes = isBinaryUuidColumn(this.knex.client, object, idColumn);
-    const keyText = (key: unknown): string => String(keyIsBytes ? oracleRaw16AsUuid(key) : key);
+    // [#45994] And a key of several bits as their text, which is the form it is written in.
+    const keyBits = wideBitsOf(this.knex.client, object, idColumn)?.width;
+    const keyText = (key: unknown): string =>
+      String(keyBits !== undefined ? presentBits(key, keyBits) : keyIsBytes ? oracleRaw16AsUuid(key) : key);
     const writtenKey = (row: Record<string, any>, i: number): string =>
-      keyIsBytes ? keyText(keys[i]) : keys[i] === row.id ? String(row.id) : oracleUuidReadForm(String(row.id));
+      keyIsBytes ? keyText(keys[i]) : keyBits !== undefined || keys[i] === row.id ? String(row.id) : oracleUuidReadForm(String(row.id));
     const stored: Record<string, any>[] = await builder.whereIn(idColumn, keys as any[]);
     const byId = new Map<string, Record<string, any>>();
     // Where column names ignore case, MySQL answers the key as the table spells it, not as the map does.

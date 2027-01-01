@@ -657,7 +657,7 @@ export const SysSsoProvider = ObjectSchema.create({
       label: 'OIDC Config',
       required: false,
       internal: true,
-      description: 'JSON: clientId, clientSecret, endpoints, scopes, mapping, pkce (managed by better-auth)',
+      description: 'The OIDC connection settings, as JSON: client ID, endpoints, scopes and attribute mapping. The secret is kept in “OIDC Client Secret”. Maintained by the system.',
       group: 'Protocol',
     }),
 
@@ -665,7 +665,7 @@ export const SysSsoProvider = ObjectSchema.create({
       label: 'SAML Config',
       required: false,
       internal: true,
-      description: 'JSON: entryPoint, cert, identifierFormat, mapping (managed by better-auth)',
+      description: 'The SAML connection settings, as JSON: sign-in address, certificate, name ID format and attribute mapping. Maintained by the system.',
       group: 'Protocol',
     }),
 

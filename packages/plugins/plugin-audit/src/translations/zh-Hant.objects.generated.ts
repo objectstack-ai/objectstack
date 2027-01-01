@@ -149,7 +149,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "類型",
-        help: "動態種類。宣告的選項是開放詞彙中平台內建的一組，而非封閉列舉：中繼資料作者可以加入自己的值（認可管道：`activityMilestones[].type`，ADR-0052 §5b.2），未宣告的值會依原樣儲存而不會被拒絕。使用方必須呈現未知值，而非假設此清單已窮舉：詞彙開放是刻意的決定，不是等待強制的缺口。",
+        help: "動態的種類。選項是平台內建的種類；應用程式可以加入自己的種類，依原樣保存。",
         options: {
           created: "已建立",
           updated: "已更新",
@@ -219,7 +219,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "里程碑鍵",
-        help: "對於已觸發的活動里程碑，為該物件 activityMilestones 宣告在觸發時所監看之所有欄位的排序、逗號串接鍵；其他列為 NULL。由平台在寫入時標記且從不回傳：讀取規則會將其與目前宣告比較。"
+        help: "僅用於里程碑動態：里程碑觸發時所關注的欄位，排序後列在一起。其他動態為空。由平台填寫，用來判斷誰可以檢視這則動態，不會對外傳回。"
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "留言",
     pluralLabel: "留言",
-    description: "透過 thread_id 附加到記錄的串接留言",
+    description: "對記錄的評論，依討論串歸組。",
     fields: {
       id: {
         label: "留言 ID"
@@ -320,7 +320,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "留言",
-        help: "此回應所屬 sys_comment 的 ID。只有在該留言可讀時，此回應才可讀。"
+        help: "這個回應所屬的評論。能檢視該評論的人才能檢視這個回應。"
       },
       emoji: {
         label: "表情符號",

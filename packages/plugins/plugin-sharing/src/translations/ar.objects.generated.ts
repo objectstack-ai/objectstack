@@ -259,7 +259,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "تاريخ الانتهاء",
-        help: "عند ضبطه، يعيد resolveToken القيمة null بعد هذا الطابع الزمني"
+        help: "ابتداءً من هذا الوقت يتوقف الرابط عن العمل. الفارغ يعني أنه لا تنتهي صلاحيته."
       },
       email_allowlist: {
         label: "قائمة البريد المسموح",
@@ -290,11 +290,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "آخر استخدام",
-        help: "يختمه resolveToken؛ وتستخدمه لوحة المعلومات لإبراز الروابط النشطة"
+        help: "آخر مرة عُرض فيها المحتوى المشترك عبر هذا الرابط. يكون فارغًا إذا لم يُستخدم الرابط قط."
       },
       use_count: {
         label: "عدد مرات الاستخدام",
-        help: "يزيده resolveToken عند كل تحليل ناجح"
+        help: "عدد مرات عرض المحتوى المشترك عبر هذا الرابط."
       }
     },
     _views: {

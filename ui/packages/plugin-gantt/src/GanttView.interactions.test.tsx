@@ -584,11 +584,12 @@ describe('GanttView drag conflict reschedule (拖拽冲突校验 + 顺延确认)
     expect(container.querySelector('[data-testid="gantt-conflict-dialog"]')!.textContent).toContain('1');
   });
 
-  it('自动顺延 pushes the dragged task back to satisfy the link', () => {
+  it('自动顺延 pushes the dragged task back to satisfy the link', async () => {
     const onTaskUpdate = vi.fn();
     const { container } = renderView(linked(), { onTaskUpdate, rescheduleOnConflict: true });
 
     dragBar(container, 'b', -6);
+    await act(async () => {}); // the host's answer to the drag enables the confirm
     onTaskUpdate.mockClear(); // ignore the drag commit; assert only the reschedule
     fireEvent.click(container.querySelector('[data-testid="gantt-conflict-confirm"]')!);
 
