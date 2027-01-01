@@ -389,6 +389,22 @@ describe('[ADR-0142 D5] the assignment seam', () => {
     expect((batch as any[]).map((r) => r.owner_id)).toEqual(['u_c', 'u_b', 'u_c']);
   });
 
+  it('[#47507] a declared rule\'s `load` may name a yes/no field alone; one of another type parks the row', async () => {
+    const entry = (load: string) => rule([{ name: 'all', assignTo: { type: 'queue', value: 'support' }, strategy: 'least_loaded', load }]);
+    await boot([entry('!record.is_closed')]);
+    engine.registry.registerObject({ ...TICKET, fields: { ...TICKET.fields, is_closed: { type: 'boolean', label: 'Closed' } } } as any, 'pkg');
+    const t = d.storeFor('ticket');
+    t.set('o1', { id: 'o1', owner_id: 'u_a', is_closed: false, organization_id: 'org_a' });
+    t.set('o2', { id: 'o2', owner_id: 'u_b', is_closed: true, organization_id: 'org_a' });
+    t.set('o3', { id: 'o3', owner_id: 'u_b', is_closed: null, organization_id: 'org_a' });
+    // Only u_a's row counts: u_b, tied with u_c at none, comes first.
+    expect(await insert({ subject: 'A' })).toMatchObject({ owner_id: 'u_b' });
+
+    await boot([entry('!record.status')]);
+    expect((await insert({ subject: 'A' })).owner_id ?? null).toBeNull();
+    expect(warn.mock.calls.filter((c: unknown[]) => /no `load` the platform can count by/.test(String(c[0])))).toHaveLength(1);
+  });
+
   it('an empty pool parks the row and warns once per rule', async () => {
     members = { support: [] };
     await boot([rule([{ name: 'all', assignTo: { type: 'queue', value: 'support' }, strategy: 'round_robin' }])]);
@@ -946,6 +962,20 @@ describe('[ADR-0142 D5] assignmentExpressionRefusals — the save guard compiles
 
   it('an open-work predicate the pushdown compiler cannot lower is refused at `load` — the shape the seam would park on', () => {
     expect(assignmentExpressionRefusals({ load: 'size(record.subject) > 3' })).toEqual([
+      { field: 'load', message: expect.any(String) },
+    ]);
+  });
+
+  it('[#47507] an open-work predicate may name a yes/no field alone, judged by the declared columns', () => {
+    const schema = { fields: { is_closed: { type: 'boolean' }, status: { type: 'text' } } };
+    for (const load of ['record.is_closed', '!record.is_closed', 'record.is_closed != true']) {
+      expect(assignmentExpressionRefusals({ load }, schema)).toEqual([]);
+    }
+    expect(assignmentExpressionRefusals({ load: '!record.status' }, schema)).toEqual([
+      { field: 'load', message: expect.stringContaining('"status" is a "text" field') },
+    ]);
+    // No columns, no type to judge by: refused.
+    expect(assignmentExpressionRefusals({ load: '!record.is_closed' })).toEqual([
       { field: 'load', message: expect.any(String) },
     ]);
   });
