@@ -4455,14 +4455,13 @@ export class ObjectStackProtocolImplementation implements
      * organization column, and a legacy organization's rows are left out off
      * the physical column ({@link findEnvironmentRows}).
      *
-     * [#44363, ADR-0150 D3/D4] `packageId` names whose rows to read, for the
-     * types and by the rule of {@link historyMetaItem}: the rows of the
-     * package and of the slot a read naming it serves (its `.custom` pair's
-     * declared override). A row that names no package is the item's while one
-     * holder has the name; otherwise it is left out and counted in
-     * `omittedWithoutPackage`, which is present whenever a package is named. A
-     * package that neither holds nor ships a held name is refused `409`
-     * (`not-held-by-qualifier`), and a type not addressed by package `400`.
+     * [#44363, ADR-0150 D3/D4] `packageId` names whose rows to read, for the types of {@link historyMetaItem}:
+     * the package's, and for an item it ships those of its `.custom` pair, under either id, while the
+     * customization is a draft and after it is removed too. A row that names no package is the item's while one
+     * holder has the name, and one recorded as the environment's own is a shipper's whose read serves the
+     * package-less row; any other is left out and counted in `omittedWithoutPackage`, present whenever a package
+     * is named. A package that neither holds the name (a draft included) nor ships it is refused `409`
+     * `not-held-by-qualifier` while a published row of it is stored, and a type not addressed by package `400`.
      */
     async auditMetaItem(request: { type: string; name: string; limit?: number; packageId?: string }): ReturnType<typeof auditMetaItem> {
         // [#25467 E1] The body moved to `protocol-meta-audit-ui-view.ts`; it reaches this class through `protocol-host.ts`.

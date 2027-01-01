@@ -56,6 +56,8 @@ const TYPES: ReadonlyArray<{ type: string; name: string; body: (n: string, l: st
 const SHIPPED = 'qa_ap44363_shipped';
 /** Shipped by alpha alone; the environment's row and beta's own item beside it. */
 const SHIPPED_BESIDE = 'qa_ap44363_shipped_beside';
+/** Shipped by alpha alone; customized in alpha's pair, as a draft first, then restored. */
+const SHIPPED_DRAFT = 'qa_ap44363_shipped_draft';
 /** Shipped by both packages, saved by nobody. */
 const SHIPPED_BOTH = 'qa_ap44363_shipped_both';
 /** Alpha's pair alone holds it, as its own item. */
@@ -66,7 +68,7 @@ function holderPackage(p: 'alpha' | 'beta') {
     manifest: { id: `com.qa.ap44363.${p}`, namespace: `ap63${p}`, name: `qa_ap44363_${p}`, version: '1.0.0', type: 'app' },
     dashboards: [
       dashboardBody(SHIPPED_BOTH, `Shipped by ${p}`),
-      ...(p === 'alpha' ? [dashboardBody(SHIPPED, 'Shipped'), dashboardBody(SHIPPED_BESIDE, 'Shipped')] : []),
+      ...(p === 'alpha' ? [dashboardBody(SHIPPED, 'Shipped'), dashboardBody(SHIPPED_BESIDE, 'Shipped'), dashboardBody(SHIPPED_DRAFT, 'Shipped')] : []),
     ],
   } as never);
 }
@@ -175,6 +177,37 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
     expect(base.json.omittedWithoutPackage).toBe(0);
     // One item, opened under either id.
     expect((await audit('dashboard', SHIPPED, `?package=${ALPHA_PAIR}`)).json).toEqual(base.json);
+  }, CASE_TIMEOUT);
+
+  it('a customization that is only a draft, and one restored, is still the shipped item\'s trail under either id', async () => {
+    const name = SHIPPED_DRAFT;
+    const body = (label: string) => ({ ...dashboardBody(name, label), overrides: { package: ALPHA, basedOn: '1.0.0' } });
+    await insertRowWithoutPackage('dashboard', name, 'ap44363_old_shipped_draft');
+    const expectOneTrail = async (stored: Array<string | null>, omitted: string[] = []) => {
+      const rows = await rowsOf('dashboard', name);
+      expect(rows.map((r) => r.package_id ?? null)).toEqual(stored);
+      for (const id of [ALPHA, ALPHA_PAIR]) {
+        const res = await audit('dashboard', name, `?package=${id}`);
+        expect(res.status, `${id}: ${JSON.stringify(res.json)}`).toBe(200);
+        expect(res.ids, id).toEqual(rows.map((r) => String(r.id)).filter((row) => !omitted.includes(row)));
+        expect(res.json.omittedWithoutPackage, id).toBe(omitted.filter((row) => row.startsWith('ap44363_old')).length);
+      }
+    };
+    const draft = await call('PUT', `/meta/dashboard/${name}?package=${ALPHA_PAIR}&mode=draft`, body('draft'));
+    expect(draft.status, JSON.stringify(draft.json)).toBe(200);
+    await expectOneTrail([ALPHA_PAIR, null]);
+
+    await saved('dashboard', name, ALPHA_PAIR, body('published'));
+    await expectOneTrail([ALPHA_PAIR, ALPHA_PAIR, null]);
+
+    const restored = await call('DELETE', `/meta/dashboard/${name}?package=${ALPHA_PAIR}`);
+    expect(restored.status, JSON.stringify(restored.json)).toBe(200);
+    await expectOneTrail([ALPHA_PAIR, ALPHA_PAIR, ALPHA_PAIR, null]);
+
+    // A second holder: alpha's trail stays one, and the row that names no package is nobody's.
+    await saved('dashboard', name, BETA_PAIR, dashboardBody(name, 'beta own'));
+    const beta = (await rowsOf('dashboard', name)).find((r) => r.package_id === BETA_PAIR);
+    await expectOneTrail([BETA_PAIR, ALPHA_PAIR, ALPHA_PAIR, ALPHA_PAIR, null], [String(beta.id), 'ap44363_old_shipped_draft']);
   }, CASE_TIMEOUT);
 
   it('a dashboard two packages ship in code, saved by nobody, gives the row that names no package to neither', async () => {
