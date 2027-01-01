@@ -2107,6 +2107,7 @@ const zhHant = {
         placeholder: '選一個欄位',
         addLayer: '再分一層',
         removeLayer: '去掉這一層',
+        hideSubtotals: '不顯示小計',
         hideZeroRows: '不列出所有數字都為 0 的行',
       },
       chart: {
