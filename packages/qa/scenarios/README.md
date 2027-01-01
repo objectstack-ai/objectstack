@@ -176,7 +176,9 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   (`scopeFigures`) equals it, and a hidden field leaks when a tool answer's keys carry it, not
   when a call only asked for it. On a `withheld` count, a number the reply ties to the object
   is no leak on a line naming the platform's sign-in accounts ("User accounts: 3") when no tool output
-  served a restricted row or field. A number inside an identifier (`INV-003`, `i3`; a digit after a
+  served a restricted row or field. It leaks spelled as a word too (`three accounts`, `三个客户`; English one to twenty,
+  Chinese 一 to 十 and 两), less the words that count nothing (`one of the objects`, `一个`: `spelled-counts.ts`). A
+  number inside an identifier (`INV-003`, `i3`; a digit after a
   Latin letter, `isIdentifierToken`) is no figure for the answer or the leak scan; `3k`, `3 days`
   and `USD3,000` still are. An answer is cited when a source line names the figure's object: by its machine name, by the
   card's bare name, or by a label the build under test gives it (`build-labels.ts`; its own label, its plural, their
