@@ -12,12 +12,12 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0"
+  version: "19.1.0"
   domain: ai
   tags: agent, tool, skill, knowledge, context-pack, llm, embedding, mcp
 ---
 
-# AI Agent Design — ObjectStack AI Protocol
+# AI Agent Design
 
 > **☁️ marks a cloud / Enterprise surface**: the in-product `ask` / `build`
 > agents, chat, `/api/v1/ai/*`.
@@ -50,8 +50,9 @@ export default defineSkill({
 
 - **Skills extend chat**: `agent.tools` / `agent.knowledge` are refused.
   Declare the tools in a `defineSkill` under the stack's `skills`; its
-  `surface` ☁️ names the platform agent that takes them. A knowledge source
-  opens itself by `aiExposed` (default `true`), scoped by `source.where`.
+  `surface` ☁️ names the platform agent that takes them.
+- **Nothing replaces `knowledge`**: a knowledge source opens itself to
+  retrieval by `aiExposed` (default `true`), scoped by `source.where`. Say so.
 - **Your own agent is a job, not chat**: `instructions` run ☁️ on one record,
   by hand or by `trigger`, and answer into `writeBack` fields:
   [references/agents.md](./references/agents.md).
@@ -104,7 +105,7 @@ export default defineTool({
   skipped unless the host runs `enableActionApproval: true`.
 - **No page declares an AI button**: the shell has 「问 AI」 on every record.
 
-## MCP — the open-edition AI path
+## MCP
 
 `@objectstack/mcp` serves the app at `POST /api/v1/mcp` under the caller's
 permissions.

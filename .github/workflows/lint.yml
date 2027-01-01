@@ -3450,6 +3450,9 @@ jobs:
           run_self_test node scripts/ci/end-lost-machine-group.mjs --self-test
           # Nor is this: it deletes landed backup branches, once a week (#38313).
           run_self_test node scripts/ci/wip-branch-reaper.mjs --self-test
+          # Nor is this: it skips a scheduled Version Packages refresh that follows
+          # another within two hours, and pins its wiring in release.yml.
+          run_self_test node scripts/ci/version-pr-recent.mjs --self-test
           if [ -n "$failed" ]; then
             echo ""
             echo "Moved workflow step bodies self-tests — the following FAILED:"

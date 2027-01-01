@@ -106,6 +106,7 @@ export default defineStack({
 | Position label / description | `positions.<name>.label` / `description` — keyed by the position's `name`; overlaid on every served position, which is the list the console's position picker draws |
 | Permission-set label / description | `permissions.<name>.label` / `description` — the group is spelled as the stack spells the collection (`permissions[]`), keyed by the set's `name` |
 | Queue label / description | `queues.<name>.label` / `description` — keyed by the `name` of a queue the app declares; overlaid on every served queue, which is the list the queue pickers draw, and on the "from queue" line of an approval while one package declares that name. A queue an administrator creates in Setup is a record: its name is shown as it was typed |
+| Knowledge source label / description | `knowledgeSources.<name>.label` / `description` — keyed by the source's `name`; overlaid on every served knowledge source, and on the source's name in Setup's Knowledge Sync Status list. What an AI client reads of a source stays as its author wrote it |
 | Doc book title, description and section titles | `books.<name>.label` / `description` / `groups.<key>.label` — keyed by the book's `name` and each group's `key`; overlaid on every served book and on the book tree, which is what the docs sidebar draws. A doc's own title and body localize through `doc.translations` instead |
 | Import mapping label | `mappings.<name>.label` — keyed by the mapping's `name`; overlaid on every served mapping, which is the list the import wizard offers by name. A mapping's `fieldMapping` holds column and field names, not copy: a target field's label is translated under `objects.<object>.fields.<field>.label` |
 | Package name / description | `packages.<manifest id>.name` / `description` — keyed by the package's `manifest.id` (reverse-domain, such as `com.acme.crm`; the dotted id is one key), never by its namespace or display name, which the parse refuses. Overlaid where the console lists packages: Setup's package list and Studio's package switcher, where a package that publishes an app is still named by the app's label. With no row for the reader's locale, a package shows its `manifest.name`. Each package ships the row for its own id in its own bundle |
@@ -487,6 +488,27 @@ the platform packages stay gated on the strings they do own. Pass
 meaning), or `--no-include-platform` to keep it out even though you ship part
 of it. The command prints how many keys it left out, and `--json` carries the
 same two numbers as `platformMetadataForms`.
+
+### Languages your project does not list
+
+`supportedLocales` is about your own content. The platform's own text (the
+Setup, Account and Workbench apps, the platform's objects, and the system
+fields on your objects, such as Owner and Created At) is translated into every
+language the Console offers, and a reader gets it in the language they picked
+whether or not your project lists it. Your own labels follow your declaration
+in that session: a bundle you ship for a language you left out of
+`supportedLocales` is not served on your objects, views and apps. List the
+language to serve it.
+
+Because every reader sees the system fields in their own language, give a field
+of yours a label that is not the platform's name for one of them in any of these
+languages. A visible field labelled `Eigentümer` beside `owner_id` is refused as
+`field-label-duplicate` by `os validate` and `os build`: a German reader would
+see two columns of that name. Relabel either field, or set `hidden: true` on the
+one readers should not see. If only that language clashes, you can relabel in a
+translation bundle; then also list the language in `supportedLocales`. Without
+that the check passes, but the translation is not served and the reader still
+sees both columns under one name.
 
 ### Which locales get checked
 

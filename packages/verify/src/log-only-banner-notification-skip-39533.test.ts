@@ -46,7 +46,7 @@ const note = {
 /** The words the English banner uses for the notification half. */
 const SKIPPED_EN = 'Notification e-mail is skipped, not logged';
 /** The words the English banner uses for what IS logged. */
-const LOGGED_EN = 'Invitations, password resets and test mail are recorded in `sys_email`';
+const LOGGED_EN = 'Invitations and password resets are recorded in `sys_email`';
 
 interface Engine {
   find(object: string, query: Record<string, unknown>): Promise<unknown>;

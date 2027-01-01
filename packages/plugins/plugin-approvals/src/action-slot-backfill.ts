@@ -70,6 +70,7 @@
 
 import { keysetWalk } from '@objectstack/types';
 import type { SlotLabelSource } from './display-label-backfill.js';
+import { ACTED_FOR_THEMSELVES } from './display-labels.js';
 
 /**
  * The engine surface the repair needs — a structural subset of
@@ -219,7 +220,7 @@ export async function backfillActionSlots(
       const named = await pageLabels(rows
         .filter((row) => !nonEmpty(row.acted_as))
         .map((row) => nonEmpty(row.actor_id))
-        .filter((v): v is string => v !== null && !isMachineSentinel(v)));
+        .filter((v): v is string => v !== null && isSlotLiteral(v)));
       for (const row of rows) {
         const id = nonEmpty(row.id);
         const actorId = nonEmpty(row.actor_id);
@@ -227,9 +228,12 @@ export async function backfillActionSlots(
         // Pass 1 has already emptied every sentinel; a machine took no slot,
         // so one is never stamped as a vote even if a write raced the scan.
         if (isMachineSentinel(actorId)) continue;
+        // A person's own vote stood in for nobody. A slot literal here is a
+        // write that raced pass 1, and names its slot.
+        const label = isSlotLiteral(actorId) ? labelOf(named, actorId) : { acted_as_label: ACTED_FOR_THEMSELVES };
         await engine.update(
           'sys_approval_action',
-          { id, acted_as: actorId, ...labelOf(named, actorId), ...keptStamp(row) },
+          { id, acted_as: actorId, ...label, ...keptStamp(row) },
           { context: PRESERVING_CONTEXT },
         );
         votesStamped++;

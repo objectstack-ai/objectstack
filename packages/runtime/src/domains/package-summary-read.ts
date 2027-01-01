@@ -17,7 +17,7 @@
  *
  * ⛔ The ONE invariant: the ETag is the hash of the answer this request is
  * sent (`representationEtag`, `@objectstack/types`), computed on every request
- * after the read gate. So a package any producer installs, removes or turns
+ * after the read gate. So a package any producer publishes, installs, removes or turns
  * read-only — a client write or a server-side one such as an agent's — moves
  * it, and a caller's `If-None-Match` is answered `304` only when it holds the
  * representation the server would send it now. ⛔ Never a registry counter as
@@ -54,11 +54,25 @@ interface ServedVerdicts {
 }
 
 /**
- * `withServedVerdicts` (`packages.ts`), handed in by the door because that file
- * imports this one: the summary row's verdicts are the full list's, stamped by
- * the same function. ⛔ Never ask a verdict's predicate here.
+ * The stamp of a row's verdicts (`packages.ts`: `withServedVerdicts`, or
+ * `withUnloadedVerdicts` for a package that is stored and not loaded), handed
+ * in by the door because that file imports this one: the summary row's verdicts
+ * are the full list's, stamped by the same function. ⛔ Never ask a verdict's
+ * predicate here.
  */
 export type StampServedVerdicts = (engine: unknown, row: { manifest: { id: string; syncable?: unknown } }) => ServedVerdicts;
+
+/**
+ * [#46686] One package both list doors serve (`listedPackages`, `packages.ts`):
+ * its record and the stamp of its verdicts. One listing for the two doors, so
+ * the summary carries every package the full list carries, one that waits for a
+ * restart or was refused (`status` `installing` / `error`) included. ⛔ Never
+ * read the registry here.
+ */
+export interface ListedPackageRow {
+    readonly record: any;
+    readonly stamp: StampServedVerdicts;
+}
 
 interface SummaryRow extends ServedVerdicts {
     manifest: { id: string; dependencies?: Record<string, string> } & Record<string, unknown>;
@@ -78,7 +92,7 @@ function declaredDependencies(value: unknown): Record<string, string> | undefine
 }
 
 /**
- * One registry row as the summary serves it: the full list's row projected
+ * One listed row as the summary serves it: the full list's row projected
  * onto its manifest's id, name, scope, namespace, version and type (each kept
  * only when it is a string, so an absent member stays absent) and its declared
  * dependencies, the row's `source`, `status` and `enabled`, and the verdicts
@@ -122,19 +136,18 @@ function requestHeader(headers: unknown, lower: string): unknown {
 
 /**
  * The answer of `GET /packages/summary`, for a caller the read gate already
- * admitted: every registry row summarized, under its validator, or a bodiless
+ * admitted: every listed package summarized, under its validator, or a bodiless
  * `304` carrying the same `ETag` and `Cache-Control` (RFC 9110 §15.4.5) when
  * the request's `If-None-Match` names it.
  */
 export function answerPackageSummaries(
     deps: DomainHandlerDeps,
     engine: unknown,
-    registry: { getAllPackages(): unknown[] },
+    listed: readonly ListedPackageRow[],
     context: HttpProtocolContext,
-    stamp: StampServedVerdicts,
 ): HttpDispatcherResult {
-    const packages = registry.getAllPackages()
-        .map((p) => toPackageSummary(engine, p, stamp))
+    const packages = listed
+        .map(({ record, stamp }) => toPackageSummary(engine, record, stamp))
         .filter((p): p is NonNullable<typeof p> => p !== null);
     const response = deps.success({ packages });
     const etag = representationEtag(response.body);

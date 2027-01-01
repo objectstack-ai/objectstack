@@ -11,6 +11,11 @@
  * routing and sharing records. The line says how many there are and opens
  * Studio's list of that type; it lists none of them.
  *
+ * Assignment Rules keeps the line with no count too (objectstack#47493): it is
+ * that page's link to the rules apps bring, so with none in force, or no
+ * number to give, the line says where those are designed. Only for a reader
+ * who may open Studio.
+ *
  * ## Which items count
  *
  * The ones the platform's own readers act on (`ownership-queue-service.ts` and
@@ -32,18 +37,15 @@
  * object without a `queue` column.
  *
  * ⛔ An answer that is not whole gives no number. While either read is in
- * flight, when either is refused, or when the ledger's answer is a partial
- * page, nothing is drawn.
+ * flight nothing is drawn; when either is refused, or when the ledger's answer
+ * is a partial page, no number is.
  *
  * @module
  */
 
 import * as React from 'react';
-import { Info } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { usePermissions } from '@object-ui/permissions';
 import { holderPackageOf } from './metadata-admin/permission-set-holder.js';
-import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataTypePath } from './studio-design/studioAddress.js';
+import { StudioCounterpartLine, StudioSentenceLine, useOpensStudio } from './setup/studioCounterpartLine.js';
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -62,9 +64,6 @@ export function installedItemTypeOf(objectName: string): InstalledItemType | und
     ? DECLARED_TYPE_OF_OBJECT[objectName as keyof typeof DECLARED_TYPE_OF_OBJECT]
     : undefined;
 }
-
-/** The capability the console's `/studio` route admits its reader by (`studioEntry.ts`). */
-const STUDIO_ENTRY_CAPABILITY = 'studio.access';
 
 const ACTIVATION_LEDGER_OBJECT = 'sys_metadata_activation';
 /** How many ledger rows of one type one read asks for; a longer answer gives no number. */
@@ -153,7 +152,7 @@ export function InstalledItemsNote({ objectName, metadata, data, refreshKey, t }
   const sources = React.useRef({ metadata, data });
   sources.current = { metadata, data };
   const ready = !!metadata && !!data;
-  const [counted, setCounted] = React.useState<{ type: InstalledItemType; count: number } | null>(null);
+  const [counted, setCounted] = React.useState<{ type: InstalledItemType; count: number | null } | null>(null);
 
   React.useEffect(() => {
     const { metadata: metadataSource, data: dataSource } = sources.current;
@@ -161,35 +160,17 @@ export function InstalledItemsNote({ objectName, metadata, data, refreshKey, t }
     let cancelled = false;
     countInstalledItemsInForce(type, metadataSource, dataSource).then(
       (count) => { if (!cancelled) setCounted({ type, count }); },
-      () => { if (!cancelled) setCounted(null); },
+      () => { if (!cancelled) setCounted({ type, count: null }); },
     );
     return () => { cancelled = true; };
   }, [type, ready, refreshKey]);
 
-  const { isLoaded, systemPermissions } = usePermissions();
-  if (!type || counted?.type !== type || counted.count === 0) return null;
-  const opensStudio = isLoaded && systemPermissions?.includes(STUDIO_ENTRY_CAPABILITY) === true;
-  return (
-    <div
-      className="flex items-start gap-2 border-b bg-muted/30 px-3 sm:px-4 py-2 text-sm text-muted-foreground"
-      data-testid="installed-items-note"
-    >
-      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <p className="min-w-0">
-        {sentence(t, type, counted.count)}
-        {opensStudio && (
-          <>
-            {' '}
-            <Link
-              to={studioMetadataTypePath(STUDIO_ALL_PACKAGES_SEGMENT, type)}
-              className="font-medium text-primary underline-offset-4 hover:underline"
-              data-testid="installed-items-note-link"
-            >
-              {t('topbar.viewInStudio')}
-            </Link>
-          </>
-        )}
-      </p>
-    </div>
-  );
+  const opensStudio = useOpensStudio();
+  if (!type || counted?.type !== type) return null;
+  if (counted.count) {
+    return <StudioCounterpartLine text={sentence(t, type, counted.count)} type={type} t={t} data-testid="installed-items-note" />;
+  }
+  return type === 'assignment_rule' && opensStudio
+    ? <StudioSentenceLine sentence="assignmentRule" type={type} t={t} data-testid="installed-items-note" />
+    : null;
 }

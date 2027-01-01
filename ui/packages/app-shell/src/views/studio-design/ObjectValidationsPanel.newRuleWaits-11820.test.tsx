@@ -128,7 +128,7 @@ describe('a new validation rule waits for its condition (objectui#11820)', () =>
     const onPatch = vi.fn();
     render(<Harness onPatch={onPatch} />);
     addFromMenu('Condition — reject the save when it is true');
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Too big' },
     });
     expect(onPatch).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe('a new validation rule waits for its condition (objectui#11820)', () =>
     expect(screen.queryByRole('button', { name: /Expression/ })).toBeNull();
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Name (name)' }));
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad name' },
     });
     expect(onPatch).toHaveBeenCalledTimes(1);

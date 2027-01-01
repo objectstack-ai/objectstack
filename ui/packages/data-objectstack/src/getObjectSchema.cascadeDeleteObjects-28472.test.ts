@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { readCascadeDeleteObjects } from '@object-ui/core';
+import { readCascadeDeleteObjects, readClearedReferences } from '@object-ui/core';
 import { ObjectStackAdapter } from './index';
 import { clearSharedDiscoveryCache } from './sharedDiscovery';
 
@@ -52,6 +52,37 @@ describe('getObjectSchema carries the envelope cascadeDeleteObjects (objectstack
       data: { type: 'object', name: 'crm_lead', item: LEAD, cascadeDeleteObjects: [] },
     }).getObjectSchema('crm_lead');
     expect(readCascadeDeleteObjects(schema)).toEqual([]);
+  });
+
+  it('carries `clearedReferences` beside it the same way (objectstack#47369)', async () => {
+    const served = [{ object: 'crm_task', field: 'lead' }];
+    const envelope = { type: 'object', name: 'crm_lead', item: LEAD, cascadeDeleteObjects: [] };
+    const schema: any = await adapterOver({ success: true, data: { ...envelope, clearedReferences: served } }).getObjectSchema('crm_lead');
+    expect(readClearedReferences(schema)).toEqual(served);
+    expect(JSON.stringify(schema)).not.toContain('crm_task');
+    clearSharedDiscoveryCache();
+    const without = await adapterOver({ success: true, data: envelope }).getObjectSchema('crm_lead');
+    expect(readClearedReferences(without)).toBeUndefined();
+  });
+
+  /**
+   * The list is filtered for the person who asked, so the next person signed in
+   * to the same tab must not be answered from it. A switch of session drops the
+   * adapter's cache whole (`clearCache()`, which `MetadataProvider` calls), and
+   * the list rides on the cached definition, so it goes with it.
+   */
+  it('a session switch asks again, and the next person gets their own list (objectstack#47369)', async () => {
+    const task = { object: 'crm_task', field: 'lead' };
+    const secret = { object: 'crm_deal', field: 'secret_backer' };
+    const body = { success: true, data: { type: 'object', name: 'crm_lead', item: LEAD, clearedReferences: [task, secret] } };
+    const adapter = adapterOver(body);
+    expect(readClearedReferences(await adapter.getObjectSchema('crm_lead'))).toEqual([task, secret]);
+    body.data.clearedReferences = [task];
+    // Control: without the switch the cached definition still answers.
+    expect(readClearedReferences(await adapter.getObjectSchema('crm_lead'))).toEqual([task, secret]);
+    adapter.clearCache();
+    expect(readClearedReferences(await adapter.getObjectSchema('crm_lead'))).toEqual([task]);
+    expect(JSON.stringify(readClearedReferences(adapter.peekObjectSchema('crm_lead')))).not.toContain('secret_backer');
   });
 
   it('carries nothing when the envelope has no `cascadeDeleteObjects`', async () => {

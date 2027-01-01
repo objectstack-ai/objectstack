@@ -95,6 +95,13 @@ describe('the Starter app has one source', () => {
       // as in a Blank project — not the example's translated "Starter".
       expect(text, tag).toContain("'com.example.field-desk': { name: 'Field Desk' }");
     }
+    // Which the README says, with the two places to change (#47370).
+    const config = fs.readFileSync(path.join(project, 'objectstack.config.ts'), 'utf8');
+    expect(config).toMatch(/^ {4}name: 'Field Desk',$/m);
+    const readme = splitReadme(fs.readFileSync(path.join(project, 'README.md'), 'utf8'));
+    const naming = readme.sections.find((s) => s.heading === "The project's name")?.text;
+    expect(naming).toContain('`name` under `manifest` in `objectstack.config.ts`');
+    expect(naming).toContain('`name` under `packages` in each file in `src/translations/`');
   }, 30_000);
 
   it('with fewer languages, drops the others from the composed project too', () => {

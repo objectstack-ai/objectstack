@@ -18,6 +18,11 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
 import { ObjectViewTitleSwitcher, type ObjectViewTitleSwitcherProps, type TitleSwitcherView } from './objectViewTitleSwitcher';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import type { ListViewFavorites } from '../layout/listViewFavorites';
 
 const t = ((key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key) as never;
@@ -79,6 +84,11 @@ describe('objectstack#27594 — the title switcher dropdown', () => {
     // The switcher's whole outer span is the label and its chevron: no 「· N」.
     expect(trigger.parentElement).toHaveTextContent(/^All Leads$/);
     expect(screen.queryByTestId('list-view-switcher-count')).toBeNull();
+  });
+
+  it('the label clips its overflow, so its line is taller than its letters (objectstack#47536)', () => {
+    mount();
+    expect(screen.getByTestId('list-view-switcher-label')).toHaveClass('truncate', 'leading-5');
   });
 
   it('All lists the authored views first, then the saved ones, each in the list\'s order', () => {

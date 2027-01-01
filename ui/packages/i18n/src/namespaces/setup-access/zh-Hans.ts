@@ -254,7 +254,7 @@ const zh = {
         failed: "保存没有成功：{{reason}}",
         conflict: "这个岗位刚被别人改过，已重新读取。请再操作一次。",
         draftUnreadable: "保存没有成功：这个岗位有一份你无法读取的待发布修改，没有覆盖它。",
-        pendingDraft: "这个岗位有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有做任何改动。",
+        pendingDraft: "这个岗位有一份还没发布的修改（比如来自应用搭建或 AI 助手）。请先在应用搭建的「更改」里发布或放弃它；这里没有做任何改动。",
         working: "正在保存…",
       },
       adjust: {
@@ -331,7 +331,7 @@ const zh = {
         whereReadOnly: "没有添加：「组织定制」在这个部署里是只读的，不能在其中添加权限。",
         whereRefused: "没有添加：「组织定制」没能准备好。{{reason}}",
         required: "请选择对象，并至少选一项操作。",
-        pendingDraft: "补充权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先发布或放弃它；这里没有做任何改动。",
+        pendingDraft: "补充权限集有一份还没发布的修改（比如来自应用搭建或 AI 助手）。请先发布或放弃它；这里没有做任何改动。",
         scopeNotEnforced: "保存没有成功：当前系统不支持「{{scopeOwnAndReports}}」「{{scopeUnit}}」「{{scopeUnitAndBelow}}」这几档记录范围。请把记录范围改为「{{scopeOwn}}」或「{{scopeOrg}}」；如果权限集「{{set}}」里已有对象用了这几档，也要一并改掉。",
         section: "本组织添加的单项权限",
         remove: "移除",
@@ -952,7 +952,7 @@ const zh = {
         blockedGuest: "不能保存：{{reason}}。去掉它，或先把这个权限集从访客中移除。", discard: "放弃修改", save: "保存", saved: "已保存",
         scopeNotEnforced: "保存没有成功：这里有对象用了「{{scopeOwnAndReports}}」「{{scopeUnit}}」或「{{scopeUnitAndBelow}}」这几档记录范围，当前系统不支持。请在「对象权限」里把它们改为「{{scopeOwn}}」或「{{scopeOrg}}」，再保存。",
         conflict: "这个权限集刚被别人改过，已重新读取。请再修改一次。",
-        pendingDraft: "这个权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有保存任何内容。",
+        pendingDraft: "这个权限集有一份还没发布的修改（比如来自应用搭建或 AI 助手）。请先在应用搭建的「更改」里发布或放弃它；这里没有保存任何内容。",
         leave: "有未保存的修改。离开并放弃这些修改？",
       },
       guard: {
@@ -1085,6 +1085,10 @@ const zh = {
         columnLabel: "存放组织 ID 的列", columnEveryTable: "所选的每张表都必须有这一列。",
       },
     },
+    assignmentRule: {
+      objectFirst: "请先选择对象。",
+      fieldsMissing: "这个对象没有以下字段：{{fields}}。请先修改条件再保存。",
+    },
     sharingRule: {
       record_unit: "记录上的业务单元",
       record_unit_and_below: "记录上的业务单元及下级",
@@ -1109,6 +1113,11 @@ const zh = {
         decides: "谁能编辑「{{field}}」，谁就决定了这条记录给谁看。",
         editRights: "在权限集里查看这个字段的编辑权限",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "审批流程在应用搭建中设计。",
+      assignmentRule: "应用自带的规则都在应用搭建中设计。",
     },
   },
 };

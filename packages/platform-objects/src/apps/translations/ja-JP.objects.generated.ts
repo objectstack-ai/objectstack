@@ -573,7 +573,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが途中で終了した理由。長時間操作がなかった（`idle_timeout`）、最長時間に達した（`absolute_max`）、セッションが多すぎた（`concurrent_cap`）、許可されていないアドレスだった（`ip_not_allowed`）、ユーザーが終了した（`user_revoked`）、管理者が終了した（`admin`）、組織のメンバーシップが終わった（`organization_membership_ended`）、ユーザーがパスワードを再設定した（`password_reset`）、管理者がパスワードを再設定した（`admin_password_reset`）、開発用の初期パスワードが廃止された（`dev_seed_retired`）、シングルサインオンのプロバイダーが削除された（`sso_provider_deleted`）、サインインの方法が記録されていないため再度のサインインが必要になった（`sso_sign_in_renewal`）のいずれかです。"
+        help: "セッションが途中で終了した理由。「再サインインが必要」は、サインインの方法が記録されていないセッションのため、利用者がもう一度サインインすることを表します。",
+        options: {
+          idle_timeout: "長時間操作なし",
+          absolute_max: "最長時間に到達",
+          concurrent_cap: "セッションが多すぎる",
+          ip_not_allowed: "許可されていないアドレス",
+          user_revoked: "ユーザーが終了",
+          admin: "管理者が終了",
+          organization_membership_ended: "組織のメンバーシップが終了",
+          password_reset: "ユーザーがパスワードを再設定",
+          admin_password_reset: "管理者がパスワードを再設定",
+          dev_seed_retired: "開発用の初期パスワードが廃止",
+          sso_provider_deleted: "シングルサインオンのプロバイダーが削除",
+          sso_sign_in_renewal: "再サインインが必要"
+        }
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -1390,6 +1404,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "すべて"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "メンバー"
+      },
+      sys_business_unit: {
+        label: "下位のビジネスユニット"
+      },
+      sys_user: {
+        label: "主所属のユーザー"
       }
     }
   },
@@ -2889,7 +2914,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "SCIM 接続資格情報",
     pluralLabel: "SCIM 接続資格情報",
-    description: "SCIM プロビジョニング接続を認証するベアラー資格情報（一方向ダイジェスト）",
+    description: "ID プロバイダーが、このシステムのアカウントを自動で作成・停止するときに使う資格情報。シークレットは発行時に一度だけ表示されます。",
     fields: {
       id: {
         label: "ID"
@@ -2943,7 +2968,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "すべて"
+        label: "すべて",
+        emptyState: {
+          title: "SCIM 資格情報はまだありません",
+          message: "ID プロバイダーにこのシステムのアカウントを管理させる場合にのみ必要です。「資格情報を発行」を使い、シークレットを ID プロバイダーに入力します。"
+        }
       }
     },
     _actions: {
@@ -3424,9 +3453,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification: {
-    label: "通知",
-    pluralLabel: "通知",
-    description: "プラットフォームが送信したすべての通知。イベントごとに 1 行です。",
+    label: "通知イベント",
+    pluralLabel: "通知イベント",
+    description: "システムが送信したすべての通知。イベントごとに 1 行です。誰に送り、送信できたかどうかは「送信履歴」で確認します。",
     fields: {
       id: {
         label: "通知 ID"
@@ -3477,7 +3506,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "イベントはありません",
-          message: "通知イベントはまだ発行されていません。"
+          message: "システムが通知を送るたびに、ここに 1 行追加されます。計画停止などを全員に知らせるには「アプリ内メッセージを送信」を使います。"
         }
       },
       by_topic: {
@@ -5096,7 +5125,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "為替レート",
     pluralLabel: "為替レート",
-    description: "組織の基準通貨から外貨への為替レートを適用開始日ごとに記録します。外貨金額を基準通貨に換算する際に使われるレートです。",
+    description: "外貨金額を組織の基準通貨に換算するレート。適用開始日ごとに 1 行です。変更は、その後に保存する金額に適用されます。",
     fields: {
       id: {
         label: "ID"
@@ -5115,7 +5144,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "行の登録方法：Setup で入力（手動）、ファイルから読み込み（インポート）、またはアプリのフローが書き込み（アプリ）。",
+        help: "行の登録方法：セットアップで入力（手動）、ファイルから読み込み（インポート）、またはアプリのフローが書き込み（アプリ）。",
         options: {
           manual: "手動",
           import: "インポート",
@@ -5129,7 +5158,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "組織の基準通貨 1 単位（セットアップ → 会社設定 → 言語と地域 → 既定の通貨）= この通貨のレート単位。例：基準通貨 USD、通貨 EUR、レート 0.92 は 1 USD = 0.92 EUR を意味します。",
         emptyState: {
           title: "為替レートはまだありません",
-          message: "通貨ごとに、レートが変わる日付ごとに 1 行追加します。例：毎月初めに通貨ごとに 1 行。"
+          message: "外貨を使う場合にのみ必要です。通貨ごとに、レートが変わる日付ごとに 1 行追加します。例：毎月初め。"
         }
       }
     }
@@ -5137,7 +5166,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "計量単位",
     pluralLabel: "計量単位",
-    description: "すべての組織が使える標準単位とは別に、組織が独自に定義する計量単位。単位ごとに 1 行で、組織の名前空間内のコードで識別します。",
+    description: "キログラムや個などの標準単位に加えて使う、組織独自の計量単位。組織の全員が使えます。",
     fields: {
       id: {
         label: "ID"
@@ -5208,9 +5237,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "標準単位の設定",
-    pluralLabel: "標準単位の設定",
-    description: "標準の計量単位（KGM、H87 など）の数量を、この組織で小数点以下何桁まで表示するか。組織が設定した標準単位ごとに 1 行です。",
+    label: "標準単位の小数桁数",
+    pluralLabel: "標準単位の小数桁数",
+    description: "キログラムなどの標準単位を、この組織で既定で小数点以下何桁まで表示するか。単位ごとに 1 行です。表示だけに影響し、保存済みの値は変わりません。",
     fields: {
       id: {
         label: "ID"
@@ -5229,7 +5258,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "すべて",
         description: "標準単位の数量をこの組織で表示するときの小数点以下の桁数。保存および表示される桁数は、引き続き項目自体の小数点以下の桁数で制限されます。",
         emptyState: {
-          title: "標準単位の設定はまだありません",
+          title: "標準単位の小数桁数はまだ設定されていません",
           message: "標準単位は、数量を保持する項目の小数点以下の桁数で表示されます。グラムやキログラムなどの標準単位に独自の桁数を指定するには、設定を追加してください。"
         }
       }
@@ -5246,7 +5275,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "稼働カレンダー",
     pluralLabel: "稼働カレンダー",
-    description: "稼働カレンダー：週ごとの稼働時間、その時間帯の基準となるタイムゾーン、祝日をどこまで登録済みか。稼働時間で数える期日はこれを参照します。",
+    description: "週ごとの稼働時間、そのタイムゾーン、祝日をどこまで登録済みか。承認期限など、稼働時間で数える期日はこれに従います。",
     fields: {
       code: {
         label: "コード",
@@ -5308,7 +5337,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "すべて",
         emptyState: {
           title: "稼働カレンダーはまだありません",
-          message: "週ごとの稼働時間を入れてカレンダーを追加し、1 つを既定に設定してから、祝日と振替出勤日を登録します。"
+          message: "承認期限などの期日を稼働時間だけで数えたいときに追加します。週ごとの稼働時間を入れ、1 つを既定に設定してから、祝日と振替出勤日を登録します。"
         }
       },
       needs_maintenance: {
@@ -5328,7 +5357,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "祝日と振替出勤",
     pluralLabel: "祝日と振替出勤",
-    description: "稼働カレンダーの日付ごとの上書き：祝日、振替出勤日、休業日。稼働日にはその日の稼働時間帯をすべて入力します。",
+    description: "週ごとの稼働時間と異なる日：祝日、振替出勤日、休業日。属する稼働カレンダーで数える期日に影響します。",
     fields: {
       id: {
         label: "ID"
@@ -5369,7 +5398,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "ナレッジ同期状態",
     pluralLabel: "ナレッジ同期状態",
-    description: "ナレッジソースごとに 1 行:最後のビルドと、失敗してまだ修復されていないレコード同期。ナレッジサービスのみが書き込みます。",
+    description: "各ナレッジソースの索引が作成済みか、レコードが同期できているか。システムが書き込み、ここでは表示のみです。同期できなかった内容は AI の回答から漏れることがあります。",
     fields: {
       id: {
         label: "ソースキー",
@@ -5485,12 +5514,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新日時"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "すべて",
+        emptyState: {
+          title: "索引を作成したナレッジソースはまだありません",
+          message: "システムがナレッジソースの索引を初めて作成すると、ここに行が表示されます。変更したばかりの内容が AI の回答に出てこないときは、ここで原因を確認します。"
+        }
+      }
     }
   },
   sys_search_term: {
     label: "検索語",
     pluralLabel: "検索語",
-    description: "管理者が検索に追加する語：質問を分割するときにそのまま残すカスタム語と、質問から取り除くストップワード。デプロイメント全体で 1 セットで、プラットフォームの語の上に重ねられます。",
+    description: "ナレッジ検索で使う独自の語。分割せずに残す語と、無視する語を登録します。システム全体で 1 つのリストで、全員のナレッジ検索と AI の回答に影響します。",
     fields: {
       id: {
         label: "ID"
@@ -5531,6 +5569,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "メモ",
         help: "この語を追加した理由（次の管理者のために）。"
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "すべて",
+        emptyState: {
+          title: "検索語はまだありません",
+          message: "ほとんどの組織では不要です。ナレッジ検索が独自の語を分割してしまい、見つかるはずの内容が見つからないときに追加します。"
+        }
       }
     },
     _actions: {

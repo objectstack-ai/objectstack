@@ -13,10 +13,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { controlledByParentOwnerMayEdit, controlledByParentWriteRequiresMasterRead } from '@objectstack/spec/data';
 import {
   bodyTablesSaveTogether,
   isMasterDetailChild,
   withDetailWritesWithheld,
+  withReadOnlyMasterDetails,
 } from './recordEditState';
 
 describe('bodyTablesSaveTogether — item 5: the batch is a bulk surface', () => {
@@ -62,5 +64,42 @@ describe('ruling A client half — a locked record\'s detail children draw no wr
     expect(Object.keys(detail).sort()).toEqual(['onView']);
     const lookup = served.resolve({ objectName: 'order_note', relationshipField: 'order' } as any);
     expect(Object.keys(lookup).sort()).toEqual(['onCreate', 'onDelete', 'onEdit', 'onView']);
+  });
+});
+
+describe('objectstack#47355 — the details of a record its reader may not edit', () => {
+  const line = (extra: Record<string, unknown> = {}) => ({
+    name: 'order_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', reference: 'order' } }, ...extra,
+  });
+  const all = { onCreate: () => {}, onImport: () => {}, onEdit: () => {}, onDelete: () => {}, onView: () => {}, onRowAction: () => {}, onToolbarAction: () => {} };
+  const bridge = { resolve: () => all } as any;
+  const kept = (child: { name: string }, pressedRecord?: unknown) => Object.keys(
+    withReadOnlyMasterDetails(bridge, [child], 'order', 'o1').resolve({ objectName: child.name, relationshipField: 'order', pressedRecord } as any),
+  ).sort();
+  const untouched = Object.keys(all).sort();
+
+  it('a detail written by the right to its master offers no New, Import, Add, Edit or Delete', () => {
+    const withheld = ['addWithheld', 'onRowAction', 'onToolbarAction', 'onView', 'rowEditWithheld'];
+    expect(kept(line())).toEqual(withheld);
+    expect(kept(line({ sharingModel: undefined, security: { sharingModel: 'controlled_by_parent' } }))).toEqual(withheld);
+  });
+
+  it('a child written by rights of its own keeps everything (CONTROL)', () => {
+    expect(kept(line({ sharingModel: 'private' }))).toEqual(untouched);
+    expect(kept(line({ sharingModel: undefined }))).toEqual(untouched);
+    expect(kept(line({ fields: { order: { type: 'lookup', reference: 'order' } } }))).toEqual(untouched);
+  });
+
+  it("keeps what the object's own opt-ins admit, read as the spec reads them", () => {
+    const byRead = line({ sharing: { controlledByParent: { writeRequiresMasterRead: true } } });
+    const byOwner = line({ sharing: { controlledByParent: { ownerMayEdit: true } } });
+    expect([controlledByParentWriteRequiresMasterRead(byRead), controlledByParentOwnerMayEdit(byOwner)]).toEqual([true, true]);
+    expect(kept(byRead)).toEqual(untouched);
+    expect(kept(byOwner)).toEqual(['addWithheld', 'onEdit', 'onRowAction', 'onToolbarAction', 'onView']);
+  });
+
+  it('a list bound to a record of its own hangs under that one', () => {
+    expect(kept(line(), { objectName: 'order', recordId: 'o2' })).toEqual(untouched);
+    expect(kept(line(), { objectName: 'order', recordId: 'o1' })).not.toContain('onCreate');
   });
 });

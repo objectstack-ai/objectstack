@@ -15,7 +15,7 @@
 
 import React, { useState, useCallback, useMemo } from 'react';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
-import { Button, cn, toast, ComputedDefaultsContext } from '@object-ui/components';
+import { Button, cn, toast, ComputedDefaultsContext, FormErrorCount, FormErrorCountContext } from '@object-ui/components';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import {
   resolveFieldRuleState,
@@ -36,7 +36,7 @@ import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { useFormCompanyField } from './formCompanyField';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
-import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
+import { snapshotLoadedRecord, advanceLoadedRecord, loadedRecordFor, type LoadedRecordSnapshot } from './sanitize';
 import { formWritePayload } from './writePayload';
 import { sectionedGridLayout } from './autoLayout';
 import { resolveSuccessNavigate, type SubmitBehavior } from './successBehavior';
@@ -492,12 +492,15 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const { userId: currentUserId } = perms;
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
   // field opens on in create mode.
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const { t } = useWizardTranslation();
   // Upload-in-flight gate (objectui#10166). Scoped to the FINAL commit, not to
   // step navigation: moving between steps writes nothing, and blocking Next
   // would be a second behaviour this card did not ask for.
   const uploadGate = useUploadGate();
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = useState(0);
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
@@ -606,7 +609,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // step boundary and so reports as pristine. Refs, not state: only the bus
   // gate reads them. A re-read replaces `formData` wholesale, so it is taken
   // only when both are clear; it never touches `currentStep`.
-  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
+  const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved, reload: loadStoredRecord } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   const stepDirtyRef = React.useRef(false);
   const unsavedStepValuesRef = React.useRef(false);
@@ -679,7 +682,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           // Declared static defaults are this wizard's opening values (#4047)
           // — see `schemaDefaults` for the create-only boundary and for why
           // runtime defaults are left to the server.
-          setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
+          setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone, homeLocale })));
           seededRef.current = true;
         }
         // Not a read, so no earlier record read's failure describes the form.
@@ -1104,11 +1107,11 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // values the wizard had, defaults included (#4047), not a blank object the
   // first entry never started from.
   const startNextEntry = useCallback(() => {
-    setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
+    setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone, homeLocale })));
     setCompletedSteps(new Set());
     setCurrentStep(0);
     setResetNonce((n) => n + 1);
-  }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone]);
+  }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone, homeLocale]);
 
   // Handle step data collection (merge partial data into formData)
   const handleStepSubmit = useCallback(async (stepData: Record<string, any>) => {
@@ -1242,7 +1245,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             objectName: schema.objectName,
             recordId: schema.recordId,
             payload: writePayload,
-            baseRecord: formData,
+            // The record as read, not `formData`, which holds the steps' answers.
+            baseRecord: loadedRecordFor(loadedRecordRef.current, schema) ?? formData,
+            onLoadTheirs: loadStoredRecord,
           });
           if (outcome.status === 'cancelled') return;
           result = outcome.result;
@@ -1370,7 +1375,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(currentStep + 1);
     }
-  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
+  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, loadStoredRecord, startNextEntry, pageCreate, recordCreated]);
 
   // On a page's create wizard, one write per entry however often the button is
   // pressed (`usePageCreate`). Next writes nothing and is never held.
@@ -1647,7 +1652,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           >
             {currentSectionFields.length > 0 ? (
               <ComputedDefaultsContext.Provider key={resetNonce} value={computedDefaults}>
-                <SchemaRenderer schema={stepFormSchema} />
+                <FormErrorCountContext.Provider value={setErrorCount}>
+                  <SchemaRenderer schema={stepFormSchema} />
+                </FormErrorCountContext.Provider>
               </ComputedDefaultsContext.Provider>
             ) : (
               // A step can legitimately have NO inputs — a final "Review"/confirm
@@ -1698,7 +1705,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full">
             {t('form.stepOf', { current: currentStep + 1, total: totalSteps })}
           </span>
-          
+          <FormErrorCount count={errorCount} className="me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full" />
+
           <div className="flex items-center gap-2 max-sm:ms-auto max-sm:flex-wrap max-sm:justify-end">
             {!isFirstStep && (
               <Button

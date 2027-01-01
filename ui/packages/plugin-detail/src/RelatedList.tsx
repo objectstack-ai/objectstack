@@ -81,7 +81,6 @@ import {
   type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
-  declaresQuantityUnit,
   withObjectUnitCode,
   recordDisplayValueAt,
   singleChoiceOptions,
@@ -2031,9 +2030,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    *  - the child object's DECLARED name field, which the row Delete confirm
    *    names the row by — through the same gates, never drawn.
    *
-   * ⛔ `pruneEmpty` is NOT applied: it judges emptiness from the rows this
-   * request fetches, so the projection is taken before it — it only ever
-   * removes a column, never adds one.
+   * Nothing here depends on the rows: an authored column is drawn whether or
+   * not they hold a value for it (objectstack#47394).
    *
    * ⭐ `undefined` — no projection, the request byte-identical to before — on
    * every path that DERIVES its columns: no authored `columns`, or redaction
@@ -3462,12 +3460,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           // `date` reads in one absolute face down the column, its relative
           // phrase the tooltip. A declared `format` still wins.
           inGridColumn: true,
-          // A record-mode amount reads its currency off the ROW (ADR-0144 D2):
-          // its sibling code field, or, when it follows the parent, the record
-          // this list hangs under, laid on the row by `withFollowedParent`.
-          ...(recordCurrencyField(def) !== undefined && { dependentValues: withFollowedParent(row, def, parentRecord) ?? undefined }),
-          // A quantity reads its unit code and organization off the ROW (ADR-0158).
-          ...(recordCurrencyField(def) === undefined && declaresQuantityUnit(def as { type?: string; unitConfig?: unknown }) && { dependentValues: row }),
+          // Every cell gets its ROW, as the grid's do: a quantity reads its unit
+          // code and organization there (ADR-0158), a queue member which kind of
+          // id it holds. A record-mode amount reads its currency there too
+          // (ADR-0144 D2): its sibling code field, or, when it follows the
+          // parent, the record this list hangs under, laid on the row by
+          // `withFollowedParent`.
+          dependentValues: recordCurrencyField(def) !== undefined
+            ? withFollowedParent(row, def, parentRecord) ?? undefined
+            : row,
         });
       };
     };
@@ -3559,11 +3560,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
        // empty one when only this component could. ⛔ What an emptied-by-security
        // column set should LOOK like is objectui#9053's deferred question; this
        // deliberately answers it the way the shipping path already answers it
-       // rather than inventing a second answer. Emptiness produced by FLS or by
-       // `pruneEmpty` keeps its existing meaning untouched: still an empty list.
+       // rather than inventing a second answer. Emptiness produced by FLS keeps
+       // its existing meaning untouched: still an empty list.
+       //
+       // ⛔ `pruneEmpty` is NOT applied (objectstack#47394): a column the author
+       // listed is drawn whatever the rows hold, so a list has the same columns
+       // on every record and shows a field nobody has filled in yet.
        const candidates = filterRedacted(normalized);
        if (candidates.length > 0) {
-         return pruneEmpty(filterFLS(filterFK(candidates)));
+         return filterFLS(filterFK(candidates));
        }
      }
     if (!objectSchema?.fields) return [];
@@ -3573,8 +3578,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // picker (`deriveLookupColumns`) leads with — auto-derive from those before
     // the heuristic field walk below, so a related list and a picker of the
     // same object agree on columns with zero per-surface config. Run through the
-    // identical normalize / FK / FLS / empty pruning as explicit columns; fall
-    // through to the walk if nothing survives (e.g. all FLS-blocked).
+    // same normalize / FK / FLS gates as explicit columns, and drop the ones
+    // every row leaves empty; fall through to the walk if nothing survives (e.g. all FLS-blocked).
     const declaredHighlights = Array.isArray((objectSchema as any).highlightFields)
       ? ((objectSchema as any).highlightFields as any[]).filter(
           (n): n is string => typeof n === 'string' && n.length > 0,

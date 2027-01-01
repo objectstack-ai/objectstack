@@ -142,6 +142,8 @@ export interface JobArmingReading {
     readonly schedule: JobSchedule | null;
     /** The last instant the previous kernel is known to have been alive for this job (ISO-8601). */
     readonly lastAliveAt: string | null;
+    /** The start an interval's due times count from (ISO-8601); absent from a job service that keeps none. */
+    readonly countsFrom?: string | null;
 }
 
 /** Switch the job off for every server, or leave it out on this one ({@link JobServiceSurface.standDown}). */
@@ -254,10 +256,10 @@ export interface TickWindow {
  *    would fire on its calendar while this keys on UTC, and the two would part
  *    company at a DST boundary.
  *  - **interval** — the epoch-anchored bucket `floor(now / intervalMs)`.
- *    Anchored to the epoch and not to registration time on purpose: a restart
- *    re-registers the timer at a new offset, and a window that moved with it
- *    would forget every claim across exactly the restart this ledger exists to
- *    survive. Consecutive fires are `intervalMs` apart and buckets are
+ *    Anchored to the epoch and not to the timer's start on purpose: a job
+ *    service that keeps no first registration counts from each restart anew,
+ *    and a window that moved with it would forget every claim across exactly
+ *    the restart this ledger exists to survive. Consecutive fires are `intervalMs` apart and buckets are
  *    `intervalMs` wide, so two fires never share one.
  *  - **once** — the single instant the job is due. One window, forever.
  */
@@ -1132,7 +1134,8 @@ export class ScheduleTrigger implements FlowTrigger {
         }
 
         const detected = this.now();
-        const { dueTimes, dropped } = dueTimesInSilence(armed, new Date(prior.lastAliveAt), detected, limit);
+        const countsFrom = prior.countsFrom ? new Date(prior.countsFrom) : undefined;
+        const { dueTimes, dropped } = dueTimesInSilence(armed, new Date(prior.lastAliveAt), detected, limit, countsFrom);
         if (dueTimes.length === 0) return;
 
         const span =

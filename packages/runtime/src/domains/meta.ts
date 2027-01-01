@@ -852,6 +852,8 @@ async function answerMetaItem(
             translateMetaEnvelope(translation, request.metaType, itemEnvelope, document, runtimeDocument),
         // [ADR-0106 D1] The `action` item step's masker, the list chain's own.
         resolveObjectMasker: () => resolveObjectMasker(deps, context, 'object'),
+        // [#47369] This request's engine; filtered by the one reader.
+        resolveClearedReferences: async (objectName) => (await deps.getObjectQL(context))?.getClearedReferences?.(objectName),
     };
     let answer: MetaItemAnswer;
     try {

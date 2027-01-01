@@ -10,11 +10,31 @@ changed there back into the files. The server may be on your machine or remote:
 the two commands are the same.
 
 It suits an app that is still being shaped: a few objects, their list views, the
-numbers people read in reports and on dashboards, pages, flows, a menu, who
-may do what, the translations, and the short scripts of its hooks and actions. An app with jobs, with
-flows that call its own functions or with much code is not one. Keep that in `src/`, where
+numbers people read in reports and on dashboards, pages, forms, flows, a menu, who
+may do what, the translations, and the short scripts of its hooks, actions and flows. An app with jobs, with
+flows that call functions of its own code or with much code is not one. Keep that in `src/`, where
 [`os dev`](/docs/deployment/cli#os-dev) and
 [`os build`](/docs/deployment/cli#os-compile) work on it.
+
+## Start a package
+
+```bash
+os generate package com.acme.leave --object request
+os push com.acme.leave
+```
+
+The first command writes `packages/com.acme.leave/`: a manifest, one object, its list view
+and an app that opens it. The package passes [the check](#check-the-files) as it is, so the
+second command puts an app on your server that you can open, and adjust in Studio.
+`--object` names the object, which is `item` without it. The last part of the id becomes the
+package's namespace, the start of each object name: here the object is `leave_request`. An
+id or a namespace that this project has already is refused, and nothing is written.
+`--dry-run` prints the files instead.
+
+Only an administrator can open the new object until a permission set grants it.
+`os generate permission staff --object request --package com.acme.leave` writes such a set,
+see [Permission sets and positions](#permission-sets-and-positions). More files come from
+[`os generate`](#let-os-generate-write-a-file), from an AI agent or from your own hand.
 
 ## What makes a package syncable
 
@@ -63,6 +83,7 @@ per file, and each folder has an `index.ts` with one export line per definition:
 | `objects/ticket.object.ts` | `export const Ticket = ObjectSchema.create({ … });` — an object with its fields |
 | `hooks/check_ticket.hook.ts` | `export const CheckTicketHook: Data.Hook = { … };` — a script that runs when a record is written, see [Scripts](#scripts) |
 | `flows/tell_owner.flow.ts` | `export const TellOwnerFlow: Automation.Flow = { … };` — steps that run on a change, on a schedule or from a button, see [Flows and pages](#flows-and-pages) |
+| `forms/ticket.report_it.form.ts` | `export const TicketReportItForm: UI.Form = { … };` — a form that makes a record of one object, see [Forms](#forms) |
 | `actions/close_ticket.action.ts` | `export const CloseTicketAction: UI.Action = { … };` — a button and what it does |
 | `views/ticket.view.ts` | `export const TicketViews: UI.View = { … };` — `object`, `list` and `listViews`, the list views of one object |
 | `datasets/ticket_numbers.dataset.ts` | `export const TicketNumbersDataset: UI.Dataset = { … };` — the dimensions and measures of one object, which reports and dashboards read |
@@ -74,7 +95,7 @@ per file, and each folder has an `index.ts` with one export line per definition:
 | `positions/support_agent.position.ts` | `export const SupportAgentPosition: Identity.Position = { … };` — the permission sets that a position gives |
 | `translations/fr.translation.ts` | `export const Fr = defineTranslationBundle({ 'fr': { … } });` — one language |
 
-A file has the name of what it holds: the object, the hook, the flow, the action, the
+A file has the name of what it holds: the object, the hook, the flow, the form, the action, the
 dataset, the report, the dashboard, the page, the app, the permission set or the position, the object of the list views, or the
 language. A folder that a package has no use for is left out, here and in
 `index.ts`. The types `UI.…` come from `import * as UI from '@objectstack/spec/ui';`,
@@ -90,8 +111,8 @@ The definitions are data. Write each value itself: text, a number, `true`,
 `false`, `null`, a list or an object. The calls in the table and the `Field.*`
 helpers are the only calls allowed. A constant, a spread, a template with a value
 in it or an import from another file is refused, because a change made in Studio
-could not be written back to it. One import is allowed: the function that a hook or
-an action names in `handler`, see [Functions in `logic/`](#functions-in-logic).
+could not be written back to it. One import is allowed: the function that a hook,
+an action or a step of a flow names in `handler`, see [Functions in `logic/`](#functions-in-logic).
 Comments are welcome and are kept.
 
 ```ts
@@ -115,7 +136,7 @@ A lookup may point at an object of a package yours declares in
 package's object when it carries `requiresObject`. A list view and a dataset are built on an object
 of the package, and a dataset may read the columns of another object through a
 lookup. A hook runs on objects of the package, never on `'*'`, and an action
-with `objectName` or a page with `object` belongs to one of them. A report and a dashboard read the package's own datasets, and the menu
+with `objectName`, a form or a page with `object` belongs to one of them. A report and a dashboard read the package's own datasets, and the menu
 opens its own reports, dashboards and pages. A dashboard filter may take its choices from
 an object of the package or from one of the platform's, such as `sys_user`. The
 package cannot extend or change another package's object.
@@ -132,7 +153,7 @@ os generate action close_ticket --object ticket --package com.acme.leave
 ```
 
 [`os generate`](/docs/deployment/cli#os-generate-alias-os-g) writes objects, list views,
-actions, flows, datasets, dashboards and the app into the package: under its namespace, bound to
+forms, actions, flows, datasets, dashboards, permission sets and the app into the package: under its namespace, bound to
 its objects, in the file and folder of the table above, with the export line and the entry
 in `index.ts`. The file is kept only when the package passes [the check](#check-the-files)
 with it; otherwise the folder is put back as it was, and the reason is printed. A project
@@ -140,7 +161,8 @@ that is this one package, with no `objectstack.config.ts`, needs no `--package`.
 
 ### Scripts
 
-The script of a hook or an action is text in its `body`:
+The script of a hook, an action or a flow's `script` step is text in its `body`. A
+hook looks like this, and [Flows and pages](#flows-and-pages) shows a step:
 
 ```ts
 // packages/com.acme.leave/hooks/check_days.hook.ts
@@ -176,7 +198,7 @@ another object or event, the plan names the old place and the new one. Read thos
 lines before you answer yes: whoever pushes a script decides what runs on that server.
 
 A server can be set to run none of these scripts, with
-[`OS_DISABLE_AUTHORED_HOOKS` or `OS_DISABLE_AUTHORED_ACTIONS`](/docs/deployment/environment-variables).
+[`OS_DISABLE_AUTHORED_HOOKS`, `OS_DISABLE_AUTHORED_ACTIONS` or `OS_DISABLE_AUTHORED_FLOW_SCRIPTS`](/docs/deployment/environment-variables).
 `os push` then lists the items whose script will not run, and stores them all the same.
 
 ### Functions in `logic/`
@@ -233,12 +255,35 @@ finds the line in `logic/` from the log, on the machine that ran `os push`.
 
 ### Flows and pages
 
-A flow is synced with all its steps but one: a `script` step calls a function that the
-server's own code registers, and a synced package has no such code. Both commands
-name the step by file and line, also when it is inside a loop. Use another step, or put
-the script in a hook or an action, or keep the flow in `src/`. When somebody adds such a
-step in Studio, `os pull` leaves the flow out and names the step, and `os push` stops
-until the step is changed there or the flow is moved to another package.
+A flow is synced with all its steps. A `script` step carries its script in
+`config.body`, or names a function of [`logic/`](#functions-in-logic) in
+`config.handler`:
+
+```ts
+{
+  id: 'compute',
+  type: 'script',
+  label: 'Count the hours',
+  config: {
+    body: { language: 'js', source: `return ctx.input.days * 8;`, capabilities: [] },
+    inputs: { days: { dialect: 'cel', source: 'record.days' } },
+    outputVariable: 'hours',
+  },
+},
+```
+
+With a function the step says `handler: countHours, capabilities: []` in the place of
+`body`, and the function takes a `FlowScriptContext` from `@objectstack/spec/automation`.
+The script computes a value and nothing else: see
+[the flow guide, under `script`](/docs/automation/flows#node-examples). `os pull`, `os push` and Studio
+treat it as the script of a hook, and the plan names the step.
+
+One form cannot be synced: a step that names a `function` of the server's own code,
+because a synced package has no such code. Both commands name the step by file and line,
+also when it is inside a loop. Write the script in the step instead, or keep the flow in
+`src/`. When somebody adds such a step in Studio, `os pull` leaves the flow out and names
+the step, and `os push` stops until the step is changed there or the flow is moved to
+another package.
 
 A server runs flows when its config has `requires: ['automation', 'triggers']`. On a
 server without it, `os push` says that the flows it sends will not run, and stores them
@@ -254,6 +299,34 @@ plan says when it is new or changed. A server shows such pages only
 Leave `requires` out of an `html` page. The server works the list out from the page's code
 at each save, `os pull` does not write it, and a list that no longer fits the code is
 refused. A change of that key alone is not pushed.
+
+### Forms
+
+A form is named `OBJECT.KEY` after the object it makes a record of, and so is its file:
+
+```ts
+// packages/com.acme.leave/forms/leave_request.ask.form.ts
+import * as UI from '@objectstack/spec/ui';
+
+export const LeaveRequestAskForm: UI.Form = {
+  name: 'leave_request.ask',
+  object: 'leave_request',
+  label: 'Ask for leave',
+  sections: [
+    { name: 'request', fields: [{ field: 'name', required: true }, { field: 'days' }] },
+  ],
+  sharing: { enabled: false, allowAnonymous: false, publicLink: '/forms/ask-for-leave' },
+};
+```
+
+With a `publicLink`, and with `enabled` and `allowAnonymous` both `true`, the form is open
+to everybody: whoever has the address can submit it, without signing in. The plan of
+`os push` says so when a push opens an address, and when an address takes no more
+submissions, because its form was switched off, moved or deleted. Read that line
+before you answer yes. To give the address of one form to another, push the first form
+without that link, or delete it, and then push the second with the link: the server refuses
+both in one push. Switching a form on or off on the server is a change like any other,
+so `os pull` brings it into the file. What a form can do is in [Forms](/docs/ui/forms).
 
 ### Permission sets and positions
 
@@ -278,6 +351,10 @@ say holds for everybody who has the set, as soon as the push is done. A set with
 accepts it in Setup. A position with `renamedFrom` makes the server move the holders of
 the old position to it.
 
+A position may give a permission set of the platform or of another package. When neither
+the files nor the server hold a set of that name, `os push` says so before it asks: the
+position is published, and that name gives its holders nothing.
+
 A set or a position whose file is gone is deleted on the server only when nobody holds it
 and, for a set, no position gives it. Otherwise the push names it, and the next push tries again.
 
@@ -298,8 +375,14 @@ os validate
 
 [`os validate`](/docs/deployment/cli#os-validate) checks every syncable package of the
 project as `os push` does before it looks at a server, and names what is wrong by file
-and line. It needs no server and no key, so it also runs in CI. What only the server
-can tell, such as a change that would lose data, is said by the push.
+and line. It also runs the rules that a server's publish runs, so it finds a lookup to an
+object that does not exist, a list column that is no field, a script or a condition that
+does not parse, or a report row that its dataset lacks. It needs no server and no key, so
+it also runs in CI.
+
+What only the server can tell is said by the push, such as a change that would lose data.
+An object of another package counts as missing until the manifest names that package in
+`dependencies`; from then on, whether the object exists is for the server to say.
 
 ## Push the files to a server
 
@@ -335,6 +418,12 @@ object, is refused, and no item of the package changes. If it is meant, name it:
 `--allow-data-loss object/leave_request`. The push then lists what changes in that item and
 asks on a terminal, on a local server too, and `--yes` does not answer that question. Deleting an object
 takes it out of the app and leaves its table and records in the database.
+
+A new field name is read as one field dropped and another added, so it is refused too.
+Declare the old name on the field, `deputy: Field.text({ renamedFrom: ['stand_in'] })`, and
+the push goes through: the server renames the column, and every record keeps its value.
+Change the places that name the field, such as a view, in the same push. A rename that
+the database cannot carry out is still refused, with the reason.
 
 A change of the manifest in `index.ts` is sent first and by itself. It stays when
 the items are refused after it.

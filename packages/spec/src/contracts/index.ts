@@ -31,6 +31,7 @@ export * from './metadata-service.js';
 export * from './metadata-service-roundtrip-conformance.js';
 export * from './auth-service.js';
 export * from './automation-service.js';
+export * from './flow-script-runner.js';
 // The inbound-hook trigger's own slot (`trigger-api`), beside the automation
 // service it registers its `api` trigger into (#22772).
 export * from './trigger-api-service.js';

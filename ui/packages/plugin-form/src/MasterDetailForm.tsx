@@ -35,7 +35,7 @@ import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { documentLineOrder, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
+import { Button, cn, toast, FormErrorCount, FormErrorCountContext, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -2082,14 +2082,14 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // header <ObjectForm> through its `submitHandler`.
   const permsRef = useRef(perms);
   permsRef.current = perms;
-  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone, organizationLocale: homeLocale } = useLocalization();
   const newRowValuesByChild = useMemo(() => {
     const out: Record<string, Record<string, unknown>> = {};
     for (const [childObject, childSchema] of Object.entries(childSchemas)) {
-      out[childObject] = schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone });
+      out[childObject] = schemaDefaultValues(childSchema, { currentUserId: perms.userId, homeCurrency, homeTimeZone, homeLocale });
     }
     return out;
-  }, [childSchemas, perms.userId, homeCurrency, homeTimeZone]);
+  }, [childSchemas, perms.userId, homeCurrency, homeTimeZone, homeLocale]);
   // objectstack#41075 — each child's list name, for a collection's heading.
   const childDefs = useMemo(() => {
     const out: Record<string, { label?: unknown; pluralLabel?: unknown }> = {};
@@ -3127,6 +3127,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // report up to this one, so `uploading` here is true for an upload anywhere
   // in the document.
   const uploadGate = useUploadGate();
+  // How many fields a refused submit left to fix: the form counts, the bar this
+  // host draws outside the form says it beside Save.
+  const [errorCount, setErrorCount] = React.useState(0);
 
   const handleSave = useCallback(() => {
     // An upload is still in flight somewhere in this document — the parent
@@ -3184,7 +3187,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         )}
         <FormDirtyReportContext.Provider value={reportHeaderDirty}>
           <FormLiveValuesContext.Provider value={headerRecord.report}>
-            <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
+            <FormErrorCountContext.Provider value={schema.showSubmit !== false ? setErrorCount : null}>
+              <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
+            </FormErrorCountContext.Provider>
           </FormLiveValuesContext.Provider>
         </FormDirtyReportContext.Provider>
       </div>
@@ -3360,6 +3365,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
               dead control (objectui#10166). */}
           <UploadInFlightNotice gate={uploadGate} />
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <FormErrorCount count={errorCount} className="me-2" />
             <SaveConfirming step={saveStep} />
             {schema.onCancel && (
               <Button

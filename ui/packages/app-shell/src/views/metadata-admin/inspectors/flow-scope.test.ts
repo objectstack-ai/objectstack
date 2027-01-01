@@ -125,12 +125,12 @@ describe('resolveFlowScope — graph-aware in-scope references', () => {
     const scope = resolveFlowScope(draft, 'decide');
     expect(groupTokens(scope, 'trigger')).toContain('record');
     expect(groupTokens(scope, 'trigger')).toContain('previous');
-    expect(scope.trigger).toEqual({ objectName: 'crm_lead', fieldPrefix: 'record.', includePrevious: true });
+    expect(scope.trigger).toEqual({ objectName: 'crm_lead', fieldPrefix: 'record.', includePrevious: true, offersChange: true });
   });
 
   it('uses a BARE field prefix on the start node itself (entry condition), and the whole `record` is in scope there too (objectui#11789)', () => {
     const scope = resolveFlowScope(draft, 'start');
-    expect(scope.trigger).toEqual({ objectName: 'crm_lead', fieldPrefix: '', includePrevious: true });
+    expect(scope.trigger).toEqual({ objectName: 'crm_lead', fieldPrefix: '', includePrevious: true, offersChange: true });
     // The engine binds `record` beside the flattened fields before it runs the
     // entry condition, so `record.status` is as valid there as bare `status`.
     expect(groupTokens(scope, 'trigger')).toContain('record');
@@ -187,7 +187,7 @@ describe('resolveFlowScope — graph-aware in-scope references', () => {
     const scope = resolveFlowScope(write, 'decide');
     expect(groupTokens(scope, 'trigger')).toContain('record');
     expect(groupTokens(scope, 'trigger')).toContain('previous');
-    expect(scope.trigger).toEqual({ objectName: 'crm_lead', fieldPrefix: 'record.', includePrevious: true });
+    expect(scope.trigger).toEqual({ objectName: 'crm_lead', fieldPrefix: 'record.', includePrevious: true, offersChange: true });
   });
 
   it('de-dupes a name that is both a declared variable and an upstream output', () => {
@@ -227,13 +227,13 @@ describe('triggerFieldRefs', () => {
     { name: 'status', type: 'text' },
   ];
   it('prefixes fields with record. downstream', () => {
-    expect(tokens(triggerFieldRefs({ objectName: 'o', fieldPrefix: 'record.', includePrevious: false }, fields))).toEqual(['record.amount', 'record.status']);
+    expect(tokens(triggerFieldRefs({ objectName: 'o', fieldPrefix: 'record.', includePrevious: false, offersChange: true }, fields))).toEqual(['record.amount', 'record.status']);
   });
   it('uses bare field names on the start node', () => {
-    expect(tokens(triggerFieldRefs({ objectName: 'o', fieldPrefix: '', includePrevious: false }, fields))).toEqual(['amount', 'status']);
+    expect(tokens(triggerFieldRefs({ objectName: 'o', fieldPrefix: '', includePrevious: false, offersChange: true }, fields))).toEqual(['amount', 'status']);
   });
   it('also emits previous.<field> when the trigger carries a previous snapshot', () => {
-    expect(tokens(triggerFieldRefs({ objectName: 'o', fieldPrefix: 'record.', includePrevious: true }, fields))).toEqual([
+    expect(tokens(triggerFieldRefs({ objectName: 'o', fieldPrefix: 'record.', includePrevious: true, offersChange: true }, fields))).toEqual([
       'record.amount',
       'previous.amount',
       'record.status',
@@ -253,7 +253,7 @@ describe('triggerFieldRefs — business fields first, by label (objectstack#3481
     { name: 'id', type: 'text' },
     { name: 'topic', type: 'text' },
   ];
-  const trigger = { objectName: 'o', fieldPrefix: 'record.', includePrevious: false };
+  const trigger = { objectName: 'o', fieldPrefix: 'record.', includePrevious: false, offersChange: false };
 
   it('orders business fields before platform columns, each part in catalog order', () => {
     expect(tokens(triggerFieldRefs(trigger, fields))).toEqual([

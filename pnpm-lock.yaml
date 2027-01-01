@@ -1484,7 +1484,7 @@ importers:
   packages/formula:
     dependencies:
       '@marcbachmann/cel-js':
-        specifier: ^8.0.0
+        specifier: ~8.0.0
         version: 8.0.0
       '@objectstack/spec':
         specifier: workspace:*
@@ -3030,6 +3030,9 @@ importers:
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../platform-objects
+      '@objectstack/plugin-audit':
+        specifier: workspace:*
+        version: link:../plugins/plugin-audit
       '@objectstack/plugin-hono-server':
         specifier: workspace:*
         version: link:../plugins/plugin-hono-server

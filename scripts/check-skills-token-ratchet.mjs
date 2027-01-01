@@ -3305,7 +3305,19 @@ export const CEILINGS = new Map([
   // moved in, with zero headroom, and the sum of ceilings does not rise (this row +194, the
   // entry's row -455). 25729 -> 26505 bytes (+776) -> 6627 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26505 / 4)
-  ['skills/objectstack-automation/references/examples-flows.md', 6627],
+  // 6627 -> 6665 (the three things a `script` step runs): RAISED on the recognised path,
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). Item 2 of `## Value slots
+  // and the other silent traps — the rest` said that `config.function` is required; a step
+  // runs one of `body`, `handler` and `function`, and the item now carries what the entry's
+  // rule 3 has no room for under its 9 KB router target: the refusal of two or none, the two
+  // capabilities a `body` may name, the `handler` form of a syncable package and where
+  // `function` still fits. Deleted from this file as restatement: "A flow `function` does NOT
+  // read/write the database." (rule 3 of the entry says pure compute, and item 2 keeps what a
+  // function with `effect: 'writes'` reports). 26508 -> 26658 bytes (+150) -> 6665 tokens
+  // (26508: this file after the action-button text of the same day, which did not move the row);
+  // the row moves +38, the measured remainder only, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26658 / 4)
+  ['skills/objectstack-automation/references/examples-flows.md', 6665],
   // NEW FILE (card #27223): one recipe per integration archetype — OpenAPI with
   // a static key, remote MCP with a static header, plain REST, the vendor
   // callback, a hand-written document for a spec-less vendor — plus the two
@@ -3886,7 +3898,29 @@ export const CEILINGS = new Map([
   // 6513306068, letter B). NO DELETION PAYS FOR IT. 20119 -> 20132 bytes (+13, all added),
   // the measured +3, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20132 / 4)
-  ['skills/objectstack-platform/references/operations.md', 5027],
+  // 5027 -> 5167 (#47292, flows, pages, permission sets, positions and script steps): the
+  // row stood at 5027, the measurement of 20108 bytes. § Syncable packages said that flows and
+  // pages stay in `src/` and that a permission set goes in a second package, both false now.
+  // It names the four types with their files and typed constants, what a page and a
+  // permission set may name, that an `html` page leaves `requires` out, the two forms of a
+  // flow's `script` step with the one that is refused (`config.function`), and
+  // `os generate TYPE NAME --package ID`. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the
+  // two false clauses ("Flows, pages, ... stay in `src/`", "where a permission set gives
+  // rights on this package's objects"); the file was read whole and no sentence restates
+  // another. 20108 -> 20666 bytes (+558 net), the measured remainder, +140, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20666 / 4)
+  // 5167 -> 5197 (#47592, forms): § Syncable packages lists forms among what `os pull` /
+  // `os push` carry, with the file `forms/OBJECT.KEY.form.ts`, the typed constant `UI.Form`,
+  // that a form's `object` names an object of the package, and that the plan of a push names
+  // each public form address it opens or closes. Without it the list of types is one short
+  // and an agent keeps a form out of the package. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). NO DELETION PAYS FOR
+  // IT: the file was read whole and no sentence restates another. 20666 -> 20787 bytes
+  // (+121, all added), the measured +30, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(20787 / 4)
+  ['skills/objectstack-platform/references/operations.md', 5197],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook

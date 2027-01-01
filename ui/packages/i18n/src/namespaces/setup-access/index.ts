@@ -29,6 +29,8 @@
  *     (`views/metadata-admin/datasource/`), and whose rows an imported table
  *     holds (`external/OrganizationScopeChoice.tsx`), which Studio asks too.
  *
+ *   - `setupAccess.assignmentRule.*` — the condition of the assignment-rule form
+ *     (`views/setup/assignment-rule-form/`);
  *   - `setupAccess.sharingRule.*` — the sharing-rule form and the cells that name
  *     its recipient (`views/setup/sharing-rule-form/`).
  *

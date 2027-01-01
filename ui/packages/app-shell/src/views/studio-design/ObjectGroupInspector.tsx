@@ -138,7 +138,7 @@ export function ObjectGroupInspector({
         // parse refuses `columns` on it, so only a group of fields offers it.
         <div className="space-y-1" data-testid="group-columns">
           <InspectorSelectField
-            label={tr('engine.studio.designer.group.columnsLabel')}
+            label={tr('engine.studio.designer.group.columnsOnRecordPage')}
             value={groupColumnsSelectValue(readGroupColumns(group))}
             onCommit={(v) =>
               onPatch({ fieldGroups: updateGroup(groups, group.key, { columns: groupColumnsFromSelect(v) }) })
@@ -151,7 +151,7 @@ export function ObjectGroupInspector({
             ]}
           />
           <p className="text-[11px] leading-4 text-muted-foreground">
-            {tr('engine.studio.designer.group.columnsHint')}
+            {tr('engine.studio.designer.group.columnsOnRecordPageHint')}
           </p>
         </div>
       )}

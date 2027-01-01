@@ -58,6 +58,34 @@ const codeBuiltBody = (): Bag => {
     const { engines: _engines, ...rest } = hotcrmBody();
     return rest;
 };
+/**
+ * The app as the marketplace serves it when it has several packages: a wrapper
+ * with `packages[]` and NO range of its own, and the range on each package.
+ * The pages are the convertible ones; 4.0.1 also carries templates and regions
+ * no conversion rewrites, which the strict read of a `packages[]` entry
+ * refuses whatever the window is.
+ */
+const servedWrapper = (protocol = '>=17.7.0'): Bag => {
+    const artifact = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
+    const placed = new Set(['header', 'main']);
+    return {
+        id: HOTCRM_ID,
+        name: 'hotcrm',
+        version: '4.0.1',
+        type: 'app',
+        packages: artifact.packages.map((e: Bag) => ({
+            manifest: {
+                ...e.manifest,
+                engines: { protocol },
+                pages: e.manifest.pages
+                    .filter((p: Bag) => ['sales_home_page', 'lead_detail_page', 'case_detail_page'].includes(p.name))
+                    .map((p: Bag) => (p.name === 'sales_home_page' ? { ...p, regions: p.regions.filter((r: Bag) => placed.has(r.name)) } : p)),
+            },
+        })),
+    };
+};
+/** The app's own package inside a served wrapper. */
+const appPackage = (body: Bag): Bag => body.packages.find((e: Bag) => e.manifest.id === HOTCRM_ID).manifest;
 const homePage = (body: Bag) => (body.pages as Bag[]).find((p) => p.name === 'sales_home_page');
 
 let dir: string;
@@ -203,6 +231,51 @@ describe('the marketplace install converts a body once and every reader of the l
         expect(ql.registry.getPackage(HOTCRM_ID)?.source).toBe('marketplace');
         expect(conversionWarnings.filter((w) => w.includes(`conversion '${IS_DEFAULT_CONVERSION}'`))).toHaveLength(1);
         expect(homePage(new LocalManifestSource(dir).read(HOTCRM_ID).entry!.manifest as Bag)).toMatchObject({ isDefault: true });
+    });
+});
+
+describe('an app of several packages whose wrapper declares no range converts package by package', () => {
+    /** Every reader received the same converted packages, and both registered. */
+    function expectConvertedApp(run: Awaited<ReturnType<typeof bootPlugin>>, readers: string[]) {
+        const { ql, handed, conversionWarnings } = run;
+        expect(handed.map((h) => h.reader)).toEqual(readers);
+        for (const h of handed) {
+            // `register` is handed the entries stamped `source: 'marketplace'`; the bodies are the same objects.
+            expect(appPackage(h.body), `${h.reader} read a different body`).toBe(appPackage(handed[0].body));
+        }
+        expect(homePage(appPackage(handed[0].body))).toMatchObject({ type: 'home' });
+        expect(homePage(appPackage(handed[0].body))).not.toHaveProperty('isDefault');
+        for (const id of [HOTCRM_ID, `${HOTCRM_ID}.service`]) expect(ql.registry.getPackage(id)?.source, id).toBe('marketplace');
+        expect(ql.registry.listItems<Bag>('page').map((p) => [p.name, p.template]).sort()).toEqual([
+            ['case_detail_page', 'default'], ['lead_detail_page', 'default'], ['sales_home_page', 'three-column'],
+        ]);
+        expect(conversionWarnings.filter((w) => w.includes(`conversion '${IS_DEFAULT_CONVERSION}'`))).toHaveLength(1);
+        // The ledger keeps the body as served.
+        expect(new LocalManifestSource(dir).read(HOTCRM_ID).entry!.manifest).toEqual(servedWrapper());
+    }
+
+    it('install: every package registers', async () => {
+        const run = await bootPlugin();
+        const res = await run.install(servedWrapper());
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expectConvertedApp(run, ['register', 'bindArtifactHandlers', 'applySideEffects']);
+    });
+
+    it('rehydrate, the start after an upgrade: every package of the stored app registers', async () => {
+        seedLedger(servedWrapper());
+        const run = await bootPlugin();
+        expect(run.logger.error.mock.calls.filter((c: unknown[]) => String(c[0]).includes('rehydrate failed'))).toEqual([]);
+        expectConvertedApp(run, ['register', 'bindArtifactHandlers', 'applySideEffects', 'heal']);
+    });
+
+    it('packages authored after the retirement are still refused, and nothing is installed', async () => {
+        const { ql, conversionWarnings, install } = await bootPlugin();
+        const res = await install(servedWrapper('>=99.0.0'));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+        expect(conversionWarnings).toEqual([]);
+        expect(ql.registry.getPackage(HOTCRM_ID)).toBeUndefined();
+        expect(new LocalManifestSource(dir).read(HOTCRM_ID).entry).toBeNull();
     });
 });
 

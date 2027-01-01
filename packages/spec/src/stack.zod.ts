@@ -2563,7 +2563,7 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
     storage:
       'the file-storage backend is a deployment concern, not an application declaration. '
       + 'Configure it with the OS_STORAGE_* environment variables, or per-deployment in '
-      + 'Setup → Audit & Data → File Storage (which also holds credentials — a stack definition would '
+      + 'Setup → Integrations & Developer → File Storage (which also holds credentials — a stack definition would '
       + 'commit them to git and to any published artifact).',
     approvals:
       'approvals are not a top-level collection (ADR-0019): author an approval as a flow with '

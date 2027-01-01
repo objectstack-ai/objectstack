@@ -353,7 +353,8 @@ export class SalesforceSyncPlugin implements Plugin {
 
   // Shutdown — invoked in reverse registration order, and as rollback on a
   // failed boot for every plugin whose init() finished, in reverse init order,
-  // whether or not its start() ran.
+  // whether or not its start() ran. The database is closed last, so a write
+  // here still lands.
   async destroy() {
     /* stop timers, close connections */
   }
@@ -858,12 +859,15 @@ SIGTERM received
   ↓
 [3] Stop background jobs
   ↓
-[4] Close database connections
+[4] Flush audit logs
   ↓
-[5] Flush audit logs
+[5] Close database connections
   ↓
 [6] Exit process
 ```
+
+A shutdown that does not finish within `shutdownTimeout` logs `Shutdown timed out`
+with the name of the plugin it was waiting for.
 
 ### Shutdown Configuration
 

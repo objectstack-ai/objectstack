@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { MetadataConversion } from '../../types.js';
+import type { ConversionApplication, ConversionContext, MetadataConversion } from '../../types.js';
 import { type Dict, isDict } from '../shared.js';
+import { type AppCollection, packageBodiesOf, readApp, withPackageBodies } from './app-packages.js';
 
 /**
  * A relationship field's three form-grid keys move to the field group of the
@@ -38,7 +39,11 @@ import { type Dict, isDict } from '../shared.js';
  *    reported as a TODO, since the group lives on a parent this pass cannot
  *    edit; at rest (`context.atRest`) they are deleted, because a row the parse
  *    refuses would break with no author in the loop, and the notice names the
- *    group key to write on the parent.
+ *    group key to write on the parent. The exception is an artifact's
+ *    `packages[]`, where the parent can be in a sister package of the same app
+ *    ({@link moveWithinApp}): the same rules then read the whole app, so the
+ *    value lands on the group that places the child, in the package that holds
+ *    that group, and a value the group declares stands.
  *
  * Applies after `field-related-list-placement-removed`, which may add the
  * group a former `'primary'` list needs, so its keys move onto it; and after
@@ -272,6 +277,142 @@ export function withGroupAt(stack: Dict, site: GroupSite, group: Dict): Dict {
 
 const describeValue = (value: unknown): string => (typeof value === 'string' ? `'${value}'` : Array.isArray(value) ? `[${value.length} column(s)]` : String(value));
 
+/**
+ * Move the three keys of every relationship `moves` admits, in one stack.
+ * Keeps the position of every object and extension.
+ */
+function moveGridKeys(
+  stack: Dict,
+  emit: (detail: ConversionApplication) => void,
+  context: ConversionContext | undefined,
+  moves: (collection: AppCollection, ownerIndex: number, reference: unknown) => boolean = () => true,
+): Dict {
+  const atRest = context?.atRest === true;
+  const objects = Array.isArray(stack.objects) ? stack.objects : [];
+  const parentIndex = new Map<string, number>();
+  objects.forEach((o, i) => {
+    if (isDict(o) && typeof o.name === 'string' && !parentIndex.has(o.name)) parentIndex.set(o.name, i);
+  });
+
+  let next = stack;
+  /** `<group path>|<key>` → the relationship whose value this pass wrote there. */
+  const movedBy = new Map<string, string>();
+  for (const collection of ['objects', 'objectExtensions'] as const) {
+    const owners = next[collection];
+    if (!Array.isArray(owners)) continue;
+    for (let ownerIndex = 0; ownerIndex < owners.length; ownerIndex += 1) {
+      // Re-read each owner: a move may have rewritten an earlier owner (a parent's group).
+      const owner = (next[collection] as unknown[])[ownerIndex];
+      if (!isDict(owner) || !isDict(owner.fields)) continue;
+      const child = collection === 'objects' ? owner.name : owner.extend;
+      if (typeof child !== 'string' || child.length === 0) continue;
+      const ownerPath = `${collection}[${ownerIndex}]`;
+      let fieldsChanged = false;
+      const nextFields: Dict = {};
+      for (const [name, def] of Object.entries(owner.fields)) {
+        const present = isDict(def) && moves(collection, ownerIndex, def.reference) ? MOVES.filter(([key]) => key in def) : [];
+        if (!isDict(def) || present.length === 0) {
+          nextFields[name] = def;
+          continue;
+        }
+        const path = (key: FkKey) => `${ownerPath}.fields.${name}.${key}`;
+        const parent = typeof def.reference === 'string' ? def.reference : '';
+        const pIndex = parentIndex.get(parent);
+        if (RELATIONSHIP_TYPES.has(def.type) && pIndex === undefined && !atRest) {
+          for (const [key, to] of present) {
+            context?.reportTodo?.({
+              path: path(key),
+              from: describeValue(def[key]),
+              reason:
+                `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an object of `
+                + `this stack, so the field group of '${parent}' that places the child cannot be edited here. Left `
+                + `as stored; delete the key, and write ${to} on the field group of '${parent}' whose relatedList `
+                + `names '${child}' (or '${child}.${name}'), where '${parent}' is defined.`,
+            });
+          }
+          nextFields[name] = def;
+          continue;
+        }
+        const rest: Dict = { ...def };
+        for (const [key] of present) delete rest[key];
+        nextFields[name] = rest;
+        fieldsChanged = true;
+        if (!RELATIONSHIP_TYPES.has(def.type)) {
+          for (const [key] of present) emit({ from: describeValue(def[key]), to: '(removed)', path: path(key) });
+          continue;
+        }
+        if (pIndex === undefined) {
+          for (const [key, to] of present) {
+            emit({
+              from: describeValue(def[key]),
+              to: `(removed: write ${to} on the field group of '${parent}' whose relatedList names '${child}.${name}')`,
+              path: path(key),
+            });
+          }
+          continue;
+        }
+        const site = findPlacingGroup(next, parent, pIndex, child, name);
+        if (!site) {
+          for (const [key, to] of present) {
+            emit({
+              from: describeValue(def[key]),
+              to: `(removed: no field group of '${parent}' places '${child}.${name}', so its form never inlined the `
+                + `child; to inline it, add { key, label, relatedList: '${child}.${name}', ${to} } to `
+                + `'${parent}'.fieldGroups)`,
+              path: path(key),
+            });
+          }
+          continue;
+        }
+        let group = groupAt(next, site);
+        const groupName = site.key ? `'${site.key}'` : `at ${groupPath(site)}`;
+        for (const [key, to] of present) {
+          const value = def[key];
+          const slot = `${groupPath(site)}|${to}`;
+          const first = movedBy.get(slot);
+          if (first !== undefined) {
+            // A bare `relatedList: '<child>'` names every relationship of the child to the parent; one group carries one set.
+            emit({
+              from: describeValue(value),
+              to: `(removed: the field group ${groupName}'s bare relatedList '${child}' names both '${first}' and `
+                + `'${child}.${name}'; one group carries one ${to}, and the value from '${first}' stands — to keep `
+                + `this one, give '${child}.${name}' its own group with relatedList '${child}.${name}')`,
+              path: path(key),
+            });
+            continue;
+          }
+          if (group[to] !== undefined) {
+            emit({ from: describeValue(value), to: `(removed: the field group ${groupName} declares its own ${to}, which stands)`, path: path(key) });
+            continue;
+          }
+          movedBy.set(slot, `${child}.${name}`);
+          group = { ...group, [to]: value };
+          emit({ from: `${path(key)}: ${describeValue(value)}`, to: `${to} on the field group ${groupName}`, path: `${groupPath(site)}.${to}` });
+        }
+        if (group !== groupAt(next, site)) next = withGroupAt(next, site, group);
+      }
+      if (!fieldsChanged) continue;
+      const nextOwners = [...(next[collection] as unknown[])];
+      nextOwners[ownerIndex] = { ...((next[collection] as unknown[])[ownerIndex] as Dict), fields: nextFields };
+      next = { ...next, [collection]: nextOwners };
+    }
+  }
+  return next;
+}
+
+/**
+ * An app of several packages at rest: the FKs whose parent a SISTER package
+ * defines, over the whole app as one stack. Runs on the definition root; each
+ * body's own pass converts the rest.
+ */
+function moveWithinApp(stack: Dict, emit: (detail: ConversionApplication) => void, context: ConversionContext | undefined): Dict {
+  const bodies = packageBodiesOf(stack);
+  if (bodies.length === 0) return stack;
+  const app = readApp(bodies);
+  const next = moveGridKeys(app.stack, (detail) => emit(app.located(detail)), context, app.crosses);
+  return withPackageBodies(stack, bodies, app.bodiesOf(next));
+}
+
 const fieldInlineGridKeysToPlacingGroup: MetadataConversion = {
   id: 'field-inline-grid-keys-to-placing-group',
   toMajor: 19,
@@ -287,118 +428,8 @@ const fieldInlineGridKeysToPlacingGroup: MetadataConversion = {
     + "parent's layout); each value moves unchanged onto the group that places the child, is deleted where that "
     + 'group already declares the key or no group places the child (the form never inlined it), and is left as a '
     + 'TODO where the parent is not in the stack',
-  apply(stack, emit, context) {
-    const atRest = context?.atRest === true;
-    const objects = Array.isArray(stack.objects) ? stack.objects : [];
-    const parentIndex = new Map<string, number>();
-    objects.forEach((o, i) => {
-      if (isDict(o) && typeof o.name === 'string' && !parentIndex.has(o.name)) parentIndex.set(o.name, i);
-    });
-
-    let next = stack;
-    /** `<group path>|<key>` → the relationship whose value this pass wrote there. */
-    const movedBy = new Map<string, string>();
-    for (const collection of ['objects', 'objectExtensions'] as const) {
-      const owners = next[collection];
-      if (!Array.isArray(owners)) continue;
-      for (let ownerIndex = 0; ownerIndex < owners.length; ownerIndex += 1) {
-        // Re-read each owner: a move may have rewritten an earlier owner (a parent's group).
-        const owner = (next[collection] as unknown[])[ownerIndex];
-        if (!isDict(owner) || !isDict(owner.fields)) continue;
-        const child = collection === 'objects' ? owner.name : owner.extend;
-        if (typeof child !== 'string' || child.length === 0) continue;
-        const ownerPath = `${collection}[${ownerIndex}]`;
-        let fieldsChanged = false;
-        const nextFields: Dict = {};
-        for (const [name, def] of Object.entries(owner.fields)) {
-          const present = isDict(def) ? MOVES.filter(([key]) => key in def) : [];
-          if (!isDict(def) || present.length === 0) {
-            nextFields[name] = def;
-            continue;
-          }
-          const path = (key: FkKey) => `${ownerPath}.fields.${name}.${key}`;
-          const parent = typeof def.reference === 'string' ? def.reference : '';
-          const pIndex = parentIndex.get(parent);
-          if (RELATIONSHIP_TYPES.has(def.type) && pIndex === undefined && !atRest) {
-            for (const [key, to] of present) {
-              context?.reportTodo?.({
-                path: path(key),
-                from: describeValue(def[key]),
-                reason:
-                  `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an object of `
-                  + `this stack, so the field group of '${parent}' that places the child cannot be edited here. Left `
-                  + `as stored; delete the key, and write ${to} on the field group of '${parent}' whose relatedList `
-                  + `names '${child}' (or '${child}.${name}'), where '${parent}' is defined.`,
-              });
-            }
-            nextFields[name] = def;
-            continue;
-          }
-          const rest: Dict = { ...def };
-          for (const [key] of present) delete rest[key];
-          nextFields[name] = rest;
-          fieldsChanged = true;
-          if (!RELATIONSHIP_TYPES.has(def.type)) {
-            for (const [key] of present) emit({ from: describeValue(def[key]), to: '(removed)', path: path(key) });
-            continue;
-          }
-          if (pIndex === undefined) {
-            for (const [key, to] of present) {
-              emit({
-                from: describeValue(def[key]),
-                to: `(removed: write ${to} on the field group of '${parent}' whose relatedList names '${child}.${name}')`,
-                path: path(key),
-              });
-            }
-            continue;
-          }
-          const site = findPlacingGroup(next, parent, pIndex, child, name);
-          if (!site) {
-            for (const [key, to] of present) {
-              emit({
-                from: describeValue(def[key]),
-                to: `(removed: no field group of '${parent}' places '${child}.${name}', so its form never inlined the `
-                  + `child; to inline it, add { key, label, relatedList: '${child}.${name}', ${to} } to `
-                  + `'${parent}'.fieldGroups)`,
-                path: path(key),
-              });
-            }
-            continue;
-          }
-          let group = groupAt(next, site);
-          const groupName = site.key ? `'${site.key}'` : `at ${groupPath(site)}`;
-          for (const [key, to] of present) {
-            const value = def[key];
-            const slot = `${groupPath(site)}|${to}`;
-            const first = movedBy.get(slot);
-            if (first !== undefined) {
-              // A bare `relatedList: '<child>'` names every relationship of the child to the parent; one group carries one set.
-              emit({
-                from: describeValue(value),
-                to: `(removed: the field group ${groupName}'s bare relatedList '${child}' names both '${first}' and `
-                  + `'${child}.${name}'; one group carries one ${to}, and the value from '${first}' stands — to keep `
-                  + `this one, give '${child}.${name}' its own group with relatedList '${child}.${name}')`,
-                path: path(key),
-              });
-              continue;
-            }
-            if (group[to] !== undefined) {
-              emit({ from: describeValue(value), to: `(removed: the field group ${groupName} declares its own ${to}, which stands)`, path: path(key) });
-              continue;
-            }
-            movedBy.set(slot, `${child}.${name}`);
-            group = { ...group, [to]: value };
-            emit({ from: `${path(key)}: ${describeValue(value)}`, to: `${to} on the field group ${groupName}`, path: `${groupPath(site)}.${to}` });
-          }
-          if (group !== groupAt(next, site)) next = withGroupAt(next, site, group);
-        }
-        if (!fieldsChanged) continue;
-        const nextOwners = [...(next[collection] as unknown[])];
-        nextOwners[ownerIndex] = { ...((next[collection] as unknown[])[ownerIndex] as Dict), fields: nextFields };
-        next = { ...next, [collection]: nextOwners };
-      }
-    }
-    return next;
+  apply(input, emit, context) {
+    return moveGridKeys(context?.atRest === true ? moveWithinApp(input, emit, context) : input, emit, context);
   },
   fixture: {
     before: {

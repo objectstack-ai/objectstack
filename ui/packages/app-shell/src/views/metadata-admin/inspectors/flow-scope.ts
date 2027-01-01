@@ -80,6 +80,8 @@ export interface TriggerScope {
   fieldPrefix: string;
   /** Also emit `previous.<field>` refs — the triggers whose run binds a pre-image (`PREVIOUS_TRIGGER_TYPES`). */
   includePrevious: boolean;
+  /** The trigger runs on an update, so a condition may ask what changed (`CHANGE_TRIGGER_TYPES`). */
+  offersChange: boolean;
 }
 
 export interface FlowScope {
@@ -151,6 +153,17 @@ const PREVIOUS_TRIGGER_TYPES = new Set([
   'record-after-write',
   'record-before-write',
   'record-after-delete',
+]);
+
+/**
+ * Trigger types whose record can differ from `previous` (objectstack#47367):
+ * the ones that run on an update. Not delete, whose `previous` IS the record.
+ */
+const CHANGE_TRIGGER_TYPES = new Set([
+  'record-after-update',
+  'record-before-update',
+  'record-after-write',
+  'record-before-write',
 ]);
 
 function asArray(v: unknown): unknown[] {
@@ -452,7 +465,7 @@ export function resolveFlowScope(
       if (includePrevious) {
         refs.push({ token: 'previous', label: 'previous', detail: t('engine.flowScope.detail.previousRecord', locale), group: 'trigger' });
       }
-      return { refs: dedupeByToken(refs), trigger: { objectName, fieldPrefix: onStart ? '' : 'record.', includePrevious } };
+      return { refs: dedupeByToken(refs), trigger: { objectName, fieldPrefix: onStart ? '' : 'record.', includePrevious, offersChange: CHANGE_TRIGGER_TYPES.has(triggerType) } };
     }
   }
 

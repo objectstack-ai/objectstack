@@ -118,9 +118,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "Livraison de notification",
-    pluralLabel: "Livraisons de notifications",
-    description: "Boîte d’envoi durable des livraisons par destinataire × canal.",
+    label: "Journal des envois",
+    pluralLabel: "Journal des envois",
+    description: "À qui chaque notification a été envoyée, par quel canal, et si l’envoi a réussi. Écrit par le système, en lecture seule.",
     fields: {
       id: {
         label: "ID de livraison"
@@ -208,7 +208,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Récents",
         emptyState: {
           title: "Aucun envoi",
-          message: "Rien n’a encore été envoyé à personne."
+          message: "Chaque notification ajoute une ligne par personne et par canal. Consultez cette page lorsque quelqu’un dit ne pas avoir reçu une notification."
         }
       }
     }
@@ -231,19 +231,19 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "Sujet",
-        help: "Le sujet sous lequel les notifications sont envoyées : celui que nomme l’étape de notification d’un flux, ou un sujet envoyé par la plateforme, comme approval.requested ou collab.mention. Saisissez * pour tous les sujets. Un sujet que rien n’envoie ne correspond à rien."
+        help: "Ce dont parlent les notifications. Choisissez un sujet dans la liste, ou « Tous les sujets » pour tout couvrir. Vous pouvez aussi saisir le sujet utilisé par l’étape de notification d’un flux. Un sujet que rien n’envoie n’a aucun effet."
       },
       channel: {
         label: "Canal",
-        help: "Le canal : inbox (notifications affichées dans l’application, toujours disponible), email (dès qu’un service d’e-mail est configuré), sms (dès qu’un service SMS est configuré), push (dès qu’un service push est configuré, vers les appareils enregistrés de l’utilisateur), ou l’identifiant d’un canal ajouté par un plugin installé. Saisissez * pour tous les canaux. Un identifiant qu’aucun canal n’utilise ne correspond à rien."
+        help: "Comment les notifications sont remises : dans l’application, par e-mail, par SMS ou par notification push sur les appareils de l’utilisateur. La liste montre aussi les canaux ajoutés par des plugins et signale ceux qui ne sont pas encore configurés. Choisissez « Tous les canaux » pour tous les couvrir."
       },
       enabled: {
         label: "Activé",
-        help: "Si false, ce trio (utilisateur, sujet, canal) est mis en sourdine."
+        help: "Désactivez cette option pour mettre en sourdine le sujet choisi sur le canal choisi."
       },
       digest: {
         label: "Résumé",
-        help: "Regroupe ces notifications en un seul résumé au lieu de les envoyer une à une : daily l’envoie à minuit, weekly le lundi à minuit, none envoie chacune immédiatement. Les notifications critiques partent toujours immédiatement. S’applique à une préférence dont le canal est * (tous les canaux). Laissé vide, la préférence suivante décide : celle par défaut pour tous les utilisateurs, puis none.",
+        help: "Regroupe ces notifications en un seul résumé au lieu de les envoyer une à une. Le résumé quotidien part à minuit, le résumé hebdomadaire le lundi à minuit. Choisissez « aucun » pour envoyer chacune immédiatement. Les notifications critiques partent toujours immédiatement. Ne s’applique que si le canal est « Tous les canaux ». Laissé vide, la valeur par défaut de tous les utilisateurs s’applique.",
         options: {
           none: "aucun",
           daily: "quotidien",
@@ -252,7 +252,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "Heures calmes",
-        help: "Une plage quotidienne pendant laquelle les notifications sont retenues puis livrées à sa fin, par exemple { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. Les heures sont au format HH:MM dans ce fuseau (UTC si tz est omis), et la plage peut dépasser minuit. Les notifications critiques ne sont pas retenues. S’applique à une préférence dont le canal est * (tous les canaux). { \"off\": true } signifie aucune plage de silence ; laissé vide, la préférence suivante décide : celle par défaut pour tous les utilisateurs, puis aucune."
+        help: "Une plage horaire quotidienne pendant laquelle les notifications sont retenues, puis remises à sa fin, par exemple de 22 h à 7 h. Elle peut dépasser minuit. Les notifications critiques ne sont pas retenues. Ne s’applique que si le canal est « Tous les canaux ». Laissé vide, la valeur par défaut de tous les utilisateurs s’applique."
       },
       created_at: {
         label: "Créé le"
@@ -284,22 +284,22 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "Canal",
-        help: "Le canal qui utilise ce modèle : email ou sms ; toute autre valeur est refusée. La boîte de réception de l’application ne l’utilise jamais ; pour un contenu dans l’application, rédigez un modèle d’e-mail et nommez-le dans le template d’une étape de notification."
+        help: "Comment ce texte est envoyé : par e-mail ou par SMS. Les notifications dans l’application ne l’utilisent jamais ; pour rédiger leur texte, utilisez un modèle d’e-mail."
       },
       locale: {
         label: "Langue",
-        help: "Code de langue BCP-47, par ex. 'en' / 'en-US' / 'zh-CN'."
+        help: "La langue dans laquelle ce texte est rédigé. Chaque personne reçoit le modèle dans sa propre langue lorsqu’il existe. Un nouveau modèle commence dans la langue de votre organisation."
       },
       version: {
         label: "Version"
       },
       subject: {
         label: "Objet / Titre",
-        help: "L’objet de l’e-mail ; un SMS ne l’envoie que si le corps est vide. Variables : {{ topic }}, chaque valeur que le sujet choisi envoie, sous la forme {{ name }} ou {{ payload.name }} (le sélecteur de sujet les liste), et, pour les sujets envoyés comme notifications, {{ title }} et {{ body }} (le titre et le texte de la notification elle-même)."
+        help: "L’objet de l’e-mail, par exemple « Votre approbation est requise ». Un SMS ne l’utilise que si le corps est vide. Les valeurs que vous pouvez insérer sont listées sous le sujet."
       },
       body: {
         label: "Contenu",
-        help: "Corps du modèle, interprété selon `format`. Variables : {{ topic }}, chaque valeur que le sujet choisi envoie, sous la forme {{ name }} ou {{ payload.name }} (le sélecteur de sujet les liste), et, pour les sujets envoyés comme notifications, {{ title }} et {{ body }} (le titre et le texte de la notification elle-même)."
+        help: "Le texte du message, rédigé dans le format choisi dans « Format du corps ». Les valeurs que vous pouvez insérer sont listées sous le sujet."
       },
       format: {
         label: "Format du corps",
@@ -312,7 +312,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "Actif",
-        help: "Seuls les modèles actifs sont retenus au rendu."
+        help: "Désactivez cette option pour ne plus utiliser le modèle sans le supprimer."
       },
       created_at: {
         label: "Créé le"
@@ -339,7 +339,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "Livraison HTTP",
     pluralLabel: "Livraisons HTTP",
-    description: "Appels HTTP sortants effectués par les webhooks et les flux, une ligne par appel, avec son statut de livraison.",
+    description: "Appels à des systèmes externes par les webhooks et par les étapes de flux envoyées en arrière-plan, et leur réussite ou non. Écrit par le système, en lecture seule.",
     fields: {
       id: {
         label: "ID de livraison",
@@ -453,7 +453,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Récents"
+        label: "Récents",
+        emptyState: {
+          title: "Aucun appel sortant pour le moment",
+          message: "Des lignes apparaissent lorsqu’un webhook, ou une étape de flux envoyée en arrière-plan, appelle un système externe. Consultez cette page lorsque ce système dit n’avoir rien reçu."
+        }
       },
       failures: {
         label: "Échecs"

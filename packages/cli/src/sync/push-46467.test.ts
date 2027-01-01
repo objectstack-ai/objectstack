@@ -173,6 +173,17 @@ describe('a refusal', () => {
     expect(doors.writes.filter((w) => w.includes('force'))).toEqual(['PUT /meta/object/leave_request?mode=draft&force=true']);
   });
 
+  it('of a new unique rule over repeated rows is not offered `--allow-data-loss`, and is not sent again with it', async () => {
+    const folder = folderWith({ 'objects/leave_request.object.ts': swap("label: 'Days'", "label: 'Days off'") });
+    doors.repeated.add('object/leave_request');
+    for (const allow of [[], ['object/leave_request']]) {
+      doors.writes.length = 0;
+      const { refused } = await push(folder, { allow });
+      expect(refused!.reasons).toMatchObject([{ what: "object 'leave_request'", details: ['Two rows repeat it.'] }]);
+      expect(doors.writes.filter((w) => w.includes('force'))).toEqual([]);
+    }
+  });
+
   it('of the batch leaves nothing live and no draft behind, and the next push sends it all again', async () => {
     doors.invalid.add('view/leave_request.approved');
     const folder = folderWith({ 'views/leave_request.view.ts': swap("label: 'Approved'", "label: 'Granted'"), 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") });

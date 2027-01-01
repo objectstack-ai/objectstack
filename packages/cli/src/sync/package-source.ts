@@ -15,7 +15,8 @@ import type { ObjectStackDefinitionInput } from '@objectstack/spec';
 import {
   PACKAGE_INDEX_FILE, SourceFileReader, type Finding, type ReadValue, type SourceReader,
 } from './source-file.js';
-import { storedForm, type MadeScripts } from './logic.js';
+import { scriptSteps } from './flow-steps.js';
+import { functionsOf, storedForm, type MadeScripts } from './logic.js';
 import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, rowOf, type SyncedType } from './synced-types.js';
 
 export type { Finding } from './source-file.js';
@@ -75,7 +76,7 @@ export function readPackageSource(reader: SourceReader, id: string, files: Folde
     return dir === folder && more === undefined && name !== undefined && (name === PACKAGE_INDEX_FILE || (name.endsWith(ending) && name !== ending));
   });
   for (const rel of files.keys()) {
-    // The functions that hooks and actions name: read by `makeScripts`, and never written.
+    // The functions that hooks, actions and script steps name: read by `makeScripts`, and never written.
     if (!isKnown(rel) && !rel.startsWith('logic/')) {
       findings.push({ file: rel, message: `This file cannot be synced: a syncable package holds ${SYNCED_TYPES_IN_WORDS} only, in ${SYNCED_TYPES.map((f) => `\`${f.folder}/NAME${f.ending}\``).join(', ')}.` });
     }
@@ -147,13 +148,16 @@ function asDocument(type: SyncedType, stem: string, read: ReadValue & { exportNa
   }
   const key = type === 'view' ? 'object' : 'name';
   const name = read.value[key];
-  if (typeof name !== 'string' || !ITEM_NAME.test(name)) return refuse(`It must name its ${type === 'view' ? 'object' : type}: \`${key}: '${stem}'\`.`);
+  if (typeof name !== 'string' || !isItemName(type, name)) return refuse(`It must name its ${type === 'view' ? 'object' : type}: \`${key}: '${stem}'\`.`);
   if (type !== 'view' && name !== stem) return refuse(`Its name is '${name}', so the file must be named \`${name}\` too.`, [key]);
   return { type, name, value: read.value, file, exportName: read.exportName, lineOf: read.lineOf };
 }
 
 /** The names a served item may have to become a file name. */
 export const ITEM_NAME = /^[a-z][a-z0-9_]*$/;
+/** A form is `OBJECT.KEY`, and so is its file (ADR-0159 D3). */
+const FORM_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+export const isItemName = (type: SyncedType, name: string): boolean => (type === 'form' ? FORM_NAME : ITEM_NAME).test(name);
 export const LOCALE_NAME = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
 function manifestFindings(id: string, manifest: ReadValue): Finding[] {
@@ -176,6 +180,16 @@ export function stackOf(manifest: Record<string, unknown>, docs: Iterable<Docume
   return stack;
 }
 
+/** The documents as `defineStack` builds them, each type in the order it is given in; throws what it refuses. */
+export async function builtStack(manifest: Record<string, unknown>, docs: readonly Document[]): Promise<Record<string, unknown>> {
+  const { defineStack } = await import('@objectstack/spec');
+  return defineStack({
+    ...stackOf(manifest, docs),
+    // What starts a flow is a service of the server, which its own config turns on.
+    ...(docs.some((doc) => doc.type === 'flow') ? { requires: ['automation', 'triggers'] } : {}),
+  } as unknown as ObjectStackDefinitionInput) as unknown as Record<string, unknown>;
+}
+
 /**
  * Everything a set of documents is held to beyond the shape of its files: the
  * rules of ADR-0171 D2 on what a package may refer to, then the whole of
@@ -187,14 +201,17 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   const own = new Set(docs.filter((d) => d.type === 'object').map((d) => d.name));
   const held = new Set(docs.map(documentKey));
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
-  const scriptSteps = docs.some((d) => d.type === 'flow') ? await scriptStepsOf() : () => [];
   for (const doc of docs) {
     const refuse = (path: Array<string | number>, message: string): void => void out.push({ doc, path, message });
     if (doc.type === 'object' && (doc.value.extend !== undefined || doc.value.extends !== undefined)) {
       refuse([doc.value.extend !== undefined ? 'extend' : 'extends'], "It extends another package's object, which cannot be synced.");
     } else if (doc.type === 'view') viewRefusals(doc, own, refuse);
     else if (doc.type === 'app') menuRefusals(doc.value, [], held, refuse);
-    else if (doc.type === 'flow') for (const [path, step] of scriptSteps(doc.value)) refuse(path, `The step '${step}' calls a function of the server's own code, which cannot be synced. Use another step, or a hook or an action with a script, or keep this flow in \`src/\`.`);
+    else if (doc.type === 'flow') {
+      for (const { id, path, config } of scriptSteps(doc.value)) {
+        if (config.function !== undefined) refuse([...path, 'config', 'function'], `The step '${id}' calls a function of the server's own code, which cannot be synced. Write the script in the step, in \`body\`, or name a function of the package's \`logic/\` in \`handler\`.`);
+      }
+    }
     for (const [at, type] of Object.entries(rowOf(doc.type).names ?? {})) {
       for (const [path, name] of namesAt(doc.value, at.split('.'))) {
         if (type === 'platform') {
@@ -205,14 +222,9 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
   }
   if (out.length > 0) return out;
 
-  const { defineStack } = await import('@objectstack/spec');
   const ordered = SYNCED_TYPES.flatMap(({ type, folder }) => docs.filter((d) => d.type === type).map((doc, index) => ({ doc, folder, index })));
   try {
-    defineStack({
-      ...stackOf(manifest, ordered.map((o) => o.doc)),
-      // What starts a flow is a service of the server, which its own config turns on.
-      ...(ordered.some((o) => o.doc.type === 'flow') ? { requires: ['automation', 'triggers'] } : {}),
-    } as unknown as ObjectStackDefinitionInput);
+    await builtStack(manifest, docs);
   } catch (error) {
     const issues = (error as { issues?: unknown }).issues;
     for (const issue of Array.isArray(issues) && issues.length > 0 ? issues as unknown[] : [(error as Error).message]) {
@@ -266,25 +278,6 @@ function namesAt(value: unknown, [step, ...rest]: readonly string[], path: Array
   return isRecord(value) ? namesAt(value[step], rest, [...path, step]) : [];
 }
 
-/** Finds the `script` steps of a flow, those inside a loop or another container included: where each is, and what it is called. */
-async function scriptStepsOf(): Promise<(flow: Record<string, unknown>) => Array<[path: Array<string | number>, step: string]>> {
-  const { FLOW_REGION_SLOTS_BY_TYPE } = await import('@objectstack/spec/automation');
-  const inGraph = (graph: unknown, path: Array<string | number>): Array<[Array<string | number>, string]> => {
-    if (!isRecord(graph) || !Array.isArray(graph.nodes)) return [];
-    return graph.nodes.flatMap((node, i): Array<[Array<string | number>, string]> => {
-      if (!isRecord(node)) return [];
-      const at = [...path, 'nodes', i];
-      if (node.type === 'script') return [[[...at, 'type'], String(node.id)]];
-      const config = isRecord(node.config) ? node.config : {};
-      return (FLOW_REGION_SLOTS_BY_TYPE.get(String(node.type)) ?? []).flatMap(({ key }) => {
-        const held = config[key];
-        return Array.isArray(held) ? held.flatMap((graph, n) => inGraph(graph, [...at, 'config', key, n])) : inGraph(held, [...at, 'config', key]);
-      });
-    });
-  };
-  return (flow) => inGraph(flow, []);
-}
-
 /** The synced types a menu entry opens, with the key that names the item. */
 const MENU_OPENS = { object: 'objectName', dashboard: 'dashboardName', report: 'reportName', page: 'pageName' } as const;
 
@@ -306,10 +299,11 @@ function menuRefusals(node: unknown, path: Array<string | number>, held: Readonl
 
 /** The source as an environment stores it: each `handler` with the script made of it. What could not be made is a finding. */
 export function storedSource(source: PackageSource, { scripts, refusals }: MadeScripts): PackageSource {
-  const docs = new Map([...source.docs].map(([key, doc]) => [key, scripts.has(key) ? storedForm(doc, scripts.get(key)!.source) : doc]));
+  const docs = new Map([...source.docs].map(([key, doc]) => [key, functionsOf(doc).every((named) => scripts.has(named.key)) ? storedForm(doc, (at) => scripts.get(at)!.source) : doc]));
+  const named = [...source.docs.values()].flatMap((doc) => functionsOf(doc).map(({ key, path }) => ({ key, path, doc })));
   const findings = refusals.map(({ key, message }) => {
-    const doc = source.docs.get(key)!;
-    return { file: doc.file, line: doc.lineOf(['handler']), message };
+    const { doc, path } = named.find((place) => place.key === key)!;
+    return { file: doc.file, line: doc.lineOf([...path, 'handler']), message };
   });
   return { ...source, docs, findings: [...source.findings, ...findings] };
 }

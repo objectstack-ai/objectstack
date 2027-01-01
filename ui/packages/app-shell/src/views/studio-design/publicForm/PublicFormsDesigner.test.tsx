@@ -29,6 +29,10 @@
  *  - (objectstack#43645) Discard asks first and says what goes, the saved draft
  *    included; keep editing keeps it all; with nothing to lose it is off.
  *
+ *  - (objectstack#47493) beside the title it says whether the published form
+ *    takes submissions, whatever the draft says, with the link to its switch in
+ *    Setup for a reader who may open it; the link asks before it drops an edit.
+ *
  * The runtime form renderer is stubbed: it renders the sections it is given.
  */
 
@@ -39,6 +43,7 @@ import '@objectstack/spec/kernel';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/spec/kernel';
 
@@ -77,6 +82,8 @@ vi.mock('../packageSummaryRead.js', () => ({
 import { FormSchema } from '@objectstack/spec/ui';
 import { I18nProvider } from '@object-ui/i18n';
 import { FormItemEditor } from './PublicFormsDesigner';
+import { StudioEntryPermissionsProvider } from '../studioEntryPermissions';
+import { setupCounterpartPath } from '../setupCounterpart';
 import { t } from '../../metadata-admin/i18n';
 
 afterEach(() => {
@@ -179,14 +186,25 @@ const customization = () => ({
   marks: { state: 'loaded' } as never,
 });
 
-function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<React.ComponentProps<typeof FormItemEditor>> = {}) {
+/** Where the editor is open, and where the page is now. */
+const AT = '/studio/com.example.crm/metadata/form/crm_lead.web_to_lead';
+function Where() {
+  const { pathname, search } = useLocation();
+  return <span data-testid="where">{`${pathname}${search}`}</span>;
+}
+
+function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<React.ComponentProps<typeof FormItemEditor>> = {}, permissions?: readonly string[]) {
   const onDraftSaved = vi.fn();
   const onCreated = vi.fn();
   const onDeleted = vi.fn();
+  // The router: the publish question reads the public form route from it.
   // The console's provider is the editor's host: the preview's button and the
   // after-submit hint read the live page's own texts from it.
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <StudioEntryPermissionsProvider value={permissions}>
+      <MemoryRouter initialEntries={[AT]}>
+      <Where />
       <FormItemEditor
       name="crm_lead.web_to_lead"
       client={client as never}
@@ -203,6 +221,8 @@ function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<Re
       formRoute="/f"
       {...extra}
     />
+      </MemoryRouter>
+      </StudioEntryPermissionsProvider>
     </I18nProvider>,
   );
   return { onDraftSaved, onCreated, onDeleted };
@@ -502,6 +522,54 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(client.save).not.toHaveBeenCalled();
   });
 
+  it('asks before a publish that opens the form to anyone, on the switches it writes (objectstack#47493)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    // A new address on a form already live: the old one was open, this one was not.
+    const address = await screen.findByTestId('public-form-address');
+    await user.clear(address);
+    await user.type(address, 'talk-to-us');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(screen.getByTestId('public-form-live-question-address')).toHaveTextContent('/f/talk-to-us'));
+    await user.click(screen.getByTestId('public-form-live-question-cancel'));
+    await waitFor(() => expect(screen.getByTestId('public-form-publish')).toBeEnabled());
+    expect(client.publish).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('public-form-publish'));
+    await user.click(await screen.findByTestId('public-form-live-question-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(1));
+
+    // Switched off in Setup: this publish keeps it off, so it opens nothing and asks nothing.
+    switchServed(client, false);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByTestId('public-form-publish'));
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('public-form-live-question')).toBeNull();
+  });
+
+  it('keeps a form off that Setup switched off while the question was open (objectstack#47493)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    const address = await screen.findByTestId('public-form-address');
+    await user.clear(address);
+    await user.type(address, 'talk-to-us');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId('public-form-publish'));
+    const agree = await screen.findByTestId('public-form-live-question-publish');
+    switchServed(client, false);
+    await user.click(agree);
+    await waitFor(() => expect(client.publish).toHaveBeenCalledTimes(1));
+    // The draft that went live is the one saved last: off, as Setup left it.
+    expect(client.stored.drafts.get('crm_lead.web_to_lead')?.sharing).toMatchObject({ enabled: false, allowAnonymous: true });
+    expect(client.save.mock.invocationCallOrder[1]).toBeLessThan(client.publish.mock.invocationCallOrder[0]);
+  });
+
   it('publishes nothing when the draft cannot be read', async () => {
     const user = userEvent.setup();
     const client = clientDouble({ owner: 'com.acme.sales' });
@@ -797,5 +865,59 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(leaveHeld()).toBe(true);
     await discard(user, 'discard');
     expect(leaveHeld()).toBe(false);
+  });
+});
+
+describe('the published form\'s state and the link to its switch (objectstack#47493)', () => {
+  const ADMIN = ['setup.access', 'manage_platform_settings', 'studio.access'];
+  const where = () => screen.getByTestId('where').textContent;
+  const TO_SETUP = setupCounterpartPath('form', ADMIN, AT);
+
+  it('says a live form is live, and leads to the page that switches it off', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble(), {}, ADMIN);
+    await waitFor(() => expect(screen.getByTestId('public-form-live-state')).toHaveTextContent('Live: anyone can submit'));
+    expect(screen.queryByTestId('public-form-switch-in-setup')).toBeNull();
+    const link = screen.getByTestId('public-form-to-setup');
+    expect(link).toHaveTextContent('Switch off in Setup');
+    await user.click(link);
+    expect(where()).toBe(TO_SETUP);
+  });
+
+  it('says a form Setup switched off is off, and leads to the page that switches it on', async () => {
+    const client = clientDouble();
+    switchServed(client, false);
+    renderEditor(client, {}, ADMIN);
+    await waitFor(() => expect(screen.getByTestId('public-form-live-state')).toHaveTextContent('Switched off'));
+    expect(screen.getByTestId('public-form-to-setup')).toHaveTextContent('Switch on in Setup');
+  });
+
+  it('a form only drafted has no state and no link: it is not live, whatever its draft says', async () => {
+    renderEditor(clientDouble(), { name: 'crm_lead.event_rsvp', ...OWN }, ADMIN);
+    expect(await screen.findByTestId('public-form-switch-in-setup')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-live-state')).toBeNull();
+    expect(screen.queryByTestId('public-form-to-setup')).toBeNull();
+  });
+
+  it('a reader who may not open Setup\'s page reads the state and the sentence, with no link', async () => {
+    renderEditor(clientDouble(), {}, ['studio.access']);
+    expect(await screen.findByTestId('public-form-live-state')).toBeInTheDocument();
+    expect(screen.getByTestId('public-form-switch-in-setup')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-to-setup')).toBeNull();
+  });
+
+  it('asks before the link drops an unsaved edit', async () => {
+    const user = userEvent.setup();
+    const ask = vi.fn(() => false);
+    vi.stubGlobal('confirm', ask);
+    renderEditor(clientDouble(), {}, ADMIN);
+    await user.type(await screen.findByTestId('public-form-title'), '!');
+    await user.click(await screen.findByTestId('public-form-to-setup'));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(where()).toBe(AT);
+    ask.mockReturnValue(true);
+    await user.click(screen.getByTestId('public-form-to-setup'));
+    expect(where()).toBe(TO_SETUP);
+    vi.unstubAllGlobals();
   });
 });

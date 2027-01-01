@@ -168,16 +168,20 @@ function overrideObjectsOf(site: ActionSite): string[] {
  * time, so the note can say where the field is named.
  */
 function withholdingKeys(site: ActionSite, deniedObject: string, deniedField: string, graph: ObjectGraph): string[] {
-  const surface = graph.get(site.object);
-  if (!surface) return [];
+  if (!graph.get(site.object)) return [];
+  // Of the action's own object the probe carries the denied field alone. The mask
+  // projects every field it is handed, and an action is judged by what the caller
+  // is denied, never by what stays: the others would cost one pass each and
+  // change no answer. This runs for every action, hidden field and key of the
+  // stack, and once for each item a package publish judges.
+  const own = site.object === deniedObject;
+  const fields = own ? { [deniedField]: { type: 'text' } } : {};
+  const readable: ReadonlySet<string> = new Set();
   const readableOf = (object: string, names: Iterable<string>): Set<string> => {
-    const readable = new Set(names);
-    if (object === deniedObject) readable.delete(deniedField);
-    return readable;
+    const left = new Set(names);
+    if (object === deniedObject) left.delete(deniedField);
+    return left;
   };
-  const all = [...surface.names, ...surface.injected.keys()];
-  const readable = readableOf(site.object, all);
-  const fields = Object.fromEntries(all.map((name) => [name, { type: 'text' }]));
 
   // A param under `objectOverride` is judged on the object it names. An object
   // this stack does not define is not ours to judge: every field a param names
@@ -189,14 +193,16 @@ function withholdingKeys(site: ActionSite, deniedObject: string, deniedField: st
     related.set(other, known ? readableOf(other, [...known.names, ...known.injected.keys()]) : new Set(paramFields));
   }
 
-  const keys: string[] = [];
-  for (const [key, value] of Object.entries(site.action)) {
-    // `'0'` stands for the action's name on every other key's probe: no field is named that.
-    const probe = { name: site.object, fields, actions: [{ name: '0', [key]: value }] };
+  // `'0'` stands for the action's name on every other key's probe: no field is named that.
+  const withheld = (action: AnyRec): boolean => {
+    const probe = { name: site.object, fields, actions: [{ name: '0', ...action }] };
     const served = applyObjectSchemaMask(probe, { kind: 'project', readable, related }).document as AnyRec;
-    if (recordsOf(served.actions).length === 0) keys.push(key);
-  }
-  return keys;
+    return recordsOf(served.actions).length === 0;
+  };
+  // The mask withholds an action for any one of its keys, so an action it serves
+  // whole has none to look for, which is what most actions answer.
+  if (!withheld(site.action)) return [];
+  return Object.entries(site.action).filter(([key, value]) => withheld({ [key]: value })).map(([key]) => key);
 }
 
 /** Per permission set: its access-matrix rows by object, the `'*'` row included. */

@@ -166,7 +166,7 @@ describe('app-todo business actions over MCP (CE runtime, no service-ai)', () =>
     // A modal/UI-only action is not invokable, so not listed.
     expect(actionNames).not.toContain('todo_defer_task');
     expect(actions.find((a) => a.name === 'todo_complete_task')?.requiresRecord).toBe(true);
-    // `variant: 'danger'` is reported as requiresConfirmation in the listing.
+    // The declared `ai.requiresConfirmation` is reported in the listing (7c lists it without the key).
     expect(actions.find((a) => a.name === 'todo_delete_completed')?.requiresConfirmation).toBe(true);
     // Asked for one action by name, it answers that action's full row.
     const full = await callMcp(bridgeFor(user), toolsCall(12, 'list_actions', { actionName: 'todo_complete_task' }));
@@ -233,11 +233,16 @@ describe('app-todo business actions over MCP (CE runtime, no service-ai)', () =>
   // JSON-RPC `tools/call`, through both of those layers, into the real gate —
   // and the record afterwards says whether anything ran.
   it('step 7: ai.requiresConfirmation is ENFORCED, and the caller\'s confirm: true never satisfies it', async () => {
-    // Same app, but todo_complete_task now declares the author's gate.
-    const gatedConfirmObjects = withTaskAction(mergedObjects, 'todo_complete_task', (a) => ({
-      ...a,
-      ai: { ...(a.ai ?? {}), requiresConfirmation: true },
-    }));
+    // Same app, but todo_complete_task now declares the author's gate, and
+    // todo_delete_completed no longer does (7c's carrier).
+    const gatedConfirmObjects = withTaskAction(
+      withTaskAction(mergedObjects, 'todo_complete_task', (a) => ({
+        ...a,
+        ai: { ...(a.ai ?? {}), requiresConfirmation: true },
+      })),
+      'todo_delete_completed',
+      (a) => ({ ...a, ai: { ...a.ai, requiresConfirmation: undefined } }),
+    );
     const confirmBridge = bridgeFor(user, gatedConfirmObjects);
 
     // The listing tells a client the gate is there (unchanged behaviour).
@@ -273,9 +278,10 @@ describe('app-todo business actions over MCP (CE runtime, no service-ai)', () =>
     }
 
     // 7c — the heuristic must NOT gate: todo_delete_completed is `variant:'danger'`
-    // and the listing calls it requiresConfirmation, but its author declared
-    // nothing, so it stays invokable with no member (this change narrows a
-    // published accept set; refusing here would be the regression).
+    // and the listing calls it requiresConfirmation, but without the declared key
+    // it stays invokable with no member (gating on it would narrow a published
+    // accept set; refusing here would be the regression).
+    expect(gatedList.find((a) => a.name === 'todo_delete_completed')?.requiresConfirmation).toBe(true);
     const undeclared = await callMcp(confirmBridge, toolsCall(14, 'run_action', { actionName: 'todo_delete_completed' }));
     expect(undeclared.result?.isError, undeclared.result?.content?.[0]?.text).not.toBe(true);
   });

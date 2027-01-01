@@ -225,6 +225,22 @@ describe('#14902 plain unique index over duplicate rows', () => {
       expect(entry!.message).not.toContain('NULL-safe');
     });
 
+    // The metadata save door refuses a new unique rule from these counts, for
+    // a declaration that is not stored yet and names only the new rule.
+    it('counts the conflicting groups and rows on the entry, as a floor when the probe stopped at its limit', async () => {
+      const ask = async () =>
+        (await driver.detectManagedDrift([{ name: 'crm_quote', fields: { quote_number: { type: 'text', unique: true } } }]))
+          .find((d) => d.op.type === 'create_index' && d.op.unique)?.uniqueConflict;
+      const k = await seed(false, [...DUP_PLAIN, { id: 'r3', quote_number: 'QUO-00009' }, { id: 'n1' }, { id: 'n2' }]);
+      expect(await ask()).toEqual({ groups: 1, rows: 3, atLeast: false });
+
+      await k('crm_quote').insert(Array.from({ length: 50 }, (_, i) => ({ id: `m${i}`, quote_number: `M-${i % 25}` })));
+      expect(await ask()).toEqual({ groups: 20, rows: 41, atLeast: true });
+
+      await k('crm_quote').whereNotNull('quote_number').delete();
+      expect(await ask()).toBeUndefined();
+    });
+
     it('is not applied by a plain apply, and not created even under --allow-destructive', async () => {
       await seed(false, DUP_PLAIN);
       await driver.initObjects(PLAIN_META);

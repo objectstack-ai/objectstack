@@ -163,10 +163,15 @@ export function proposeSource(columns: SourceColumn[], primaryKey: readonly stri
 /** What a reader sees on the platform's own visible columns of an object, in every language it has words for. */
 export const PLATFORM_LABELS: ReadonlySet<string> = new Set([
   'Owner', '负责人', '所有者', 'Propietario',
+  '負責人', 'المالك', 'Propriétaire', 'Proprietário', 'Владелец', 'Eigentümer', '소유자',
   'Created At', '创建时间', '作成日時', 'Creado el',
+  '建立時間', 'تاريخ الإنشاء', 'Créé le', 'Criado em', 'Создано', 'Erstellt am', '생성 시각',
   'Created By', '创建人', '作成者', 'Creado por',
+  '建立者', 'المُنشئ', 'Créé par', 'Criado por', 'Кем создано', 'Erstellt von', '만든 사람',
   'Last Modified At', '更新时间', '更新日時', 'Actualizado el',
+  '更新時間', 'تاريخ التحديث', 'Mis à jour le', 'Atualizado em', 'Обновлено', 'Aktualisiert am', '수정 시각',
   'Last Modified By', '更新人', '更新者', 'Actualizado por',
+  'حدّثه', 'Mis à jour par', 'Atualizado por', 'Кем обновлено', 'Aktualisiert von', '수정한 사람',
 ]);
 
 /**
@@ -183,6 +188,25 @@ export function tellApart<P extends SourceProposal>(proposal: P, ofSource: (labe
     return { ...f, label };
   });
   return { ...proposal, fields };
+}
+
+/** Why a column cannot keep its name: the platform's own column has it, or another column that is brought in. */
+export type NameClash = 'platform' | 'column';
+
+/**
+ * The columns whose name a publish refuses (`field-label-duplicate`), by column: `used` are those that become fields. A
+ * name of the platform's is taken in every language, since the object is read in each.
+ */
+export function nameClashes(used: readonly FieldChoice[]): Map<string, NameClash> {
+  const count = new Map<string, number>();
+  for (const f of used) count.set(f.label.trim(), (count.get(f.label.trim()) ?? 0) + 1);
+  const out = new Map<string, NameClash>();
+  for (const f of used) {
+    const label = f.label.trim();
+    if (PLATFORM_LABELS.has(label)) out.set(f.column, 'platform');
+    else if (label && count.get(label)! > 1) out.set(f.column, 'column');
+  }
+  return out;
 }
 
 /** The column the reads are cut on, as chosen; `null` while the person has not chosen it. */

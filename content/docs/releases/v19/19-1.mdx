@@ -3,8 +3,9 @@ title: 19.1.0
 description: "Upgrade notes for 19.1.0, for a deployment and an app on 19.0.0. A minor that carries breaking changes: check the server settings and who can see which records before the first start, and let the migrate command move the app's sources."
 ---
 
-> **Release status: 19.1.0 is not released yet.** These notes are compiled from
-> the changesets on `main`, and are read again on the release commit.
+> **Release status: 19.1.0 is released**, published to npm's `latest` tag on
+> 2026-12-31. These notes are compiled from the changesets of the release. They
+> name what an app or a deployment on 19.0.0 is likely to meet, not every change.
 
 19.1.0 is a minor release with breaking changes. Some servers do not start until a setting is changed, and some people can see and change more records than before. A `^19` range takes this release on a routine install, so pin the exact version and follow the steps below first.
 
@@ -24,6 +25,8 @@ For an app and a deployment on 19.0.0. From 18.x, walk [Coming from 18.x](/docs/
 ### 1. Move the pins
 
 Move every `@objectstack/*` and `@object-ui/*` dependency to `19.1.0` together. Leave `engines: { protocol: '^19' }` as it is. Do not start the server yet: steps 2 to 5 use the new `os` command.
+
+If your app connects to a libSQL database at a `ws://` or `wss://` address and its lockfile is older than 18 December 2026, also update `ws` to `8.23.4`: `npm update ws`, or `pnpm update --depth Infinity ws`.
 
 ### 2. Check the server settings
 
@@ -62,7 +65,7 @@ os validate
 os build
 ```
 
-The command prints many notes, most of them about features your app may not use. Act on the mechanical changes, on the list of grids that lose their total, and on whatever `os validate` refuses. If `--write` exits `1`, it left an edit for you.
+The command prints many notes, most of them about features your app may not use. Act on the mechanical changes, on the list of grids that lose their total, and on whatever `os validate` refuses. In a project with packages that declare `syncable: true`, `os validate` now also refuses what `os push` would refuse in them. If `--write` exits `1`, it left an edit for you.
 
 ### 4. List who will see more or fewer records
 
@@ -92,6 +95,7 @@ Run these with the same `OS_HOME`, database and `OS_TENANCY_POSTURE` as the serv
 - `os migrate apply` can need a second run, for one index on `sys_user_position`. In a script, add `--yes`.
 - Do not add `--allow-destructive` just because the plan offers it. Without the right `OS_TENANCY_POSTURE`, the plan of an `isolated` deployment lists index drops it does not need.
 - `os migrate meta --stored` exits `1` while a stored row rule, view or flow still names `owning_business_unit_id`. It names each row. Correct them by hand.
+- It also exits `1` when the project has no build output, no database is named, and the one it opens has no `sys_metadata` table. Run `os build` first, or name the database in `OS_DATABASE_URL`.
 
 Then start the server. If stored permission sets need a review, an administrator gets one inbox notice that lists them.
 
@@ -117,6 +121,8 @@ These keys on a `lookup` or `master_detail` field are refused. Their values move
 | `inlineTitle` | `label` on the field group |
 | `relatedList: 'primary'` or `true` | Delete the key. For a table in the page body, add a field group with `relatedList`. `relatedList: false` stays. |
 
+**An installed app that still has these keys loses their values where the parent object is in another package of the app.** The server converts one package at a time when it loads the app, and only a warning in the log says that values were dropped. A related list then shows its default columns and title. A table placed with `relatedList: 'primary'` becomes a tab, and an inline grid shows its default columns and no total. Nothing stored is lost. The app’s author sets the values on the parent, for example `columns` on its `relatedLists` entry, in a new version of the app. Until you install it, the defaults stay.
+
 **To keep the total under an inline grid, name its column in `amountField`.** 19.0.0 guessed the column to sum. 19.1.0 draws the total, and the Subtotal / Tax / Total block, only where `amountField` names one. Nothing refuses a grid without it: the total is just missing from the form. The migrate command lists each such grid and the column 19.0.0 summed, and leaves the choice to you.
 
 ```ts
@@ -127,6 +133,7 @@ fieldGroups: [
 
 - `totalField` needs `amountField` beside it, in a `record:line_items` block and in a master-detail form entry.
 - The New form can show child grids it did not show before.
+- Where an object declares no `relatedLists`, its tabs follow the order in which the child objects are declared. 19.0.0 put the `master_detail` children first. To choose the order yourself, declare `relatedLists` on the parent.
 - A related-list title typed in Studio on the child object can be lost. `os migrate meta --stored` names each one. Set it again on the parent.
 
 ### Owner, business unit and company fields
@@ -186,6 +193,7 @@ Stored items with one of these faults keep loading. Their next save or publish i
 - **A person has one primary business unit.** Where someone has several today, turn on Primary Assignment on the right one.
 - **While an approval waits on a person, they can read the record’s detail lines**, not change them.
 - **A sharing rule for a business unit stores one grant for the unit**, not one for each person, on PostgreSQL, SQLite and MySQL. A report that reads `sys_record_share` must read `recipient_type` with `recipient_id`. The first start moves the grants and can take longer on a large database.
+- **Notifications follow the Default language set in Setup** (Company Settings → Language & Region) for people who chose no language of their own. Before, most deployments sent them in English.
 - **`admin123` can no longer be set as a password** on a server outside development mode.
 
 ### API and integrations
@@ -196,7 +204,7 @@ Stored items with one of these faults keep loading. Their next save or publish i
 - **`atomic` belongs inside `options`**, in `batch`, `updateMany` and `deleteMany`. `atomic: true` anywhere else now answers `400` and writes nothing. Before, it was ignored, and a bad second row left the first one written.
 - **A dataset query whose `dateRange` starts after it ends answers `400`.** Put the earlier date first.
 - **A restore from the recycle bin is refused when a required lookup names a record that is gone.** Restore that record first.
-- **On an external SQL Server or Oracle table with a number key, an id that is no number answers `400`** wherever it stands in a filter, also where the request had an answer before. On an external MySQL table, a create must send its `id` where the key column cannot hold the platform’s 16-character id.
+- **On an external SQL Server or Oracle table with a number key, an id that is no number answers `400`** wherever it stands in a filter, also where the request had an answer before. On an external MySQL table, a create must send its `id` where the key column cannot hold the platform’s 16-character id, or where a default or a trigger fills a number key. An `id` longer than its text key column is refused; without strict mode, MySQL cut it to fit.
 - **Webhooks.** An active webhook needs a trigger. One without an object sends app records only, so add one for each platform object you still want. One webhook sends at most 1,000 notices of one kind about one record in 60 minutes. Saving one needs the right to read all of the object’s records. Stored webhooks keep sending.
 - **Resuming a paused flow.** Data for a `wait` step goes in `output`, not `inputs`, and the flow reads it under the step’s id.
 - **A record id sent to an action must be one the caller can read**, or the call answers `404`. Where an action must take an id its caller cannot read, its author declares `checkAsCaller: false` on that param and checks the id in the action.
@@ -208,9 +216,7 @@ Stored items with one of these faults keep loading. Their next save or publish i
 - **A formula with brackets under a condition can show another number, and the new one is right.** With total 100, paid 50 and refund 20, `record.total > 0 ? record.total - (record.paid - record.refund) : null` gave 30 and now gives 70. A rule or a flow condition of that shape can decide differently too.
 - **`(100 - record.discount) * 2` and similar formulas now give a value.** They were empty. A comparison such as `100 - record.discount == 93` can now be true, so check rules and conditions that compare this way.
 - **A computed amount is rounded to its currency’s decimals when it is stored**, once a currency is known: 1.05 × 1.05 stores 1.10, not 1.1025. Stored amounts keep their value until the record is saved, so old and new lines can differ by a fraction of a cent.
-- **A comparison of dates can now decide otherwise, and the new answer is right.** Under `!`, inside a call or on a related record, such as `!(record.due == today())` or `record.account.due == today()`, a date was never equal to today. The same was true of a date in a list row, such as `record.tasks.exists(t, t.due == today())`, and of a date the formula computes, such as `coalesce(record.due, record.start) == today()`. Read `publicSharing.eligibility` first, because it says which records a public link may share. Then read the rules and flow conditions that compare dates in one of these ways. Where the same formula also holds one of these comparisons, which are still read wrongly, its answer can turn wrong, so rewrite that comparison first:
-  - a number stored as text: write `double(record.score) == 5.0`, behind a null test when it can be empty;
-  - a date stored as text, looked up with `in`: write `record.dates.exists(d, d == today())` for `today() in record.dates`.
+- **A comparison of dates can now decide otherwise, and the new answer is right.** Under `!`, inside a call or on a related record, such as `!(record.due == today())` or `record.account.due == today()`, a date was never equal to today. The same was true of a date in a list row, such as `record.tasks.exists(t, t.due == today())`, of a date the formula computes, such as `coalesce(record.due, record.start) == today()`, and of a date in a list of dates, such as `today() in record.dates` or `[record.due] == [today()]`. Read `publicSharing.eligibility` first, because it says which records a public link may share. Then read the rules and flow conditions that compare dates in one of these ways. Where the same formula also compares a number stored as text, which is still read wrongly, its answer can turn wrong, so rewrite that comparison first: write `double(record.score) == 5.0`, behind a null test when it can be empty.
 - **A list sorted by a choice field follows the order of its options**, not the stored codes.
 
 A `formula` field is right at once. A stored computed field keeps its old value until its record is saved, or until you run `os migrate stored-expressions --changed --apply`.

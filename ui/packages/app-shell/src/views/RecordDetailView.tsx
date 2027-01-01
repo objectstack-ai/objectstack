@@ -56,7 +56,7 @@ import { useRecordPageReread } from './recordPageReread.js';
 import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
 import { RecordReadBasisNote } from './RecordReadBasisNote.js';
 import { readsByApprovalStepOnly, withRecordWritesWithheld } from './recordReadBasis.js';
-import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
+import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, withReadOnlyMasterDetails, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -121,7 +121,7 @@ import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/Navig
 import { deriveRecordDetailSections } from './recordDetailSections.js';
 import type { FeedItem, RecordPageOperation, RecordPagePayload } from '@object-ui/types';
 import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
-import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler, ResultDialogOutcome } from '@object-ui/core';
+import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler, ResultDialogOutcome, UndoableOperation } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { endedApprovalOutcome } from './endedApprovalOutcome.js';
@@ -161,10 +161,12 @@ import {
 import { nativeShare } from '@object-ui/mobile';
 import { useActionModal } from '../hooks/useActionModal.js';
 import { useDialogRunToasts } from '../hooks/useDialogRunToasts.js';
+import { raiseWithUndo, toastUndoFailure } from '../hooks/undoToast.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
 import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
-import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels } from '../hooks/useObjectActions.js';
+import { ownRowDeleteDoorOf, resolveCascadeDeleteLabels, resolveDeleteClears } from '../hooks/useObjectActions.js';
+import { useRecycleBinLink } from '../hooks/useRecycleBinLink.js';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 
 interface RecordDetailViewProps {
@@ -1421,6 +1423,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // calling the hook a second time, so the hook order is unchanged in shape.
   // Same structural note PR #7229 recorded for `ListView`'s memo.
   const perms = usePermissions();
+  // objectstack#47369 — the delete toast's way to the object's recycle bin.
+  const openRecycleBin = useRecycleBinLink(objectName);
   // The record pane this view is drawn in, if any (objectstack#27545): its
   // 「Open as full page」 is the header `⋯`'s last item.
   const recordPane = useRecordPane();
@@ -1946,22 +1950,23 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
       notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
       toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
+    onError: (_op, error) => toastUndoFailure(t, error),
   });
 
-  const raiseToast = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
+  const raiseToast = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string; operation?: UndoableOperation } }) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
     // Undo the success variant carries. A failed run passes neither, only
     // how long it stays; with nothing to carry the toast is raised bare.
     if (options?.type === 'error') {
-      const errorOptions = {
-        ...(options.duration !== undefined ? { duration: options.duration } : {}),
-        ...(options.description ? { description: options.description } : {}),
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      };
-      const id = Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      const id = raiseWithUndo(options.undo, undoCtl, (button) => {
+        const errorOptions = {
+          ...(options.duration !== undefined ? { duration: options.duration } : {}),
+          ...(options.description ? { description: options.description } : {}),
+          ...button,
+        };
+        return Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      });
       // objectstack#46050 — a refusal stays until it is closed; the runner
       // closes it when the action runs again.
       return () => { toast.dismiss(id); };
@@ -1970,37 +1975,31 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // runner's success toast on its warning variant, the warnings under the
     // title, the Undo button kept (the same toast a record save raises).
     if (options?.type === 'warning') {
-      toast.warning(message, {
+      raiseWithUndo(options.undo, undoCtl, (button) => toast.warning(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      });
+        ...button,
+      }));
       return;
     }
     // objectstack#38103 — the notice a hook on the write set, alone, when the
     // runner's success toast is off: the hook's words as an info toast.
     if (options?.type === 'info') {
-      toast.info(message, {
+      // objectstack#40960 — an outcome toned `info` keeps its Undo.
+      raiseWithUndo(options.undo, undoCtl, (button) => toast.info(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
-        // objectstack#40960 — an outcome toned `info` keeps its Undo.
-        ...(options.undo
-          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-          : {}),
-      });
+        ...button,
+      }));
       return;
     }
     // A success toast carries the write's notice under the title when a hook
     // set one (objectstack#38103), and the Undo button when the action has one.
-    toast.success(message, {
+    raiseWithUndo(options?.undo, undoCtl, (button) => toast.success(message, {
       duration: options?.duration,
       ...(options?.description ? { description: options.description } : {}),
-      ...(options?.undo
-        ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
-        : {}),
-    });
+      ...button,
+    }));
   }, [undoCtl]);
   // A refusal the open param dialog shows gets no toast (objectstack#45490).
   const toastHandler = useMemo(() => holdable(raiseToast), [holdable, raiseToast]);
@@ -5186,10 +5185,14 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
           };
           const deleteTarget =
             (readablePageRecord as Record<string, unknown> | null | undefined) ?? { id: pureRecordId };
-          // objectstack#28472 — and names the objects the delete cascades into.
-          const cascadeLabels = await resolveCascadeDeleteLabels(dataSource, objectName!, (name) =>
-            servedObjectLabel(objects.find((o: any) => o.name === name) ?? { name }, language, objectLabel, name));
-          const copy = recordDelete.confirmCopy({ ...deleteDeps, cascadeLabels }, { record: deleteTarget });
+          // objectstack#28472 — and names the objects the delete cascades into,
+          // and the references it clears on records that stay (objectstack#47369).
+          const [cascadeLabels, clears] = await Promise.all([
+            resolveCascadeDeleteLabels(dataSource, objectName!, (name) =>
+              servedObjectLabel(objects.find((o: any) => o.name === name) ?? { name }, language, objectLabel, name)),
+            resolveDeleteClears(dataSource, objectName!, { language, objectLabel, fieldLabel }, pureRecordId),
+          ]);
+          const copy = recordDelete.confirmCopy({ ...deleteDeps, cascadeLabels, clears }, { record: deleteTarget });
           // objectui#11001 — asked through this page's own confirm runtime,
           // the in-app `ActionConfirmDialog` the list view's delete asks
           // through too, never the browser's native `window.confirm` (which
@@ -5233,6 +5236,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                 ...deleteDeps,
                 toast,
                 restore,
+                openRecycleBin,
                 refusalLabels: recycleBinRefusalLabelsOf(objectName!, objectDef, (name) =>
                   servedObjectLabel(objects.find((o: any) => o.name === name) ?? { name }, language, objectLabel, name)),
               },
@@ -6204,12 +6208,15 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
                    record's master-detail lines are closed with it), its
                    master-detail children draw no New, Edit or Delete: the
                    server refuses each RECORD_LOCKED. */
-                serve={approvalLocked || recordClosed || writesWithheld
+                serve={approvalLocked || recordClosed || writesWithheld || recordWriteVerdict === false
                   ? (bridge) => {
                     const served = approvalLocked || recordClosed
                       ? withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
-                      : bridge;
-                    // objectstack#46763 — for a reader who may only read this record.
+                      // objectstack#47355 — not this reader's to edit.
+                      : recordWriteVerdict === false
+                        ? withReadOnlyMasterDetails(bridge, objects, objectName, pureRecordId)
+                        : bridge;
+                    // objectstack#46763 — open to them only while an approval step waits.
                     return writesWithheld ? withRecordWritesWithheld(served, objects, objectName, pureRecordId) : served;
                   }
                   : undefined}

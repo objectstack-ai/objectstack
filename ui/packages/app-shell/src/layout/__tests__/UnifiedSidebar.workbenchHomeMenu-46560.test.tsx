@@ -73,9 +73,20 @@ const STARRED_DASHBOARD = {
   href: '/apps/crm/dashboard/pipeline',
   favoritedAt: '2026-11-20T09:00:00.000Z',
 };
+/** A menu item starred in CRM: the workbench's Favorites list those (objectstack#47342). */
+const STARRED_LEAD = {
+  id: 'nav:crm:nav_lead',
+  type: 'nav',
+  app: 'crm',
+  navId: 'nav_lead',
+  pinned: true,
+  label: 'stored label',
+  href: '/apps/crm/lead',
+  favoritedAt: '2026-11-20T09:00:00.000Z',
+};
 vi.mock('../../hooks/useFavorites', () => ({
   useFavorites: () => ({
-    favorites: [STARRED_DASHBOARD],
+    favorites: [STARRED_LEAD, STARRED_DASHBOARD],
     removeFavorite: vi.fn(),
     reorderFavorites: vi.fn(),
     refreshLabel: vi.fn(),
@@ -216,7 +227,7 @@ afterEach(() => {
 describe('the workbench home’s left menu (objectstack#46560)', () => {
   it('the fixed entries, the app’s own, the apps, All apps, then Favorites', () => {
     renderHome();
-    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Tasks', 'ERP', 'CRM', 'All apps', 'Pipeline board']);
+    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Tasks', 'ERP', 'CRM', 'All apps', 'lead']);
   });
 
   it('every entry of the app’s default menu is drawn on a coloured tile', () => {
@@ -231,7 +242,7 @@ describe('the workbench home’s left menu (objectstack#46560)', () => {
     const heading = screen.getByRole('button', { name: 'Apps' });
     expect(heading).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(heading);
-    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Tasks', 'Pipeline board']);
+    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Tasks', 'lead']);
     await userEvent.click(heading);
     expect(menu()).toContain('ERP');
   });
@@ -255,13 +266,13 @@ describe('the workbench home’s left menu (objectstack#46560)', () => {
   it('a permission set that hides the workbench takes only the app’s own entries', () => {
     hiddenApps = ['workbench'];
     renderHome();
-    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'ERP', 'CRM', 'All apps', 'Pipeline board']);
+    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'ERP', 'CRM', 'All apps', 'lead']);
   });
 
   it('until the first answer says what a permission set hides, neither the app’s entries nor the apps are drawn', () => {
     launcherPending = true;
     renderHome();
-    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Pipeline board']);
+    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'lead']);
   });
 
   it('an override with `active: false` does not take the home away', () => {
@@ -301,7 +312,7 @@ describe('the workbench home’s left menu (objectstack#46560)', () => {
   it('below 1024 px the menu stays the app’s own', () => {
     setViewportWidth(1023);
     renderHome();
-    expect(menu()).toEqual(['Home', 'Approvals', 'Tasks', 'Pipeline board']);
+    expect(menu()).toEqual(['Home', 'Approvals', 'Tasks', 'lead']);
     expect(screen.queryByTestId('sidebar-home-head')).not.toBeInTheDocument();
     expect(screen.getByText('Recent')).toBeInTheDocument();
   });

@@ -606,7 +606,8 @@ During **boot** (`kernel.bootstrap()`):
 During **shutdown**:
 ```
 1. kernel:shutdown event
-2. destroy          — every plugin, REVERSE registration order
+2. destroy          — every plugin, REVERSE registration order; the plugins
+                      that close a database come last
 ```
 
 During **installation / uninstallation / upgrade** — no plugin code runs.
@@ -1035,7 +1036,8 @@ export class CRMPlugin implements Plugin {
 ### 5. Release Resources in `destroy()`
 `destroy()` is the only cleanup seam the kernel invokes — on shutdown (reverse
 registration order) and, on a failed boot, for every plugin whose `init()` finished
-(reverse init order), so a `destroy()` must tolerate `start()` never having run. There is no
+(reverse init order), so a `destroy()` must tolerate `start()` never having run. In both cases
+the database is closed last, so a `destroy()` can still write. There is no
 `onUninstall` hook: `PluginLifecycleSchema` declares one but nothing calls it, and
 `PluginContext` exposes no `db` or `scheduler` member.
 

@@ -264,7 +264,7 @@ Plugins follow a strict three-phase lifecycle managed by the kernel:
 0. **kernel.use()** — Registers the plugin. Before storing it, both kernels check the object against the declared plugin contract (`PluginSchema` in `@objectstack/spec`) and refuse one that violates it with `PLUGIN_CONTRACT_VIOLATION`, naming the first violated key — a `type` outside the closed set, a non-URL `homepage`, a `null` on a declared key, or a `type: 'ui'` plugin missing `staticPath` / `slug`. The object is validated, never replaced: what is stored is the very instance you passed in, prototype and all.
 1. **init()** — Called during kernel initialization. Register services that other plugins may depend on.
 2. **start()** — Called after *all* plugins have initialized. Start servers, connect to databases, or execute main logic.
-3. **destroy()** — Called during shutdown, in reverse order. Clean up connections, timers, and resources.
+3. **destroy()** — Called during shutdown, in reverse order. Clean up connections, timers, and resources. The database is closed after every other plugin has stopped, so a `destroy()` can still write what it holds.
 
 ### Resolving a service inside `init()` — declare it
 

@@ -296,8 +296,8 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       }
 
       // The items are records where the step names their object, and an input
-      // may hand on a record's id: both are read in the scope of everybody who
-      // supplied values to the run (`../map-item-records.ts`,
+      // may hand on a record's id: both are read in the scope of everybody whose
+      // values can be in them (`../map-item-records.ts`,
       // `../handed-on-record-ids.ts`). The first entry reads for the whole list
       // before any item starts, so an item that may not run stops the step with
       // nothing done. An entry after a pause reads again, at each item's turn:
@@ -309,15 +309,17 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
       const handedOn = Object.entries(cfg.input ?? {}).flatMap(([name, slot]) =>
         (isExpressionEnvelopeShaped(slot) && (indexVariable === undefined || handedOnVariable(slot) !== indexVariable) ? [{ name, slot }] : []));
       const views = new Map<unknown, typeof variables>();
+      const config = cfg as unknown as Record<string, unknown>;
       const { inputs, items: itemRows } = engine.calledFlowRecords({
         label: `map '${node.id}'`,
         flowName,
+        config,
         ...(itemObject ? { itemObject } : {
           items: {
             ids: ids.map((own) => own?.id),
             inputs: handedOn.map(({ name }) => name),
             computed: handedOn.flatMap(({ name, slot }) => (placeOfSlot(slot) === undefined ? [name] : [])),
-            config: cfg as unknown as Record<string, unknown>,
+            config,
             evaluate: (name, idx, view, now) => {
               const scope = views.get(view) ?? views.set(view, new Map(Array.from(variables, ([key, value]) => [key, view(value)]))).get(view)!;
               scope.set(iteratorVariable, view(collection[idx]));

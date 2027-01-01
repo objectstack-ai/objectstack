@@ -83,7 +83,7 @@ describe('ObjectKernel shutdown timeout under gracefulShutdown: false', () => {
             expect(timeoutLines).toHaveLength(1);
             expect(timeoutLines[0][1]).toBeInstanceOf(Error);
             // The `true` line says an exit is being forced; under `false` none is.
-            expect(errorSpy.mock.calls.map((c) => String(c[0]))).not.toContain('Shutdown timed out — forcing exit');
+            expect(String(timeoutLines[0][0])).not.toContain('forcing exit');
             // The teardown was abandoned, not finished.
             expect(reached).toEqual([]);
         } finally {

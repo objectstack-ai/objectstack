@@ -589,7 +589,19 @@ export interface ManagedDriftEntry extends SchemaDiffEntry {
    * transport is the driver's own `driftApplyLimit`, not this.
    */
   applyLimit?: string;
+  /**
+   * How much of the data stands in the way of a unique index, set by the same
+   * pre-flight and in the same write as {@link applyLimit}: the groups of rows
+   * that share one key, and the rows in them. `atLeast` when the probe stopped
+   * at its limit, so both numbers are a floor. ⛔ Counts only, never a key
+   * value: the metadata save door shows them to an author who may not be
+   * allowed to read the records.
+   */
+  uniqueConflict?: { groups: number; rows: number; atLeast: boolean };
 }
+
+/** The groups one duplicate probe reads at most (`probeNullSafeUniqueDuplicates`). */
+export const UNIQUE_PROBE_GROUP_LIMIT = 20;
 
 /**
  * [#23925] The remedy sentence {@link diffManagedTable} ends each destructive

@@ -15,7 +15,13 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthGuard, useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { closeStandingRefusals } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { SchemaRendererProvider, ActionProvider, NotificationProvider, HostMapStyleProvider } from '@object-ui/react';
+import {
+  SchemaRendererProvider,
+  ActionProvider,
+  NotificationProvider,
+  HostMapStyleProvider,
+  useMutationInvalidationBridge,
+} from '@object-ui/react';
 import { NotificationAlerts, NotificationSnackbar } from '@object-ui/components';
 import { presentNotificationToast } from '../chrome/notificationToast.js';
 import { useActionModal } from '../hooks/useActionModal.js';
@@ -327,6 +333,15 @@ const apiProviderFetch = withSettleSignal(
 function ConnectedShellInner({ children }: { children: ReactNode }) {
   const adapter = useAdapter();
   const { language } = useObjectTranslation();
+  // objectui#2269 — bridge every dataSource write (create/update/delete →
+  // MutationEvent) onto the invalidation bus, ONCE for the whole console.
+  // Readers (record detail, related lists, count badges) refetch in place;
+  // nothing is remounted for a data refresh. Here, above the language key
+  // below (objectstack#47411): a language switch remounts what is under that
+  // key while the switch's own write of `sys_user.locale` is still out, and a
+  // bridge remounted with it missed that write, so the regional defaults were
+  // never read again and dates stayed in the old language until a reload.
+  useMutationInvalidationBridge(adapter);
   // ── Session gate (objectui#4042) ──
   //
   // Everything below this line reads `/api/v1/meta/*`, which requires a

@@ -318,6 +318,13 @@ export function InspectorComboField({
           aria-invalid={invalid ? true : undefined}
           aria-describedby={describedBy}
           disabled={disabled}
+          onKeyDown={(e) => {
+            // A button opens on Enter and Space by itself; a select opens on the arrow keys too.
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            e.preventDefault();
+            setOpen(true);
+          }}
           className={cn('h-8 w-full justify-between px-2 text-sm font-normal', className)}
         >
           <span className={cn('truncate', mono && !selectedLabelled && 'font-mono', !selected && !value && 'text-muted-foreground')}>
@@ -336,7 +343,9 @@ export function InspectorComboField({
         align="start"
         className="w-[var(--radix-popover-trigger-width)] min-w-[14rem] p-0"
       >
-        <Command shouldFilter={false}>
+        {/* The list opens with the current choice highlighted, so Enter pressed at
+            once keeps it. A value no row carries highlights nothing. */}
+        <Command shouldFilter={false} defaultValue={value}>
           <CommandInput value={search} onValueChange={setSearch} placeholder={searchPlaceholder} />
           <CommandList>
             {/* Drawn only where no row is: neither the typed text nor the empty value's row below. */}

@@ -16,7 +16,7 @@
  * the rules: which widths they give, from which frame on, and what they never
  * say. The effect is measured on saved PDFs, in the pull request.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
 import React from 'react';
 import { PrintPageProvider } from '@object-ui/react';
@@ -52,6 +52,15 @@ function draw(print: object | null) {
 const column = (whole: boolean, heading: string, ...cells: Array<string | null>): PaperColumn => ({ whole, heading, cells });
 
 describe('the line table on a print page (objectstack#44908)', () => {
+  // A date of the current year is drawn without its year, so the clock stands in
+  // another year than the row's date (objectstack#47565).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 4, 13, 12) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('reads which values stay whole from the column’s type and not from a text', () => {
     const container = draw({ paperSize: 'A4' });
     const frame = container.querySelector('[data-print-fit]')!;

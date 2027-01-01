@@ -5,7 +5,7 @@ import { MapPin, Crosshair } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
-import { useBadInputRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
+import { useBadInputRefusal, useReportRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
 
 /**
  * Geolocation data structure
@@ -85,7 +85,7 @@ const hasCoordinates = (loc: GeolocationValue): loc is LocatedGeolocation =>
  * Geolocation field widget - provides a location picker with coordinates
  * Supports manual entry and browser geolocation API
  */
-export function GeolocationField({ value, onChange, field, readonly, error, ...props }: FieldWidgetComponentProps<GeolocationValue>) {
+export function GeolocationField({ value, onChange, field, readonly, error, onInvalidInputChange, ...props }: FieldWidgetComponentProps<GeolocationValue>) {
   const { t } = useObjectTranslation();
   const [isLoading, setIsLoading] = React.useState(false);
   /**
@@ -94,8 +94,10 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
    * longitude box, and a shared message could not name which half it is about.
    * The example is each coordinate's own, matching `LocationField`'s.
    */
-  const lat = useBadInputRefusal('30.2741');
-  const lng = useBadInputRefusal('120.1551');
+  const lat = useBadInputRefusal('30.2741', value?.latitude);
+  const lng = useBadInputRefusal('120.1551', value?.longitude);
+  // One field of the form: it is told one sentence, and each box keeps its mark.
+  useReportRefusal(lat.refusal ?? lng.refusal, onInvalidInputChange);
   const location = value || {};
   // DOM pass-through (objectui#3318): the whitelist spread goes onto the FIRST
   // sub-input (latitude); the composite's validation state goes onto BOTH
@@ -295,6 +297,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             id={subId('latitude')}
             type="number"
             value={location.latitude ?? ''}
+            onInput={(e) => lat.readBadInput(e.currentTarget)}
             onChange={(e) => {
               lat.readBadInput(e.target);
               handleFieldChange('latitude', e.target.value);
@@ -308,7 +311,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             // published slot and keeps its single author (objectui#3222).
             aria-invalid={!!error || !!lat.refusal}
           />
-          <BadInputMessage refusal={lat.refusal} />
+          <BadInputMessage refusal={onInvalidInputChange ? null : lat.refusal} />
         </div>
         
         <div>
@@ -319,6 +322,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             id={subId('longitude')}
             type="number"
             value={location.longitude ?? ''}
+            onInput={(e) => lng.readBadInput(e.currentTarget)}
             onChange={(e) => {
               lng.readBadInput(e.target);
               handleFieldChange('longitude', e.target.value);
@@ -330,7 +334,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             className={lng.refusal ? BAD_INPUT_BORDER : undefined}
             aria-invalid={!!error || !!lng.refusal}
           />
-          <BadInputMessage refusal={lng.refusal} />
+          <BadInputMessage refusal={onInvalidInputChange ? null : lng.refusal} />
         </div>
       </div>
 

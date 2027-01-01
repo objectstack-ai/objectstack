@@ -18,7 +18,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "审批请求",
     pluralLabel: "审批请求",
-    description: "按提交记录跟踪的实时审批实例",
+    description: "提交过的审批：谁提交的、走到哪一步、在等谁。由审批流程自动产生。",
     fields: {
       id: {
         label: "请求 ID"
@@ -145,7 +145,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "还没有审批请求",
+          message: "有人提交需要审批的记录后，这里会自动出现。审批卡住、想知道在等谁时，来这里查。"
+        }
       },
       my_pending: {
         label: "待我审批",
@@ -263,7 +267,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "审批动作",
-    pluralLabel: "审批动作",
+    pluralLabel: "审批历史",
     description: "追加写入的审批操作审计记录",
     fields: {
       id: {
@@ -328,7 +332,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "代表",
-        help: "执行此操作时所代表的槽位（用于显示）：指向人员时为其姓名，否则为槽位地址"
+        help: "此操作是代表谁执行的（用于显示）：槽位指向人员时为其姓名，否则为槽位地址。本人为自己执行时为空。"
       },
       comment: {
         label: "评论"
@@ -421,7 +425,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "生效中",
         emptyState: {
           title: "暂无委派",
-          message: "声明一条不在岗委派，休假期间审批自动改派给候补人。"
+          message: "每个人在外出前自己设置，管理员不能代为设置。想知道谁的审批转给了谁，来这里看。"
         }
       },
       mine: {

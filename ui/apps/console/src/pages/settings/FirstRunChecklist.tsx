@@ -9,7 +9,7 @@
  *
  * ## Where it is drawn (`placement`)
  *
- * - `popover`: opened in place from the sidebar's 「Get started n/m」 pill
+ * - `popover`: opened in place from the sidebar's 「Initial setup n/m」 pill
  *   (`FirstRunChecklistPill`), in every app, while any row is left, optional
  *   ones included (objectstack#36739, objectstack#39042). Done rows fold away
  *   behind a toggle; its X only closes the popover, and 「Hide on this device」
@@ -53,17 +53,21 @@
  *      Setup's Users page offers this administrator a way to: the platform's
  *      invitation, or Add User on an environment the cloud manages, whose
  *      label the row's button then carries, objectstack#41755 and
- *      objectstack#43334), 4. the
- *      built-in AI (`live.provider`, never the saved value), 5. connect an
+ *      objectstack#43334), 4. assign positions to colleagues (done once a
+ *      member who is neither owner nor administrator holds one; the button
+ *      opens the Positions page for an administrator who can, and Users, where
+ *      a person's own page gives them, for one who cannot, objectstack#47491),
+ *      5. the built-in AI (`live.provider`, never the saved value), 6. connect an
  *      external AI assistant (`useConnectedAccess`; while it is drawn and not
  *      done it claims Home's `connect_assistant` item). All OPTIONAL: each says
  *      so, ticks itself from the real records, and never holds the checklist
  *      open. Each links to the Setup page where it is done.
  *
  * A host adds rows through its profile (`firstRunChecklistProfile.ts`, selected
- * by `features.cloudManaged`): on a managed environment 「Put your first app
- * in」 (required) and 「Add your first record」 (optional), and the mail row
- * only once it reads delivering.
+ * by `features.cloudManaged`): 「Install or build your first app」, optional on
+ * a deployment that runs itself (objectstack#47491) and required on a managed
+ * environment; there also 「Add your first record」 (optional), and the mail
+ * row only once it reads delivering.
  *
  * The progress counts every row drawn; the checklist is finished once its
  * REQUIRED rows are done (`checklistCompletion`), and comes back on its own if
@@ -92,7 +96,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Circle, Loader2, X } from 'lucide-react';
 import { Button, cn } from '@object-ui/components';
-import { appRouteSegment, useHomeItemClaim } from '@object-ui/app-shell';
+import { ACCESS_DIRECTORY_PATH, appRouteSegment, useHomeItemClaim } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { SettingsField } from './SettingsField';
@@ -601,6 +605,33 @@ export function FirstRunChecklist({
           }),
         };
       }
+      case 'assign_positions': {
+        const title = t('console.firstRunChecklist.assignPositions.title');
+        // The Positions page asks the capability App Studio asks. An
+        // administrator without it gives positions on a person's own page.
+        const to = data.opensStudio
+          ? `${ACCESS_DIRECTORY_PATH}/position?scope=environment`
+          : `${setupPath}/sys_user/view/all_users`;
+        return {
+          ...state,
+          title,
+          set: { to },
+          node: row(title, {
+            detail: done
+              ? t('console.firstRunChecklist.assignPositions.done')
+              : data.opensStudio
+                ? t('console.firstRunChecklist.assignPositions.todo')
+                : t('console.firstRunChecklist.assignPositions.todoOnUser'),
+            action: (
+              <RowLink
+                to={to}
+                label={done ? t('console.firstRunChecklist.view') : t('console.firstRunChecklist.assignPositions.action')}
+                testId="first-run-checklist-link-assign_positions"
+              />
+            ),
+          }),
+        };
+      }
       case 'ai_provider': {
         const ai = readings.ai!;
         const provider = ai.value ? aiLabels.optionLabel(AI_PROVIDER_KEY, ai.value, ai.optionLabel ?? ai.value) : '';
@@ -653,11 +684,18 @@ export function FirstRunChecklist({
       }
       case 'first_app': {
         const title = t('console.firstRunChecklist.firstApp.title');
+        // No marketplace to open (none mounted, or not this administrator's):
+        // the row says what to do and draws no button.
+        const to = data.marketplacePath;
         return {
           ...state,
           title,
+          set: to ? { to } : undefined,
           node: row(title, {
             detail: done ? t('console.firstRunChecklist.firstApp.done') : t('console.firstRunChecklist.firstApp.todo'),
+            action: to ? (
+              <RowLink to={to} label={t('console.firstRunChecklist.firstApp.action')} testId="first-run-checklist-link-first_app" />
+            ) : undefined,
           }),
         };
       }
@@ -872,6 +910,12 @@ export function FirstRunChecklist({
             {t('console.firstRunChecklist.title')}
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">{t('console.firstRunChecklist.description')}</p>
+          {/* Only where both can be opened: a name the reader cannot follow helps nobody. */}
+          {data.opensStudio ? (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="first-run-checklist-purpose">
+              {t('console.firstRunChecklist.purpose')}
+            </p>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-xs text-muted-foreground" data-testid="first-run-checklist-progress">

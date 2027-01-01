@@ -14,12 +14,15 @@
 import { useCallback, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useActionRunner } from '@object-ui/react';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { toast } from 'sonner';
 import { usePermissions } from '@object-ui/permissions';
 import {
   recordDelete,
   readCascadeDeleteObjects,
+  describeDeleteClears,
+  servedObjectLabel,
+  type DeleteClears,
   resolveOwnRowDelete,
   type ActionDef,
   type ActionResult,
@@ -27,6 +30,7 @@ import {
   type RecordDeleteConfirmCopy,
 } from '@object-ui/core';
 import { recycleBinRefusalLabelsOf, recycleBinRestoreOf } from '../utils/recycleBinRestore.js';
+import { useRecycleBinLink } from './useRecycleBinLink.js';
 
 /** The browser's native box — the fallback when the host passes no `onConfirm`. */
 const nativeConfirm: ConfirmationHandler = async (message) => window.confirm(message);
@@ -53,6 +57,42 @@ export async function resolveCascadeDeleteLabels(
     return undefined;
   }
   return readCascadeDeleteObjects(schema)?.map((name) => labelOf(name));
+}
+
+/** The label lookups {@link resolveDeleteClears} names a reference with. */
+export interface DeleteClearsLabels {
+  language: string | undefined;
+  objectLabel: ReturnType<typeof useObjectLabel>['objectLabel'];
+  fieldLabel: ReturnType<typeof useObjectLabel>['fieldLabel'];
+}
+
+/**
+ * What a delete on `objectName` clears on records that stay, for the delete
+ * confirmation (objectstack#47369), off the same by-name schema
+ * {@link resolveCascadeDeleteLabels} reads. `recordId` for one record, which
+ * is counted; none for a batch. `undefined` says nothing, a failed read included.
+ */
+export async function resolveDeleteClears(
+  dataSource: Parameters<typeof describeDeleteClears>[0]['dataSource'],
+  objectName: string,
+  { language, objectLabel, fieldLabel }: DeleteClearsLabels,
+  recordId?: unknown,
+): Promise<DeleteClears | undefined> {
+  if (typeof dataSource?.getObjectSchema !== 'function') return undefined;
+  let objectSchema: unknown;
+  try {
+    objectSchema = await dataSource.getObjectSchema(objectName);
+  } catch {
+    return undefined;
+  }
+  return describeDeleteClears({
+    dataSource,
+    objectSchema,
+    recordId,
+    objectLabelOf: (name, schema) =>
+      servedObjectLabel({ name, label: (schema as { label?: unknown } | null | undefined)?.label }, language, objectLabel, name),
+    fieldLabelOf: fieldLabel,
+  });
 }
 
 /**
@@ -148,7 +188,8 @@ export function useObjectActions({
 }: ObjectActionConfig): ObjectActions {
   const navigate = useNavigate();
   const { appName } = useParams();
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
+  const { objectLabel: objectLabelText, fieldLabel } = useObjectLabel();
   // ADR-0148 — the delete toast's Undo needs the caller's own-delete restore
   // grant on the object, read from the effective map (recycleBinRestoreOf).
   const permissions = usePermissions();
@@ -163,6 +204,8 @@ export function useObjectActions({
     perms: permissions,
     userId: permissions.userId,
   });
+  // objectstack#47369 — the delete toast's way to the object's recycle bin.
+  const openRecycleBin = useRecycleBinLink(objectName);
   const baseUrl = `/apps/${appName}`;
 
   const { execute, loading, error, runner } = useActionRunner({
@@ -202,6 +245,7 @@ export function useObjectActions({
           toast,
           onRefresh,
           restore: recycleBinRestoreOf(dataSource, objectName, effectiveObjects),
+          openRecycleBin,
           refusalLabels: recycleBinRefusalLabelsOf(objectName, objectDef, objectLabelOf),
           deleteOwn: deletesThroughOwnDoor ? ownRowDeleteDoorOf(dataSource, objectName) : undefined,
         },
@@ -223,7 +267,7 @@ export function useObjectActions({
       onRefresh?.();
       return { success: true, reload: true };
     });
-  }, [runner, objectName, dataSource, onEdit, onRefresh, navigate, baseUrl, t, objectLabel, objectDef, effectiveObjects, objectLabelOf, deletesThroughOwnDoor]);
+  }, [runner, objectName, dataSource, onEdit, onRefresh, navigate, baseUrl, t, objectLabel, objectDef, effectiveObjects, openRecycleBin, objectLabelOf, deletesThroughOwnDoor]);
 
   const create = useCallback(() => {
     onEdit?.(null);
@@ -253,9 +297,12 @@ export function useObjectActions({
       // The copy comes from the shared record-delete core (objectui#10383).
       // With only an id in hand the title names the record by the resolver's
       // `Record #id` floor.
-      const cascadeLabels = await resolveCascadeDeleteLabels(dataSource, objectName, objectLabelOf);
+      const [cascadeLabels, clears] = await Promise.all([
+        resolveCascadeDeleteLabels(dataSource, objectName, objectLabelOf),
+        resolveDeleteClears(dataSource, objectName, { language, objectLabel: objectLabelText, fieldLabel }, recordId),
+      ]);
       const copy = recordDelete.confirmCopy(
-        { objectName, t, label, objectDef, cascadeLabels },
+        { objectName, t, label, objectDef, cascadeLabels, clears },
         { record: record ?? { id: recordId } },
       );
       if (!(await confirmDelete(copy))) return { success: false, error: 'Action cancelled by user' };
@@ -264,20 +311,23 @@ export function useObjectActions({
         params: record ? { recordId, record } : { recordId },
       });
     },
-    [execute, t, objectName, label, objectDef, confirmDelete, dataSource, objectLabelOf],
+    [execute, t, objectName, label, objectDef, confirmDelete, dataSource, objectLabelOf, language, objectLabelText, fieldLabel],
   );
 
   const deleteRecords = useCallback(
     async (records: Record<string, unknown>[]): Promise<ActionResult> => {
-      const cascadeLabels = await resolveCascadeDeleteLabels(dataSource, objectName, objectLabelOf);
+      const [cascadeLabels, clears] = await Promise.all([
+        resolveCascadeDeleteLabels(dataSource, objectName, objectLabelOf),
+        resolveDeleteClears(dataSource, objectName, { language, objectLabel: objectLabelText, fieldLabel }),
+      ]);
       const copy = recordDelete.confirmCopy(
-        { objectName, t, label, objectDef, cascadeLabels },
+        { objectName, t, label, objectDef, cascadeLabels, clears },
         { count: records.length },
       );
       if (!(await confirmDelete(copy))) return { success: false, error: 'Action cancelled by user' };
       return execute({ type: 'delete', params: { records } });
     },
-    [execute, t, objectName, label, objectDef, confirmDelete, dataSource, objectLabelOf],
+    [execute, t, objectName, label, objectDef, confirmDelete, dataSource, objectLabelOf, language, objectLabelText, fieldLabel],
   );
 
   const navigateToView = useCallback(

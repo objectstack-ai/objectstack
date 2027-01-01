@@ -244,6 +244,8 @@ export default class MigrateApply extends Command {
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        // Composes the config itself, says when it does not load, and creates the tables an empty database lacks.
+        unbuiltProject: 'caller-asks',
         deferSchemaDdl: true,
         // [#23848] Where the primary's transport cannot defer DDL, skip schema
         // sync rather than refuse — the posture `os migrate plan` passes too.

@@ -138,6 +138,31 @@ describe('the top bar Save over every buffer of the page (objectstack#36511)', (
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it('an item saved switched off is told apart from the live ones, beside them and beside a refusal (objectstack#47388)', async () => {
+    const off = tFormat('engine.studio.save.savedOff', 'en', { items: 'Escalate' });
+    const live = <Buffer label="Customer" order={0} save={async () => ({ kind: 'saved' })} />;
+    const switchedOff = <Buffer label="Escalate" order={1} save={async () => ({ kind: 'saved', off: true })} />;
+    render(<StudioSaveHarness>{live}{switchedOff}</StudioSaveHarness>);
+    await pressStudioSave();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith(tFormat('engine.studio.save.done', 'en', { items: 'Customer' }), {
+      id: 'studio-save',
+      description: off,
+    });
+    cleanup();
+    render(
+      <StudioSaveHarness>
+        {switchedOff}
+        <Buffer label="Hooks" order={2} save={async () => ({ kind: 'refused', reason: 'No.' })} />
+      </StudioSaveHarness>,
+    );
+    await pressStudioSave();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][1]).toEqual({
+      description: [tFormat('engine.studio.save.refusedLine', 'en', { item: 'Hooks', reason: 'No.' }), off].join('\n'),
+    });
+  });
+
   it('a held buffer refuses the whole Save before anything is sent', async () => {
     const save = vi.fn(async () => ({ kind: 'saved' as const }));
     render(

@@ -301,6 +301,7 @@ describe('[#15747] the current-user faces assemble through the shared assembler'
             currency: null,
             locale: 'en-US',
             timezone: 'UTC',
+            organizationLocale: null,
         });
     });
 

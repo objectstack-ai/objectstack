@@ -226,4 +226,17 @@ describe('AppContent — Ctrl+Z over a later change (objectstack#42809)', () => 
     expect(toast.info).not.toHaveBeenCalled();
     expect(globalUndoManager.canRedo).toBe(false);
   });
+
+  it('a refused undo is said too, with the reason the server gave (objectstack#47536)', async () => {
+    renderConsole(ZH);
+    await screen.findByTestId('create-first-app-btn');
+    pushOperation('Complete');
+    dataSourceStub.update.mockRejectedValueOnce(Object.assign(new Error('你没有编辑这条记录的权限'), { status: 403 }));
+
+    pressUndo();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith('操作失败', { description: '你没有编辑这条记录的权限' });
+    expect(toast.info).not.toHaveBeenCalled();
+  });
 });

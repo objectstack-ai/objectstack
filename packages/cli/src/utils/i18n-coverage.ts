@@ -78,6 +78,7 @@ export interface CoverageIssue {
     | 'position'
     | 'permission'
     | 'queue'
+    | 'knowledgeSource'
     | 'book'
     | 'mapping'
     | 'package'
@@ -402,6 +403,10 @@ const COVERAGE_SOURCE: Record<ExpectedEntry['source'], CoverageIssue['source']> 
   position: 'position',
   permission: 'permission',
   queue: 'queue',
+  // A knowledge source's name and description (`knowledgeSources.<k>.label` /
+  // `.description`), read in Setup's sync-state list, reported as
+  // `i18n/missing-knowledgeSource` (#47437).
+  knowledgeSource: 'knowledgeSource',
   // Doc-book spine copy (`books.<b>.label` / `.description`,
   // `books.<b>.groups.<key>.label`) — the title and section titles of a docs
   // sidebar, reported as `i18n/missing-book` (#26690).
@@ -440,6 +445,7 @@ const SOURCE_NOUN: Record<CoverageIssue['source'], string> = {
   position: 'Position',
   permission: 'Permission set',
   queue: 'Queue',
+  knowledgeSource: 'Knowledge source',
   book: 'Book',
   mapping: 'Import mapping',
   package: 'Package',
@@ -491,6 +497,7 @@ const SOURCE_SURFACE: Record<CoverageIssue['source'], string> = {
   position: 'positions',
   permission: 'permission sets',
   queue: 'queues',
+  knowledgeSource: 'knowledge sources',
   book: 'doc books',
   mapping: 'import mappings',
   package: 'packages',
