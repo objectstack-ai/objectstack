@@ -133,6 +133,12 @@ export interface RuntimeBranding {
   pwaDescription?: string;
   /** PWA theme color hex. */
   pwaThemeColor?: string;
+  /**
+   * Which served values an administrator saved in the Branding settings; the
+   * others are the deployment's own. Absent from an older runtime, where
+   * nothing is known to be saved (objectstack#44786).
+   */
+  saved?: { productName: boolean; logoUrl: boolean };
 }
 
 /**
@@ -624,6 +630,11 @@ export async function initRuntimeConfig(baseUrl: string = ''): Promise<void> {
           pwaThemeColor: typeof body.branding.pwaThemeColor === 'string' && body.branding.pwaThemeColor.trim()
             ? body.branding.pwaThemeColor.trim()
             : current.branding.pwaThemeColor,
+          // Re-read from each payload, never carried over: it is about the
+          // values of this one.
+          saved: body.branding.saved
+            ? { productName: body.branding.saved.productName === true, logoUrl: body.branding.saved.logoUrl === true }
+            : undefined,
         }
         : current.branding,
     });
