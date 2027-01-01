@@ -181,7 +181,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const only = sources && services && choices.length === 1 ? choices[0].id : null;
   React.useEffect(() => { if (only) pickSource(only); }, [only]);
 
-  const chosen = sources?.find((r) => r.name === datasource);
+  const sourceRow = sources?.find((r) => r.name === datasource);
   /** The table whose draft was asked for last: an earlier one's answer is dropped. */
   const asked = React.useRef('');
   React.useEffect(() => {
@@ -191,7 +191,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
     setTables(null); setTable(''); setProposal(null); setError(null);
     api<{ tables: RemoteTable[] }>(`/datasources/${encodeURIComponent(datasource)}/remote-tables`)
       .then((d) => { if (!stale) setTables(d.tables); }, (e) => {
-        if (!stale) setError({ step: 0, text: tFormat('engine.studio.sync.unread', locale, { label: chosen?.label ?? datasource, message: plainRefusal(e).message }) });
+        if (!stale) setError({ step: 0, text: tFormat('engine.studio.sync.unread', locale, { label: sourceRow?.label ?? datasource, message: plainRefusal(e).message }) });
       });
     return () => { stale = true; };
   }, [datasource, api]);
@@ -206,7 +206,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       if ([row.name, ...Object.keys(draft.definition.external.columnMap ?? {})].some(romanizerPending)) await loadHanRomanizer();
       if (asked.current !== next) return;
       setExternal(draft.definition.external);
-      setProposal(tellApart(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? [], !!chosen && isSystem(chosen)), ofSource));
+      setProposal(tellApart(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? [], !!sourceRow && isSystem(sourceRow)), ofSource));
       setLabel(draft.definition.label ?? row.name);
       // A name in a script nothing romanises gives none, and the last step asks for one.
       setName(slugify(romanizeHan(row.name)));
@@ -214,7 +214,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   };
 
   const labelOf = (column: string | null) => proposal?.fields.find((f) => f.column === column)?.label ?? '';
-  const sourceLabel = service ? service.label || service.name : chosen?.label ?? datasource;
+  const sourceLabel = service ? service.label || service.name : sourceRow?.label ?? datasource;
   const shown = (tables ?? []).filter((r) => tableId(r).toLowerCase().includes(query.trim().toLowerCase()));
   const watermark = proposal && (service ? proposal.changeColumn : watermarkColumnOf(proposal));
   const paging = test.report?.outcome === 'records' && !test.stale ? test.paging : null;
@@ -361,7 +361,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                 : <Warn>{t('engine.studio.sync.noKey', locale)}</Warn>)}
               {!service && proposal && (
                 <p className={cn('rounded-md p-3 text-sm', possible ? 'bg-muted/60 text-muted-foreground' : 'border border-warning/40 bg-warning-subtle text-warning-subtle-foreground')}>
-                  {proposal.jointKey ? tFormat('engine.studio.sync.jointKey', locale, { columns: proposal.jointKey.map(labelOf).join(', ') })
+                  {proposal.jointKey ? tFormat('engine.studio.sync.jointKey', locale, { columns: new Intl.ListFormat(locale).format(proposal.jointKey.map(labelOf)) })
                     : !possible ? t('engine.studio.sync.cannot', locale)
                     : !proposal.keyColumn || !watermark ? t('engine.studio.sync.pickNext', locale)
                       : proposal.full ? t('engine.studio.sync.readyFull', locale)

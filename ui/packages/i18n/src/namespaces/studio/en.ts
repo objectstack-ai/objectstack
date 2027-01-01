@@ -6228,7 +6228,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.pickNext': 'Next, check which columns the sync goes by.',
   'engine.studio.sync.cannot': 'This table has no column the sync could go by: it needs a whole number or a date in every record. It cannot be synced yet; you can show it as an external table instead.',
   'engine.studio.sync.jointKey': 'This table needs several columns together to tell one record from another: {columns}. A sync goes by one column, so this table cannot be synced yet; you can show it as an external table instead.',
-  'engine.studio.sync.unread': 'The tables of {label} could not be read, so nothing of it can be synced now. Ask a developer to check how it is connected. The answer was: {message}',
+  'engine.studio.sync.unread': 'The tables of {label} could not be read, so nothing can be synced from it now. Ask a developer to check how it is connected. The answer was: {message}',
   'engine.studio.sync.choose': 'Choose a column',
   'engine.studio.sync.change': 'Shows when it changed',
   'engine.studio.sync.changeHint': 'Each sync reads only records changed since the last one. A record where this is empty or before 1900 is not copied.',
