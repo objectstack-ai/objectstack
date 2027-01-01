@@ -83,9 +83,8 @@ export interface ReferentialIntegrityHost {
 /**
  * [#42785] Did a read fail with a fault its thrower declared to be the
  * server's? Either the declared envelope (`declaresServerFault`), or the
- * engine's own {@link DatasourceUnavailableError}, which carries its code alone
- * (the doors answer it 503) and is what a plugin driver's server fault arrives
- * as.
+ * engine's own {@link DatasourceUnavailableError} (503), named by class, which
+ * is what a plugin driver's server fault arrives as.
  */
 export function isDeclaredReadFault(err: unknown): boolean {
   return declaresServerFault(err) || err instanceof DatasourceUnavailableError;

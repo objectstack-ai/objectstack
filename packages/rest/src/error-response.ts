@@ -374,8 +374,10 @@ function resolveErrorResponse(error: any, object?: string, options?: RouteErrorO
     //    ordering for 4xx codes that have a bespoke arm, nothing else.
     //  - an arm that answers a **5xx** (`ERR_DATASOURCE_UNAVAILABLE`'s 503)
     //    never displaces a declared 4xx either — the same band, fenced from
-    //    the other side. Measured: its producer declares no `status` at all,
-    //    so this guard changes nothing today and states the boundary anyway.
+    //    the other side. [#47409] Its producer declares that same 503, and a
+    //    declaration the arm AGREES with leaves the arm its answer: the
+    //    sentence is composed at the throw site and carries no driver text,
+    //    and the body names the datasource, the reason and the object.
     //  - a **sandbox** REFUSAL keeps the unwrap answer it has today. The arms
     //    ship `error.message`, which for a sandboxed body is the QuickJS debug
     //    wrapper #11588 exists to keep off this wire; the passthrough below
@@ -387,8 +389,7 @@ function resolveErrorResponse(error: any, object?: string, options?: RouteErrorO
     const declaresServerBand = typeof error?.status === 'number' && error.status >= 500 && error.status < 600;
     if (structured !== undefined
         && !fiveXxArmDisplacesDeclared4xx(error, structured)
-        && structured.status < 500
-        && !declaresServerBand) {
+        && (declaresServerBand ? structured.status === error.status : structured.status < 500)) {
         return mapDataError(error, object);
     }
     // [#3770] `OBJECT_NOT_FOUND` is deliberately excluded from this
