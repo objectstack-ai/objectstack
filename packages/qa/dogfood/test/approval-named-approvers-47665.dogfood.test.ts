@@ -12,7 +12,8 @@
 //      out-of-office substitute are all refused, each with a sentence for the
 //      person, and the request still waits; with it off each of them works;
 //   2. ⭐ a request nobody on the step can decide any more is handed to a person
-//      by an administrator, who still cannot decide it;
+//      by an administrator, who still cannot decide it: to another person, and
+//      the same where the step finds nobody as it starts;
 //   3. a stand-by approver is not asked, opens the request, and one decision of
 //      theirs ends a step that asks for more;
 //   4. the served `viewer` block says what each of these callers may do.
@@ -48,6 +49,7 @@ const STEPS = {
   nao_default: { approvers: [user('chief')] },
   nao_named_away: { approvers: [user('away')], namedApproversOnly: true },
   nao_default_away: { approvers: [user('away')] },
+  nao_nobody: { approvers: [{ type: 'position', value: 'nao_unstaffed' }], namedApproversOnly: true },
   nao_standby: { approvers: [user('chief'), user('second')], behavior: 'unanimous', namedApproversOnly: true, standbyApprovers: [user('deputy')] },
 } as const;
 type Step = keyof typeof STEPS;
@@ -168,6 +170,37 @@ describe('namedApproversOnly and standbyApprovers at the HTTP door (#47665)', ()
     expect((await as('away', 'POST', `/approvals/requests/${named}/approve`, {})).status).toBe(200);
   }, 60_000);
 
+  /** A step left to the approvers it names goes to somebody other than the person who reassigns it. */
+  const goesToAnotherPerson = async (request: string): Promise<void> => {
+    const before = await rowOf(request);
+    const { email } = await ql.findOne('sys_user', { where: { id: who.admin.id }, ...SYS });
+    for (const to of [who.admin.id, email, String(email).toUpperCase(), 'position:nao_unstaffed']) {
+      const refused = await as('admin', 'POST', `/approvals/requests/${request}/reassign`, { to });
+      expect([refused.status, refused.code], `${to}: ${refused.text}`).toEqual([400, 'VALIDATION_FAILED']);
+    }
+    expect(await rowOf(request)).toEqual(before);
+    expect((await viewerOf('admin', request)).reassign_refused_user_ids).toContain(who.admin.id);
+  };
+
+  it('⭐ a step that finds nobody as it starts: the administrators hand it on, and decide nothing', async () => {
+    const request = await open('nao_nobody');
+    expect((await rowOf(request)).pending_approvers.split(',')).toContain(who.admin.id);
+    const offered = { can_act: false, can_override: false, can_override_approve: false, can_override_reassign: true };
+    expect(await viewerOf('admin', request)).toMatchObject(offered);
+    const inbox = (await as('admin', 'GET', `/approvals/requests?status=pending&approverId=${who.admin.id}`)).body.data;
+    expect(inbox.find((r: any) => r.id === request)?.viewer).toMatchObject(offered);
+    for (const [verb, body] of [['approve', {}], ['reject', { comment: 'No.' }], ['recall', {}]] as const) {
+      const refused = await as('admin', 'POST', `/approvals/requests/${request}/${verb}`, body);
+      expect([refused.status, refused.code], refused.text).toEqual([403, 'FORBIDDEN']);
+    }
+    await goesToAnotherPerson(request);
+    const moved = await as('admin', 'POST', `/approvals/requests/${request}/reassign`, { to: who.other.id });
+    expect(moved.status, moved.text).toBe(200);
+    expect((await rowOf(request)).pending_approvers).toBe(who.other.id);
+    expect((await as('other', 'POST', `/approvals/requests/${request}/approve`, {})).status).toBe(200);
+    expect((await rowOf(request)).status).toBe('approved');
+  }, 60_000);
+
   it('⭐ a request nobody on the step can decide: an administrator hands it to a person, and cannot decide it', async () => {
     const request = await open('nao_named');
     expect(await viewerOf('admin', request)).toMatchObject({ named_approvers_only: true, can_override: false, can_override_approve: false, can_override_reassign: false });
@@ -176,6 +209,7 @@ describe('namedApproversOnly and standbyApprovers at the HTTP door (#47665)', ()
       expect(await viewerOf('admin', request)).toMatchObject({ can_override: false, can_override_reassign: true });
       const decided = await as('admin', 'POST', `/approvals/requests/${request}/approve`, {});
       expect([decided.status, decided.code], decided.text).toEqual([403, 'FORBIDDEN']);
+      await goesToAnotherPerson(request);
       const moved = await as('admin', 'POST', `/approvals/requests/${request}/reassign`, { to: who.other.id });
       expect(moved.status, moved.text).toBe(200);
     } finally {

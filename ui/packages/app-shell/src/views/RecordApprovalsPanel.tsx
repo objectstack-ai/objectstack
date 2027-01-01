@@ -285,6 +285,11 @@ function mayHandOn(request: ApprovalRequestLite): boolean {
   return isActingApprover(request) || request.viewer?.can_override === true || request.viewer?.can_override_reassign === true;
 }
 
+/** An administrator of a step left to the approvers it names: they hand the request on and do not decide it. */
+function handsOnOnly(request: ApprovalRequestLite): boolean {
+  return !isActingApprover(request) && request.viewer?.can_override_reassign === true;
+}
+
 type TagTranslate = (key: string, opts: Record<string, unknown>) => unknown;
 
 /**
@@ -320,6 +325,7 @@ export function adminRescueTagText(
   if (!request) return undefined;
   if (waitsOnNoOne(request)) return noApproverTagText(t, request);
   if (!waitsOnAdministratorsOnly(request)) return undefined;
+  if (handsOnOnly(request)) return noApproverTagText(t, request);
   if (isActingApprover(request)) {
     return String(t('detail.approvalAdminRescueYours', { defaultValue: 'Awaiting your approval · approvers not found' }));
   }
@@ -344,7 +350,7 @@ export function adminRescueTagParts(
   request: ApprovalRequestLite | null | undefined,
   step: string,
 ): { lead: string; step: string; tail: string } | undefined {
-  if (!step || !request || !waitsOnAdministratorsOnly(request) || isActingApprover(request)) return undefined;
+  if (!step || !request || !waitsOnAdministratorsOnly(request) || isActingApprover(request) || handsOnOnly(request)) return undefined;
   const sentence = String(t('detail.approvalAdminRescueStep', { step: STEP_SLOT, defaultValue: 'In approval · {{step}} · passed to administrators' }));
   const at = sentence.indexOf(STEP_SLOT);
   if (at < 0) return undefined;

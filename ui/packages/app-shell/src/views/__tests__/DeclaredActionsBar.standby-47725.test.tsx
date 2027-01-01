@@ -76,7 +76,7 @@ const DECIDES = 'record.viewer.can_act || has(record.viewer.can_decide_as_standb
 const ACTIONS = [
   lever('approve', 'Approve', DECIDES, { variant: 'primary' }),
   lever('reject', 'Reject', DECIDES, { variant: 'danger' }),
-  lever('reassign', 'Reassign', 'record.viewer.can_act'),
+  lever('reassign', 'Reassign', 'record.viewer.can_act || has(record.viewer.can_override_reassign) && record.viewer.can_override_reassign == true'),
   lever('remind', 'Remind', 'record.viewer.is_submitter'),
   lever('recall', 'Recall', 'record.viewer.is_submitter || record.viewer.can_override'),
 ] as any[];
@@ -118,5 +118,13 @@ describe('the header of a record whose request a stand-by approver may decide (o
     header(viewer);
     await waitFor(() => expect(screen.getByTestId('record-row')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+});
+
+describe('the header for an administrator who may only hand the request on (objectstack#47665)', () => {
+  it('leads with Reassign, and offers no decision', async () => {
+    header({ ...NOBODY, named_approvers_only: true, can_override_reassign: true });
+    expect(await screen.findByRole('button', { name: /Reassign/ })).toBeInTheDocument();
+    for (const name of [/Approve/, /Reject/, /Recall/]) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 });

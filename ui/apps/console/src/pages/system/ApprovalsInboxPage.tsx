@@ -84,7 +84,7 @@ import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { APPROVAL_STATUSES, APPROVAL_STATUS_LABELS } from '@objectstack/spec/contracts';
 import {
   CheckCircle2,
-  XCircle,
+  UserPlus, XCircle,
   Clock,
   AlertCircle,
   CheckSquare,
@@ -700,6 +700,15 @@ function RecordCell({ r, href, linkState, figureField, deadLabel, unresolvableLa
  */
 const PINNED_ACTIONS_CLASSES = `sticky end-0 z-10 bg-card after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:opacity-0 in-[tr:hover]:after:opacity-100 ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
 
+/**
+ * objectstack#47665 — an administrator asked because a step left to the
+ * approvers it names found nobody: they hand the request on, on its page, and
+ * do not decide it. The server's `viewer` block says so.
+ */
+function mayOnlyHandOn(r: ApprovalRequestRow): boolean {
+  return r.status === 'pending' && r.viewer?.can_act === false && r.viewer.can_override_reassign === true;
+}
+
 function InlineActions({
   r,
   actionable,
@@ -708,6 +717,7 @@ function InlineActions({
   tr,
   onApprove,
   onReject,
+  onHandOn,
 }: {
   r: ApprovalRequestRow;
   actionable: boolean;
@@ -716,7 +726,19 @@ function InlineActions({
   tr: Translate;
   onApprove: (r: ApprovalRequestRow) => void;
   onReject: (r: ApprovalRequestRow) => void;
+  onHandOn: (r: ApprovalRequestRow) => void;
 }) {
+  if (mayOnlyHandOn(r)) {
+    const handOnLabel = tr('reassignBtn', 'Reassign');
+    return (
+      <div className="flex items-center justify-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+        <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => onHandOn(r)} aria-label={handOnLabel}>
+          <UserPlus className="h-4 w-4" aria-hidden="true" />
+          {handOnLabel}
+        </Button>
+      </div>
+    );
+  }
   if (!actionable) return null;
   // #2829: a request whose node declares decision outputs must go through
   // its page's decision dialog (the only place those fields are collected) —
@@ -1548,6 +1570,8 @@ function ApprovalsQueue() {
 
   const isActionable = useCallback((r: ApprovalRequestRow): boolean => {
     if (r.status !== 'pending') return false;
+    // objectstack#47665 — on a step left to the approvers it names, somebody it waits on may have only to hand it on.
+    if (r.viewer?.named_approvers_only === true && r.viewer.can_act === false) return false;
     const idSet = new Set(identities);
     return (r.pending_approvers || []).some(a => idSet.has(a));
   }, [identities]);
@@ -1935,6 +1959,7 @@ function ApprovalsQueue() {
                       tr={tr}
                       onApprove={openApprove}
                       onReject={openReject}
+                      onHandOn={openRequest}
                     />
                   </TableCell>
                 </TableRow>
@@ -2006,6 +2031,13 @@ function ApprovalsQueue() {
                   <Clock className="h-3 w-3" />{formatRelative(submittedAt(r))}
                 </span>
               </div>
+              {mayOnlyHandOn(r) && (
+                <div className="pt-1" onClick={(e) => e.stopPropagation()}>
+                  <Button size="lg" variant="outline" className="w-full px-3" onClick={() => openRequest(r)}>
+                    <UserPlus className="h-3.5 w-3.5 me-1" />{tr('reassignBtn', 'Reassign')}
+                  </Button>
+                </div>
+              )}
               {isActionable(r) && (
                 // #2829: outputs-declaring requests decide only via the
                 // request page's dialog — quick buttons disable with the hint.

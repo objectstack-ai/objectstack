@@ -573,6 +573,12 @@ describe('a pending request that went to the administrators (objectstack#39801)'
   describe('the record header tag', () => {
     const t = (key: string, opts: Record<string, unknown>) => `${key}|${String(opts.step ?? '')}`;
 
+    it('an administrator who may only hand it on reads to reassign it (objectstack#47665)', () => {
+      const request = { ...RESCUED, viewer: { can_act: false, is_submitter: false, can_override: false, can_override_reassign: true } } as ApprovalRequestLite;
+      expect(adminRescueTagText(t, request, 'Legal')).toBe('detail.approvalNoApproverHandOn|');
+      expect(adminRescueTagParts(t, request, 'Legal')).toBeUndefined();
+    });
+
     it('names the step and the administrators to the submitter', () => {
       expect(adminRescueTagText(t, RESCUED, 'Sales Manager Review'))
         .toBe('detail.approvalAdminRescueStep|Sales Manager Review');

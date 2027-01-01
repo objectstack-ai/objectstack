@@ -90,6 +90,7 @@ import {
   bypassedApproverNames,
   isOverrideDecision,
   isOverrideOnlyViewer,
+  mayOnlyReassign,
   waitsOnNoOne,
 } from '../utils/approvalOverride.js';
 import { currentStepNumber, isActingApprover, isLeadDecision, isStandbyApprover } from '../utils/approvalDecisionFold.js';
@@ -1183,8 +1184,10 @@ const DeclaredActionsToolbar: React.FC<
 
   // objectstack#42901 — a request that waits on no one moves only when an
   // administrator hands it on, so that lever leaves the override menu and
-  // leads the header, with its override face and notice unchanged.
-  const handOn = headerParts && waitsOnNoOne(record)
+  // leads the header, with its override face and notice unchanged. So does the
+  // one lever an administrator has on a step left to the approvers it names
+  // (objectstack#47665).
+  const handOn = headerParts && (waitsOnNoOne(record) || mayOnlyReassign(record))
     ? folded.filter((action) => approvalRouteVerb(action) === 'reassign')
     : [];
   const overrideItems = folded.filter((action) => !handOn.includes(action));

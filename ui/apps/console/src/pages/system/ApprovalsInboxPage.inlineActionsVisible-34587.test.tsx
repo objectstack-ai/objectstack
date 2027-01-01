@@ -173,6 +173,28 @@ describe('Approvals Inbox — inline Approve / Reject shown by default (objectst
     }
   });
 
+  it('offers Reassign in place of the decisions to who may only hand the request on (objectstack#47665)', async () => {
+    const { data: rows } = await approvalsApiStub.listRequests();
+    const viewer = { can_act: false, is_submitter: false, can_override: false, can_override_reassign: true, named_approvers_only: true };
+    approvalsApiStub.listRequests.mockResolvedValue({ data: [{ ...rows[0], viewer }, rows[1]] } as never);
+    try {
+      const rowFor = await renderInbox();
+      expect(rowFor('Outputs Invoice').approve).toBeInTheDocument();
+      const row = screen.getAllByRole('link', { name: 'Quick Invoice' }).map((l) => l.closest('tr')).find(Boolean) as HTMLElement;
+      expect(within(row).getByRole('button', { name: 'Reassign' })).toHaveTextContent('Reassign');
+      for (const name of ['Approve', 'Reject']) expect(within(row).queryByRole('button', { name })).toBeNull();
+
+      // Neither the keys nor the bulk bar decide it.
+      fireEvent.keyDown(window, { key: 'j' });
+      for (const key of ['a', 'r']) {
+        fireEvent.keyDown(window, { key });
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      }
+    } finally {
+      approvalsApiStub.listRequests.mockResolvedValue({ data: rows });
+    }
+  });
+
   it('CONTROL: a quick-decidable row keeps enabled buttons with no disabled-reason tooltip', async () => {
     const rowFor = await renderInbox();
     const { approve, reject } = rowFor('Quick Invoice');

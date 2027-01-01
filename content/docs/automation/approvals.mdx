@@ -788,7 +788,9 @@ organization's owners and admins receive that capability automatically. It is
 the same authority that lets a tenant admin override a request, resolved to the
 people who hold it.
 
-They are ordinary approvers:
+They are ordinary approvers, except on a step that sets
+[`namedApproversOnly`](#who-can-act): there they are asked to hand the request to
+somebody who decides it, and may not decide it themselves. On every other step:
 
 - the request is in each administrator's queue and counted with their approvals, under
   their own `approverId`, as for any approver;
@@ -1168,7 +1170,7 @@ move it. Each of these is there so that a request never gets stuck:
 |:---|:---|:---|
 | An approver of the step | Approves, rejects, sends back, and hands their place on with `reassign` | Approves, rejects and sends back. Cannot hand their place on. |
 | A [stand-by approver](#standby-approvers) of the step | Approves or rejects | The same |
-| An administrator with no place on the step | Approves (not their own request), rejects, recalls and reassigns: [the override](#admin-override) | Only reassigns, to a person, and only once nobody on the step can decide it any more |
+| An administrator with no place on the step | Approves (not their own request), rejects, recalls and reassigns: [the override](#admin-override) | Only reassigns, to another person, and only once nobody on the step can decide it any more |
 | An approver's [out-of-office substitute](#out-of-office-delegation) | Takes the approver's place as the request opens | Is not put in: the approver keeps the place |
 | The submitter | Recalls it | Cannot recall it while it waits |
 | A colleague who may edit the record | Recalls it, where the step sets [`recallBy`](#recall-by) | The pair is refused |
@@ -1197,13 +1199,20 @@ them no button for it.
 What to know before you turn it on:
 
 - **People leave.** When nobody on the step can decide the request any more, an
-  administrator reassigns it to a person, who then decides it. The administrator
-  still cannot decide it themselves. "Nobody" means that no place, a stand-by
+  administrator reassigns it to another person, who then decides it. The
+  administrator cannot decide it, and cannot reassign it to themselves. "Nobody" means that no place, a stand-by
   approver's included, is held by an account that exists, is not banned, is a
   member of the request's organization, and is not kept out by `excludeSubmitter` or
   `excludeUsersInFields`. The reassignment is recorded with `via_override: true`.
   Somebody who is only on leave can still decide, so name stand-by approvers for
   that.
+- **A step that finds nobody as it starts** follows `onEmptyApprovers`. Under the
+  default `admin_rescue` the organization's administrators are told, and find the
+  request in their inbox with *Reassign* and no *Approve* or *Reject*: they hand it
+  to somebody who decides it. A stand-by approver of the step can still decide it,
+  and then there is nothing to hand on. Choose `fallback` to name who decides
+  instead, or `fail` to stop the flow. Where administrators stand in for only part
+  of a step that asks several approvals, they hand on that part.
 - **If the platform cannot find out whether somebody is left**, because reading the
   accounts fails, the reassignment is answered `409 INVALID_STATE` and can be sent
   again.
@@ -1692,8 +1701,10 @@ service attaches to every request it returns:
   [`namedApproversOnly`](#who-can-act). `can_override` and `can_override_approve`
   are `false` beside it for everyone but the system.
 - `can_override_reassign`: on such a request, nobody on the step can decide it any
-  more and the caller is an administrator who may reassign it. A server that
-  predates these two does not send them.
+  more and the caller is an administrator who may reassign it. It is computed on a
+  request read by its id and on the list of one record; the inbox serves it only to
+  an administrator who was asked because the step found nobody.
+  A server that predates these two does not send them.
 - `can_decide_as_standby`: the request is `pending` and the caller holds no place
   on it, and its step names them as a [stand-by approver](#standby-approvers). A
   server that predates it does not send it.

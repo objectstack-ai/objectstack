@@ -5,8 +5,11 @@
 //  - `namedApproversOnly: true` (#47665) closes every way around the people the
 //    step names: an administrator without a place may not decide or recall the
 //    request and may reassign it only while nobody on the step can decide it
-//    ({@link someoneCanDecide}); an approver may not hand their place on; the
-//    submitter may not recall it. The system itself is not held by it.
+//    ({@link someoneCanDecide}), to another person; an approver may not hand
+//    their place on; the submitter may not recall it. The system itself is not
+//    held by it. Where the step finds nobody and its `onEmptyApprovers` route
+//    leads to the organization's administrators, they are asked to hand the
+//    request on and may not decide it ({@link handingOnOf}).
 //  - `standbyApprovers` (#47725) are people who may decide the request without
 //    being asked. They are resolved as the request opens, kept in its config
 //    snapshot ({@link STANDBY_SNAPSHOT_KEY}) and listed in the approver index
@@ -42,6 +45,14 @@ export const STANDBY_SNAPSHOT_KEY = '__standbyApprovers';
 
 const STANDBY_ENTRY_PREFIX = 'standby:';
 
+/**
+ * The member of a request's config snapshot that holds the administrators who
+ * are on its slate to hand it on and not to decide it. Written only for a step
+ * with `namedApproversOnly`, by the open path and the later look-up, and taken
+ * out as the request is handed on.
+ */
+export const HANDING_ON_SNAPSHOT_KEY = '__handingOn';
+
 type StoredRequest = Record<string, unknown> | null | undefined;
 
 /** Is the decision on this waiting request left to the approvers its step names? */
@@ -54,6 +65,27 @@ export function namedApproversOnly(raw: StoredRequest): boolean {
 export function standbySlateOf(raw: StoredRequest): string[] {
   const kept = parseJson<Record<string, unknown> | null>(raw?.node_config_json, null)?.[STANDBY_SNAPSHOT_KEY];
   return Array.isArray(kept) ? kept.map(String).filter(Boolean) : [];
+}
+
+/** Who of the waiting request's slate is on it to hand it on: they decide nothing. */
+export function handingOnOf(raw: StoredRequest): string[] {
+  const kept = parseJson<Record<string, unknown> | null>(raw?.node_config_json, null)?.[HANDING_ON_SNAPSHOT_KEY];
+  if (!Array.isArray(kept) || !kept.length) return [];
+  return pendingSlateOf(raw).filter((slot) => kept.includes(slot));
+}
+
+/** The waiting request's slate without those who may only hand it on: what a decision is asked of. */
+export function decidingSlateOf(raw: StoredRequest): string[] {
+  const handingOn = handingOnOf(raw);
+  return handingOn.length ? pendingSlateOf(raw).filter((slot) => !handingOn.includes(slot)) : pendingSlateOf(raw);
+}
+
+/** The stored config snapshot `json` with nobody left to hand the request on. */
+export function withNobodyHandingOn(json: unknown): string | undefined {
+  const snapshot = parseJson<Record<string, unknown> | null>(json, null);
+  if (!snapshot || !(HANDING_ON_SNAPSHOT_KEY in snapshot)) return undefined;
+  delete snapshot[HANDING_ON_SNAPSHOT_KEY];
+  return JSON.stringify(snapshot);
 }
 
 /** How the approver index lists a stand-by approver's `address`. */
@@ -73,8 +105,8 @@ interface DecidersDeps extends CurrentMembersDeps {
 }
 
 /**
- * Can anybody the step names, a stand-by approver included, still decide the
- * waiting request `raw`? Some place is held by an account that
+ * Can anybody in `slots`, the slate that decides and the stand-by approvers
+ * unless named, still decide the waiting request `raw`? Some place is held by an account that
  *
  *  - exists, and no ban on it is in force;
  *  - is a current member of the request's organization, or of any where the
@@ -89,8 +121,9 @@ interface DecidersDeps extends CurrentMembersDeps {
  * ⛔ A failed read throws, and the caller must not take it for "nobody": that
  * answer lets an administrator put somebody else in the approvers' place.
  */
-export async function someoneCanDecide(deps: DecidersDeps, raw: Record<string, unknown>): Promise<boolean> {
-  const slots = [...new Set([...pendingSlateOf(raw), ...standbySlateOf(raw)])];
+export async function someoneCanDecide(
+  deps: DecidersDeps, raw: Record<string, unknown>, slots: readonly string[] = [...new Set([...decidingSlateOf(raw), ...standbySlateOf(raw)])],
+): Promise<boolean> {
   if (slots.some(isPlatformAdminAddress)) return true;
   const people = new Set(slots.filter((slot) => !slot.includes(':') && !isEmailAddress(slot)));
   for (const held of (await holdersOfAddresses(deps, slots)).values()) for (const id of held) people.add(id);
@@ -138,7 +171,7 @@ async function activeAccounts(deps: DecidersDeps, ids: readonly string[]): Promi
  */
 export function namedApproversRefusal(
   message: string,
-  sentence: Extract<ApprovalMessageId, 'approvalNamedApproversOnly' | 'approvalNamedApproversUnread'>,
+  sentence: Extract<ApprovalMessageId, 'approvalNamedApproversOnly' | 'approvalNamedApproversUnread' | 'approvalReassignRefusedToSelf'>,
   render: ApprovalSentenceRender | undefined,
 ): Error {
   return Object.assign(new Error(message), {
@@ -151,7 +184,7 @@ export interface NamedApproverFacts {
   readonly namedOnly: boolean;
   /** They may approve and reject it as a stand-by approver, holding no asked place on it. */
   readonly standby: boolean;
-  /** An administrator who may reassign it because nobody on the step can decide it. */
+  /** Somebody who may hand it on because nobody on the step can decide it. */
   readonly rescue: boolean;
 }
 

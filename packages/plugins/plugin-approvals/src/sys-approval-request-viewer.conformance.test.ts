@@ -192,7 +192,7 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     {
       label: 'an administrator, on a step left to named approvers of whom none can decide',
       context: () => asUser('u_root', [ADMIN_FULL_ACCESS]), request: () => ids.stuck, marks: ['named_approvers_only', 'can_override_reassign'],
-      refused: 'u_sub', refusedIds: ['u_sub', 'u_ghost'],
+      refused: 'u_sub', refusedIds: ['u_sub', 'u_root', 'u_ghost'], recordId: 'D_stuck',
     },
   ];
 

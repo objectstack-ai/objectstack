@@ -962,7 +962,8 @@ function checkNamedApproversOnlyPairing(
         "onEmptyApprovers: 'auto_approve' cannot be paired with namedApproversOnly: true. "
         + 'namedApproversOnly leaves the decision to the approvers the step names, and '
         + "'auto_approve' approves the request with no one deciding when the step finds nobody. Choose "
-        + "'admin_rescue' (the default, which opens it on the organization's administrators), 'fail', or "
+        + "'admin_rescue' (the default: the organization's administrators hand the request to somebody who decides, "
+        + "and may not decide it themselves), 'fail', or "
         + "'fallback' with a fallbackApprovers list naming who decides.",
     });
   }
@@ -1125,9 +1126,15 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    *
    * - **An administrator** who holds no place on it may not approve, reject or
    *   recall it. They may reassign it only when nobody on the step, stand-by
-   *   approvers included, can decide it any more, and then only to a person; a
-   *   reassignment of that kind is recorded as an override. Without that one
-   *   door a request whose approvers have all left could never be decided.
+   *   approvers included, can decide it any more, and then only to another
+   *   person, never to themselves; a reassignment of that kind is recorded as
+   *   an override. Without that one door a request whose approvers have all
+   *   left could never be decided.
+   * - **The administrators `onEmptyApprovers: 'admin_rescue'` asks** (the
+   *   default) where the step finds nobody are on the slate to hand the request
+   *   on, by that same door, and may not decide it. Where they stand in only
+   *   for some places of the step, those are the places they hand on.
+   *   `'fallback'` names who decides instead, and `'fail'` opens no request.
    * - **An approver** may not hand their place to somebody else.
    * - **An out-of-office substitute** is not put in an approver's place as the
    *   request opens.
@@ -1154,7 +1161,10 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
     + 'take back a waiting request. An administrator cannot decide it in their place, an approver cannot pass it to '
     + 'somebody else, an out-of-office substitute is not asked, and the person who submitted it cannot withdraw it. '
     + 'Only when nobody on the step can decide any more, for example because they have all left, may an administrator '
-    + 'reassign it to a person. Name stand-by approvers (`standbyApprovers`) for when the approvers are away. An '
+    + 'reassign it, to another person and never to themselves. If the step finds nobody as it starts, the '
+    + "administrators whom `onEmptyApprovers: 'admin_rescue'` (the default) asks may likewise only reassign the "
+    + "request; `'fallback'` names who decides instead, and `'fail'` stops the flow. "
+    + 'Name stand-by approvers (`standbyApprovers`) for when the approvers are away. An '
     + "`escalation` that reassigns, approves or rejects, `onEmptyApprovers: 'auto_approve'` and "
     + "`recallBy: 'record_editors'` cannot be chosen alongside this option. Off by default.",
   ),

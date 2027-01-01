@@ -880,6 +880,49 @@ describe('the steps pending when the second company starts to count', () => {
     expect(await rig.lookUp()).toEqual({ resolved: 0, changed: 0, failed: 0 });
   });
 
+  describe('[#47665] of a step left to the approvers it names', () => {
+    const NAMED = { namedApproversOnly: true };
+    const boss = { ...as('u_boss'), permissions: ['organization_admin'] };
+    const canHandOn = async (rig: Rig, id: string) => (await rig.svc.getRequest(id, boss) as any).viewer.can_override_reassign;
+
+    it.each(['first_response', 'per_group'])('⭐ a %s step the administrators were asked to hand on goes to whoever it finds now', async (behavior) => {
+      const rig = await withHook(ONE, {});
+      const request = await rig.open('d1', 'coB', POSITION('mgr', 'line'), { ...NAMED, behavior });
+      const off = await rig.open('d2', 'coB', POSITION('mgr', 'line'), { behavior });
+      expect(request.pending_approvers).toEqual(['u_boss']);
+      await rig.post('mgr', 'm_b', 'coB');
+      await makeSecond(rig);
+      expect(rig.errors).toEqual([]);
+      expect((await rig.stored(request.id)).slate).toEqual(['m_b']);
+      expect(await canHandOn(rig, request.id)).toBe(false);
+      expect(rig.emits.filter((e) => e.audience.includes('m_b')).map((e) => e.payload.title)).toEqual(['Approval requested']);
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('m_b'))).request.status).toBe('approved');
+      // With the option off the administrators keep the request they were given.
+      expect((await rig.stored(off.id)).slate).toEqual(['u_boss']);
+      expect((await rig.svc.decide(off.id, { decision: 'approve' } as any, boss)).request.status).toBe('approved');
+    });
+
+    it('one that still finds nobody stays with them, to hand on', async () => {
+      const rig = await withHook(ONE, {});
+      const request = await rig.open('d1', 'coB', POSITION('mgr'), NAMED);
+      await makeSecond(rig);
+      expect((await rig.stored(request.id)).slate).toEqual(['u_boss']);
+      expect(await canHandOn(rig, request.id)).toBe(true);
+    });
+
+    it('⭐ one the look-up leaves with nobody goes to the administrators to hand on, and not to decide', async () => {
+      const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']] });
+      const request = await rig.open('d1', 'coB', POSITION('mgr'), NAMED);
+      expect(request.pending_approvers).toEqual(['m_a']);
+      await makeSecond(rig);
+      expect((await rig.stored(request.id)).slate).toContain('u_boss');
+      expect(rig.emits.filter((e) => e.audience.includes('u_boss')).map((e) => e.payload.title)).toEqual(['Choose an approver']);
+      await expect(rig.svc.decide(request.id, { decision: 'approve' } as any, boss)).rejects.toThrow(/^FORBIDDEN/);
+      await rig.svc.reassign(request.id, { actorId: 'u_boss', to: 'u_named' } as any, boss);
+      expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'))).request.status).toBe('approved');
+    });
+  });
+
   it('a request that cannot be looked up keeps its slate, is reported at error and is tried again; the unit is saved', async () => {
     const rig = await withHook(ONE, both);
     const request = await rig.open('d1', 'coB', POSITION('mgr'));

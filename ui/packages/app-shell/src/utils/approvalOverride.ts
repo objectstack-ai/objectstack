@@ -99,6 +99,16 @@ export function isOverrideOnlyViewer(record: unknown): boolean {
 }
 
 /**
+ * Is reassigning the one thing the override door leaves this viewer
+ * (objectstack#47665)? An administrator, on a step left to the approvers it
+ * names, when nobody on it can decide the request.
+ */
+export function mayOnlyReassign(record: unknown): boolean {
+  const viewer = viewerOf(record);
+  return !!viewer && viewer.can_act === false && viewer.can_override !== true && viewer.can_override_reassign === true;
+}
+
+/**
  * Does this pending request wait on no one at all: its approver slate is
  * empty (objectstack#42901)?
  *

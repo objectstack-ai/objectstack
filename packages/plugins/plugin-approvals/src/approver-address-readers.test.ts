@@ -132,10 +132,6 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'reader',
     why: 'already-acted probe, slot half: `acting` is actingAddresses(caller), the current-approver probe\'s set',
   },
-  'approval-service.ts · reassign · pending.includes(to)': {
-    role: 'slot-vs-slot',
-    why: 'is the hand-off TARGET already on the slate — no caller identity involved',
-  },
   'approval-service.ts · reassign · pending.includes(from)': {
     role: 'slot-vs-slot',
     why: '`from` names the slot being moved (the taken slot by default); outside the override it must also be one of actorAddresses(the named actor), the own-slot reader in READERS',
@@ -155,16 +151,32 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
   "approval-service/rows.ts · reassignRefusedUserIdsOf · pending.filter((entry) => !entry.includes(':') && !entry.includes('@'))": {
     role: 'slot-vs-slot',
     why: '[#42083] partitions the slate by shape: the slots written as a user id, the only ones the reassign door\'s '
-      + '`pending.includes(to)` matches a picked person against; no caller identity is compared',
+      + '`waiting.includes(to)` matches a picked person against; no caller identity is compared',
   },
   'admin-rescue-note.ts · waitsOnAdministratorsOnly · pending.every((slot) => on.has(slot))': {
     role: 'slot-vs-slot',
     why: '[#39801] is every pending slot one the admin_rescue slate opened on: the stored slate against the live '
       + 'slate, both in their stored spelling; no caller identity is compared, so every reader is served the same flag',
   },
-  'approval-service.ts · issueActionTokens · pending.includes(approverId)': {
+  'approval-service/named-approvers.ts · handingOnOf · pendingSlateOf(raw).filter((slot) => kept.includes(slot))': {
     role: 'slot-vs-slot',
-    why: 'server code names the slot a token is minted for; tokens bind a slot, not a caller',
+    why: '[#47665] the stored slots that hand the request on, against the live slate; no caller identity is compared',
+  },
+  'approval-service/named-approvers.ts · decidingSlateOf · pendingSlateOf(raw).filter((slot) => !handingOn.includes(slot))': {
+    role: 'slot-vs-slot',
+    why: '[#47665] the slate without those slots: what a caller is then compared with through the address readers',
+  },
+  'approval-service.ts · reassign · pending.every((slot) => handedOn.includes(slot))': {
+    role: 'slot-vs-slot',
+    why: '[#47665] does the hand-over take the whole slate: the slots handed on against the slate they come from',
+  },
+  'approval-service.ts · reassign · pending.filter((a) => a !== to && !handedOn.includes(a))': {
+    role: 'slot-vs-slot',
+    why: '[#47665] the slate that is left once those slots are handed on',
+  },
+  'approval-service.ts · slotsHandedOn · pending.includes(from)': {
+    role: 'slot-vs-slot',
+    why: '[#47665] is the slot the call names on the slate; who may move it is asked before',
   },
   'approval-service.ts · linkStanding · (request.pending_approvers ?? []).includes(token.approver_id)': {
     role: 'slot-vs-slot',

@@ -352,6 +352,10 @@ import {
   STANDBY_SNAPSHOT_KEY,
   standbyEntry,
   standbySlateOf,
+  decidingSlateOf,
+  handingOnOf,
+  HANDING_ON_SNAPSHOT_KEY,
+  withNobodyHandingOn,
   type NamedApproverFacts,
 } from './approval-service/named-approvers.js';
 import {
@@ -4274,6 +4278,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // resolver `approvers` went through, with collectors of its own: these
     // people are in no group, no tally and no route note. Somebody the step
     // asks already is not listed twice.
+    // [#47665] On a step left to the approvers it names, administrators who
+    // are on the slate because it found nobody hand the request on and do not
+    // decide it (`handingOnOf`).
+    const handingOn = input.config.namedApproversOnly !== true ? []
+      : slateSource === 'administrators' ? [...approvers] : standInsFrom === 'administrators' ? [...standIns] : [];
     const standby: string[] = [];
     if (input.config.standbyApprovers?.length) {
       const standbyResolvedFrom: Record<string, unknown> = {};
@@ -4282,7 +4291,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       const open = this.namesPlatformAdminApprover(input.config.standbyApprovers) ? found : withoutPlatformAdminAddress(found);
       standby.push(...new Set(open.filter((slot) =>
-        !approvers.includes(slot) && !submitterSlots.includes(slot) && !slotsName(excludedSlots, slot))));
+        (!approvers.includes(slot) || handingOn.includes(slot)) && !submitterSlots.includes(slot) && !slotsName(excludedSlots, slot))));
       for (const [k, v] of Object.entries(standbyResolvedFrom)) resolvedFrom[`standby:${k}`] = v;
     }
 
@@ -4312,6 +4321,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (standIns.length) configSnapshot[STAND_INS_SNAPSHOT_KEY] = standIns;
     delete configSnapshot[STANDBY_SNAPSHOT_KEY];
     if (standby.length) configSnapshot[STANDBY_SNAPSHOT_KEY] = standby;
+    delete configSnapshot[HANDING_ON_SNAPSHOT_KEY];
+    if (handingOn.length) configSnapshot[HANDING_ON_SNAPSHOT_KEY] = handingOn;
     // Every behavior: the origin of each slot the request opens on, for display.
     delete configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY];
     delete configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
@@ -4634,9 +4645,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         source: { object: 'sys_approval_request', id },
         dedupKey: `approval-requested-${id}-${approver}`,
         about: { object: input.object, recordId: input.recordId },
-        text: (subject) => approvalNotificationText({
-          title: 'approvalRequestedTitle', body: 'approvalRequestedBody', params: subject,
-        }),
+        // [#47665] Somebody who may only hand it on is asked for that.
+        text: (subject) => approvalNotificationText(handingOn.includes(approver)
+          ? { title: 'approvalHandOnTitle', body: 'approvalHandOnBody', params: subject }
+          : { title: 'approvalRequestedTitle', body: 'approvalRequestedBody', params: subject }),
       });
     }
     // A request no one can decide tells no approver, so its submitter is told
@@ -5018,11 +5030,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const isOverride = overrides && (context.isSystem === true || !namedApproversOnly(raw));
     const slot = await this.slotTakenOn(raw, actorId, context);
     const isSlotHolder = slot !== undefined;
+    const handsOnOnly = !isSlotHolder && await this.slotTakenOn(raw, actorId, context, handingOnOf) !== undefined;
     // [#47725] Somebody the step names for when its approvers are away: they
     // hold no slot, and their decision ends the step as an override's does.
     const viaStandby = !isSlotHolder && await this.slotTakenOn(raw, actorId, context, standbySlateOf) !== undefined;
     if (!isSlotHolder && !isOverride && !viaStandby) {
-      if (overrides) {
+      if (overrides || handsOnOnly) {
         throw this.namedApproversRefusal(
           `actor '${actorId}' is no approver of this step, and its namedApproversOnly leaves the decision to them: `
           + 'the administrator override does not reach it', context);
@@ -6652,7 +6665,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * slate holds no real user — an unstaffed-position literal — by handing the
    * whole request to a real approver, rescuing it from the locked dead-end.
    * An administrator who holds no slot and names no `from` hands over every
-   * pending slot, never one of their own.
+   * pending slot, never one of their own. On a step with `namedApproversOnly`
+   * that is the one reassignment there is ({@link slotsHandedOn}).
    * Audits `reassign`, one row per slot handed over, and notifies the new
    * approver.
    */
@@ -6671,8 +6685,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const pending = pendingSlateOf(raw);
     // The people this refuses are served to the picker beforehand, as
     // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
+    const waiting = decidingSlateOf(raw);
     const refuseAlreadyPending = async (): Promise<void> => {
-      if (pending.includes(to)) throw await this.alreadyPendingRefusal(to, context);
+      if (waiting.includes(to)) throw await this.alreadyPendingRefusal(to, context);
     };
     await refuseAlreadyPending();
     const bySystem = context.isSystem === true;
@@ -6690,21 +6705,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // are not on, so it carries the same fact.
     let viaOverride = isOverride && slot === undefined;
     // [#47665] A step left to the approvers it names keeps its places where
-    // they are, with the one way out of {@link assertNobodyCanDecide}.
-    if (!bySystem && namedApproversOnly(raw)) {
-      await this.assertNobodyCanDecide(raw, to, { actorId, isOverride }, context);
+    // they are, with the one way out of {@link slotsHandedOn}.
+    const handedOn = !bySystem && namedApproversOnly(raw)
+      ? await this.slotsHandedOn(raw, input.from == null ? undefined : String(input.from).trim(), { actorId, isOverride }, context)
+      : undefined;
+    if (handedOn) {
+      await this.assertHandedToAnotherPerson(to, [actorId, ...actorAddresses(actorId, caller)], context);
       viaOverride = true;
     }
     // An administrator who holds no slot and names none replaces everyone still
     // pending, so the slots handed over are theirs. The administrator's own id
     // is not one of them. A system caller is not a person moving a request: its
     // `from` stays the actor it names.
-    const replaced = viaOverride && !bySystem && input.from == null ? [...new Set(pending)] : undefined;
+    const replaced = handedOn ?? (viaOverride && !bySystem && input.from == null ? [...new Set(pending)] : undefined);
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
     /** [#46497] The whole request changes hands, so the places nobody holds go with it. */
-    let wholeRequest = replaced !== undefined;
+    let wholeRequest = handedOn ? pending.every((slot) => handedOn.includes(slot)) : replaced !== undefined;
     const movesSlot = pending.includes(from);
-    if (movesSlot) {
+    if (handedOn) {
+      // {@link slotsHandedOn} has judged who hands on what.
+    } else if (movesSlot) {
       // Normal hand-off: the actor holds the slot being moved (or is a
       // system/admin caller acting on a real holder's slot).
       if (!bySystem && !isOverride && slot === undefined) {
@@ -6750,14 +6770,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // account already.
     to = await this.holders.storedSlotAddress(to);
     await refuseAlreadyPending();
-    const next = movesSlot ? pending.map(a => (a === from ? to : a)) : [to];
+    const next = handedOn ? [...pending.filter((a) => a !== to && !handedOn.includes(a)), to]
+      : movesSlot ? pending.map(a => (a === from ? to : a)) : [to];
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
     // (`approval-service/approver-groups.ts`).
-    const configPatch = handedOnSnapshot(
-      raw.node_config_json, pending.filter((a) => !next.includes(a)), [to], { withOpenPlaces: wholeRequest },
-    );
+    // Whoever gets it decides it, somebody who was on the slate to hand it on too.
+    const settled = handedOn && withNobodyHandingOn(raw.node_config_json);
+    const configPatch = {
+      ...(settled !== undefined ? { node_config_json: settled } : {}),
+      ...handedOnSnapshot(
+        settled ?? raw.node_config_json, pending.filter((a) => !next.includes(a)), [to], { withOpenPlaces: wholeRequest },
+      ),
+    };
     const claim = await claimTransition(this.transitions, raw, {
       pending_approvers: next.join(','), updated_at: now, ...configPatch,
       pending_approver_labels: await this.display.slateLabels(next),
@@ -6765,7 +6791,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // One row per slot handed over: `reassign_from` holds one slot. The rows of
     // one call share its actor, time and comment. A slate that named no one
     // hands over no slot, and its row names none.
-    const handedOver: Array<string | null> = replaced ? (replaced.length ? replaced : [null]) : [from];
+    const left = replaced?.filter((a) => a !== to);
+    const handedOver: Array<string | null> = left ? (left.length ? left : [null]) : [from];
     // A slot that moved with nobody on its trail is taken back. Several rows are
     // ONE write, so a failure leaves none of them behind. That relies on the
     // driver's `bulkCreate`: without one, the engine writes each row by itself.
@@ -6817,32 +6844,57 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     );
   }
 
-  /** [#47665] Can anybody the waiting request's step names still decide it ({@link someoneCanDecide})? A failed read throws. */
-  private someoneCanDecide(raw: any): Promise<boolean> {
+  /**
+   * [#47665] Can anybody the waiting request's step names still decide it, or
+   * anybody of `slots` ({@link someoneCanDecide})? A failed read throws.
+   */
+  private someoneCanDecide(raw: any, slots?: readonly string[]): Promise<boolean> {
     const subject = subjectOfRequest(raw);
     return someoneCanDecide({
       engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX, nowMs: this.clock.now().getTime(),
       holdersOfPosition: (position) => this.holders.expandPositionUsers(position, raw.organization_id ?? null, subject),
-    }, raw);
+    }, raw, slots);
   }
 
   /**
-   * [#47665] The one reassignment a step with `namedApproversOnly` allows: by
-   * an administrator, to a person, while nobody on the step can decide the
-   * request. Without it a request whose approvers have all left could never be
-   * decided. Whether anybody can is not guessed: a read that fails refuses the
-   * reassignment, which can be sent again.
+   * [#47665] The places of a waiting request an administrator may hand on,
+   * none while somebody the step names can decide it:
+   *
+   *  - nobody on the slate or among the stand-by approvers can: every place;
+   *  - administrators stand in only for some places of the step
+   *    ({@link handingOnOf}) and no stand-by approver can decide it: those
+   *    places. The others on the slate cannot fill them, so the request would
+   *    wait for good.
+   *
+   * A read that fails throws: it is never "nobody".
    */
-  private async assertNobodyCanDecide(
-    raw: any, to: string, { actorId, isOverride }: { actorId: string; isOverride: boolean }, context: ExecutionContext,
-  ): Promise<void> {
-    if (!isOverride) {
+  private async placesToHandOn(raw: any): Promise<string[]> {
+    const handingOn = handingOnOf(raw);
+    const standby = standbySlateOf(raw);
+    if (handingOn.length && standby.length && await this.someoneCanDecide(raw, standby)) return [];
+    const deciding = decidingSlateOf(raw);
+    return !deciding.length || !await this.someoneCanDecide(raw) ? [...new Set(pendingSlateOf(raw))] : handingOn;
+  }
+
+  /**
+   * [#47665] The slots the one reassignment of a step with `namedApproversOnly`
+   * hands over ({@link placesToHandOn}), or its refusal: it is an
+   * administrator's, or that of somebody on the slate to hand it on. Without it
+   * a request whose approvers have all left could never be decided. Whether
+   * anybody can decide is not guessed: a read that fails refuses the
+   * reassignment, which can be sent again. `from` names one slot of several;
+   * those who may only hand the request on leave it together.
+   */
+  private async slotsHandedOn(
+    raw: any, from: string | undefined, { actorId, isOverride }: { actorId: string; isOverride: boolean }, context: ExecutionContext,
+  ): Promise<string[]> {
+    if (!isOverride && await this.slotTakenOn(raw, actorId, context, handingOnOf) === undefined) {
       throw this.namedApproversRefusal(
         `actor '${actorId}' may not hand this request on: its step sets namedApproversOnly`, context);
     }
-    let held: boolean;
+    let places: string[];
     try {
-      held = await this.someoneCanDecide(raw);
+      places = await this.placesToHandOn(raw);
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       throw Object.assign(namedApproversRefusal(
@@ -6851,17 +6903,36 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         'approvalNamedApproversUnread', this.display.readerLabels(context)?.sentence,
       ), { cause: err });
     }
-    if (held) {
+    const pending = pendingSlateOf(raw);
+    const named = from !== undefined && pending.includes(from) ? from : undefined;
+    if ((!places.length && pending.length) || (named !== undefined && !places.includes(named))) {
       throw this.namedApproversRefusal(
         `request '${String(raw.id)}' waits at a step that sets namedApproversOnly and somebody on it can still decide `
         + 'it, so an administrator may not reassign it', context);
     }
+    const handingOn = handingOnOf(raw);
+    return named === undefined ? places : handingOn.includes(named) ? handingOn : [named];
+  }
+
+  /**
+   * [#47665] A step with `namedApproversOnly` is handed to a person, and to
+   * somebody other than the one who reassigns it: by user id or by email, in
+   * any letter case, whichever account address the caller acts under.
+   */
+  private async assertHandedToAnotherPerson(to: string, acting: readonly string[], context: ExecutionContext): Promise<void> {
     if (to.includes(':')) {
       throw new Error(
         `VALIDATION_FAILED: cannot reassign to '${to}': a step that sets namedApproversOnly is handed to a person. `
         + 'Name a user id or an email.',
       );
     }
+    const people = [...new Set([recordedActor(context), context.userId].filter((id) => id != null).map(String))];
+    if (!slotsName([...acting, ...await slotsOfUsers(this.excludedUsersDeps, people)], to)) return;
+    throw namedApproversRefusal(
+      `VALIDATION_FAILED: cannot reassign to '${to}': on a step that sets namedApproversOnly the request goes to `
+      + 'somebody other than the person who reassigns it. Name another person.',
+      'approvalReassignRefusedToSelf', this.display.readerLabels(context)?.sentence,
+    );
   }
 
   /**
@@ -7177,8 +7248,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Minted by the server for a slot it names, on behalf of no reader — read
     // as the system, as before.
     const raw = await this.loadPendingRow(requestId, SYSTEM_CTX);
-    const pending = pendingSlateOf(raw);
-    if (!pending.includes(approverId)) {
+    if (!decidingSlateOf(raw).includes(approverId)) {
       throw new Error(`FORBIDDEN: '${approverId}' is not a pending approver on this request`);
     }
     const now = this.clock.now();
@@ -7508,7 +7578,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const isSubmitter = raw.submitter_id && String(raw.submitter_id) === String(actorId);
     // The submitter speaks as themselves; anyone else speaks from the slot
     // they take (`takenSlot`).
-    const slot = isSubmitter ? undefined : await this.slotTakenOn(raw, actorId, context);
+    const slot = isSubmitter ? undefined : await this.slotTakenOn(raw, actorId, context, pendingSlateOf);
     if (!context.isSystem && !isSubmitter && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not on this request`);
     }
@@ -9868,13 +9938,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * [ADR-0117 D6] The pending slate of each request, less the slots addressed to
+   * [ADR-0117 D6] The slate that decides each request ({@link decidingSlateOf}), less the slots addressed to
    * a position `caller` holds and may not take there ({@link requestsAt} is the
    * same rule for a list of ids). What a slot is compared with the caller on.
-   * `slateOf` names another slate of the request: its stand-by approvers.
+   * `slateOf` names another slate of the request: its stand-by approvers, or
+   * those who may only hand it on.
    */
   private async slatesOpenTo(
-    raws: readonly any[], caller: ActingCaller | null, slateOf: (raw: any) => string[] = pendingSlateOf,
+    raws: readonly any[], caller: ActingCaller | null, slateOf: (raw: any) => string[] = decidingSlateOf,
   ): Promise<string[][]> {
     const slates = raws.map((raw) => slateOf(raw));
     const asked = slates.flatMap((slate, at) => slate.flatMap((address) => {
@@ -9889,7 +9960,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /** The slot `actorId` takes on the request ({@link ApprovalActors.takenSlot}), of those open to the caller. */
   private async slotTakenOn(
-    raw: any, actorId: string, context: ExecutionContext, slateOf: (raw: any) => string[] = pendingSlateOf,
+    raw: any, actorId: string, context: ExecutionContext, slateOf: (raw: any) => string[] = decidingSlateOf,
   ): Promise<string | undefined> {
     const caller = await this.actors.actingCaller(context);
     const [open] = await this.slatesOpenTo([raw], caller, slateOf);
@@ -10355,9 +10426,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     list.forEach((row, i) => { if (asEditor.has(row.id)) list[i] = requestRowAlone(row); });
     const raws = Array.isArray(rows) ? rows : [];
+    const openSlates = await this.slatesOpenTo(raws, caller);
     this.attachViewers(
-      list, context, caller, raws, await supersededReturnedIds(this.engine, raws), await this.slatesOpenTo(raws, caller),
-      await this.namedApproverFacts(raws, context, caller),
+      list, context, caller, raws, await supersededReturnedIds(this.engine, raws), openSlates,
+      await this.namedApproverFacts(raws, context, caller, openSlates, !!(filter?.object && filter.recordId)),
     );
     await attachCanRecallAsEditor(list, raws, mayRecallAsEditor);
     // [#43126] The runs behind the rows, read once for the page.
@@ -10715,9 +10787,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       await this.attachFlowSteps(row, labels, raw);
       await this.attachDecisionProgress(row, labels, raw);
     }
+    const openSlates = await this.slatesOpenTo([raw], caller);
     this.attachViewers(
-      [row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]), await this.slatesOpenTo([raw], caller),
-      await this.namedApproverFacts([raw], context, caller),
+      [row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]), openSlates,
+      await this.namedApproverFacts([raw], context, caller, openSlates, true),
     );
     await attachCanRecallAsEditor([row], [raw], mayRecallAsEditor);
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
@@ -10869,7 +10942,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person)
           && excluded !== undefined && !(person !== null && excluded.includes(person)),
         reassign_refused_user_id: refusedUserId,
-        reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId, excluded),
+        reassign_refused_user_ids: reassignRefusedUserIdsOf(
+          row.status, namedOnly ? decidingSlateOf(raws[i]) : pending, refusedUserId,
+          rescue && person !== null ? [...(excluded ?? []), person] : excluded),
         named_approvers_only: namedOnly,
         can_decide_as_standby: standby,
         can_override_reassign: rescue,
@@ -10883,20 +10958,30 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * `namedApproversOnly` and `standbyApprovers`, for {@link attachViewers}: the
    * doors' own questions, asked only of the rows that use the options. A
    * question that cannot be read offers nothing; the door says why.
+   *
+   * `openSlates` is {@link slatesOpenTo} of the same rows. `asksRescue` is false
+   * on a list that names no record, the inbox: whether somebody can still decide
+   * a request takes several reads each, so such a list does not ask, as it does
+   * not for `can_recall_as_editor`. It serves `can_override_reassign` only where
+   * the row says it all: somebody on the slate to hand the request on, and no
+   * stand-by approver.
    */
   private async namedApproverFacts(
     raws: readonly any[], context: ExecutionContext, caller: ActingCaller | null,
+    openSlates: readonly string[][], asksRescue: boolean,
   ): Promise<NamedApproverFacts[]> {
     const waiting = (raw: any): boolean => raw?.status === 'pending';
     const standbyOf = (raw: any): string[] => (waiting(raw) ? standbySlateOf(raw) : []);
+    const askedToHandOn = (raw: any): string[] => (waiting(raw) ? handingOnOf(raw) : []);
     const places = raws.some((raw) => standbyOf(raw).length) ? await this.slatesOpenTo(raws, caller, standbyOf) : [];
     return Promise.all(raws.map(async (raw, i): Promise<NamedApproverFacts> => {
-      const pending = pendingSlateOf(raw);
       const standby = !!caller && heldSlot(places[i] ?? [], caller.userId, caller) !== undefined
-        && heldSlot((await this.slatesOpenTo([raw], caller))[0]!, caller.userId, caller) === undefined;
+        && heldSlot(openSlates[i]!, caller.userId, caller) === undefined;
       const namedOnly = waiting(raw) && namedApproversOnly(raw);
-      const rescue = namedOnly && this.actors.isOverrideActor(context, raw.organization_id ?? null, pending)
-        && !await this.someoneCanDecide(raw).catch(() => true);
+      const handsOn = !!caller && heldSlot(askedToHandOn(raw), caller.userId, caller) !== undefined;
+      const rescue = namedOnly && (handsOn || this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingSlateOf(raw)))
+        && (handsOn && !standbyOf(raw).length
+          || asksRescue && await this.placesToHandOn(raw).then((slots) => slots.length > 0 || !pendingSlateOf(raw).length, () => false));
       return { namedOnly, standby, rescue };
     }));
   }

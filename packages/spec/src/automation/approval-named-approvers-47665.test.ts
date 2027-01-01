@@ -42,6 +42,13 @@ describe('[#47665] namedApproversOnly on an approval step', () => {
     expect(paths({ ...ON, ...beside, namedApproversOnly: false })).toEqual([]);
   });
 
+  it('tells the author of the pair with auto_approve what the other routes do', () => {
+    const [found] = issues({ ...ON, onEmptyApprovers: 'auto_approve' });
+    expect(found!.message).toMatch(/'admin_rescue' \(the default: .* may not decide it themselves\), 'fail', or 'fallback'/);
+    const help = String(ApprovalNodeConfigSchema.shape.namedApproversOnly.description);
+    for (const said of ['never to themselves', "'admin_rescue'", "'fallback'", "'fail'"]) expect(help).toContain(said);
+  });
+
   it('names every one of them at once', () => {
     expect(paths({ ...ON, escalation: escalation('auto_approve'), onEmptyApprovers: 'auto_approve', recallBy: 'record_editors' }).sort())
       .toEqual(['escalation.action', 'onEmptyApprovers', 'recallBy']);

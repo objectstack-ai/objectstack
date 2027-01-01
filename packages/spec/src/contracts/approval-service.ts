@@ -768,9 +768,15 @@ export interface ApprovalRequestRow {
    *   because a server that predates it does not send it.
    * - `can_override_reassign` — on a step with `namedApproversOnly`, the caller
    *   is an administrator and nobody the step names can decide the request any
-   *   more, so the reassign door lets them hand it to a person. `false` wherever
-   *   `can_override` already says so. Optional only because a server that
-   *   predates it does not send it.
+   *   more, so the reassign door lets them hand it to another person, never to
+   *   themselves. Also true for an administrator on the slate because the step
+   *   found nobody: their `can_act` is `false`, they hand the request on.
+   *   `false` wherever `can_override` already says so. Asked on a request read
+   *   by id and on a list of ONE record (`listRequests` with `object` and
+   *   `recordId`); a list that names no record, the inbox, serves `true` only
+   *   to an administrator on the slate of a request with no stand-by approver,
+   *   and asks for nobody else. Optional only because a server that predates
+   *   it does not send it.
    *
    * A caller who sees a request only through that rule is served its row
    * alone: `payload`, the record's title and every value read from the record
@@ -1385,7 +1391,9 @@ export interface ApprovalRecallInput {
   /**
    * The actor the recall is recorded against. On a `pending` request: the
    * submitter, a system context, a #3424 override actor, or, where the step
-   * says `recallBy: 'record_editors'`, a person who may edit the record. On a `returned`
+   * says `recallBy: 'record_editors'`, a person who may edit the record. While the
+   * request waits at a step with `namedApproversOnly: true`, a system context
+   * alone: the submitter and an override actor are refused. On a `returned`
    * request the submitter alone — see {@link IApprovalService.recall} for why
    * the two sets differ.
    */
@@ -1932,7 +1940,10 @@ export interface IApprovalService {
    *   edit the record at that moment, by the security service's judgement of
    *   an update of it (`viewer.can_recall_as_editor`): never an agent, a
    *   service principal, a guest or an external member. The submitter is then
-   *   told who took it back.
+   *   told who took it back. Where the step says `namedApproversOnly: true`
+   *   (`viewer.named_approvers_only`), a system context ALONE: the submitter
+   *   and an override actor are answered `403 FORBIDDEN`, and the schema
+   *   refuses `recallBy: 'record_editors'` beside it.
    * - `returned` (ADR-0044) — the submitter ALONE, and only on the LATEST
    *   `returned` request of its (run, node): they abandon the revision window
    *   instead of resubmitting, the request flips `returned → recalled`, and
@@ -1945,7 +1956,7 @@ export interface IApprovalService {
    * one on the `returned` arm. Its way out of `returned` is a system-context
    * {@link resubmit}, which opens the next round `pending`, again with no
    * submitter, where the `pending` arm's system context or override actor may
-   * recall it.
+   * recall it (the system context alone under `namedApproversOnly`).
    *
    * Every recall is asked of the decision admission the owning flow's
    * service registered ({@link registerDecisionAdmission}), as `recall`,

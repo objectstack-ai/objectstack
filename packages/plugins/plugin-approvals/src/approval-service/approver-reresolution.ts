@@ -103,6 +103,7 @@ import { stepApproversOf, type StepApprover } from './cross-organization-slots.j
 import { uid } from './ids.js';
 import { parseJson } from './parse-json.js';
 import { CLAIM_ATTEMPTS, claimTransition, LostTransitionClaim, type TransitionHost } from './request-transition.js';
+import { HANDING_ON_SNAPSHOT_KEY, handingOnOf } from './named-approvers.js';
 import { pendingSlateOf } from './rows.js';
 
 /** What `ApprovalService` hands this module: its own parts, none of them built here. */
@@ -236,7 +237,12 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const standIns = new Set<string>(Array.isArray(cfg[STAND_INS_SNAPSHOT_KEY]) ? cfg[STAND_INS_SNAPSHOT_KEY] : []);
   const people = pending.filter((slot) => !slot.includes(':') && !byHand.has(slot) && !standIns.has(slot));
   // An escalation that names a person asks that person, and a step that opened on the administrators asked no holder.
-  if (escalatedAt < 0 ? !people.length || cfg.__resolvedFrom?.['admin_rescue:reason'] : people.every((slot) => slot === escalateTo)) {
+  // [#47665] One that waits for them to hand it on, and not to decide it, is looked up: who the step names now decides it.
+  const handingOn = escalatedAt < 0 ? handingOnOf(raw) : [];
+  const waitsToBeHandedOn = handingOn.length > 0 && handingOn.length === pending.length;
+  if (waitsToBeHandedOn) {
+    // Asked below, once the look-up is ready.
+  } else if (escalatedAt < 0 ? !people.length || cfg.__resolvedFrom?.['admin_rescue:reason'] : people.every((slot) => slot === escalateTo)) {
     return unchanged;
   }
 
@@ -288,6 +294,31 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     }
     return all;
   };
+
+  if (waitsToBeHandedOn) {
+    const ofThisOne = (list: readonly StepApprover[]) => list.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec);
+    let found: LookedUp = await slateOf(ofThisOne(declared.approvers));
+    if (!slateNamesAPerson(found.slate) && cfg.onEmptyApprovers === 'fallback') found = await slateOfAnswerable(ofThisOne(declared.fallback));
+    if (!slateNamesAPerson(found.slate)) return unchanged;
+    const nodeConfig: Record<string, any> = structuredClone(stamped);
+    replaceSlots(nodeConfig, handingOn, found.groups, approved);
+    const asked = approvalsAskedAfter(
+      cfg, { ...nodeConfig.__approverGroups, ...found.takenOff }, Object.keys(found.takenOff), { kept: cfg[APPROVALS_ASKED_SNAPSHOT_KEY] },
+    );
+    if (asked) nodeConfig[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
+    // A place the people found cannot fill goes on waiting for somebody to be named.
+    const open = asked && openPlacesOf(nodeConfig);
+    const stay = open ? handingOn.filter((slot) => !found.slate.includes(slot)) : [];
+    if (open) fillPlaces(nodeConfig, open, stay);
+    nodeConfig[HANDING_ON_SNAPSHOT_KEY] = stay;
+    nodeConfig[STAND_INS_SNAPSHOT_KEY] = stay;
+    const next = [...found.slate, ...stay];
+    const slotOrigins = approverOriginsOnSlate(newOrigins, next);
+    nodeConfig[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
+    nodeConfig[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = originLabelsFor(newLabels, slotOrigins);
+    // An administrator the step names now decides it: that is news to them.
+    return { next, added: found.slate, changed: true, nodeConfig, unplaced: [], unheld };
+  }
 
   const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
   /** Its position is on the slate as an address, for its group: that slot already goes to whoever the record's company leads to. */
@@ -470,6 +501,8 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     { kept: cfg[APPROVALS_ASKED_SNAPSHOT_KEY] },
   );
   let replacedByOthers = false;
+  /** Which list the whole slate was replaced from, where the step's own entries lead to nobody. */
+  let insteadFrom: 'fallback' | 'administrators' | undefined;
   /** The open places are the fallback's own: they go to the administrators, not to the others of the fallback. */
   let shortOnFallback = onFallback;
   // A slot handed by hand to a position that has holders for the record is open: the step waits on them.
@@ -496,6 +529,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       next = [...new Set([...stay, ...found.slate])];
       fresh = Object.fromEntries(found.slate.filter((slot) => !stay.includes(slot)).map((slot) => [slot, found.groups[slot] ?? []]));
       replacedByOthers = true;
+      insteadFrom = instead?.from;
       // The slate that would have decided with these people on it is the one counted, as when a step opens.
       const counted = instead?.emptied ?? instead;
       if (!asked && counted) {
@@ -508,12 +542,16 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   }
 
   const nodeConfig = withNewSlots();
+  /** Administrators of a step left to the approvers it names: they hand it on, and do not decide it. */
+  const toHandOn = new Set<string>(handingOn);
+  if (insteadFrom === 'administrators') for (const slot of Object.keys(fresh)) toHandOn.add(slot);
   if (asked) {
     nodeConfig[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
     const open = openPlacesOf(nodeConfig);
     if (open) {
-      const instead = replacedByOthers && !shortOnFallback ? Object.keys(fresh)
-        : (await slateInstead(shortOnFallback)).slate.filter((slot) => !slot.includes(':'));
+      const others = replacedByOthers && !shortOnFallback ? undefined : await slateInstead(shortOnFallback);
+      const instead = others ? others.slate.filter((slot) => !slot.includes(':')) : Object.keys(fresh);
+      if (others?.from === 'administrators') for (const slot of instead) if (!next.includes(slot)) toHandOn.add(slot);
       // Somebody who approved already gives no second approval for the same place.
       const people = instead.filter((slot) => !approved.has(slot));
       fillPlaces(nodeConfig, open, people);
@@ -521,6 +559,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       next = [...new Set([...next, ...people])];
     }
   }
+  if (cfg.namedApproversOnly === true) nodeConfig[HANDING_ON_SNAPSHOT_KEY] = next.filter((slot) => toHandOn.has(slot));
   const added = next.filter((slot) => !pending.includes(slot));
   const groupsIn = (snapshot: SlotSnapshot) => JSON.stringify(next.map((slot) => openGroupsOf(snapshot, slot).sort()));
   if (!added.length && next.length === pending.length && groupsIn(cfg) === groupsIn(nodeConfig)) return { ...unchanged, unplaced };
@@ -571,9 +610,9 @@ async function reresolve(
         source: { object: 'sys_approval_request', id: raw.id },
         dedupKey: `approval-requested-${raw.id}-${approver}`,
         about: { object: String(raw.object_name), recordId: String(raw.record_id) },
-        text: (subject) => approvalNotificationText({
-          title: 'approvalRequestedTitle', body: 'approvalRequestedBody', params: subject,
-        }),
+        text: (subject) => approvalNotificationText((nodeConfig[HANDING_ON_SNAPSHOT_KEY] as string[] | undefined)?.includes(approver)
+          ? { title: 'approvalHandOnTitle', body: 'approvalHandOnBody', params: subject }
+          : { title: 'approvalRequestedTitle', body: 'approvalRequestedBody', params: subject }),
       });
     }
     await deps.notifier.clearActNoticesOfLeavers(raw.id, pendingSlateOf(raw), next);

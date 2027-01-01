@@ -10,8 +10,10 @@
  *   substitute, the submitter's recall) is refused with the option on, and
  *   works with it off;
  * - a request nobody on the step can decide any more can be reassigned by an
- *   administrator, to a person, and still not decided by one; a read that fails
+ *   administrator, to another person, and still not decided by one; a read that fails
  *   is never "nobody";
+ * - the administrators a step that finds nobody opens on hand it on, and
+ *   decide nothing;
  * - a stand-by approver is not asked, can open the request and ends the step,
  *   and may do nothing else;
  * - the served `viewer` offers each caller what the doors accept.
@@ -239,6 +241,125 @@ describe('namedApproversOnly and standbyApprovers on an approval step', () => {
       }
       await reassign(id, 'u_admin', 'u_zoe', ADMIN);
       expect((await rowOf(id)).pending_approvers).toBe('u_zoe');
+    });
+
+    it('a list that names no record asks nobody whether the step is stuck; the record\'s own list says it', async () => {
+      const { id, record_id } = await open([user('u_gone')], NAMED);
+      const at = async (filter: object) => (await svc.listRequests({ status: 'pending', ...filter }, as('u_admin', ADMIN))).find((r) => r.id === id) as any;
+      const reads = vi.spyOn(engine, 'find');
+      try {
+        expect((await at({})).viewer).toMatchObject({ named_approvers_only: true, can_override_reassign: false });
+        expect(reads.mock.calls.filter(([object, query]: any[]) => object === 'sys_user' && query?.fields?.includes('banned'))).toEqual([]);
+      } finally {
+        reads.mockRestore();
+      }
+      expect((await at({ object: 'purchase_order', recordId: record_id })).viewer).toMatchObject({ can_override_reassign: true });
+    });
+
+    it('it goes to somebody other than the person who reassigns it, whichever address of theirs is named', async () => {
+      const { id } = await open([user('u_gone')], NAMED);
+      const before = await rowOf(id);
+      for (const to of ['u_admin', 'u_admin@example.com', 'U_Admin@Example.com', 'position:chief']) {
+        const err = await refused(svc.reassign(id, { actorId: 'u_admin', to } as any, as('u_admin', ADMIN, ['chief'])));
+        expect(err.message, to).toMatch(/^VALIDATION_FAILED:/);
+        if (!to.includes(':')) expect(err.userMessage).toMatch(/somebody other than the person who reassigns it/);
+      }
+      expect(await rowOf(id)).toEqual(before);
+      expect((await viewerOf(id, as('u_admin', ADMIN))).reassign_refused_user_ids).toContain('u_admin');
+      const off = await open([user('u_gone')]);
+      await reassign(off.id, 'u_admin', 'u_admin', ADMIN);
+      expect((await rowOf(off.id)).pending_approvers).toBe('u_admin');
+    });
+  });
+
+  describe('[#47665] a step that finds nobody as it opens, under admin_rescue', () => {
+    const NOBODY = [position('nobody')];
+    const admin = as('u_admin', ADMIN);
+    const inInbox = async (id: string) => (await svc.listRequests({ approverId: 'u_admin', status: 'pending' }, admin)).find((r) => r.id === id) as any;
+
+    it('the administrators are told and hand it on; they decide nothing', async () => {
+      const { id, pending_approvers } = await open(NOBODY, NAMED);
+      expect(pending_approvers).toEqual(['u_admin']);
+      expect(sent.map((m) => [m.audience, m.payload.title])).toEqual([[['u_admin'], 'Choose an approver']]);
+      const offered = { can_act: false, can_send_back: false, can_override: false, can_override_approve: false, can_override_reassign: true };
+      expect(await viewerOf(id, admin)).toMatchObject(offered);
+      expect((await inInbox(id)).viewer).toMatchObject(offered);
+      for (const act of [decide(id, 'u_admin', 'approve', ADMIN), decide(id, 'u_admin', 'reject', ADMIN), decide(id, 'u_admin', 'approve'),
+        recall(id, 'u_admin', ADMIN), svc.sendBack(id, { actorId: 'u_admin' } as any, admin), svc.issueActionTokens(id, 'u_admin')]) {
+        expect((await refused(act)).message).toMatch(FORBIDDEN);
+      }
+      expect((await refused(reassign(id, 'u_admin', 'u_admin', ADMIN))).message).toMatch(/^VALIDATION_FAILED:/);
+
+      await reassign(id, 'u_admin', 'u_zoe', ADMIN);
+      expect((await rowOf(id)).pending_approvers).toBe('u_zoe');
+      expect(await actionOf(id, 'reassign')).toMatchObject({ actor_id: 'u_admin', reassign_from: 'u_admin', reassign_to: 'u_zoe', via_override: true });
+      expect(await inInbox(id)).toBeUndefined();
+      expect(await viewerOf(id, admin)).toMatchObject({ can_override_reassign: false });
+      await decide(id, 'u_zoe', 'approve');
+      expect((await rowOf(id)).status).toBe('approved');
+    });
+
+    it.each(['first_response', 'unanimous', 'quorum', 'per_group'])('with two administrators, one hands a %s step to the other, who decides it', async (behavior) => {
+      await engine.insert('sys_user_permission_set', { id: 'ups_two', user_id: 'u_ben', permission_set: 'organization_admin', organization_id: ORG }, { context: SYSTEM } as any);
+      try {
+        const { id, pending_approvers } = await open([{ ...position('nobody'), group: 'legal' }], { ...NAMED, behavior });
+        expect([...pending_approvers].sort()).toEqual(['u_admin', 'u_ben']);
+        await reassign(id, 'u_admin', 'u_ben', ADMIN);
+        expect((await rowOf(id)).pending_approvers).toBe('u_ben');
+        expect(await viewerOf(id, as('u_ben', ADMIN))).toMatchObject({ can_act: true, can_override_reassign: false });
+        await decide(id, 'u_ben', 'approve', ADMIN);
+        expect((await rowOf(id)).status).toBe('approved');
+      } finally {
+        await engine.delete('sys_user_permission_set', { where: { id: 'ups_two' }, context: SYSTEM } as any);
+      }
+    });
+
+    it('a stand-by approver still decides it, and then there is nothing to hand on', async () => {
+      const { id } = await open(NOBODY, { ...NAMED, standbyApprovers: [user('u_sam')] });
+      expect((await refused(reassign(id, 'u_admin', 'u_zoe', ADMIN))).message).toMatch(FORBIDDEN);
+      expect(await viewerOf(id, admin)).toMatchObject({ can_act: false, can_override_reassign: false });
+      await decide(id, 'u_sam', 'approve');
+      expect((await rowOf(id)).status).toBe('approved');
+      const away = await open(NOBODY, { ...NAMED, standbyApprovers: [user('u_gone')] });
+      await reassign(away.id, 'u_admin', 'u_zoe', ADMIN);
+      expect((await rowOf(away.id)).pending_approvers).toBe('u_zoe');
+    });
+
+    it('an administrator the step names as a stand-by approver decides as one', async () => {
+      const { id } = await open(NOBODY, { ...NAMED, standbyApprovers: [user('u_admin')] });
+      expect(await viewerOf(id, admin)).toMatchObject({ can_act: false, can_decide_as_standby: true });
+      await decide(id, 'u_admin', 'approve', ADMIN);
+      expect(await actionOf(id, 'approve')).toMatchObject({ via_standby: true, via_override: false });
+    });
+
+    it('standing in for a part of the step, they hand on that part alone', async () => {
+      const { id, pending_approvers } = await open([user('u_ann', 'legal'), user('u_eng', 'tech')], {
+        ...NAMED, behavior: 'per_group', excludeUsersInFields: ['engineer'],
+      });
+      expect(pending_approvers).toEqual(['u_ann', 'u_admin']);
+      await decide(id, 'u_ann', 'approve');
+      expect((await refused(decide(id, 'u_admin', 'approve', ADMIN))).message).toMatch(FORBIDDEN);
+      await reassign(id, 'u_admin', 'u_zoe', ADMIN);
+      expect((await rowOf(id)).pending_approvers).toBe('u_zoe');
+      await decide(id, 'u_zoe', 'approve');
+      expect((await rowOf(id)).status).toBe('approved');
+      const early = await open([user('u_ann', 'legal'), user('u_eng', 'tech')], {
+        ...NAMED, behavior: 'per_group', excludeUsersInFields: ['engineer'],
+      });
+      await reassign(early.id, 'u_admin', 'u_zoe', ADMIN);
+      expect((await rowOf(early.id)).pending_approvers).toBe('u_ann,u_zoe');
+      expect((await refused(reassign(early.id, 'u_admin', 'u_ben', ADMIN))).message).toMatch(FORBIDDEN);
+    });
+
+    it('a stored name written into the config is dropped, and with the option off they decide as before', async () => {
+      const { id } = await open([user('u_ann')], { __handingOn: ['u_ann'] });
+      await decide(id, 'u_ann', 'approve');
+      const off = await open(NOBODY);
+      expect((await rowOf(off.id)).node_config_json).not.toContain('__handingOn');
+      expect(sent.map((m) => m.payload.title)).toContain('Approval requested');
+      expect((await inInbox(off.id)).viewer).toMatchObject({ can_act: true, can_override_reassign: false });
+      await decide(off.id, 'u_admin', 'approve', ADMIN);
+      expect(await actionOf(off.id, 'approve')).toMatchObject({ acted_as: 'u_admin', via_override: false });
     });
   });
 
