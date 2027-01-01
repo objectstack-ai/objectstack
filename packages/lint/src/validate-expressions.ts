@@ -571,9 +571,9 @@ function buildFieldTypeIndex(objects: AnyRec[], servedObjects: AnyRec[] = []): M
  */
 export function gridColumnHeadersOf(stack: AnyRec): (name: string | undefined) => GridColumnHeader {
   const { objects: servedObjects, tied } = objectsAsServed(stack);
-  const fields = buildFieldIndex(servedObjects);
-  const types = buildFieldTypeIndex(objectsWithoutTiedFields({ objects: servedObjects, tied }), servedObjects);
-  return (name) => ({ name, fields: name ? fields.get(name) : undefined, types: name ? types.get(name) : undefined });
+  const fieldIndex = buildFieldIndex(servedObjects);
+  const fieldTypeIndex = buildFieldTypeIndex(objectsWithoutTiedFields({ objects: servedObjects, tied }), servedObjects);
+  return (name) => ({ name, fields: name ? fieldIndex.get(name) : undefined, types: name ? fieldTypeIndex.get(name) : undefined });
 }
 
 /**
