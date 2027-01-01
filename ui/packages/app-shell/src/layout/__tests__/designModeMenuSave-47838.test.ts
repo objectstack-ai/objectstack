@@ -9,6 +9,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
+// Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 import { translateApp } from '@objectstack/spec/system';
 import { resolveNavItemLabel } from '@object-ui/layout';
 import { insertEntry, patchEntry, type Menu, type MenuEntry } from '../designModeMenuModel';
