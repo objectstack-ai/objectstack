@@ -4464,7 +4464,7 @@ export class ObjectStackProtocolImplementation implements
      * package that neither holds nor ships a held name is refused `409`
      * (`not-held-by-qualifier`), and a type not addressed by package `400`.
      */
-    async auditMetaItem(request: Parameters<typeof auditMetaItem>[1]): ReturnType<typeof auditMetaItem> {
+    async auditMetaItem(request: { type: string; name: string; limit?: number; packageId?: string }): ReturnType<typeof auditMetaItem> {
         // [#25467 E1] The body moved to `protocol-meta-audit-ui-view.ts`; it reaches this class through `protocol-host.ts`.
         return auditMetaItem(protocolHost(this), request);
     }
