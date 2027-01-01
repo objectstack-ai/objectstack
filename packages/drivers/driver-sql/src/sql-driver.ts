@@ -5515,10 +5515,8 @@ export class SqlDriver implements IDataDriver {
   /**
    * Diff one table's expected index set against the physical one (#3728).
    *
-   * Kept separate from {@link diffManagedTable} because it needs a second
-   * introspection round-trip (indexes, not columns) and two inputs the column
-   * differ has no use for: the object's declared `indexes[]` and its tenant
-   * column.
+   * Separate from {@link diffManagedTable}: it needs a second round-trip, and
+   * the object's declared `indexes[]` and tenant column.
    *
    * [ADR-0131 D1] `tenantColumnNotNull` and {@link isTenantKeyCertified} are
    * the two witnesses that the tenant column holds no NULL here, which is what
@@ -5534,11 +5532,13 @@ export class SqlDriver implements IDataDriver {
     tenantColumnNotNull = false,
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
+    const readLogger = () => this.logger;
     const readRuntimeCreatedIndexes = () => this.runtimeCreatedIndexes;
     const host: ThisParameterType<typeof detectTableIndexDrift> = {
       applyNullSafeUniquePreflight: (...a) => this.applyNullSafeUniquePreflight(...a),
       introspectIndexes: (...a) => this.introspectIndexes(...a),
       isTenantKeyCertified: (...a) => this.isTenantKeyCertified(...a),
+      get logger() { return readLogger(); },
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       get runtimeCreatedIndexes() { return readRuntimeCreatedIndexes(); },
     };

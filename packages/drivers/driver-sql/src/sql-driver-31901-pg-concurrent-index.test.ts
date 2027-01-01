@@ -21,6 +21,8 @@
  *     one wait, not one wait per index. The window closes itself when the
  *     bound has passed, and an operator's run (`flushDeferredSchemaDdl`,
  *     `applyMigrationEntries`) closes it at entry and waits for itself;
+ *   - the drift report lists an INVALID index as one to build, and says nothing
+ *     of one another session is building (#47036);
  *   - CONTROL: a table the sync creates, and every other dialect, keep the
  *     plain path byte for byte.
  *
@@ -33,6 +35,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import knexFactory, { type Knex } from 'knex';
 import { SqlDriver, expectedIndexes } from '../src/index.js';
+import { indexesBeingBuilt } from './pg-invalid-index.js';
 import { declareDialectCell, dialectCell, MYSQL_CELL, PG_CELL, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const JOB = 'os31901_job';
@@ -315,6 +318,133 @@ function declarePostgresPins(cell: DialectCell): void {
         expect(err[LOCK_WAIT_REFUSAL]).toBe(true);
         expect(err.message).toContain(`Migration of table '${JOB}' timed out after 1.5s waiting for a PostgreSQL lock`);
         expect((err.cause as any)?.code ?? (err.cause as any)?.cause?.code).toBe('55P03');
+      }, 20_000);
+    });
+
+    describe('the drift report on an INVALID index (#47036)', () => {
+      const NAMED = { name: 'os31901_by_stage', fields: ['stage'] };
+      const drift = (indexes: any[]): Promise<any[]> => driver.detectManagedDrift([objectOf(JOB, indexes) as any]);
+      /** Hold every concurrent build: an older snapshot on another table. */
+      const withAnOlderTransaction = async <T,>(work: () => Promise<T>): Promise<T> => {
+        const reader = await other.transaction({ isolationLevel: 'repeatable read' });
+        try {
+          await reader.raw('select count(*) from ??', [TASK]);
+          return await work();
+        } finally {
+          await reader.commit();
+        }
+      };
+      /** What a build that gave up waiting leaves behind. */
+      const leaveInvalid = async (name: string, column: string, unique = ''): Promise<void> => {
+        await withAnOlderTransaction(async () => {
+          const builder = knexFactory({ ...(cell.config() as any), pool: { min: 1, max: 1 } });
+          try {
+            await builder.raw(`set lock_timeout = '200ms'`);
+            await expect(builder.raw(`create ${unique} index concurrently ?? on ?? (??)`, [name, JOB, column])).rejects.toMatchObject({ code: '55P03' });
+          } finally {
+            await builder.destroy();
+          }
+        });
+        expect(await indexState(name)).toEqual({ valid: false });
+      };
+
+      beforeEach(async () => {
+        await driver.initObjects([objectOf(JOB) as any, objectOf(TASK) as any]);
+        await seed(knex, JOB);
+      });
+
+      it('lists it as one to build, says a UNIQUE one is not enforced, and the apply leaves nothing to report', async () => {
+        const [plain, unique] = [nameOf(JOB, BY_STAGE), nameOf(JOB, UNIQUE_CODE)];
+        await leaveInvalid(plain, 'stage');
+        await leaveInvalid(unique, 'code', 'unique');
+
+        const entries = await drift([BY_STAGE, UNIQUE_CODE]);
+        const entry = (name: string) => entries.find((e) => e.op.indexName === name);
+        expect(entries).toHaveLength(2);
+        for (const name of [plain, unique]) {
+          expect(entry(name)).toMatchObject({ category: 'safe', actual: '(invalid)', op: { type: 'create_index' } });
+          expect(entry(name).applyLimit).toBeUndefined();
+        }
+        expect(entry(unique).message).toContain('NOT enforced yet');
+        expect(entry(plain).message).not.toContain('enforced');
+
+        const { applied, skipped } = await driver.applyMigrationEntries(entries);
+        expect([applied.length, skipped.length]).toEqual([2, 0]);
+        expect([await indexState(plain), await indexState(unique)]).toEqual([{ valid: true }, { valid: true }]);
+        expect(await hasConstraint(JOB, unique)).toBe(true);
+        expect(await drift([BY_STAGE, UNIQUE_CODE])).toEqual([]);
+      }, 20_000);
+
+      it('a UNIQUE one over duplicate rows is reported blocked, as an absent one is', async () => {
+        await leaveInvalid(nameOf(JOB, UNIQUE_CODE), 'code', 'unique');
+        await other(JOB).where({ id: `${JOB}_1` }).update({ stage: 'twice' });
+        // The INVALID index may already refuse new duplicates, so they come in past it.
+        await other.raw(`update pg_index set indisready = false where indexrelid = ?::regclass`, [nameOf(JOB, UNIQUE_CODE)]);
+        await other(JOB).where({ id: `${JOB}_1` }).update({ code: 'c0' });
+        const [entry] = await drift([UNIQUE_CODE]);
+        expect(entry).toMatchObject({ category: 'destructive', op: { type: 'create_index' }, uniqueConflict: { groups: 1, rows: 2 } });
+      });
+
+      it('one under a name the driver does not give is listed with the statement that drops it, and kept', async () => {
+        for (const [declared, unique] of [[NAMED, ''], [{ ...NAMED, name: 'os31901_by_code', fields: ['code'], unique: true }, 'unique']] as const) {
+          await leaveInvalid(declared.name, declared.fields[0], unique);
+          const entries = await drift([declared]);
+          expect(entries).toHaveLength(1);
+          expect(entries[0].applyLimit).toBeTruthy();
+          expect(entries[0].message).toContain(`DROP INDEX CONCURRENTLY "${declared.name}"`);
+
+          // Neither the apply nor a start fails on it, and neither calls it built.
+          expect((await driver.applyMigrationEntries(entries)).applied).toEqual([]);
+          await driver.initObjects([objectOf(JOB, [declared]) as any]);
+          expect(await indexState(declared.name)).toEqual({ valid: false });
+
+          await other.raw('drop index ??', [declared.name]);
+          expect((await driver.applyMigrationEntries(await drift([declared]))).applied).toHaveLength(1);
+          expect(await drift([declared])).toEqual([]);
+        }
+      }, 20_000);
+
+      it('one nothing declares is still an orphan to drop', async () => {
+        await leaveInvalid(nameOf(JOB, BY_STAGE), 'stage');
+        expect((await drift([])).map((e) => [e.category, e.op.type])).toEqual([['destructive', 'drop_index']]);
+      });
+
+      it('one that another session is building is neither reported nor dropped nor built twice', async () => {
+        const name = nameOf(JOB, BY_STAGE);
+        const builder = knexFactory(cell.config() as any);
+        try {
+          // Handed out in an object: a bare promise would be awaited with the reader still open.
+          const { running } = await withAnOlderTransaction(async () => {
+            const running = builder.raw('create index concurrently ?? on ?? (stage)', [name, JOB]).then(() => 'built');
+            for (let i = 0; i < 100 && (await indexState(name)) === null; i++) await new Promise((r) => setTimeout(r, 20));
+            expect(await indexState(name)).toEqual({ valid: false });
+
+            // Declared, declared with another key, and not declared at all.
+            expect(await drift([BY_STAGE])).toEqual([]);
+            expect(logged(log.warn)).toContain(`index '${name}' on '${JOB}' is being built by another session`);
+            expect(await drift([{ name, fields: ['stage', 'code'] }])).toEqual([]);
+            expect(await drift([])).toEqual([]);
+
+            // A role that may not read the builder's statistics sees it all the same.
+            const seen = await other.transaction(async (trx) => {
+              await trx.raw('set local role pg_read_all_data');
+              const [hidden] = (await trx.raw('select index_relid from pg_stat_progress_create_index where datname = current_database()')).rows;
+              return { hidden: hidden.index_relid, names: await indexesBeingBuilt((sql, b) => trx.raw(sql, b as any) as any, JOB) };
+            });
+            expect(seen).toEqual({ hidden: null, names: new Set([name]) });
+
+            // A start that wants the same index leaves it to that build, and does not wait.
+            ddl.length = 0;
+            await driver.initObjects([objectOf(JOB, [BY_STAGE]) as any]);
+            expect(ddl.filter((s) => /index/i.test(s))).toEqual([]);
+            return { running };
+          });
+          expect(await running).toBe('built');
+        } finally {
+          await builder.destroy();
+        }
+        expect(await indexState(name)).toEqual({ valid: true });
+        expect(await drift([BY_STAGE])).toEqual([]);
       }, 20_000);
     });
 
