@@ -96,6 +96,30 @@ export interface IHttpRequest {
      * absent — never substitute a header for it silently, and never fall open.
      */
     remoteAddress?: string;
+
+    /**
+     * The id of this request: the caller's own `X-Request-Id` when it is a
+     * valid one, otherwise an id the transport made. The same value is on the
+     * response header, so a handler that logs or stores it records what the
+     * caller can quote.
+     *
+     * A transport that provides it sets it on EVERY request it builds, and is
+     * the only maker: a consumer that finds it reads it and makes no second
+     * one. It correlates, it does not identify: a caller can choose it, so
+     * never authorize or de-duplicate by it.
+     *
+     * Optional because not every transport makes one. Where it is absent,
+     * record none rather than inventing one.
+     */
+    requestId?: string;
+}
+
+/** How a transport names and makes request ids: {@link IHttpServer.configureRequestId}. */
+export interface RequestIdOptions {
+    /** Response header the id is sent on. Default `X-Request-Id`. */
+    header?: string;
+    /** Makes an id for a request that brought no valid one. */
+    generate?: () => string;
 }
 
 /**
@@ -444,6 +468,20 @@ export interface IHttpServer {
      * @param handler - The handler to invoke for otherwise-unmatched requests
      */
     setFallbackHandler?(handler: RouteHandler): void;
+
+    /**
+     * Change how this transport names and makes request ids
+     * ({@link IHttpRequest.requestId}), for every route it serves. Read per
+     * request, so it may be called at any moment after boot; an option left
+     * out keeps its current value.
+     *
+     * Present iff the transport sets `requestId` itself. Feature-detected with
+     * `typeof server.configureRequestId === 'function'`: a consumer holding
+     * these options (the runtime dispatcher's `observability` config) hands
+     * them over here, and on a transport without it applies them to its own
+     * routes only.
+     */
+    configureRequestId?(options: RequestIdOptions): void;
 
     /**
      * Register a RESPONSE OBSERVER: a callback the transport invokes once per

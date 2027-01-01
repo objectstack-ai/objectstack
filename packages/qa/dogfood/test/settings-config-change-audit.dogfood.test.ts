@@ -225,4 +225,55 @@ describe('#8145: a settings write reaches sys_audit_log as config_change', () =>
     const body = (await res.json()) as any;
     expect(body.data.values.workspace_name.value).toBe(WORKSPACE_NAME);
   });
+
+  // ── C. Both ledgers name the request ─────────────────────────────────────
+
+  it('[#46348] a change and a reset record the id of their request on both ledgers, the id the answer carries', async () => {
+    const write = async (value: string | null, sent?: string): Promise<string> => {
+      const res = await stack.raw('/api/settings/branding', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(sent ? { 'X-Request-Id': sent } : {}),
+        },
+        body: JSON.stringify({ workspace_name: value }),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return String(res.headers.get('x-request-id'));
+    };
+
+    const MINTED = /^req_[0-9a-f]{32}$/;
+    const set = await write('Named by the caller', 'caller-46348-set');
+    expect(set).toBe('caller-46348-set');
+    const unsent = await write('Named by the server');
+    // Longer than the 128 characters `request_id` holds: replaced whole, so
+    // the audit keeps its row.
+    const over = await write('Sent 129 characters', 'a'.repeat(129));
+    const wayOver = await write('Sent 200 characters', 'b'.repeat(200));
+    for (const id of [unsent, over, wayOver]) expect(id).toMatch(MINTED);
+    const reset = await write(null, 'caller-46348-reset');
+
+    const expected = [
+      [set, 'set'], [unsent, 'set'], [over, 'set'], [wayOver, 'set'], [reset, 'reset'],
+    ];
+    await waitForRows(
+      () => findRows(ql, 'sys_setting_audit', { request_id: reset }),
+      (r) => r.length >= 1,
+      'expected the reset to name its request in sys_setting_audit',
+    );
+    for (const [id, action] of expected) {
+      const rows = await findRows(ql, 'sys_setting_audit', { request_id: id });
+      expect(rows.map((r) => r.action), id).toEqual([action]);
+    }
+    const ledger = await waitForRows(
+      () => findRows(ql, 'sys_audit_log', { action: 'config_change' }),
+      (rows) => rows.some((r) => JSON.parse(String(r.metadata)).requestId === reset),
+      'expected the reset to name its request in sys_audit_log',
+    );
+    for (const [id, action] of expected) {
+      const events = ledger.map((r) => JSON.parse(String(r.metadata))).filter((m) => m.requestId === id);
+      expect(events.map((m) => m.event), id).toEqual([`settings.${action}`]);
+    }
+  }, 30_000);
 });

@@ -560,6 +560,8 @@ export class SettingsServicePlugin implements Plugin {
             // both aggregates so either kind of declared gate resolves.
             permissions: [...(context.systemPermissions ?? []), ...(context.permissions ?? [])],
             enforced: true,
+            // The id the transport gave this request, for the two audit rows.
+            ...(req.requestId ? { requestId: req.requestId } : {}),
             ...(authGate ? { authGate } : {}),
           };
         } catch (err) {

@@ -1359,10 +1359,10 @@ The request id travels as a **response header**, not as a body field. ⛔ Neithe
 carries `requestId`, and no writer puts one there — a client reading `body.requestId` or
 `body.error.requestId` gets `undefined` on every route.
 
-**Composition:** the id is attached by the observability instrumentation wrapper. A
-deployment that does not compose it emits no id at all; one that does echoes a **valid
-inbound** `X-Request-Id` and otherwise mints `req_<hex>`. The header name is configurable
-(`observability.requestIdHeader`), defaulting to `X-Request-Id`.
+**Composition:** the standard HTTP server (`@objectstack/plugin-hono-server`) and an app
+built with `createHonoApp` (`@objectstack/hono`) give every request one id, whichever plugin serves the route: it echoes a **valid inbound**
+`X-Request-Id` and otherwise mints `req_<hex>`. The header name is configurable
+on the standard server (`observability.requestIdHeader`), defaulting to `X-Request-Id`.
 
 **Request:**
 ```http
@@ -1382,8 +1382,8 @@ Content-Type: application/json
 { "object": "account", "id": "acc_124", "record": { "...": "..." } }
 ```
 
-⚠️ An inbound id is **validated** before it is echoed: a value that is empty, over-long or
-outside the accepted character set is discarded and a fresh `req_<hex>` is minted instead.
+⚠️ An inbound id is **validated** before it is echoed: a value that is empty, longer than
+128 characters or outside the accepted character set is discarded and a fresh `req_<hex>` is minted instead.
 Do not assume the id you sent is the id that was logged — read it back off the response.
 
 ```javascript

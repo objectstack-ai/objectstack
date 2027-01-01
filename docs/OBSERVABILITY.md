@@ -8,8 +8,13 @@
 
 `createDispatcherPlugin` automatically instruments every route it mounts with:
 
-- **Request id** propagation: honors incoming `X-Request-Id` (or mints `req_<uuid>`); echoes on the response.
-- **Error reporting** for 5xx (handler-thrown or via `errorResponseBase` side channel).
+- **Error reporting** for 5xx (handler-thrown or via `errorResponseBase` side channel), with the request id attached.
+
+**The request id** is made once per request at the **transport**, for every
+route it serves: an incoming `X-Request-Id` is honored when valid, otherwise
+`req_<uuid>` is minted, and the answer carries it. On a transport that makes
+none (one without `IHttpServer.configureRequestId`), the dispatcher makes one
+for its own routes only.
 
 **`http_requests_total{method,route,status}`** (1 per request) and
 **`http_request_duration_ms{method,route}`** are emitted at the **transport**,
@@ -251,7 +256,8 @@ export const ddReporter: ErrorReporter = {
 ## Request id correlation
 
 Every response gets `X-Request-Id` (configurable header name). Handlers can
-read it via `req.requestId`. Plug it into your structured logger:
+read it via `req.requestId`, and a settings change or reset stores it in its
+audit rows. Plug it into your structured logger:
 
 ```ts
 const handler = async (req, res) => {
@@ -262,7 +268,9 @@ const handler = async (req, res) => {
 ```
 
 The incoming header is validated against `^[A-Za-z0-9._:-]+$` and length
-≤ 200; malformed ids are silently replaced with a freshly-minted one. This
+≤ 128, the width of the columns that store it; a malformed or longer id is
+replaced whole with a freshly-minted one, never cut. The value of a custom
+`generateRequestId` is held to the same rule. This
 prevents log/header injection (`X-Request-Id: \r\nSet-Cookie: ...`).
 
 ## W3C Trace Context

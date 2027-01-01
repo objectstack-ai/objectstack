@@ -105,10 +105,16 @@ export interface DispatcherPluginConfig {
      *   - `generateRequestId`: customize the format of minted request
      *     ids (default: `req_<uuid>` via `crypto.randomUUID`). The
      *     incoming `X-Request-Id` header is honored when present and
-     *     well-formed, regardless of this setting.
+     *     well-formed, regardless of this setting. A generated value that
+     *     is not a valid id (128 characters at most, `A-Za-z0-9._:-`) gives
+     *     way to the default.
      *
      *   - `requestIdHeader`: response header name to echo the id back
      *     on. Defaults to `X-Request-Id`.
+     *
+     *     These two apply to every route of a transport that makes the ids
+     *     itself (`IHttpServer.configureRequestId`), and to this plugin's own
+     *     routes on one that does not.
      */
     observability?: {
         metrics?: MetricsRegistry;
@@ -1057,6 +1063,14 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             const generateRequestId = config.observability?.generateRequestId;
             const requestIdHeader =
                 config.observability?.requestIdHeader ?? 'X-Request-Id';
+            // The transport makes every request's id where it can
+            // (`IHttpServer.configureRequestId`), so these two options are its
+            // to apply, to every route and not this plugin's alone. On a
+            // transport without the member the wrapper below makes the ids.
+            (server as IHttpServer).configureRequestId?.({
+                header: config.observability?.requestIdHeader,
+                generate: generateRequestId,
+            });
 
             /**
              * Wrap the IHttpServer so every route registration is

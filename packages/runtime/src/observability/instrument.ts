@@ -72,7 +72,8 @@ export interface InstrumentOptions {
  * Wrap an HTTP route handler with the runtime's standard observability
  * lifecycle:
  *
- *   1. Resolve a request id from incoming `X-Request-Id` (or mint one).
+ *   1. Take the request id the transport made, or resolve one from incoming
+ *      `X-Request-Id` (or mint one) on a transport that makes none.
  *   2. Set the request id on `req.requestId` and response header.
  *   3. Time the handler.
  *   4. Emit the `http_requests_total{method,route,status}` counter and the
@@ -106,7 +107,12 @@ export function instrumentRouteHandler(
     const emitHttpRequestDurationMs = opts.emitHttpRequestDurationMs ?? true;
 
     return async (req: any, res: any) => {
-        const requestId = resolveRequestId(req?.headers, generateRequestId);
+        // The transport's id when it made one (`IHttpRequest.requestId`): one
+        // request has one id. Otherwise this wrapper is the maker.
+        const requestId: string =
+            typeof req?.requestId === 'string' && req.requestId
+                ? req.requestId
+                : resolveRequestId(req?.headers, generateRequestId);
         try {
             (req as any).requestId = requestId;
         } catch {
