@@ -1484,6 +1484,7 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     mobile_fullscreen: _mobileFullscreen,
     dependentValues,
     dependsOnLabels,
+    contextRecord,
     emptyHint,
     onInvalidInputChange,
     onAutofill,
@@ -1533,6 +1534,8 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     // would spread an unknown handler onto its DOM (objectstack#27483).
     ...(INVALID_INPUT_REPORTING_WIDGET_TYPES.has(normalizedType) ? { onInvalidInputChange } : {}),
     ...(SIBLING_READING_WIDGET_TYPES.has(normalizedType) ? { dependentValues } : {}),
+    // A line grid's column conditions read this form as `parent` (objectstack#47790).
+    ...(normalizedType === 'grid' ? { contextRecord } : {}),
     // Only a relationship pick fills sibling fields (`lookupAutofill`); every
     // other widget would spread an unknown handler onto its DOM. A create-only
     // writer gets it where the call site handed one, on a create form alone.
@@ -4830,6 +4833,10 @@ ComponentRegistry.register('form',
                   // entries its own `dependsOn` names, and one stable
                   // reference keeps the widget's memo deps from thrashing.
                   dependsOnLabels: fieldLabelByName,
+                  // The record this form's own rules are judged on, so a grid's
+                  // column and a field beside it read one header. Live, unsaved
+                  // edits included. Forwarded to the line grid only.
+                  contextRecord: ruleRecord,
                   // The validation slot the widget props contract has declared
                   // all along and nobody produced (objectui#3222). Spelled
                   // `error` because that is what `@objectstack/spec/ui`'s

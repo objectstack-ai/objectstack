@@ -59,7 +59,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "Archivo del sistema",
     pluralLabel: "Archivos del sistema",
-    description: "Metadatos de archivos del servicio de almacenamiento (correspondencia fileId ↔ key)",
+    description: "Archivos que conserva el servicio de almacenamiento: los datos de cada archivo y dónde está guardado su contenido.",
     fields: {
       id: {
         label: "ID de archivo"

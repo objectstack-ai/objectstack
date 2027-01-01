@@ -506,11 +506,18 @@ describe('[#46821] an id over a number key, with no server', () => {
     for (const client of ['mssql', 'oracledb'] as const) await expect(over(client, { id: NUMBER[client] }).filter('id', true), client).resolves.toBeUndefined();
   });
 
-  it('a filter on another field of a table asks its types for nothing more than before', async () => {
+  it('a filter on a number, by key or not, asks the types of a table for nothing', async () => {
     const { host, raw } = over('pg', { id: NUMBER.pg, n: { type: 'varchar' } });
-    await primeKeyColumnTypes(host, 'ext', { n: 'abc', id: '5' });
-    await primeKeyColumnTypes(host, 'ext', { id: { $contains: 'abc' } });
+    await primeKeyColumnTypes(host, 'ext', { n: 5, id: '5' });
     expect(raw).not.toHaveBeenCalled();
+  });
+
+  // [#45994] The column may be one that is no text, which `LIKE` cannot read, or the bits of one.
+  it.each([{ n: 'abc' }, { id: { $contains: 'abc' } }])('a filter that looks for a text asks them once: %j', async (where) => {
+    const { host, raw } = over('pg', { id: NUMBER.pg, n: { type: 'varchar' } });
+    await primeKeyColumnTypes(host, 'ext', where);
+    await primeKeyColumnTypes(host, 'ext', where);
+    expect(raw).toHaveBeenCalledTimes(1);
   });
 
   it('PostgreSQL\'s own error over a number stays unclaimed after the statement: it names no column', () => {

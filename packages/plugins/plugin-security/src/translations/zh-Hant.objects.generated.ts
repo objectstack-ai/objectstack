@@ -108,7 +108,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "業務單位",
-        help: "指派層級的 BU 錨點：此職位指派適用的範圍。作為 readScope/writeScope 的深度錨點、委派管理邊界與稽核事實。空值 = 無業務單位：深度適用於該人員自己所屬的業務單位；委派管理員「必須」將指派錨定在自己的子樹內。"
+        help: "此職位在哪個業務單位生效。如果職位的權限依業務單位限定可檢視和修改的記錄，就以這個業務單位為準；為空時，以該人員所屬的業務單位為準。委派管理員必須選擇自己管理的業務單位。仍被職位指派使用的業務單位無法刪除，需先把這些指派移到其他業務單位或刪除。"
       },
       organization_id: {
         label: "組織",

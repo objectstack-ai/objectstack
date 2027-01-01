@@ -1697,7 +1697,7 @@ const ar = {
     related: "ذات صلة",
     relatedRecords: "{{count}} سجلات",
     relatedRecordOne: "{{count}} سجل",
-    noRelatedRecords: "لا توجد سجلات ذات صلة",
+    noRelatedRecords: "لا توجد سجلات يمكنك رؤيتها",
     loading: "جارٍ التحميل…",
     copyToClipboard: "نسخ إلى الحافظة",
     copied: "تم النسخ!",
@@ -4916,7 +4916,7 @@ const ar = {
     yourApps: "تطبيقاتك",
     showMoreApps: "المزيد",
     showLess: "عرض أقل",
-    continueEmpty: "ستظهر هنا العناصر التي تفتحها.",
+    continueEmpty: "ستظهر هنا السجلات التي تفتحها.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

@@ -325,7 +325,7 @@ describe('WorkbenchHomePage', () => {
     expect(screen.queryByTestId('workbench-dock-all-apps')).not.toBeInTheDocument();
   });
 
-  it('from 1024 px up the recent rows sit on the right of the activity feed, and nothing is drawn before the first one (objectstack#46560)', () => {
+  it('from 1024 px up the recent rows sit on the right of the activity feed, and so does its empty line before the first one (objectstack#46560, #47340)', () => {
     setViewportWidth(1024);
     viewer.activityReadable = true;
     const { unmount } = render(<WorkbenchHomePage />);
@@ -337,7 +337,9 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(Array.from(screen.getByTestId('workbench-activity-line').children).map((n) => n.getAttribute('data-testid'))).toEqual([
       'home-activity',
+      'home-recent',
     ]);
+    expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
   });
 
   describe('「Recent」 lists no object and no list view: an app’s menu opens them in one click (objectstack#47340)', () => {
@@ -364,10 +366,19 @@ describe('WorkbenchHomePage', () => {
       expect(rowTypes()).toEqual(['record', 'record']);
     });
 
-    it('with nothing else opened the section is not drawn, as before the first item (objectstack#46560)', () => {
-      setViewportWidth(1024);
+    it.each([767, 1024])('%i px: with nothing else opened the section says what will show up there', (width) => {
+      setViewportWidth(width);
       recentFixture = [OBJECT, VIEW];
       render(<WorkbenchHomePage />);
+      expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
+      expect(screen.queryByTestId('home-recent-row')).not.toBeInTheDocument();
+    });
+
+    it('between a phone and the desktop home an empty list draws nothing either: the sidebar has Recent there', () => {
+      setViewportWidth(DOCK_WIDTH);
+      recentFixture = [];
+      render(<WorkbenchHomePage />);
+      expect(screen.getByTestId('workbench-today')).toBeInTheDocument();
       expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
     });
   });
@@ -533,16 +544,17 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-work-summary')).not.toHaveTextContent('«home.summary.approvals»');
   });
 
-  it('draws no 「Recent」 strip on a phone until there is a recent item', () => {
+  it('on a phone, before the first recent item, 「Recent」 says what will show up there (objectstack#47340)', () => {
     recentFixture = [];
     setViewportWidth(767);
     render(<WorkbenchHomePage />);
-    expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
     expect(sectionOrder()).toEqual([
       'home-work-summary',
       'workbench-ask-slot',
       'workbench-app-dock',
       'workbench-today',
+      'home-recent',
       'workbench-start-wizard',
     ]);
   });

@@ -64,7 +64,7 @@ import {
   type WritePair,
   type WriteVerification,
 } from '../../utils/authored-source-codemod.js';
-import { stillRefused, withRefusedCalls } from '../../utils/authored-source-refused.js';
+import { stillRefused, withRefusedCalls, type HelperRefusal } from '../../utils/authored-source-refused.js';
 import { droppedComments, printDroppedComments, type DroppedCommentBlock } from '../../utils/migrate-meta-dropped-comments.js';
 import {
   accessMatrixDrift,
@@ -1229,8 +1229,8 @@ export interface MigrationReport {
   write?: WriteOutcome;
   /** What the run owes the declared protocol range, when anything (#22219). */
   range?: ProtocolRangePlan;
-  /** How many definitions a `define*` helper still refuses though the stack parses ({@link stillRefused}); absent when not asked. */
-  helperRefusals?: number;
+  /** The definitions a `define*` helper still refuses after the chain ({@link stillRefused}); absent when not asked. */
+  helperRefusals?: readonly HelperRefusal[];
   /** Printed beside a schema-valid verdict. */
   elapsed: string;
   /** The per-site edits the protocol-19 form move left ({@link formMoveSites}); absent or empty when none. */
@@ -1260,7 +1260,7 @@ export interface MigrationReport {
  */
 function printSchemaVerdict(report: MigrationReport): void {
   if (report.schemaValid) {
-    const n = report.helperRefusals ?? 0;
+    const n = report.helperRefusals?.length ?? 0;
     const elapsed = chalk.dim(`(${report.elapsed})`);
     if (n === 0) printSuccess(`Migrated stack is schema-valid ${elapsed}`);
     else {
@@ -1675,7 +1675,13 @@ export default class MigrateMeta extends Command {
       description: '--stored: restrict to this metadata type (repeatable; default: every type)',
       multiple: true,
     }),
-    json: Flags.boolean({ description: 'Output the machine-readable migration result as JSON.' }),
+    json: Flags.boolean({
+      description:
+        'Output the machine-readable migration result as JSON. schemaValid says that the migrated stack fits the '
+        + 'stack schema, not that the app loads: helperRefusals, present only when there is one, lists each '
+        + 'definition defineStack or defineSeed still refuses, with its file, line and reason where known. Neither '
+        + 'covers a defineView that declares no view; run `os validate` to see that the app loads.',
+    }),
   };
 
   async run(): Promise<void> {
@@ -1821,6 +1827,11 @@ export default class MigrateMeta extends Command {
       const matrixDrift = accessMatrixDrift(
         absolutePath, (parsed.success ? parsed.data : result.stack) as Record<string, unknown>);
 
+      // What `schemaValid` cannot say: the definitions their own helper still
+      // refuses. Where there is one the app does not load (#46919).
+      const helperRefusals = stillRefused(refused, (stack) => applyMetaMigrationsToPackages(
+        normalizeStackInput(stack, { convert: false }), chainFrom, toMajor).stack, absolutePath);
+
       if (flags.json) {
         const replayedNothing = readReplayedNothing(normalized, result);
         await emitJson({
@@ -1873,6 +1884,8 @@ export default class MigrateMeta extends Command {
               ...(replayedNothing ? { replayedNothing } : {}),
               specChanges,
               schemaValid: parsed.success,
+              // Only when a helper still refuses a definition: without one the payload is what it always was.
+              ...(helperRefusals.length > 0 ? { helperRefusals } : {}),
               // Per-deployment data migrations this chain leaves to the
               // operator — the metadata is only half of a crossing upgrade.
               dataMigrations,
@@ -1916,10 +1929,7 @@ export default class MigrateMeta extends Command {
         normalized,
         schemaValid: parsed.success,
         refusals: parsed.success ? [] : parsed.error.issues,
-        helperRefusals: parsed.success
-          ? stillRefused(refused, (stack) => applyMetaMigrationsToPackages(
-              normalizeStackInput(stack, { convert: false }), chainFrom, toMajor).stack)
-          : 0,
+        helperRefusals,
         dataMigrations,
         installedAppsDataMigrations,
         step: flags.step,

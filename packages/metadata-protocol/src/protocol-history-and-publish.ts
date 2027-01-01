@@ -78,6 +78,7 @@ import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
+import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import { jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
@@ -683,6 +684,8 @@ export class ProtocolHistoryAndPublishFacet {
         const storedExpressions = captureStoredExpressionChange(host.engine, singularType, request.name);
         // [ADR-0153 D3] Which pull jobs write the same records, as served before this promotion.
         const sharedSyncs = captureSharedSyncs(host.engine, singularType);
+        // [#44414] Whether the flow answers at its bare address, as served before this promotion.
+        const flowAddress = captureFlowBareAddresses(host.engine, singularType === 'flow' ? [request.name] : []);
         const effects = await host.runPublishSideEffects({
             singularType,
             name: request.name,
@@ -725,6 +728,9 @@ export class ProtocolHistoryAndPublishFacet {
         // writes the same records, or off, is told so.
         const shared = sharedSyncs.notices(request.userTextLocales ?? []);
         if (shared.length > 0) response.advisories = [...(response.advisories ?? []), ...shared.map(({ issue }) => issue)];
+        // [#44414] A promotion that ended the flow's bare address says so.
+        const ended = flowAddress.ended(request.userTextLocales ?? []);
+        if (ended.length > 0) response.advisories = [...(response.advisories ?? []), ...ended.map(({ issue }) => issue)];
         return response;
     }
 
@@ -3137,6 +3143,8 @@ export class ProtocolHistoryAndPublishFacet {
         // before the batch: one capture, so a pair the batch switches on is told once.
         const firstSync = promoted.findIndex((p) => p.singularType === 'job' || p.singularType === 'mapping');
         const sharedSyncs = firstSync >= 0 ? captureSharedSyncs(this.engine, 'job') : undefined;
+        // [#44414] Which of the batch's flows answer at their bare address, as served before it.
+        const flowAddresses = captureFlowBareAddresses(this.engine, promoted.flatMap((p) => (p.singularType === 'flow' ? [p.d.name] : [])));
         const storageRefusedObjects = new Set<string>();
         // [#33277] The promoted objects the registry refused at their own
         // write-through below, in publish order: what turns the answer into
@@ -3251,6 +3259,12 @@ export class ProtocolHistoryAndPublishFacet {
                 .map(([type, name, packageId]) => promoted.findIndex((p) => p.singularType === type && p.d.name === name && (p.packageId ?? undefined) === packageId))
                 .find((index) => index >= 0) ?? firstSync;
             published[at].advisories = [...(published[at].advisories ?? []), notice.issue];
+        }
+
+        // [#44414] A bare flow address the batch ended is said on that flow's element.
+        for (const { name, issue } of flowAddresses.ended(request.userTextLocales ?? [])) {
+            const element = published[promoted.findIndex((p) => p.singularType === 'flow' && p.d.name === name)];
+            element.advisories = [...(element.advisories ?? []), issue];
         }
 
         // [#42086] Every draft of this publish is bound to `request.packageId`: it names the seeds' package.
