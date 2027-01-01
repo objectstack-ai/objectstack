@@ -196,7 +196,7 @@ const PLATFORM_SETTINGS_ENTRIES = [
   'Delivery Log',
   // group_login_security
   'Sign-in Methods',
-  'Active Sessions',
+  'Sessions',
   // group_integrations_dev: the group's own gate.
   'API Keys',
   'OAuth Applications',
@@ -232,7 +232,7 @@ export const ROLES = {
       'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
       Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences', 'Delivery Log'],
-      'Login & Security': ['Sign-in Methods', 'Access policy', 'Active Sessions'],
+      'Login & Security': ['Sign-in Methods', 'Access policy', 'Sessions'],
       'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms', 'Data Retention', 'File Storage'],
     },
     exact: ['Access & Sharing'],

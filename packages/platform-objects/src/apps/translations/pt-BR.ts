@@ -143,7 +143,7 @@ export const ptBR: TranslationData = {
         nav_notification_preferences: { label: 'Preferências de notificação' },
         nav_notification_templates: { label: 'Modelos de notificação' },
 
-        nav_sessions: { label: 'Sessões ativas', keywords: ['Sessões'] },
+        nav_sessions: { label: 'Sessões', keywords: ['Sessões ativas'] },
         nav_audit_logs: { label: 'Log de auditoria' },
         nav_notifications: { label: 'Registro de envios', keywords: ['Notificações'] },
         nav_notification_events: { label: 'Eventos de notificação' },

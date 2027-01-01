@@ -143,7 +143,7 @@ export const ko: TranslationData = {
         nav_notification_preferences: { label: '알림 기본 설정' },
         nav_notification_templates: { label: '알림 템플릿' },
 
-        nav_sessions: { label: '활성 세션', keywords: ['세션'] },
+        nav_sessions: { label: '세션', keywords: ['활성 세션'] },
         nav_audit_logs: { label: '감사 로그' },
         nav_notifications: { label: '발송 기록', keywords: ['알림'] },
         nav_notification_events: { label: '알림 이벤트' },

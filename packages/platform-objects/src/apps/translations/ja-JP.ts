@@ -134,7 +134,7 @@ export const jaJP: TranslationData = {
         nav_notification_preferences: { label: '通知設定' },
         nav_notification_templates: { label: '通知テンプレート' },
 
-        nav_sessions: { label: 'アクティブなセッション', keywords: ['セッション'] },
+        nav_sessions: { label: 'セッション', keywords: ['アクティブなセッション'] },
         nav_audit_logs: { label: '監査ログ' },
         nav_notifications: { label: '送信履歴', keywords: ['通知'] },
         nav_notification_events: { label: '通知イベント' },
