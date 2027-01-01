@@ -120,7 +120,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_notification_delivery: {
     label: "傳送記錄",
     pluralLabel: "傳送記錄",
-    description: "持久化、依收件者 × 通道的傳送寄件匣。",
+    description: "每條通知傳送給誰、走哪個通道、有沒有成功。由系統自動寫入，只能檢視。",
     fields: {
       id: {
         label: "傳送 ID"
@@ -208,7 +208,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "尚無傳送記錄",
-          message: "尚未向任何人傳送過通知。"
+          message: "每條通知傳送給每個人、走每個通道，各有一列。有人說沒收到通知時，來這裡查。"
         }
       }
     }
@@ -339,7 +339,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP 傳送",
     pluralLabel: "HTTP 傳送",
-    description: "由 Webhook 與流程發出的外送 HTTP 呼叫，每次呼叫一列，並記錄其傳送狀態。",
+    description: "Webhook 和在背景（非同步）傳送的流程步驟對外部系統的每次呼叫，以及是否成功。由系統自動寫入，只能檢視。",
     fields: {
       id: {
         label: "傳送 ID",
@@ -453,7 +453,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近"
+        label: "最近",
+        emptyState: {
+          title: "還沒有對外呼叫",
+          message: "Webhook 或在背景（非同步）傳送的流程步驟呼叫外部系統後，這裡會自動出現。外部系統說沒收到資料時，來這裡查。"
+        }
       },
       failures: {
         label: "失敗"

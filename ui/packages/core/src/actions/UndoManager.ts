@@ -88,6 +88,35 @@ export class UndoManager {
     return op;
   }
 
+  /**
+   * The operation on the undo stack with `operation`'s id: `recordVersion`
+   * restates an operation as a new object, so its id is what stays.
+   */
+  findUndo(operation: UndoableOperation): UndoableOperation | undefined {
+    return this.undoStack.find((op) => op.id === operation.id);
+  }
+
+  /** Whether an operation recorded after `operation` changed the same record and is not undone. */
+  hasNewerUndo(operation: UndoableOperation): boolean {
+    const at = this.undoStack.findIndex((op) => op.id === operation.id);
+    return at >= 0 && this.undoStack.slice(at + 1)
+      .some((op) => op.objectName === operation.objectName && op.recordId === operation.recordId);
+  }
+
+  /**
+   * Take `operation` off the undo stack, wherever it is, and move it to redo.
+   * `undefined`, with both stacks as they were, when it is not on the undo stack.
+   */
+  takeUndo(operation: UndoableOperation): UndoableOperation | undefined {
+    const op = this.findUndo(operation);
+    if (op) {
+      this.undoStack = this.undoStack.filter((other) => other !== op);
+      this.redoStack.push(op);
+      this.notify();
+    }
+    return op;
+  }
+
   /** Pop the last operation from the redo stack and move it to undo. */
   popRedo(): UndoableOperation | undefined {
     const op = this.redoStack.pop();

@@ -18,7 +18,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "Demande d’approbation",
     pluralLabel: "Demandes d’approbation",
-    description: "Instance d’approbation en cours suivie pour chaque soumission",
+    description: "Toutes les approbations soumises : qui les a soumises, à quelle étape elles en sont et qui elles attendent. Créées par les flux d’approbation.",
     fields: {
       id: {
         label: "ID de la demande"
@@ -145,7 +145,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "Tout"
+        label: "Tout",
+        emptyState: {
+          title: "Aucune demande d’approbation pour le moment",
+          message: "Les demandes apparaissent lorsque quelqu’un soumet un enregistrement à approuver. Consultez cette page lorsqu’une approbation est bloquée et que vous voulez savoir qui elle attend."
+        }
       },
       my_pending: {
         label: "Mes approbations en attente",
@@ -421,7 +425,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Actives",
         emptyState: {
           title: "Aucune délégation",
-          message: "Déclarez une délégation d’absence pour que les approbations aillent à un remplaçant pendant votre absence."
+          message: "Chacun configure la sienne avant de s’absenter ; un administrateur ne peut pas le faire à sa place. Consultez cette page pour voir à qui vont les approbations de chacun."
         }
       },
       mine: {

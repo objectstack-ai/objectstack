@@ -108,6 +108,7 @@
     "PAGE_COMPONENT_ACTION_LOCATIONS": "src/ui/action-locations.ts#PAGE_COMPONENT_ACTION_LOCATIONS (const)",
     "PAGE_TEMPLATE_OPEN_GRID": "src/ui/page-template-slots.ts#PAGE_TEMPLATE_OPEN_GRID (const)",
     "PAGE_TEMPLATE_SLOTS": "src/ui/page-template-slots.ts#PAGE_TEMPLATE_SLOTS (const)",
+    "PHONE_FIELD_VALUE_RE": "src/data/phone-value.ts#PHONE_FIELD_VALUE_RE (const)",
     "PLAIN_TEXT_READING_OF_TYPE": "src/data/field-plain-text.ts#PLAIN_TEXT_READING_OF_TYPE (const)",
     "PLATFORM_LOCALES": "src/system/platform-locales.ts#PLATFORM_LOCALES (const)",
     "PLATFORM_LOCALE_READ_ALIASES": "src/system/platform-locales.ts#PLATFORM_LOCALE_READ_ALIASES (const)",

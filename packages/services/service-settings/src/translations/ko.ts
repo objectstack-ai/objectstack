@@ -13,7 +13,7 @@ export const ko: PlatformTranslationData = {
   settings: {
     mail: {
       title: '이메일 채널',
-      description: 'SMTP 및 트랜잭션 이메일 공급자 설정입니다.',
+      description: '이 시스템의 이메일을 보내는 서버 또는 공급자입니다. 초대, 비밀번호 재설정, 알림 메일을 보내려면 먼저 여기를 설정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         provider: { title: '공급자', description: '이 시스템이 발신 이메일을 보내는 방식을 선택합니다.' },
         smtp: { title: 'SMTP' },
@@ -51,7 +51,7 @@ export const ko: PlatformTranslationData = {
     },
     sms: {
       title: 'SMS 채널',
-      description: 'OTP 로그인, 초대, 알림에 쓰는 SMS 공급자 설정입니다.',
+      description: '이 시스템의 문자 메시지를 보내는 공급자입니다. 로그인 코드, 초대, 알림을 문자로 보내려면 설정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         provider: { title: '공급자', description: '이 시스템이 발신 SMS를 보내는 방식을 선택합니다.' },
         aliyun: { title: 'Aliyun SMS' },
@@ -104,7 +104,7 @@ export const ko: PlatformTranslationData = {
     },
     company: {
       title: '회사 정보',
-      description: '법인 정보 — 등록 상호, 주소, 세금 ID, 주요 연락처입니다.',
+      description: '회사의 등록 상호, 주소, 세금 ID, 주요 연락처입니다. 시스템을 처음 설정할 때 입력하고, 바뀌면 수정하세요. 이 조직에만 적용됩니다.',
       groups: {
         identity: { title: '법인 정보' },
         address: { title: '등록 주소' },
@@ -132,7 +132,7 @@ export const ko: PlatformTranslationData = {
     },
     localization: {
       title: '언어 및 지역',
-      description: '기본 시간대, 언어, 국가, 통화, 회계연도입니다.',
+      description: '이 조직의 기본 시간대, 언어, 국가, 통화, 회계연도입니다. 날짜와 금액이 이 설정을 따르므로 처음 설정할 때 확인하세요. 이 조직에만 적용됩니다.',
       groups: {
         region: { title: '지역' },
         finance: { title: '재무' },
@@ -204,7 +204,7 @@ export const ko: PlatformTranslationData = {
     },
     auth: {
       title: '로그인 방법',
-      description: '로그인, 가입, 기본 제공 인증 기능을 제어합니다.',
+      description: '가입과 로그인 방법, 비밀번호와 세션 규칙입니다. 로그인을 더 열거나 더 엄격하게 할 때 변경하세요. 시스템 전체의 모든 사람에게 적용됩니다.',
       groups: {
         email_password: { title: '이메일 및 비밀번호', description: '로컬 이메일/비밀번호 로그인과 셀프 가입을 제어합니다.' },
         membership: { title: '멤버십', description: '새로 만든 사용자가 무엇에 가입되는지 정합니다. 위의 셀프 가입과 함께 설정합니다.' },
@@ -368,7 +368,7 @@ export const ko: PlatformTranslationData = {
 
     storage: {
       title: '파일 저장소',
-      description: '첨부 파일, 내보내기, 사용자 업로드에 쓰는 백엔드입니다.',
+      description: '첨부 파일 등 업로드한 파일을 보관하는 곳입니다. 이 서버의 디스크 또는 개체 스토리지 중에서 고릅니다. 파일 업로드가 시작되기 전에 정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         adapter: { title: '백엔드', description: '업로드한 파일을 저장할 위치를 선택합니다.' },
         local: { title: '로컬' },
@@ -403,7 +403,7 @@ export const ko: PlatformTranslationData = {
     },
     ai: {
       title: 'AI 모델 서비스',
-      description: '플랫폼 AI 서비스가 쓰는 LLM 공급자, 모델, 자격 증명입니다.',
+      description: '플랫폼 AI가 쓰는 공급자, 모델, 키입니다. AI 기능을 쓰기 전에 설정하세요. 시스템 전체에 적용됩니다.',
       groups: {
         provider: { title: '공급자',
           description: '모델을 사용할 수 있는 공급자를 각각 켭니다. 기본 공급자는 항상 켜져 있습니다.' },

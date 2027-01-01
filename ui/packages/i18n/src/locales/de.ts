@@ -201,6 +201,7 @@ const de = {
     max: "{{field}} darf höchstens {{max}} sein",
     email: "Bitte geben Sie eine gültige E-Mail-Adresse ein",
     url: "Bitte geben Sie eine gültige URL ein",
+    phone: "Geben Sie eine Telefonnummer mit mindestens 5 Zeichen ein, nur mit Ziffern, Leerzeichen und + ( ) - .",
     pattern: "{{field}} hat ein ungültiges Format",
     wholeNumber: "{{field}} muss eine ganze Zahl sein",
     decimalPlaces: "Zulässige Nachkommastellen in {{field}}: {{places}}",
@@ -2825,6 +2826,7 @@ const de = {
     firstRunChecklist: {
       title: "Ersteinrichtung abschließen",
       description: "Was Sie einrichten sollten, bevor Ihre Kollegen loslegen. Jeder Punkt außer der Standardwährung lässt sich später in Setup ändern.",
+      purpose: 'In Setup verwalten Sie Personen, Berechtigungen und organisationsweite Einstellungen. In App Studio erstellen Sie Apps.',
       progress: "{{done}} von {{total}} erledigt",
       dismiss: "Checkliste ausblenden",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2869,6 +2871,13 @@ const de = {
         done: "Kollegen sind beigetreten oder wurden eingeladen.",
         action: "Einladen",
       },
+      assignPositions: {
+        title: 'Kollegen Positionen zuweisen',
+        todo: 'Eine Position bestimmt, was ein Kollege sehen und ändern kann.',
+        todoOnUser: 'Eine Position bestimmt, was ein Kollege sehen und ändern kann. Öffnen Sie einen Kollegen und weisen Sie sie auf der Registerkarte „Positionen“ zu.',
+        done: 'Ein Kollege hat eine Position.',
+        action: 'Zuweisen',
+      },
       aiProvider: {
         title: 'Eingebaute KI einrichten',
         todo: 'Noch kein KI-Anbieter in Gebrauch. Wählen Sie einen aus und hinterlegen Sie seinen Schlüssel.',
@@ -2882,7 +2891,7 @@ const de = {
         done: 'Ein KI-Assistent oder API-Schlüssel von Ihnen ist verbunden.',
         action: 'Verbinden',
       },
-      firstApp: { title: 'Erste App hinzufügen', todo: 'Noch keine eigene App. Installieren Sie eine aus dem Marktplatz oder erstellen Sie eine; sie erscheint auf der Startseite.', done: 'Eine eigene App ist auf der Startseite.' },
+      firstApp: { title: 'Erste App installieren oder erstellen', todo: 'Installieren Sie eine aus dem Marktplatz oder erstellen Sie Ihre eigene in App Studio.', done: 'Eine eigene App ist auf der Startseite.', action: 'Marktplatz' },
       firstRecord: { title: 'Ersten Datensatz anlegen', todo: 'In Ihren Apps hat noch niemand einen Datensatz angelegt.', done: 'In Ihren Apps wurde ein Datensatz angelegt.', action: 'App öffnen' },
     },
     error: {
@@ -4779,6 +4788,12 @@ const de = {
     bulkDeleteConfirmTitle_other: "{{count}} {{label}}-Datensätze löschen?",
     deleteConfirmButton: "Löschen",
     deleteCascade: "Dabei werden auch die zugehörigen Datensätze gelöscht in: {{objects}}.",
+    deleteClears: "Dabei wird auch der Verweis darauf geleert in: {{references}}.",
+    deleteClearsEntry: "{{object}} ({{field}})",
+    deleteClearsEntryCounted: "{{object}} ({{field}}): {{total}}",
+    deleteClearsCountNote: "Gezählt werden nur Datensätze, die Sie sehen können.",
+    deleteClearsMany: "Auch in anderen Datensätzen werden Verweise auf das Gelöschte geleert.",
+    bulkDeleteClears: "Dabei werden auch die Verweise darauf geleert in: {{objects}}.",
     bulkDeleteSuccess: "{{count}} {{label}}-Datensätze gelöscht",
     bulkDeleteSuccess_one: "{{count}} {{label}}-Datensatz gelöscht",
     bulkDeleteSuccess_other: "{{count}} {{label}}-Datensätze gelöscht",
@@ -5878,6 +5893,15 @@ const de = {
     daysAgo_other: 'vor {{count}} Tagen',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "„{{name}}“ veröffentlichen?",
+      title: "Veröffentlichen und für alle öffnen?",
+      opens: "Nach dem Veröffentlichen ist es sofort live: Jeder, der die Adresse hat, kann es ohne Anmeldung absenden.",
+      unread: "Nicht prüfbar: {{names}}. Falls es ein öffentliches Formular ist, kann es nach dem Veröffentlichen jeder absenden, der die Adresse hat.",
+      switchOff: "Sie können ein Formular jederzeit unter Setup → Öffentliche Formulare abschalten.",
+      publish: "Veröffentlichen und live schalten",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "Datensätze erscheinen hier nach dem Veröffentlichen",

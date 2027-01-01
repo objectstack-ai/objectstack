@@ -83,6 +83,15 @@
  * one sentence naming them. No labels (an empty or absent served list) adds
  * nothing, so the body is today's. ⛔ Nothing here derives the cascade itself.
  *
+ * ## …and the references it clears (objectstack#47369)
+ *
+ * Records that stay can point at the deleted one, and the delete empties that
+ * field. The host hands in what `describeDeleteClears` answered as `clears`,
+ * and the body gains one sentence: for one record, each object and field with
+ * how many records hold it, and a second sentence saying that a count is of
+ * the records the caller can see; for a batch, the objects alone; and one
+ * sentence naming none when there are too many to list.
+ *
  * ## The result shape is the action runner's, on purpose
  *
  * `run` returns what a registered `delete` handler returns, because the console
@@ -103,6 +112,7 @@ import { getRecordDisplayName } from '../utils/record-title.js';
 import { declaredUserMessage } from '../utils/declared-user-message.js';
 import { isExternalWriteRefusal } from '../utils/external-write-refusal.js';
 import { serverFaultMessage } from '../utils/server-fault.js';
+import type { DeleteClears } from '../utils/cleared-references.js';
 import { recycleBinRestoreRefusalText, type RecycleBinRefusalLabels } from './recycleBinRestore.js';
 import { refusalToast } from './standingRefusals.js';
 
@@ -217,6 +227,25 @@ export interface RecordDeleteConfirmCopy {
  * a batch (how many).
  */
 export type RecordDeleteConfirmTarget = { record: Row | null | undefined } | { count: number };
+
+/** The sentences a confirmation adds for the references a delete clears, or `''`. */
+function clearsText(t: Translate, clears: DeleteClears | undefined, batch: boolean): string {
+  if (!clears || clears.length === 0) return '';
+  if (clears === 'many') return ` ${t('objectActions.deleteClearsMany')}`;
+  if (batch) {
+    const objects = [...new Set(clears.map((entry) => entry.object))].join(', ');
+    return ` ${t('objectActions.bulkDeleteClears', { objects })}`;
+  }
+  const references = clears
+    .map(({ object, field, total }) => (total === undefined
+      ? t('objectActions.deleteClearsEntry', { object, field })
+      : t('objectActions.deleteClearsEntryCounted', { object, field, total })))
+    .join(', ');
+  const counted = clears.some((entry) => entry.total !== undefined)
+    ? ` ${t('objectActions.deleteClearsCountNote')}`
+    : '';
+  return ` ${t('objectActions.deleteClears', { references })}${counted}`;
+}
 
 /**
  * The record's display name for a toast, or `''`: the resolver's floor
@@ -393,6 +422,8 @@ export const recordDelete = Object.freeze({
        * or absent adds nothing to the body.
        */
       cascadeLabels?: readonly string[];
+      /** What the delete clears on records that stay (`describeDeleteClears`). Absent adds nothing. */
+      clears?: DeleteClears;
     },
     target: RecordDeleteConfirmTarget,
   ): RecordDeleteConfirmCopy {
@@ -401,6 +432,7 @@ export const recordDelete = Object.freeze({
     const cascade = deps.cascadeLabels && deps.cascadeLabels.length > 0
       ? ` ${t('objectActions.deleteCascade', { objects: deps.cascadeLabels.join(', ') })}`
       : '';
+    const cleared = clearsText(t, deps.clears, 'count' in target);
     if ('count' in target) {
       return {
         title: t('objectActions.bulkDeleteConfirmTitle', { count: target.count, label }),
@@ -409,7 +441,7 @@ export const recordDelete = Object.freeze({
             ? 'console.objectView.bulkDeleteQuestion'
             : 'console.objectView.bulkDeleteConfirm',
           { count: target.count },
-        )}${cascade}`,
+        )}${cascade}${cleared}`,
         confirmText,
       };
     }
@@ -418,7 +450,7 @@ export const recordDelete = Object.freeze({
         label,
         name: getRecordDisplayName(deps.objectDef, target.record),
       }),
-      message: `${recordDelete.confirmText(deps)}${cascade}`,
+      message: `${recordDelete.confirmText(deps)}${cascade}${cleared}`,
       confirmText,
     };
   },

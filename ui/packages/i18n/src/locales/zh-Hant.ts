@@ -210,6 +210,7 @@ const zhHant = {
     max: '{{field}}不能大於{{max}}',
     email: '請輸入有效的郵箱地址',
     url: '請輸入有效的URL',
+    phone: '請輸入至少 5 個字元的電話號碼，只能用數字、空格和 + ( ) - .',
     pattern: '{{field}}格式不正確',
     wholeNumber: '{{field}}必須是整數',
     decimalPlaces: '{{field}}最多可填的小數位數：{{places}}',
@@ -2720,6 +2721,7 @@ const zhHant = {
     firstRunChecklist: {
       title: '完成初始設定',
       description: '同事開始使用之前，先設定好這幾項。除預設貨幣外，每一項之後都可以在系統設定中修改。',
+      purpose: '系統設定用來管人、權限和全域配置；應用搭建用來做應用。',
       progress: '已完成 {{done}}/{{total}}',
       dismiss: '隱藏清單',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2764,6 +2766,13 @@ const zhHant = {
         done: '已有同事加入或已發出邀請。',
         action: '邀請',
       },
+      assignPositions: {
+        title: '給同事分配職位',
+        todo: '職位決定同事能看到和修改什麼。',
+        todoOnUser: '職位決定同事能看到和修改什麼。開啟一位同事，在“職位”標籤裡分配。',
+        done: '已有同事分配到職位。',
+        action: '去分配',
+      },
       aiProvider: {
         title: '設定內建 AI',
         todo: '尚未啟用 AI 服務商。請選擇一個並填寫其金鑰。',
@@ -2777,7 +2786,7 @@ const zhHant = {
         done: '你已連線了 AI 助手或 API 金鑰。',
         action: '連線',
       },
-      firstApp: { title: '放進第一個應用', todo: '還沒有你自己的應用。從應用市場安裝一個或自己搭建一個，它會出現在首頁。', done: '你自己的應用已在首頁。' },
+      firstApp: { title: '裝或建第一個應用', todo: '從應用市場安裝，或在應用搭建裡自己建。', done: '你自己的應用已在首頁。', action: '應用市場' },
       firstRecord: { title: '新增第一條記錄', todo: '還沒有人在你的應用裡建立記錄。', done: '你的應用裡已經有人建立了記錄。', action: '開啟應用' },
     },
     error: {
@@ -4857,6 +4866,15 @@ const zhHant = {
     back: '返回',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: '釋出「{{name}}」？',
+      title: '釋出並對外開放？',
+      opens: '釋出後立即上線：任何拿到地址的人，不用登入就能提交。',
+      unread: '無法檢查：{{names}}。如果是對外表單，釋出後任何拿到地址的人都能提交。',
+      switchOff: '隨時可以在“系統設定 → 對外表單”中停用。',
+      publish: '釋出並上線',
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: '釋出後這裡會顯示記錄',
@@ -5166,6 +5184,12 @@ const zhHant = {
     bulkDeleteConfirmTitle_other: '刪除 {{count}} 條{{label}}記錄？',
     deleteConfirmButton: '刪除',
     deleteCascade: '同時會刪除以下物件中的相關記錄：{{objects}}。',
+    deleteClears: '還會清空以下記錄上對它的引用：{{references}}。',
+    deleteClearsEntry: '{{object}}（{{field}}）',
+    deleteClearsEntryCounted: '{{object}}（{{field}}）{{total}} 條',
+    deleteClearsCountNote: '條數只算你能看到的記錄。',
+    deleteClearsMany: '還會清空其他記錄上對它的引用。',
+    bulkDeleteClears: '還會清空以下物件的記錄上對它們的引用：{{objects}}。',
     bulkDeleteSuccess: '已刪除 {{count}} 條{{label}}記錄',
     bulkDeleteSuccess_one: '已刪除 {{count}} 條{{label}}記錄',
     bulkDeleteSuccess_other: '已刪除 {{count}} 條{{label}}記錄',

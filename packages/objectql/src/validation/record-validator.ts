@@ -131,6 +131,7 @@ import {
   parseNumericString,
   classifyFilterToken,
   normalizeUrlFieldValue,
+  PHONE_FIELD_VALUE_RE,
   URL_FIELD_STORED_VALUE_RE,
 } from '@objectstack/spec/data';
 import type { FieldErrorCode } from '@objectstack/spec/api';
@@ -181,7 +182,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 // The pattern is the spec's (`URL_FIELD_STORED_VALUE_RE`, built from the same
 // text as the Console's client-side url rule), so the two cannot drift.
 const URL_RE = URL_FIELD_STORED_VALUE_RE;
-const PHONE_RE = /^[+()\-\s\d.]{5,}$/;
+// The spec's, read by the Console's forms too, so the two cannot drift.
+const PHONE_RE = PHONE_FIELD_VALUE_RE;
 // CSS hex notation: the rule the Setup settings door judges its `color` values
 // by (`DECLARED_VALUE_FORMATS` in `@objectstack/service-settings`), whose tests
 // hold the two doors to one table of colours. ⛔ Change both or neither.

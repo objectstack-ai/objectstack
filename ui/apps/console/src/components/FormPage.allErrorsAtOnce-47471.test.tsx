@@ -21,6 +21,7 @@ const DEFS: Record<string, Record<string, unknown>> = {
   name: { type: 'text', label: 'Name' },
   email: { type: 'email', label: 'Email' },
   site: { type: 'url', label: 'Site' },
+  tel: { type: 'phone', label: 'Tel' },
   code: { type: 'text', label: 'Code', minLength: 5 },
   age: { type: 'number', label: 'Age', min: 18 },
   qty: { type: 'number', label: 'Qty', scale: 2 },
@@ -81,20 +82,22 @@ afterEach(() => {
 
 describe('one submit says every error the page can judge', () => {
   it('under each field, counted, with the cursor in the first, and no bubble, banner or toast', async () => {
-    serve(simple(NAME, 'email', 'site', 'code', 'age', 'qty'));
+    serve(simple(NAME, 'email', 'site', 'tel', 'code', 'age', 'qty'));
     await drawn('qty');
     await userEvent.type(box('email'), 'abc@');
     await userEvent.type(box('site'), 'not a url');
+    await userEvent.type(box('tel'), 'abc');
     await userEvent.type(box('code'), 'ab');
     await userEvent.type(box('age'), '3');
     await userEvent.type(box('qty'), '1.234');
     await press('Submit');
 
-    await waitFor(() => expect(count()).toBe('Fields to fix: 6'));
+    await waitFor(() => expect(count()).toBe('Fields to fix: 7'));
     expect(reasons()).toEqual([
       'Name is required',
       'Please enter a valid email address',
       'Please enter a valid URL',
+      'Enter a phone number of at least 5 characters, using only digits, spaces and + ( ) - .',
       'Code must be at least 5 characters',
       'Age must be at least 18',
       'Decimal places allowed in Qty: 2',

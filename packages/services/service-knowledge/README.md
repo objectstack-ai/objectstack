@@ -45,7 +45,7 @@ naming the record and the kind of error, never a field value), and the
 record syncs published and not yet settled (its backlog, empty at zero;
 a completed reconcile that purges restarts it at zero). Every node
 reads and writes the same row, so `index_status`, `os knowledge status` and
-**Setup → Apps & AI → Knowledge Sync Status** answer the same whichever node is asked, and a
+**Setup → Integrations & Developer → Knowledge Sync Status** answer the same whichever node is asked, and a
 restart forgets nothing. A build a stopped node left `running` is closed
 `interrupted` by the next boot or the next node that takes the source's build
 lease. A completed reconcile clears the failures recorded before its walk and

@@ -202,6 +202,7 @@ describe('Home renders in the saved language from an empty storage (objectstack#
     // for a save of the profile card.
     fireEvent.click(screen.getByText('Deutsch'));
     await waitFor(() => expect(homeLanguage()).toBe('de'));
+    await waitFor(() => expect(userRow.reads).toBe(2));
     await settle();
     // Which two: the boot's read, and one that answers what the switch wrote.
     expect(userRow.readAs).toEqual([['usr_1', 'zh-CN'], ['usr_1', 'de']]);
@@ -221,7 +222,7 @@ describe('Home renders in the saved language from an empty storage (objectstack#
 
     await waitFor(() => expect(userRow.reads).toBe(1));
     await settle();
-    expect(homeLanguage()).toBe('ja');
+    await waitFor(() => expect(homeLanguage()).toBe('ja'));
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('ja');
   });
 
@@ -254,12 +255,12 @@ describe("the switch's own write reaches the readers above the language key (obj
       userRow.locale = 'en';
       renderConsoleAt('/home');
       await waitFor(() => expect(userRow.reads).toBe(1));
-      expect(homeLanguage()).toBe('en');
+      await waitFor(() => expect(homeLanguage()).toBe('en'));
       expect(written).toEqual([]);
 
       fireEvent.click(screen.getByText('Deutsch'));
       await waitFor(() => expect(written).toHaveLength(1));
-      expect(homeLanguage()).toBe('de');
+      await waitFor(() => expect(homeLanguage()).toBe('de'));
       expect(userRow.locale).toBe('de');
       // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that the write is announced once
       await settle();

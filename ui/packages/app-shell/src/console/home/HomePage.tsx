@@ -392,7 +392,7 @@ function usePackageName(packageId: string | null): string | undefined {
  * Held, the read is held too, so the row is `null`, as with nothing to publish.
  */
 export function usePendingDraftsRow(t: (key: string, opts?: any) => string, language: string): React.ReactNode {
-  const { publishAll, publishing } = usePublishAllDrafts(t);
+  const { publishAll, publishing, dialog } = usePublishAllDrafts(t);
   const canReadDrafts = useCanReadPendingDrafts();
   const { count, entries } = usePendingDrafts({ enabled: canReadDrafts });
   const drafted = (count ?? 0) > 0;
@@ -409,14 +409,17 @@ export function usePendingDraftsRow(t: (key: string, opts?: any) => string, lang
     .slice(0, DRAFT_NAMES_SHOWN)
     .map((e) => resolveI18nLabel(e.label, language)?.trim() || e.name);
   return (
-    <HomePendingDraftsRow
-      count={count ?? 0}
-      names={names}
-      packageName={packageName}
-      publishing={publishing}
-      onPublish={() => void publishAll()}
-      t={t}
-    />
+    <>
+      <HomePendingDraftsRow
+        count={count ?? 0}
+        names={names}
+        packageName={packageName}
+        publishing={publishing}
+        onPublish={() => void publishAll()}
+        t={t}
+      />
+      {dialog}
+    </>
   );
 }
 

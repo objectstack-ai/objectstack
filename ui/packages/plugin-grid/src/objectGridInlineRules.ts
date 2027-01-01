@@ -10,7 +10,7 @@
  * The field rules an inline grid edit is checked against before it is sent
  * (objectstack-ai/objectstack#27520): the ones the record form checks, read
  * through the same `buildValidationRules` — `required`, `min` / `max`,
- * `minLength` / `maxLength` and the email / URL pattern — so a value the form
+ * `minLength` / `maxLength` and the email / URL / phone pattern — so a value the form
  * would refuse is refused here too, by the same rule, without a round trip.
  *
  * A row that breaks one is refused in the shape the server refuses it in, a

@@ -203,6 +203,7 @@ const fr = {
     max: "{{field}} doit être au plus {{max}}",
     email: "Veuillez saisir une adresse e-mail valide",
     url: "Veuillez saisir une URL valide",
+    phone: "Saisissez un numéro de téléphone d’au moins 5 caractères, composé uniquement de chiffres, d’espaces et de + ( ) - .",
     pattern: "Le format de {{field}} est invalide",
     wholeNumber: "{{field}} doit être un nombre entier",
     decimalPlaces: "Décimales autorisées dans {{field}} : {{places}}",
@@ -2889,6 +2890,7 @@ const fr = {
     firstRunChecklist: {
       title: "Terminez la configuration initiale",
       description: "Ce qu’il faut configurer avant que vos collègues commencent. Chaque élément, sauf la devise par défaut, peut être modifié plus tard dans Configuration.",
+      purpose: 'Configuration gère les personnes, les autorisations et les réglages de toute l’organisation. App Studio sert à créer les applications.',
       progress: "{{done}} sur {{total}} terminés",
       dismiss: "Masquer la liste",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2933,6 +2935,13 @@ const fr = {
         done: "Des collègues ont rejoint l’organisation ou ont été invités.",
         action: "Inviter",
       },
+      assignPositions: {
+        title: 'Attribuer des postes aux collègues',
+        todo: 'Le poste détermine ce qu’un collègue peut voir et modifier.',
+        todoOnUser: 'Le poste détermine ce qu’un collègue peut voir et modifier. Ouvrez un collègue et attribuez-le dans l’onglet « Postes ».',
+        done: 'Un collègue occupe un poste.',
+        action: 'Attribuer',
+      },
       aiProvider: {
         title: 'Configurer l’IA intégrée',
         todo: 'Aucun fournisseur d’IA n’est encore utilisé. Choisissez-en un et ajoutez sa clé.',
@@ -2946,7 +2955,7 @@ const fr = {
         done: "Un assistant IA ou une clé d'API à vous est connecté.",
         action: 'Connecter',
       },
-      firstApp: { title: 'Ajouter votre première application', todo: 'Aucune application à vous pour l’instant. Installez-en une depuis la place de marché ou créez-la : elle apparaîtra sur l’accueil.', done: 'Une application à vous figure sur l’accueil.' },
+      firstApp: { title: 'Installer ou créer votre première application', todo: 'Installez-en une depuis la place de marché, ou créez la vôtre dans App Studio.', done: 'Une application à vous figure sur l’accueil.', action: 'Place de marché' },
       firstRecord: { title: 'Ajouter votre premier enregistrement', todo: 'Personne n’a encore créé d’enregistrement dans vos applications.', done: 'Un enregistrement a été créé dans vos applications.', action: 'Ouvrir l’application' },
     },
     error: {
@@ -4887,6 +4896,12 @@ const fr = {
     bulkDeleteConfirmTitle_other: "Supprimer {{count}} enregistrements {{label}} ?",
     deleteConfirmButton: "Supprimer",
     deleteCascade: "Cela supprime aussi les enregistrements liés dans : {{objects}}.",
+    deleteClears: "Cela vide aussi la référence à cet enregistrement dans : {{references}}.",
+    deleteClearsEntry: "{{object}} ({{field}})",
+    deleteClearsEntryCounted: "{{object}} ({{field}}) : {{total}}",
+    deleteClearsCountNote: "Seuls les enregistrements que vous pouvez voir sont comptés.",
+    deleteClearsMany: "Les références à ce que vous supprimez sont aussi vidées dans d'autres enregistrements.",
+    bulkDeleteClears: "Cela vide aussi les références à ces enregistrements dans : {{objects}}.",
     bulkDeleteSuccess: "{{count}} enregistrement(s) {{label}} supprimé(s)",
     bulkDeleteSuccess_one: "{{count}} enregistrement {{label}} supprimé",
     bulkDeleteSuccess_many: "{{count}} d'enregistrements {{label}} supprimés",
@@ -6010,6 +6025,15 @@ const fr = {
     daysAgo_other: 'il y a {{count}} jours',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "Publier « {{name}} » ?",
+      title: "Publier et ouvrir au public ?",
+      opens: "Une fois publié, il est en ligne immédiatement : toute personne disposant de l’adresse peut l’envoyer sans se connecter.",
+      unread: "Vérification impossible : {{names}}. S’il s’agit d’un formulaire public, toute personne disposant de son adresse pourra l’envoyer une fois publié.",
+      switchOff: "Vous pouvez désactiver un formulaire à tout moment dans Configuration → Formulaires publics.",
+      publish: "Publier et mettre en ligne",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "Les enregistrements apparaîtront ici après la publication",

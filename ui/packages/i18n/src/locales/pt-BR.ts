@@ -203,6 +203,7 @@ const pt = {
     max: "{{field}} deve ser no máximo {{max}}",
     email: "Por favor, insira um endereço de e-mail válido",
     url: "Por favor, insira uma URL válida",
+    phone: "Insira um número de telefone com pelo menos 5 caracteres, usando apenas dígitos, espaços e + ( ) - .",
     pattern: "O formato de {{field}} é inválido",
     wholeNumber: "{{field}} deve ser um número inteiro",
     decimalPlaces: "Casas decimais permitidas em {{field}}: {{places}}",
@@ -2888,6 +2889,7 @@ const pt = {
     firstRunChecklist: {
       title: "Conclua a configuração inicial",
       description: "O que configurar antes de seus colegas começarem. Cada item, exceto a moeda padrão, pode ser alterado depois em Configuração.",
+      purpose: 'Configuração gerencia pessoas, permissões e as configurações de toda a organização. No App Studio você cria os aplicativos.',
       progress: "{{done}} de {{total}} concluídos",
       dismiss: "Ocultar lista",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -2932,6 +2934,13 @@ const pt = {
         done: "Há colegas que entraram ou foram convidados.",
         action: "Convidar",
       },
+      assignPositions: {
+        title: 'Atribuir cargos aos colegas',
+        todo: 'O cargo define o que um colega pode ver e alterar.',
+        todoOnUser: 'O cargo define o que um colega pode ver e alterar. Abra um colega e atribua o cargo na aba “Cargos”.',
+        done: 'Um colega tem um cargo.',
+        action: 'Atribuir',
+      },
       aiProvider: {
         title: 'Configurar a IA integrada',
         todo: 'Nenhum provedor de IA está em uso ainda. Escolha um e adicione a chave dele.',
@@ -2945,7 +2954,7 @@ const pt = {
         done: 'Um assistente de IA ou uma chave de API sua está conectada.',
         action: 'Conectar',
       },
-      firstApp: { title: 'Adicione seu primeiro aplicativo', todo: 'Ainda não há um aplicativo seu. Instale um pelo marketplace ou crie um, e ele aparecerá no Início.', done: 'Um aplicativo seu está no Início.' },
+      firstApp: { title: 'Instale ou crie seu primeiro aplicativo', todo: 'Instale um pelo marketplace ou crie o seu no App Studio.', done: 'Um aplicativo seu está no Início.', action: 'Marketplace' },
       firstRecord: { title: 'Adicione seu primeiro registro', todo: 'Ninguém criou um registro nos seus aplicativos ainda.', done: 'Um registro foi criado nos seus aplicativos.', action: 'Abrir aplicativo' },
     },
     error: {
@@ -4886,6 +4895,12 @@ const pt = {
     bulkDeleteConfirmTitle_other: "Excluir {{count}} registros de {{label}}?",
     deleteConfirmButton: "Excluir",
     deleteCascade: "Isso também exclui os registros relacionados em: {{objects}}.",
+    deleteClears: "Isso também limpa a referência a este registro em: {{references}}.",
+    deleteClearsEntry: "{{object}} ({{field}})",
+    deleteClearsEntryCounted: "{{object}} ({{field}}): {{total}}",
+    deleteClearsCountNote: "A contagem inclui apenas os registros que você pode ver.",
+    deleteClearsMany: "As referências ao que você exclui também são limpas em outros registros.",
+    bulkDeleteClears: "Isso também limpa as referências a esses registros em: {{objects}}.",
     bulkDeleteSuccess: "{{count}} registros de {{label}} excluídos",
     bulkDeleteSuccess_one: "{{count}} registro de {{label}} excluído",
     bulkDeleteSuccess_many: "{{count}} de registros de {{label}} excluídos",
@@ -6009,6 +6024,15 @@ const pt = {
     daysAgo_other: 'há {{count}} dias',
   },
   preview: {
+    // objectstack#47493 — asked before a publish opens a public form, by every door that publishes one.
+    publicForms: {
+      titleOne: "Publicar “{{name}}”?",
+      title: "Publicar e abrir ao público?",
+      opens: "Depois de publicado, fica no ar imediatamente: qualquer pessoa com o endereço pode enviá-lo sem entrar.",
+      unread: "Não foi possível verificar: {{names}}. Se for um formulário público, qualquer pessoa com o endereço poderá enviá-lo depois de publicado.",
+      switchOff: "Você pode desativar um formulário a qualquer momento em Configuração → Formulários públicos.",
+      publish: "Publicar e colocar no ar",
+    },
     // objectstack#32984 — the list of an object the draft preview shows before its first publish.
     unpublishedList: {
       title: "Os registros aparecem aqui depois da publicação",

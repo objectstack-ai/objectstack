@@ -163,10 +163,15 @@ export function proposeSource(columns: SourceColumn[], primaryKey: readonly stri
 /** What a reader sees on the platform's own visible columns of an object, in every language it has words for. */
 export const PLATFORM_LABELS: ReadonlySet<string> = new Set([
   'Owner', '负责人', '所有者', 'Propietario',
+  '負責人', 'المالك', 'Propriétaire', 'Proprietário', 'Владелец', 'Eigentümer', '소유자',
   'Created At', '创建时间', '作成日時', 'Creado el',
+  '建立時間', 'تاريخ الإنشاء', 'Créé le', 'Criado em', 'Создано', 'Erstellt am', '생성 시각',
   'Created By', '创建人', '作成者', 'Creado por',
+  '建立者', 'المُنشئ', 'Créé par', 'Criado por', 'Кем создано', 'Erstellt von', '만든 사람',
   'Last Modified At', '更新时间', '更新日時', 'Actualizado el',
+  '更新時間', 'تاريخ التحديث', 'Mis à jour le', 'Atualizado em', 'Обновлено', 'Aktualisiert am', '수정 시각',
   'Last Modified By', '更新人', '更新者', 'Actualizado por',
+  'حدّثه', 'Mis à jour par', 'Atualizado por', 'Кем обновлено', 'Aktualisiert von', '수정한 사람',
 ]);
 
 /**

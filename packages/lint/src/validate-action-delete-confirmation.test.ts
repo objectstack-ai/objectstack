@@ -25,7 +25,6 @@ const deleteLine = (over: AnyRec = {}): AnyRec => ({
   type: 'script',
   locations: ['record_page'],
   confirmText: 'Delete this line?',
-  variant: 'danger',
   body: body("await ctx.api.object('invoice_line').delete({ where: { id: ctx.recordId } });"),
   ai: { ...EXPOSED },
   ...over,
@@ -104,6 +103,81 @@ describe('action-delete-unconfirmed', () => {
     expect(judge(deleteLine({ ...named, type: 'flow', target: 'remove_line' }))).toHaveLength(1);
     expect(judge(deleteLine({ ...named, type: 'modal', target: 'remove_line' }))).toEqual([]);
     expect(judge(deleteLine({ body: undefined, target: 'removeLine' }))).toEqual([]);
+  });
+
+  describe('an action its author marks `variant: \'danger\'` that deletes nothing', () => {
+    // An order cancel: a status change, red in the console, open to agents.
+    const cancel = (over: AnyRec = {}): AnyRec => deleteLine({
+      name: 'cancel_line',
+      label: 'Cancel line',
+      confirmText: 'Cancel this line?',
+      variant: 'danger',
+      body: body("await ctx.api.object('invoice_line').updateById(ctx.recordId, { status: 'cancelled' });"),
+      ai: { exposed: true, description: 'Cancels one line of an invoice, by its record id.' },
+      ...over,
+    });
+
+    it('warns without the key, and does not call it a delete', () => {
+      const findings = judge(cancel());
+      expect(findings).toMatchObject([{
+        severity: 'warning', rule: ACTION_DELETE_UNCONFIRMED, path: 'objects[0].actions[0].ai',
+        where: 'action "cancel_line" on object "invoice_line"',
+      }]);
+      expect(findings[0]!.message).toContain("`variant: 'danger'`");
+      expect(findings[0]!.message).not.toContain('delete');
+    });
+
+    it('is an info note at the key when it is `false`, and silent when it is `true`', () => {
+      expect(judge(cancel({ ai: { ...EXPOSED, requiresConfirmation: false } }))).toMatchObject([
+        { severity: 'info', path: 'objects[0].actions[0].ai.requiresConfirmation' },
+      ]);
+      expect(judge(cancel({ ai: { ...EXPOSED, requiresConfirmation: true } }))).toEqual([]);
+    });
+
+    it('is silent when it is not open to AI, or leaves the server nothing to run', () => {
+      for (const ai of [undefined, {}, { exposed: false }]) expect(judge(cancel({ ai }))).toEqual([]);
+      expect(judge(cancel({ type: 'modal', body: undefined, target: 'cancel_line' }))).toEqual([]);
+      expect(judge(cancel({ type: 'url', body: undefined, target: 'https://erp.example.com' }))).toEqual([]);
+    });
+
+    it('reads neither `confirmText`, another variant nor the name as the mark', () => {
+      for (const variant of [undefined, 'primary', 'secondary']) expect(judge(cancel({ variant }))).toEqual([]);
+    });
+
+    it('is one finding, worded as a delete, when the action also deletes', () => {
+      const findings = judge(deleteLine({ variant: 'danger' }));
+      expect(findings).toHaveLength(1);
+      expect(findings[0]!.message).toContain('deletes (');
+      expect(findings[0]!.message).not.toContain('danger');
+    });
+
+    it('is an advisory of an `action` write and of an `object` write, never a refusal', () => {
+      const action = runRuntimeAuthoringRules({
+        type: 'action', item: cancel({ objectName: 'invoice_line' }), context: { objects: [line()] },
+      });
+      const object = runRuntimeAuthoringRules({ type: 'object', item: line(cancel()), context: { objects: [] } });
+      for (const result of [action, object]) {
+        expect(result.errors).toEqual([]);
+        expect(result.advisories.map((f) => f.rule)).toContain(ACTION_DELETE_UNCONFIRMED);
+      }
+    });
+
+    it('is judged through a tool record that binds it, as a delete is', () => {
+      const tool = {
+        name: 'cancel_invoice_line',
+        label: 'Cancel invoice line',
+        description: 'Cancels one line of an invoice.',
+        binding: { type: 'action', objectName: 'invoice_line', name: 'cancel_line' },
+      };
+      const bind = (ai: AnyRec | undefined, over: AnyRec = {}) =>
+        validateActionDeleteConfirmation({ objects: [line(cancel({ ai }))], tools: [{ ...tool, ...over }] });
+      expect(bind(undefined)).toMatchObject([{ severity: 'warning', path: 'tools[0].binding' }]);
+      expect(bind(undefined)[0]!.message).not.toContain('delete');
+      expect(bind({ requiresConfirmation: false })).toMatchObject([{ severity: 'info' }]);
+      expect(bind({ requiresConfirmation: true })).toEqual([]);
+      expect(bind(undefined, { requiresConfirmation: true })).toEqual([]);
+      expect(bind({ exposed: true }).map((f) => f.path)).toEqual(['objects[0].actions[0].ai']);
+    });
   });
 
   it('reports a top-level action merged onto its object once, where it was authored', () => {

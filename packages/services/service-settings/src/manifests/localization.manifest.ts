@@ -35,7 +35,7 @@ export const localizationSettingsManifest: SettingsManifest = {
   version: 2,
   label: 'Localization',
   icon: 'Globe',
-  description: 'Default timezone, language, country, currency, and fiscal year.',
+  description: "This organization's default time zone, language, country, currency and fiscal year. Check them when you first set up: dates and amounts follow them. It affects this organization only.",
   scope: 'tenant',
   readPermission: 'setup.access',
   writePermission: 'setup.write',

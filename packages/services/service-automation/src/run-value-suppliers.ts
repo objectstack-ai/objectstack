@@ -16,6 +16,11 @@
  *  - A resume that carries data adds whoever sent it, as the door said. One
  *    that carries data and whose door said nothing adds `unknown`.
  *  - A child's end hands its list up, with the outputs it hands over.
+ *
+ * Who is added later is kept with the step of the run their values came in at,
+ * so that a step can leave out one whose values cannot be in what it reads
+ * (`value-reach.ts`, {@link suppliersWhoCanReach}). Whoever a run begins with is
+ * never left out, and a called run begins with its caller's whole list.
  */
 
 import {
@@ -26,12 +31,23 @@ import {
     valueSuppliersOn,
     type ValueSupplier,
 } from '@objectstack/core';
+import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext, ResumeSignal } from '@objectstack/spec/contracts';
 import type { StepLogEntry } from './engine-run-log.js';
 import { isEngineBuilt } from './engine-resume.js';
 import { hasParentRun, isResumed } from './root-run.js';
 import { runBeganForGuest, runGuestOrganization } from './runtime-identity.js';
-import { VALUE_SUPPLIERS_CONTEXT_KEY, stampedValueSuppliers } from './value-suppliers-key.js';
+import { canReach, landsWhereShown, type SlotReads } from './value-reach.js';
+import {
+    VALUE_SUPPLIERS_CONTEXT_KEY,
+    placedValueSuppliers,
+    stampedValueSuppliers,
+    storedSuppliers,
+    withSuppliersAt,
+} from './value-suppliers-key.js';
+
+/** The definition the run follows, on the context of a resumed segment. A symbol: a store never holds it. */
+const FOLLOWED_FLOW = Symbol('objectstack.automation.followedFlow');
 
 /** On an engine-built signal: the suppliers of the run whose end it tells. */
 const CHILD_SUPPLIERS = Symbol('objectstack.automation.resume.childValueSuppliers');
@@ -40,10 +56,6 @@ const CHILD_SUPPLIERS = Symbol('objectstack.automation.resume.childValueSupplier
 const PAUSING_STEPS: ReadonlySet<string> = new Set(['screen', 'wait', 'approval', 'approval_revise', 'subflow', 'map']);
 
 const UNKNOWN: ValueSupplier = { kind: 'unknown' };
-
-function withSuppliers(context: AutomationContext, suppliers: readonly ValueSupplier[]): AutomationContext {
-    return { ...context, [VALUE_SUPPLIERS_CONTEXT_KEY]: suppliers } as AutomationContext;
-}
 
 /** Who started the run of `context`, which no decision has moved to another user. */
 function starterOf(context: AutomationContext | undefined): ValueSupplier[] {
@@ -63,10 +75,24 @@ export function runValueSuppliers(context: AutomationContext | undefined): reado
     return list && list.length > 0 ? list : [UNKNOWN];
 }
 
+/**
+ * The suppliers of the run of `context` whose values can be in what a slot of
+ * a step reads: everybody the run began with, and of those who came later the
+ * ones for whom it is not told that they cannot.
+ */
+export function suppliersWhoCanReach(context: AutomationContext | undefined, slot: SlotReads): readonly ValueSupplier[] {
+    const placed = placedValueSuppliers(context);
+    const flow = (context as { [FOLLOWED_FLOW]?: FlowParsed } | undefined)?.[FOLLOWED_FLOW];
+    if (!placed || placed.length === 0 || !flow) return runValueSuppliers(context);
+    return placed.filter(({ at }) => at === undefined || at.some((step) => canReach(flow, step, slot))).map(({ supplier }) => supplier);
+}
+
 /** Stamp the list a run begins with onto its own context, at run setup. */
 export function stampValueSuppliers(runContext: AutomationContext): void {
     const begins = hasParentRun(runContext) ? (stampedValueSuppliers(runContext) ?? [UNKNOWN]) : starterOf(runContext);
     (runContext as Record<string, unknown>)[VALUE_SUPPLIERS_CONTEXT_KEY] = begins;
+    // The caller's own, where it was resumed.
+    delete (runContext as { [FOLLOWED_FLOW]?: FlowParsed })[FOLLOWED_FLOW];
 }
 
 /**
@@ -95,14 +121,21 @@ function addedBy(signal: ResumeSignal): readonly ValueSupplier[] {
 
 /**
  * `context`, the segment's own copy of what `run` was stored with, with the
- * suppliers `signal` adds.
+ * suppliers `signal` adds. `flow` is the definition the run goes on with, and
+ * `undefined` where that is not known to be the one it followed so far: nothing
+ * tells then what became of the values it holds.
  */
 export function withResumeSuppliers(
     context: AutomationContext,
-    run: { context: AutomationContext; steps: readonly StepLogEntry[] },
+    run: { context: AutomationContext; steps: readonly StepLogEntry[]; nodeId: string },
     signal: ResumeSignal,
+    flow: FlowParsed | undefined,
 ): AutomationContext {
-    return withSuppliers(context, mergeValueSuppliers(stampedValueSuppliers(run.context) ?? suppliersOfEarlierRun(run), addedBy(signal)));
+    const before = placedValueSuppliers(run.context) ?? suppliersOfEarlierRun(run).map((supplier) => ({ supplier }));
+    const added = addedBy(signal);
+    const at = flow && landsWhereShown(flow, run.nodeId, signal.variables) ? run.nodeId : undefined;
+    const suppliers = withSuppliersAt(flow ? before : before.map(({ supplier }) => ({ supplier })), added, at);
+    return { ...context, [VALUE_SUPPLIERS_CONTEXT_KEY]: storedSuppliers(suppliers), [FOLLOWED_FLOW]: flow } as AutomationContext;
 }
 
 /**

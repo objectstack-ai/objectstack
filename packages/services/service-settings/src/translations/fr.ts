@@ -19,7 +19,7 @@ export const fr: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'Canal e-mail',
-      description: 'Configuration SMTP et du fournisseur d’e-mails transactionnels.',
+      description: 'Le serveur ou le fournisseur qui envoie les e-mails de ce système. Configurez-le pour que les invitations, les réinitialisations de mot de passe et les notifications partent. S’applique à tout le système.',
       groups: {
         provider: { title: 'Fournisseur', description: 'Choisissez comment ce système envoie les e-mails sortants.' },
         smtp: { title: 'SMTP' },
@@ -65,7 +65,7 @@ export const fr: PlatformTranslationData = {
     },
     sms: {
       title: 'Canal SMS',
-      description: 'Configuration du fournisseur SMS pour la connexion par OTP, les invitations et les notifications.',
+      description: 'Le fournisseur qui envoie les SMS de ce système. Configurez-le si les codes de connexion, les invitations ou les notifications doivent partir par SMS. S’applique à tout le système.',
       groups: {
         provider: { title: 'Fournisseur', description: 'Choisissez comment ce système envoie les SMS sortants.' },
         aliyun: { title: 'Aliyun SMS' },
@@ -131,7 +131,7 @@ export const fr: PlatformTranslationData = {
     },
     company: {
       title: 'Informations sur l’entreprise',
-      description: 'Identité de l’entité juridique — raison sociale, adresse, identifiants fiscaux et contact principal.',
+      description: 'La raison sociale, l’adresse, les identifiants fiscaux et le contact principal de votre entreprise. À remplir à la mise en service, puis à chaque changement. S’applique à cette organisation seulement.',
       groups: {
         identity: { title: 'Identité' },
         address: { title: 'Adresse du siège' },
@@ -165,7 +165,7 @@ export const fr: PlatformTranslationData = {
     },
     localization: {
       title: 'Langue et région',
-      description: 'Fuseau horaire, langue, pays, devise et exercice fiscal par défaut.',
+      description: 'Fuseau horaire, langue, pays, devise et exercice fiscal par défaut de cette organisation. À vérifier à la mise en service : les dates et les montants en dépendent. S’applique à cette organisation seulement.',
       groups: {
         region: { title: 'Région' },
         finance: { title: 'Finance' },
@@ -240,7 +240,7 @@ export const fr: PlatformTranslationData = {
     },
     auth: {
       title: 'Méthodes de connexion',
-      description: 'Connexion, inscription et réglages des fonctions d’authentification intégrées.',
+      description: 'Comment les personnes s’inscrivent et se connectent, et les règles des mots de passe et des sessions. À modifier pour ouvrir ou restreindre la connexion. S’applique à tous, dans tout le système.',
       groups: {
         email_password: {
           title: 'E-mail et mot de passe',
@@ -465,7 +465,7 @@ export const fr: PlatformTranslationData = {
 
     storage: {
       title: 'Stockage des fichiers',
-      description: 'Backend utilisé pour les pièces jointes, les exports et les fichiers envoyés par les utilisateurs.',
+      description: 'Où sont conservés les pièces jointes et les autres fichiers envoyés : sur le disque de ce serveur ou dans un stockage objet. À décider avant les premiers envois. S’applique à tout le système.',
       groups: {
         adapter: { title: 'Backend', description: 'Choisissez où sont stockés les fichiers envoyés.' },
         local: { title: 'Local' },
@@ -515,7 +515,7 @@ export const fr: PlatformTranslationData = {
     },
     ai: {
       title: 'Service de modèles d’IA',
-      description: 'Fournisseur LLM, modèle et identifiants utilisés par le service d’IA de la plateforme.',
+      description: 'Le fournisseur, le modèle et la clé qu’utilise l’IA de la plateforme. À configurer avant d’utiliser les fonctions d’IA. S’applique à tout le système.',
       groups: {
         provider: { title: 'Fournisseurs',
           description: 'Activez chaque fournisseur dont les modèles peuvent être utilisés. Le fournisseur par défaut est toujours activé.' },

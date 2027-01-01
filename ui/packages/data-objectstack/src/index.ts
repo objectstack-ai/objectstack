@@ -94,6 +94,7 @@ import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import {
   attachObjectSortability,
   attachCascadeDeleteObjects,
+  attachClearedReferences,
   markSwitchedOffActions,
   convertFiltersToAST,
   emulateBatchTransaction,
@@ -6855,6 +6856,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // (`attachCascadeDeleteObjects`) for the delete confirmation. Absent stays
     // absent, which the confirmation reads as "no answer", never as "none".
     attachCascadeDeleteObjects(item, data && typeof data === 'object' ? (data as any).cascadeDeleteObjects : undefined);
+    // [objectstack#47369] …and `clearedReferences`, the fields of other objects
+    // that delete empties, for the same confirmation and under the same rule.
+    attachClearedReferences(item, data && typeof data === 'object' ? (data as any).clearedReferences : undefined);
     return attachObjectSortability(item, data && typeof data === 'object' ? (data as any).sortability : undefined);
   }
 

@@ -156,19 +156,19 @@ describe('the 「Initial setup」 count is drawn once every reading has settled 
     renderPill();
     await flush();
     // Settings, mail and the profile have answered: before #40303 the pill
-    // drew 0/2 here (basics + mail), and 0/3 once the members answered.
+    // drew a count here without the invite row, and one more once the members answered.
     expect(AUTH.getMembers).toHaveBeenCalled();
     expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
 
     await act(async () => answerMembers([{ id: 'm_1' }]));
     await flush();
-    expect(pillCount()).toBe('0/3');
+    expect(pillCount()).toBe('0/4');
   });
 
   it('a failed invite reading settles too: the pill draws without that row', async () => {
     AUTH.getMembers.mockReset().mockRejectedValue(new Error('members unreadable'));
     renderPill();
     await flush();
-    expect(pillCount()).toBe('0/2');
+    expect(pillCount()).toBe('0/3');
   });
 });
