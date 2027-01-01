@@ -489,6 +489,20 @@ function payloadLiterals(src: string): string[] {
   return out;
 }
 
+/**
+ * The exits of `validate.ts` that say `valid: true`, in source order, each told
+ * apart by what its payload carries. A list and not a count: these files run at
+ * night only, so a new success exit has to say here what it is.
+ */
+const SUCCESS_EXITS: ReadonlyArray<{ name: string; is: (payload: string) => boolean }> = [
+  {
+    // Only the packages were judged: there is no config, so no `manifest`.
+    name: 'a project with syncable packages and no config',
+    is: (p) => p.includes('syncablePackages') && !p.includes('manifest:'),
+  },
+  { name: 'the full run', is: (p) => p.includes('manifest: config.manifest') },
+];
+
 describe('#12047 — the contract is exhaustive over `validate.ts`, not just over the exits pinned above', () => {
   // Comments masked before anything is read off this file — see the paragraph
   // in the exhaustiveness case below for why, and note that `maskComments`
@@ -561,11 +575,19 @@ describe('#12047 — the contract is exhaustive over `validate.ts`, not just ove
       '`os validate --json` publishes fewer exits than the ruling above was made over',
     ).toBeGreaterThanOrEqual(6);
 
-    // Exactly one success payload; every other exit is a failure exit. The
-    // second count is derived from the length, so the two together also assert
-    // the PARTITION — an exit carrying neither literal reddens.
-    expect(literals.filter((p) => p.includes('valid: true'))).toHaveLength(1);
-    expect(literals.filter((p) => p.includes('valid: false'))).toHaveLength(literals.length - 1);
+    // The success exits are the ones SUCCESS_EXITS names, each found once, in
+    // source order; every other exit is a failure exit. The failure count is
+    // derived from the two lengths, so the pair also asserts the PARTITION —
+    // an exit carrying neither literal reddens.
+    const successes = literals.filter((p) => p.includes('valid: true'));
+    expect(
+      successes.map((p) => SUCCESS_EXITS.find((exit) => exit.is(p))?.name ?? `not named: ${p}`),
+      'the `valid: true` exits of `os validate --json` are not the ones SUCCESS_EXITS names. For a new one, check ' +
+        'that the run judged enough to say `valid: true`, and that it carries ' +
+        '`warnings: warningsSoFar()` and `conversions: conversionNotices`; then name it there, in both ' +
+        '`validate-json-failure-*` files',
+    ).toEqual(SUCCESS_EXITS.map((exit) => exit.name));
+    expect(literals.filter((p) => p.includes('valid: false'))).toHaveLength(literals.length - successes.length);
 
     const bare = literals.filter((p) => !p.includes('warnings:'));
     expect(
