@@ -12,6 +12,10 @@
  * the `.custom` package is a holder like any other, and is named.
  *
  * FROM (`main` 20b70f44): each refusal below named the disabled package.
+ *
+ * [#46255] The history and the diff naming no package are no refusal beside one
+ * enabled holder's row: they answer for it. FROM (`main` edbb3a9f): `409`.
+ * The cases marked CONTROL there hold what each answered on that `main`.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -24,6 +28,10 @@ const OFF = 'com.acme.off';
 const ON = 'com.acme.on';
 /** The customization package paired with {@link OFF}; never disabled itself. */
 const PAIR = `${OFF}.custom`;
+/** The customization package paired with {@link ON}. */
+const ON_PAIR = `${ON}.custom`;
+/** An enabled package that depends on {@link ON}. */
+const ADDON = 'com.acme.addon';
 const NAME = 'acmeoff_thing';
 
 /** In-memory driver, copied from `environment-overlay-five-types.test.ts`; equality-only WHERE. */
@@ -117,6 +125,7 @@ const BODIES: Record<string, (label: string) => Row> = {
     position: (label) => ({ name: NAME, label }),
     capability: (label) => ({ name: NAME, label, scope: 'org' }),
     dashboard: (label) => ({ name: NAME, label, widgets: [] }),
+    email_template: (label) => ({ name: NAME, label, locale: 'en-US', subject: label, bodyHtml: '<p>x</p>' }),
     object: (label) => ({ name: NAME, label, fields: { name: { type: 'text', label: 'Name' } } }),
     object_extension: (label) => ({ name: 'acmeoff_task', extend: 'acmeoff_task', label, fields: {} }),
 };
@@ -169,6 +178,14 @@ async function arrange({ type, seeds = [], ships = [], shipsInside, versions = [
     if (seeds.some(([, , packageId]) => packageId === PAIR)) {
         engine.registry.installPackage({ id: PAIR, name: 'acmeoff_custom', version: '1.0.0', type: 'app', dependencies: { [OFF]: '^1.0.0', 'test-package': '^1.0.0' } } as any, 'authored');
     }
+    if (ships.includes(ADDON)) {
+        engine.registerApp({ id: ADDON, name: 'acmeaddon', version: '1.0.0', namespace: 'acmeaddon', type: 'app', dependencies: { 'test-package': '^1.0.0' }, [manifestKeyOf(type)]: [BODIES[type]('shipped')] } as any);
+    }
+    for (const id of [ON_PAIR, ADDON]) {
+        if (!ships.includes(id) && seeds.some(([, , packageId]) => packageId === id)) {
+            engine.registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', dependencies: { [ON]: '^1.0.0', 'test-package': '^1.0.0' } } as any, 'authored');
+        }
+    }
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_prod') as any;
     await protocol.loadMetaFromDb();
     if (disabled) engine.registry.disablePackage(OFF);
@@ -185,6 +202,7 @@ async function arrange({ type, seeds = [], ships = [], shipsInside, versions = [
         rollback: (id) => protocol.rollbackMetaItem({ ...at, toVersion: 1, ...of(id) }),
         history: (id) => protocol.historyMetaItem({ ...at, ...of(id) }),
         diff: (id) => protocol.diffMetaItem({ ...at, ...of(id) }),
+        read: (id) => protocol.getMetaItem({ ...at, ...of(id) }),
         'diff of version 1': (id) => protocol.diffMetaItem({ ...at, toVersion: 1, ...of(id) }),
     };
     return doors;
@@ -205,6 +223,7 @@ async function refusalOf(arrangement: Arrangement, door: string, disabled = true
 const liveOff: Seed = ['liveOff', 'active', OFF];
 const liveOn: Seed = ['liveOn', 'active', ON];
 const livePair: Seed = ['livePair', 'active', PAIR];
+const liveAddon: Seed = ['liveAddon', 'active', ADDON];
 const env: Seed = ['env', 'active', null];
 const draftOff: Seed = ['draftOff', 'draft', OFF];
 const draftOn: Seed = ['draftOn', 'draft', ON];
@@ -384,11 +403,30 @@ describe('the rollback of a name two packages hold', () => {
 });
 
 describe('the history and the diff of a name two packages hold', () => {
-    it.each(['app', 'view', 'action', 'doc', 'form', 'position', 'dashboard'])('%s: 409 counts the disabled package and names the enabled one', async (type) => {
+    it.each(['app', 'view', 'action', 'doc', 'form', 'position', 'dashboard'])('%s: with both enabled, 409 names both', async (type) => {
         for (const door of ['history', 'diff']) {
-            const error = await hides({ type, seeds: [liveOff, liveOn], versions: [[1, OFF]] }, door, 409, 'RESOURCE_CONFLICT',
-                ['is held by 2 packages', `package "${ON}"; a disabled package`, FIND]);
-            expect(error, door).toMatchObject({ refusal: { candidates: [{ kind: 'package', packageId: ON }] } });
+            const { error } = await refusalOf({ type, seeds: [liveOff, liveOn], versions: [[1, OFF]] }, door, false);
+            expect(error, door).toMatchObject({
+                status: 409, code: 'RESOURCE_CONFLICT',
+                refusal: { candidates: [{ kind: 'package', packageId: OFF }, { kind: 'package', packageId: ON }] },
+            });
+        }
+    });
+
+    it.each(['app', 'dashboard', 'doc'])('%s: beside two enabled holders, 409 counts the disabled package and names the enabled ones', async (type) => {
+        for (const door of ['history', 'diff']) {
+            const rows = await hides({ type, seeds: [liveOff, liveOn, liveAddon], versions: [[1, OFF]] }, door, 409, 'RESOURCE_CONFLICT',
+                ['is held by 3 packages', ON, ADDON, 'a disabled package', FIND]);
+            expect(rows, door).toMatchObject({ refusal: { candidates: [{ packageId: ADDON }, { packageId: ON }] } });
+            // One of the two enabled ones only ships the item in code.
+            await hides({ type, ships: [ON], seeds: [liveOff, liveAddon], versions: [[1, OFF]] }, door, 409, 'RESOURCE_CONFLICT',
+                ['is held by 2 packages', ADDON, 'a disabled package', FIND]);
+        }
+    });
+
+    it('dashboard: the enabled package\'s row beside the row of no package stays refused, as without the disabled package', async () => {
+        for (const door of ['history', 'diff']) {
+            await hides({ type: 'dashboard', seeds: [liveOff, liveOn, env], versions: [[1, OFF]] }, door, 409, 'RESOURCE_CONFLICT', ['is held by 3 holders', 'a disabled package']);
         }
     });
 
@@ -410,6 +448,92 @@ describe('the history and the diff of a name two packages hold', () => {
             expect(text, door).toContain(OFF);
             expect(text, door).toContain(ON);
         }
+    });
+});
+
+describe('[#46255] the history and the diff naming no package answer for the one enabled holder beside a disabled package', () => {
+    const versions: Arrangement['versions'] = [[1, ON], [2, OFF], [3, ON], [4, null]];
+    const listed = (answer: unknown): unknown[] => (answer as { events: Row[] }).events.map((event) => event.version);
+
+    it.each(['app', 'view', 'action', 'doc', 'form', 'position', 'dashboard'])('%s: each answers as it does naming that package, with its versions alone', async (type) => {
+        const doors = await arrange({ type, seeds: [liveOff, liveOn], versions }, true);
+        expect(await doors.read()).toMatchObject({ item: { label: 'liveOn' } });
+        expect(listed(await doors.history())).toEqual([1, 3]);
+        for (const door of ['history', 'diff', 'diff of version 1']) {
+            const bare = await doors[door]();
+            expect(bare, door).toEqual(await doors[door](ON));
+            expect(JSON.stringify(bare), door).not.toContain(OFF);
+        }
+        // The `to` side is the enabled package's row, not the disabled one's.
+        expect(JSON.stringify(await doors.diff())).toContain('liveOn');
+    });
+
+    it('doc: a version the disabled package wrote is refused, and the 404 does not say whose it is', async () => {
+        const { error, text } = await refusalOf({ type: 'doc', seeds: [liveOff, liveOn], versions: [[1, OFF], [2, ON]] }, 'diff of version 1');
+        expect(error).toMatchObject({ status: 404, code: 'VERSION_NOT_FOUND' });
+        expect(text).toContain('belongs to a disabled package');
+        expect(text).not.toContain(OFF);
+    });
+
+    it('doc: shipped in code by the enabled package, beside the rows of a disabled package and its pair: an empty log', async () => {
+        const doors = await arrange({ type: 'doc', ships: [ON], seeds: [liveOff, livePair], versions: [[1, OFF], [2, PAIR]] }, true);
+        expect(await doors.read()).toMatchObject({ item: { label: 'shipped' } });
+        expect(await doors.history()).toEqual({ events: [] });
+        expect(await doors.diff()).toMatchObject({ fromVersion: null, toVersion: null, added: [], removed: [], changed: [] });
+    });
+
+    it.each(['app', 'dashboard', 'doc'])('CONTROL: %s, the disabled package\'s row is the only one stored, and one or two enabled packages ship the item: answered as before, by that row', async (type) => {
+        const stored = { type, seeds: [liveOff], versions: [[1, OFF], [2, OFF]] } satisfies Arrangement;
+        for (const ships of [[ON], [ON, ADDON]]) {
+            const doors = await arrange({ ...stored, ships }, true);
+            expect(listed(await doors.history()), String(ships)).toEqual([1, 2]);
+            expect(JSON.stringify(await doors.diff()), String(ships)).toContain('liveOff');
+            expect(await doors['diff of version 1'](), String(ships)).toMatchObject({ toVersion: 1 });
+        }
+    });
+
+    it('CONTROL: action, shipped by the enabled package on another object than the only row\'s: answered as before, by that row', async () => {
+        const elsewhere: Seed = ['elsewhere', 'active', OFF, { objectName: 'acmeoff_invoice' }];
+        const doors = await arrange({ type: 'action', ships: [ON], seeds: [elsewhere], versions: [[1, OFF]] }, true);
+        expect(listed(await doors.history())).toEqual([1]);
+        expect(JSON.stringify(await doors.diff())).toContain('elsewhere');
+    });
+
+    it('CONTROL: doc, the disabled package stores no published row: the sole slot\'s history lists the whole log, as before', async () => {
+        for (const seeds of [[liveOn], [liveOn, draftOff]]) {
+            const doors = await arrange({ type: 'doc', seeds, versions }, true);
+            expect(listed(await doors.history()), String(seeds.length)).toEqual([1, 2, 3, 4]);
+        }
+    });
+
+    it('CONTROL: doc, only the disabled package holds the name: the diff answers as before', async () => {
+        const doors = await arrange({ type: 'doc', seeds: [liveOff], versions: [[1, OFF]] }, true);
+        expect(JSON.stringify(await doors.diff())).toContain('liveOff');
+    });
+
+    it('dashboard: the row of no package is the enabled shipper\'s customization, and its versions are listed', async () => {
+        const doors = await arrange({ type: 'dashboard', ships: [ON], seeds: [liveOff, env], versions: [[1, OFF], [2, null]] }, true);
+        for (const door of ['history', 'diff']) expect(await doors[door](), door).toEqual(await doors[door](ON));
+        expect(JSON.stringify(await doors.diff())).toContain('env');
+    });
+
+    it('doc: the enabled package\'s declared override is one item with what it overrides', async () => {
+        const override: Seed = ['onPair', 'active', ON_PAIR, { overrides: { package: ON, basedOn: '1.0.0' } }];
+        const doors = await arrange({ type: 'doc', ships: [ON], seeds: [liveOff, liveOn, override], versions: [[1, ON], [2, OFF], [3, ON_PAIR]] }, true);
+        expect(await doors.read()).toMatchObject({ item: { label: 'onPair' } });
+        expect(listed(await doors.history())).toEqual([1, 3]);
+    });
+
+    it.each(['doc', 'view'])('%s: where the disabled package ships the item too, beside that override both stay refused, never another row than the read\'s', async (type) => {
+        const override: Seed = ['onPair', 'active', ON_PAIR, { overrides: { package: ON, basedOn: '1.0.0' } }];
+        const arrangement: Arrangement = { type, ships: [ON, OFF], seeds: [liveOff, liveOn, override], versions: [[1, ON], [2, OFF], [3, ON_PAIR]] };
+        expect(JSON.stringify(await (await arrange(arrangement, true)).read())).toContain('onPair');
+        for (const door of ['history', 'diff']) await hides(arrangement, door, 409, 'RESOURCE_CONFLICT', [ON, ON_PAIR]);
+    });
+
+    it('email_template: beside a dependent\'s row of it, both stay refused, as the by-name read is', async () => {
+        const arrangement: Arrangement = { type: 'email_template', seeds: [liveOff, liveOn, liveAddon], versions: [[1, ON], [2, OFF], [3, ADDON]] };
+        for (const door of ['read', 'history', 'diff']) await hides(arrangement, door, 409, 'RESOURCE_CONFLICT', [ON, ADDON]);
     });
 });
 

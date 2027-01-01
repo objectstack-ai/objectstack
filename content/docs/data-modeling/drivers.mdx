@@ -374,10 +374,19 @@ and the metadata save door refuse it, and so does the datasource admin API's
 create door.
 
 <Callout type="warn">
-`OS_ALLOW_DRIVER_CONNECT_FAILURE=1` boots anyway, in an explicitly degraded
-state announced by a `DEGRADED BOOT` banner. Queries to a failed driver fail
-until the datasource becomes reachable, and its boot-time schema sync is skipped
-for good. Do not set it in production.
+`OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts the server without a datasource **other
+than the main database**, in an explicitly degraded state announced by a
+`DEGRADED BOOT` banner. Queries to a failed driver fail until the datasource
+becomes reachable, and its boot-time schema sync is skipped for good. Do not set
+it in production.
+
+It does not start a server whose **main database** is down: `os start` and
+`os serve` read that database while they start, so with the setting they stop a
+little later, with the message of the plugin that read it. The refusal therefore
+does not offer it. Check that the database server is running and can be reached,
+and that the address (`OS_DATABASE_URL`), the database name and the credentials are
+right, then start again. Only an embedded host that mounts no auth and no other
+plugin reading the main database starts without it.
 </Callout>
 
 ### Writing a driver: `connect()` is where you refuse to start

@@ -241,8 +241,10 @@ export class DefaultDatasourcePlugin implements Plugin {
     this.connection = connection;
 
     // Throws on failure (bootCritical ⇒ fail-fast per ADR-0062 D5), aborting
-    // bootstrap exactly like the engine-level guard did — same escape hatch,
-    // same DEGRADED BOOT banner when the operator overrides.
+    // bootstrap exactly like the engine-level guard did. The operator's escape
+    // hatch is the same too, but the refusal does not offer it for `default`:
+    // only a host whose other plugins read nothing from this database finishes
+    // its start without it.
     const result = await connection.connect(this.record(), {
       asDefault: true,
       ...this.provenance(),
