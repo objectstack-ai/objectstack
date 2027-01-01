@@ -439,9 +439,6 @@ for (const cell of CELLS) {
       });
 
       it('what no statement orders is refused with its reason, before any read; without orderBy it is answered as before', async () => {
-        const having = { ...byRegion, having: { total: { $gt: 10 } } };
-        expect((await refused({ ...having, orderBy: [{ field: 'total', order: 'desc' }] }, 'INVALID_QUERY')).error).toContain('`having`');
-        expect(column(await post(having), 'total').sort()).toEqual([20, 50, 60]);
         // A bucket in the caller's own zone: the database's on PostgreSQL, the application's elsewhere.
         const months = { groupBy: [{ field: 'closed_on', dateGranularity: 'month' }], aggregations: byStage.aggregations };
         const sorted = { ...months, orderBy: [{ field: 'closed_on', order: 'desc' }] };
@@ -532,7 +529,6 @@ for (const cell of CELLS) {
       it('[#47173] where no statement orders the groups, a `limit` alone is answered as before; an `offset` is refused, and not told to add `orderBy`', async () => {
         const zone = { timezone: 'Asia/Shanghai' };
         const cases: Array<[Record<string, unknown>, Record<string, unknown>, string]> = [
-          [{ ...byRegion, having: { total: { $gt: 10 } } }, {}, '`having`'],
           // The name the group count is answered under, taken by the caller's own alias.
           [{ groupBy: ['region'], aggregations: [{ function: 'count', alias: '__os_total_groups' }] }, {}, '__os_total_groups'],
         ];
@@ -549,6 +545,55 @@ for (const cell of CELLS) {
           expect(refusal.error).toContain(reason);
           expect(refusal.error).not.toMatch(/order ?by|without an order/i);
         }
+      });
+
+      it('[#47176] beside a `having` the order, the page and `total` are of the groups it keeps, in one statement', async () => {
+        const above = { ...byRegion, having: { total: { $gt: 10 } } };
+        const top = { ...above, orderBy: [{ field: 'total', order: 'desc' }] };
+        const pages: any[] = [];
+        for (const [offset, hasMore] of [[0, true], [1, true], [2, false]] as const) {
+          const before = reads.n;
+          const page = await post({ ...top, limit: 1, offset });
+          expect(reads.n - before, 'statements').toBe(1);
+          expect({ total: page.body.total, hasMore: page.body.hasMore }, `offset ${offset}`).toEqual({ total: 3, hasMore });
+          pages.push(...column(page, 'region'));
+        }
+        expect(pages, 'no gap and no double').toEqual(['north', 'south', null]);
+        expect(column(await post(top), 'region')).toEqual(pages);
+        // The first groups of the order are ones it drops.
+        expect(column(await post({ ...above, orderBy: [{ field: 'total', order: 'asc' }], limit: 2 }), 'total')).toEqual([20, 50]);
+        // Without an `orderBy` the pages follow the grouped fields, a `limit` alone as the first of them.
+        expect(column(await post({ ...above, limit: 2 }), 'region')).toEqual(['north', 'south']);
+        expect(column(await post({ ...above, limit: 2, offset: 2 }), 'region')).toEqual([null]);
+        expect((await post({ ...top, limit: 0 })).body).toEqual({ object: DEALS, records: [], total: 3, hasMore: true });
+        expect((await post({ ...top, limit: 2, offset: 3 })).body).toEqual({ object: DEALS, records: [], total: 3, hasMore: false });
+        expect((await post({ ...top, having: { total: { $gt: 100 } }, limit: 2 })).body).toEqual({ object: DEALS, records: [], total: 0, hasMore: false });
+        // By the declared order of a select's options.
+        expect(column(await post({ ...byStage, having: { n: { $lte: 2 } }, orderBy: [{ field: 'stage', order: 'desc' }], limit: 2 }), 'stage')).toEqual(['done', 'active']);
+      });
+
+      it('[#47176] an order changes none of the groups a `having` keeps, whatever it compares', async () => {
+        const last = { groupBy: ['region'], aggregations: [...byRegion.aggregations, { function: 'max', field: 'closed_on', alias: 'last' }, { function: 'min', field: 'amount', alias: 'least' }] };
+        const regions = (res: { status: number; body: any }) => column(res, 'region').map(String).sort();
+        for (const [having, kept] of [
+          [{ region: null }, ['null']],
+          [{ region: { $ne: 'north' } }, ['east', 'null', 'south', 'west']],
+          [{ region: { $icontains: 'TH' } }, ['north', 'south']],
+          [{ region: { $in: ['east', 'west'] } }, ['east', 'west']],
+          [{ last: { $gte: '2026-03-05' } }, ['east', 'west']],
+          [{ last: { $null: true } }, ['null']],
+          [{ least: { $null: true } }, ['west']],
+          [{ total: { $between: [0, 20] } }, ['east', 'null', 'west']],
+          [{ $or: [{ total: 7 }, { $not: { n: 1 } }] }, ['east', 'north', 'south']],
+          [{ total: { $gt: { $field: 'least' } } }, ['north', 'south']],
+        ] as const) {
+          const label = JSON.stringify(having);
+          expect(regions(await post({ ...last, having })), label).toEqual(kept);
+          const ordered = await post({ ...last, having, orderBy: [{ field: 'total', order: 'desc' }], limit: 100 });
+          expect(regions(ordered), label).toEqual(kept);
+          expect(ordered.body.total, label).toBe(kept.length);
+        }
+        expect((await refused({ ...last, having: { total: { $median: 1 } }, orderBy: [{ field: 'total', order: 'desc' }] }, 'INVALID_FILTER')).error).toContain('$median');
       });
 
       it('[#47173] the row budget counts the groups skipped, as it does for a list', async () => {

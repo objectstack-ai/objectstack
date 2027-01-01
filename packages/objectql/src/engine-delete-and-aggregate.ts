@@ -1790,7 +1790,6 @@ export class DeleteAndAggregateFacet {
                 columns: aggregatedRowColumns(query.groupBy, query.aggregations),
                 driver: drv,
                 nativeAggregate,
-                hasHaving: ast.having != null && typeof ast.having === 'object' && Object.keys(ast.having).length > 0,
                 hasRelationGroup: relationGroup !== undefined,
             });
             if (refused !== undefined) {
@@ -1802,9 +1801,14 @@ export class DeleteAndAggregateFacet {
                 aggregatedRowColumns(ast.groupBy, []),
                 orderCut.declaredOptionOrder === true ? groupKeyOptionCodes(ast.groupBy, this._registry.getObject(object)) : undefined,
             );
-            return readAggregateOrderCut(object, drv, orderCut, directive, (cut) => (
-                drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, cut)), aggregateOptions)
-            ));
+            // [#47176] A `having` keeps groups after the statement ordered them,
+            // so the cut is of the kept ones (an empty one filters nothing).
+            const hasHaving = ast.having != null && typeof ast.having === 'object' && Object.keys(ast.having).length > 0;
+            return readAggregateOrderCut(
+                object, drv, orderCut, directive,
+                (cut) => drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, cut)), aggregateOptions),
+                hasHaving ? (groups) => applyHaving(groups, ast.having, havingColumnClasses) : undefined,
+            );
         }
         // [relation group join] Served only as the driver's own statement:
         // the rows path below cannot join. Each planned related read is

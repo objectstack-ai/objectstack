@@ -1273,6 +1273,21 @@ const rows = await engine.aggregate('opportunity', {
 });
 ```
 
+On the data query door, `orderBy`, `offset` and `limit` beside a `having` work on the groups it
+keeps: a SQL database orders the groups, `having` keeps some of them, and the page is cut
+from those. `total` counts the kept groups. Every group the query forms is read for each
+page, so narrow the rows with `where` first when a condition can be put there.
+
+```json
+{
+  "groupBy": ["account_id"],
+  "aggregations": [{ "function": "sum", "field": "amount", "alias": "total" }],
+  "having": { "total": { "$gt": 1000000 } },
+  "orderBy": [{ "field": "total", "order": "desc" }],
+  "limit": 5
+}
+```
+
 ### Date Bucketing
 
 A `groupBy` entry may be an object carrying `dateGranularity`, which buckets a
