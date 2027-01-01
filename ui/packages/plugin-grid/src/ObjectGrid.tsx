@@ -1826,7 +1826,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             // field refuses Backspace; a commit is judged by the form's rules.
             ...(inlineEditorPlacement(type) ? { editor: inlineEditorPlacement(type) } : {}),
             clearRefusal: clearRefusalText(fieldDef, columnKey, t),
-            validate: (value) => cellValueRefusal(fieldDef, columnKey, value, t),
+            validate: (value) => cellValueRefusal(fieldDef, columnKey, value, t, { tenantCurrency, row }),
           };
         },
         onCellSelect: (row) => {
@@ -1863,6 +1863,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
     gridEditable, editingHeld, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
+    tenantCurrency,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {
