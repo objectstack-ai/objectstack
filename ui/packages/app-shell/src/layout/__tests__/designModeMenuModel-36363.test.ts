@@ -284,10 +284,10 @@ describe('the labels that are translations (objectstack#36504)', () => {
     expect(labelGoesToTranslation(EN, bare, bare)).toBe(false);
   });
 
-  it('the split puts a translated label back as served, takes an added entry\'s off, and leaves other edits', () => {
+  it('the split puts a translated label back as served, takes an added object entry\'s off, and leaves other edits', () => {
     const served: Menu = [servedZh, { id: 'sales', type: 'group', label: '销售', children: [] }];
     let edited = patchEntry(served, 'leads', { label: '潜在客户', icon: 'user' });
-    edited = insertEntry(edited, 'sales', 0, { id: 'nav_item_1', type: 'url', label: '帮助', url: 'https://h' });
+    edited = insertEntry(edited, 'sales', 0, { id: 'nav_item_1', type: 'object', objectName: 'crm_case', label: '帮助' });
     const split = splitLabelEdits(served, edited, storedEntriesById(served, [stored]), ZH, 'zh-CN');
     expect([...split.labels]).toEqual([
       ['leads', '潜在客户'],
@@ -295,7 +295,7 @@ describe('the labels that are translations (objectstack#36504)', () => {
     ]);
     expect(split.navigation).toEqual([
       { ...servedZh, icon: 'user' },
-      { id: 'sales', type: 'group', label: '销售', children: [{ id: 'nav_item_1', type: 'url', url: 'https://h' }] },
+      { id: 'sales', type: 'group', label: '销售', children: [{ id: 'nav_item_1', type: 'object', objectName: 'crm_case' }] },
     ]);
   });
 

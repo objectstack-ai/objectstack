@@ -840,7 +840,7 @@ export async function judgeRuntimeAuthoringRules(
     // judged by the joined sets alone, since no other rule of that door reads
     // sets. A set write keeps `permissions` as listed for its other rules.
     const inForce = servedPositions !== undefined
-        ? await accessInForce(registry, { permissions, positions: servedPositions }, singular === 'permission' ? evt.name : undefined)
+        ? await accessInForce(registry, { permissions, positions: servedPositions }, singular === 'permission' ? { name: evt.name, packageId: evt.packageId } : undefined)
         : undefined;
     // [ADR-0150 D3] With the agent's package and the registry its closure is
     // read from, the rules judge each skill name by the rule the run resolves

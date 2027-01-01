@@ -30,13 +30,14 @@
  */
 
 import type { ResolveOptions, TranslateDocumentOptions } from './i18n-resolver';
-import { localeChain, readsAuthoredText } from './locale-chain';
-import type { TranslationBundle } from './translation.zod';
+import { isAuthoredLocale, localeChain, readsAuthoredText } from './locale-chain';
+import type { TranslationBundle, TranslationData } from './translation.zod';
 
 /** The slice of `II18nService` the rule reads; every member is feature-detected. */
 export interface ItemTranslationI18n {
   t?(key: string, locale: string): unknown;
   getTranslations?(locale: string): unknown;
+  getAuthoredTranslations?(locale: string): unknown;
   getFallbackLocale?(): unknown;
   getDefaultLocale?(): unknown;
   getSourceLocale?(): unknown;
@@ -123,12 +124,40 @@ export function deploymentTranslateOptions(
 }
 
 /**
+ * [#46993] The translations stored in the environment that a reader of
+ * `locale` gets in place of a changed label
+ * (`TranslateDocumentOptions.storedBundle`), keyed by `locale`; `undefined`
+ * when there are none, or the provider cannot tell a stored translation from a
+ * shipped one. The requested language alone is asked: a text stored in
+ * Simplified Chinese is no Traditional reader's.
+ *
+ * `written` is the language the item's text is written in. A changed label is
+ * that language's text already, so its readers get no stored one. For a
+ * package that declares none it is the deployment's.
+ */
+function storedTranslations(
+  i18n: ItemTranslationI18n | null | undefined,
+  locale: string,
+  written: string | undefined,
+): TranslationBundle | undefined {
+  if (typeof i18n?.getAuthoredTranslations !== 'function') return undefined;
+  const source = written ?? deploymentTranslateOptions(i18n, locale).defaultLocale;
+  if (source !== undefined && isAuthoredLocale(locale, source)) return undefined;
+  const stored = i18n.getAuthoredTranslations(locale);
+  return isRecord(stored) && Object.keys(stored).length > 0 ? { [locale]: stored as TranslationData } : undefined;
+}
+
+/**
  * The `ResolveOptions` an item of `ownerPackageId` is translated with: the
  * rule in this module's header, ready for `translateMetadataDocument`,
  * `translateObject` and the per-attribute resolvers. `defaultLocale` is the
  * language the owning package declares, else the deployment's (#44225). One
  * item gets one answer: the text another package adds, patches or overrides in
  * it is compared with the owner's language too, not with its writer's.
+ *
+ * [#46993] They carry the translations stored in the environment for the
+ * reader's language ({@link storedTranslations}), which `translateObject`
+ * alone reads.
  *
  * ⛔ Not alone for an OBJECT's text: an administrator can rename an object, a
  * field or an option, and only the object's packaged base tells their text
@@ -138,10 +167,14 @@ export function itemTranslateOptions(
   i18n: ItemTranslationI18n | null | undefined,
   locale: string,
   ownerPackageId: string | null | undefined,
-): ResolveOptions {
-  if (readsOwnLanguageOnly(i18n, ownerPackageId)) return { locale };
+): ResolveOptions & Pick<TranslateDocumentOptions, 'storedBundle'> {
   const written = packageSourceLocale(i18n, ownerPackageId);
-  return { ...deploymentTranslateOptions(i18n, locale), ...(written !== undefined ? { defaultLocale: written } : {}) };
+  const storedBundle = storedTranslations(i18n, locale, written);
+  return {
+    ...(readsOwnLanguageOnly(i18n, ownerPackageId) ? { locale } : deploymentTranslateOptions(i18n, locale)),
+    ...(written !== undefined ? { defaultLocale: written } : {}),
+    ...(storedBundle !== undefined ? { storedBundle } : {}),
+  };
 }
 
 /** The reads of an engine's schema registry {@link objectTranslateOptions} makes, each feature-detected. */
@@ -216,7 +249,8 @@ function packagedText(
  * field's, an option's) hands `translateObject`: {@link itemTranslateOptions}
  * by the package that owns the object, plus the packaged text the metadata
  * route judges the served text against (ADR-0029 D9.2a). With it, a name the
- * customer changed is shown as they wrote it, one another installed package
+ * customer changed is shown as they wrote it, or as they translated it where
+ * they stored a translation in the reader's language (#46993), one another installed package
  * changed reads that package's translation (#33952), and one nobody changed
  * reads the owner's. Without it, the owner's translation of the OLD name
  * replaces the new one.
@@ -226,9 +260,9 @@ function packagedText(
  * without it the owner is asked of the registry. The document translated must
  * carry the SERVED text as it stands: a trimmed label is a changed one.
  *
- * One share of the route's answer is not read here, because it is stored and
- * not held in memory: a translation edited in the environment for a package
- * that patches another package's field. The shipped one is read.
+ * A translation stored in the environment for a package that patches another
+ * package's field is read with every other stored one; the one that package
+ * ships is read from its manifest.
  */
 export function objectTranslateOptions(
   i18n: ItemTranslationI18n | null | undefined,

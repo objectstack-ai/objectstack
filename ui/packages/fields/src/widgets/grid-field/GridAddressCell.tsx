@@ -54,7 +54,7 @@ function AddressPanel({
         : undefined;
   const root = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
-    if (refused) root.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+    if (refused) root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [refused]);
   return (
     <div
@@ -69,7 +69,7 @@ function AddressPanel({
         if (!lacksParts) {
           commit();
         } else if (refused) {
-          root.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
+          root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
         } else {
           setRefused(true);
         }

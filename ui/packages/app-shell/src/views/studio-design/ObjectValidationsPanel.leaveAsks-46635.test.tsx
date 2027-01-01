@@ -4,7 +4,9 @@
  * objectstack#46635 — a validation rule that is not complete yet lives in the
  * panel alone, while the page says "Your changes are kept here". The menu,
  * another tab of the object, the close button and a reload used to drop it with
- * no question. Each now asks, and staying keeps the rule.
+ * no question. Each now asks, and staying keeps the rule. So does an edit of a
+ * saved state machine that waits for a starting state, and a new action on the
+ * Actions tab that waits for its target.
  *
  * The tab state is the object designer's own (`useObjectDesignerTab`), and the
  * link guard, the close button's guard and `beforeunload` are the shell's.
@@ -22,10 +24,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 
+import { ObjectActionsPanel } from './ObjectActionsPanel';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
 import { useObjectDesignerTab } from './objectDesignerTabs';
 import { confirmUnsavedLeave, registerUnsavedEdits } from '../../chrome/unsavedEdits';
+import { registerMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry';
 import { t } from '../metadata-admin/i18n';
+
+// The pane with the Delete button is drawn only beside a registered action editor.
+registerMetadataDefaultInspector('action', () => null);
 
 const QUESTION = t('engine.edit.unsavedLeaveConfirm', 'en');
 const NO_TOOLS: never[] = [];
@@ -40,12 +47,26 @@ afterEach(() => cleanup());
 
 const closed = vi.fn();
 
-function ObjectPage() {
+/** Saved, and not run on Create: ticking Create makes it owe a starting state. */
+const MACHINE = {
+  type: 'state_machine',
+  name: 'status_flow',
+  message: 'Not allowed.',
+  field: 'status',
+  events: ['update'],
+  transitions: { open: ['closed'], closed: [] },
+};
+
+function ObjectPage({ validations }: { validations: unknown[] }) {
   const tab = useObjectDesignerTab(NO_TOOLS);
   const [draft, setDraft] = React.useState<Record<string, unknown>>({
     name: 'invoice',
-    fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } },
-    validations: [],
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      amount: { type: 'number', label: 'Amount' },
+      status: { type: 'select', label: 'Status', options: [{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }] },
+    },
+    validations,
   });
   return (
     <>
@@ -57,17 +78,20 @@ function ObjectPage() {
       {tab.location.view === 'rules' && (
         <ObjectValidationsPanel draft={draft} onPatch={(p) => setDraft((d) => ({ ...d, ...p }))} />
       )}
+      {tab.location.view === 'actions' && (
+        <ObjectActionsPanel draft={draft} onPatch={(p) => setDraft((d) => ({ ...d, ...p }))} />
+      )}
     </>
   );
 }
 
-function openRules() {
-  window.history.replaceState(null, '', '/object');
+function openRules(validations: unknown[] = [], tab = 'validations') {
+  window.history.replaceState(null, '', `/object?tab=${tab}`);
   closed.mockClear();
   render(
-    <MemoryRouter initialEntries={['/object?tab=validations']}>
+    <MemoryRouter initialEntries={[`/object?tab=${tab}`]}>
       <Routes>
-        <Route path="/object" element={<ObjectPage />} />
+        <Route path="/object" element={<ObjectPage validations={validations} />} />
         <Route path="/flows" element={<output data-testid="flows-landed" />} />
       </Routes>
     </MemoryRouter>,
@@ -117,6 +141,33 @@ describe('a validation rule that is not complete yet is asked about before it is
     addHalfRule();
     fireEvent.click(screen.getByText('Validations'));
     expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('the other edits a tab alone holds are asked about too', () => {
+  it('an edit of a saved state machine that waits for a starting state', () => {
+    openRules([MACHINE]);
+    expect(reloadAsks()).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Create' }));
+    expect(screen.getByTestId('rule-held')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Records'));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('rule-held')).toBeInTheDocument();
+  });
+
+  it('a new action that waits for its target, until it is deleted', () => {
+    openRules([], 'actions');
+    fireEvent.click(screen.getByTestId('actions-empty-new'));
+    fireEvent.click(screen.getByTestId('action-preset-open_url'));
+    expect(screen.getByTestId('action-not-saved')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Records'));
+    fireEvent.click(screen.getByText('Flows'));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('action-not-saved')).toBeInTheDocument();
+    expect(reloadAsks()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(reloadAsks()).toBe(false);
   });
 });
 

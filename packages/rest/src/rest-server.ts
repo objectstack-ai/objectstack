@@ -855,9 +855,11 @@ export const META_ITEM_REFERENCES_PARAMS: readonly string[] = [];
  * [#23072] The closed set of `GET {metaPath}/:type/:name/audit`.
  * **Measured**: `limit`, read through its declaration
  * (`AuditMetaItemRequestSchema.limit`, `readDeclaredQueryNumber`); the
- * authoring-door and per-caller refusals read the session.
+ * authoring-door and per-caller refusals read the session. [#44363] And
+ * `package`, the holder whose rows to read, through
+ * {@link metaItemPackageBinding}, as the history door reads it.
  */
-export const META_ITEM_AUDIT_PARAMS: readonly string[] = ['limit'];
+export const META_ITEM_AUDIT_PARAMS: readonly string[] = ['limit', 'package'];
 
 /**
  * [#23072] The closed set of `GET {metaPath}/:type/:name/diff`.

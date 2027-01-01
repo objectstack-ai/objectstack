@@ -5,6 +5,7 @@ import {
   filterValuesNotAnOption,
   NOT_AN_OPTION_MAX_OPTIONS,
   notAnOptionMembers,
+  referenceValuesCompared,
   type FilterFieldDefinition,
 } from './filter-not-an-option.js';
 
@@ -95,6 +96,27 @@ describe('[#45413] filterValuesNotAnOption', () => {
   });
 });
 
+describe('[#47764] referenceValuesCompared', () => {
+  const compared = (...filters: unknown[]) => Object.fromEntries(referenceValuesCompared(filters, (name) => name === 'unit' || name === 'owner.home'));
+
+  it('answers the values of each reference field, each once, whatever the operator and the nesting', () => {
+    expect(compared(
+      { unit: 'a' },
+      { $and: [{ unit: { $in: ['a', 'b'] } }, { $or: [{ $not: { unit: { $ne: 'c' } } }, { 'owner.home': { $nin: [7] } }] }] },
+      { unit: { $eq: 'd', $contains: 'e', $notContains: 'f', $icontains: 'g', $startsWith: 'h', $endsWith: 'i' } },
+    )).toEqual({ unit: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'], 'owner.home': [7] });
+  });
+
+  it.each([
+    ['another field', { title: 'a' }],
+    ['no value', { unit: null, 'owner.home': { $in: ['', ' '] } }],
+    ['a token, a column reference, a bound and an existence test', { $and: [{ unit: '{current_user_id}' }, { unit: { $eq: { $field: 'title' } } }, { unit: { $gte: 'a' } }, { unit: { $exists: true } }] }],
+    ['a condition nested on the related record', { unit: { name: 'Sales' } }],
+  ])('answers nothing for %s', (_case, filter) => {
+    expect(compared(filter)).toEqual({});
+  });
+});
+
 describe('[#45413] notAnOptionMembers', () => {
   it('writes one sentence in the caller\'s language, `en` below all', () => {
     const sentence = (...locales: string[]) => notAnOptionMembers(WON, locales).ifNotAnOption!;
@@ -105,6 +127,23 @@ describe('[#45413] notAnOptionMembers', () => {
     expect(new Set(['en', 'zh-CN', 'zh-TW', 'ja'].map((l) => sentence(l))).size).toBe(4);
     // It names both members it points at, in every language.
     for (const l of ['en', 'zh-CN', 'zh-TW', 'ja']) expect(sentence(l)).toMatch(/storedValue[^]*options/);
+  });
+
+  it('[#47764] a reference field has a sentence of its own, and the choice sentence stays as it was beside it', () => {
+    const named = [{ field: 'unit', values: [{ value: 'Sales', storedValue: 'd1' }], reference: 'department' }];
+    // The object the caller may not read is not named.
+    const unnamed = [{ field: 'vault', values: [{ value: 'x' }] }];
+    const open = { field: 'stage', values: [{ value: 'x' }], options: STAGES };
+    for (const locale of ['en', 'zh-CN', 'zh-TW', 'ja']) {
+      const sentence = (entries: Parameters<typeof notAnOptionMembers>[0]) => notAnOptionMembers(entries, [locale]).ifNotAnOption!;
+      const choice = sentence(WON);
+      const reference = sentence(named);
+      expect(reference).toMatch(/notAnOption[^]*storedValue[^]*reference/);
+      expect(sentence(unnamed)).toBe(reference);
+      expect(reference).not.toBe(choice);
+      expect(sentence([open])).toBe(choice);
+      expect(sentence([...WON, ...named])).toBe(choice + (locale === 'en' ? ' ' : '') + reference);
+    }
   });
 
   it('adds nothing when there is nothing to say', () => {
