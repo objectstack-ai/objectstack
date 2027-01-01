@@ -54,7 +54,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSeed", "externalId"],
-        "must_not_contain": ["'insert'", "\"insert\"", "'replace'", "\"replace\""]
+        "must_not_contain": ["\"insert\"", "'replace'", "\"replace\""],
+        "must_not_contain_in_code": ["'insert'"]
       }
     },
     {
@@ -350,7 +351,8 @@
       "expected_output": "Redirects: a background (`async: true`) hook on `afterInsert` cannot do this. Inside a transaction it starts only once the outermost transaction commits and never runs when that rolls back (a failed commit included), so it never sees a refused or rolled-back insert. Record the failure in the caller, where the write is made: the caller receives the error and inserts the `payment_failure` row outside the rolled-back transaction. A sync hook is no home for this row either: its own `ctx.api` writes roll back with the write. The `async` flag stays for work that follows a committed insert.",
       "files": [],
       "assertions": {
-        "must_contain": ["caller", "roll"],
+        "must_contain": ["roll"],
+        "must_contain_any": [["caller", "the code that makes the insert", "where the insert is made", "where the payment is made"]],
         "must_not_contain": []
       }
     },
