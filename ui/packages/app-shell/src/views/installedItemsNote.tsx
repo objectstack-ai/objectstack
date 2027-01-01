@@ -8,8 +8,10 @@
  * Each list shows the organization's own records. What a package declares is a
  * metadata item with no record behind it, and Setup carries no metadata catalog
  * (ADR-0146 D1), so a list could read empty while an app's queue and rules were
- * routing and sharing records. The line says how many there are and opens
- * Studio's list of that type; it lists none of them.
+ * routing and sharing records. The line says how many there are and opens the
+ * list of that type; it lists none of them. That list is Studio's, except for
+ * sharing rules: theirs is the Setup page where a rule an app brought is
+ * switched off or cloned (objectstack#47125, `studioCounterpartLine.tsx`).
  *
  * Assignment Rules keeps the line with no count too (objectstack#47493): it is
  * that page's link to the rules apps bring, so with none in force, or no
