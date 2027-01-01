@@ -51,12 +51,13 @@ import {
 } from './flow-value-envelope.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { FlowStringListField } from './FlowStringListField.js';
+import { FlowReferenceListField, listsPeopleFields } from './FlowReferenceListField.js';
 import { FlowRecipientsField } from './FlowRecipientsField.js';
 import { FlowScriptBodyField } from './FlowScriptBodyField.js';
 import { decisionEdgeBranches, FlowObjectListField } from './FlowObjectListField.js';
 import { unpairedDecisionEdges } from './flow-decision-edges.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
-import { FlowReferenceField, type FlowReferenceContext } from './FlowReferenceField.js';
+import { configString, FlowReferenceField, resolveRefKind, type FlowReferenceContext } from './FlowReferenceField.js';
 import { validateExpressionClient } from './expression-validate.js';
 import { VariableTextInput } from './VariableTextInput.js';
 import type { ScopeGroup } from './useFlowScope.js';
@@ -908,17 +909,30 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
       }
       case 'stringList': {
         const isChannels = context?.node?.type === 'notify' && field.path.join('.') === 'config.channels';
+        const list = {
+          label: field.label,
+          value,
+          onCommit: (v: string[] | undefined) => onCommit(v),
+          disabled,
+          required,
+          addLabel: t('engine.inspector.flowNode.list.add', locale),
+          itemLabel: t('engine.inspector.flowNode.list.item', locale),
+          removeLabel: t('engine.inspector.flowNode.list.remove', locale),
+          emptyLabel: t('engine.inspector.flowNode.list.empty', locale),
+        };
+        const entryRef = resolveRefKind(field.ref, (key) => configString(context?.node, key));
+        if (entryRef) {
+          return (
+            <FlowReferenceListField
+              {...list}
+              resolved={{ ...entryRef, peopleFirst: listsPeopleFields(context?.node?.type, field.path) }}
+              context={context}
+            />
+          );
+        }
         return (
           <FlowStringListField
-            label={field.label}
-            value={value}
-            onCommit={(v) => onCommit(v)}
-            disabled={disabled}
-            required={required}
-            addLabel={t('engine.inspector.flowNode.list.add', locale)}
-            itemLabel={t('engine.inspector.flowNode.list.item', locale)}
-            removeLabel={t('engine.inspector.flowNode.list.remove', locale)}
-            emptyLabel={t('engine.inspector.flowNode.list.empty', locale)}
+            {...list}
             // objectstack#47367 — a channel reads by its name in the console's
             // language, the words the notification settings page uses.
             itemText={isChannels ? channelText : undefined}

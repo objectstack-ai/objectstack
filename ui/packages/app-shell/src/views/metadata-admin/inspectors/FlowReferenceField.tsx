@@ -63,6 +63,7 @@ import { useMetadataClient } from '../useMetadata.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { flagUnknownValue, RequiredMarker } from './_shared.js';
+import { namesAPerson } from './recipient-fields.js';
 import { ObjectPicker, useObjectDisplayName } from './ObjectPicker.js';
 import {
   APPROVER_REGISTRY_TYPES,
@@ -283,6 +284,8 @@ export interface ResolvedRef {
    * for a filter the type alone cannot state (what a lookup points at).
    */
   exceptFields?: readonly string[];
+  /** `object-field` only: suggest the fields that can name a person first, the object's other fields after them. */
+  peopleFirst?: boolean;
 }
 
 /**
@@ -403,7 +406,7 @@ export function twoSourceFor(resolved: ResolvedRef | undefined): RegistryAndData
 }
 
 /** Read `node.config[key]` as a non-empty string, else undefined. */
-function configString(node: Record<string, unknown> | null | undefined, key: string): string | undefined {
+export function configString(node: Record<string, unknown> | null | undefined, key: string): string | undefined {
   const cfg = node?.config;
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return undefined;
   const v = (cfg as Record<string, unknown>)[key];
@@ -1041,7 +1044,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
 
   // object-field: resolve the target object, then its field catalog.
   const objectName = resolved ? resolveObjectName(resolved.kind, resolved.objectSource, ctx) : undefined;
-  const { fields: objectFields } = useObjectFields(kind === 'object-field' ? objectName : undefined);
+  const { fields: objectFields, definitions } = useObjectFields(kind === 'object-field' ? objectName : undefined);
 
   // connector-action: resolve the chosen connector, then its action catalog.
   const connectorName = resolved ? resolveConnectorName(resolved.kind, resolved.connectorSource, ctx) : undefined;
@@ -1062,6 +1065,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
   const onlyFieldTypes = resolved?.onlyFieldTypes?.join(',');
   const exceptFieldTypes = resolved?.exceptFieldTypes?.join(',');
   const exceptFields = resolved?.exceptFields?.join(',');
+  const peopleFirst = resolved?.peopleFirst === true;
 
   const options = React.useMemo<Option[]>(() => {
     if (kind === 'object-field') {
@@ -1073,10 +1077,14 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
       // is not suggested, judged by the Data rail's own predicate
       // (`isStudioHiddenSystemField`, objectui#11780). The box still takes
       // any typed name, and a stored value draws as it was written.
-      return objectFields
+      const offered = objectFields
         .filter((f) => !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }))
-        .filter((f) => (only === null || only.includes(f.type)) && !except.includes(f.type) && !exceptNames.includes(f.name))
-        .map((f) => ({
+        .filter((f) => (only === null || only.includes(f.type)) && !except.includes(f.type) && !exceptNames.includes(f.name));
+      const holdsPeople = (f: (typeof offered)[number]) => namesAPerson(f.type, definitions?.[f.name]);
+      const ordered = peopleFirst
+        ? [...offered.filter(holdsPeople), ...offered.filter((f) => !holdsPeople(f))]
+        : offered;
+      return ordered.map((f) => ({
           value: f.name,
           label: f.label && f.label !== f.name ? `${f.label} (${f.name})` : f.name,
         }));
@@ -1096,7 +1104,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
     }
     if (listType) return listOptions;
     return [];
-  }, [kind, listType, objectFields, onlyFieldTypes, exceptFieldTypes, exceptFields, connectorActionOptions, connectorListOptions, listOptions, ctx.draft, ctx.node]);
+  }, [kind, listType, objectFields, definitions, peopleFirst, onlyFieldTypes, exceptFieldTypes, exceptFields, connectorActionOptions, connectorListOptions, listOptions, ctx.draft, ctx.node]);
 
   // For an object-field whose object can't be resolved, tell the author why the
   // suggestions are empty — but still let them type a value.
