@@ -75,6 +75,31 @@ describe('flowInstallRefusals: which flows are judged', () => {
         ]);
     });
 
+    it('of two flows of one name in one package, the last, which is the one the registry holds', () => {
+        expect(judge({ id: APP, flows: [broken('a'), good('a')] })).toEqual([]);
+        expect(judge({ id: APP, flows: [good('a')], plugins: [{ name: 'p', flows: [broken('a')] }] }))
+            .toEqual([['a', 'plugins[0].flows[0]', undefined]]);
+        const two = (core: unknown, map: unknown) => ({
+            manifest: { id: APP, version: '1.0.0' },
+            packages: [
+                { manifest: { id: 'com.acme.core', name: 'Core', type: 'app', version: '1.0.0', flows: [core] } },
+                { manifest: { id: 'com.acme.map', name: 'Map', type: 'module', version: '1.0.0', flows: [map] } },
+            ],
+        });
+        expect(judge(two(broken('a'), good('a'))), 'each package has its own').toEqual([['a', 'packages[0].manifest.flows[0]', 'com.acme.core']]);
+    });
+
+    it('as the engine is handed it: no read-time key, the `protection` block as the lock envelope; the artifact untouched', () => {
+        const seen: unknown[] = [];
+        const posted = { id: APP, flows: [{ ...good('a'), _diagnostics: { valid: true }, _draft: true, protection: { lock: 'no-delete', reason: 'Audit' } }] };
+        const before = structuredClone(posted);
+        flowInstallRefusals(posted, { judgePackagedFlow: (_name, definition) => { seen.push(definition); } }, undefined);
+        expect(seen).toEqual([{
+            ...good('a'), _packageId: APP, _provenance: 'package', _lock: 'no-delete', _lockReason: 'Audit', _lockSource: 'package',
+        }]);
+        expect(posted).toEqual(before);
+    });
+
     it('nothing without an automation service, or with one that has no such judge', () => {
         const artifact = { id: APP, flows: [broken('b')] };
         expect(flowInstallRefusals(artifact, undefined, undefined)).toEqual([]);
@@ -128,6 +153,17 @@ describe('installedObjectFields: the objects as the install leaves them', () => 
         expect(typeOf({ id: APP, objects: [berth('date')] })).toBe('date');
         expect(typeOf({ id: APP, objects: { berth: berth('date') } })).toBe('date');
         expect(typeOf({ id: APP, objects: [{ name: 'berth', fields: [{ name: 'due', type: 'date' }] }] })).toBe('date');
+    });
+
+    it('with the columns the platform adds to it, as its registration does; a declared one wins, and an opt-out has none', () => {
+        const body = { ...berth('date'), fields: { ...due('date'), updated_at: { type: 'date', label: 'Changed' } } };
+        const types = (fields: unknown) => Object.fromEntries(Object.entries(fields as Record<string, { type?: string }>).map(([n, f]) => [n, f.type]));
+        const said = types(installedObjectFields({ id: APP, objects: [body] }, undefined)('berth'));
+        expect(said).toMatchObject({ created_at: 'datetime', updated_at: 'date' });
+        const held = types(registryWith([APP, structuredClone(body), 'own']).getObject('berth')?.fields);
+        for (const [name, type] of Object.entries(said)) expect(held[name], name).toBe(type);
+        expect(Object.keys(held).filter((n) => !(n in said) && /date|time/.test(held[n] ?? ''))).toEqual([]);
+        expect(Object.keys(installedObjectFields({ id: APP, objects: [{ ...berth('date'), systemFields: false }] }, undefined)('berth') ?? {})).toEqual(['due']);
     });
 
     it('an object of any package of the same file', () => {

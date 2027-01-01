@@ -58,6 +58,11 @@ const dueAsTime = (ns: string) => through(`${ns}_due`, {
   type: 'assignment', config: { assignments: { at: { dialect: 'cel', source: 'timestamp(record.due)' } } },
 }, { objectName: `${ns}_item`, triggerType: 'record-after-update' });
 
+/** Subtracts two columns the platform adds to the package's own object: date-times, which carry no `-`. */
+const columnsSubtracted = (ns: string) => through(`${ns}_age`, {
+  type: 'assignment', config: { assignments: { age: { dialect: 'cel', source: 'record.updated_at - record.created_at' } } },
+}, { objectName: `${ns}_item`, triggerType: 'record-after-update' });
+
 const idOf = (ns: string) => `com.dogfood.${ns}`;
 const pkg = (ns: string, flows: Rec[], { version = '1.0.0', due = 'datetime' } = {}) => ({
   id: idOf(ns), namespace: ns, name: ns, version, type: 'app',
@@ -121,6 +126,17 @@ describe('dogfood: a package with a flow that cannot be registered is not instal
     refusedFor(await install(pkg('bfupg', [noSource('bfupg_run')], { version: '1.1.0' })), 'bfupg_run', /body\.source/);
     expect(await listed()).toEqual([[idOf('bfupg'), '1.0.0']]);
     expect(await run('bfupg_run')).toBe(200);
+  });
+
+  it('a flow is typed with the columns the platform adds to its object', async () => {
+    refusedFor(await install(pkg('bfcol', [columnsSubtracted('bfcol')])), 'bfcol_age', /updated_at/);
+    expect((await call('GET', '/meta/flow/bfcol_age')).status).toBe(404);
+  });
+
+  it('a flow copied from a metadata read, its read-time verdict still on it, installs and runs', async () => {
+    const answer = await install(pkg('bfcopy', [flow('bfcopy_run', { _diagnostics: { valid: true }, protection: { lock: 'no-delete', docsUrl: 'internal policy' } })]));
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await run('bfcopy_run')).toBe(200);
   });
 
   it('a flow shipped switched off, one whose secret is not set yet, and one only a save refuses: all install, and upgrade', async () => {
