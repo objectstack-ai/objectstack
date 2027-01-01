@@ -180,7 +180,7 @@ import type { FieldErrorCode } from '@objectstack/spec/api';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
-import { NOT_A_BINARY_UUID, binaryUuidBytes } from './mysql-binary-uuid.js';
+import { NOT_A_BINARY_UUID, binaryUuidBytes, type BinaryForm } from './mysql-binary-uuid.js';
 import { REFUSES_UNREAD, mayBeUnread, mssqlUnread, oracleUnread, postgresUnread, type UnreadByKey } from './sql-driver-federated-number-key.js';
 import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
@@ -346,7 +346,7 @@ function firstRefusal(values: readonly unknown[], column: KeyColumn | undefined,
 }
 
 /** What a column's type says of the values it is compared with; `undefined` when it says nothing. */
-type ColumnKind = KeyColumn | 'uuid' | 'guid' | 'bits' | undefined;
+type ColumnKind = KeyColumn | 'uuid' | 'bytes' | 'guid' | 'bits' | undefined;
 
 /** The dialects that match a column name in any case, so theirs are kept in lower case too. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
@@ -357,6 +357,8 @@ interface KeyColumns {
   readonly numbers: ReadonlyMap<string, KeyColumn | undefined>;
   /** MySQL's `BINARY(16)` columns. */
   readonly uuids: ReadonlySet<string>;
+  /** MySQL's other `BINARY` and `VARBINARY` columns: bytes the driver presents as they are. */
+  readonly bytes: ReadonlySet<string>;
   /** [#46598] SQL Server's `uniqueidentifier` columns, as the catalog spells them. Its driver binds and answers their text itself. */
   readonly guids: ReadonlySet<string>;
   /** [#45794] PostgreSQL's `bit` columns of more than one bit, and its `bit varying` ones. */
@@ -487,6 +489,7 @@ const withRange = (kind: ColumnKind, range: StoredRange | undefined): ColumnKind
 
 function mysqlKind(type: string, length: number, scale: number | string | null): ColumnKind {
   if (/^binary$/i.test(type) && length === 16) return 'uuid';
+  if (/^(?:var)?binary$/i.test(type)) return 'bytes';
   if (/^(?:tiny|small|medium|big)?int$/i.test(type)) return MYSQL_INTEGER;
   const kind = /^(?:float|double)$/i.test(type) ? MYSQL_FLOAT : /^decimal$/i.test(type) ? MYSQL_DECIMAL : undefined;
   // A `float` or `double` with no scale of its own answers NULL.
@@ -589,6 +592,7 @@ async function tableColumns(
     if (rows.length === 0) return held;
     const numbers = new Map<string, KeyColumn | undefined>();
     const uuids = new Set<string>();
+    const bytes = new Set<string>();
     const guids = new Set<string>();
     const bits = new Set<string>();
     const nullAsZero = new Map<string, NullAsZero>();
@@ -600,6 +604,7 @@ async function tableColumns(
       if (needsValue) noDefault.add(name);
       if (textLength !== undefined) textLengths.set(name, textLength);
       if (kind === 'uuid') uuids.add(name);
+      else if (kind === 'bytes') bytes.add(name);
       else if (kind === 'guid') guids.add(spelled);
       else if (kind === 'bits') bits.add(name);
       else if (kind !== undefined) numbers.set(name, kind);
@@ -607,8 +612,8 @@ async function tableColumns(
     // On PostgreSQL, and under a case-sensitive collation of SQL Server, a text `id`
     // may stand beside a number `ID`: each is judged by its own type under its exact
     // spelling, any other spelling by the fold.
-    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, kind === 'bits' || kind === 'guid' ? undefined : kind);
-    const columns: KeyColumns = { numbers, uuids, guids, bits, nullAsZero, noDefault, textLengths, readAt: Date.now() };
+    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, typeof kind === 'string' ? undefined : kind);
+    const columns: KeyColumns = { numbers, uuids, bytes, guids, bits, nullAsZero, noDefault, textLengths, readAt: Date.now() };
     byTable.set(key, columns);
     // [#46598] The instant order and the instant filter make this reading too, so
     // it can be hours old here: asked once more as a held one, with the age limit.
@@ -663,6 +668,13 @@ export function keyColumnsWereRead(client: object, object: string): boolean {
 export function isBinaryUuidColumn(client: object, object: string, column: string): boolean {
   const uuids = binaryUuidColumns(client, object);
   return uuids !== undefined && (uuids.has(column.toLowerCase()) || uuids.has(unqualified(column).toLowerCase()));
+}
+
+/** [#44884] What the last prime of `object` says `column` holds: a uuid as its 16 bytes, other bytes, or neither. */
+export function binaryFormOf(client: object, object: string, column: string): BinaryForm {
+  if (isBinaryUuidColumn(client, object, column)) return 'uuid';
+  const bytes = readingsByClient.get(client)?.byObject.get(object)?.bytes;
+  return bytes !== undefined && (bytes.has(column.toLowerCase()) || bytes.has(unqualified(column).toLowerCase())) ? 'bytes' : undefined;
 }
 
 /** [#45794] Whether `column` of `object`, as the statement names it, is one of its {@link KeyColumns.bits}, as its last prime read them. */
