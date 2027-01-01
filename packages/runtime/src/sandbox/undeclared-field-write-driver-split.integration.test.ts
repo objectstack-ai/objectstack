@@ -41,11 +41,11 @@
  * The file is named for a SPLIT: it used to run every case a second time on
  * `@objectstack/driver-memory`, a store without columns that would PERSIST an
  * undeclared key. Only it and driver-mongodb take that path, and both are
- * removed in 19.2, so the arm is gone. Of the drivers that stay, the SQL family refuses the statement, and driver-odata's
- * `toRemote` sends only the properties the remote service declares, so neither
- * can store such a key. "Identical on every driver" is a
- * property of the engine's door, and it is pinned where the door lives, against
- * a double that DOES accept and store whatever it is handed:
+ * removed in 19.2, so the arm is gone. Of the drivers that stay, the SQL family
+ * refuses the statement, and driver-odata's `toRemote` sends only the properties
+ * the remote service declares, so neither can store such a key. "Identical on
+ * every driver" is a property of the engine's door, and it is pinned where the
+ * door lives, against a double that DOES accept and store whatever it is handed:
  *
  *   - `objectql/src/engine-post-hook-undeclared-field.test.ts` — the undeclared
  *     key, with zero driver writes asserted;
