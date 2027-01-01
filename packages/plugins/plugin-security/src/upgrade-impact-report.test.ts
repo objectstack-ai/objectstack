@@ -58,6 +58,11 @@ const STORES = [
 /** The double refuses what it does not implement, rather than matching it silently. */
 function matches(row: Row, where: Row): boolean {
   for (const [key, value] of Object.entries(where)) {
+    const among = (value as { $in?: unknown[] } | null)?.$in;
+    if (Array.isArray(among)) {
+      if (!among.includes(row[key])) return false;
+      continue;
+    }
     if (key.startsWith('$') || (value !== null && typeof value === 'object')) {
       throw new Error(`the engine double does not implement the where clause ${key}`);
     }
@@ -113,12 +118,12 @@ const bodyOf = (i: Item) => ({
 function fakeRegistry(r: {
   items?: Item[];
   objects?: ObjectFixture[];
-  packages?: Record<string, { source: string; disabled?: boolean }>;
+  packages?: Record<string, { source: string; disabled?: boolean; manifest?: Row }>;
   apps?: Record<string, NavDiagnosticLike[]>;
 }): UpgradeImpactRegistry {
   const items = r.items ?? [];
   const objects = r.objects ?? [];
-  const packages: Record<string, { source: string; disabled?: boolean }> = {
+  const packages: Record<string, { source: string; disabled?: boolean; manifest?: Row }> = {
     [VENDOR]: { source: 'code' }, [OTHER_VENDOR]: { source: 'code' }, [AUTHORED]: { source: 'authored' }, ...(r.packages ?? {}),
   };
   const disabled = (id?: string) => !!id && packages[id]?.disabled === true;
@@ -493,6 +498,34 @@ describe('stored flow: a row whose name a package now ships', () => {
       { name: 'acme_nightly_sync', rowId: `md_flows_acme_nightly_sync_${AUTHORED}`, rowPackageId: AUTHORED, packageId: VENDOR },
     ]);
     expect(errorLines(r).some((m) => m.includes('the stored one never does'))).toBe(true);
+  });
+
+  it('[#45525] a flow that runs is no finding: a package\'s own flow of the name, and the declared override of the shipping package', async () => {
+    const PAIR = `${VENDOR}.custom`;
+    const overrides = { overrides: { package: VENDOR } };
+    const d = deployment({
+      stored: [
+        storedRow('flow', 'acme_lead_router', null),
+        storedRow('flow', 'acme_lead_router', AUTHORED, { metadata: '{"label":"Ours"}' }),
+        storedRow('flow', 'acme_nightly_sync', PAIR, { metadata: JSON.stringify(overrides) }),
+        storedRow('flow', 'acme_undeclared', PAIR, { metadata: '{}' }),
+        storedRow('flow', 'acme_lead_router', 'com.gone', { metadata: '{}' }),
+      ],
+      registry: {
+        items: ['acme_lead_router', 'acme_nightly_sync', 'acme_undeclared'].map((name) => ({ type: 'flow', name, packageId: VENDOR })),
+        packages: {
+          [VENDOR]: { source: 'code', manifest: { id: VENDOR, type: 'app', namespace: 'acme' } },
+          [AUTHORED]: { source: 'authored', manifest: { id: AUTHORED, type: 'app', namespace: 'ours' } },
+          [PAIR]: { source: 'authored', manifest: { id: PAIR, type: 'app', namespace: 'acme' } },
+        },
+      },
+    });
+    const { shadowedFlows } = await collectUpgradeImpactFindings(d.engine, d);
+    expect(shadowedFlows.map((f) => [f.name, f.rowPackageId])).toEqual([
+      ['acme_lead_router', 'com.gone'], ['acme_lead_router', null], ['acme_undeclared', PAIR],
+    ]);
+    // The bodies are read for the bound rows of a shipped name alone.
+    expect(d.fake.finds.filter((f) => f.fields?.includes('metadata'))).toHaveLength(1);
   });
 
   it('CONTROL: no package ships the stored names — no finding', async () => {

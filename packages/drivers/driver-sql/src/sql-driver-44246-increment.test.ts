@@ -158,8 +158,41 @@ function suite(cell: DialectCell) {
     });
 
     it('a whole-number column takes whole amounts only', async () => {
-      await expect(driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 0.5 } } })).rejects.toThrow(/whole number/);
+      await expect(driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 0.5 } } })).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'stars', code: 'invalid_number', message: expect.stringMatching(/whole number/) }],
+      });
       expect(await driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1, max: 5 } } })).toMatchObject({ stars: 3 });
+    });
+
+    // SQLite stores a float, which holds these.
+    describe.runIf(cell.live)('a number its column cannot hold', () => {
+      it.each([
+        ['an amount', { qty: { by: 1e40 } }, 'qty', 'max_value'],
+        ['a negative amount', { qty: { by: -1e40 } }, 'qty', 'min_value'],
+        ['an amount past every decimal', { qty: { by: 1e200 } }, 'qty', 'max_value'],
+        ['a sum past a whole-number column', { stars: { by: 1e10 } }, 'stars', 'max_value'],
+        ['a sum below a whole-number column', { stars: { by: -1e10 } }, 'stars', 'min_value'],
+      ])('is refused with the field named, and nothing is written: %s', async (_name, increment, field, code) => {
+        await expect(driver.incrementById(TABLE, 'r1', { increment: increment as any })).rejects.toMatchObject({
+          code: 'VALIDATION_FAILED', status: 400, fields: [{ field, code, message: `${field} is outside the range its database column can store.` }],
+        });
+        expect(await stored()).toMatchObject({ qty: 10, stars: 2 });
+      });
+
+      it('is refused where only the sum is too large, beside a field that is not meant', async () => {
+        await driver.update(TABLE, 'r1', { qty: 9.9e34 });
+        await expect(driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 9.9e34 }, stars: { by: 1 } } })).rejects.toMatchObject({
+          code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'qty', code: 'max_value' }],
+        });
+        expect((await stored()).stars).toBe(2);
+      });
+    });
+
+    it('a bound past the column\'s range is always met, or never', async () => {
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1, min: -1e40, max: 1e40 } } })).toMatchObject({ qty: 11 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1, min: 1e40 } } })).toBeNull();
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1, max: -1e40 } } })).toBeNull();
+      expect((await stored()).qty).toBe(11);
     });
 
     it.each([
