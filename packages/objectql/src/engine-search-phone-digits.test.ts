@@ -17,9 +17,15 @@ const contact = {
     id: { name: 'id', type: 'text' as const, primaryKey: true },
     name: { name: 'name', type: 'text' as const },
     phone: { name: 'phone', type: 'phone' as const },
+    owner_id: { name: 'owner_id', type: 'text' as const },
+    due_on: { name: 'due_on', type: 'date' as const },
+    seen_at: { name: 'seen_at', type: 'datetime' as const },
+    account: { name: 'account', type: 'lookup' as const, reference: 'crm_account' },
   },
   searchableFields: ['phone'],
 };
+
+const account = { name: 'crm_account', label: 'Account', fields: { name: { name: 'name', type: 'text' as const } } };
 
 async function makeEngine(supports: Record<string, unknown>) {
   const wheres: unknown[] = [];
@@ -38,7 +44,7 @@ async function makeEngine(supports: Record<string, unknown>) {
   const engine = new ObjectQL();
   engine.registerDriver(driver as never, true);
   await engine.init();
-  (engine.registry as unknown as { registerObject(object: unknown): void }).registerObject(contact);
+  for (const object of [account, contact]) (engine.registry as unknown as { registerObject(object: unknown): void }).registerObject(object);
   return { engine, wheres };
 }
 
@@ -65,5 +71,30 @@ describe('search on a phone field through the engine', () => {
       await read(engine);
       expect(wheres).toEqual([{ $or: [{ phone: { $icontains: '202-555-0133' } }] }]);
     }
+  });
+
+  // Each condition makes a walk between the expansion and the driver rebuild
+  // the tree around the comparand, which is its brand and nothing else.
+  const beside: Array<[name: string, where: Record<string, unknown>]> = [
+    ['the current user', { owner_id: '{current_user_id}' }],
+    ['a date macro', { due_on: { $gte: '{today}' } }],
+    ['a date-time bound', { seen_at: { $lte: '2026-12-31' } }],
+    ['a date-time range and a negation', { $not: { seen_at: { $between: ['2026-01-01', '2026-12-31'] } }, name: { $ne: 'x' } }],
+    ['a condition on a related record', { account: { name: 'Acme' } }],
+  ];
+  const combined = beside.flatMap(([name, where]) => (['find', 'findOne', 'count', 'aggregate'] as const).map((verb) => [name, verb, where] as const));
+  /** The branded comparands in a driver's `where`. */
+  const branded = (node: unknown): string[] => {
+    if (isPhoneDigits(node)) return [node.digits];
+    return node === null || typeof node !== 'object' ? [] : Object.values(node).flatMap(branded);
+  };
+
+  it.each(combined)('beside %s, %s hands the driver the digits with their brand', async (_name, verb, where) => {
+    const { engine, wheres } = await makeEngine({ phoneDigitsMatch: true, readableIdsLeaf: true });
+    const query = { where, search: '202-555-0133', context: { userId: 'usr_1' } } as never;
+    if (verb === 'aggregate') await engine.aggregate('crm_contact', { ...(query as object), aggregations: [{ function: 'count', alias: 'n' }] } as never);
+    else await engine[verb]('crm_contact', query);
+    expect(JSON.stringify(wheres)).not.toMatch(/\{(current_user_id|today)\}/);
+    expect(wheres.flatMap(branded)).toEqual(['2025550133']);
   });
 });
