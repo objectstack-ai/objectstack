@@ -10,7 +10,7 @@ Metadata-protocol: narrowed
 
 **BREAKING**: two inputs that parsed before are refused now.
 
-1. An `object` navigation entry whose `filters` value contains `{data}`, and a `page` navigation entry whose top-level string `params` value does. Nothing fills `{data}` there, with or without a `dataSource` on the entry: the console dropped the condition and opened the object's whole list, or opened the page without the parameter.
+1. An `object` navigation entry whose `filters` value contains `{data}`, and a `page` navigation entry whose top-level string `params` value does. Nothing fills `{data}` there, with or without a `dataSource` on the entry: the console dropped the condition and opened the list without it (every record, when it was the only one), or opened the page without the parameter.
 2. A context selector whose `id` is `current_user_id` or `current_org_id`. Navigation entries read those names from the session, so the selector was shown and its choice never used.
 
 FROM → TO:

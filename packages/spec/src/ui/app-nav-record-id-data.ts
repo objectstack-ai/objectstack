@@ -65,8 +65,8 @@ export function navItemRecordIdDataNeedsDataSource(item: unknown, ctx: z.Refinem
  * It never resolves there, with or without a `dataSource` on the entry: the
  * console fills those values from the session and the context selectors only, and
  * {@link CONTEXT_SELECTOR_ID_NOT_DATA} leaves no selector of that name. The
- * console drops what it cannot fill, so the entry opened the object's whole
- * list, or the page without the parameter.
+ * console drops what it cannot fill, so the entry opened the list without that
+ * condition, or the page without the parameter.
  *
  * Not judged: a value nested inside a `params` object, and the params of
  * `component` and `action` entries. Those reach their target as written, where
@@ -83,7 +83,7 @@ export function navItemFiltersParamsReadNoData(item: unknown, ctx: z.RefinementC
   const values = entry[key];
   if (!values || typeof values !== 'object' || Array.isArray(values)) return;
   const dropped = key === 'filters'
-    ? 'the condition is dropped and the entry opens the object\'s whole list'
+    ? 'the condition is dropped and the list opens without it'
     : 'the parameter is dropped and the page opens without it';
   for (const [name, value] of Object.entries(values)) {
     if (typeof value !== 'string' || !value.includes(NAV_ENTRY_DATA_VARIABLE)) continue;

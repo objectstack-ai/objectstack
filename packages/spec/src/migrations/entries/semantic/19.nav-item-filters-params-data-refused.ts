@@ -17,7 +17,7 @@ export const entry: SemanticMigration = {
     + 'selector named `data` writes that selector\'s new id instead (see `app-context-selector-id-data-reserved`).',
   reason:
     '`{data}` never has a value in these two places, with or without a `dataSource` on the entry. The entry parsed and '
-    + "passed `os validate`; the console dropped the condition and opened the object's whole list, or opened the page "
+    + "passed `os validate`; the console dropped the condition and opened the list without it, or opened the page "
     + 'without the parameter, with the author told nothing. Now refused at the value\'s own key. Not convertible: only the '
     + 'author knows which records the entry was meant to show.',
   acceptanceCriteria:

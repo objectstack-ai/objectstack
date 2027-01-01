@@ -11,7 +11,8 @@ export const entry: SemanticMigration = {
   replacement:
     'Give the selector another snake_case id, such as `active_data`, and write the new id wherever a navigation entry '
     + 'reads the selector\'s value: `{data}` becomes `{active_data}` in `recordId`, in `filters` values and in `params` '
-    + 'values. ⛔ Leave `{data}` as it is on an entry that declares its own `dataSource`.',
+    + 'values. ⛔ Leave `{data}` as it is in the `recordId` of an entry that declares its own `dataSource`. In an `object` '
+    + 'entry\'s `filters` and a `page` entry\'s `params` it is refused, with a `dataSource` or without one.',
   reason:
     "A selector's value is read in navigation entries as `{ID}`, and `{data}` already names the value an entry's own "
     + '`dataSource` selects. With a selector of that id, one spelling had two meanings, decided by whether the entry '
