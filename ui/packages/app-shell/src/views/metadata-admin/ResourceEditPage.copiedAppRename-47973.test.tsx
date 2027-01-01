@@ -1,0 +1,192 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#47973 — an item renamed on its Studio page (an app, a page, a
+ * dashboard, a dataset, an action) in an app installed as an editable copy,
+ * which stores a translation of the name in every language it shipped with.
+ * The page shows and edits the one in the session's language, and its Save
+ * writes it beside the item.
+ */
+
+import '@objectstack/formula/formula-return';
+import '@testing-library/jest-dom/vitest';
+// Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { I18nProvider, createI18n } from '@object-ui/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+type Body = Record<string, any>;
+const COPY = 'com.example.crm-copy';
+const PAGE: Body = { name: 'home', label: 'Home', type: 'home', template: 'default', regions: [] };
+const itemOf = (locale: 'en' | 'zh-CN'): Body => ({
+  name: locale === 'en' ? 'crm_en' : 'crm_zh_cn',
+  locale,
+  pages: { home: { label: locale === 'en' ? 'Home' : '首页' }, other: { label: 'X' } },
+  messages: { hi: 'Hi' },
+});
+
+const srv = vi.hoisted(() => ({
+  page: {} as Record<string, any>,
+  translations: [] as Array<Record<string, any>>,
+  refuse: null as string | null,
+  saves: [] as Array<{ type: string; name: string; body: any }>,
+}));
+const mockClient = vi.hoisted(() => {
+  const copy = <T,>(doc: T): T => JSON.parse(JSON.stringify(doc)) as T;
+  const held = (type: string, name: string) => (type === 'translation' ? srv.translations.find((item) => item.name === name) : srv.page);
+  return {
+    list: vi.fn(async (type: string) => (type === 'translation' ? copy(srv.translations) : [])),
+    listDrafts: vi.fn(async () => []),
+    layered: vi.fn(async (type: string, name: string) => {
+      const doc = held(type, name);
+      return doc ? { code: null, overlay: copy(doc), effective: copy(doc), editable: true } : { code: null, overlay: null, effective: null };
+    }),
+    getDraft: vi.fn(async () => null),
+    get: vi.fn(async () => null),
+    save: vi.fn(async (type: string, name: string, body: unknown) => {
+      if (srv.refuse === type) throw Object.assign(new Error(`the ${type} was refused`), { status: 422 });
+      srv.saves.push({ type, name, body: copy(body) });
+      return { type, name, version: 'd1', state: 'draft' };
+    }),
+    publish: vi.fn(async (type: string, name: string) => {
+      const body = srv.saves.filter((s) => s.type === type && s.name === name).at(-1)!.body;
+      if (type === 'translation') srv.translations = [...srv.translations.filter((item) => item.name !== name), body];
+      else srv.page = body;
+      return { success: true, version: 4 };
+    }),
+    reset: vi.fn(async () => ({})),
+    references: vi.fn(async () => []),
+  };
+});
+vi.mock('./useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./useMetadata')>()),
+  useMetadataClient: () => mockClient,
+  useMetadataTypes: () => ({ entries: [{ type: 'page', name: 'page', label: 'Page', allowEnvironmentOverlay: true }] }),
+}));
+vi.mock('../../layout/designModeMenuSave', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchDeploymentLocales: async () => ({ codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' }),
+}));
+
+import { MetadataResourceEditPage } from './ResourceEditPage';
+import { getMetadataPreview, registerMetadataPreview } from './preview-registry';
+
+await loadStudioCatalogue('zh');
+
+/** Canvas stand-in: the name as the page hands it over, edited through the page's own channel. */
+function StubCanvas({ draft, onPatch }: { draft: Body; onPatch?: (patch: Body) => void }) {
+  return (
+    <>
+      <input aria-label="canvas name" value={draft.label ?? ''} onChange={(e) => onPatch?.({ label: e.target.value })} />
+      <button type="button" onClick={() => onPatch?.({ template: 'wide' })}>widen</button>
+    </>
+  );
+}
+const realPreview = getMetadataPreview('page');
+
+beforeEach(() => {
+  srv.page = { ...PAGE };
+  srv.translations = [itemOf('en'), itemOf('zh-CN')];
+  srv.refuse = null;
+  srv.saves.length = 0;
+  registerMetadataPreview('page', StubCanvas as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  if (realPreview) registerMetadataPreview('page', realPreview);
+  window.history.replaceState(null, '', '/');
+});
+
+async function open(language: string) {
+  const at = `/metadata/page/home?package=${COPY}`;
+  window.history.replaceState(null, '', at);
+  const instance = createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: {} } });
+  render(
+    <I18nProvider instance={instance}>
+      <MemoryRouter initialEntries={[at]}>
+        <MetadataResourceEditPage type="page" name="home" />
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+  const input = await screen.findByLabelText('canvas name', undefined, { timeout: 8000 });
+  await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('translation', { packageId: COPY }), { timeout: 8000 });
+  return input;
+}
+const rename = (input: HTMLElement, text: string) => fireEvent.change(input, { target: { value: text } });
+async function save() {
+  await waitFor(() => expect(screen.getByTestId('resource-save')).toBeEnabled(), { timeout: 8000 });
+  fireEvent.click(screen.getByTestId('resource-save'));
+}
+const items = () => srv.saves.map(({ type, name }) => `${type}/${name}`);
+
+describe('an item renamed on its page in an app installed as a copy (objectstack#47973)', () => {
+  it('in the source language: the name and its stored translation change together', async () => {
+    const input = await open('en');
+    expect(screen.queryByTestId('resource-text-language-note')).toBeNull();
+    rename(input, 'Start');
+    await save();
+    await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_en']), { timeout: 8000 });
+    expect(srv.saves[0]!.body.label).toBe('Start');
+    const expected = itemOf('en');
+    expected.pages.home.label = 'Start';
+    expect(srv.saves[1]!.body).toStrictEqual(expected);
+    await waitFor(() => expect(screen.getByLabelText('canvas name')).toHaveValue('Start'));
+  });
+
+  it('in another language: the translation is shown and changed, and the item is not written', async () => {
+    const input = await open('zh-CN');
+    await waitFor(() => expect(input).toHaveValue('首页'), { timeout: 8000 });
+    expect(screen.getByTestId('resource-text-language-note')).toBeInTheDocument();
+    // The page is headed by the name its box shows.
+    expect(screen.getByRole('heading', { name: '首页' })).toBeInTheDocument();
+    rename(input, '主页');
+    await save();
+    await waitFor(() => expect(items()).toEqual(['translation/crm_zh_cn']), { timeout: 8000 });
+    expect(srv.saves[0]!.body.pages).toEqual({ home: { label: '主页' }, other: { label: 'X' } });
+    await waitFor(() => expect(screen.queryByTestId('resource-save')).toBeDisabled(), { timeout: 8000 });
+    expect(screen.getByLabelText('canvas name')).toHaveValue('主页');
+  });
+
+  it('another edit of the item in that language keeps the name it stores', async () => {
+    const input = await open('zh-CN');
+    await waitFor(() => expect(input).toHaveValue('首页'), { timeout: 8000 });
+    fireEvent.click(screen.getByText('widen'));
+    await save();
+    await waitFor(() => expect(items()).toEqual(['page/home']), { timeout: 8000 });
+    expect(srv.saves[0]!.body).toEqual({ ...PAGE, template: 'wide' });
+  });
+
+  it('a refused translation is said, and the name typed stays on the page to be saved again', async () => {
+    srv.refuse = 'translation';
+    const input = await open('zh-CN');
+    await waitFor(() => expect(input).toHaveValue('首页'), { timeout: 8000 });
+    fireEvent.click(screen.getByText('widen'));
+    rename(input, '主页');
+    await save();
+    expect(await screen.findByText(/the translation was refused/, undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(items()).toEqual(['page/home']);
+    expect(screen.getByLabelText('canvas name')).toHaveValue('主页');
+    srv.refuse = null;
+    await save();
+    await waitFor(() => expect(items()).toEqual(['page/home', 'translation/crm_zh_cn']), { timeout: 8000 });
+  });
+
+  it.each(['en', 'zh-CN'])('CONTROL: an app with no stored translation is saved as before (%s)', async (language) => {
+    srv.translations = [];
+    const input = await open(language);
+    expect(input).toHaveValue('Home');
+    rename(input, 'Start');
+    expect(screen.queryByTestId('resource-text-language-note')).toBeNull();
+    await save();
+    await waitFor(() => expect(items()).toEqual(['page/home']), { timeout: 8000 });
+    expect(srv.saves[0]!.body).toEqual({ ...PAGE, label: 'Start' });
+  });
+});

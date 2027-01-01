@@ -168,6 +168,7 @@ function mount(served: Record<string, unknown>) {
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async () => ({ code: STORED, overlay: null, overlayScope: null, effective: STORED, draft: null })),
     save: vi.fn(async () => ({})),
+    list: vi.fn(async () => []),
     publish: vi.fn(async () => ({})),
     reset: vi.fn(async () => ({})),
   };
