@@ -397,7 +397,7 @@ describe('the sync wizard', () => {
   it('a source whose tables cannot be read says so with the server\'s reason, and offers no table', async () => {
     doors.unread = 'Driver does not list tables.';
     await open('', L, 'ERP API');
-    expect(await screen.findByRole('alert')).toHaveTextContent(tFormat('engine.studio.sync.unread', L, { label: 'ERP API', message: doors.unread }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(tFormat('engine.studio.sync.unread', L, { label: 'ERP API', message: doors.unread! })));
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.getByRole('button', { name: s('next') })).toBeDisabled();
   });
