@@ -32,7 +32,7 @@
 import { artifactPackageId } from '@objectstack/core';
 import { unclaimedTopLevel } from '@objectstack/metadata';
 import { applyInjectedSystemColumns } from '@objectstack/metadata-core';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { extractProtection, stripReadDecorations } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 import { deliveredObjects, flat, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 
@@ -73,38 +73,61 @@ interface DeliveredFlow {
     readonly packageId?: string;
 }
 
+/** The package a flow registers under: its id, and the version as its body states it. */
+interface FlowOwner {
+    readonly id: string | undefined;
+    readonly version: unknown;
+}
+
 /**
  * A flow as the engine is handed it at its registration. Between the package
- * body and the engine two steps change it: the registry turns its `protection`
- * block into the lock envelope (`registerItem`), and the automation plugin takes
- * off the keys a metadata read adds (`readMetaItemsFromProtocol`). The closed
- * flow schema would refuse the one or the other on a flow that runs. Both are
- * the registration's own functions, on a copy.
+ * body and the engine three steps change it, and the closed flow schema judges
+ * what they leave, so they are taken here too, on a copy:
+ *
+ *  1. the registry stamps the package's id and version, and turns the
+ *     `protection` block into the lock family (`stampPackage`, `registerItem`);
+ *  2. the protocol's list read writes the lock family anew, as the lock that
+ *     binds states it, and takes it off where none binds (`withItemLockFamily`).
+ *     A lock another package or a stored row holds on the name is not read;
+ *  3. the automation plugin takes off the keys a metadata read adds
+ *     (`readMetaItemsFromProtocol`).
+ *
+ * `install-local-broken-flow-47696.dogfood.test.ts` compares the outcome with
+ * what the engine is handed.
  */
-function asRegistered(flow: Rec, name: unknown, packageId: string | undefined): Rec {
-    return stripReadDecorations(applyProtection({ ...flow, name }, { packageId })) as Rec;
+function asRegistered(flow: Rec, name: unknown, { id, version }: FlowOwner): Rec {
+    const stamped = applyProtection({ ...flow, name }, { packageId: id, packageVersion: version as string | undefined });
+    const { _lock, _lockReason, _lockDocsUrl, _lockSource, ...rest } = stamped as Rec;
+    const { lock, lockReason, lockDocsUrl, lockSource } = extractProtection({ _lock, _lockReason, _lockDocsUrl, _lockSource });
+    return stripReadDecorations(lock === 'none' ? rest : {
+        ...rest,
+        _lock: lock,
+        ...(lockReason !== undefined ? { _lockReason: lockReason } : {}),
+        ...(lockDocsUrl !== undefined ? { _lockDocsUrl: lockDocsUrl } : {}),
+        ...(lockSource !== undefined ? { _lockSource: lockSource } : {}),
+    }) as Rec;
 }
 
 /** Every flow the install would register, in the order the registration reads them. */
 function deliveredFlows(artifact: Rec): DeliveredFlow[] {
     const flows = new Map<string, DeliveredFlow>();
-    const ownId = artifactPackageId(flat(artifact));
-    const push = (flow: unknown, path: string, packageId: string | undefined): void => {
+    const push = (flow: unknown, path: string, packageId: string | undefined, owner: FlowOwner): void => {
         // `name`, else `id`: the name the registration takes. Without either it registers nothing.
         const name = isRec(flow) ? flow.name || flow.id : undefined;
         if (!name) return;
         const slot = JSON.stringify([packageId, String(name)]);
         flows.delete(slot);
         flows.set(slot, {
-            flow: asRegistered(flow as Rec, name, packageId ?? ownId), name: String(name), path,
+            flow: asRegistered(flow as Rec, name, owner), name: String(name), path,
             ...(packageId !== undefined ? { packageId } : {}),
         });
     };
     const walkBody = (body: Rec, prefixOf: (key: string) => string, packageId: string | undefined): void => {
-        arrayOf(body.flows).forEach((flow, i) => push(flow, `${prefixOf('flows')}flows[${i}]`, packageId));
+        const owner: FlowOwner = { id: artifactPackageId(body), version: body.version };
+        arrayOf(body.flows).forEach((flow, i) => push(flow, `${prefixOf('flows')}flows[${i}]`, packageId, owner));
         arrayOf(body.plugins).forEach((plugin, p) => {
             if (!isRec(plugin)) return;
-            arrayOf(plugin.flows).forEach((flow, i) => push(flow, `${prefixOf('plugins')}plugins[${p}].flows[${i}]`, packageId));
+            arrayOf(plugin.flows).forEach((flow, i) => push(flow, `${prefixOf('plugins')}plugins[${p}].flows[${i}]`, packageId, owner));
         });
     };
 
@@ -121,7 +144,7 @@ function deliveredFlows(artifact: Rec): DeliveredFlow[] {
     let residual: ReturnType<typeof unclaimedTopLevel>;
     try { residual = unclaimedTopLevel(artifact); } catch { residual = undefined; }
     for (const { type, index, item } of residual?.items ?? []) {
-        if (type === 'flow') push(item, `flows[${index}]`, typeof residual!.ownerId === 'string' ? residual!.ownerId : undefined);
+        if (type === 'flow') push(item, `flows[${index}]`, residual!.ownerId, { id: residual!.ownerId, version: residual!.ownerVersion });
     }
     return [...flows.values()];
 }

@@ -26,7 +26,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { bootShowcase } from './showcase-boot.js';
@@ -133,10 +133,52 @@ describe('dogfood: a package with a flow that cannot be registered is not instal
     expect((await call('GET', '/meta/flow/bfcol_age')).status).toBe(404);
   });
 
-  it('a flow copied from a metadata read, its read-time verdict still on it, installs and runs', async () => {
-    const answer = await install(pkg('bfcopy', [flow('bfcopy_run', { _diagnostics: { valid: true }, protection: { lock: 'no-delete', docsUrl: 'internal policy' } })]));
+  // A key the registration takes off or turns into another: as posted, the flow schema would refuse each.
+  it.each([
+    ['a read-time verdict copied from a metadata read', 'bfcopy', { _diagnostics: { valid: true } }],
+    ['a docsUrl that is no URL', 'bfurl', { protection: { lock: 'no-delete', docsUrl: 'internal policy' } }],
+    ['a long reason beside no lock', 'bfnolock', { protection: { lock: 'none', reason: 'r'.repeat(600) } }],
+  ])('a flow with %s runs, so it installs', async (_case, ns, over) => {
+    const answer = await install(pkg(ns, [flow(`${ns}_run`, over)]));
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-    expect(await run('bfcopy_run')).toBe(200);
+    expect(await run(`${ns}_run`)).toBe(200);
+  });
+
+  it('the long reason of a lock that binds, and a version that is no string, are refused as the registration refuses them', async () => {
+    refusedFor(await install(pkg('bflock', [flow('bflock_run', { protection: { lock: 'full', reason: 'r'.repeat(600) } })])), 'bflock_run', /_lockReason/);
+    refusedFor(await install({ ...pkg('bfver', [flow('bfver_run')]), version: 2 }), 'bfver_run', /_packageVersion/);
+    expect((await call('GET', '/meta/flow/bflock_run')).status).toBe(404);
+    expect((await call('GET', '/meta/flow/bfver_run')).status).toBe(404);
+  });
+
+  it('the door judges the flow and the fields the engine is handed when the package registers', async () => {
+    const engine = await stack.kernel.getServiceAsync<any>('automation');
+    const judged = vi.spyOn(engine, 'judgePackagedFlow');
+    const registered = vi.spyOn(engine, 'registerFlow');
+    try {
+      const odd = { _diagnostics: { valid: true }, _draft: true, protection: { lock: 'full', reason: 'Audit', docsUrl: 'internal policy' } };
+      const plain = { protection: { lock: 'none', reason: 'None' } };
+      const answer = await install({
+        ...pkg('bfsame', [flow('bfsame_a', { label: 'replaced' }), flow('bfsame_a', odd), flow('bfsame_b', plain)], { version: '1.2.3' }),
+        plugins: [{ name: 'nested', flows: [flow('bfsame_c', odd)] }],
+      });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      expect(judged.mock.calls.map(([name]) => name)).toEqual(['bfsame_a', 'bfsame_b', 'bfsame_c']);
+      for (const [name, definition] of judged.mock.calls) {
+        const handed = registered.mock.calls.filter(([n]) => n === name).slice(-1)[0];
+        expect(definition, String(name)).toEqual(handed?.[1]);
+      }
+      const types = (fields: any) => Object.fromEntries(Object.entries<any>(fields).map(([name, field]) => [name, field.type]));
+      const engineQl = await stack.kernel.getServiceAsync<any>('objectql');
+      const served = types(engineQl.registry.getObject('bfsame_item').fields);
+      const said = types((judged.mock.calls[0]![2] as (object: string) => unknown)('bfsame_item'));
+      expect(said).toMatchObject({ due: 'datetime', created_at: 'datetime', updated_at: 'datetime' });
+      // The search companion is the one column a registration adds that the door leaves out: a text.
+      expect(Object.keys(served).filter((name) => served[name] !== said[name]).map((name) => served[name]).filter((t) => t !== 'text')).toEqual([]);
+    } finally {
+      judged.mockRestore();
+      registered.mockRestore();
+    }
   });
 
   it('a flow shipped switched off, one whose secret is not set yet, and one only a save refuses: all install, and upgrade', async () => {

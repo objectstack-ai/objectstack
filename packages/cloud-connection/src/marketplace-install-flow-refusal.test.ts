@@ -100,6 +100,31 @@ describe('flowInstallRefusals: which flows are judged', () => {
         expect(posted).toEqual(before);
     });
 
+    it('under the id and the version of its package, and with the lock that binds or none', () => {
+        const seen: Array<Record<string, unknown>> = [];
+        const capture: FlowRegistrationJudge = { judgePackagedFlow: (_name, definition) => { seen.push(definition as Record<string, unknown>); } };
+        flowInstallRefusals({
+            manifest: { id: APP, version: '3.0.0' },
+            flows: [good('loose')],
+            packages: [{ manifest: {
+                id: 'com.acme.core', name: 'Core', type: 'app', version: '1.2.0',
+                flows: [{ ...good('a'), protection: { lock: 'none', reason: 'Audit' } }],
+            } }],
+        }, capture, undefined);
+        flowInstallRefusals({
+            id: APP, version: '3.0.0',
+            plugins: [{ name: 'p', version: '9.0.0', flows: [{ ...good('b'), protection: { lock: 'full', reason: 'Audit' } }] }],
+        }, capture, undefined);
+        expect(seen).toEqual([
+            { ...good('a'), _packageId: 'com.acme.core', _packageVersion: '1.2.0', _provenance: 'package' },
+            { ...good('loose'), _packageId: APP, _packageVersion: '3.0.0', _provenance: 'package' },
+            {
+                ...good('b'), _packageId: APP, _packageVersion: '3.0.0', _provenance: 'package',
+                _lock: 'full', _lockReason: 'Audit', _lockSource: 'package',
+            },
+        ]);
+    });
+
     it('nothing without an automation service, or with one that has no such judge', () => {
         const artifact = { id: APP, flows: [broken('b')] };
         expect(flowInstallRefusals(artifact, undefined, undefined)).toEqual([]);
