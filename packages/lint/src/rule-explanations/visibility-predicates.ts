@@ -106,17 +106,22 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT_EXPLANATION: RuleExplanation = {
 
 export const VISIBILITY_PREDICATE_TYPE_FAULT_EXPLANATION: RuleExplanation = {
   rule: 'visibility-predicate-type-fault',
-  covers: 'a menu condition whose value types do not fit together',
+  covers: 'a display condition whose value types do not fit together',
   paragraphs: [
-    'An app navigation entry\'s `visible` parses, but the engine refuses it on every evaluation because two ' +
-      'kinds of value in it do not fit together: a number added to a text (`1 + "x" > 2`), a list with mixed ' +
-      'members, two outcomes of a `? :` of different types, or an optional read used as a value ' +
-      '(`data.?total > 1`). No viewer and no data make it evaluate, and the console hides an entry whose ' +
-      'condition cannot be evaluated, so nobody sees the entry, its author included.',
+    'The condition parses, but the engine refuses it on every evaluation because two kinds of value in it ' +
+      'do not fit together: a number added to a text (`1 + "x" > 2`), a list with mixed members, two ' +
+      'outcomes of a `? :` of different types, a bare field name that is also a type name ' +
+      '(`type == \'grid\'`), or an optional read used as a value (`record.?total > 1`). No record and no ' +
+      'viewer make it evaluate.',
+    'It is judged on a page component\'s, a form section\'s and a form field\'s `visibleWhen`, and on an app ' +
+      'navigation entry\'s `visible`. The console hides a page component or a navigation entry whose ' +
+      'condition cannot be evaluated from everyone, and shows a form section or field to everyone.',
     'The finding quotes the engine\'s own words. Compare values of one type. For a field that may be missing, ' +
-      'write a plain read behind a guard: `has(data.total) && data.total != null && data.total > 1`.',
+      'write a plain read behind a guard: `has(record.total) && record.total != null && record.total > 1` ' +
+      '(`data` in place of `record` on a metadata-editing form, and for what a navigation entry\'s ' +
+      '`dataSource` reads).',
     'Only what is certain from the text is reported. A fault that depends on a value, such as a field that ' +
-      'is null for one viewer, is not. A page component\'s and a form\'s `visibleWhen` are not judged by this rule.',
+      'is null on one record, is not.',
   ],
 };
 

@@ -18,7 +18,7 @@
  *
  * The front end's refusal — syntax here, size since #28726 (below) — and
  * since #46879 what the engine refuses on every evaluation
- * (`runtime-gate.app-nav-visible-never-evaluates-46879.test.ts`).
+ * (`visibility-engine-refusal-46879.test.ts`).
  * The family's other ids judge references against the roots a view or page
  * binds (`record`, `current_user`, `page`); a navigation entry binds a
  * different set (`current_user`, `user`, `ctx.user`, `os.user`, `features`,

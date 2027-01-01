@@ -3687,6 +3687,56 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         expect(activeRows(rows, 'app')).toEqual([]);
     });
 
+    const withCondition = {
+        'page component': {
+            type: 'page', name: 'qa_page', path: 'pages[0].regions[0].components[0]',
+            item: (visibleWhen: string) => ({
+                name: 'qa_page', label: 'QA', type: 'app',
+                regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title: 'QA' }, visibleWhen }] }],
+            }),
+        },
+        'form section': {
+            type: 'form', name: 'qa_note.edit', path: 'forms[0].sections[0]',
+            item: (visibleWhen: string) => ({
+                name: 'qa_note.edit', object: 'qa_note', type: 'simple', sections: [{ label: 'S', visibleWhen, fields: [{ field: 'title' }] }],
+            }),
+        },
+        'form field': {
+            type: 'form', name: 'qa_note.edit', path: 'forms[0].sections[0].fields[0]',
+            item: (visibleWhen: string) => ({
+                name: 'qa_note.edit', object: 'qa_note', type: 'simple', sections: [{ label: 'S', fields: [{ field: 'title', visibleWhen }] }],
+            }),
+        },
+    } as const;
+
+    it.each(Object.entries(withCondition))('[#46879] REFUSES an active save whose %s `visibleWhen` never evaluates for its types, with the build\'s finding; nothing stored', async (_site, { type, name, path, item }) => {
+        for (const source of ['1 + "x" > 2', 'record.?total > 1']) {
+            const { protocol, rows } = makeProtocol();
+            const body = item(source);
+
+            const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type, name, item: body }).catch((e: any) => e);
+
+            expect({ code: err?.code, status: err?.status }, source).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            const rule = 'visibility-predicate-type-fault';
+            const atBuild = buildErrors({ [`${type}s`]: [body] }).filter((f) => f.rule === rule);
+            expect(atBuild.map((f) => f.path)).toEqual([path]);
+            const { where, message, hint } = atBuild[0]!;
+            expect(err.issues.filter((i: any) => i.rule === rule)).toEqual([expect.objectContaining({ where, path, message, hint })]);
+            expect(activeRows(rows, type)).toEqual([]);
+        }
+    });
+
+    // `compile` refuses `today() == string` too, and `evaluate` answers it.
+    it.each(Object.entries(withCondition))('[#46879] a %s `visibleWhen` the engine can answer saves, and the row lands', async (_site, { type, name, item }) => {
+        for (const source of ['today() == string', "record.title == 'a'"]) {
+            const { protocol, rows } = makeProtocol();
+
+            await expect(protocol.saveMetaItem({ packageId: TEST_PKG, type, name, item: item(source) }), source).resolves.toMatchObject({ success: true });
+
+            expect(activeRows(rows, type)).toHaveLength(1);
+        }
+    });
+
     it('an app whose nav `visible` parses saves, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 

@@ -1,17 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #46879 — an app navigation entry's `visible` that parses, and that the engine
- * refuses on every evaluation, is an error at the app save door and in
- * `os validate`. Before, both said nothing and the console hid the entry from
- * every viewer. The protocol-level half is the #46879 case of
+ * #46879 — a display condition that parses, and that the engine refuses on every
+ * evaluation, is an error at the save door and in `os validate`: an app
+ * navigation entry's `visible`, and a page component's, a form section's and a
+ * form field's `visibleWhen`. Before, both doors said nothing. The
+ * protocol-level half is the #46879 cases of
  * `packages/metadata-protocol/src/protocol.runtime-authoring-gate.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine } from '@objectstack/formula';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
-import { validateVisibilityPredicates } from './validate-visibility-predicates.js';
 import { engineRefusal } from './visibility-engine-refusal.js';
 
 const TYPE = 'visibility-predicate-type-fault';
@@ -86,13 +86,62 @@ describe('#46879 — a nav `visible` the engine can never evaluate is refused', 
     expect(atDoor(item)).toEqual([]);
     expect(atBuild(item)).toEqual([]);
   });
+});
 
-  it('a page component and a form field with the same condition get no type finding', () => {
-    const visibleWhen = '1 + "x" > 2';
-    expect(validateVisibilityPredicates({
-      pages: [{ name: 'p', regions: [{ name: 'main', components: [{ type: 'element:text', visibleWhen }] }] }],
-      forms: [{ name: 'f', object: 'o', type: 'simple', sections: [{ fields: [{ field: 'x', visibleWhen }] }] }],
-    })).toEqual([]);
+describe('#46879 — so is a `visibleWhen` on a page component, a form section or a form field', () => {
+  const page = (visibleWhen: unknown) => ({
+    name: 'qa_page', label: 'P', type: 'app',
+    regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title: 'P' }, visibleWhen }] }],
+  });
+  const form = (section: Record<string, unknown>, data: unknown = { provider: 'object', object: 'qa_note' }) =>
+    ({ name: 'qa_note.edit', label: 'F', object: 'qa_note', type: 'simple', data, sections: [{ label: 'S', ...section }] });
+  type Site = [string, 'page' | 'form', (visibleWhen: unknown) => Record<string, unknown>, string, string];
+  const HIDDEN = 'the component is hidden from every viewer';
+  const SHOWN = 'the element always renders';
+  const BODIES: readonly Site[] = [
+    ['a page component', 'page', page, 'pages[0].regions[0].components[0]', HIDDEN],
+    ['a form section', 'form', (visibleWhen) => form({ visibleWhen, fields: ['name'] }), 'forms[0].sections[0]', SHOWN],
+    ['a form field', 'form', (visibleWhen) => form({ fields: [{ field: 'name', visibleWhen }] }), 'forms[0].sections[0].fields[0]', SHOWN],
+  ];
+  const visibility = <T extends { rule: string }>(fs: readonly T[]) => fs.filter((f) => f.rule.startsWith('visibility-'));
+  const door = (type: 'page' | 'form', item: unknown) =>
+    visibility(runRuntimeAuthoringRules({ type, item, context: { objects: [] } }).errors);
+  const build = (type: 'page' | 'form', item: unknown) => {
+    const stack = { [`${type}s`]: [item] };
+    return visibility(runAuthoringRules('validate', { normalized: stack, parsed: stack }));
+  };
+
+  const FAULTS = ['1 + "x" > 2', 'record.?rating > 1', 'record.?rating > 1 || true', "type == 'grid'", 'upper(1, 2) == "A"', 'today() == "2026-01-01"'];
+  it.each(BODIES.flatMap(([site, type, body, path, says]) => FAULTS.map((source) => [source, site, type, body, path, says] as const)))(
+    '%s on %s is one type fault at the save and in os validate',
+    (source, _site, type, body, path, says) => {
+      const found = door(type, body(source));
+      expect(found.map((f) => [f.rule, f.severity, f.path])).toEqual([[TYPE, 'error', path]]);
+      expect(found[0]!.message).toContain(says);
+      expect(build(type, body(source))).toEqual(found);
+      for (const line of [found[0]!.message, found[0]!.hint!]) expect(line.length, line).toBeLessThanOrEqual(200);
+    },
+  );
+
+  const FINE = [
+    "record.status == 'open'", 'record.amount > 1000.5', 'record.count + 1 > 2.5', 'record.due < today()',
+    'type(record.x) == string', 'record.status in ["a", "b"]', 'record.?rating.orValue(0) > 1', 'record.a + "x" == "ax"',
+    "'org_admin' in current_user.positions",
+    // `compile` refuses it, `evaluate` answers it with a constant.
+    'today() == string',
+  ];
+  it.each(BODIES.flatMap(([site, type, body]) => FINE.map((source) => [source, site, type, body] as const)))(
+    '%s on %s is accepted at both doors',
+    (source, _site, type, body) => {
+      expect(door(type, body(source))).toEqual([]);
+      expect(build(type, body(source))).toEqual([]);
+    },
+  );
+
+  it('a metadata-editing form is told to read `data`, the root it binds', () => {
+    const schema = { provider: 'schema', schemaId: 'field' };
+    const [found] = door('form', form({ fields: [{ field: 'name', visibleWhen: 'data.?max > 1' }] }, schema));
+    expect([found?.rule, found?.hint]).toEqual([TYPE, expect.stringContaining('has(data.total)')]);
   });
 });
 

@@ -79,7 +79,6 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
   '19:app-context-selector-id-data-reserved': ['apps'],
-  '19:app-nav-visible-never-evaluates-refused': ['apps'],
   '19:app-skill-text-over-cap-refused': ['skills'],
   '19:application-code-roll-up-update-not-stored': ['hooks', 'flows', 'actions', 'objects', 'jobs'],
   '19:approval-approver-organization-retired': ['flows'],
@@ -112,6 +111,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:default-permission-set-holds-no-recycle-bin-management': ['permissions', 'permissionExtensions'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
+  '19:display-condition-never-evaluates-refused': ['apps', 'forms', 'pages'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:doc-audience-decided-by-governing-books': ['books'],
   '19:external-member-record-without-owner-needs-row-rule': ['objects', 'permissions'],

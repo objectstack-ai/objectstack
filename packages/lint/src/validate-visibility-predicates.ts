@@ -50,11 +50,10 @@
  * normalized tier, and none was affected by the retirement.
  *
  * An app navigation entry's `visible` is walked too, and judged only for what no
- * binding can repair; `visibility-predicate-type-fault` (**error**, #46879) is
- * its alone — see `visibility-engine-refusal.ts`.
+ * binding can repair.
  *
  * One advisory rule (`warning` — nothing is broken, a mis-rooted predicate just
- * never matches) plus FIVE **gating** rules (`error` — the predicate can never
+ * never matches) plus SIX **gating** rules (`error` — the predicate can never
  * evaluate at all):
  *
  * - `visibility-predicate-syntax` (**error**, #6253) — a predicate the canonical
@@ -70,14 +69,17 @@
  *   that PARSES perfectly and calls a function the CEL environment does not
  *   register (`current_user.canApprove(object, verb)`, `totallyBogusFn(1,2)`).
  *   See the §Function existence block below for the ruling that put it here, for
- *   why it was the first `check()` verdict this file adopted, and for the four
- *   things it deliberately still does not report.
+ *   why it was the first `check()` verdict this file adopted.
  * - `visibility-predicate-has-argument` (**error**, #25281) — a predicate that
  *   PARSES and hands `has()` an argument that is not a `.` field selection
  *   (`has(status)`, `has(record.items[0])`), which the engine refuses as
  *   `has() invalid argument` on every evaluation. See §`has()` argument shape
  *   below for the ruling and for why it is the second data-independent verdict
  *   this file adopts, and the last one §Function existence leaves room for.
+ * - `visibility-predicate-type-fault` (**error**, #46879) — a predicate that
+ *   PARSES and that the engine refuses for its types on every evaluation
+ *   (`1 + 'a' == 2`, `type == 'grid'`, `record.?a > 1`). See §Type faults below
+ *   for the ruling that revised §Function existence's point 2.
  * - `visibility-bare-identifier` (**error**, #6128 / #5149 requirement 3) — a
  *   predicate referencing a top-level identifier that no binding root can
  *   resolve (`status == 'active'` instead of `record.status == 'active'`). See
@@ -223,7 +225,8 @@
  *    this file asks `@objectstack/formula`'s `firstUnknownFunctionCall` and never
  *    reads a name list of its own. Same discipline as `firstUndeclaredReference`
  *    and `parseCelToAst`: the verdict is never ours (#4812).
- * 2. **Existence is not type-checking.**
+ * 2. **Existence is not type-checking.** (Revised by §Type faults: this point
+ *    is the record of what #13594 ruled, not of what the gate does now.)
  *    「只拒未知函数裁定,⛔ 不搬运 `check()` 的其他抱怨。」 A `dyn` predicate is
  *    refused only when it NAMES something that does not exist. `type(record.x)
  *    == string` still passes, `type == 'grid'` is still a blind spot, `upper(1,
@@ -342,11 +345,29 @@
  * ### What it does NOT change
  *
  * `has(e.f)` for any `e`, including the indexed and call receivers #25267
- * lowers; every `dyn` predicate; `type == 'grid'`, `type(record.x) == string`,
- * `upper(1, 2)`, `1 + 'a'`; the #16118 mask, which stays load-bearing so a
+ * lowers; every `dyn` predicate; `type(record.x) == string`; the #16118 mask, which stays load-bearing so a
  * refused `has(status)` yields ONE finding (this one) and `has(status) &&
  * status == 'x'` keeps its bare-identifier finding on the unwrapped occurrence;
  * the render-side fail-open (ADR-0137 D3).
+ *
+ * ## Type faults — point 2 of §Function existence, revised (#46879)
+ *
+ * The ruling on #13594 (comment 5479573383, 2026-08-31), point 3:
+ * 「范围纪律:只查**函数存在性**,不引入一般类型检查 —— 该面谓词以 `dyn` 为主的现状不动」.
+ *
+ * The maintainer's ruling 8281038699 on #47796 (2027-01-01, letter A) revises
+ * that point for this surface, and nothing else in it: on a page component's, a
+ * form section's and a form field's `visibleWhen`, a type fault the engine's
+ * compile check refuses is an `error`. 6351260886 (§`has()` argument shape) is
+ * untouched. An app navigation entry's `visible` takes the same verdict.
+ *
+ * What the old point protected still holds: a `dyn` operand is never refused.
+ * `compile` refuses only where both kinds of value are known from the source,
+ * so `type(record.x) == string` and `record.a + 'x' == 'ax'` stay accepted, and
+ * `type == 'grid'`, `1 + 'a'`, `upper(1, 2)` and `record.?a > 1` are refused.
+ * The one family `compile` refuses and the engine still answers (a bare type
+ * name `==` / `!=` a time, a constant) is accepted. `visibility-engine-refusal.ts`
+ * decides, and its note says how.
  *
  * ## Bare identifiers — the gap between two gates that both wave it through
  *
@@ -459,15 +480,9 @@
  *   measured blind spot in the safe direction — a missed catch, never a false
  *   build error — pinned by a test so it reads as a decision.
  *
- *   ⚠️ **Function existence and the `has()` argument shape excepted (#13594,
- *   #25281).** The pin used to read "the CEL-type blind spot stays a blind
- *   spot" without qualification; the two rulings narrow it by exactly two axes.
- *   `type == 'grid'` and `type(record.x) == string` are unchanged — the first
- *   is refused as `no such overload: type == string`, which is neither verdict,
- *   and the second type-checks clean. What is no longer blind is a call to a
- *   name the environment does not register at all, and a `has()` whose argument
- *   is not a field selection. Everything the checker says about the TYPES
- *   flowing through a `dyn` predicate stays unread.
+ *   The blind spot is this rule's, not the gate's: since #46879 `type == 'grid'`
+ *   is refused by `visibility-predicate-type-fault` (§Type faults), and
+ *   `type(record.x) == string` still type-checks clean.
  *
  * ### The one position this rule does not judge (#7696)
  *
@@ -616,9 +631,9 @@ export const VISIBILITY_PREDICATE_HAS_ARGUMENT = 'visibility-predicate-has-argum
  */
 export const VISIBILITY_PAGE_VARIABLE_UNDECLARED = 'visibility-page-variable-undeclared';
 /**
- * An app navigation entry's `visible` that the engine refuses for its types on
- * every evaluation: `1 + "x" > 2`, `data.?total > 1` (#46879; the verdict is
- * `visibility-engine-refusal.ts`). Not judged on a page component or a form.
+ * A predicate the engine refuses for its types on every evaluation:
+ * `1 + "x" > 2`, `record.?total > 1` (#46879; see §Type faults, and
+ * `visibility-engine-refusal.ts` for the verdict).
  */
 export const VISIBILITY_PREDICATE_TYPE_FAULT = 'visibility-predicate-type-fault';
 
@@ -973,6 +988,33 @@ const ENGINE_REFUSAL_RULE: Readonly<Record<EngineRefusal['kind'], string>> = {
 };
 
 /**
+ * The one `visibility-predicate-type-fault` finding, for every surface (#46879).
+ * `root` is a root the surface binds, for the optional-read remedy.
+ */
+function typeFaultFinding(
+  refusal: Extract<EngineRefusal, { kind: 'type' }>,
+  where: string,
+  path: string,
+  consequence: string,
+  example: string,
+  root: string,
+): VisibilityFinding {
+  return {
+    severity: 'error',
+    rule: VISIBILITY_PREDICATE_TYPE_FAULT,
+    where,
+    path,
+    // The engine's words can be long, and with them the `path` is enough to
+    // find the predicate, so it is not quoted ([#22161] one short line).
+    message: `visibility predicate is refused by the engine: ${refusal.detail}, ${consequence}`,
+    hint: refusal.optional
+      ? '`a.?b` is an optional read, not a value: write a plain read behind a guard, e.g. '
+        + `\`has(${root}.total) && ${root}.total != null && ${root}.total > 1\``
+      : `Compare and combine values of one type only, e.g. \`${example}\``,
+  };
+}
+
+/**
  * The finding for a navigation entry's `visible` that parses and that the engine
  * refuses on every evaluation (#46879). The remedies name what an entry binds:
  * the viewer, and `data` beside a `dataSource`.
@@ -995,16 +1037,7 @@ function navEngineRefusalFinding(source: string, refusal: EngineRefusal, where: 
         hint: '`has()` takes a field after a dot, e.g. `has(data.total)`',
       };
     case 'type':
-      return {
-        ...finding,
-        // The engine's words can be long, and with them the `path` is enough to
-        // find the predicate, so it is not quoted ([#22161] one short line).
-        message: `visibility predicate is refused by the engine: ${refusal.detail}, ${NAV_SURFACE.consequence}`,
-        hint: refusal.optional
-          ? '`a.?b` is an optional read, not a value: write a plain read behind a guard, e.g. '
-            + '`has(data.total) && data.total != null && data.total > 1`'
-          : `Compare and combine values of one type only, e.g. \`${NAV_SURFACE.example}\``,
-      };
+      return typeFaultFinding(refusal, where, path, NAV_SURFACE.consequence, NAV_SURFACE.example, 'data');
   }
 }
 
@@ -1663,6 +1696,23 @@ function checkElement(
     });
   }
 
+  // (3d) #46879 — the engine refuses the source for its types on every
+  // evaluation. GATES, by ruling 8281038699 (module note §Type faults). Only the
+  // `type` kind: (3) and (3b) own the other two, with their own remedies. A
+  // faulting page component is withheld; a faulting form predicate falls open.
+  const engineSays = source && !refusal ? engineRefusal(source) : null;
+  if (engineSays?.kind === 'type') {
+    const root = CANONICAL_ROOT_BY_LAYER[layer];
+    findings.push(typeFaultFinding(
+      engineSays,
+      where,
+      path,
+      subject.surface === 'page' ? 'so it never evaluates and the component is hidden from every viewer' : NEVER_EVALUATES,
+      `${root}.status == 'open'`,
+      root,
+    ));
+  }
+
   // (3c) #28725 — a page component reading a `page.NAME` the page does not
   // declare. GATES: `page` binds the declared variables and nothing else, so
   // the read faults and the element renders (module note §A `page.NAME` the
@@ -1775,7 +1825,7 @@ function isFieldObject(entry: unknown): entry is AnyRec {
  * `visibility-predicate-over-budget` (#7217),
  * `visibility-predicate-unknown-function` (#13594),
  * `visibility-predicate-has-argument` (#25281),
- * `visibility-predicate-type-fault` (#46879, navigation entries only),
+ * `visibility-predicate-type-fault` (#46879),
  * `visibility-page-variable-undeclared` (#28725) and
  * `visibility-bare-identifier` (#6128) are `error` and the caller is expected to
  * fail the build on them.

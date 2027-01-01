@@ -4,20 +4,19 @@
  * What the engine refuses about a visibility predicate that PARSES (#46879).
  *
  * `validate-visibility-predicates.ts` judges whether a predicate parses on every
- * surface. This module answers the next question, for the surfaces that ask it:
- * will the engine refuse the predicate on every evaluation, whatever is bound?
- * Today that is an app navigation entry's `visible`. A page component's and a
- * form's `visibleWhen` do not ask it: the ruling quoted in that module's
- * §Function existence keeps general type checking off them.
+ * surface. This module answers the next question: will the engine refuse the
+ * predicate on every evaluation, whatever is bound? That module asks it of a page
+ * component's, a form section's and a form field's `visibleWhen` (ruling
+ * 8281038699, its §Type faults) and of an app navigation entry's `visible`.
  *
- * ## Why this is never a false positive
+ * ## What counts as refused
  *
  * The verdict is the engine's, asked twice. `compile` type-checks the source
  * with every root untyped, so what it refuses is a fact of the text:
  * `1 + "x" > 2`, `data.?total > 1`. `evaluate` runs the same check before it
  * reads any value. The two differ in one corner: a time compared with a bare
  * type name (`today() == string`) is refused by `compile` and answered by
- * `evaluate`. So a refusal counts only when `evaluate`, with nothing bound,
+ * `evaluate`, with the same constant for every record. So a refusal counts only when `evaluate`, with nothing bound,
  * refuses it with the same words.
  *
  * A fault that depends on a value stays silent: `data.total > 1` on a null total,
