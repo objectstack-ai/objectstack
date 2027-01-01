@@ -507,9 +507,9 @@ the datasource in Setup.
 **When it cannot be connected, the server still starts.** The package's tables are not created
 or changed during that start, and its seed records are refused and logged, not written
 elsewhere. Repair the datasource and restart: the restart creates the tables and loads the
-seed records. Repairing it in Setup creates missing tables at once; the seed records still
-load at the next start. For a datasource created in Setup, a start can leave tables of the
-package in the main database as well. They stay empty.
+seed records. For a datasource created in Setup, an edit there that connects it creates the
+missing tables at once; the seed records still load at the next start. With such a datasource a
+start can also create tables of the package in the main database. They stay empty.
 
 **Editing the datasource in Setup** replaces its connection. Until the new one is open, requests
 on its objects get the same `503`. When the new connection fails, the previous one stays in use

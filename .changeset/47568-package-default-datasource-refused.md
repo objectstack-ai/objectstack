@@ -2,6 +2,7 @@
 '@objectstack/objectql': patch
 '@objectstack/service-datasource': patch
 '@objectstack/runtime': patch
+'@objectstack/spec': patch
 ---
 
 An app whose own default datasource cannot be connected no longer writes its records into the main database.
