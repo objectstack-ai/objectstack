@@ -1,6 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /** [ADR-0171 D7] Which versions of a document were live on a server, from the entries of its history. */
+// `documents.ts` reaches sources that import these dynamically; loaded here, at collection, and not inside a case's time limit.
+import '@objectstack/spec';
+import '@objectstack/spec/automation';
 import { describe, expect, it } from 'vitest';
 import type { StoredItems } from './documents.js';
 import { liveDocuments, liveVersions, type HistoryEntry } from './live-versions.js';
