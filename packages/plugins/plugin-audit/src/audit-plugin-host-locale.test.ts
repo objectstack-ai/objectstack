@@ -26,6 +26,8 @@ import { AuditPlugin, type AuditPluginOptions } from './audit-plugin.js';
  * plugin's own.
  */
 const mentionTitles = vi.hoisted(() => [] as string[]);
+/** Each of those emits' `keyedText`: what messaging renders in the recipient's language. */
+const mentionKeys = vi.hoisted(() => [] as unknown[]);
 vi.mock('./audit-writers.js', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./audit-writers.js')>();
   return {
@@ -35,7 +37,10 @@ vi.mock('./audit-writers.js', async (importOriginal) => {
         ...opts,
         getMessaging: () => ({
           emit: async (e: any) => {
-            if ((e.topic === 'collab.mention' && !e.channels)) mentionTitles.push(String(e.payload?.title));
+            if ((e.topic === 'collab.mention' && !e.channels)) {
+              mentionTitles.push(String(e.payload?.title));
+              mentionKeys.push(e.keyedText);
+            }
             return {};
           },
         }),
@@ -122,6 +127,7 @@ async function boot(
   services: { settings?: unknown; defaultLocale?: string } = { settings: makeSettings() },
 ) {
   mentionTitles.length = 0;
+  mentionKeys.length = 0;
   const { engine, fire, created } = makeEngine();
   const i18n = createMemoryI18n();
   for (const [locale, data] of Object.entries(AuditTranslations)) {
@@ -216,6 +222,22 @@ describe('AuditPlugin — host locale resolver (AuditPluginOptions.getLocale)', 
     // Asked with the write's organization and the mentioned recipient, ahead of the settings read.
     expect(calls).toEqual([['org-1', 'user-2']]);
     expect(localeWarns()).toEqual([]);
+  });
+
+  it('[#47999] the host\'s answer wins over the recipient\'s own language: no catalog key goes with the title', async () => {
+    const answered = await boot({ getLocale: () => 'zh-CN' });
+    await answered.mention();
+    expect(answered.titles()).toEqual([ZH]);
+    expect(mentionKeys).toEqual([undefined]);
+
+    // No usable answer, or no resolver: the key goes along, for messaging to render per recipient.
+    const KEYS = { titleKey: 'messages.mentionedYou', params: { actor: 'Alice' } };
+    for (const options of [undefined, { getLocale: () => undefined }, { getLocale: () => 'zh_CN' }] as const) {
+      const { mention, titles } = await boot(options);
+      await mention();
+      expect(titles()).toEqual([JA]);
+      expect(mentionKeys).toEqual([KEYS]);
+    }
   });
 
   it('a synchronous answer counts, and is used in its canonical form', async () => {
