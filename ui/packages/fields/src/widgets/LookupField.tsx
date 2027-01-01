@@ -79,6 +79,7 @@ import { SchemaRendererContext as ImportedSchemaRendererContext, classifyLoadErr
 import { usePermissions } from '@object-ui/permissions';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { isImeKey } from './imeKey.js';
+import { soleFit } from './soleFit.js';
 import { ScanFieldButton, useFieldScanOffered } from './ScanFieldButton.js';
 
 /** The record a host that edits none hands `{ $record }` resolution: nothing to read. */
@@ -289,39 +290,6 @@ function optionRecord(option: LookupOption): Record<string, unknown> | undefined
  */
 function recordValue(record: Record<string, unknown>, idField: string): unknown {
   return record[idField] ?? record.id ?? record._id ?? record.externalId;
-}
-
-/**
- * The one candidate an Enter pressed before the answer may take, or `undefined`
- * where the user has to look (objectstack#46778).
- *
- * That is the only record the answer holds, or the only one that has the typed
- * text as its whole name or code, whatever its case. A code is a field the
- * target declares `unique`, or its autonumber. An answer that says there are
- * more records than it holds settles neither, since a second fit can be on the
- * next page: there only a code spelled exactly as typed takes a record, and not
- * one that is unique within a company only. Where the target's definition could
- * not be read, its codes are unknown, so only a single record is taken.
- */
-function soleFit(
-  text: string,
-  options: LookupOption[],
-  rowOf: (option: LookupOption) => Record<string, unknown> | undefined,
-  fields: Record<string, { type?: string; unique?: unknown }> | undefined,
-  wholeAnswer: boolean,
-): LookupOption | undefined {
-  if (wholeAnswer && options.length === 1) return options[0];
-  if (!fields) return undefined;
-  const typed = text.trim();
-  const codes = Object.entries(fields)
-    .filter(([, f]) => (f?.type === 'autonumber' ? f.unique !== false : !!f?.unique))
-    .map(([name]) => name);
-  const reads = (v: unknown) => v != null && String(v).trim().toLowerCase() === typed.toLowerCase();
-  const fits = options.filter((o) => reads(o.label) || codes.some((c) => reads(rowOf(o)?.[c])));
-  if (fits.length !== 1 || wholeAnswer) return fits.length === 1 ? fits[0] : undefined;
-  return codes.some((c) => fields[c]?.unique !== 'company' && String(rowOf(fits[0])?.[c] ?? '') === typed)
-    ? fits[0]
-    : undefined;
 }
 
 /**
@@ -1851,8 +1819,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     const fit = soleFit(
       searchQuery,
       visibleOptions,
-      (o) => previewRows.get(String(o.value)),
-      refObjectSchema?.fields,
+      { name: (o) => o.label, row: (o) => previewRows.get(String(o.value)) },
+      refObjectSchema,
       totalCount <= popoverQuery.records.length && popoverQuery.records.length < LOOKUP_PAGE_SIZE,
     );
     if (!fit) return;
@@ -2763,6 +2731,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
             onSelectRecords={handlePickerSelectRecords}
             lookupFilters={queryLookupFilters}
             baseFilter={dependentFilter}
+            targetSchema={refObjectSchema}
+            targetSchemaPending={!refSchemaSettled}
           />
         ) : (
           lookupPanelBody
@@ -2889,6 +2859,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           onSelectRecords={handlePickerSelectRecords}
           lookupFilters={queryLookupFilters}
           baseFilter={dependentFilter}
+          targetSchema={refObjectSchema}
+          targetSchemaPending={!refSchemaSettled}
+          disabled={props.disabled || dependenciesMissing}
         />
         {lookupScan}
         {singleClear}

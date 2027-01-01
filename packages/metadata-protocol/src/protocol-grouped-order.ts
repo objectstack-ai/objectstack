@@ -77,9 +77,10 @@ export function groupedOrderSources(
 }
 
 /**
- * Read the groups in the order asked for, at most `limit` of them (`0` and
- * absent are every group, as the unordered read answers them), with the count
- * of every group before the cut. A read the engine answered without that count
+ * Read the groups in the order asked for, at most `limit` of them (absent is
+ * every group), with the count of every group before the cut. `limit: 0`
+ * answers no group and that count: the count rides on a row of the cut, so one
+ * group is read for it and not served. A read the engine answered without the count
  * was not ordered, and its rows are not an answer. `offset` groups are skipped
  * first. An empty `orderBy` is the order of the group keys.
  *
@@ -107,7 +108,7 @@ export async function readOrderedGroups(
         // A column named again orders nothing its first key has not, as in SQL
         // and in a list read; the engine takes each column once.
         orderBy: orderBy.filter((key, i) => orderBy.findIndex((k) => k.field === key.field) === i),
-        ...(typeof limit === 'number' && limit > 0 ? { limit } : {}),
+        ...(typeof limit === 'number' && limit >= 0 ? { limit: Math.max(limit, 1) } : {}),
         ...(offset > 0 ? { offset } : {}),
         // `QuerySchema.orderBy` orders a single-choice field by its declared options.
         declaredOptionOrder: true,
@@ -128,5 +129,5 @@ export async function readOrderedGroups(
         err.httpStatus = 500;
         throw err;
     }
-    return { records, totalGroups };
+    return { records: limit === 0 ? [] : records, totalGroups };
 }

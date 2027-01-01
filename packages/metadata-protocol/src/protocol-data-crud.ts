@@ -723,7 +723,9 @@ export class ProtocolDataCrudFacet {
             // alone asked for no order: it is never refused for want of one,
             // and is read unordered below where the engine declines.
             const ordersOrSkips = Array.isArray(options.orderBy) || groupOffset > 0;
-            const cuts = hasGroupBy && typeof options.limit === 'number' && options.limit > 0;
+            // [#47409] `limit: 0` is a limit: it answers no group and the count
+            // of them all, as an ungrouped read answers no row and its `total`.
+            const cuts = hasGroupBy && typeof options.limit === 'number' && options.limit >= 0;
             const ordered = ordersOrSkips || cuts
                 ? await readOrderedGroups(
                     host.engine, request.object, aggregateQuery,
@@ -744,7 +746,7 @@ export class ProtocolDataCrudFacet {
             // Apply limit client-side (EngineAggregateOptions doesn't carry limit).
             // `records` is the full grouped set, so its length IS the real total
             // and `hasMore` follows from whether the slice dropped any groups.
-            const limited = typeof options.limit === 'number' && options.limit > 0
+            const limited = typeof options.limit === 'number' && options.limit >= 0
                 ? records.slice(0, options.limit)
                 : records;
             return {
