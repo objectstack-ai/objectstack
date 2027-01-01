@@ -66,7 +66,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Granted Via",
-        help: "Rule name / team id when source != manual"
+        help: "The sharing rule or team this access comes from. Empty when someone shared the record by hand."
       },
       granted_by: {
         label: "Granted By",
@@ -144,7 +144,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Recipient Type",
-        help: "Who receives access. Picking a team, business unit, position or queue gives access to everyone in it. \"Business unit and subordinates\" also covers every unit below the one you pick. \"User on the record\" shares each record with the user or users held in one of its own fields — name that field as the recipient.",
+        help: "Who receives access. \"User\" gives it to one person. \"Team\", \"Business unit\", \"Position\" and \"Queue\" give it to everyone in the one you pick, and \"Business unit and subordinates\" also covers every unit below it. \"User on the record\" shares each record with the user or users held in one of its own fields — name that field as the recipient. Where they are offered, \"Business unit on the record\" shares each record with everyone in the business unit held in one of its own fields, and \"Business unit on the record and subordinates\" also covers every unit below that one.",
         options: {
           user: "User",
           team: "Team",
@@ -263,7 +263,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       email_allowlist: {
         label: "Email Allowlist",
-        help: "Lowercased addresses checked when audience=email"
+        help: "Only for the “Specific emails” audience: the addresses this link works for."
       },
       password_hash: {
         label: "Password Hash",

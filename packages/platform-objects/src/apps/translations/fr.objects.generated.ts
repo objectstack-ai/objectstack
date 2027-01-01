@@ -1438,11 +1438,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "Fonction dans l’unité commerciale",
-        help: "`lead` est le responsable au quotidien ; `deputy` peut remplacer le responsable dans l’acheminement des approbations.",
+        help: "Ce que fait cette personne dans l’unité commerciale. « Responsable » la dirige au quotidien, « Adjoint » vient en second, et « Membre » désigne toutes les autres personnes.",
         options: {
-          member: "membre",
-          lead: "responsable",
-          deputy: "adjoint"
+          member: "Membre",
+          lead: "Responsable",
+          deputy: "Adjoint"
         }
       },
       is_primary: {
@@ -3655,7 +3655,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Envoyé le",
-        help: "Renseigné lorsque le statut passe à « sent »"
+        help: "Date et heure d’envoi du message. Vide jusque-là."
       },
       related_object: {
         label: "Objet associé",
@@ -3741,7 +3741,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "Envoyé le",
-        help: "Renseigné lorsque le statut passe à « sent »"
+        help: "Date et heure d’envoi du message. Vide jusque-là."
       },
       related_object: {
         label: "Objet associé",
@@ -4506,7 +4506,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Utilisateur",
-        help: "Utilisateur propriétaire lorsque scope=user ; null sinon."
+        help: "L’utilisateur à qui appartient ce paramètre, lorsque « Portée » vaut « Utilisateur ». Vide sinon."
       },
       value: {
         label: "Valeur",
@@ -4970,7 +4970,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Statut",
-        help: "Les clés actives (`active`) vérifient les signatures de plugins ; une clé révoquée (`revoked`) est refusée nommément et n’est jamais réactivée.",
+        help: "Les clés au statut « Active » vérifient les signatures de plugins. Une clé au statut « Révoquée » est refusée nommément et n’est jamais réactivée.",
         options: {
           active: "Active",
           revoked: "Révoquée"

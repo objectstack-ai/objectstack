@@ -1438,7 +1438,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       function_in_business_unit: {
         label: "الوظيفة في وحدة الأعمال",
-        help: "`lead` هو الرئيس في العمل اليومي؛ أما `deputy` فيمكنه أن ينوب عن الرئيس في توجيه الموافقات.",
+        help: "ما يقوم به هذا الشخص في وحدة الأعمال. «رئيس» يديرها في العمل اليومي، و«نائب» هو الثاني بعده، و«عضو» هو كل مَن سواهما.",
         options: {
           member: "عضو",
           lead: "رئيس",
@@ -3655,7 +3655,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "وقت الإرسال",
-        help: "يُعيَّن عند انتقال الحالة إلى \"sent\""
+        help: "وقت إرسال الرسالة. يبقى فارغًا حتى ذلك الحين."
       },
       related_object: {
         label: "الكائن المرتبط",
@@ -3741,7 +3741,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       sent_at: {
         label: "وقت الإرسال",
-        help: "يُعيَّن عند انتقال الحالة إلى \"sent\""
+        help: "وقت إرسال الرسالة. يبقى فارغًا حتى ذلك الحين."
       },
       related_object: {
         label: "الكائن المرتبط",
@@ -4506,7 +4506,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "المستخدم",
-        help: "المستخدم المالك عندما يكون scope=user؛ وفارغ في غير ذلك."
+        help: "المستخدم الذي يعود إليه هذا الإعداد عندما يكون «النطاق» هو «المستخدم». ويكون فارغًا في غير ذلك."
       },
       value: {
         label: "القيمة",
@@ -4970,7 +4970,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "الحالة",
-        help: "المفاتيح النشطة (`active`) تتحقق من توقيعات الإضافات؛ أما المفتاح المُلغى (`revoked`) فيُرفض بالاسم ولا يُعاد تفعيله أبدًا.",
+        help: "المفاتيح ذات الحالة «نشط» تتحقق من توقيعات الإضافات. أما المفتاح ذو الحالة «مُلغى» فيُرفض بالاسم ولا يُعاد تفعيله أبدًا.",
         options: {
           active: "نشط",
           revoked: "مُلغى"

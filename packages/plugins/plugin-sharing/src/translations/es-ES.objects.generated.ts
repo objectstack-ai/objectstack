@@ -66,7 +66,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Concedido mediante",
-        help: "Nombre de la regla / ID del equipo cuando source != manual."
+        help: "La regla de compartición o el equipo de donde procede este acceso. Vacío cuando alguien compartió el registro a mano."
       },
       granted_by: {
         label: "Concedido por",
@@ -144,7 +144,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Tipo de destinatario",
-        help: "Quién recibe el acceso. Al elegir un equipo, una unidad de negocio, un puesto o una cola, lo reciben todas las personas que lo integran. «Unidad de negocio y subordinadas» abarca además todas las unidades por debajo de la elegida. «Usuario del registro» comparte cada registro con el usuario o los usuarios guardados en uno de sus propios campos: indique ese campo como destinatario.",
+        help: "Quién recibe el acceso. «Usuario» se lo da a una sola persona. «Equipo», «Unidad de negocio», «Puesto» y «Cola» se lo dan a todas las personas del elemento elegido, y «Unidad de negocio y subordinados» abarca además todas las unidades por debajo. «Usuario del registro» comparte cada registro con el usuario o los usuarios guardados en uno de sus propios campos: indique ese campo como destinatario. Cuando se ofrecen, «Unidad de negocio del registro» comparte cada registro con todas las personas de la unidad de negocio guardada en uno de sus propios campos, y «Unidad de negocio del registro y subordinadas» abarca además todas las unidades por debajo de ella.",
         options: {
           user: "Usuario",
           team: "Equipo",
@@ -263,7 +263,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       email_allowlist: {
         label: "Lista de correos permitidos",
-        help: "Direcciones en minúsculas que se comprueban cuando audience=email"
+        help: "Solo para la audiencia «Correos específicos»: las direcciones para las que funciona este enlace."
       },
       password_hash: {
         label: "Hash de contraseña",
