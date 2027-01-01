@@ -650,7 +650,7 @@ const KNOWN_UNALIASED_TEST_IMPORTS = {
   '@objectstack/types': ['@objectstack/spec'],
   '@objectstack/verify': [
     '@objectstack/objectql', '@objectstack/platform-objects', '@objectstack/plugin-auth',
-    '@objectstack/plugin-hono-server', '@objectstack/plugin-security', '@objectstack/plugin-sharing',
+    '@objectstack/plugin-hono-server', '@objectstack/plugin-security',
     '@objectstack/rest', '@objectstack/runtime', '@objectstack/service-analytics',
     '@objectstack/service-automation', '@objectstack/service-datasource', '@objectstack/service-settings',
     '@objectstack/spec', '@objectstack/types',
