@@ -118,9 +118,12 @@ async function provision(door: Door, auth: any): Promise<string> {
 }
 
 const PRINT_BODY = JSON.stringify({ app: 'conformance', object: NOTE, recordId: 'pd_1', page: 'pd_note_print' });
+/** Both doors echo the caller's request id, so a comparison of their headers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 const print = (token: string | undefined): RequestInit => ({
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: ORIGIN, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'content-type': 'application/json', ...REQUEST_ID, origin: ORIGIN, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: PRINT_BODY,
 });
 
