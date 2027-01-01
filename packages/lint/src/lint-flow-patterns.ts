@@ -388,8 +388,8 @@ export const FLOW_TRY_CATCH_WITHOUT_CATCH = 'flow-try-catch-without-catch';
  * is refused; where they carry none, either decision takes them all. A step that
  * approves with no approver (`onEmptyApprovers: 'auto_approve'`) makes no
  * request, so nothing is refused there: with no `approve` edge it takes every
- * out-edge. The way out of a revise window is judged with it: it carries the label `resubmit`, or no
- * out-edge of the window carries a label.
+ * out-edge. The way out of a revise window is judged with it: it carries the
+ * label `resubmit`, or no out-edge of the window carries a label.
  * See {@link scanApprovalDecisionEdges}.
  */
 export const FLOW_APPROVAL_DECISION_UNROUTED = 'flow-approval-decision-unrouted';
