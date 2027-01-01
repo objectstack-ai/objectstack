@@ -565,6 +565,11 @@ export interface RecycleBinRestoreReport {
   recordId: string;
   rows: Array<{ object: string; id: string }>;
   relinked: number;
+  /**
+   * [#47088] The optional references that came back empty because the record
+   * they named is gone. Absent when there is none to tell.
+   */
+  emptied?: Array<{ object: string; id: string; field: string }>;
 }
 
 /**

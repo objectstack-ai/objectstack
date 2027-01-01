@@ -5222,6 +5222,7 @@ const ar = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "حذف هذا السجل؟",
     restoredNamed: 'تمت استعادة {{label}} "{{name}}"',
+    restoredEmptied: "عادت هذه الحقول فارغة لأن السجل المرتبط لم يعد موجودًا: {{fields}}.",
     restoreSuccess: "تمت استعادة {{label}} بنجاح",
     restoreFailed: "تعذرت استعادة {{label}}",
     deleteConfirmTitle: "حذف {{label}} \"{{name}}\"؟",

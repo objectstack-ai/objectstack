@@ -4886,6 +4886,7 @@ const pt = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "Excluir este registro?",
     restoredNamed: '{{label}} "{{name}}" restaurado',
+    restoredEmptied: "Restaurados vazios porque o registro vinculado não existe mais: {{fields}}.",
     restoreSuccess: "{{label}} restaurado com sucesso",
     restoreFailed: "Não foi possível restaurar {{label}}",
     deleteConfirmTitle: "Excluir {{label}} \"{{name}}\"?",

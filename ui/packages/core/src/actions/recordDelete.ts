@@ -190,8 +190,13 @@ export interface RecordDeleteToastAction {
   onClick: () => void;
 }
 
-/** The buttons of a delete toast: Undo, and the one that opens the recycle bin. */
+/**
+ * What a success toast carries beside its message: a delete's buttons (Undo,
+ * and the one that opens the recycle bin), or a restore's second line.
+ */
 export interface RecordDeleteToastData {
+  /** The fields a restore brought back empty (objectstack#47088). */
+  description?: string;
   action?: RecordDeleteToastAction;
   /** Sonner's second button; pressing it closes the toast, as Undo does. */
   cancel?: RecordDeleteToastAction;
@@ -276,6 +281,25 @@ function recycledText(
         defaultValue: '{{label}} "{{name}}" moved to the recycle bin',
       })
     : t('objectActions.movedToRecycleBin', { label, defaultValue: '{{label}} moved to the recycle bin' });
+}
+
+/**
+ * The sentence naming the fields a restore brought back empty because the
+ * record each of them named is gone (objectstack#47088), or `undefined` when
+ * the restore's answer names none. A field several rows lost is named once.
+ */
+function emptiedText(t: Translate, report: unknown, labels: RecycleBinRefusalLabels = {}): string | undefined {
+  const emptied = (report as { emptied?: unknown } | null | undefined)?.emptied;
+  if (!Array.isArray(emptied)) return undefined;
+  const fields = new Set<string>();
+  for (const { object, field } of emptied as Array<{ object?: unknown; field?: unknown }>) {
+    if (typeof object !== 'string' || typeof field !== 'string') continue;
+    fields.add(t('objectActions.deleteClearsEntry', {
+      object: labels.objectLabel?.(object) || object,
+      field: labels.fieldLabel?.(object, field) || field,
+    }));
+  }
+  return fields.size > 0 ? t('objectActions.restoredEmptied', { fields: [...fields].join(', ') }) : undefined;
 }
 
 /**
@@ -518,7 +542,8 @@ export const recordDelete = Object.freeze({
    * Undo a delete: restore the entry it wrote (a restore, never a create),
    * refresh, and report. A refused restore toasts its reason in the user's
    * language ({@link recycleBinRestoreRefusalText}); a failure with no known
-   * code keeps the server's message. Resolves whether the record came back.
+   * code keeps the server's message. A restore that brought fields back empty
+   * says which ({@link emptiedText}). Resolves whether the record came back.
    */
   async undo(
     deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef' | 'toast' | 'onRefresh' | 'refusalLabels'> & {
@@ -530,8 +555,9 @@ export const recordDelete = Object.freeze({
     const { t, label, toast } = deps;
     const refusal = refusalToast(toast, { name: 'restore', recordId: entryId });
     refusal.close();
+    let report: unknown;
     try {
-      await deps.restore(entryId);
+      report = await deps.restore(entryId);
     } catch (err) {
       refusal.raise(t('objectActions.restoreFailed', { label }), {
         description: recycleBinRestoreRefusalText(t, err, deps.refusalLabels) ?? (err as Error)?.message,
@@ -540,7 +566,10 @@ export const recordDelete = Object.freeze({
     }
     deps.onRefresh?.();
     const name = nameOf(deps.objectDef, record);
-    toast.success(name ? t('objectActions.restoredNamed', { label, name }) : t('objectActions.restoreSuccess', { label }));
+    const message = name ? t('objectActions.restoredNamed', { label, name }) : t('objectActions.restoreSuccess', { label });
+    const description = emptiedText(t, report, deps.refusalLabels);
+    if (description) toast.success(message, { description });
+    else toast.success(message);
     return true;
   },
 

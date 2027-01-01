@@ -5011,6 +5011,7 @@ const ru = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "Удалить эту запись?",
     restoredNamed: '{{label}} "{{name}}" восстановлен',
+    restoredEmptied: "Восстановлены пустыми, так как связанной записи больше нет: {{fields}}.",
     restoreSuccess: "{{label}} успешно восстановлен",
     restoreFailed: "Не удалось восстановить {{label}}",
     deleteConfirmTitle: "Удалить {{label}} \"{{name}}\"?",

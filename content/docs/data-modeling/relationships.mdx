@@ -149,6 +149,12 @@ deleted and what the link held. If a record must keep its link, declare
 `deleteBehavior: 'restrict'`, which refuses the delete for everyone. See
 [what still refuses the delete](/docs/protocol/objectql/types#lookup).
 
+A record in the recycle bin keeps its links while the records they point at are deleted. When you restore
+it and one of those records is gone, a required lookup refuses the restore, and an optional lookup or `tree`
+field comes back empty. A lookup with `multiple: true` loses only the records that are gone. The answer of
+the restore lists the emptied fields under `emptied`, and the Console names them in its message. If the other
+record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since.
+
 ### Related Lists
 
 Child records automatically appear in related lists when a lookup points to the parent.
