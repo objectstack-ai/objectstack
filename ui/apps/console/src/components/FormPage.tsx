@@ -126,7 +126,7 @@
  */
 
 import { Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams, type Location, type NavigationType } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   CASCADE_OPTION_WIDGET_TYPES,
@@ -495,6 +495,23 @@ function readFormQuery(query: URLSearchParams): string {
     [...query].filter(([key]) =>
       key === FORM_RECORD_ID_PARAM || key === FORM_RECORD_OBJECT_PARAM || key.startsWith('prefill_')),
   ).toString();
+}
+
+/**
+ * Whether `to`, which names the form `from` already shows, is a person opening
+ * it again: a menu entry, a link or an action (objectstack#47748). The router
+ * replaces the entry for a link to the very address shown and pushes any other.
+ *
+ * The console writes to this address too, and those writes are not that: an
+ * overlay's parameter put in or taken out (`useUrlOverlay` replaces, the record
+ * form pushes its own), or state on the entry (the phone menu's, the area's).
+ * Back and Forward are not either.
+ */
+function opensAgain(from: Location, to: Location, type: NavigationType): boolean {
+  if (type === 'POP' || from.key === to.key || to.state != null) return false;
+  if (to.search === from.search && to.pathname === from.pathname) return true;
+  const query = new URLSearchParams(to.search);
+  return type === 'PUSH' && readFormQuery(query) === query.toString();
 }
 
 /**
@@ -2905,8 +2922,12 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     ? rowsLeft.length > 0 ? rowRefusal.say(rowsLeft) : null
     : (error as string | string[] | null);
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
-  /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
-  const opened = `${identifier}?${asked}`;
+  /** How often the form was opened again from its closing message: see {@link opensAgain}. */
+  const [openedAgain, setOpenedAgain] = useState(0);
+  /** The form and the record the address names. */
+  const named = `${identifier}?${asked}`;
+  /** What the page has open now. A save that outlives it must not touch the form that replaced its own. */
+  const opened = `${named}#${openedAgain}`;
   /**
    * How often this page has left what it had open, for another form or for
    * good. A count, not the address: a record left and opened again has the same
@@ -3003,6 +3024,16 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     setCompletedSteps(new Set());
     setInvalidSteps(new Set());
   }, [opened]);
+  // Only from the closing message: a form not yet submitted keeps what was typed.
+  const navigationType = useNavigationType();
+  const shown = useRef({ named, location });
+  useEffect(() => {
+    const from = shown.current;
+    shown.current = { named, location };
+    if (submitted && from.named === named && opensAgain(from.location, location, navigationType)) {
+      setOpenedAgain((n) => n + 1);
+    }
+  }, [named, location, navigationType, submitted]);
 
   // Load spec on mount / when identifier or the record it targets changes.
   useEffect(() => {
@@ -3049,7 +3080,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     return () => { cancelled = true; };
     // `target`/`editingId` are derived from `search`, already a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, identifier, search, channel]);
+  }, [mode, identifier, search, channel, openedAgain]);
 
   /**
    * The object's `formula` fields, recomputed from the live values for the

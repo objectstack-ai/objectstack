@@ -98,6 +98,9 @@ const zh = {
   recordReadBasis: {
     approvalStep: '这条记录只在等你审批期间对你开放，你可以查看并作出决定。',
   },
+  navUnknownName: {
+    reason: '此菜单项打不开：设置里用了不存在的名字“{{name}}”，请联系管理员修正。',
+  },
 };
 
 export default zh;

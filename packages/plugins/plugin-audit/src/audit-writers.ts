@@ -115,7 +115,7 @@ import {
   replyEmailDedupKey,
   type MentionBuiltinTemplate,
 } from './mention-email.js';
-import { commentNoticePreview } from './comment-notice-text.js';
+import { commentNoticePreview, commentNoticeRecordName } from './comment-notice-text.js';
 // [ADR-0139 E6] The ONE derivation of the two writer-stamped columns the
 // withheld-row rule reads, shared with the before-insert hook and the backfill.
 import {
@@ -3463,6 +3463,7 @@ export function installAuditWriters(
       return named;
     }
     const withheld: string[] = [];
+    const recordNames = new Map<string, string>();
     let userIds: string[];
     try {
       userIds = await opts.admitMentionRecipients({
@@ -3472,6 +3473,7 @@ export function installAuditWriters(
         organizationId: row.organization_id ?? tenantId,
         commentId,
         onWithheld: (uid) => { if (!withheld.includes(uid)) withheld.push(uid); },
+        named: { object: source_object, recordId: source_id, titleField: titleFieldOf(source_object), onName: (uid, name) => { recordNames.set(uid, name); } },
       });
     } catch (err) {
       try { (engine as any).logger?.warn?.('Mention recipient gate failed; no mention notifications emitted', { commentId, err: String((err as any)?.message ?? err) }); } catch {}
@@ -3496,9 +3498,9 @@ export function installAuditWriters(
         // Localized to the mentioned user's locale (same rationale as the
         // assignment titles); miss → English literal.
         const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));
-        const title = actorName
+        const title = commentNoticeTitle(tr, actorName
           ? (tr('messages.mentionedYou', { actor: actorName }) ?? `${actorName} mentioned you`)
-          : (tr('messages.mentionedYouAnonymous') ?? 'You were mentioned');
+          : (tr('messages.mentionedYouAnonymous') ?? 'You were mentioned'), recordNames.get(uid));
         // ADR-0030 single ingress — emit() writes the L2 event and the inbox
         // channel materializes the bell row + a delivered receipt.
         await messaging.emit({
@@ -3613,6 +3615,8 @@ export function installAuditWriters(
 
     const sess: any = (ctx as any).session ?? {};
     const tenantId: string | null = sess.organizationId ?? row.organization_id ?? null;
+    const { source_object, source_id, attachmentId } = await commentNoticeRecord(engine, row.thread_id);
+    const recordNames = new Map<string, string>();
     let userIds: string[];
     try {
       userIds = await opts.admitMentionRecipients({
@@ -3622,13 +3626,13 @@ export function installAuditWriters(
         organizationId: row.organization_id ?? tenantId,
         commentId,
         notice: 'reply',
+        named: { object: source_object, recordId: source_id, titleField: titleFieldOf(source_object), onName: (uid, name) => { recordNames.set(uid, name); } },
       });
     } catch (err) {
       try { (engine as any).logger?.warn?.('Reply recipient gate failed; no reply notifications emitted', { commentId, err: String((err as any)?.message ?? err) }); } catch {}
       return;
     }
 
-    const { source_object, source_id, attachmentId } = await commentNoticeRecord(engine, row.thread_id);
     // [#36410] The notice opens the record with its comment panel at the
     // thread's top-level comment, scrolled to this reply.
     const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId, attachmentId);
@@ -3637,11 +3641,11 @@ export function installAuditWriters(
     for (const uid of userIds) {
       try {
         const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));
-        const title = !actorName
+        const title = commentNoticeTitle(tr, !actorName
           ? (tr('messages.repliedAnonymous') ?? 'Someone replied to a comment')
           : uid === thread.starterId
             ? (tr('messages.repliedToYourComment', { actor: actorName }) ?? `${actorName} replied to your comment`)
-            : (tr('messages.repliedInYourThread', { actor: actorName }) ?? `${actorName} replied in a comment thread you are in`);
+            : (tr('messages.repliedInYourThread', { actor: actorName }) ?? `${actorName} replied in a comment thread you are in`), recordNames.get(uid));
         await messaging.emit({
           topic: REPLY_TOPIC,
           audience: [uid],
@@ -3798,6 +3802,20 @@ const COMMENTS_URL_PARAM = 'comments';
 const COMMENT_URL_PARAM = 'comment';
 /** [#46129] The file of the record to open, by its `sys_attachment` id. */
 const ATTACHMENT_URL_PARAM = 'attachment';
+
+/**
+ * A comment notice's title, with the record it is about when its recipient may
+ * see the record's title (`recordName`, from the recipient gate; ruling
+ * 8278629547). Without one it is `notice` as it stands, never an id.
+ */
+function commentNoticeTitle(
+  tr: (key: string, params?: Record<string, unknown>) => string | undefined,
+  notice: string,
+  recordName: string | undefined,
+): string {
+  const record = commentNoticeRecordName(recordName);
+  return record ? (tr('messages.commentNoticeOnRecord', { notice, record }) ?? `${notice}: ${record}`) : notice;
+}
 
 /**
  * The record a comment's notice leads to: the thread's own, or, for a thread on

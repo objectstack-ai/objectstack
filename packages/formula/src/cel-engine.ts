@@ -18,6 +18,8 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
+import { certainDecimalFault, holdsWholeThenDecimal, registerNumberEqualities } from './certain-decimal-fault';
+import { wholeValueSpan } from './computed-date-span';
 import {
   DATE_TEXT_REACHES, holdsLengthOfTime, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
   WHOLE_VALUE_IS_LENGTH_OF_TIME,
@@ -622,6 +624,12 @@ function compileEnv(origin: TextOrigin): Environment {
   const pinned: StdLibBinding = { now: () => new Date(0), timezone: 'UTC', permissionBinding: undefined };
   return (canonicalParseEnvs[origin] ??= buildEnvReading(() => pinned, 'at-compile', origin));
 }
+
+/** {@link compileEnv} with the typing `as-decimal`, for {@link certainDecimalFault} alone. */
+function decimalEnv(origin: TextOrigin): Environment {
+  return (decimalEnvs[origin] ??= registerNumberEqualities(buildEnvReading(() => UNBOUND, 'as-decimal', origin)));
+}
+const decimalEnvs: Partial<Record<TextOrigin, Environment>> = {};
 
 /**
  * Parse a CEL source to its AST through the **canonical** front end — the one
@@ -2113,6 +2121,7 @@ function typeMismatchIn(
  * (`rewriteFaultedOperands`), which a text field's value never gets.
  */
 const DATE_TEXT_CEL_TYPE = 'DateText';
+const DURATION_CEL_TYPE = 'google.protobuf.Duration';
 
 /**
  * Declare, for the check-only env, the overloads the evaluator ANSWERS on a
@@ -2228,19 +2237,24 @@ export type DateTextVerdict =
  * gave before, for the flow value envelope (as {@link firstTypeMismatch}'s
  * option of the same name), so no value that registers or publishes today is
  * refused by a fault the earlier typing never reached.
+ *
+ * `options.wholeValue` (default `false`, #47562): `source` is the whole value of a
+ * field, so a length of time the check has no type for is found too
+ * ({@link wholeValueSpan}), and answers as the same subtraction of two fields does.
  */
 export function firstDateTextVerdict(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened' = 'record',
   recordRootTypes?: Readonly<Record<string, FieldCelType>>,
-  options: { readonly throughEquality?: boolean } = {},
+  options: { readonly throughEquality?: boolean; readonly wholeValue?: boolean } = {},
 ): DateTextVerdict | null {
   if (typeof source !== 'string' || !source.trim()) return null;
   const rootTypes = scope === 'flattened' ? recordRootTypes : undefined;
   try {
     const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes, options.throughEquality ?? true);
-    const result = env.parse(checkedText(source)).check?.() as
+    const program = env.parse(checkedText(source));
+    const result = program.check?.() as
       | { valid?: boolean; type?: unknown; error?: { message?: string } }
       | undefined;
     if (!result) return null;
@@ -2249,6 +2263,11 @@ export function firstDateTextVerdict(
       ? { field: read.field, root: read.root }
       : { field: offendingField(source, fieldCelTypes, 'timestamp', scope) };
     if (result.valid !== false) {
+      const span = options.wholeValue && result.type !== DURATION_CEL_TYPE ? wholeValueSpan(program.ast, DATE_TEXT_CEL_TYPE) : null;
+      if (span === 'texts') {
+        return { kind: 'fault', operator: '-', operands: `${DATE_TEXT_CEL_TYPE} - ${DATE_TEXT_CEL_TYPE}`, ...named };
+      }
+      if (span) return { kind: 'type', type: DURATION_CEL_TYPE, ...named };
       return typeof result.type === 'string' ? { kind: 'type', type: result.type, ...named } : null;
     }
     const m = UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '');
@@ -3572,12 +3591,15 @@ function compileText(source: string, parsed: string): CelCompileOutcome {
     // silently accepted by `objectstack build` / `registerFlow`, then no-op'd
     // the flow at runtime (#1877). Reading the documented shape closes that.
     const checkResult = compiled.check?.();
-    if (checkResult && checkResult.valid === false) {
+    // #47061 — `'N-' + 3 * 1.5` is accepted, and no row has an answer.
+    const certain = checkResult?.valid && holdsWholeThenDecimal(compiled.ast)
+      ? certainDecimalFault(decimalEnv(origin), parsed) : null;
+    if (certain || checkResult?.valid === false) {
       // #46986 — either typing may accept; refused by both, the words are this one's.
-      const second = leftOperandReading(origin).env.parse(parsed);
-      if (second.check?.()?.valid) return { result: { ok: true, value: second.ast } };
-      const fault: unknown = checkResult.error;
-      const message = checkResult.error?.message ?? 'expression failed type checking';
+      const second = certain ? null : leftOperandReading(origin).env.parse(parsed);
+      if (second?.check?.()?.valid) return { result: { ok: true, value: second.ast } };
+      const fault = certain ?? checkResult?.error;
+      const message = fault?.message ?? 'expression failed type checking';
       // #27904 — the range only when the checker read the author's own text.
       const pos = parsed === source ? celFaultRange(fault) : undefined;
       const celCode = celFaultCode(fault);

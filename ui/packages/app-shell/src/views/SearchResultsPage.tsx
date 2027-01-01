@@ -39,6 +39,7 @@ import { useAuth } from '@object-ui/auth';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { navEntryAreaState, navEntryId, navEntryPath, useShownNavEntries } from '../hooks/useShownNavEntries.js';
 import { useAreaLabel } from '../layout/MenuAppAreas.js';
+import { declaredSelectorIds } from './navUnknownName.js';
 
 interface SearchResult {
   id: string;
@@ -101,7 +102,7 @@ export function SearchResultsPage() {
   // Build searchable items from navigation
   const listItems = (): SearchResult[] => {
     if (!activeApp) return [];
-    const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData };
+    const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, contextSelectorIds: declaredSelectorIds(activeApp), entryData };
     return shownEntries.map((entry) => {
       const { item } = entry;
       const { href } = resolveHref(item, baseUrl, templateContext);

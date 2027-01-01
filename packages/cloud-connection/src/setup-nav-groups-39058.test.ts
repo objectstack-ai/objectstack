@@ -55,11 +55,11 @@ describe('#39058 — cloud-connection names its new Setup groups', () => {
     ).toEqual(['group_apps_ai', 'group_integrations_dev']);
   });
 
-  it('serves Browse Marketplace right after Installed Apps, and Cloud Connection after OAuth Applications', () => {
+  it('serves Browse Marketplace right after Installed Apps, and Cloud Connection after the platform\'s own first entries', () => {
     const contributions = setupContributions(bundles());
     // The epic's table: Installed Apps, Marketplace, …, AI Model Service.
     expect(mergedGroup(contributions, 'group_apps_ai')).toEqual(['nav_packages', 'nav_marketplace_browse', 'nav_settings_ai']);
     const integrations = mergedGroup(contributions, 'group_integrations_dev');
-    expect(integrations.slice(0, 3)).toEqual(['nav_api_keys', 'nav_oauth_apps', 'nav_cloud_connection']);
+    expect(integrations.slice(0, 4)).toEqual(['nav_api_keys', 'nav_oauth_apps', 'nav_settings_calendar_feeds', 'nav_cloud_connection']);
   });
 });

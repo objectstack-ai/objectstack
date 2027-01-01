@@ -141,7 +141,7 @@
       "title": "agent / tool / skill metadata kinds author, persist and list over the meta surface — retired keys reject with prescriptions, a runtime save lands in a writable package for all three, and a packaged item of any of them is refused",
       "since": "v15",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin"],
@@ -161,7 +161,7 @@
         "tombstone probe: tool.active (removed spec 17, #3896)",
         "tombstone probe: tool.category (removed spec 17, #3896)",
         "tombstone probe: tool.builtIn (removed spec 17, #3896)",
-        "tombstone probe: tool.requiresConfirmation (removed 16.x, #3715 / ADR-0033 §2)",
+        "rule probe: tool.requiresConfirmation (a live key again, ADR-0109 amendment 'Policy fields'): `true` on a tool with a binding is accepted; `false`, and the key on a tool with no binding, are refused",
         "tombstone probe: agent.tools (removed spec 17, #3894 — retiredKey)",
         "tombstone probe: agent.knowledge (removed spec 17, #3896 — retiredKey)",
         "tombstone probe: skill.triggerPhrases (removed spec 17, #3896 — retiredKey)",
@@ -170,7 +170,7 @@
       "steps": [
         "read the three Zod shapes FIRST and pin the requireds: AgentSchema needs name/label/role/instructions (packages/spec/src/ai/agent.zod.ts), ToolSchema needs name/label/description/parameters and is .strict() (tool.zod.ts), SkillSchema needs name/label/tools (skill.zod.ts) — if these have drifted, revise this item before running",
         "author one valid item per kind in the writable package: defineAgent({ name: 'qa_probe_agent', label, role, instructions, skills: ['qa_probe_skill'] }), defineTool({ name: 'qa_probe_tool', label, description, parameters: { type: 'object', properties: {} }, binding } with binding naming an action or a flow of the same package (a record without one is refused at parse, ADR-0109 amendment A4)), defineSkill({ name: 'qa_probe_skill', label, tools: ['qa_probe_tool'], instructions: 'probe instructions' }); build — clean: agent-authoring-withdrawn is an error for an agent outside ADR-0164's bounds (a platform name, surface 'build', a skill that is not an ask skill that exists), and this one is inside them. The agent lists and reads over /api/v1/meta/agent with _provenance 'package': a meta listing is not the agent catalog",
-        "author the tombstone probes from `variants` (one broken copy per retired key, e.g. tool with `permissions: []`, agent with `tools: [{...}]`, skill with `triggerPhrases: ['x']`), plus one agent with `lifecycle: {}`, the surviving agent tombstone; capture each build/parse error text verbatim",
+        "author the tombstone probes from `variants` (one broken copy per retired key, e.g. tool with `permissions: []`, agent with `tools: [{...}]`, skill with `triggerPhrases: ['x']`), the two refused tool.requiresConfirmation copies (`false` on a bound tool; `true` on a tool with no binding) and the accepted one (`true` on a bound tool), plus one agent with `lifecycle: {}`, the surviving agent tombstone; capture each build/parse error text verbatim",
         "boot; sign in as admin; GET /api/v1/meta (meta.getTypes) and GET /api/v1/meta/types — capture which kinds are registered",
         "GET /api/v1/meta/agent, /api/v1/meta/tool, /api/v1/meta/skill (route ledger: meta.getItems) and locate the three authored probes",
         "GET /api/v1/meta/skill/qa_probe_skill (meta.getItem) and field-diff against the authored source, noting applied defaults (surface:'ask', active:true)",
@@ -182,7 +182,7 @@
         {
           "clause": "each kind's valid probe parses at build and each tombstone probe is rejected LOUDLY with the retired key NAMED and its prescription attached — never silently stripped",
           "oracle": "build",
-          "verify": "tool.permissions error contains 'promised a capability gate on tool invocation that nothing ever enforced' (TOOL_RETIRED_KEY_GUIDANCE, tool.zod.ts — every tool probe still carries its own per-key prescription); skill.permissions and skill.trigger carry their guidance sentences (SkillSchema's guidance map, skill.zod.ts); agent.lifecycle is the surviving agent tombstone, its error naming the removal and 'os migrate meta --from 17' (retiredKey, agent.zod.ts). agent.tools, agent.knowledge and skill.triggerPhrases aged out of their tombstones (#25767): each is now a plain unrecognized key whose error names the key and carries the upgrade-guide pointer 'see the protocol upgrade guide: https://objectstack.ai/docs/protocol-upgrade' (RETIRED_KEY_UPGRADE_GUIDE_SENTENCE, packages/spec/src/shared/protocol-upgrade-guide.ts). That pointer is their prescription now — they no longer prescribe `skills`, ADR-0064 or triggerConditions — and a refusal missing it fails this clause as surely as a silent strip; the valid trio builds clean",
+          "verify": "tool.permissions error contains 'promised a capability gate on tool invocation that nothing ever enforced' (TOOL_RETIRED_KEY_GUIDANCE, tool.zod.ts — every tool probe still carries its own per-key prescription); skill.permissions and skill.trigger carry their guidance sentences (SkillSchema's guidance map, skill.zod.ts); agent.lifecycle is the surviving agent tombstone, its error naming the removal and 'os migrate meta --from 17' (retiredKey, agent.zod.ts). agent.tools, agent.knowledge and skill.triggerPhrases aged out of their tombstones (#25767): each is now a plain unrecognized key whose error names the key and carries the upgrade-guide pointer 'see the protocol upgrade guide: https://objectstack.ai/docs/protocol-upgrade' (RETIRED_KEY_UPGRADE_GUIDE_SENTENCE, packages/spec/src/shared/protocol-upgrade-guide.ts). That pointer is their prescription now — they no longer prescribe `skills`, ADR-0064 or triggerConditions — and a refusal missing it fails this clause as surely as a silent strip; tool.requiresConfirmation is not retired: `false` is refused with 'only asks for a confirmation' (REQUIRES_CONFIRMATION_RULE) and the key on a tool with no binding with 'nothing would read the key' (POLICY_KEY_WITHOUT_BINDING, both tool.zod.ts), while `true` on a bound tool parses and is kept in the artifact (a build warning that names the key is not a refusal); the valid trio builds clean",
           "evidence": "per-variant error texts keyed by variant + the clean build output"
         },
         {
@@ -217,7 +217,7 @@
         }
       ],
       "negative": [
-        "any tombstone probe accepted with a clean build/parse is a FAIL — the silent strip is the exact #3896/#3820 regression these retiredKey/strict gates exist to prevent",
+        "any tombstone probe, or either refused tool.requiresConfirmation copy, accepted with a clean build/parse is a FAIL — the silent strip is the exact #3896/#3820 regression these retiredKey/strict gates exist to prevent",
         "an unauthenticated request to a meta list route succeeding is a FAIL (anonymous-deny must hold on the AI family too)"
       ],
       "traps": ["stale-dist"],
@@ -259,7 +259,13 @@
           "ref": "#25767"
         },
         { "revision": 8, "date": "2026-10-31", "change": "acceptance[0].verify and steps[2] follow the refusal texts at head. Checklist-accuracy finding of QA run #27392 (18.3.0 sweep, wave 3, at c4c515ad; sweep anchor #27377): the verify still expected agent.tools to prescribe `skills` + ADR-0064 + 'os migrate meta --from 16' and skill.triggerPhrases to route to triggerConditions, but since #25767 those keys (and agent.knowledge) are plain unrecognized keys whose refusal names the key and the protocol upgrade guide. Per-key prescriptions survive for the tool guidance map, skill.permissions / skill.trigger and the agent.lifecycle tombstone, which steps[2] now probes too. Re-read at base 488b3ed0: packages/spec/src/shared/suggestions.zod.ts (every strict refusal appends RETIRED_KEY_UPGRADE_GUIDE_SENTENCE), packages/spec/src/ai/agent.zod.ts lifecycle retiredKey, packages/spec/src/ai/tool.zod.ts TOOL_RETIRED_KEY_GUIDANCE, packages/spec/src/ai/skill.zod.ts SkillSchema guidance. The clause is unchanged: a probe accepted with a clean parse is still a FAIL", "ref": "#27392" },
-        { "revision": 9, "date": "2026-12-22", "change": "title, steps[1], steps[6], acceptance[0].verify, acceptance[3] and source[4]: ADR-0164 D1 opened the agent type to a customer's administrator (allowRuntimeCreate:true, packages/spec/src/kernel/metadata-plugin.zod.ts), so a new agent in a writable package is authored like a skill or a tool, and only a packaged or platform agent is refused. The build no longer warns on every declared agent: agent-authoring-withdrawn refuses, as an error, only what the bounds refuse (packages/lint/src/validate-ai-agent-authoring.ts). A tool record names its binding (ADR-0109 amendment, tool.zod.ts refineToolRecord). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42751 measured the agent draft 200 in a package and 422 without one. Not re-run", "ref": "#42853" }
+        { "revision": 9, "date": "2026-12-22", "change": "title, steps[1], steps[6], acceptance[0].verify, acceptance[3] and source[4]: ADR-0164 D1 opened the agent type to a customer's administrator (allowRuntimeCreate:true, packages/spec/src/kernel/metadata-plugin.zod.ts), so a new agent in a writable package is authored like a skill or a tool, and only a packaged or platform agent is refused. The build no longer warns on every declared agent: agent-authoring-withdrawn refuses, as an error, only what the bounds refuse (packages/lint/src/validate-ai-agent-authoring.ts). A tool record names its binding (ADR-0109 amendment, tool.zod.ts refineToolRecord). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42751 measured the agent draft 200 in a package and 422 without one. Not re-run", "ref": "#42853" },
+        {
+          "revision": 10,
+          "date": "2027-01-01",
+          "change": "variants, steps[2], acceptance[0].verify and negative[0]: tool.requiresConfirmation is no tombstone. The ADR-0109 amendment gave the key back, as `true` only and only on a record with a binding (packages/spec/src/ai/tool.zod.ts, ToolSchema and refineToolRecord), so QA record #46571 saw the probe build and scored a correct product as a fail. The probe now drives the two shapes the schema refuses and the one it accepts. Read from source at 1307ad9a. Not re-run",
+          "ref": "#46637"
+        }
       ]
     },
     {

@@ -44,6 +44,7 @@ import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-f
 import { handlesAround, isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
 import { bridgeAuthzInvalidation } from './authz-invalidation-bridge.js';
 import { droppingOwningCompanyReads } from './owning-company-stamp.js';
+import { asCallersWrite } from './callers-write.js';
 import { settlingStoredWrite } from './stored-write-refusal.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
@@ -146,6 +147,7 @@ export class MiddlewareAndContextFacet {
     // per-object middleware selector, and an epoch that only advanced when some
     // middleware happened to be registered for the written object would be a
     // seam with holes in it.
+    const recompute = (ctx.options as { [SUMMARY_RECOMPUTE_WRITE]?: unknown } | undefined)?.[SUMMARY_RECOMPUTE_WRITE] === true;
     if (isWriteEpochOperation(ctx.operation)) {
       this.writeEpoch.bump('write');
       // [#44290] Every handle the write can run in is counted: one too many only
@@ -153,7 +155,6 @@ export class MiddlewareAndContextFacet {
       const handles = new Set([ctx.context?.transaction, (ctx.options as { transaction?: unknown } | undefined)?.transaction, this.txStore.getStore()?.transaction, ...handlesAround(this.txStore)]);
       // [#46908] By object too; a restore writes rows of others, so it names none. The write
       // of a roll-up's own recompute stands apart: it stores the sum of what is written already.
-      const recompute = (ctx.options as { [SUMMARY_RECOMPUTE_WRITE]?: unknown } | undefined)?.[SUMMARY_RECOMPUTE_WRITE] === true;
       const written = ctx.operation === 'restore' ? undefined : recompute ? RECOMPUTED : ctx.object;
       for (const handle of handles) countWriteInTransaction(handle, written);
     }
@@ -206,8 +207,9 @@ export class MiddlewareAndContextFacet {
     // object for the owning company. A restore writes the rows of other objects too, and a name
     // the registry does not know gets no entry of its own.
     await (isWriteEpochOperation(ctx.operation)
-      ? droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger),
-        (ended) => this.facade.runWhenOpenUnitSettles(ended, ctx.context?.transaction ?? (ctx.options as { transaction?: unknown } | undefined)?.transaction))
+      // [#47769] The totals this write moves are part of it: what they all ask is asked once.
+      ? asCallersWrite(this.txStore, recompute, () => droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger),
+        (ended) => this.facade.runWhenOpenUnitSettles(ended, ctx.context?.transaction ?? (ctx.options as { transaction?: unknown } | undefined)?.transaction)))
       : settlingStoredWrite(ctx, run, this.logger));
     return ctx.result;
   }

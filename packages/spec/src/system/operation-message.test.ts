@@ -7,6 +7,8 @@ import {
   operationMessageTranslationKey,
   renderOperationMessage,
 } from './operation-message';
+import { resolveBundleLocale } from './i18n-resolver';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales';
 
 /**
  * #7307 — the catalog half. The engine call site is pinned in
@@ -33,6 +35,47 @@ describe('operation message catalog', () => {
   it('matches a base language against a regional catalog key (zh → zh-CN)', () => {
     expect(renderOperationMessage({ messageKey: 'delete_restricted', params: PARAMS }, { locale: 'zh' }))
       .toContain('请先删除或改派这些记录');
+  });
+
+  /**
+   * The platform's language list, not a list written here: a language added to
+   * it turns this red until its sentences exist. The key a request reaches must
+   * be of the SAME table language. Without that, a missing `zh-Hant` would pass
+   * on `zh-CN`, which the locale ladder answers when a table has no Traditional key.
+   */
+  it.each(PLATFORM_LOCALE_TAGS)('the platform language %s has a catalog of its own', (tag) => {
+    const key = resolveBundleLocale(BUILTIN_OPERATION_MESSAGES, tag);
+    expect(key === undefined ? undefined : platformLocaleTagOf(key)).toBe(tag);
+  });
+
+  it('holds no language the platform does not list, and none twice', () => {
+    const tags = Object.keys(BUILTIN_OPERATION_MESSAGES).map((key) => platformLocaleTagOf(key));
+    expect([...tags].sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+  });
+
+  it('every locale fills the same placeholders as the English sentence, and repeats none of its text', () => {
+    const holesOf = (template: string) => [...new Set(template.match(/\{\{\w+\}\}/g))].sort();
+    // The two list rules are punctuation, which languages share.
+    const PUNCTUATION = ['field_label_quoted', 'field_label_list_separator'];
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const [key, template] of Object.entries(catalog)) {
+        const english = BUILTIN_OPERATION_MESSAGES.en[key];
+        expect(holesOf(template), `${locale}.${key}`).toEqual(holesOf(english));
+        if (locale !== 'en' && !PUNCTUATION.includes(key)) expect(template, `${locale}.${key}`).not.toBe(english);
+      }
+    }
+  });
+
+  it.each(['de', 'de-DE', 'de-AT'])('a German reader (%s) whose delete is refused reads German', (locale) => {
+    const params = { object: 'Abteilung', dependentObject: 'Antrag', field: 'Antragsteller', count: 2 };
+    expect(renderOperationMessage({ messageKey: 'delete_restricted', params }, { locale }))
+      .toBe('Dieser Datensatz „Abteilung“ wird noch über „Antragsteller“ referenziert (Datensätze von „Antrag“: 2). '
+        + 'Löschen Sie diese zuerst oder weisen Sie sie neu zu.');
+  });
+
+  // Each of these read the Simplified sentence while the catalog had no Traditional key.
+  it.each(['zh-Hant', 'zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-TW'])('a Traditional Chinese reader (%s) reads Traditional', (locale) => {
+    expect(renderOperationMessage({ messageKey: 'record_not_found' }, { locale })).toBe('這條記錄不存在，或您無權存取它。');
   });
 
   it('every locale defines every key en defines', () => {
@@ -157,8 +200,8 @@ describe('operation message catalog — permission_denied, the 403 refusal as lo
   });
 
   it('falls back to the en sentence for a locale the catalog does not carry', () => {
-    // `de-DE` has no catalog entry and no base-language sibling.
-    expect(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: 'de-DE' }))
+    // Italian is not on the platform's language list.
+    expect(renderOperationMessage({ messageKey: 'permission_denied' }, { locale: 'it-IT' }))
       .toBe(BUILTIN_OPERATION_MESSAGES.en.permission_denied);
   });
 
@@ -251,9 +294,9 @@ describe('operation message catalog — the row-level user copy, a sentence per 
   });
 
   it('falls back to the en sentence for a locale the catalog does not carry', () => {
-    // `de-DE` has no catalog entry and no base-language sibling.
+    // Italian is not on the platform's language list.
     for (const key of KEYS) {
-      expect(renderOperationMessage({ messageKey: key }, { locale: 'de-DE' }))
+      expect(renderOperationMessage({ messageKey: key }, { locale: 'it-IT' }))
         .toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
     }
   });
@@ -370,9 +413,9 @@ describe('operation message catalog — sharing write denial and approvals recal
   });
 
   it('falls back to the en sentence for a locale the catalog does not carry', () => {
-    // `de-DE` has no catalog entry and no base-language sibling.
+    // Italian is not on the platform's language list.
     for (const key of KEYS) {
-      expect(renderOperationMessage({ messageKey: key }, { locale: 'de-DE' }))
+      expect(renderOperationMessage({ messageKey: key }, { locale: 'it-IT' }))
         .toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
     }
   });
@@ -676,7 +719,7 @@ describe('operation message catalog — the duplicate refusal', () => {
     expect(renderOperationMessage({ messageKey: 'duplicate_record' }, { locale: 'zh-CN' })).toBe('已存在相同值的记录');
     expect(renderOperationMessage({ messageKey: 'duplicate_record_field', params: { field: '客户名称' } }, { locale: 'zh' }))
       .toBe('已存在相同客户名称的记录');
-    expect(renderOperationMessage({ messageKey: 'duplicate_record' }, { locale: 'de-DE' }))
+    expect(renderOperationMessage({ messageKey: 'duplicate_record' }, { locale: 'it-IT' }))
       .toBe('A record with this value already exists');
   });
 
@@ -812,7 +855,7 @@ describe('operation message catalog — the record-lock refusal', () => {
     const zh = renderOperationMessage({ messageKey: 'record_locked', params: { object: '项目', title: '华东仓储客服平台实施' } }, { locale: 'zh-CN' });
     expect(zh).toContain('项目「华东仓储客服平台实施」');
     expect(zh).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].record_locked.replace('{{object}}', '项目').replace('{{title}}', '华东仓储客服平台实施'));
-    expect(renderOperationMessage({ messageKey: 'record_locked_opaque' }, { locale: 'de-DE' }))
+    expect(renderOperationMessage({ messageKey: 'record_locked_opaque' }, { locale: 'it-IT' }))
       .toBe(BUILTIN_OPERATION_MESSAGES.en.record_locked_opaque);
   });
 
@@ -849,6 +892,8 @@ describe('operation message catalog — the record-lock refusal', () => {
  * and on the wire in `packages/qa/dogfood/test/closed-state-refusal-wire.dogfood.test.ts`.
  */
 describe('operation message catalog — the closed-state refusal (ADR-0162 D8)', () => {
+  /** The pending lock's own word for its cause, in every language. */
+  const APPROVAL_WORDS = /approval|审批|審批|核准|承認|aprobación|موافق|approbation|aprovação|согласован|genehmigung|승인/i;
   /** The four forms, the placeholder contract of `record_locked*`, key for key. */
   const RECORD = {
     record_closed: ['{{object}}', '{{title}}'],
@@ -896,7 +941,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       }
       for (const key of Object.keys(ALL)) {
         // The pending lock's own word for its cause, per locale.
-        expect(catalog[key], `${locale}.${key}`).not.toMatch(/approval|审批|承認|aprobación/i);
+        expect(catalog[key], `${locale}.${key}`).not.toMatch(APPROVAL_WORDS);
       }
     }
   });
@@ -912,6 +957,13 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       'zh-CN': { closed: /关闭|关单|结案/, status: /当前状态/ },
       'ja-JP': { closed: /クローズ|閉じ|締め/, status: /現在のステータス/ },
       'es-ES': { closed: /cerrad|cierr|cerrar/i, status: /estado actual/ },
+      'zh-Hant': { closed: /關閉|關單|結案/, status: /目前狀態/ },
+      ar: { closed: /مغلق|إغلاق/, status: /حالته الحالية/ },
+      fr: { closed: /clos|clôtur|ferm/i, status: /statut actuel/ },
+      'pt-BR': { closed: /fechad|encerrad/i, status: /status atual/ },
+      ru: { closed: /закры/i, status: /текущем статусе/ },
+      de: { closed: /schließ|schlossen/i, status: /aktuelle[nr]? Status/ },
+      ko: { closed: /닫|종결|마감/, status: /현재 상태/ },
     };
     // A locale the catalog gains owes its own two words here.
     expect(Object.keys(WORDS).sort()).toEqual(Object.keys(BUILTIN_OPERATION_MESSAGES).sort());
@@ -948,7 +1000,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       { locale: 'ja' },
     );
     expect(ja).toBe(BUILTIN_OPERATION_MESSAGES['ja-JP'].record_closed_delete_blocked_untitled.replace('{{object}}', '取引先').replace('{{blockingObject}}', '請求書'));
-    expect(renderOperationMessage({ messageKey: 'record_closed_opaque' }, { locale: 'de-DE' })).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_opaque);
+    expect(renderOperationMessage({ messageKey: 'record_closed_opaque' }, { locale: 'it-IT' })).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_opaque);
   });
 
   it('record_closed_unjudged (#38518): every locale, no placeholder, translated, and never says the record is closed', () => {
@@ -958,15 +1010,15 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       expect(sentence.match(/\{\{\w+\}\}/g) ?? [], locale).toEqual([]);
       if (locale !== 'en') expect(sentence, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
       // The lock does not know the record is closed, so the sentence never says so.
-      expect(sentence, locale).not.toMatch(/closed|已关闭|クローズ|cerrad/i);
-      expect(sentence, locale).not.toMatch(/approval|审批|承認|aprobación/i);
+      expect(sentence, locale).not.toMatch(/closed|已关闭|已關閉|クローズ|cerrad|مغلق|clos|fechad|закры|geschlossen|닫/i);
+      expect(sentence, locale).not.toMatch(APPROVAL_WORDS);
       expect(sentence, locale).not.toMatch(/RECORD_LOCKED|closedStates|master_detail|cannot_judge|_id\b|cascade/i);
       const others = Object.entries(catalog).filter(([k]) => k !== 'record_closed_unjudged').map(([, v]) => v);
       expect(others, locale).not.toContain(sentence);
     }
     expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'zh-CN' }))
       .toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].record_closed_unjudged);
-    expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'de-DE' }))
+    expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'it-IT' }))
       .toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
   });
 
@@ -1027,7 +1079,7 @@ describe('operation message catalog — not found, unreadable query field, deleg
     expect(renderOperationMessage({ messageKey: 'record_not_found' }, { locale: 'zh-CN' })).toBe('该记录不存在，或您无权访问它。');
     expect(renderOperationMessage({ messageKey: 'query_field_not_readable' }, { locale: 'zh' }))
       .toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].query_field_not_readable);
-    expect(renderOperationMessage({ messageKey: 'delegation_scope_violation' }, { locale: 'de-DE' }))
+    expect(renderOperationMessage({ messageKey: 'delegation_scope_violation' }, { locale: 'it-IT' }))
       .toBe(BUILTIN_OPERATION_MESSAGES.en.delegation_scope_violation);
   });
 
@@ -1085,7 +1137,7 @@ describe('operation message catalog — the print door\'s own 5xx sentences', ()
       expect(renderOperationMessage({ messageKey: key }, { locale: 'zh-CN' })).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'][key]);
       expect(renderOperationMessage({ messageKey: key }, { locale: 'zh-CN' })).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
       expect(renderOperationMessage({ messageKey: key }, { locale: 'es' })).toBe(BUILTIN_OPERATION_MESSAGES['es-ES'][key]);
-      expect(renderOperationMessage({ messageKey: key }, { locale: 'de-DE' })).toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      expect(renderOperationMessage({ messageKey: key }, { locale: 'it-IT' })).toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
     }
   });
 
@@ -1118,7 +1170,7 @@ describe('operation message catalog — the domain modules\' 501 sentences (#378
 
   it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {
     const en = BUILTIN_OPERATION_MESSAGES.en[key];
-    for (const locale of ['zh-CN', 'ja-JP', 'es-ES']) {
+    for (const locale of Object.keys(BUILTIN_OPERATION_MESSAGES).filter((l) => l !== 'en')) {
       const text = BUILTIN_OPERATION_MESSAGES[locale][key];
       expect(text, `${locale} ${key}`).toBeTruthy();
       expect(text, `${locale} ${key}`).not.toBe(en);

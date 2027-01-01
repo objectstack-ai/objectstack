@@ -53,6 +53,7 @@ import {
 } from '@objectstack/spec/data';
 import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
 import type { MayTellOfField } from './field-read-admission.js';
+import type { ReferenceValueReader } from './filter-reference-values.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -159,6 +160,13 @@ export interface DimensionLabelDeps {
     scope?: Record<string, unknown>,
     context?: ExecutionContext,
   ): Promise<Map<unknown, string>>;
+  /**
+   * [#47764] Which of the values a filter compares a reference field with are
+   * records of the target object the caller can read: `scope` and `context` are
+   * {@link fetchRecordLabels}' two belts (`filter-reference-values.ts`).
+   * Without it no reference value is judged.
+   */
+  readReferenceValues?: ReferenceValueReader;
 }
 
 /**
@@ -329,6 +337,9 @@ export async function answerFilterOptionLabels(
  * are none of their field's options (`filterValuesNotAnOption`,
  * `@objectstack/core`), the options in `locale`. The slot stays unset where no
  * query ran against the live source, or the options could not be read.
+ *
+ * [#47764] The same slot takes the reference fields compared with a value that
+ * is no record the caller can read, after these (`filter-reference-values.ts`).
  */
 export interface NotAnOptionRequest {
   readonly filter: unknown;
@@ -591,6 +602,8 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
     fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
       ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
       : undefined,
+    // Asked once per target object already (`answerReferenceValues`).
+    readReferenceValues: deps.readReferenceValues,
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)
       : undefined,
@@ -624,7 +637,7 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
  */
 export function withServedLabelTargets(
   deps: DimensionLabelDeps,
-  serves: (targetObject: string) => boolean,
+  serves: (targetObject: string, operation?: 'get' | 'list') => boolean,
 ): DimensionLabelDeps {
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
@@ -638,6 +651,13 @@ export function withServedLabelTargets(
       ? async (scope, context) => (serves(ORGANIZATION_UNIT_OBJECT)
           ? deps.fetchOrganizationUnitLabels!(scope, context)
           : new Map())
+      : undefined,
+    // [#47764] No record of a target this door does not serve is one the caller can read here,
+    // and a target that serves no `list` is not searched by name.
+    readReferenceValues: deps.readReferenceValues
+      ? async (targetObject, values, scope, context) => (serves(targetObject)
+          ? deps.readReferenceValues!(targetObject, values, scope, context, serves(targetObject, 'list'))
+          : { refused: true, ids: new Set(), idByName: new Map() })
       : undefined,
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)

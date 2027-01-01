@@ -281,6 +281,12 @@ export interface ExchangeRateRow {
 export interface HomeAmountServing {
   /** The organization's `localization.currency`, or `undefined` when unset. */
   homeCurrency(organizationId: string | undefined): Promise<string | undefined>;
+  /**
+   * [#47769] The same currency, for the decimal places of an amount: asked without the
+   * time zone, and once for a caller's write and the roll-up totals it moves. A serving
+   * built by hand needs none: `homeCurrency` answers.
+   */
+  currencyToRound?(organizationId: string | undefined): Promise<string | undefined>;
   /** The organization's `localization.timezone` (IANA), or `undefined` when unset (read as UTC). */
   timezone(organizationId: string | undefined): Promise<string | undefined>;
   /** The `currency` row with the latest `effective_date` on or before `onOrBefore`, or `undefined`. */
@@ -380,6 +386,11 @@ export interface HomeLocalization {
  * neither can be given without the other's owner.
  */
 export type HomeLocalizationResolver = ((organizationId: string | undefined) => Promise<HomeLocalization | undefined>) & {
+  /**
+   * Optional. The currency alone, where asking for it costs less than asking for both: a
+   * recorded home currency is known without a read.
+   */
+  currencyAlone?(organizationId: string | undefined): Promise<string | undefined>;
   /** Optional. See {@link HomeCurrencyUnsetWording}. */
   unsetCurrencyWording?: HomeCurrencyUnsetWording;
 };
@@ -398,6 +409,7 @@ export interface HomeAmountReads {
 /** Wrap a serving so each (organization, currency, date) and each organization's home currency and timezone are read once. */
 export function memoizeHomeAmountServing(serving: HomeAmountServing): HomeAmountServing {
   const homes = new Map<string, Promise<string | undefined>>();
+  const rounds = new Map<string, Promise<string | undefined>>();
   const zones = new Map<string, Promise<string | undefined>>();
   const rates = new Map<string, Promise<ExchangeRateRow | undefined>>();
   const parents = new Map<string, Promise<Record<string, unknown> | typeof PARENT_CODE_UNREAD | undefined>>();
@@ -405,6 +417,16 @@ export function memoizeHomeAmountServing(serving: HomeAmountServing): HomeAmount
   const amounts = new Map<string, NamedAmount | undefined>();
   return {
     ...(serving.unsetCurrencyMessage ? { unsetCurrencyMessage: (refused: HomeCurrencyUnsetRefused) => serving.unsetCurrencyMessage!(refused) } : {}),
+    ...(serving.currencyToRound
+      ? {
+        currencyToRound(organizationId: string | undefined) {
+          const key = organizationId ?? '';
+          let hit = rounds.get(key);
+          if (!hit) rounds.set(key, hit = serving.currencyToRound!(organizationId));
+          return hit;
+        },
+      }
+      : {}),
     ...(serving.amountOf
       ? {
         amountOf(object: string, field: string) {
@@ -503,7 +525,7 @@ export class ExchangeRateMissingError extends Error {
         + `and is converted into the home currency ${homeCurrency} at the rate in force on its document date `
         + `('${entry.rateDateField}' = ${date}), and no exchange rate for ${currency} has an effective date on or `
         + `before ${date}. The row was not written. Add an exchange rate for ${currency} effective on or before `
-        + `${date} (Setup → Currency & Units → Exchange Rates; a rate states how many ${currency} one ${homeCurrency} buys), then write `
+        + `${date} (Setup → Company Settings → Exchange Rates; a rate states how many ${currency} one ${homeCurrency} buys), then write `
         + `again. A missing rate is never replaced by 1, by a later rate, or by an empty home amount.`,
     );
     this.name = 'ExchangeRateMissingError';
