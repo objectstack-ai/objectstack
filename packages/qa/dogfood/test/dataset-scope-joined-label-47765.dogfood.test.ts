@@ -25,7 +25,7 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 const CLAIM = 'sjl_claim';
 const CENTER = 'sjl_cost_center';
 const SYS = { context: { isSystem: true } } as const;
-const CAVEAT = 'only records visible to you';
+const CAVEAT = 'only records you may see';
 
 const read = { allowRead: true };
 /** Reads every claim, and of the cost centers those the reader created. */
