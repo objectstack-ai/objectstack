@@ -9,8 +9,8 @@ function silentLogger() {
 }
 
 /**
- * Fake data engine. `findOne` answers email→id and owner_of record reads;
- * `find` answers role:/team: membership queries. Both keyed by object name.
+ * Fake data engine. `findOne` answers owner_of record reads; `find` answers
+ * email→account reads and role:/team: membership queries. Both keyed by object name.
  */
 function fakeData(opts: {
     users?: Record<string, string>; // email → id
@@ -27,6 +27,11 @@ function fakeData(opts: {
             async find(object: string, query: any) {
                 calls.push({ method: 'find', object, query });
                 if (object === opts.throwOn) throw new Error('locked');
+                if (object === 'sys_user') {
+                    const email = query?.where?.email;
+                    const spellings: string[] = email?.$in ?? [email];
+                    return spellings.flatMap((s) => (opts.users?.[s] ? [{ id: opts.users[s], email: s }] : []));
+                }
                 if (object === 'sys_member') {
                     const role = query?.where?.role;
                     return (opts.members?.[role] ?? []).map((id) => ({ user_id: id }));
@@ -45,11 +50,6 @@ function fakeData(opts: {
                 assertEngineFindOnePredicate(object, query);
                 calls.push({ method: 'findOne', object, query });
                 if (object === opts.throwOn) throw new Error('locked');
-                if (object === 'sys_user') {
-                    const email = query?.where?.email;
-                    const id = opts.users?.[email];
-                    return id ? { id } : null;
-                }
                 const rid = query?.where?.id;
                 return opts.records?.[`${object}:${rid}`] ?? null;
             },
@@ -83,7 +83,19 @@ describe('RecipientResolver', () => {
     it('resolves an email to its sys_user id', async () => {
         const data = fakeData({ users: { 'ada@example.com': 'usr_ada' } });
         expect(await resolver(data).resolve(['ada@example.com'])).toEqual(['usr_ada']);
-        expect(data.calls[0]).toMatchObject({ method: 'findOne', object: 'sys_user' });
+        expect(data.calls[0]).toMatchObject({ method: 'find', object: 'sys_user' });
+    });
+
+    it('[#47530] resolves an email written in another letter case to the account that carries it', async () => {
+        const data = fakeData({ users: { 'ada@example.com': 'usr_ada', 'Twin@example.com': 'usr_upper', 'twin@example.com': 'usr_lower' } });
+        expect(await resolver(data).resolve(['Ada@Example.com', 'ada@example.com'])).toEqual(['usr_ada']);
+        expect(await resolver(data).resolve(['Twin@example.com', 'TWIN@example.com'])).toEqual(['usr_upper', 'usr_lower']);
+        expect(await resolver(data).resolve(['Ghost@Example.com'])).toEqual(['Ghost@Example.com']);
+    });
+
+    it('[#47530] keeps an email as it was written when the account read fails', async () => {
+        const data = fakeData({ users: { 'ada@example.com': 'usr_ada' }, throwOn: 'sys_user' });
+        expect(await resolver(data).resolve(['Ada@Example.com'])).toEqual(['Ada@Example.com']);
     });
 
     it('keeps an email verbatim when no user matches', async () => {

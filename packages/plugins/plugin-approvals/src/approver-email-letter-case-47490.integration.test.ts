@@ -15,6 +15,10 @@
  *  - where the accounts an address could mean differ only in letter case and
  *    none is spelled as written, it names nobody, and the log says so.
  *
+ * [#47530] The person an escalation only tells (its action `notify`) is the
+ * one the messaging service delivers an address to (`accountIdByAddress`,
+ * `@objectstack/core`), in any letter case too.
+ *
  * On a real `ObjectQL` over `SqlDriver` (better-sqlite3, in-memory), whose
  * text comparison is exact.
  */
@@ -22,6 +26,10 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { SysNotification } from '@objectstack/platform-objects';
+import {
+  createInboxChannel, INBOX_OBJECT, InboxMessage, MessagingService, NotificationPreference, NotificationReceipt,
+} from '@objectstack/service-messaging';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
@@ -96,7 +104,7 @@ describe('#47490 — a person named by email is found in any letter case', () =>
       client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
     }), true);
     await engine.init();
-    for (const def of [sysUser, deal, ...(await packageObjects())]) {
+    for (const def of [sysUser, deal, SysNotification, InboxMessage, NotificationReceipt, NotificationPreference, ...(await packageObjects())]) {
       engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
     }
     await engine.syncSchemas();
@@ -212,6 +220,90 @@ describe('#47490 — a person named by email is found in any letter case', () =>
     expect(await inboxOf('u_stand')).toContain(byAddress);
   });
 
+  it('[#47530] `field` and `expression` approvers named by address: a delegation of that person moves the slot too', async () => {
+    const collected = async (key: string, approver: any, record = {}) => {
+      const id = await open(key, [approver], {}, record);
+      return { id, slate: await slateOf(id) };
+    };
+    const kinds: Array<[string, any, Record<string, unknown>]> = [
+      ['field', { type: 'field', value: 'reviewer' }, { reviewer: WRITTEN }],
+      ['expression', { type: 'expression', value: `'${WRITTEN}'` }, {}],
+    ];
+    const row = (delegate_id: string) => ({
+      id: 'del_named', delegator_id: 'u_mail', delegate_id, organization_id: DEFAULT_ORGANIZATION_ID,
+      valid_from: '2026-01-01T00:00:00.000Z', valid_until: '2027-01-01T00:00:00.000Z',
+    });
+    for (const [kind, approver, record] of kinds) {
+      for (const [delegate, slate] of [['u_stand', 'u_stand'], ['u_gone', STORED], ['TWIN@example.com', STORED]] as const) {
+        await engine.insert('sys_approval_delegation', row(delegate), { context: SYSTEM } as any);
+        try {
+          const out = await collected(`named_${kind}_${delegate.slice(0, 4)}`, approver, record);
+          expect(out.slate, `${kind}, away for ${delegate}`).toBe(slate);
+          expect(await inboxOf(slate === STORED ? 'u_mail' : slate)).toContain(out.id);
+        } finally {
+          await engine.delete('sys_approval_delegation', { where: { id: 'del_named' }, context: SYSTEM } as any);
+        }
+      }
+    }
+  });
+
+  it('[#47530] while the accounts cannot be read, a slot stays as written, and a link for it still decides as the person', async () => {
+    const original = engine.find;
+    const find = original.bind(engine);
+    engine.find = (async (object: string, options?: any) => {
+      if (object === 'sys_user' && options?.where?.email !== undefined) throw new Error('locked');
+      return find(object, options);
+    }) as typeof engine.find;
+    let id: string;
+    try {
+      id = await open('unread', [{ type: 'user', value: WRITTEN }]);
+      expect(await slateOf(id)).toBe(WRITTEN);
+    } finally {
+      engine.find = original;
+    }
+    const { approve } = await svc.issueActionTokens(id, WRITTEN);
+    expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true });
+    expect((await rowOf(id)).status).toBe('approved');
+  });
+
+  it('[#47530] an escalation that only tells `escalateTo` reaches the inbox of the person, in any letter case', async () => {
+    const quiet: any = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    const messaging = new MessagingService({ logger: quiet, getData: () => engine as any });
+    messaging.registerChannel(createInboxChannel({ getData: () => engine as any }));
+    const told = async () => ((await engine.find(INBOX_OBJECT, {
+      where: { topic: 'approval.sla_breached' }, fields: ['user_id'], context: SYSTEM,
+    } satisfies EngineQueryOptions)) as any[]).map((r) => r.user_id).sort();
+    const id = await open('tell', [{ type: 'user', value: 'u_alice' }], {
+      escalation: { timeoutHours: 1, action: 'notify', escalateTo: WRITTEN, notifySubmitter: false },
+    });
+    svc.attachMessaging(messaging as any);
+    try {
+      now += 2 * 3_600_000;
+      await svc.runEscalations();
+    } finally {
+      svc.attachMessaging(undefined as any);
+    }
+    expect(await told()).toEqual(['u_alice', 'u_mail']);
+    expect(await slateOf(id)).toBe('u_alice');
+  });
+
+  it('[#47530] what a notice may name is asked for the person it is delivered to', async () => {
+    const { display } = svc as any;
+    // This store registers no grant objects: nobody holds a grant.
+    const original = engine.find;
+    const find = original.bind(engine);
+    engine.find = (async (object: string, options?: any) =>
+      (engine.registry.getObject(object) ? find(object, options) : [])) as typeof engine.find;
+    try {
+      for (const [address, userId] of [[WRITTEN, 'u_mail'], ['Twin@example.com', 'u_twin_2'], ['TWIN@example.com', 'u_twin_1']]) {
+        expect((await display.recipientContext(address, DEFAULT_ORGANIZATION_ID))?.userId, address).toBe(userId);
+      }
+      expect(await display.recipientContext('Nobody@example.com', DEFAULT_ORGANIZATION_ID)).toBeUndefined();
+    } finally {
+      engine.find = original;
+    }
+  });
+
   it('a step that keeps its submitter out keeps them out under every spelling of their address', async () => {
     const id = await open('submitter', [{ type: 'user', value: 'Sam@Example.com' }, { type: 'user', value: 'u_alice' }], { excludeSubmitter: true });
     expect(await slateOf(id)).toBe('u_alice');
@@ -302,6 +394,16 @@ describe('#47490 — a person named by email is found in any letter case', () =>
       expect(warnings.some((w) => w.includes("'TWIN@example.com' is carried by 2 accounts"))).toBe(true);
       expect(await inboxOf('u_twin_1')).not.toContain(id);
       expect(await inboxOf('u_twin_2')).not.toContain(id);
+    });
+
+    it('[#47530] nor does an escalation: the slate stays, and the timeline says so', async () => {
+      const id = await open('twinesc', [{ type: 'user', value: 'u_alice' }], {
+        escalation: { timeoutHours: 1, action: 'reassign', escalateTo: 'TWIN@example.com', notifySubmitter: false },
+      });
+      now += 2 * 3_600_000;
+      await svc.runEscalations();
+      expect(await slateOf(id)).toBe('u_alice');
+      expect((await actionsOf(id)).find((a) => a.action === 'escalate')?.comment).toContain('The pending approvers were kept');
     });
 
     it('nor does a reassign: it is refused in the words every unresolved target gets, and nothing moves', async () => {
