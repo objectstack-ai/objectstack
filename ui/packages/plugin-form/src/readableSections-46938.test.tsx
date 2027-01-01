@@ -194,10 +194,35 @@ describe('every section left out (objectstack#46938)', () => {
   });
 });
 
-describe('PROBE group', () => {
-  it('tabbed group', async () => {
-    const d = { ...MEMBER_DEF, fieldGroups: [{ key: 'g1', label: 'G one' }, { key: 'gc', label: 'Costs' }], fields: { ...OPEN, title: { ...OPEN.title, group: 'g1' } } };
-    await show('tabbed', { served: d, perms: MEMBER.perms }, [{ group: 'g1' }, { group: 'gc' }, NOTES]);
-    await waitFor(() => expect(tabs()).toEqual(['G one', 'Notes']));
+describe('a tab that names a field group (objectstack#46938)', () => {
+  const grouped = ({ served, perms }: typeof MEMBER) => ({
+    served: {
+      ...served,
+      fieldGroups: [{ key: 'basics', label: 'Basics' }, { key: 'costs', label: 'Costs' }],
+      fields: Object.fromEntries(
+        Object.entries(served.fields).map(([name, def]) => [
+          name,
+          { ...def, group: name === 'title' ? 'basics' : name === 'cost' ? 'costs' : undefined },
+        ]),
+      ),
+    } as any,
+    perms,
+  });
+  const sections = [{ group: 'basics' }, { group: 'costs' }, NOTES];
+
+  it('has no tab for a group this reader may use no field of', async () => {
+    await show('tabbed', grouped(MEMBER), sections);
+    await waitFor(() => expect(tabs()).toEqual(['Basics', 'Notes']));
+    cleanup();
+    await show('tabbed', grouped(ADMIN), sections);
+    await waitFor(() => expect(tabs()).toEqual(['Basics', 'Notes']));
+    cleanup();
+    await show('tabbed', grouped(HOLDER), sections);
+    await waitFor(() => expect(tabs()).toEqual(['Basics', 'Costs', 'Notes']));
+  });
+
+  it('shows a wrong group key to a reader served the whole definition', async () => {
+    await show('tabbed', grouped(ADMIN), [{ group: 'basics' }, { group: 'bassics' }, NOTES]);
+    await waitFor(() => expect(tabs()).toEqual(['Basics', 'Tab 2', 'Notes']));
   });
 });

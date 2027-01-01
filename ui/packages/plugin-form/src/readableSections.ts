@@ -18,13 +18,15 @@
  * see it: no entries at all (a closing review step is authored that way), or an
  * entry naming a field that does not exist. `servedFieldTest` tells a refused
  * name from a wrong one by who reads (objectstack#44800), so one wrong name
- * keeps the section for a reader who is served the whole definition.
+ * keeps the section for a reader who is served the whole definition. A `group`
+ * that resolved to nothing is told apart the same way.
  */
 
 import { servedFieldTest, type ServedFieldsPrincipal } from '@object-ui/core';
 import type { FormField, ObjectFormSection } from '@object-ui/types';
 import { findCustomFieldMember } from './customFieldsMerge';
 import { sectionEntryName } from './sectionFields';
+import type { UnresolvedGroupHandoff } from './sectionGroups';
 import { isInlineFieldDef } from './submitTarget';
 
 export interface ReadableSectionOptions {
@@ -38,14 +40,15 @@ export interface ReadableSectionOptions {
 
 /**
  * The verdict per section: `false` only when it has entries and every one of
- * them is refused to this reader.
+ * them is refused to this reader, or when it names a group that reached a reader
+ * of a trimmed definition without a field.
  */
 export function readableSectionTest({
   objectName,
   objectSchema,
   perms,
   customFields,
-}: ReadableSectionOptions): (section: Pick<ObjectFormSection, 'fields'>) => boolean {
+}: ReadableSectionOptions): (section: Pick<ObjectFormSection, 'fields'> & UnresolvedGroupHandoff) => boolean {
   const isServed = servedFieldTest(objectSchema, perms);
   const isRefused = (entry: unknown): boolean => {
     const name = sectionEntryName(entry);
@@ -53,5 +56,8 @@ export function readableSectionTest({
     if (perms.isLoaded && !perms.checkField(objectName, name, 'read')) return true;
     return !isInlineFieldDef(entry) && !findCustomFieldMember(customFields, name) && !isServed(name);
   };
-  return ({ fields }) => !fields?.length || !fields.every(isRefused);
+  // No object declares a field without a name, so this asks who reads.
+  const isTrimmed = !isServed('');
+  return ({ fields, unresolvedGroup }) =>
+    fields?.length ? !fields.every(isRefused) : unresolvedGroup === undefined || !isTrimmed;
 }
