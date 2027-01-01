@@ -4,6 +4,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { RestServer } from './rest-server';
+// Loaded while the file is collected, not inside the first case that reaches it.
+import '@objectstack/objectql';
 
 function mockServer() {
   return {
