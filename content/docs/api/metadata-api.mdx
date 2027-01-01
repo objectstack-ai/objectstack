@@ -343,13 +343,17 @@ requests it covers:
   the type's list leave out the disabled package's items, so a name only
   disabled packages hold answers `404` (the by-name draft read, `404
   NO_DRAFT`; an object read by name, `404 OBJECT_PACKAGE_DISABLED`). Naming the
-  disabled package does not bring its item back. An item's history and diff
-  follow the same rule: where one enabled package holds the name, they answer
-  with that package's versions alone, and the list is empty while it only ships
-  the item in code. The disabled package's versions stay stored and can
-  be read again once it is enabled. With two enabled holders, or a row stored under no
-  package beside an enabled package's own, both still answer `409` until you
-  name a package, as they do without the disabled package. A row stored under no package
+  disabled package does not bring its item back. An item's history and diff are
+  not among these reads. Where one enabled package holds the name and a disabled
+  package stored an item of it too, they answer with the enabled package's
+  versions alone; versions recorded without a package are left out, because
+  nothing says whose they are. With two enabled holders beside the disabled one,
+  or a row stored under no package beside an enabled package's own, both answer
+  `409` until you name a package. A disabled package's versions still show where
+  the enabled package only ships the item in code and the disabled package's is
+  the only one stored; where the disabled package stores only a draft, or its
+  item was deleted; and, in the diff, where only a disabled package holds the
+  name. A row stored under no package
   at such a name is that package's customization and is hidden with it, however
   many disabled packages hold the name. So is a draft stored under no package
   where a disabled package ships the item in code; where they only store rows of

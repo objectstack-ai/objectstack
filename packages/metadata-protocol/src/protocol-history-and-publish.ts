@@ -350,9 +350,9 @@ export class ProtocolHistoryAndPublishFacet {
         // [#37915, ADR-0150 D3] A name only disabled packages hold, named
         // bare, is the by-name read's absence (`404 RESOURCE_NOT_FOUND`):
         // a disabled package holds no name, so its log is not served until
-        // the package is enabled again (`read`). [#46255] One that an enabled
-        // package holds beside a disabled one answers that holder's log, as
-        // the by-name read serves its item (`enabledHolder`).
+        // the package is enabled again (`read`). [#46255] One that
+        // two row slots hold only because a disabled package's row is counted
+        // answers its one enabled holder's log (`enabledHolder`).
         const slot = await historySlotOf(host, {
             type: singularType, name: request.name, ...memberOption(member),
             ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),

@@ -14,8 +14,8 @@
  * FROM (`main` 20b70f44): each refusal below named the disabled package.
  *
  * [#46255] The history and the diff naming no package are no refusal beside one
- * enabled holder: they answer for it. FROM (`main` edbb3a9f): `409`, and where
- * the enabled package only ships the item, the disabled package's versions.
+ * enabled holder's row: they answer for it. FROM (`main` edbb3a9f): `409`.
+ * The cases marked CONTROL there hold what each answered on that `main`.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -178,8 +178,11 @@ async function arrange({ type, seeds = [], ships = [], shipsInside, versions = [
     if (seeds.some(([, , packageId]) => packageId === PAIR)) {
         engine.registry.installPackage({ id: PAIR, name: 'acmeoff_custom', version: '1.0.0', type: 'app', dependencies: { [OFF]: '^1.0.0', 'test-package': '^1.0.0' } } as any, 'authored');
     }
+    if (ships.includes(ADDON)) {
+        engine.registerApp({ id: ADDON, name: 'acmeaddon', version: '1.0.0', namespace: 'acmeaddon', type: 'app', dependencies: { 'test-package': '^1.0.0' }, [manifestKeyOf(type)]: [BODIES[type]('shipped')] } as any);
+    }
     for (const id of [ON_PAIR, ADDON]) {
-        if (seeds.some(([, , packageId]) => packageId === id)) {
+        if (!ships.includes(id) && seeds.some(([, , packageId]) => packageId === id)) {
             engine.registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', dependencies: { [ON]: '^1.0.0', 'test-package': '^1.0.0' } } as any, 'authored');
         }
     }
@@ -199,7 +202,6 @@ async function arrange({ type, seeds = [], ships = [], shipsInside, versions = [
         rollback: (id) => protocol.rollbackMetaItem({ ...at, toVersion: 1, ...of(id) }),
         history: (id) => protocol.historyMetaItem({ ...at, ...of(id) }),
         diff: (id) => protocol.diffMetaItem({ ...at, ...of(id) }),
-        enable: async () => engine.registry.enablePackage(OFF),
         read: (id) => protocol.getMetaItem({ ...at, ...of(id) }),
         'diff of version 1': (id) => protocol.diffMetaItem({ ...at, toVersion: 1, ...of(id) }),
     };
@@ -473,13 +475,40 @@ describe('[#46255] the history and the diff naming no package answer for the one
         expect(text).not.toContain(OFF);
     });
 
-    it.each(['app', 'dashboard', 'doc'])('%s: shipped in code by the enabled package, its history is empty; the enable brings the other package\'s versions back', async (type) => {
-        const doors = await arrange({ type, ships: [ON], seeds: [liveOff], versions: [[1, OFF], [2, OFF]] }, true);
+    it('doc: shipped in code by the enabled package, beside the rows of a disabled package and its pair: an empty log', async () => {
+        const doors = await arrange({ type: 'doc', ships: [ON], seeds: [liveOff, livePair], versions: [[1, OFF], [2, PAIR]] }, true);
         expect(await doors.read()).toMatchObject({ item: { label: 'shipped' } });
         expect(await doors.history()).toEqual({ events: [] });
         expect(await doors.diff()).toMatchObject({ fromVersion: null, toVersion: null, added: [], removed: [], changed: [] });
-        await doors.enable();
-        expect(listed(await doors.history(OFF))).toEqual([1, 2]);
+    });
+
+    it.each(['app', 'dashboard', 'doc'])('CONTROL: %s, the disabled package\'s row is the only one stored, and one or two enabled packages ship the item: answered as before, by that row', async (type) => {
+        const stored = { type, seeds: [liveOff], versions: [[1, OFF], [2, OFF]] } satisfies Arrangement;
+        for (const ships of [[ON], [ON, ADDON]]) {
+            const doors = await arrange({ ...stored, ships }, true);
+            expect(listed(await doors.history()), String(ships)).toEqual([1, 2]);
+            expect(JSON.stringify(await doors.diff()), String(ships)).toContain('liveOff');
+            expect(await doors['diff of version 1'](), String(ships)).toMatchObject({ toVersion: 1 });
+        }
+    });
+
+    it('CONTROL: action, shipped by the enabled package on another object than the only row\'s: answered as before, by that row', async () => {
+        const elsewhere: Seed = ['elsewhere', 'active', OFF, { objectName: 'acmeoff_invoice' }];
+        const doors = await arrange({ type: 'action', ships: [ON], seeds: [elsewhere], versions: [[1, OFF]] }, true);
+        expect(listed(await doors.history())).toEqual([1]);
+        expect(JSON.stringify(await doors.diff())).toContain('elsewhere');
+    });
+
+    it('CONTROL: doc, the disabled package stores no published row: the sole slot\'s history lists the whole log, as before', async () => {
+        for (const seeds of [[liveOn], [liveOn, draftOff]]) {
+            const doors = await arrange({ type: 'doc', seeds, versions }, true);
+            expect(listed(await doors.history()), String(seeds.length)).toEqual([1, 2, 3, 4]);
+        }
+    });
+
+    it('CONTROL: doc, only the disabled package holds the name: the diff answers as before', async () => {
+        const doors = await arrange({ type: 'doc', seeds: [liveOff], versions: [[1, OFF]] }, true);
+        expect(JSON.stringify(await doors.diff())).toContain('liveOff');
     });
 
     it('dashboard: the row of no package is the enabled shipper\'s customization, and its versions are listed', async () => {
