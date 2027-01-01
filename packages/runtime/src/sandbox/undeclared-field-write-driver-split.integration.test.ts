@@ -40,9 +40,8 @@
  *
  * The file is named for a SPLIT: it used to run every case a second time on
  * `@objectstack/driver-memory`, a store without columns that would PERSIST an
- * undeclared key. That arm left when the driver was retired. Only it and
- * driver-mongodb, retired in the same programme, take that path. Of the drivers
- * that stay, the SQL family refuses the statement, and driver-odata's
+ * undeclared key. Only it and driver-mongodb take that path, and both are
+ * removed in 19.2, so the arm is gone. Of the drivers that stay, the SQL family refuses the statement, and driver-odata's
  * `toRemote` sends only the properties the remote service declares, so neither
  * can store such a key. "Identical on every driver" is a
  * property of the engine's door, and it is pinned where the door lives, against

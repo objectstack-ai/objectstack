@@ -38,7 +38,7 @@
 // `tracking` anchor and is still open. This gate's scope is the same either
 // way: bookkeeping, never investment.)
 //
-// Both ruled arms have since left: the driver is being retired, so the ruled set
+// Both ruled arms have since left: the driver is removed in 19.2, so the ruled set
 // is empty and its ceiling is zero. What the gate still holds is the shipped code
 // and the mocks that go before the package does.
 //

@@ -58,7 +58,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { matchesFilterCondition } from '@objectstack/formula';
 
 /** Date tokens render from the wall clock, so the clock is pinned. Only `Date`. */
 const FIXED_NOW = new Date('2026-06-15T09:00:00Z');
@@ -82,6 +81,18 @@ function recSchema(format?: string) {
 const legacyRows = (stored: string[]) =>
   stored.map((v, i) => ({ id: `l${i + 1}`, rec_no: v, title: `legacy ${i + 1}` }));
 
+/** Equality and `$startsWith` are all the seeding scan asks; anything else is refused. */
+function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown> | undefined): boolean {
+  return Object.entries(where ?? {}).every(([key, want]) => {
+    if (key.startsWith('$')) throw new Error(`stub driver: unsupported logical operator ${key}`);
+    if (want === null || typeof want !== 'object') return row[key] === want;
+    return Object.entries(want).every(([op, value]) => {
+      if (op === '$startsWith') return String(row[key]).startsWith(String(value));
+      throw new Error(`stub driver: unsupported filter operator ${op}`);
+    });
+  });
+}
+
 /**
  * A store that declares no autonumber support and holds the rows it is given.
  * It answers the seeding scan's whole query — filter, `id` order, page size —
@@ -97,12 +108,11 @@ function makeStubDriver() {
     async connect() {},
     async disconnect() {},
     async checkHealth() { return true; },
-    async find(_object: string, query: { where?: unknown; limit?: number } = {}) {
-      return rows
-        .filter((row) => matchesFilterCondition(row, query.where as Parameters<typeof matchesFilterCondition>[1]))
-        .sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))
-        .slice(0, query.limit)
-        .map((row) => ({ ...row }));
+    async find(_object: string, query?: { where?: Record<string, unknown>; limit?: number }) {
+      const hits = rows
+        .filter((row) => matchesWhere(row, query?.where))
+        .sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
+      return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
     },
     async create(_object: string, data: Record<string, unknown>) {
       const row = { id: `new_${rows.length + 1}`, ...data };

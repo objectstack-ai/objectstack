@@ -10,7 +10,7 @@
     "was not. It expired silently the first time the hand-edit step was skipped: #6468 (PR #6553) added the",
     "autonumber parity test with no ruling block and no mention in the census it invalidated. This file is",
     "that census, moved from prose to a ledger with a gate reading it. Both ruled test consumers have since",
-    "left with the driver's retirement, so `ruledConsumers` is empty and the gate holds it there.",
+    "left (the driver is removed in 19.2), so `ruledConsumers` is empty and the gate holds it there.",
     "",
     "HOW TO CHANGE IT. Hand-edited under review; deliberately no `--fix` / `--update` flag, for the reason",
     "engine-double-contract.baseline.json states for itself — a generator would let a new arrival be admitted",
