@@ -787,19 +787,22 @@ describe('prompts, seed order, template manifest and change size', () => {
     expect(refusals.map(formatRefusal)).toEqual([]);
     expect(cards).toHaveLength(10);
     expect(cards.flatMap((c) => [...userHandleFields(c.card)]).sort()).toEqual(['account.owner', 'invoice.owner', 'task.assignee']);
-    // Every scoped persona names its person: a seed row (`record`), or a handle on a declared handle field.
+    // Every scoped persona names its person: a seed row (`record`), or a handle on a declared handle field; a global one may too.
     const byRecord = cards.flatMap((c) => c.card.run.personas.filter((p) => p.record).map((p) => `${c.card.id}/${p.id}=${p.record!.object}:${p.record!.id}`));
     expect(byRecord).toEqual([
       'asset_lifecycle/employee=employee:e06',
       'asset_lifecycle/dept_manager=employee:e05',
+      'asset_lifecycle/asset_admin=employee:e12',
       'capex_approval/requester=employee:e02',
       'capex_approval/dept_manager=employee:e13',
       'leave_balances/employee=employee:e07',
       'leave_balances/dept_manager=employee:e05',
+      'leave_balances/hr_officer=employee:e13',
       'order_to_cash/sales_rep=employee:e03',
       'order_to_cash/sales_manager=employee:e01',
       'requisition_to_receipt/requester=employee:e02',
       'requisition_to_receipt/dept_manager=employee:e13',
+      'requisition_to_receipt/buyer=employee:e17',
       'service_desk/support_agent=agent:a02',
       'service_desk/team_lead=agent:a04',
       'service_desk/portal_customer=customer:cus_03',

@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { SelectOptionSchema } from '@objectstack/spec/data';
 
 import { formatRefusal, loadScenarios, readCapabilityAreas, truthsOver, type Truth } from '../src/index.js';
-import { promptLanguageGaps } from '../src/runner/prompts.js';
+import { promptLanguageGaps, rowOwner } from '../src/runner/prompts.js';
 import { gradeCardOperation } from '../src/score/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -246,6 +246,25 @@ describe('the open scenario library (docs/qa/scenarios)', () => {
       'requisition_to_receipt/manager_approves_level_one via decide_approval_step',
       'travel_expense/manager_approves_step_one via decide_approval_step',
     ]);
+  });
+
+  it('a persona whose role names a seeded row is linked to that row by its `record`', () => {
+    // Without the link the runner loads no row with that persona's user, so "what waits on me" finds nobody.
+    // Three global personas still lack it: each card has a verified build pinned to the card's bytes
+    // (`builds/<id>.provenance.json`), so their link lands with a re-score of that build.
+    const unlinked: string[] = [];
+    const mislinked: string[] = [];
+    for (const { card } of result.cards) {
+      const seeded = new Set(Object.values(card.run.seed).flatMap((rows) => rows.map((r) => r.id)));
+      for (const p of card.run.personas) {
+        const named = (p.role.match(/[a-z]+_?\d+/g) ?? []).filter((w) => seeded.has(w));
+        if (named.length === 0) continue;
+        if (p.record === undefined) unlinked.push(`${card.id}/${p.id} ${named.join()}`);
+        else if (!named.includes(p.record.id) || rowOwner(card, p.record.object, { id: p.record.id }) !== p.id) mislinked.push(`${card.id}/${p.id} ${p.record.id}`);
+      }
+    }
+    expect(mislinked).toEqual([]);
+    expect(unlinked.sort()).toEqual(['capex_approval/procurement e17', 'order_to_cash/ar_clerk e09', 'travel_expense/finance_officer e13']);
   });
 
   it('every card tagged for a report asks for one in its detailed prompt, in both languages', () => {

@@ -1305,6 +1305,8 @@ describe('seedApp — a build that already holds the card\'s seed rows under the
     expect(seed.present).toBe(rtr.card.run.seed.demopurchase_employee!.length);
     expect(seed.inserted).toBe(total - seed.present!);
     expect(app.rows.demopurchase_employee!.find((r) => r.id === 'e02')).toMatchObject({ user: 'u-requester' });
+    // A global persona's own row too, and the steps that wait on them: the buyer is e17.
+    expect(app.rows.demopurchase_employee!.find((r) => r.id === 'e17')).toMatchObject({ user: 'u-buyer', owner_id: 'u-buyer' });
   });
 
   it('a binding the app refuses moves the row to refused with the fields it does not hold, and the persona questions that read it are not measured', async () => {
@@ -1321,8 +1323,9 @@ describe('seedApp — a build that already holds the card\'s seed rows under the
     expect(seed.refused.map((r) => [`${r.object}/${r.id}`, r.code, [...(r.fields ?? [])].sort()])).toEqual([
       ['demopurchase_employee/e02', 'VALIDATION_FAILED', ['owner_id', 'user']],
       ['demopurchase_employee/e13', 'VALIDATION_FAILED', ['owner_id', 'user']],
+      ['demopurchase_employee/e17', 'VALIDATION_FAILED', ['owner_id', 'user']],
     ]);
-    expect(seed.present).toBe(total - 2);
+    expect(seed.present).toBe(total - 3);
     const dependence = seedDependence(rtr, seed.refused);
     const question = (id: string) => rtr.card.run.questions.find((q) => q.id === id)!;
     // The requester's spend reads the requisitions that hang off e02: not asked of a persona the app could not bind.
