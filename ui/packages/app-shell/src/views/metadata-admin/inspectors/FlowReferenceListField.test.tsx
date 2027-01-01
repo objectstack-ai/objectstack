@@ -19,6 +19,7 @@ import { MetadataClient } from '@object-ui/data-objectstack';
 
 const CONTRACT_FIELDS = {
   title: { type: 'text', label: 'Title' },
+  mobile: { type: 'phone', label: 'Mobile' },
   amount: { type: 'currency', label: 'Amount' },
   account: { type: 'lookup', label: 'Account', reference: 'account' },
   reviewers: { type: 'user', label: 'Reviewers', multiple: true },
@@ -92,10 +93,10 @@ async function pickers(count: number): Promise<HTMLInputElement[]> {
 }
 
 describe('a list of references (the approval step’s excluded fields)', () => {
-  it('offers the trigger object’s fields on each entry, the ones that hold people first', async () => {
+  it('offers the trigger object’s fields on each entry, the ones that hold people first and a phone not among them', async () => {
     mount(['created_by', 'reviewers']);
     for (const box of await pickers(2)) {
-      expect(offeredBy(box)).toEqual(['reviewers', 'created_by', 'title', 'amount', 'account']);
+      expect(offeredBy(box)).toEqual(['reviewers', 'created_by', 'title', 'mobile', 'amount', 'account']);
     }
   });
 
@@ -138,7 +139,7 @@ describe('a list of references (the approval step’s excluded fields)', () => {
   it('CONTROL: a list of any other kind of field keeps the object’s own order', async () => {
     mount(['title'], { ...EXCLUDED, id: 'other', path: ['config', 'other'] });
     const [box] = await pickers(1);
-    expect(offeredBy(box)).toEqual(['title', 'amount', 'account', 'reviewers', 'created_by']);
+    expect(offeredBy(box)).toEqual(['title', 'mobile', 'amount', 'account', 'reviewers', 'created_by']);
   });
 
   it('CONTROL: a list with no reference stays plain text boxes', () => {

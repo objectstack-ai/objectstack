@@ -1080,7 +1080,8 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
       const offered = objectFields
         .filter((f) => !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }))
         .filter((f) => (only === null || only.includes(f.type)) && !except.includes(f.type) && !exceptNames.includes(f.name));
-      const holdsPeople = (f: (typeof offered)[number]) => namesAPerson(f.type, definitions?.[f.name]);
+      // `false`: no list that puts people first belongs to a step that sends SMS, so a phone number names no one.
+      const holdsPeople = (f: (typeof offered)[number]) => namesAPerson(f.type, definitions?.[f.name], false);
       const ordered = peopleFirst
         ? [...offered.filter(holdsPeople), ...offered.filter((f) => !holdsPeople(f))]
         : offered;
