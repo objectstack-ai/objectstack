@@ -270,10 +270,10 @@ export const StandaloneStackConfigSchema = z.object({
      */
     projectRoot: z.string().optional(),
     /**
-     * Dev gate for the sqlite driver factory's native-better-sqlite3 → wasm →
-     * in-memory step-down (#2229). When omitted, defaults to
+     * Dev gate for the sqlite driver factory's native-better-sqlite3 → wasm
+     * step-down (#2229). When omitted, defaults to
      * `process.env.NODE_ENV === 'development'`. In production a native load
-     * failure is NOT silently swapped for wasm/mingo (fail-closed).
+     * failure is NOT silently swapped for wasm (fail-closed).
      *
      * An EXPLICIT `true` also arms the dev schema self-heal on the `default`
      * datasource (`autoMigrate: 'safe'` for the SQL kinds, #21733 — decided in
@@ -1067,8 +1067,8 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
     // builds too. This stack still owns what's standalone-specific: URL→config
     // translation and filesystem prep (`mkdir`).
     //
-    // #2229: `dev` arms the factory's native-better-sqlite3 → wasm → in-memory
-    // step-down. Falls back to NODE_ENV when the caller did not pass it.
+    // #2229: `dev` arms the factory's native-better-sqlite3 → wasm step-down.
+    // Falls back to NODE_ENV when the caller did not pass it.
     const factoryDev = cfg.dev ?? process.env.NODE_ENV === 'development';
     let driverId: string;
     let driverConfig: Record<string, unknown>;

@@ -72,7 +72,8 @@ export interface DefaultDatasourceDefinition {
 export interface DefaultDatasourcePluginOptions {
   /**
    * Arms the shared factory's dev sqlite step-down (#2229): native
-   * better-sqlite3 → wasm → in-memory when the native binding cannot load.
+   * better-sqlite3 → wasm when the native binding cannot load, refused when
+   * wasm cannot load either.
    * That is ALL it arms. The dev schema self-heal does not ride here: it rides
    * in the definition's `config.autoMigrate`, which the host decides with
    * `devAutoMigrateConfig` (`dev-auto-migrate.ts`, #21733) before it builds

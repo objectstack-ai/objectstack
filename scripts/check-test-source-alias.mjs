@@ -569,7 +569,7 @@ const KNOWN_UNALIASED_TEST_IMPORTS = {
     '@objectstack/platform-objects', '@objectstack/rest', '@objectstack/spec', '@objectstack/types',
   ],
   '@objectstack/plugin-dev': [
-    '@objectstack/driver-memory', '@objectstack/objectql', '@objectstack/plugin-auth',
+    '@objectstack/objectql', '@objectstack/plugin-auth',
     '@objectstack/plugin-hono-server', '@objectstack/rest',
     '@objectstack/runtime', '@objectstack/service-i18n', '@objectstack/service-realtime',
     '@objectstack/service-storage',

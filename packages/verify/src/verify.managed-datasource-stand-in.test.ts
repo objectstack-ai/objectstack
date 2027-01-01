@@ -462,14 +462,14 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
       return { driver: {} } as never;
     },
   };
-  const factory = createVerifyDatasourceDriverFactory({ real, defaultStore: 'sqlite-wasm' });
+  const factory = createVerifyDatasourceDriverFactory({ real });
   const buildOne = async (spec: DatasourceConnectionSpec) => {
     built.length = 0;
     await factory.create(spec);
     return built[0];
   };
 
-  it('a managed SQL datasource is built as an in-memory store of the default store engine', async () => {
+  it('a managed SQL datasource is built as an in-memory SQLite store', async () => {
     const spec = await buildOne({
       name: 'pg', driver: 'postgres', schemaMode: 'managed', config: { host: 'db.internal' }, secret: 's3cret',
     });
@@ -481,11 +481,11 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
     expect(spec).toEqual({ name: 'lite', driver: 'sqlite-wasm', schemaMode: 'managed', config: { filename: ':memory:' } });
   });
 
-  it('a managed memory datasource gets a fresh memory store without its persistence', async () => {
+  it('a managed memory datasource gets the same SQLite store, without its persistence', async () => {
     const spec = await buildOne({
       name: 'mem', driver: 'memory', schemaMode: 'managed', config: { persistence: { type: 'file', path: './m.json' } },
     });
-    expect(spec).toEqual({ name: 'mem', driver: 'memory', schemaMode: 'managed', config: {} });
+    expect(spec).toEqual({ name: 'mem', driver: 'sqlite-wasm', schemaMode: 'managed', config: { filename: ':memory:' } });
   });
 
   it('an external datasource keeps its real driver', async () => {
@@ -512,17 +512,9 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
     ['mongodb', { url: 'mongodb://docs.internal' }],
     ['turso', { url: 'libsql://edge.turso.io' }],
     ['pg', { host: 'db.internal' }],
-  ])('a managed %s datasource is built as an in-memory store of the default store engine', async (driver, config) => {
+  ])('a managed %s datasource is built as an in-memory SQLite store', async (driver, config) => {
     const spec = await buildOne({ name: 'docs', driver, schemaMode: 'managed', config });
     expect(spec).toEqual({ name: 'docs', driver: 'sqlite-wasm', schemaMode: 'managed', config: { filename: ':memory:' } });
-  });
-
-  it('on a memory default store, a managed mongodb datasource is built as a fresh memory store', async () => {
-    built.length = 0;
-    await createVerifyDatasourceDriverFactory({ real, defaultStore: 'memory' }).create({
-      name: 'docs', driver: 'mongodb', schemaMode: 'managed', config: { url: 'mongodb://docs.internal' },
-    });
-    expect(built).toEqual([{ name: 'docs', driver: 'memory', schemaMode: 'managed', config: {} }]);
   });
 
   it("a managed datasource on a plugin's driver id is refused, and the real factory is never asked", async () => {
@@ -535,7 +527,7 @@ describe('createVerifyDatasourceDriverFactory — which declarations get a stand
 
   it("records each stand-in's engine driver for its datasource, and never a real driver", async () => {
     const standIns = createManagedStandInLedger();
-    const recording = createVerifyDatasourceDriverFactory({ real, defaultStore: 'sqlite-wasm', standIns });
+    const recording = createVerifyDatasourceDriverFactory({ real, standIns });
     const standIn = await recording.create({ name: 'docs', driver: 'mongodb', schemaMode: 'managed', config: {} });
     const external = await recording.create({ name: 'ext', driver: 'postgres', schemaMode: 'external', config: {} });
     expect(standIns.isStandIn('docs', standIn.driver)).toBe(true);
