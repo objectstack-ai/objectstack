@@ -56,7 +56,7 @@
  * the package holds and the file does not: a datasource's
  * connection details and code stay out of every export. The page lists each,
  * with the reason, in a card above the open tab. It is no error, and it stays
- * until it is closed, the next export starts or another package opens.
+ * until it is closed, the next export starts or the person leaves this page.
  *
  * **Read-only, said to everyone** (objectstack#37687). Where nothing can be
  * published here, the Pending tab says why in words on the page, and the tab
