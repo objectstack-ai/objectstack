@@ -2566,8 +2566,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.exported': 'Package exported.',
   // objectstack#47741 — what an exported file lacks, in the words of `os package export`.
   'engine.packages.leftOut.exported': 'Package exported. The page lists what the file does not hold.',
-  'engine.packages.leftOut.title': 'The exported file is not complete',
-  'engine.packages.leftOut.intro': 'This is not an error. Below is what the file lacks, why, and what to do about it.',
+  'engine.packages.leftOut.title': 'What the exported file lacks',
+  'engine.packages.leftOut.intro': 'The export worked. Each line says what is missing, why, and what to do about it.',
   'engine.packages.leftOut.what': '{type} ({count})',
   'engine.packages.leftOut.connectionDetails': 'Connection details stay in this environment. Set it up again in the target environment.',
   'engine.packages.leftOut.databaseSnapshot': 'A copy of what a connected database holds. Read the database again in the target environment.',
