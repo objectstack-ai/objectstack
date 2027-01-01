@@ -1,14 +1,14 @@
 ---
 title: How ObjectStack compares — ontologies, semantic layers, low-code
 navTitle: How It Compares
-description: "ObjectStack beside knowledge ontologies, semantic layers, operational ontologies, metadata platforms and AI codegen: what each does well, where it differs."
+description: "ObjectStack beside knowledge ontologies, semantic layers, operational ontologies, metadata platforms, code foundations for agents and AI codegen: what each does well, where it differs."
 ---
 
 The word *ontology* covers several different kinds of thing in 2026, and the products
-that use it solve different problems. This page sets ObjectStack beside the five kinds
-of thing a reader is most likely to weigh it against — three that use the word and two
+that use it solve different problems. This page sets ObjectStack beside the six kinds
+of thing a reader is most likely to weigh it against — three that use the word and three
 that answer the same question without it. For each: what it is, what it is good at, and
-the one difference that matters. ObjectStack is none of the five; what it is instead,
+the one difference that matters. ObjectStack is none of the six; what it is instead,
 an executable business ontology, is defined on [Business Ontology](/docs/concepts/ontology).
 
 ## Knowledge ontologies
@@ -59,18 +59,40 @@ UI and MCP tools from the definition, and it is Apache-2.0.
 
 **What it is.** Platforms where metadata generates tables, APIs and UI — the closest
 relatives. Salesforce's metadata is the ancestor; open-source cousins include Frappe
-Framework with ERPNext, Odoo, NocoBase, Payload and Twenty. Several of them now offer MCP
-servers, so agents can reach them too.
+Framework with ERPNext, Odoo, NocoBase 2, Payload and Twenty. Several of them now offer
+MCP servers, so agents can reach them too; Frappe 16 turns its own on by default.
 
 **What it is good at.** Building business applications quickly on a proven runtime, with
 packaged apps, modules and integrations to start from.
 
-**The difference.** Where the definition lives, and who it is written for. In most of
-these platforms metadata is configuration stored in the platform's database and edited
-through its UI; where it is code, as with the Payload Config or Odoo's modules, it is
-framework code. ObjectStack's definition is typed, declarative TypeScript in your
-repository — versioned and reviewed as a diff, checked by `os validate` before it runs,
-and shaped for an AI to write.
+**The difference.** Where the definition lives, and who it is written for. In many of these
+platforms metadata is configuration stored in the platform's database and edited through its
+UI; where it is code, as with the Payload Config or Odoo's modules, it is framework code.
+ObjectStack's definition is typed, declarative TypeScript in your repository — versioned and
+reviewed as a diff, checked by `os validate` before it runs, and shaped for an AI to write.
+
+Twenty comes closest: its apps declare objects, fields, views, roles and workflows in
+TypeScript, and its CLI checks them. It starts from a CRM, is AGPL-3.0 with an exception for
+apps, and asks for a paid license to self-host row-level permissions and single sign-on.
+ObjectStack starts from no application, and both are in its Apache-2.0 repository.
+
+## Code foundations for coding agents
+
+**What it is.** A codebase with the hard parts already built — sign-in, permissions,
+approvals or workflows, business modules — plus the conventions and skills that tell a coding
+agent where new code goes. [NocoBase 3](https://www.nocobase.com/blog/meet-nocobase-3/), which
+moved from no-code configuration to source code in December 2026, and
+[Open Mercato](https://github.com/open-mercato/open-mercato) are open-source examples.
+
+**What it is good at.** Freedom with a head start. The agent writes ordinary pages and server
+code, so an unusual screen or rule is never out of reach, and the common parts are not
+written again.
+
+**The difference.** What the agent hands you to review. There it is a code change: pages,
+routes, migrations and tests, per feature and per app. With ObjectStack it is a change to the
+definition, and the runtime supplies the tables, API, screens and permission checks. That is
+less to read and less to keep up as apps multiply; the price is that an interface the
+definition cannot express is harder to build.
 
 ## AI code generation
 
@@ -95,6 +117,7 @@ Each cell reads a category as a whole; individual products vary.
 | **Semantic and context layers** | No — queried | Possible | Read-mostly | Varies | No — a layer |
 | **Operational ontologies** | Actions only | Possible | Yes | Mostly vendor-held | No — a layer |
 | **Metadata-driven platforms** | Yes | Varies | Often, via MCP | Varies | Yes |
+| **Code foundations for agents** | Yes | Yes | Varies | Yes — terms vary | Yes |
 | **AI code generation** | Yes | Yes | If you build it | Yes | Yes |
 | **ObjectStack** | Yes | Yes — gated | Yes — by default | Yes — Apache-2.0 | Yes |
 
@@ -108,8 +131,8 @@ Each cell reads a category as a whole; individual products vary.
 - **Reasoning over heterogeneous data — knowledge ontologies.** Inferring facts nobody
   stored, classifying by axioms, checking consistency, aligning vocabularies across
   organisations: a reasoner does this, and ObjectStack has none.
-- **Algorithm-heavy work and unusual interfaces — code.** An optimiser, a simulation, a
-  canvas editor, a game: write code. ObjectStack can wrap an algorithm as an
+- **Algorithm-heavy work and unusual interfaces — code, with or without a foundation.**
+  An optimiser, a simulation, a canvas editor, a game: write code. ObjectStack can wrap an algorithm as an
   [action](/docs/ai/actions-as-tools), but its interface is server-driven from metadata,
   and an interface unlike any business app is easier to build directly.
 - **Ecosystem maturity and integrations — the metadata platforms.** Salesforce, Odoo and
