@@ -457,6 +457,59 @@ describe('planNamespaceRename — a flow name follows the flow, at every site th
     });
 });
 
+describe('a connector the package holds is followed where a body names one, and nowhere else (#45409)', () => {
+    const step = (connectorId: string, input: Record<string, unknown> = {}) => ({
+        id: 'call', type: 'connector_action', label: 'Call', connectorConfig: { connectorId, actionId: 'request', input },
+    });
+    const rename = planNamespaceRename({
+        sourcePackageId: 'com.example.crm', sourceNamespace: 'crm', targetNamespace: 'crm2', retryVerb: 'duplicate',
+        items: [
+            // The stored spelling of a type may be the plural.
+            { type: 'connectors', name: 'crm_api', body: { name: 'crm_api' } },
+            { type: 'connector', name: 'billing_api', body: { name: 'billing_api' } },
+            { type: 'mapping', name: 'crm_orders', body: {} },
+        ],
+    });
+    const rewritten = (type: string, name: string, body: unknown): any => {
+        const out = rename.rewrite(type, name, body);
+        if ('refusal' in out) throw new Error(out.refusal);
+        return out.item;
+    };
+
+    it('a mapping\'s `connectorSource.connector`; the fixed input a pull sends is data', () => {
+        const source = { connector: 'crm_api', action: 'request', input: { connector: 'crm_api', external: { connector: 'crm_api' } } };
+        expect(rewritten('mapping', 'crm_orders', { name: 'crm_orders', connectorSource: source }).connectorSource)
+            .toEqual({ ...source, connector: 'crm2_api' });
+    });
+
+    it('a datasource\'s `external.connector`; a driver\'s own `config.connector` is not one', () => {
+        expect(rewritten('datasource', 'crm_erp', { name: 'crm_erp', config: { connector: 'crm_api' }, external: { connector: 'crm_api' } }))
+            .toMatchObject({ config: { connector: 'crm_api' }, external: { connector: 'crm2_api' } });
+    });
+
+    it('a flow step\'s `connectorConfig.connectorId`, in a nested region too; a `connectorId` in what a step sends or writes is data', () => {
+        const flow = rewritten('flow', 'crm_sync', {
+            name: 'crm_sync',
+            nodes: [
+                step('crm_api', { connectorId: 'crm_api' }),
+                { id: 'loop', type: 'loop', config: { body: { nodes: [step('crm_api')] } } },
+                { id: 'write', type: 'create_record', config: { fields: { connectorId: 'crm_api', connector: 'crm_api' } } },
+            ],
+        });
+        expect(flow.nodes[0].connectorConfig).toEqual({ connectorId: 'crm2_api', actionId: 'request', input: { connectorId: 'crm_api' } });
+        expect(flow.nodes[1].config.body.nodes[0].connectorConfig.connectorId).toBe('crm2_api');
+        expect(flow.nodes[2].config.fields).toEqual({ connectorId: 'crm_api', connector: 'crm_api' });
+    });
+
+    it('a connector the package does not hold, or one the copy does not rename, keeps its name', () => {
+        for (const kept of ['crm_shared_api', 'slack', 'billing_api']) {
+            expect(rewritten('mapping', 'crm_orders', { name: 'crm_orders', connectorSource: { connector: kept } }).connectorSource.connector).toBe(kept);
+            expect(rewritten('datasource', 'crm_erp', { name: 'crm_erp', external: { connector: kept } }).external.connector).toBe(kept);
+            expect(rewritten('flow', 'crm_sync', { name: 'crm_sync', nodes: [step(kept)] }).nodes[0].connectorConfig.connectorId).toBe(kept);
+        }
+    });
+});
+
 describe('rewriteSeed — a seed is data; only `object` and `dependsOn` follow the copy (#39358)', () => {
     const seedItems: NamespaceRenameItem[] = [
         { type: 'object', name: 'crm_account', body: { name: 'crm_account', fields: { title: { type: 'text' } } } },

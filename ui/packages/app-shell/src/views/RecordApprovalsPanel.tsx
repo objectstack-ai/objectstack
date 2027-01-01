@@ -35,6 +35,7 @@ import {
 } from '../utils/approverIdentity.js';
 import {
   useApproverDirectory,
+  useNamesakeEmails,
   type ApproverDirectory,
 } from '../hooks/useApproverDirectory.js';
 import { ApprovalStepLine } from './approval-progress/ApprovalStepLine.js';
@@ -113,10 +114,11 @@ const STATUS_CLASSES: Record<string, string> = {
 export { formatIdentity };
 
 /**
- * Collapse the pending-approver chips, keyed by (name, group) so 会签
+ * Collapse the pending-approver chips, keyed by (person, name, group) so 会签
  * comprehension survives: the same person filling two different groups stays
  * two labeled chips, a person filling one group twice collapses to one chip
- * with a count. Mirrors the Approval Center's `approverChips` (#2762 P1-2 /
+ * with a count, and two people of one name stay two chips, told apart by
+ * `opts.emails` ({@link useNamesakeEmails}, objectstack#47141). Mirrors the Approval Center's `approverChips` (#2762 P1-2 /
  * objectui#2807); the tooltip keeps the underlying ids inspectable.
  */
 export interface ApproverChip {
@@ -148,10 +150,11 @@ export interface ApproverChip {
   /**
    * The one person this chip names, by `sys_user` id, with the name the server
    * served for it (absent when it served none). Set only for a person slot
-   * ({@link personSlotId}), and dropped again when two different people
-   * collapse into one chip, so a chip that carries it names exactly one user.
+   * ({@link personSlotId}).
    */
   person?: { id: string; name?: string };
+  /** The person's email, set only where someone else here has the same name. */
+  email?: string;
 }
 
 /**
@@ -170,7 +173,7 @@ export function personSlotId(slot: string | null | undefined): string | undefine
 
 export function approverChips(
   r: ApprovalRequestLite,
-  opts?: { directory?: ApproverDirectory; copy?: ApproverDisplayCopy },
+  opts?: { directory?: ApproverDirectory; copy?: ApproverDisplayCopy; emails?: Record<string, string> },
 ): ApproverChip[] {
   const copy = opts?.copy ?? DEFAULT_APPROVER_COPY;
   const directory = opts?.directory ?? {};
@@ -191,7 +194,11 @@ export function approverChips(
     }) || undefined;
     // The seat's people are part of its identity: two positions can share a
     // label, and collapsing them would merge two different slates into one chip.
-    const key = [label, shown.detail, origin, group].filter(Boolean).join(' ');
+    // So is the person: two people can share a name. An id slot and an email
+    // slot of one person share the email, and stay one chip.
+    const email = opts?.emails?.[a];
+    const person = a.includes(':') ? undefined : email?.toLowerCase() ?? a;
+    const key = [person, label, shown.detail, origin, group].filter(Boolean).join(' ');
     const personId = personSlotId(a);
     // The raw slot, only where nothing named it. A person chip is drawn by the
     // user cell, which names the person or marks the id as unresolved itself.
@@ -200,8 +207,6 @@ export function approverChips(
     if (seen) {
       seen.count += 1;
       if (unnamed && !seen.title?.split(', ').includes(unnamed)) seen.title = seen.title ? `${seen.title}, ${unnamed}` : unnamed;
-      // Two different people under one label: the chip no longer names one user.
-      if (seen.person && seen.person.id !== personId) delete seen.person;
     } else {
       const serverName = r.pending_approver_names?.[a];
       byKey.set(key, {
@@ -215,6 +220,7 @@ export function approverChips(
         ...(personId
           ? { person: { id: personId, ...(typeof serverName === 'string' && serverName.trim() ? { name: serverName.trim() } : {}) } }
           : {}),
+        ...(email ? { email } : {}),
       });
       order.push(key);
     }
@@ -407,6 +413,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
     [pendingRequest],
   );
   const approverDirectory = useApproverDirectory(approverRefs);
+  const namesakeEmails = useNamesakeEmails(pendingRequest, actions);
   const approverCopy = React.useMemo<ApproverDisplayCopy>(
     () => approverCopyFrom(t as unknown as Parameters<typeof approverCopyFrom>[0]),
     [t],
@@ -636,7 +643,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
               {tr('waitingOn', 'Waiting on')}
             </div>
             <div className="flex flex-wrap gap-1">
-              {approverChips(pendingRequest, { directory: approverDirectory, copy: approverCopy }).map((chip, i) => (
+              {approverChips(pendingRequest, { directory: approverDirectory, copy: approverCopy, emails: namesakeEmails }).map((chip, i) => (
                 <Badge
                   key={`${chip.label}-${chip.group ?? ''}-${i}`}
                   variant="outline"
@@ -647,6 +654,9 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                   data-unstaffed={chip.unstaffed ? 'true' : undefined}
                 >
                   {chip.person ? <ApproverPersonReference person={chip.person} /> : chip.label}
+                  {chip.email && (
+                    <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground" data-testid="approver-email">· {chip.email}</span>
+                  )}
                   {chip.detail && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.detail}</span>}
                   {chip.origin && (
                     <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground" data-testid="approver-origin">· {chip.origin}</span>
@@ -686,7 +696,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
             <div className="text-xs text-muted-foreground mb-2">
               {tr('history', 'Activity')}
             </div>
-            <ApprovalActionTimeline actions={actions} loading={actionsLoading} stepText={actionStepText} />
+            <ApprovalActionTimeline actions={actions} loading={actionsLoading} stepText={actionStepText} actorEmails={namesakeEmails} />
           </div>
         )}
       </div>

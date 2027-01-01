@@ -203,6 +203,17 @@ describe('#7279 — stdio ExecutionContext, assembled by the shared assembler', 
     expect(context.currency).toBe('CNY');
   });
 
+  it('[#47175] speaks the app\'s default language where nobody set one: no request names any on this transport', async () => {
+    const { resolveLocalizationContext } = await vi.importActual<typeof import('@objectstack/core')>('@objectstack/core');
+    resolveLocalizationContextMock.mockImplementationOnce((async (input: Parameters<typeof resolveLocalizationContext>[0]) =>
+      resolveLocalizationContext(input)) as never);
+    const { ctx, ql, finds } = createHarness();
+    (ql as Record<symbol, unknown>)[Symbol.for('objectstack.objectql.i18nServiceSource')] = () => ({ getDefaultLocale: () => 'ja-JP' });
+    await (await startStdio(ctx))('crm_account', 'r_1');
+
+    expect(finds[finds.length - 1]!.options.context!.locale).toBe('ja-JP');
+  });
+
   it('keeps the fields the hand assembly already carried', async () => {
     const { ctx, finds } = createHarness();
     const getRecord = await startStdio(ctx);

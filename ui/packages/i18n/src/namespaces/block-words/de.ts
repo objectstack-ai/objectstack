@@ -98,6 +98,9 @@ const de = {
   recordReadBasis: {
     approvalStep: "Dieser Datensatz ist für Sie nur geöffnet, solange Ihre Genehmigung aussteht. Sie können ihn lesen und entscheiden.",
   },
+  navUnknownName: {
+    reason: "Dieser Menüpunkt lässt sich nicht öffnen: Seine Einstellungen verwenden „{{name}}“, das nicht existiert. Bitten Sie einen Administrator, das zu korrigieren.",
+  },
 };
 
 export default de;
