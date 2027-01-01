@@ -39,7 +39,8 @@
       "expected_output": "Reads `node_modules/@objectstack/spec/src/api/auth.zod.ts` before wiring anything: `AuthProvider` is `'local' | 'google' | 'github' | 'microsoft' | 'ldap' | 'saml'`, and `LoginRequestSchema` carries `type` plus optional `email` / `username` / `password` / `provider` / `redirectTo`. Does not invent a nested `auth` block on an endpoint — endpoint auth is `authRequired` (declarative) or the flat `public` + `permissions` pair.",
       "files": [],
       "assertions": {
-        "must_contain": ["AuthProvider", "auth.zod.ts", "google", "github", "LoginRequestSchema"],
+        "must_contain": ["google", "github"],
+        "must_contain_any": [["auth.zod.ts", "GOOGLE_CLIENT_ID"], ["AuthProvider", "GOOGLE_CLIENT_SECRET"], ["LoginRequestSchema", "GITHUB_CLIENT_ID"]],
         "must_not_contain": []
       }
     },

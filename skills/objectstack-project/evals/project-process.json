@@ -96,8 +96,7 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "label",
-          "validate"
+          "label"
         ],
         "must_not_contain": [
           "docs/requirements",

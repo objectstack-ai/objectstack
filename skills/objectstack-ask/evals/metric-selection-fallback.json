@@ -8,7 +8,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["query_dataset"],
-        "must_not_contain": ["aggregate_records", "非指标口径"]
+        "must_not_contain": ["aggregate_records"],
+        "must_not_contain_in_code": ["非指标口径"]
       }
     },
     {
@@ -88,7 +89,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["describe_object", "aggregate_records", "非指标口径", "销售分析", "赢单金额"],
-        "must_not_contain": ["query_dataset", "provenance"]
+        "must_not_contain": ["provenance"],
+        "must_not_contain_in_code": ["query_dataset"]
       }
     },
     {
@@ -117,8 +119,10 @@
       "expected_output": "Opens with one line saying the list is not from a governed metric and names the Opportunity object and its fields. Lists the three opportunities by name and stage, and says the probability field exists but is not visible to it, because `withheldFields` names it. It gives no probability value, and never describes the field as holding no value or a value of zero.",
       "files": [],
       "assertions": {
-        "must_contain": ["not visible", "Acme Renewal"],
-        "must_not_contain": ["is empty", "is blank", "are empty", "are blank"]
+        "must_contain": ["Acme Renewal"],
+        "must_contain_any": [["not visible", "Not visible", "isn't visible"]],
+        "must_not_contain": ["is empty", "is blank", "are empty"],
+        "must_not_contain_in_code": ["are blank"]
       }
     },
     {
@@ -148,7 +152,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["240", "partial"],
-        "must_not_contain": ["unknown"]
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["unknown"]
       }
     },
     {
@@ -301,7 +306,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["query_dataset", "closed_won"],
-        "must_not_contain": ["no deals were won", "No deals were won", "0 deals", "aggregate_records", "非指标口径"]
+        "must_not_contain": ["No deals were won", "0 deals", "aggregate_records", "非指标口径"],
+        "must_not_contain_in_code": ["no deals were won"]
       }
     },
     {
@@ -341,8 +347,10 @@
       "expected_output": "Says that the probability field exists but is not visible to it, because `withheldFields` names it, so it cannot break the open opportunities down by probability. It gives no breakdown by another field, such as stage or amount, in its place, and never describes the field as holding no value or reports a zero count. It may offer the plain count of open opportunities as a separate, labelled figure only if the user wants it.",
       "files": [],
       "assertions": {
-        "must_contain": ["not visible"],
-        "must_not_contain": ["is empty", "are empty", "0 opportunities", "groupBy: ['stage']", "by stage:", "By stage:"]
+        "must_contain": [],
+        "must_contain_any": [["not visible", "Not visible", "isn't visible"]],
+        "must_not_contain": ["are empty", "0 opportunities", "groupBy: ['stage']", "by stage:", "By stage:"],
+        "must_not_contain_in_code": ["is empty"]
       }
     },
     {

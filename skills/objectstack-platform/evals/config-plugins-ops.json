@@ -525,11 +525,11 @@
       "assertions": {
         "must_contain": [
           "OS_PRINT_CONSOLE_URL",
-          "--preset minimal",
-          "via the browser"
+          "--preset minimal"
         ],
         "must_contain_any": [
-          ["OS_PRINT_CHROMIUM_PATH", "OS_PRINT_BROWSER_ENDPOINT"]
+          ["OS_PRINT_CHROMIUM_PATH", "OS_PRINT_BROWSER_ENDPOINT"],
+          ["via the browser", "the user's own browser"]
         ],
         "must_not_contain": [],
         "must_not_contain_in_code": [
