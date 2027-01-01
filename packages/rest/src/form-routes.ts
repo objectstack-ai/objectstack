@@ -593,6 +593,8 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     // never replaced (ADR-0146 D10), so it never
                                     // answers `servedOverrideBaseOf` and this call
                                     // passes no `pairBundle` (the form call below does).
+                                    // [#46993] A translation the tenant stored does
+                                    // stand above it: the options below carry it.
                                     const patchBundles = await patchTranslationBundlesOf(p, 'object', objectSchema?.name);
                                     const packagedObject = this.packagedObjectBase(p, 'object', objectSchema?.name);
                                     objectSchema = translateMetadataDocument('object', objectSchema, bundle, {

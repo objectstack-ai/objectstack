@@ -458,9 +458,9 @@ describe('[#7230] the resolution is batched per target object, and free when unu
 
     expect((reads.findOn['crm_account'] ?? 0) - beforeAccount).toBe(0);
     expect((reads.findOn['sys_user'] ?? 0) - beforeUser).toBe(0);
-    // #6977's single-id count, unchanged by this card: the engine's ONE
-    // pre-image read and no plugin read of its own.
-    expect((reads.findOneOn['biz_deal'] ?? 0) - beforeSelf).toBe(1);
+    // #6977's single-id count, unchanged by this card: the engine's own two
+    // reads ([#47837]) and no plugin read.
+    expect((reads.findOneOn['biz_deal'] ?? 0) - beforeSelf).toBe(2);
     expect(lastSummary(storeFor)).toBe('Stage: open → won');
   });
 

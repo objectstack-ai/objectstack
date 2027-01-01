@@ -752,16 +752,16 @@ describe('[#7290] the milestone read is paid only on the transition, and only fo
     expect(delta).toEqual({ ...ZERO, sys_user: 1 });
   });
 
-  it("re-asserts #6977's own count: a single-id update still pays exactly ONE pre-image read", async () => {
+  it("re-asserts #6977's own count: a single-id update pays the engine's reads and none of the plugin's", async () => {
     const { engine, reads } = await boot();
     await seed(engine);
 
     const before = reads.findOneOn['biz_deal'] ?? 0;
     await moveStage(engine, 'deal_2', 'closed_won');
 
-    // The engine's one bound pre-image, and no plugin read of its own on the
-    // audited object — 2 → 1 stays 1, on the firing path too.
-    expect((reads.findOneOn['biz_deal'] ?? 0) - before).toBe(1);
+    // The engine's own two reads ([#47837]), and no plugin read on the audited
+    // object, on the firing path too.
+    expect((reads.findOneOn['biz_deal'] ?? 0) - before).toBe(2);
   });
 });
 

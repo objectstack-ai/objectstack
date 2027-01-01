@@ -236,12 +236,15 @@ const TimelineGanttBar = React.forwardRef<
     variant?: "default" | "success" | "warning" | "danger" | "info"
   }
 >(({ className, start = 0, width = 100, variant = "default", ...props }, ref) => {
+  // Each fill carries the text colour that reads on it (WCAG AA, 4.5:1). The
+  // fills are the same in both themes, so the text is too. The darker hover
+  // fill of blue, red and purple needs white where the resting one needs black.
   const variantClasses = {
-    default: "bg-blue-500 hover:bg-blue-600",
-    success: "bg-green-500 hover:bg-green-600",
-    warning: "bg-yellow-500 hover:bg-yellow-600",
-    danger: "bg-red-500 hover:bg-red-600",
-    info: "bg-purple-500 hover:bg-purple-600",
+    default: "bg-blue-500 hover:bg-blue-600 text-black hover:text-white",
+    success: "bg-green-500 hover:bg-green-600 text-black",
+    warning: "bg-yellow-500 hover:bg-yellow-600 text-black",
+    danger: "bg-red-500 hover:bg-red-600 text-black hover:text-white",
+    info: "bg-purple-500 hover:bg-purple-600 text-black hover:text-white",
   }
 
   return (
@@ -263,13 +266,14 @@ const TimelineGanttBar = React.forwardRef<
 })
 TimelineGanttBar.displayName = "TimelineGanttBar"
 
+// No text colour of its own: it takes the bar's, which knows the fill.
 const TimelineGanttBarContent = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("px-2 py-1 text-white text-xs font-medium truncate", className)}
+    className={cn("px-2 py-1 text-xs font-medium truncate", className)}
     {...props}
   />
 ))

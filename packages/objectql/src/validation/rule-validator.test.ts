@@ -2758,8 +2758,8 @@ describe('evaluateValidationRules — authored rule messages resolve from the bu
  * The catalog entry at `objects.<o>._validations.<rule>.message` translates
  * the PACKAGED rule. When the served rule's message diverged from the packaged
  * rule of the same name, the sentence is the tenant's own and is returned as
- * written, judged by `scalarOverridesPackagedBase` (the one comparison `/meta`
- * judges the same message by). `messages.packagedRule` is the engine's lookup
+ * written, judged by `translateObject` (the translator `/meta` serves the same
+ * message through). `messages.packagedRule` is the engine's lookup
  * into the packaged owner's declaration; absent, or answering no rule of the
  * name, there is nothing to diverge from and the catalog applies as before.
  */
@@ -2812,6 +2812,16 @@ describe('evaluateValidationRules — a tenant-rewritten rule message beats the 
   it('translates a rule the packaged object does not declare (an extension rule), under its own name', () => {
     const [err] = failing(schemaWith(REWRITE), {}, { messages: messages({ packagedRule: () => undefined }) });
     expect(err.message).toBe(ZH);
+  });
+
+  it('[#46993] shows the translation stored for the rewrite, and the rewrite where none is stored in the language', () => {
+    const own = '请选择重复频率。';
+    const translation = labelTranslation();
+    const stored = { 'zh-CN': { objects: { duly_duty: { _validations: { standing_no_frequency: { message: own } } } } } };
+    const withStored = () => ({ ...translation, options: { ...translation.options, storedBundle: stored } });
+    expect(failing(schemaWith(REWRITE), {}, { messages: messages({ packagedRule, labelTranslation: withStored }) })[0].message).toBe(own);
+    const other = () => ({ ...translation, options: { ...translation.options, storedBundle: { 'zh-CN': { objects: {} } } } });
+    expect(failing(schemaWith(REWRITE), {}, { messages: messages({ packagedRule, labelTranslation: other }) })[0].message).toBe(REWRITE);
   });
 
   it('infers nothing without a packaged base: the catalog applies, as before', () => {

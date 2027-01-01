@@ -66,6 +66,7 @@ import {
 import { useRegisteredMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry.js';
 import { readFields, type FieldEntry } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
+import { ReadOnlyReason } from './ReadOnlyReason.js';
 import { holdsSetupAccess } from '../setup/accessDirectoryRef.js';
 import { ORGANIZATION_SHARING_RULE_OBJECT } from '../metadata-admin/sharing-rule-catalog.js';
 import { audiencesFor } from '../defaultVisibilityChoices.js';
@@ -334,8 +335,13 @@ export function ObjectSettingsPanel({
     { key: 'clone',        optIn: false, labelKey: 'engine.studio.settings.capClone',        descKey: 'engine.studio.settings.capCloneDesc' },
   ];
 
+  // objectstack#46635 — on a read-only package every control here is disabled for one reason.
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
+    <ReadOnlyReason
+      reason={disabled ? t('engine.studio.pkg.readonlyHint', locale) : null}
+      label={t('engine.studio.data.tab.settings', locale)}
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto"
+    >
       <section className="rounded-lg border">
         <header className="flex items-center gap-2 border-b px-3 py-2">
           <Settings2 className="h-3.5 w-3.5" />
@@ -611,6 +617,6 @@ export function ObjectSettingsPanel({
           </div>
         </section>
       )}
-    </div>
+    </ReadOnlyReason>
   );
 }

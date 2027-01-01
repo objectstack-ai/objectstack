@@ -135,7 +135,8 @@ async function options(label: string) {
 }
 async function pick(label: string, option: string) {
   await options(label);
-  fireEvent.click(screen.getByRole('option', { name: option }));
+  // A field pick reads `Label (pointer)` (objectstack#46635); the cases name the pointer.
+  fireEvent.click(screen.getByRole('option', { name: (name) => name === option || name.endsWith(` (${option})`) }));
 }
 
 describe('Studio homeAmount editor: the record whose rate is taken over (ADR-0144 D5 as amended)', () => {
@@ -198,7 +199,7 @@ describe('Studio homeAmount editor: the record whose rate is taken over (ADR-014
   it('offers the amounts of another object once it is read, and reads this one from the draft', async () => {
     state.objects = { contract: CONTRACT };
     renderAmount(BILL());
-    await waitFor(async () => expect(await options(PICKER)).toEqual(['— The document date —', 'reverses.amount', 'contract.value']));
+    await waitFor(async () => expect(await options(PICKER)).toEqual(['— The document date —', 'Lookup (reverses.amount)', 'Lookup (contract.value)']));
     expect(state.reads).toEqual(['contract']);
   });
 

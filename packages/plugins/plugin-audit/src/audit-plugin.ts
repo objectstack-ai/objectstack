@@ -4,7 +4,7 @@ import { isServiceNotRegisteredError, type Plugin, type PluginContext } from '@o
 import {
   effectiveTenancyPosture,
   memoisedDefaultOrganizationId,
-  resolveLocalizationContext,
+  readOrganizationTextLocale,
   type TenancyPostureSource,
   type TenancyServiceResolver,
 } from '@objectstack/core';
@@ -157,19 +157,21 @@ export interface AuditPluginOptions {
    * **Precedence: host first, settings second.** When given, this resolver is
    * asked first. When it answers nothing (`undefined`, `null` or a blank
    * string), the plugin uses the locale it resolves without this option: the
-   * deployment's settings-derived `localization.locale` (ADR-0053, read
-   * through `resolveLocalizationContext`). Two faults fall back the same way,
+   * organization's language (`readOrganizationTextLocale` in
+   * `@objectstack/core`), which is the Localization setting
+   * (`localization.locale`) when somebody set it, else the app's declared
+   * `i18n.defaultLocale`. Two faults fall back the same way,
    * and neither fails the audited write: a throw (or a rejected promise), and
    * an answer that is not a well-formed BCP-47 locale tag (`zh_CN`, a
    * non-string). Each fault is logged once at `warn`. An accepted answer is
    * used in its canonical form (`zh-cn` → `zh-CN`).
    *
-   * Absent, the settings-derived locale is the only source, exactly as for a
+   * Absent, the organization's language is the only source, exactly as for a
    * plugin built without this option. The writer memoizes the answer per
    * tenant/user scope for a short TTL, so an implementation may read its own
    * storage directly. The locale only picks the message catalog: a locale the
-   * deployment's i18n service has no catalog for degrades the way a
-   * settings-derived one does, to the service's declared fallback and then to
+   * deployment's i18n service has no catalog for degrades the way the
+   * organization's own does, to the service's declared fallback and then to
    * the English literal.
    */
   getLocale?: (tenantId?: string, userId?: string) => string | undefined | Promise<string | undefined>;
@@ -206,7 +208,7 @@ export interface AuditPluginOptions {
  * The host half of the write locale ({@link AuditPluginOptions.getLocale}).
  *
  * Answers the resolver's locale when it is usable, else `undefined`, which
- * sends the caller on to the settings-derived locale. A throw is caught here
+ * sends the caller on to the organization's language. A throw is caught here
  * rather than left to the writer: the writer turns a thrown lookup into NO
  * locale (English summaries), where the host's fault should cost only the
  * host's half. Each fault is reported once per install — the writer asks per
@@ -217,7 +219,8 @@ function createHostLocaleReader(
   logger: PluginContext['logger'],
 ): (tenantId?: string, userId?: string) => Promise<string | undefined> {
   const fallsBack =
-    'activity summaries and @mention notification titles fall back to the settings-derived locale (localization.locale)';
+    "@mention and reply notification titles fall back to the organization's language "
+    + "(the Localization setting, else the app's declared i18n.defaultLocale)";
   let throwReported = false;
   let malformedReported = false;
   return async (tenantId, userId) => {
@@ -687,7 +690,7 @@ export class AuditPlugin implements Plugin {
         }
       };
       // framework#3039 — localize the collaboration notification titles to the
-      // workspace default locale (ADR-0053 `localization.locale`), and
+      // organization's language, and
       // [#26167] activity summaries to each reader's. Both seams resolve
       // lazily and tolerate absence: no i18n / no settings degrades to English.
       const getI18n = (): AuditI18nSurface | undefined => {
@@ -699,7 +702,7 @@ export class AuditPlugin implements Plugin {
       };
       // The host's resolver, when given, is asked first (`getLocale` on
       // AuditPluginOptions documents the precedence); without a usable answer
-      // the settings-derived locale below decides, as it does with no option.
+      // the organization's language below decides, as it does with no option.
       const readHostLocale = this.options.getLocale
         ? createHostLocaleReader(this.options.getLocale, ctx.logger)
         : undefined;
@@ -708,14 +711,26 @@ export class AuditPlugin implements Plugin {
           const hostLocale = await readHostLocale(tenantId, userId);
           if (hostLocale !== undefined) return hostLocale;
         }
-        let settings: unknown;
+        // The platform's one reader of the ladder: the setting somebody set,
+        // else the app's declared `i18n.defaultLocale`. ⛔ Not
+        // `resolveLocalizationContext().locale`, which answers the `en-US`
+        // placeholder where nobody set a language, over a `zh-CN` app default.
         try {
-          settings = ctx.getService('settings');
-        } catch {
-          settings = undefined;
+          return await readOrganizationTextLocale((name) => ctx.getService(name), tenantId);
+        } catch (err) {
+          // A settings read that failed must not cost the notification: it is
+          // said, and the app's declared default answers, as the messaging
+          // service does for the same read.
+          ctx.logger.warn(
+            'AuditPlugin: the organization language setting (localization.locale) could not be read — '
+              + "@mention and reply notification titles use the app's declared default language",
+            { err: err instanceof Error ? err.message : String(err) },
+          );
+          return readOrganizationTextLocale(
+            (name) => (name === 'settings' ? undefined : ctx.getService(name)),
+            tenantId,
+          );
         }
-        const { locale } = await resolveLocalizationContext({ ql: engine, settings, organizationId: tenantId, userId });
-        return locale;
       };
       // [ADR-0131 D9] The organization an activity row about an org-less record
       // derives: the `tenancy` service's Default Organization under `single`,
