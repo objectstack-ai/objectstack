@@ -362,7 +362,7 @@ export function PeoplePicker({
 
   // --- selection state (full records so the tray can show avatar + name) ---
   const [selectedRecords, setSelectedRecords] = useState<any[]>([]);
-  const seededRef = useRef(false);
+  const [seeded, setSeeded] = useState(false);
   // On open, valueQuery.loading is still false for one render (its fetch is
   // kicked off in an effect that runs after this one), so an eager seed would
   // read an empty recordsById, seed nothing, and lock — wiping an existing
@@ -371,7 +371,7 @@ export function PeoplePicker({
 
   useEffect(() => {
     if (!open) {
-      seededRef.current = false;
+      setSeeded(false);
       sawSeedLoadingRef.current = false;
       setSelectedRecords([]);
     }
@@ -379,9 +379,9 @@ export function PeoplePicker({
 
   // Seed the tray from the current value once its records resolve (once per open).
   useEffect(() => {
-    if (!open || seededRef.current) return;
+    if (!open || seeded) return;
     if (valueIds.length === 0) {
-      seededRef.current = true;
+      setSeeded(true);
       return;
     }
     if (valueQuery.loading) {
@@ -390,10 +390,10 @@ export function PeoplePicker({
     }
     // The seed fetch hasn't started yet this open — wait for it before locking.
     if (!sawSeedLoadingRef.current) return;
-    const seeded = valueIds.map(id => recordsById.get(String(id))).filter(Boolean);
-    setSelectedRecords(seeded);
-    seededRef.current = true;
-  }, [open, valueIds, valueQuery.loading, recordsById]);
+    const held = valueIds.map(id => recordsById.get(String(id))).filter(Boolean);
+    setSelectedRecords(held);
+    setSeeded(true);
+  }, [open, seeded, valueIds, valueQuery.loading, recordsById]);
 
   const selectedIds = useMemo(
     () => new Set(selectedRecords.map(r => String(getPersonId(r, idField)))),
@@ -537,8 +537,8 @@ export function PeoplePicker({
       return;
     }
     // A pick adds to the selection, so it also waits until the held people are in it.
-    const seeding = multiple && !seededRef.current;
-    if (query.loading || query.answeredSearch !== query.search || targetSchemaPending || seeding) return;
+    if (multiple && !seeded) return;
+    if (query.loading || query.answeredSearch !== query.search || targetSchemaPending) return;
     enteredText.current = null;
     const fit = soleFit(
       query.search,
