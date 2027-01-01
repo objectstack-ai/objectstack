@@ -156,3 +156,60 @@ describe('[#46589] the install result names a permission set the update left gra
     expect(within(note).queryByTestId('closed-sets-open')).toBeNull();
   });
 });
+
+/** objectstack#44414 — the flows whose short address the install ended, from the same list. */
+describe('the install result says which flow\'s short address the install ended', () => {
+  const ENDED = { rule: 'flow-bare-address-ended', severity: 'warning', message: 'English for the CLI.', hint: '', userMessage: 'The short address no longer works.' };
+
+  it('the server\'s sentence, once per flow, and nothing of another rule', async () => {
+    await install(succeeded([OTHER, ENDED, { ...ENDED, userMessage: 'Nor does this one.' }]));
+    const note = await screen.findByTestId('flow-addresses-ended');
+    expect([...note.querySelectorAll('p')].map((p) => p.textContent)).toEqual([ENDED.userMessage, 'Nor does this one.']);
+    expect(screen.queryByTestId('closed-sets')).toBeNull();
+  });
+
+  it('CONTROL: an answer with no such advisory draws none', async () => {
+    await install(succeeded([OTHER]));
+    expect(await screen.findByText(/marketplace\.install\.localSuccess/)).toBeInTheDocument();
+    expect(screen.queryByTestId('closed-sets')).toBeNull();
+  });
+
+  it('an update stopped for another access finding says it in the confirm, apart from what is confirmed', async () => {
+    await install({ status: 409, body: { success: false, error: {
+      code: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED', message: 'stopped',
+      details: { findingSet: 'token_1', findings: [{ kind: 'orphan', describe: 'Another finding.' }], advisories: [closed(1)] },
+    } } });
+    const findings = await screen.findByTestId('access-upgrade-findings');
+    expect(within(findings).getAllByTestId('access-upgrade-finding').map((li) => li.textContent)).toEqual(['Another finding.']);
+    const note = within(findings).getByTestId('closed-sets');
+    expect(note).toHaveTextContent('«marketplace.install.closedSets.pending»');
+    expect(note).toHaveTextContent('«marketplace.install.closedSets.holders|1»');
+    expect(within(note).queryByTestId('closed-sets-open')).toBeNull();
+  });
+});
+
+/** objectstack#44414 — the flows whose short address the install ended, from the same list. */
+describe('the install result says which flow\'s short address the install ended', () => {
+  const ENDED = { rule: 'flow-bare-address-ended', severity: 'warning', message: 'English for the CLI.', hint: '', userMessage: 'The short address no longer works.' };
+
+  it('the server\'s sentence, once per flow, and nothing of another rule', async () => {
+    await install(succeeded([OTHER, ENDED, { ...ENDED, userMessage: 'Nor does this one.' }]));
+    const note = await screen.findByTestId('flow-addresses-ended');
+    expect([...note.querySelectorAll('p')].map((p) => p.textContent)).toEqual([ENDED.userMessage, 'Nor does this one.']);
+    expect(screen.queryByTestId('closed-sets')).toBeNull();
+  });
+
+  it('on a copy\'s result too', async () => {
+    await install({ status: 200, body: { success: true, data: {
+      installMode: 'unmanaged', manifestId: 'com.acme.psa', version: '2.0.0', versionId: 'ver_2', installedAt: '2026-12-28T00:00:00Z',
+      installedFrom: { packageId: 'com.acme.psa' }, targetPackageId: 'app.psa', namespace: 'psa', copiedCount: 1, copied: [], strippedLocks: [], advisories: [ENDED],
+    } } });
+    expect(await screen.findByTestId('flow-addresses-ended')).toHaveTextContent(ENDED.userMessage);
+  });
+
+  it('CONTROL: an answer with no such advisory draws none', async () => {
+    await install(succeeded([OTHER]));
+    expect(await screen.findByText(/marketplace\.install\.localSuccess/)).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-addresses-ended')).toBeNull();
+  });
+});

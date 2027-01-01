@@ -165,3 +165,17 @@ describe('the catalog page\'s org install lists the addresses the app opens with
     expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
   });
 });
+
+/** objectstack#44414 — the flows whose short address the install ended, from the answer's `advisories`. */
+describe('the catalog page\'s org install says which flow\'s short address it ended', () => {
+  it('the server\'s sentence, under the installed sentence', async () => {
+    await boot({
+      ...MANAGED, hotLoaded: true,
+      advisories: [{ rule: 'flow-bare-address-ended', severity: 'warning', message: 'English for the CLI.', hint: '', userMessage: 'The short address no longer works.' }],
+    });
+    await installFromOrgCard();
+
+    expect((await screen.findByTestId('flow-addresses-ended')).textContent).toBe('The short address no longer works.');
+    expect(screen.getByText('«marketplace.org.installed»')).toBeInTheDocument();
+  });
+});
