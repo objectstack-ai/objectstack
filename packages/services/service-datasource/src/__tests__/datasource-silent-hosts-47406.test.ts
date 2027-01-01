@@ -566,7 +566,10 @@ describe('[#47568] the default datasource of a package, through the real plugins
     await boot.begun(2);
     boot.gates[1].open();
     await on;
-    for (const name of OBJECTS) await expect(boot.read(name)).resolves.toEqual([]);
+    for (const name of OBJECTS) {
+      expect(boot.ql.getDriverForObject(name)).toBe(boot.ql.getDriverByName('ledger'));
+      await expect(boot.read(name)).resolves.toEqual([]);
+    }
   });
 
   it('[#47676] no request reaches the default database in the moment the pool is taken out', async () => {
@@ -593,6 +596,10 @@ describe('[#47568] the default datasource of a package, through the real plugins
     await refusedEverywhere(boot);
     boot.ql.registerApp({ id: 'com.example.late', name: 'Late', version: '1.0.0', type: 'app', defaultDatasource: 'ledger', objects: [object('late_note')] } as never);
     await expect(boot.write('late_note', { title: 'x' })).rejects.toMatchObject(off);
+    // Bound by name, in a package without a default datasource.
+    boot.ql.registerApp({ id: 'com.example.named', name: 'Named', version: '1.0.0', type: 'app', objects: [object('named_note', { datasource: 'ledger' })] } as never);
+    await expect(boot.read('named_note')).rejects.toMatchObject(off);
+    await expect(boot.write('named_note', { title: 'x' })).rejects.toMatchObject(off);
   });
 
   it('[#47676] created switched off: refused from that moment', async () => {
@@ -606,14 +613,14 @@ describe('[#47568] the default datasource of a package, through the real plugins
     await refusedEverywhere(boot);
   });
 
-  it.each<[string, () => Promise<Awaited<ReturnType<typeof prepare>>>, string[]]>([
+  it.each<[string, () => Promise<Awaited<ReturnType<typeof prepare>>>, string[], string]>([
     // The platform package is on it while it serves, and only then.
-    ['it serves', serving, ['fx_user', 'led_note', 'map_note']],
+    ['it serves', serving, ['fx_user', 'led_note', 'map_note'], "'com.example.led', 'com.objectstack.fx'"],
     ['it is switched off', async () => {
       const boot = await serving();
       await boot.admin.updateDatasource('ledger', { active: false });
       return boot;
-    }, OBJECTS],
+    }, OBJECTS, "'com.example.led'"],
     ['its connect failed', async () => {
       const { factory, begun, gates } = gatedFactory();
       const boot = await prepare(factory, [stored('ledger')], apps);
@@ -622,11 +629,12 @@ describe('[#47568] the default datasource of a package, through the real plugins
       gates[0].refuse(new Error('refused'));
       await started;
       return boot;
-    }, OBJECTS],
-  ])('[#47676] a delete while %s is refused, naming the objects it holds', async (_label, arrange, objects) => {
+    }, OBJECTS, "'com.example.led'"],
+  ])('[#47676] a delete while %s is refused, naming the objects it holds and the package', async (_label, arrange, objects, packages) => {
     const { admin, ql } = await arrange();
     await expect(admin.removeDatasource('ledger')).rejects.toMatchObject({
       status: 400,
+      message: `Cannot remove datasource 'ledger': ${objects.length} object(s) are still bound to it. It is the default datasource of package ${packages}.`,
       details: { reason: 'objects_bound', count: objects.length, objects },
     });
     expect(ql.resolveEffectiveDatasource('led_note')).toBe('ledger');

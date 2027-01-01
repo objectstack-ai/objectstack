@@ -517,11 +517,13 @@ and the datasource shows `error`.
 
 **Switching the datasource off in Setup** refuses the package's objects with the same `503`, also
 after a restart and for a package installed later. Switch it on again to bring them back. A
-datasource declared in code with `active: false` is not connected and refuses nothing.
+datasource declared in code with `active: false` is not connected, and the package's objects stay
+in the main database.
 
 **Deleting the datasource in Setup** is refused while it holds objects: those that name it, those
 a `datasourceMapping` rule places there, and those of a package that names it as its
-`defaultDatasource`. The refusal lists them.
+`defaultDatasource`. The refusal lists them and names that package. To delete it, first uninstall
+the package, or change the rule or the objects that name it.
 
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is

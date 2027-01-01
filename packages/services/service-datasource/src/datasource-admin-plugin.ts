@@ -479,18 +479,17 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // ones the metadata listing binds to it by name, and the ones the engine has
     // there, which a mapping rule or a package's `defaultDatasource` may have
     // placed (`datasource-placed-objects.ts`).
-    const boundTo = async (datasource: string): Promise<Array<{ name?: unknown }>> => {
+    const boundTo = async (datasource: string): Promise<Array<{ name?: unknown; defaultOf?: string }>> => {
       const metadata = metadataOf();
       const objects = ((await metadata?.listObjects?.()) ??
         (await metadata?.list('object')) ??
         []) as Array<{ name?: unknown; datasource?: string }>;
-      const named = objects.filter((o) => o?.datasource === datasource);
+      const named = objects.filter((o) => o?.datasource === datasource).map(({ name }) => ({ name }));
       const names = new Set(named.map((o) => o.name));
       return [
         ...named,
         ...objectsPlacedOn(safeGetService<PlacementEngineLike>(ctx, 'objectql'), datasource)
-          .filter((name) => !names.has(name))
-          .map((name) => ({ name })),
+          .filter(({ name }) => !names.has(name)),
       ];
     };
 
@@ -622,8 +621,10 @@ export class DatasourceAdminServicePlugin implements Plugin {
           .map((o) => o.name)
           .filter((n): n is string => typeof n === 'string')
           .sort();
+        const packages = [...new Set(bound.flatMap((o) => o.defaultOf ?? []))].sort();
+        const defaultOf = packages.length > 0 ? { defaultOf: packages } : {};
         if (typeof metadata?.listDiagnosed !== 'function') {
-          return { count, degraded: false, errors: [], objects: names };
+          return { count, degraded: false, errors: [], objects: names, ...defaultOf };
         }
         const diagnosed = await metadata.listDiagnosed('object');
         return {
@@ -631,6 +632,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
           degraded: diagnosed?.degraded === true,
           errors: Array.isArray(diagnosed?.errors) ? diagnosed.errors : [],
           objects: names,
+          ...defaultOf,
         };
       },
 
@@ -718,10 +720,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // per call for the same reason every other seam here resolves lazily.
       convergePool: (name) => this.convergePool(ctx, name, engineOf),
       // The resync's address list: the SHARED store's rows (the read
-      // `convergePool` makes), plus the pools this replica built — a pool
-      // whose row was deleted during an outage has no row left to name it.
+      // `convergePool` makes), plus the pools this replica built and the
+      // datasources it refuses as switched off — one whose row was deleted
+      // during an outage has no row left to name it.
       listConvergeNames: async () => {
-        const names = new Set<string>(this.livePoolRecords.keys());
+        const names = new Set<string>([...this.livePoolRecords.keys(), ...this.switchedOff]);
         for (const row of await findEnvironmentRows(engineOf())) {
           const name = (row as { name?: unknown }).name;
           if (typeof name === 'string' && name.length > 0) names.add(name);

@@ -34,16 +34,21 @@ export function owningManifestOf(
   return owner === undefined ? undefined : engine?.registry?.getPackage?.(owner)?.manifest;
 }
 
-/** The names of the objects that are on `datasource` because it, a rule or their package says so. */
-export function objectsPlacedOn(engine: PlacementEngineLike | undefined, datasource: string): string[] {
+/** An object a datasource holds, with the package whose `defaultDatasource` alone puts it there. */
+export interface PlacedObject {
+  name: string;
+  defaultOf?: string;
+}
+
+/** The objects that are on `datasource` because they, a rule or their package say so. */
+export function objectsPlacedOn(engine: PlacementEngineLike | undefined, datasource: string): PlacedObject[] {
   const objects = (engine?.registry?.getAllObjects?.() ?? []) as Array<{ name?: unknown; datasource?: unknown }>;
   return objects.flatMap((object) => {
     const { name } = object;
     if (typeof name !== 'string' || engine?.resolveEffectiveDatasource?.(name) !== datasource) return [];
-    return object.datasource === datasource
-      || engine.resolveMappedDatasource?.(name) === datasource
-      || owningManifestOf(engine, name)?.defaultDatasource === datasource
-      ? [name]
+    if (object.datasource === datasource || engine.resolveMappedDatasource?.(name) === datasource) return [{ name }];
+    return owningManifestOf(engine, name)?.defaultDatasource === datasource
+      ? [{ name, defaultOf: engine.registry?.getObjectOwner?.(name)?.packageId }]
       : [];
   });
 }

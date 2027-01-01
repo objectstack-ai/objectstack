@@ -100,16 +100,17 @@ describe('[#47568] a start of an app whose package names its own default datasou
         name: 'ledger', type: 'datasource', scope: 'platform', state: 'active', version: 1,
         metadata: JSON.stringify({ name: 'ledger', label: 'Ledger', schemaMode: 'managed', ...SQLITE, active: false }),
       }, asSystem);
+      // Gone, so that a seed of the second start would show.
+      await query(first.main, 'DELETE FROM led_note');
       await kernels.pop()?.shutdown?.();
 
       const { main, ql, admin } = await boot(undefined, {}, file);
       const refused = { code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', message: expect.stringContaining('switched off') };
       await expect(ql.find('led_note', asSystem)).rejects.toMatchObject(refused);
       await expect(ql.insert('led_note', { title: 'new' }, asSystem)).rejects.toMatchObject(refused);
-      // What the first start wrote there, when no datasource had the name.
-      expect(await titles(main)).toEqual(['seed']);
+      expect(await titles(main)).toEqual([]);
       await expect(admin.removeDatasource('ledger')).rejects.toMatchObject({
-        status: 400, details: { reason: 'objects_bound', count: 1, objects: ['led_note'] },
+        status: 400, message: expect.stringContaining("package 'com.example.led'"), details: { reason: 'objects_bound', count: 1, objects: ['led_note'] },
       });
     } finally {
       await kernels.pop()?.shutdown?.();

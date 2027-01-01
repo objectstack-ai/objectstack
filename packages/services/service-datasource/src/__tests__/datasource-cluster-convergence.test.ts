@@ -752,6 +752,21 @@ describe('resyncDatasourceMutationPubSub() — signals lost in a cluster outage 
     expect(c.peer.evicted).toContain('analytics');
   });
 
+  it('[#47676] a DELETE of a switched-off one whose signal was lost: the peer stops refusing the name on the resync', async () => {
+    const c = await makeCluster({ seed: [seeded] });
+    await c.writer.service.updateDatasource('analytics', { active: false });
+    await vi.waitFor(() => expect(c.peer.unavailable.has('analytics')).toBe(true));
+    const outage = lossy(c);
+    outage.down = true;
+    await c.writer.service.removeDatasource('analytics');
+    outage.down = false;
+    await settle();
+    expect(c.peer.unavailable.has('analytics')).toBe(true);
+
+    await c.peer.service.resyncDatasourceMutationPubSub();
+    expect(c.peer.unavailable.has('analytics')).toBe(false);
+  });
+
   it('a CREATE whose signal was lost: the peer is pool-less, then builds it from its own read on the resync', async () => {
     const c = await makeCluster();
     const outage = lossy(c);
