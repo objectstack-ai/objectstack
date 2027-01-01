@@ -45,6 +45,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { completeFilterContext } from './engine-middleware-and-context.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
+import { isExternalDriverFloor } from './external-driver-floor.js';
 import { expandSearchToFilter, normalizeSearch, resolveSearchFields } from './search-filter.js';
 import { FindHookResultNotArrayError } from './find-hook-result-shape.js';
 import { FindOneHookResultNotRecordError, isFindOneResultShape } from './verb-hook-result-shape.js';
@@ -178,8 +179,9 @@ export class FindFacet {
    *
    * Field resolution is server-side (declared `searchableFields` →
    * auto-default); the optional `searchFields` override is intersected with the
-   * allowed set, never widened. All drivers already execute `$or`/`$icontains`,
-   * so this needs no driver changes.
+   * allowed set, never widened. All drivers already execute `$or`/`$icontains`;
+   * the one comparand that is not text, the digits of a `phone` field, goes only
+   * to a driver that declares `supports.phoneDigitsMatch`.
    *
    * [#29394] A resolved field whose declared type can never hold a string (the
    * #15661 door's verdict) gets no clause — `expandSearchToFilter` skips it —
@@ -191,7 +193,7 @@ export class FindFacet {
    * would hand the driver a key it does not read, which is the same silent drop
    * one layer down.
    */
-  static async expandSearchOnAst(this: Pick<FindHost, 'middlewares' | 'resolveSearchQueryableFields'>, ast: QueryAST, schema: ServiceObject | undefined, context: ExecutionContext | undefined): Promise<void> {
+  static async expandSearchOnAst(this: Pick<FindHost, 'getDriver' | 'middlewares' | 'resolveSearchQueryableFields'>, ast: QueryAST, schema: ServiceObject | undefined, context: ExecutionContext | undefined): Promise<void> {
     // The `$search`/`$searchFields` OData spellings are NOT read here: the
     // protocol layer normalizes them to the bare keys before the engine
     // (protocol.ts findData), and a direct engine call carrying one is an
@@ -273,7 +275,13 @@ export class FindFacet {
       const withheldFields = searching
         ? await FindFacet.resolveSearchWithheldFields(this.middlewares, ast, expandOptions, context)
         : undefined;
-      const searchFilter = expandSearchToFilter(raw, { ...expandOptions, queryableFields, withheldFields });
+      // The driver this read goes to decides whether a `phone` field is matched
+      // by its digits or as plain text (`DriverCapabilities.phoneDigitsMatch`).
+      // Behind the external driver floor the engine evaluates the filter again in
+      // memory, where the comparand is not text and is refused: plain text there.
+      const driver = searching ? this.getDriver(ast.object) : undefined;
+      const matchesPhoneDigits = driver?.supports?.phoneDigitsMatch === true && !isExternalDriverFloor(driver);
+      const searchFilter = expandSearchToFilter(raw, { ...expandOptions, queryableFields, withheldFields, matchesPhoneDigits });
       if (searchFilter) {
         ast.where = ast.where ? { $and: [ast.where, searchFilter] } : searchFilter;
       } else if (normalizeSearch(raw).query.trim()) {

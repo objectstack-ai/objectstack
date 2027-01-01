@@ -86,11 +86,13 @@ don't exercise, silently breaks at runtime." Point this at *your* app.
 > verify's writes fires) goes where the app sends it, as under
 > `objectstack dev`. A declared MANAGED datasource (or one that declares no
 > `schemaMode`) is never connected to the database it names, on any engine
-> the platform ships (`mongodb` included): verify builds it as a fresh
-> in-memory store of the same kind as its own default store (a `memory`
-> datasource gets a fresh memory store), so its objects are exercised by every
+> the platform opens: verify builds it as a fresh
+> in-memory SQLite store, whichever engine the run's own store is, so its objects are
+> exercised by every
 > derived family and every write to them, the app's seed, hooks and flows
-> included, stays in memory. A managed datasource on a driver id the platform
+> included, stays in memory. A datasource on `mongodb` or on the in-memory
+> driver, which the platform no longer opens, gets no stand-in: it is refused as
+> `objectstack start` refuses it. A managed datasource on a driver id the platform
 > does not ship (a plugin's, or a misspelling) cannot be stood in: `objectstack
 > verify` refuses to boot while one is declared, naming the datasource and the
 > driver id, and exits non-zero. It refuses the same way when a plugin

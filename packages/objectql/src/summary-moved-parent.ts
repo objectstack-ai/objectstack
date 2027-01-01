@@ -50,6 +50,15 @@
  * A write that no roll-up reads asks nothing and sends what it sent before. So
  * does an update by id that names no link: its answer names the parent.
  *
+ * ## Two writes over the same rows
+ *
+ * [#47657] The locked read takes its rows in id order, and a write by condition
+ * in the order of its plan, so the write must reach no row the read does not
+ * hold: two writes could wait for each other. Where the read found none, none
+ * is written ({@link ParentMovingWrite.unmatched}). Past the ids one statement
+ * binds the condition runs alone, and may meet a row that came to match since.
+ * If the database then ends this write, its unit is run again.
+ *
  * ## What it does not see
  *
  * An update by id that names the parent the first read found, on a driver
@@ -62,7 +71,7 @@ import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import type { IDataDriver } from '@objectstack/core';
 import { beginUnit } from './begin-unit.js';
 import { isFederatedObject } from './federated-object.js';
-import { reachOf } from './predicate-write-rows.js';
+import { reachOf, runUnitAgain } from './predicate-write-rows.js';
 
 type Row = Record<string, unknown>;
 
@@ -91,16 +100,22 @@ export interface ParentMovingWrite<T> {
    * found. Left out where the driver cannot compare, or for a stand-in of it.
    */
   compare?: (links: Readonly<Row>) => Promise<T | undefined>;
+  /**
+   * [#47657] The answer of a write by condition that finds no row. Given, no
+   * statement is sent where the locked read found none: a row that comes to
+   * match right then is left as it is, as if it had come after this write.
+   */
+  unmatched?: T;
 }
 
 /**
  * Run `write`, and note the parents its rows had when it landed if it moves one
  * of them, or if the caller asks for them ({@link ParentMovingWrite.every}). `write` gets the target and the driver options its statement must
  * use. The target then names the rows that were noted and no other, so none
- * that came to match in between is moved unseen. Where the read finds no row,
- * or more than `idLimit`, or rows it cannot name by id (`reachOf`), the
- * condition runs alone, and a row that comes to match right then is moved and
- * not noted.
+ * that came to match in between is moved unseen. Where the read finds more than
+ * `idLimit` rows, or rows it cannot name by id (`reachOf`), or none and without
+ * a lock, the condition runs alone, and a row that comes to match right then is
+ * moved and not noted.
  */
 export async function writeNotingParents<T>(
   w: ParentMovingWrite<T>,
@@ -127,6 +142,7 @@ export async function writeNotingParents<T>(
     )) ?? []) as Row[];
     // One by one: a call that spreads the rows of a large write runs out of stack.
     for (const row of rows) w.noted.push(row);
+    if (lockRows && rows.length === 0 && w.unmatched !== undefined) return w.unmatched;
     return write(reachOf(target, rows, w.schema, w.idLimit), options);
   };
   const locks = driver.supports?.lockRows === true && !isFederatedObject(w.schema);
@@ -134,17 +150,10 @@ export async function writeNotingParents<T>(
   if (!locks || !driverSupportsTransactions(driver)) return noteAndWrite(driverOptions, false);
   // As in `reference-row-lock.ts`: only the driver's own statements run in it,
   // so there is no engine work to enrol.
-  const transaction = await beginUnit(driver);
-  let answer: T;
-  try {
-    answer = await noteAndWrite({ ...driverOptions, transaction } as DriverOptions, true);
-    await driver.commit(transaction);
-  } catch (error) {
-    // The write's own error is the answer; a failed rollback adds nothing to it.
-    await driver.rollback(transaction).catch(() => undefined);
-    throw error;
-  }
-  return answer;
+  return runUnitAgain(driver, () => beginUnit(driver), (transaction) => {
+    w.noted.length = 0;
+    return noteAndWrite({ ...driverOptions, transaction } as DriverOptions, true);
+  });
 }
 
 /** Does the payload give one of the rows read another parent? */

@@ -8,16 +8,21 @@
 // harness header, and ruling A of the composition rule in `bootStack`). This
 // module extends the same swap to every datasource the app DECLARES whose
 // schema ObjectStack manages: such a datasource is built as a fresh in-memory
-// store of the kind verify's own default store is, never as its real
+// SQLite store, as verify's own default store is, never as its real
 // connection, so a write verify derives for an object bound to it — or any
 // other write that reaches it during the run, the app's seed, hooks and flows
 // included — lands in memory and dies with the kernel.
 //
-// Every engine the platform ships has a stand-in ({@link managedStandInEngine}):
-// `memory` gets a fresh memory store, and every other one — the SQL engines and
-// `mongodb` alike — gets the default store's engine. "Ships" is one reading,
+// Every engine the platform opens has a stand-in ({@link hasManagedStandIn}),
+// and it is the same one for all of them. "Ships" is one reading,
 // `resolveDriverId` from `@objectstack/spec`: the ids the default driver
 // factory `objectstack dev` builds with answers `supports()` for.
+//
+// A datasource on a RETIRED driver (`mongodb`, `memory`) gets none. The app does
+// not start on it, so a stand-in would report as working what `objectstack
+// start` refuses. It goes to the real factory, which opens nothing and refuses
+// it with the sentence every other door says; the connection service then stops
+// or starts the boot by its ADR-0062 D5 rule, as it does outside verify.
 //
 // A managed datasource on a driver id the platform does NOT ship (a plugin's)
 // has no stand-in and cannot get one here: the plugin constructs its driver
@@ -33,7 +38,7 @@
 // declares. So `bootStack` also mounts {@link createManagedDatasourceDriverGuard}
 // first, which refuses the boot when a driver verify's factory did not build
 // is registered under a managed datasource's name while verify's stand-in does
-// not hold that name, a shipped id (`mongodb`, `postgres`, …) included: before
+// not hold that name, a shipped id (`mysql`, `postgres`, …) included: before
 // any plugin starts for a `driver.*` service, and at the engine's
 // `registerDriver` for anything registered after that. Once the stand-in holds
 // the name, the engine keeps it and discards a later driver, so that boot runs
@@ -58,7 +63,7 @@
 // the boot refusal judges "managed" on the same reader too.
 
 import { resolveDriverId } from '@objectstack/spec/data';
-import { resolveDatasourceSchemaMode } from '@objectstack/service-datasource';
+import { resolveDatasourceSchemaMode, retiredDatabaseDriverOf } from '@objectstack/service-datasource';
 import { declaredCollection } from './artifact-collections.js';
 import type {
   DatasourceConnectionSpec,
@@ -67,28 +72,22 @@ import type {
 } from '@objectstack/service-datasource';
 
 /**
- * The in-memory engine a stand-in is built on: the default store's own
- * (`BootOptions.databaseDriver`), and `sqlite-wasm` when that is `postgres`.
+ * The engine every stand-in is built on: in-memory SQLite, the default of
+ * `BootOptions.databaseDriver`. ⛔ Never `postgres` when the default store is: a
+ * stand-in is built with no connection of its own, so `pg` would connect it to
+ * whatever PGHOST names.
  */
-export type VerifyStoreEngine = 'sqlite-wasm' | 'memory';
+const STAND_IN_ENGINE = 'sqlite-wasm';
 
 /**
- * The in-memory engine verify builds in place of a MANAGED datasource on
- * `driver`, or `undefined` when the platform does not ship that driver id.
- *
- * A `memory` datasource gets a fresh memory store with no persistence; every
- * other shipped engine — the SQL engines and `mongodb` — gets the default
- * store's engine, as verify's own `default` does. `undefined` is a driver id a
- * plugin supplies: verify refuses to boot while a managed datasource names one
- * ({@link unstandableManagedDatasources}).
+ * Whether verify can build an in-memory store in place of a MANAGED datasource
+ * on `driver`: the platform ships that driver id. (A retired one is shipped by
+ * this reading, and refused by the factory instead, in its own words.) `false` is a driver id a
+ * plugin supplies, and verify refuses to boot while a managed datasource names
+ * one ({@link unstandableManagedDatasources}).
  */
-export function managedStandInEngine(
-  driver: unknown,
-  defaultStore: VerifyStoreEngine,
-): VerifyStoreEngine | undefined {
-  const kind = resolveDriverId(driver);
-  if (kind === undefined) return undefined;
-  return kind === 'memory' ? 'memory' : defaultStore;
+export function hasManagedStandIn(driver: unknown): boolean {
+  return resolveDriverId(driver) !== undefined;
 }
 
 /**
@@ -145,7 +144,7 @@ function managedDeclaredDatasources(config: unknown): UnstandableManagedDatasour
  */
 export function unstandableManagedDatasources(config: unknown): UnstandableManagedDatasource[] {
   return managedDeclaredDatasources(config).filter(
-    (ds) => managedStandInEngine(ds.driver, 'sqlite-wasm') === undefined,
+    (ds) => !hasManagedStandIn(ds.driver),
   );
 }
 
@@ -272,7 +271,7 @@ function ownDriverName(driver: unknown): string | undefined {
  * id, so verify's factory is never asked. A plugin that puts a driver of its
  * own under a managed datasource's name before verify's stand-in is
  * registered would run the datasource on that driver, a SHIPPED id
- * (`mongodb`, `postgres`, …) included. The guard refuses that boot, naming the
+ * (`mysql`, `postgres`, …) included. The guard refuses that boot, naming the
  * datasource and its declared driver id, at two points:
  *
  * - Its `start()`, the first of the boot. The kernel initialises every plugin
@@ -389,8 +388,6 @@ export function createManagedDatasourceDriverGuard(
 export interface VerifyDatasourceDriverFactoryOptions {
   /** The factory `objectstack dev` builds declared datasources with. */
   real: IDatasourceDriverFactory;
-  /** The engine of verify's own default store. */
-  defaultStore: VerifyStoreEngine;
   /** Where each stand-in's engine driver is recorded for the guard ({@link createManagedDatasourceDriverGuard}). */
   standIns?: ManagedStandInLedger;
 }
@@ -416,21 +413,22 @@ export function createVerifyDatasourceDriverFactory(
     create(spec: DatasourceConnectionSpec): Promise<DatasourceDriverHandle> | DatasourceDriverHandle {
       // The one reader derive decides on too: what this keeps real, derive withholds.
       if (!isManagedDatasource(spec)) return opts.real.create(spec);
-      const engine = managedStandInEngine(spec.driver, opts.defaultStore);
+      // No stand-in for a retired driver: the real factory refuses it, opening nothing.
+      if (retiredDatabaseDriverOf(spec.driver) !== undefined) return opts.real.create(spec);
       // A plugin's driver id: `bootStack` refuses such a boot before composing,
       // and the connection service never asks a factory whose `supports()` is
       // false for it. Any other caller is refused the same way, never handed a
       // real connection.
-      if (engine === undefined) {
+      if (!hasManagedStandIn(spec.driver)) {
         throw new Error(
           unstandableManagedDatasourceRefusal([{ name: spec.name ?? '(unnamed)', driver: spec.driver }]),
         );
       }
       const built = opts.real.create({
         ...(spec.name !== undefined ? { name: spec.name } : {}),
-        driver: engine,
+        driver: STAND_IN_ENGINE,
         schemaMode: 'managed',
-        config: engine === 'memory' ? {} : { filename: ':memory:' },
+        config: { filename: ':memory:' },
       });
       const { standIns } = opts;
       const name = spec.name;

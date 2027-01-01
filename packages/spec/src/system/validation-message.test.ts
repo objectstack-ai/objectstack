@@ -8,6 +8,8 @@ import {
   renderValidationMessage,
   validationMessageTranslationKey,
 } from './validation-message';
+import { resolveBundleLocale } from './i18n-resolver';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales';
 
 /**
  * #3957 — the write path's built-in messages were hardcoded English templates
@@ -19,10 +21,20 @@ import {
 describe('validation message catalog — completeness', () => {
   const en = BUILTIN_VALIDATION_MESSAGES[VALIDATION_MESSAGE_FALLBACK_LOCALE];
 
-  it('ships the four platform locales', () => {
-    expect(Object.keys(BUILTIN_VALIDATION_MESSAGES).sort()).toEqual(
-      ['en', 'es-ES', 'ja-JP', 'zh-CN'],
-    );
+  /**
+   * The platform's language list, not a list written here: a language added to
+   * it turns this red until its sentences exist. The key a request reaches must
+   * be of the SAME table language. Without that, a missing `zh-Hant` would pass
+   * on `zh-CN`, which the locale ladder answers when a table has no Traditional key.
+   */
+  it.each(PLATFORM_LOCALE_TAGS)('the platform language %s has a catalog of its own', (tag) => {
+    const key = resolveBundleLocale(BUILTIN_VALIDATION_MESSAGES, tag);
+    expect(key === undefined ? undefined : platformLocaleTagOf(key)).toBe(tag);
+  });
+
+  it('holds no language the platform does not list, and none twice', () => {
+    const tags = Object.keys(BUILTIN_VALIDATION_MESSAGES).map((key) => platformLocaleTagOf(key));
+    expect([...tags].sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
   });
 
   /**
@@ -35,6 +47,25 @@ describe('validation message catalog — completeness', () => {
     const expected = Object.keys(en).sort();
     for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
       expect(Object.keys(catalog).sort(), `locale ${locale}`).toEqual(expected);
+    }
+  });
+
+  const holesOf = (template: string) =>
+    [...new Set([...template.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map(([, name]) => name))].sort();
+
+  it('every locale fills the same placeholders as the English sentence', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
+      for (const [key, template] of Object.entries(catalog)) {
+        expect(holesOf(template), `${locale}.${key}`).toEqual(holesOf(en[key]));
+      }
+    }
+  });
+
+  it('no other locale carries an English sentence', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_VALIDATION_MESSAGES)) {
+      if (locale === VALIDATION_MESSAGE_FALLBACK_LOCALE) continue;
+      const untranslated = Object.keys(catalog).filter((key) => catalog[key] === en[key]);
+      expect(untranslated, `locale ${locale}`).toEqual([]);
     }
   });
 
@@ -159,9 +190,21 @@ describe('renderValidationMessage — locale selection', () => {
     ).toBe('数量必须是数字');
   });
 
+  it.each(['de', 'de-DE', 'de-AT'])('a German reader (%s) who leaves a required field empty reads German', (locale) => {
+    expect(renderValidationMessage({ messageKey: 'required', label: 'Betrag' }, { locale }))
+      .toBe('Betrag ist erforderlich');
+  });
+
+  // Each of these fell to the Simplified sentence while the catalog had no Traditional key.
+  it.each(['zh-Hant', 'zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-TW'])('a Traditional Chinese reader (%s) reads Traditional', (locale) => {
+    expect(renderValidationMessage({ messageKey: 'required', label: '金額' }, { locale })).toBe('金額不能為空');
+    expect(renderValidationMessage({ messageKey: 'max_value', label: '金額', params: { max: 5 } }, { locale }))
+      .toBe('金額必須小於或等於 5');
+  });
+
   it('falls back to en for an unsupported locale', () => {
     expect(
-      renderValidationMessage({ messageKey: 'invalid_number', label: 'Qty' }, { locale: 'fr-FR' }),
+      renderValidationMessage({ messageKey: 'invalid_number', label: 'Qty' }, { locale: 'it-IT' }),
     ).toBe('Qty must be a number');
   });
 
@@ -387,6 +430,17 @@ describe('import_reference_scope_unqueryable — names the value and the scope i
   });
 });
 
+/** `import_unit_ambiguous` is about a unit of measure, never a business unit, where a language has a word for each. */
+describe('import_unit_ambiguous — a unit of measure', () => {
+  it.each([
+    ['ru', 'Вес: «т» соответствует нескольким единицам измерения (TNE, STN): укажите код нужной'],
+    ['ko', 'Вес: “т”에 해당하는 단위가 여러 개입니다(TNE, STN). 원하는 단위의 코드를 입력하세요'],
+  ])('%s', (locale, sentence) => {
+    const params = { value: 'т', codes: 'TNE, STN' };
+    expect(renderValidationMessage({ messageKey: 'import_unit_ambiguous', label: 'Вес', params }, { locale })).toBe(sentence);
+  });
+});
+
 /**
  * `reference_not_found`: one sentence for a record that exists nowhere and for
  * one the caller cannot read. It must be true of both, so it speaks of what the
@@ -399,6 +453,13 @@ describe('reference_not_found — true of a missing record and of one the caller
     ['zh-CN', 'File:在你有权限读取的sys_file记录中,没有 id 为“f1”的记录'],
     ['ja-JP', 'File:閲覧権限のあるsys_fileレコードの中に、id が「f1」のものはありません'],
     ['es-ES', 'File: ningún registro de sys_file que usted tenga permiso para leer tiene el id «f1»'],
+    ['zh-Hant', 'File：在您有權讀取的sys_file記錄中，沒有 ID 為「f1」的記錄'],
+    ['ar', 'File: لا يوجد بين سجلات sys_file التي لديك إذن بقراءتها سجل معرّفه «f1»'],
+    ['fr', 'File : aucun enregistrement de sys_file que vous êtes autorisé à lire n’a l’identifiant « f1 »'],
+    ['pt-BR', 'File: nenhum registro de sys_file que você tem permissão para ler tem o id “f1”'],
+    ['ru', 'File: среди записей «sys_file», которые вам разрешено читать, нет записи с идентификатором «f1»'],
+    ['de', 'File: Unter den Datensätzen von sys_file, die Sie lesen dürfen, hat keiner die ID „f1“'],
+    ['ko', 'File: 읽기 권한이 있는 sys_file 레코드 중에 ID가 “f1”인 레코드가 없습니다'],
   ])('%s', (locale, sentence) => {
     const params = { target: 'sys_file', value: 'f1' };
     expect(renderValidationMessage({ messageKey: 'reference_not_found', label: 'File', params }, { locale })).toBe(sentence);
@@ -417,9 +478,9 @@ describe('public_form_file_refused — the public form door\'s file-field refusa
   it('renders the label in each locale, with a sentence of its own outside en', () => {
     const en = renderValidationMessage({ messageKey: 'public_form_file_refused', label: 'Receipt' });
     expect(en.startsWith('Receipt ')).toBe(true);
-    for (const locale of ['zh-CN', 'ja-JP', 'es-ES']) {
+    for (const locale of Object.keys(BUILTIN_VALIDATION_MESSAGES).filter((key) => key !== 'en')) {
       const rendered = renderValidationMessage({ messageKey: 'public_form_file_refused', label: 'Receipt' }, { locale });
-      expect(rendered.startsWith('Receipt'), locale).toBe(true);
+      expect(rendered, locale).toContain('Receipt');
       expect(rendered, locale).not.toBe(en);
     }
   });

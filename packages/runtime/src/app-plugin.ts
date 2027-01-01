@@ -50,6 +50,7 @@ import { installedPluginIdOf } from './installed-plugin-identity.js';
 import { PullJobOrganizationMissingError, refusalOfInstalledPlugin } from './pull-job-organization.js';
 import { warnUnmountedDeclaredPlugins } from './artifact-declared-plugins.js';
 import { countServerTiming } from '@objectstack/observability';
+import { isDatasourceAddressed } from '@objectstack/service-datasource';
 
 /**
  * The write options every seed insert must use — the shared
@@ -253,6 +254,11 @@ export class AppPlugin implements Plugin {
      * hook on a seeded row reads the organization's time zone and language from
      * it, so the inline seed loads only after. Order-if-present: without it
      * every zone is UTC, as before.
+     *
+     * The datasource-admin plugin: its `start()` connects the datasources made
+     * in Setup. A seed of a package that names one as its `defaultDatasource`
+     * would otherwise load into the default database at every start, because
+     * nothing had answered for that name yet. Order-if-present.
      */
     optionalDependencies = [
         'com.objectstack.engine.objectql',
@@ -262,6 +268,7 @@ export class AppPlugin implements Plugin {
         'com.objectstack.auth.identity-objects',
         'com.objectstack.package-state-store',
         'com.objectstack.service.settings',
+        'com.objectstack.service-datasource-admin',
     ];
     /**
      * The one init-time service this plugin CANNOT degrade without: a
@@ -1181,6 +1188,12 @@ export class AppPlugin implements Plugin {
      *     mapping rule routes at least one registered object to is
      *     auto-connected at boot", fail-fast on a `declared-auto` failure).
      *
+     * A datasource that a registered package names as its `defaultDatasource` is
+     * connected here too, when `start()` would connect it: until it has an answer
+     * the engine routes the package to the default store, and the sync below would
+     * create its tables there. When that connect fails the start goes on, and the
+     * package's objects are refused from here on.
+     *
      * [#47189] The connect creates no table (`syncObjects: false`). The engine
      * plugin's own sync follows at once, reaches the same objects through the
      * same routing, and runs under the schema-migration lock: tables created
@@ -1215,7 +1228,7 @@ export class AppPlugin implements Plugin {
         appId: string,
     ): Promise<void> {
         if (this.datasourceMappingInstalled) return;
-        if (!this.installDatasourceMapping(ctx, ql, appId)) return;
+        this.installDatasourceMapping(ctx, ql, appId);
 
         const dsDefs = this.convertedCollection(ctx, 'datasources');
         const dsList: any[] = Array.isArray(dsDefs)
@@ -1247,12 +1260,20 @@ export class AppPlugin implements Plugin {
 
         const registered = ql.registry.getAllObjects() as Array<{ name?: string; datasource?: string }>;
         const mappedObjects = this.resolveMappedObjects(ql, registered);
-        const routedTo = dsList.filter(
-            (ds) => typeof ds?.name === 'string' && (mappedObjects[ds.name]?.length ?? 0) > 0,
-        );
+        // A package's `defaultDatasource` alone connects nothing (D2), so only one
+        // that `start()` would connect anyway is connected here.
+        const packageDefaults = new Set((ql.registry.getAllPackages?.() ?? []).map(
+            (entry) => (entry as { manifest?: { defaultDatasource?: unknown } } | undefined)?.manifest?.defaultDatasource,
+        ));
+        const declaredObjects = this.convertedCollection(ctx, 'objects');
+        const routedTo = dsList.filter((ds) => typeof ds?.name === 'string' && (
+            (mappedObjects[ds.name]?.length ?? 0) > 0
+            || (packageDefaults.has(ds.name) && isDatasourceAddressed(ds, {
+                objects: Array.isArray(declaredObjects) ? declaredObjects : [],
+            }))
+        ));
         if (routedTo.length === 0) return;
 
-        const declaredObjects = this.convertedCollection(ctx, 'objects');
         try {
             const results = await connection.connectDeclared({
                 datasources: routedTo,
@@ -1274,7 +1295,8 @@ export class AppPlugin implements Plugin {
             }
         } catch (err) {
             // Same verdict and the same line as `start()`'s connect: a
-            // datasource a mapping routes objects to has no fallback store.
+            // datasource a mapping routes objects to, or an object is bound
+            // to, has no fallback store.
             ctx.logger.error(
                 `[AppPlugin] declared-datasource auto-connect failed for app '${appId}': ${(err as Error)?.message ?? String(err)}`,
             );

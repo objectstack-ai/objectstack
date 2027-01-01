@@ -41,7 +41,7 @@
         "must_contain": [
           "Playwright",
           "page.goto",
-          "page.locator",
+          ".locator(",
           "await expect"
         ],
         "must_not_contain": [

@@ -33,14 +33,15 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { BACKGROUND_CONNECT_CONCURRENCY, BackgroundConnects, PENDING_CONNECT_REASON } from '../background-connects.js';
 import type { IDatasourceAdminService } from '../contracts/index.js';
 import type { DatasourceConnectionSpec, IDatasourceDriverFactory } from '../contracts/datasource-driver-factory.js';
-import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
+import { DatasourceAdminServicePlugin, type DatasourceAdminServicePluginOptions } from '../datasource-admin-plugin.js';
 import type { DatasourceConnectionService } from '../datasource-connection-service.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import { ExternalDatasourceServicePlugin } from '../plugin.js';
-import { kernelSaveFixture } from './kernel-save.fixture.js';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 import { outsideConnected } from './outside-connects.fixture.js';
 // Paid at collection, not inside a clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 const teardowns: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -100,7 +101,7 @@ const object = (name: string, extra: Record<string, unknown> = {}) => ({
 const TENANT = { _packageId: 'app.ops', _provenance: 'org' };
 
 /** One boot of the real plugins on a real engine, up to and not including `start()`. */
-async function prepare(factory: IDatasourceDriverFactory, records: Array<Record<string, unknown>>, engineSetup: (ql: ObjectQL) => void = () => {}) {
+async function prepare(factory: IDatasourceDriverFactory, records: Array<Record<string, unknown>>, engineSetup: (ql: ObjectQL) => void = () => {}, options: Partial<DatasourceAdminServicePluginOptions> = {}) {
   const ql = new ObjectQL();
   const defaultInsert = vi.fn(async (_table: string, row: unknown) => row);
   // `create`: the engine's insert reaches the driver through it.
@@ -134,7 +135,7 @@ async function prepare(factory: IDatasourceDriverFactory, records: Array<Record<
     hook: () => {},
     logger: { info() {}, warn() {}, error() {}, debug() {} },
   };
-  const plugin = new DatasourceAdminServicePlugin({ driverFactory: factory });
+  const plugin = new DatasourceAdminServicePlugin({ driverFactory: factory, ...options });
   // The engine's own plugin, for what its `init()` gives the engine; the services stay this fixture's.
   const own = new Map(services);
   await new ObjectQLPlugin(ql).init(ctx as never);
@@ -364,12 +365,16 @@ describe('[#47406] a package that registers while its default datasource is conn
     await expect(read('led_note')).resolves.toEqual([]);
   });
 
-  it('control: once the connect has FAILED the default database serves them, as before', async () => {
-    const { ql, gate, plugin } = await latePackage();
+  // [#47568] The refusal outlives the connect: see the cases at the end of this file.
+  it('once the connect has FAILED they stay refused, without the "under way" wording', async () => {
+    const { ql, read, write, gate, plugin, defaultInsert } = await latePackage();
     gate('ledger').refuse(new Error('refused'));
     await outsideConnected(plugin);
-    expect(ql.resolveEffectiveDatasource('led_note')).toBeUndefined();
-    expect(ql.getDriverForObject('led_note')?.name).toBe('default');
+    expect(ql.resolveEffectiveDatasource('led_note')).toBe('ledger');
+    const failed = { code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', kind: 'failed', message: expect.not.stringContaining(PENDING_CONNECT_REASON) };
+    await expect(read('led_note')).rejects.toMatchObject(failed);
+    await expect(write('led_note', { title: 'x' })).rejects.toMatchObject(failed);
+    expect(defaultInsert).not.toHaveBeenCalled();
   });
 });
 
@@ -425,5 +430,113 @@ describe('[#47406] the connects are bounded', () => {
     });
     expect(ended.sort()).toEqual(['never', 'next']);
     expect(connects.get('never')).toBeUndefined();
+  });
+});
+
+describe('[#47568] the default datasource of a package, through the real plugins', () => {
+  const MAPPED = [{ objectPattern: 'map_*', datasource: 'ledger' }];
+  const PLATFORM = { id: 'com.objectstack.fx', name: 'Platform', version: '1.0.0', type: 'plugin', scope: 'system' };
+  /** An app that names `ledger`, an object a rule sends there, and a platform package that names it too. */
+  const apps = (ql: ObjectQL) => {
+    ql.registerApp({ id: 'com.example.led', name: 'Ledger', version: '1.0.0', type: 'app', defaultDatasource: 'ledger', objects: [object('led_note')] } as never);
+    ql.registerApp({ id: 'com.example.map', name: 'Mapped', version: '1.0.0', type: 'app', objects: [object('map_note')] } as never);
+    ql.registerApp({ ...PLATFORM, defaultDatasource: 'ledger', objects: [object('fx_user')] } as never);
+    ql.setDatasourceMapping(MAPPED as never);
+  };
+  const EDIT = { config: { host: '127.0.0.2', port: 3306, database: 'x' } };
+  const underWay = { code: 'ERR_DATASOURCE_UNAVAILABLE', datasource: 'ledger', message: expect.stringContaining(PENDING_CONNECT_REASON) };
+  const OBJECTS = ['led_note', 'map_note'];
+
+  async function serving() {
+    const gated = gatedFactory();
+    const boot = await prepare(gated.factory, [stored('ledger')], apps);
+    const started = boot.start();
+    await gated.begun(1);
+    gated.gates[0].open();
+    await started;
+    return { ...boot, ...gated, first: boot.ql.getDriverByName('ledger') };
+  }
+
+  it('a policy that blocks it: the app is refused, the platform package answers from the default database', async () => {
+    const { factory } = gatedFactory();
+    const boot = await prepare(factory, [stored('ledger')], apps, {
+      connectPolicy: { canConnect: () => ({ allow: false, reason: 'not here' }) },
+    } as never);
+    await boot.start();
+    for (const name of OBJECTS) {
+      await expect(boot.write(name, { title: 'x' })).rejects.toMatchObject({ code: 'ERR_DATASOURCE_UNAVAILABLE', kind: 'blocked' });
+    }
+    expect(boot.defaultInsert).not.toHaveBeenCalled();
+    await expect(boot.read('fx_user')).resolves.toEqual([]);
+  });
+
+  it('while an edit rebuilds the connection both are refused; the default database sees neither; then the new one serves', async () => {
+    const { admin, ql, read, write, begun, gates, defaultInsert, first } = await serving();
+    const edited = admin.updateDatasource('ledger', EDIT);
+    await begun(2);
+    for (const name of OBJECTS) {
+      await expect(read(name)).rejects.toMatchObject(underWay);
+      await expect(write(name, { title: 'x' })).rejects.toMatchObject(underWay);
+    }
+    expect(defaultInsert).not.toHaveBeenCalled();
+
+    gates[1].open();
+    expect((await edited).status).toBe('ok');
+    expect(ql.getDriverByName('ledger')).not.toBe(first);
+    expect(gates[0].disconnect).toHaveBeenCalledTimes(1);
+    for (const name of OBJECTS) await expect(read(name)).resolves.toEqual([]);
+  });
+
+  it('a rebuild that fails gives the app its own database back, never the default one', async () => {
+    const { admin, ql, read, begun, gates, first } = await serving();
+    const edited = admin.updateDatasource('ledger', EDIT);
+    await begun(2);
+    gates[1].refuse(new Error('refused'));
+    await edited.catch(() => undefined);
+    expect(ql.getDriverForObject('led_note')).toBe(first);
+    expect(gates[0].disconnect).not.toHaveBeenCalled();
+    await expect(read('led_note')).resolves.toEqual([]);
+  });
+
+  it('a server stop during the rebuild closes both connections and leaves neither serving', async () => {
+    const { admin, plugin, ql, begun, gates } = await serving();
+    const edited = admin.updateDatasource('ledger', EDIT).catch(() => undefined);
+    await begun(2);
+    await plugin.destroy();
+    gates[1].open();
+    await edited;
+    await vi.waitFor(() => {
+      for (const gate of gates) expect(gate.disconnect).toHaveBeenCalledTimes(1);
+    });
+    expect(ql.getDriverByName('ledger')).toBeUndefined();
+  });
+
+  it('a second edit waits for the first rebuild, and its connection is the one that serves', async () => {
+    const { connection, ql, begun, gates } = await serving();
+    const rebuild = (host: string) => connection.reconnect(
+      stored('ledger', { config: { host, port: 3306, database: 'x' } }) as never, { previous: stored('ledger') } as never);
+    const edits = [rebuild('127.0.0.2'), rebuild('127.0.0.3')];
+    await begun(2);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gates).toHaveLength(2);
+    gates[1].open();
+    await begun(3);
+    gates[2].open();
+    expect((await Promise.all(edits)).map((r) => r.status)).toEqual(['connected', 'connected']);
+    expect(gates.map((g) => g.disconnect.mock.calls.length)).toEqual([1, 1, 0]);
+    expect(ql.getDriverByName('ledger')).toBeDefined();
+  });
+
+  it('a datasource made in Setup under that name gets the tables of the app, and none of the platform package', async () => {
+    const { factory, begun, gate } = gatedFactory();
+    const boot = await prepare(factory, [], apps);
+    await boot.start();
+    const { name, driver, config } = stored('ledger');
+    const created = boot.admin.createDatasource({ name, label: 'Ledger', driver, config, autoConnect: true } as never, undefined, { package: TEST_PACKAGE });
+    await begun(1);
+    gate('ledger').open();
+    await created;
+    expect(gate('ledger').syncSchema.mock.calls.map(([table]) => table).sort()).toEqual(OBJECTS);
+    await expect(boot.read('led_note')).resolves.toEqual([]);
   });
 });

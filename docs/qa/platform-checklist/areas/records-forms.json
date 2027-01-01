@@ -7583,7 +7583,7 @@
       "title": "Undo a business-record delete from its toast: the confirm asks without promising permanence, the toast offers Undo, and Undo restores the record through the recycle bin, while a platform-object delete keeps \"cannot be undone\"",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7609,7 +7609,7 @@
         {
           "clause": "a business-object delete asks the question alone, with no permanence promise",
           "oracle": "dom",
-          "verify": "the dialog body reads \"Are you sure you want to delete this record?\" (objectActions.deleteConfirmQuestion) — on a record with cascading children followed by a second sentence naming them, \"This also deletes their related records in: …\" (objectActions.deleteCascade; on PID it names Task among others) — and not \"…This cannot be undone.\" (ui/packages/core/src/actions/recordDelete.ts#recordDelete, confirmText)",
+          "verify": "the dialog body reads \"Are you sure you want to delete this record?\" (objectActions.deleteConfirmQuestion) — on a record with cascading children followed by a second sentence naming them, \"This also deletes their related records in: …\" (objectActions.deleteCascade; on PID it names Task among others), and on a record that other records hold in a lookup the delete clears by a sentence naming them, \"This also clears the link to it in: …\" (objectActions.deleteClears) — and not \"…This cannot be undone.\" (ui/packages/core/src/actions/recordDelete.ts#recordDelete, confirmText)",
           "evidence": "a screenshot of the dialog"
         },
         {
@@ -7680,6 +7680,12 @@
           "date": "2026-12-22",
           "change": "acceptance[1].verify names the toast as the product words it, 'moved to the recycle bin' (ui/packages/i18n/src/locales/en.ts movedToRecycleBinNamed), and steps[3] the row menu's gesture. QA record #42727 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 6,
+          "date": "2027-01-01",
+          "change": "acceptance[0].verify also names the sentence on the references the delete clears (objectActions.deleteClears, PR #47548). Read from source, not re-run",
+          "ref": "#47369"
         }
       ]
     },

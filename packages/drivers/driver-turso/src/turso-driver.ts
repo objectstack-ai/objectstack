@@ -33,6 +33,7 @@ import {
   assertExactKeyText,
   assertExactKeys,
   databaseMakesKey,
+  makeKeys,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -1169,6 +1170,8 @@ export const REMOTE_FACE_ANSWERS = {
   issueAutonumbers: 'inherited',
   // [#44981] Who makes a new row's key, read from the remote catalog.
   databaseMakesKey: 'remote',
+  // [#47314] The keys of new rows, from the same reading.
+  makeKeys: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -1221,6 +1224,10 @@ export const REMOTE_FACE_ANSWERS = {
   // "Remote schema drift" above for which entries, and why only those).
   detectManagedDrift: 'remote',
   applyMigrationEntries: 'remote',
+  // The unique rules over a column still to come: the inherited body reads the
+  // remote catalog, rows and probe through this face's own members. This face
+  // carries no rename, so a renamed column reads as a new one.
+  upcomingUniqueConflicts: 'inherited',
   // [#32590] The publish's column half: the inherited body reads this face's
   // own `detectManagedDrift` and `applyMigrationEntries` (late-bound through
   // the instance), so it diffs the remote catalog and applies what the remote
@@ -2598,6 +2605,17 @@ export class TursoDriver extends SqlDriver {
     const transport = this.transportFor(options, 'databaseMakesKey');
     try {
       return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+  }
+
+  /** [#47314] The keys of new rows of `object`, on the remote arm from the reading {@link databaseMakesKey} makes. */
+  override async makeKeys(object: string, count: number, options?: DriverOptions): Promise<string[] | undefined> {
+    if (!this.isRemote) return super.makeKeys(object, count, options);
+    const transport = this.transportFor(options, 'makeKeys');
+    try {
+      return await makeKeys(this.remoteKeyTextHost(transport), object, count);
     } catch (error) {
       throw this.backendStatementFault(object, error);
     }

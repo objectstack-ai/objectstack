@@ -14,20 +14,20 @@
  * `<file>.corrupt-<timestamp>`, wrote an empty database in its place, and the
  * datasource read `available`. Now the refusal is wasm SQLite's own, with the
  * native driver's class, code and words, and `resolveSqliteDriver` re-throws it
- * instead of trying the in-memory rung.
+ * as it is, not as a SQLite that could not be loaded.
  *
  * Real `better-sqlite3`, real wasm SQLite and real files in a scratch
  * directory. The load failure is a real `ERR_DLOPEN_FAILED` at the seam
  * `./sqlite-driver-fallback-damaged-file-and-dangling-link.test.ts` uses.
  */
 
+import '@objectstack/driver-sqlite-wasm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqlDriver } from '@objectstack/driver-sql';
 import {
-  NATIVE_SQLITE_MEMORY_FALLBACK_WARNING,
   NATIVE_SQLITE_WASM_FALLBACK_WARNING,
   resolveSqliteDriver,
   type ResolvedSqliteDriver,
@@ -135,7 +135,7 @@ async function failNativeAddonLoad(error: Error): Promise<void> {
 
 describe('(a) a declared sqlite datasource whose native addon cannot load, over a file wasm SQLite cannot read (#25019)', () => {
   for (const file of UNREADABLE) {
-    it(`${file.label}: resolveSqliteDriver rejects with wasm SQLite's ${file.code} refusal, never the in-memory rung, and leaves the file as it was`, async () => {
+    it(`${file.label}: resolveSqliteDriver rejects with wasm SQLite's ${file.code} refusal, and leaves the file as it was`, async () => {
       const filename = join(dir, 'archive.db');
       await file.write(filename);
       const bytes = readFileSync(filename);
@@ -145,7 +145,6 @@ describe('(a) a declared sqlite datasource whose native addon cannot load, over 
       expectFileRefusal(await rejectionOf(resolveSqliteDriver({ filename, dev: true, warn })), filename, file.code);
 
       expect(warn).not.toHaveBeenCalledWith(NATIVE_SQLITE_WASM_FALLBACK_WARNING);
-      expect(warn).not.toHaveBeenCalledWith(NATIVE_SQLITE_MEMORY_FALLBACK_WARNING);
       expectLeftAsFound(filename, bytes);
     });
   }

@@ -58,15 +58,13 @@
  * pin, INVERTED in place rather than deleted, so the change of fact stays
  * readable from `main`.
  *
- * The ownership reading behind (3b) is unchanged and is the repo's EXISTING
- * ruled one, not a fresh claim by this file:
- * `scripts/driver-memory-census.ledger.json` records it for
+ * The ownership reading behind (3b) is unchanged and is not a fresh claim by
+ * this file: a driver that declares no `supports.autonumber` leaves the counter
+ * to the ENGINE's seeding, which
  * `packages/runtime/src/autonumber-seed-cross-side-parity.integration.test.ts`
- * as `ruled-permanent` («#6664 A, maintainer 2026-08-08 — inherits #5704
- * Q2 = B») — "InMemoryDriver declares `supports = {}`, so the ENGINE's
- * autonumber seeding owns the counter. No SQL backend can stand in". What
- * commit 56c093c4d moved is which store can REJECT, never who issues the number, so that
- * ruling is untouched. Section (3b) pins the consequence rather than authoring
+ * holds to the SQL driver's own answer. What
+ * commit 56c093c4d moved is which store can REJECT, never who issues the number.
+ * Section (3b) pins the consequence rather than authoring
  * a second answer to the same question (#6832's one-contract-two-numbers
  * shape). Adoption still covers the drift no store can report, and still waits
  * for no rejection.

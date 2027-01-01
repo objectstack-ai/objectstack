@@ -46,7 +46,7 @@
  *
  *   - the closing-keyword grammar is `closingKeywordTargets`, H7's and H21's
  *     and H46's, the module parser that check-closing-keyword-parity holds
- *     behaviourally equal to the two workflow spellings. A FOURTH spelling here
+ *     behaviourally equal to the one workflow spelling. A THIRD spelling here
  *     would be the one nobody remembers when the grammar next moves.
  *   - the claim predicate is `h46ClaimNamesBranch`, which is itself
  *     `CLAIM_COMMENT_MARKER` plus `claimedBranches`. ⭐ "Import, never restate."

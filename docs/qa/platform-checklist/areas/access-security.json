@@ -5909,7 +5909,7 @@
       "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
       "since": "v19",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5949,7 +5949,7 @@
         {
           "clause": "the auditor is shown the Audit Log and the entries no capability gates, and nothing gated on manage_platform_settings or studio.access",
           "oracle": "dom",
-          "verify": "groups shown, in order: Users & Organization, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; no System Overview, Access Overview, Upgrade Notices, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Active Sessions link",
+          "verify": "groups shown, in order: Users & Organization, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; no System Overview, Access Overview, Upgrade Notices, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Sessions link",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
@@ -6022,6 +6022,12 @@
           "date": "2026-12-21",
           "change": "personas[2] and acceptance[4]: the ops member (setup.access without studio.access) is shown none of the three Access & Sharing entries gated on studio.access; provisioned by qa-access-personas step 8; not in the e2e",
           "ref": "#41276"
+        },
+        {
+          "revision": 6,
+          "date": "2027-01-01",
+          "change": "acceptance[1]: the entry nav_sessions reads Sessions, its page's own title, where the menu said Active Sessions; the former name stays a search word (packages/platform-objects/src/apps/setup-nav-page-title-47384.test.ts compares menu and title in every language). Not re-run",
+          "ref": "#47384"
         }
       ]
     },

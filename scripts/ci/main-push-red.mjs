@@ -48,8 +48,8 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cancelCauses, cardCallbacks, fileCardStep, unexplainedCancel } from './scheduled-full-run-card.mjs';
-import { fileOrRefreshCard, firstParentLine, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW, resolvePushBase } from './scheduled-full-run.mjs';
+import { cardCallbacks, fileCardStep } from './scheduled-full-run-card.mjs';
+import { cancelCauses, fileOrRefreshCard, firstParentLine, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW, resolvePushBase, unexplainedCancel } from './scheduled-full-run.mjs';
 
 /** The two suites this reader owns: an aggregate (`Test Core`) or a shard (`Test Core (3/14)`). */
 export const TEST_JOB = /^(Test Core|Test UI)(?: \(\d+\/\d+\))?$/;
@@ -1336,7 +1336,7 @@ const SELF_TEST_CASES = {
     expect(pushed.state.reruns === 0, 'the scheduled half re-ran a push');
     const yml = workflowJob('file');
     for (const want of [
-      `if: >- ${TRIED_TWICE.map((name) => `github.event.workflow_run.name != '${name}'`).join(' && ')} && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled')`,
+      `if: >- ${TRIED_TWICE.map((name) => `github.event.workflow_run.name != '${name}'`).join(' && ')} && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'startup_failure' || github.event.workflow_run.conclusion == 'cancelled')`,
       'await fileCardStep({ github, context, core });',
     ]) {
       expect(yml.includes(want), `the job file does not hold: ${want}`);

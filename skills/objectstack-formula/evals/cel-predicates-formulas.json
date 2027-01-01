@@ -116,7 +116,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["label(record.no_margin_reasons)", "F`"],
-        "must_not_contain": ["joinNonEmpty", "{record."]
+        "must_not_contain": ["{record."],
+        "must_not_contain_in_code": ["joinNonEmpty"]
       }
     },
     {

@@ -65,7 +65,8 @@ export interface PackageAnswerRules {
  * read through their own served read and whose envelope has keys an installed
  * manifest does not. An export is a package on its way to another environment,
  * so it carries its starting data to the callers the type `seed` is served to,
- * and names what it leaves out (`PackageExportManifestSchema`, `leftOut`).
+ * and names what it leaves out, whole items and parts of items alike
+ * (`PackageExportManifestSchema`, `leftOut`).
  */
 export type PackageAnswerForm = 'package' | 'export';
 
@@ -144,8 +145,15 @@ export function packageAnswerOf(
 
     /** `leave` is told how many items of a type this caller is not served. */
     type Leave = (type: string, count: number) => void;
+    /**
+     * `part` is told each item, or manifest key entry, this caller is served only part of. The gate that served it
+     * is what knows: a document it hands back changed is one it withheld from (⛔ never a guess from a missing key).
+     */
+    type Part = (type: string, name?: unknown) => void;
+    /** The app gate rebuilds a menu whether or not it prunes one, so a changed reference alone is no answer. */
+    const differs = (served: unknown, asked: unknown): boolean => JSON.stringify(served) !== JSON.stringify(asked);
 
-    const narrowItems = async (type: string, items: unknown, packageId: unknown, leave: Leave): Promise<unknown> => {
+    const narrowItems = async (type: string, items: unknown, packageId: unknown, leave: Leave, part: Part): Promise<unknown> => {
         // A doc and a book are judged by the package they belong to, which an
         // item inside its own manifest does not state.
         const stamp = (item: Dict): Dict =>
@@ -173,6 +181,7 @@ export function packageAnswerOf(
                 continue;
             }
             changed = true;
+            if (differs(verdict.document, asked)) part(type, item.name);
             const document = { ...(verdict.document as Dict) };
             if (asked !== item) delete document._packageId;
             kept.push([key, document]);
@@ -203,7 +212,7 @@ export function packageAnswerOf(
      * A contribution's entries, pruned as an app's entries are. They are judged with no package beside them, so the
      * dataset arm finds the dashboard or report by its bare name, and keeps the entry where several packages hold it.
      */
-    const narrowContributions = async (contributions: unknown): Promise<unknown> => {
+    const narrowContributions = async (contributions: unknown, part: Part): Promise<unknown> => {
         if (!Array.isArray(contributions)) return contributions;
         const apps = contributions.map((entry) => (isDict(entry) && Array.isArray(entry.items) ? { navigation: entry.items } : null));
         const judge = rules.itemReadGate(sources, 'app', '', apps.filter((app) => app !== null), rules.policy);
@@ -212,11 +221,13 @@ export function packageAnswerOf(
             if (!app) return entry;
             const verdict = await judge(app);
             const items = verdict.kind === 'serve' ? verdict.document.navigation : [];
-            return items === app.navigation ? entry : { ...entry, items };
+            if (items === app.navigation) return entry;
+            if (differs(items, app.navigation)) part('navigationContributions');
+            return { ...entry, items };
         }));
     };
 
-    const narrowManifest = async (manifest: Dict, caller: MetaReadGateCaller | undefined, leave: Leave): Promise<Dict> => {
+    const narrowManifest = async (manifest: Dict, caller: MetaReadGateCaller | undefined, leave: Leave, part: Part): Promise<Dict> => {
         const out: Dict = {};
         for (const [key, value] of Object.entries(manifest)) {
             const type = Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key)
@@ -229,9 +240,9 @@ export function packageAnswerOf(
             if (key === 'data') {
                 out[key] = await narrowSeeds(value, caller, leave);
             } else if (key === 'navigationContributions') {
-                out[key] = await narrowContributions(value);
+                out[key] = await narrowContributions(value, part);
             } else if (type !== undefined && value !== null && typeof value === 'object') {
-                out[key] = await narrowItems(type, value, manifest.id, leave);
+                out[key] = await narrowItems(type, value, manifest.id, leave, part);
             } else {
                 out[key] = value;
             }
@@ -250,14 +261,28 @@ export function packageAnswerOf(
         const leave: Leave = (type, count) => {
             if (count > 0) left.set(type, (left.get(type) ?? 0) + count);
         };
+        const parts = new Map<string, { count: number; names: string[] }>();
+        const part: Part = (type, name) => {
+            const entry = parts.get(type) ?? { count: 0, names: [] };
+            entry.count += 1;
+            if (typeof name === 'string' && name !== '') entry.names.push(name);
+            parts.set(type, entry);
+        };
         if (isDict(served.manifest)) {
-            return { ...served, manifest: await narrowManifest(served.manifest, caller, leave) } as T;
+            return { ...served, manifest: await narrowManifest(served.manifest, caller, leave, part) } as T;
         }
         if ('manifest' in served) return served as T;
-        const narrowed = await narrowManifest(served, caller, leave);
-        if (form !== 'export' || left.size === 0) return narrowed as T;
-        // An export names what it does not carry: here the type and the count, never a name.
-        const leftOut = [...left].map(([type, count]) => ({ type, count, reason: 'not_readable' }));
+        const narrowed = await narrowManifest(served, caller, leave, part);
+        if (form !== 'export' || (left.size === 0 && parts.size === 0)) return narrowed as T;
+        // An export names what it does not carry. An item the caller may not open: the type and the count, never a
+        // name. An item in the file without some of its parts: its name too, which the file itself holds, and never
+        // what the part is, which the caller may not read.
+        const leftOut = [
+            ...[...left].map(([type, count]) => ({ type, count, reason: 'not_readable' })),
+            ...[...parts].map(([type, { count, names }]) => ({
+                type, count, ...(names.length > 0 ? { names } : {}), reason: 'served_in_part',
+            })),
+        ];
         return { ...narrowed, leftOut: [...(Array.isArray(narrowed.leftOut) ? narrowed.leftOut : []), ...leftOut] } as T;
     };
 }

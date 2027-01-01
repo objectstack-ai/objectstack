@@ -68,6 +68,7 @@ import type { IDataDriver } from '@objectstack/spec/contracts';
 // runs is different.
 import '@objectstack/core';
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { refusalAccount } from './refusal-account.js';
 import { thrownRefusalText } from '../datasource-refusal.js';
 

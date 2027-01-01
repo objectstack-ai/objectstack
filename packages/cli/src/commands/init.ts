@@ -981,9 +981,8 @@ export const TEMPLATES: Record<string, {
       // on driver-sql / driver-sqlite-wasm / driver-memory, and every script
       // here runs through the CLI, which carries them too — so naming one was
       // redundant. Naming `driver-memory` specifically also read as an
-      // endorsement: it is the LAST-RESORT rung of the dev step-down (native
-      // better-sqlite3 → wasm SQLite → mingo), not the driver a new app should
-      // start on. `objectstack dev` resolves sqlite by default.
+      // endorsement of a store no start opens by default: `objectstack dev`
+      // runs on SQLite (native better-sqlite3, or wasm SQLite).
       return {
         '@objectstack/spec': v,
         '@objectstack/runtime': v,

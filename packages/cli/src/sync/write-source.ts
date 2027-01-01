@@ -163,6 +163,8 @@ export function changesTo(before: Record<string, unknown>, after: Record<string,
       else out.push({ op: 'delete', path: [...path, key], before: was[key] });
     }
     const fresh = Object.keys(is).filter((key) => !Object.prototype.hasOwnProperty.call(was, key));
+    // Nothing of the literal stays, as in the `config` of a step that changed its type: it is emptied first, because a new key goes beside one that stays.
+    if (fresh.length > 0 && Object.keys(was).length > 0 && fresh.length === Object.keys(is).length) return;
     if (inOrder && Object.keys(was).length > 0) {
       // Placed in a round of its own, when each other key of the map is as it will be.
       if (out.length > known) return;

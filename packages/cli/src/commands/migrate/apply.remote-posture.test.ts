@@ -185,7 +185,7 @@ describe('plan and apply boot with the skip-schema-sync posture, identically', (
   }, CASE_TIMEOUT_MS);
 
   it('the apply boot — and it differs from the plan\'s only by the read-only probe', async () => {
-    await run(MigrateApply, ['--json']);
+    await run(MigrateApply, ['--yes', '--json']);
     await run(MigratePlan, ['--json']);
     expect(boot).toHaveBeenCalledTimes(2);
     const [applyOpts, planOpts] = [boot.mock.calls[0]![0], boot.mock.calls[1]![0]];

@@ -234,9 +234,9 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 // Both predicates are the sweep's, imported and not re-spelled. GitHub's
-// closing-keyword grammar is spelled in three places in this tree and a parity
-// gate holds those three behaviourally equal; a FOURTH spelling here would be a
-// fourth thing to keep in step, and it would be the one nobody remembers when
+// closing-keyword grammar is spelled in two places in this tree and a parity
+// gate holds those two behaviourally equal; a THIRD spelling here would be a
+// third thing to keep in step, and it would be the one nobody remembers when
 // the grammar next moves. Importing the PREDICATES rather than the extractors
 // takes the same posture one level up: the rule itself has one home.
 import { h7PartOfWithClosingKeyword, h21NegatedClosingKeyword } from './pm/check-half-states.mjs';

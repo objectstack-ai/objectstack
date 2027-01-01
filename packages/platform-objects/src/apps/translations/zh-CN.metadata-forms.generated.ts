@@ -1043,7 +1043,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       referenceNameVisible: {
         label: "不可读时显示名称",
-        helpText: "允许此记录的读者看到被引用记录的名称（纯文本，不带链接），即使其无权打开该记录。该记录的其他内容一律不显示；名称字段上的字段级规则仍然生效（此时名称显示为 Record # 加 id）。未设置：此类引用显示为「受限记录」。"
+        helpText: "允许此记录的读者看到被引用记录的名称（纯文本，不带链接），即使其无权打开该记录。该记录的其他内容一律不显示；名称字段上的字段级规则仍然生效（此时名称显示为 Record # 加 id）。启用后，部分平台表的记录对无权打开的读者仍显示为 Record # 加 id：动态、评论及其表情回应、附件及其版本、收发的邮件及其与记录的关联、站内通知，以及个人的设备和聊天工作区关联。未设置：此类引用显示为「受限记录」。"
       },
       deleteBehavior: {
         label: "删除行为",

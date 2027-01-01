@@ -6,7 +6,8 @@
  * no caller wrote the wrong way round is answered (`date-range-order.ts`).
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveFilterToken } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import type { IAnalyticsService } from '@objectstack/spec/contracts';
@@ -71,6 +72,95 @@ describe('assertDateRangesInOrder', () => {
     expect(await judge(start, end)).toBeUndefined();
   });
 
+  // [#47272] Two macros, whatever today is.
+  it.each([
+    ['{today}', '{7_days_ago}'],
+    ['{tomorrow}', '{today}'],
+    ['{current_month_start}', '{last_month_end}'],
+    ['{next_week_start}', '{current_week_end}'],
+    ['{now}', '{1_minute_ago}'],
+    ['${today}', '{2_years_ago}'],
+    ['{today}', '{1_month_ago}'],
+    // The bound of a week beside a month, reversed by more than a weekday can move it.
+    ['{current_week_start}', '{last_month_start}'],
+    ['{next_year_start}', '{last_week_start}'],
+    // Under way in no time zone.
+    ['{today}', '{39_hours_ago}'],
+  ])('refuses macros that are reversed on every day: %s to %s', async (start, end) => {
+    const err = await judge(start, end);
+    expect(err).toMatchObject({ code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED', status: 400 });
+    expect(err?.message).toContain(`starts on ${start} and ends on ${end}`);
+  });
+
+  describe('on a day that leaves the period empty', () => {
+    afterEach(() => { vi.useRealTimers(); });
+    it.each([
+      ['the first of a month', '2026-12-01T12:00:00Z', '{current_month_start}', '{yesterday}'],
+      ['a Monday', '2026-11-30T12:00:00Z', '{current_week_start}', '{yesterday}'],
+      ['the last of a month', '2026-12-31T12:00:00Z', '{tomorrow}', '{current_month_end}'],
+      // In order only in March of a common year, whose month before has 28 days.
+      ['a month that follows a longer one than February', '2026-12-15T12:00:00Z', '{28_days_ago}', '{1_month_ago}'],
+      // In order only while a leap day lies less than a year back: 441 days from this one.
+      ['a year with no leap day in it', '2026-12-15T12:00:00Z', '{1_year_ago}', '{366_days_ago}'],
+      ['a week that lies in one month', '2026-12-15T12:00:00Z', '{current_week_start}', '{last_month_end}'],
+      // In order only when 1 January is a Sunday: 2574 days from this one, on no day of the four years asked.
+      ['a year that does not start on a Sunday', '2026-12-15T12:00:00Z', '{current_week_end}', '{current_year_start}'],
+      ['the small hours', '2026-12-15T00:30:00Z', '{today}', '{20_hours_ago}'],
+      ['the evening', '2026-12-15T23:30:00Z', '{40_hours_from_now}', '{tomorrow}'],
+    ])('answers macros in order on other days: %s', async (_name, now, start, end) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+      expect(await judge(start, end)).toBeUndefined();
+    });
+  });
+
+  // The walk asks a few days of each month; the calendar repeats after 28 years.
+  it('refuses a pair of day macros only when all 10,227 days of 28 years have it reversed', async () => {
+    const macros = ['today', '31_days_ago', '366_days_ago', '1_month_ago', '1_year_ago', 'current_week_end', 'last_month_end', 'current_quarter_end', 'current_year_start'];
+    const start = Date.parse('2026-12-15T12:00:00Z');
+    const days = macros.map((macro) => Array.from({ length: 10_227 }, (_, day) => String(resolveFilterToken(macro, { now: new Date(start + day * 86_400_000) }))));
+    // Always reversed, but by less than another weekday could move it: answered.
+    const tooClose = ['{current_week_end} {last_month_end}'];
+    const wrong: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(start) });
+    try {
+      for (const [i, from] of macros.entries()) {
+        for (const [j, to] of macros.entries()) {
+          const pair = `{${from}} {${to}}`;
+          const always = days[i].every((day, k) => day > days[j][k]);
+          const refused = (await judge(`{${from}}`, `{${to}}`)) !== undefined;
+          if (refused !== (always && !tooClose.includes(pair))) wrong.push(pair);
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('judges the first four different pairs of macros in a list, and answers the rest', async () => {
+    const ranges = (...pairs: string[][]) => refusalOf(() => assertDateRangesInOrder(pairs.map((dateRange) => ({ dateRange }))));
+    const ago = (days: number) => [`{${days}_days_ago}`, '{today}'];
+    const always = ['{today}', '{7_days_ago}'];
+    expect((await ranges(ago(1), ago(2), ago(1), ago(3), ago(2), always))?.status).toBe(400);
+    expect(await ranges(ago(1), ago(2), ago(3), ago(4), always)).toBeUndefined();
+    // Two typed days are compared at once, however many there are.
+    expect((await ranges(ago(1), ago(2), ago(3), ago(4), ['2026-12-31', '2026-12-01']))?.status).toBe(400);
+  });
+
+  it('does not judge a macro whose name is longer than 32 characters', async () => {
+    const ago = (length: number) => `${'7'.padStart(length - '_days_ago'.length, '0')}_days_ago`;
+    for (const wrap of [(name: string) => `{${name}}`, (name: string) => `\${${name}}`]) {
+      expect((await judge('{today}', wrap(ago(32))))?.status).toBe(400);
+      expect(await judge('{today}', wrap(ago(33)))).toBeUndefined();
+      expect(await judge(wrap(ago(33).replace('ago', 'from_now')), '{today}')).toBeUndefined();
+    }
+  });
+
+  it('leaves a macro past every date there is to its own refusal', async () => {
+    expect(await judge('{300000_years_from_now}', '{today}')).toBeUndefined();
+    expect(await judge('{today}', '{current_user_id}')).toBeUndefined();
+  });
+
   it('leaves an array that is no pair of texts to its own refusal', async () => {
     for (const range of [[], ['2026-01-01'], ['2026-03-01', '2026-02-01', '2026-01-01'], [null, null]]) {
       expect(await judge(...range)).toBeUndefined();
@@ -120,9 +210,16 @@ describe.each(DOORS)('%s', (_door, ask) => {
     expect(err?.message).toContain('starts on 2026-12-31 and ends on 2026-12-01');
   });
 
-  // "The start of this month to yesterday" on the 1st, whatever today is.
-  it('answers date macros that name an empty period today', async () => {
-    expect(await refusalOf(() => ask(['{tomorrow}', '{today}']))).toBeUndefined();
+  it('refuses date macros that name an empty period every day (#47272)', async () => {
+    expect(await refusalOf(() => ask(['{today}', '{7_days_ago}']))).toMatchObject({ code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED', status: 400 });
+  });
+
+  describe('on the 1st of a month', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') }); });
+    afterEach(() => { vi.useRealTimers(); });
+    it('answers date macros that name an empty period today', async () => {
+      expect(await refusalOf(() => ask(['{current_month_start}', '{yesterday}']))).toBeUndefined();
+    });
   });
 
   it('answers a single day', async () => {

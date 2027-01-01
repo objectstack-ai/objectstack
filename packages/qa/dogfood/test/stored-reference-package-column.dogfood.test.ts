@@ -194,25 +194,3 @@ describe('security and sharing references name the package that holds them (SQL 
         expect(after.updated_at).toEqual(before.updated_at);
     }, 240_000);
 });
-
-describe('the memory driver binds the boot\'s own grants too (its null filter matches a column never written)', () => {
-    let stack: VerifyStack | undefined;
-
-    beforeAll(async () => {
-        stack = await bootShowcase({ databaseDriver: 'memory' });
-    }, 180_000);
-
-    afterAll(async () => {
-        await stack?.stop();
-    });
-
-    // Grants only: on this driver the boot's suggestion sync writes no row at
-    // all (the driver refuses an organization-scoped write), which is not this
-    // backfill's to change.
-    it('the bootstrap grants name the security plugin', async () => {
-        const ql = (await stack!.kernel.getServiceAsync('objectql')) as unknown as Engine;
-        const grants = await ql.find('sys_user_permission_set', { where: {}, context: SYSTEM_CTX });
-        expect(Object.fromEntries(grants.map((g) => [String(g.permission_set), g.permission_set_package ?? null])))
-            .toEqual({ admin_full_access: SECURITY, organization_admin_no_bypass: SECURITY });
-    });
-});

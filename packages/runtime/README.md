@@ -36,7 +36,7 @@ npm install @objectstack/runtime
 import { ObjectKernel } from '@objectstack/core';
 import { DriverPlugin, AppPlugin } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 
 const kernel = new ObjectKernel();
 
@@ -44,7 +44,11 @@ const kernel = new ObjectKernel();
 await kernel.use(new ObjectQLPlugin());
 
 // Add database driver
-await kernel.use(new DriverPlugin(new InMemoryDriver(), 'memory'));
+await kernel.use(new DriverPlugin(new SqlDriver({
+  client: 'better-sqlite3',
+  connection: { filename: ':memory:' }, // a throwaway database; name a file to keep the data
+  useNullAsDefault: true,
+}), 'sqlite'));
 
 // Add your app configurations
 // await kernel.use(new AppPlugin(appConfig));
@@ -59,7 +63,7 @@ If you have a separate ObjectQL implementation or need custom configuration:
 ```typescript
 import { ObjectKernel, DriverPlugin } from '@objectstack/runtime';
 import { ObjectQLPlugin, ObjectQL } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 
 // Create custom ObjectQL instance
 const customQL = new ObjectQL({
@@ -78,7 +82,11 @@ const kernel = new ObjectKernel();
 await kernel.use(new ObjectQLPlugin(customQL));
 
 // Add driver
-await kernel.use(new DriverPlugin(new InMemoryDriver(), 'memory'));
+await kernel.use(new DriverPlugin(new SqlDriver({
+  client: 'better-sqlite3',
+  connection: { filename: ':memory:' }, // a throwaway database; name a file to keep the data
+  useNullAsDefault: true,
+}), 'sqlite'));
 
 await kernel.bootstrap();
 

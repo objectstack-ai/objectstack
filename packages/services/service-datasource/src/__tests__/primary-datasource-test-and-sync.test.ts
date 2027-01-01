@@ -42,6 +42,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // Pay the driver's first load at collection, not inside a clocked `it()`
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { ObjectQL } from '@objectstack/objectql';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import type { IDataDriver } from '@objectstack/spec/contracts';

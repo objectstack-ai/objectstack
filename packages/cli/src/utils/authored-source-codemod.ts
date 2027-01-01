@@ -2198,6 +2198,12 @@ class Planner {
     const spell = (a: { key?: string; value: unknown }, indent: string) =>
       `${a.key === undefined ? '' : `${keyText(a.key, quote)}: `}${spellValue(a.value, indent, quote)}`;
     if (members.length === 0) {
+      const ownLine = text.lastIndexOf('\n', close) + 1;
+      if (!/^\s*$/.test(text.slice(open + 1, close)) && ownLine > open && /^[ \t]*$/.test(text.slice(ownLine, close))) {
+        // Comments alone, each on a line above the closing bracket's: they stay, and the members go below them.
+        const indent = `${text.slice(ownLine, close)}  `;
+        return [{ start: ownLine, end: ownLine, text: adds.map((a) => `${indent}${spell(a, indent)},\n`).join(''), component }];
+      }
       if (!/^\s*$/.test(text.slice(open + 1, close))) refuse('layout', `a comment sits inside the empty literal at ${this.graph.at(file, members[0] ?? file.sf)}`);
       const indent = indentAt(text, open);
       const pad = adds[0]!.key === undefined ? '' : ' ';

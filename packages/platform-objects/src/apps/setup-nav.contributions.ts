@@ -342,7 +342,7 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       { id: 'nav_settings_calendar_feeds', type: 'url', label: 'Calendar subscriptions', url: '/apps/setup/system/settings/calendar_feeds', icon: 'calendar-sync' },
       // The group carries no gate of its own, so this entry carries the
       // `manage_platform_settings` gate the retired Diagnostics group gave it.
-      { id: 'nav_sessions', type: 'object', label: 'Active Sessions', objectName: 'sys_session', viewName: 'all_sessions', icon: 'monitor', requiredPermissions: ['manage_platform_settings'], keywords: ['Sessions'] },
+      { id: 'nav_sessions', type: 'object', label: 'Sessions', objectName: 'sys_session', viewName: 'all_sessions', icon: 'monitor', requiredPermissions: ['manage_platform_settings'], keywords: ['Active Sessions'] },
     ],
   },
   {

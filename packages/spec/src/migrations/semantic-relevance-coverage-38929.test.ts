@@ -623,6 +623,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { flows: [{ name: 'f' }] },
     entries: [
       'application-code-roll-up-update-not-stored',
+      'approval-approver-organization-retired',
       'approval-restore-prior-values-default-on',
       'flow-cel-days-in-the-organization-zone',
       'flow-concurrent-branch-durable-pause-refused',

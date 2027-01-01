@@ -162,10 +162,10 @@ const mixedFile = (round: 'new' | 'again'): Array<[type: string, item: Item]> =>
     config: { type: 'grid', label: v, columns: [{ field }], ...(value ? { filter: [{ field, operator: 'equals', value }] } : {}) },
   });
   return [
-    ['datasource', { name: 'showcase_custom_store', label: `Store ${v}`, driver: 'memory', config: {} }],
+    ['datasource', { name: 'showcase_custom_store', label: `Store ${v}`, driver: 'sqlite', config: { filename: ':memory:' } }],
     ['object', { name: 'showcase_custom_stored', label: `Stored ${v}`, datasource: 'showcase_custom_store', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }],
     // Managed in the first round, external in the second, where an object is bound to one of its tables.
-    ['datasource', { name: 'showcase_custom_books', label: `Books ${v}`, driver: 'memory', config: {}, ...(round === 'again' ? { schemaMode: 'external', external: { allowWrites: false } } : {}) }],
+    ['datasource', { name: 'showcase_custom_books', label: `Books ${v}`, driver: 'sqlite', config: { filename: ':memory:' }, ...(round === 'again' ? { schemaMode: 'external', external: { allowWrites: false } } : {}) }],
     ...(round === 'again' ? [['object', { name: 'showcase_custom_ledger_line', label: 'Line', datasource: 'showcase_custom_books', external: { remoteName: 'line' },
       sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }] as [string, Item]] : []),
     ['capability', { name: 'showcase_custom.plan_stops', label: `Plan stops ${v}` }],
@@ -845,7 +845,7 @@ describe('[#44074] a refused install of an app\'s customization package changes 
     }, CASE);
 
     it('a file that turns a held datasource external and binds an object to it installs', async () => {
-      const ledger = (extra: Item = {}) => ({ name: 'showcase_custom_ledger', label: 'Ledger', driver: 'memory', config: {}, ...extra });
+      const ledger = (extra: Item = {}) => ({ name: 'showcase_custom_ledger', label: 'Ledger', driver: 'sqlite', config: { filename: ':memory:' }, ...extra });
       const bound = {
         name: 'showcase_custom_entry', label: 'Entry', datasource: 'showcase_custom_ledger', external: { remoteName: 'entry' },
         sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } },

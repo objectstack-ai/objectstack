@@ -74,6 +74,7 @@ import { externalBindingDatasourceRefusal } from './external-binding-datasource'
 // The one-name-per-action predicate, shared with the v18 stored-row listing.
 // Internal to the spec.
 import { duplicateActionNames } from './duplicate-action-names';
+import { FieldNameKeySchema } from './field-name-key';
 // The read-only AI exposure refusal (`enable.aiReadable`). Public, with its one
 // reading `isAiReadExposed`: re-exported from `@objectstack/spec/data`.
 import { aiReadExposureRefusal } from './ai-read-exposure';
@@ -4417,20 +4418,6 @@ function refuseDuplicateActionNames(objectName: unknown, actions: unknown, ctx: 
     ctx.addIssue({ code: 'custom', path: ['actions', duplicate.indexes[1]!], message: duplicate.message });
   }
 }
-
-/**
- * The key grammar of an object's field map: a field name is lowercase
- * snake_case. ONE schema, read by every record keyed by a field name of an
- * object — `ObjectSchema.fields`, `ObjectExtensionSchema.fieldPatches`
- * (#29366) and `ObjectExtensionSchema.fields` (#29523) — so a key the field
- * map can never hold is refused where it is written, never accepted as a
- * patch that no field can match or as a field the target's own map would
- * refuse. Declared above `ObjectSchemaBase` for the order reason the block
- * below gives.
- */
-const FieldNameKeySchema = z.string().regex(/^[a-z_][a-z0-9_]*$/, {
-  message: 'Field names must be lowercase snake_case (e.g., "first_name", "company", "annual_revenue")',
-});
 
 /**
  * [ADR-0153 D4] The field-name prefix reserved for the platform's sync-in

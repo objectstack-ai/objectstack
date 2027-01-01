@@ -33,7 +33,9 @@
  * saves it whole with the parent it had, in the same three orders. A line whose
  * parent is empty and a MySQL client that counts the changed rows alone are
  * asked on their own, and so are two writes by a condition over the same lines
- * in opposite order, which must not lock each other out.
+ * in opposite order, which must not lock each other out. [#47657] The two ways
+ * in which they did are forced: a write that held no line, and one of more lines
+ * than one statement names.
  *
  * ## The dialect axis of THIS file
  *
@@ -403,6 +405,68 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
         const gone = await Promise.all([[one, lines], [two, [...lines].reverse()]].map(([engine, which]) => (engine as ObjectQL).delete(LINE, { where: { id: { $in: which } }, multi: true } as never)));
         expect(gone.map(Number).reduce((a, b) => a + b, 0)).toBe(lines.length);
         expect((await standing(one, ids)).map(([, count]) => count)).toEqual(ids.map(() => 1));
+      });
+
+      /**
+       * Runs `amount` by a condition that another save makes a line match right
+       * after the rows were read under the lock. A third transaction then holds
+       * that line, and asks for `wants` only once the write waits or is through.
+       */
+      const metHeadOn = async (reach: { lines: string[]; late: string; wants: string }, amount: (engine: ObjectQL) => Promise<unknown>) => {
+        const [one, two] = engines as [ObjectQL, ObjectQL];
+        const own = one.getDriverForObject(LINE) as any;
+        const raw = (two.getDriverForObject(LINE) as any).knex;
+        const find = own.find;
+        let third: Promise<unknown> = Promise.resolve();
+        let reads = 0;
+        own.find = async (object: string, ast: unknown, options: any) => {
+          const rows = await find.call(own, object, ast, options);
+          if (object !== LINE || !options?.lockRows || ++reads > 1) return rows;
+          await raw(LINE).whereIn('id', reach.lines).update({ qty: 2 });
+          await new Promise<void>((holds) => {
+            third = raw.transaction(async (trx: any) => {
+              await trx(LINE).where({ id: reach.late }).forUpdate().select('id');
+              holds();
+              await new Promise((resolve) => setTimeout(resolve, 300));
+              await trx(LINE).where({ id: reach.wants }).forUpdate().select('id');
+            });
+            third.catch(() => {});
+          });
+          return rows;
+        };
+        try {
+          return { answer: await amount(one), third: await third.then(() => 'through', (error) => String(error.code)), reads };
+        } finally {
+          own.find = find;
+        }
+      };
+
+      it('[#47657] a write whose locked read found no line sends nothing, so it cannot lock out a write that takes the lines in order', async () => {
+        const [one] = engines as [ObjectQL];
+        const { ids } = await parents(one, 2);
+        const [first, last] = ids.map((id) => `a${id}`) as [string, string];
+        // PostgreSQL then holds them in the other order, and a statement with no order of its own takes them in that one.
+        const raw = (one.getDriverForObject(LINE) as any).knex;
+        await raw(LINE).where({ id: first }).update({ qty: 1 });
+        const met = await metHeadOn(
+          { lines: [first, last], late: first, wants: last },
+          (engine) => engine.update(LINE, { qty: 7 } as never, { where: { shelf: { $in: ids }, qty: { $gte: 2 } }, multi: true } as never),
+        );
+        expect(met).toEqual({ answer: 0, third: 'through', reads: 1 });
+      });
+
+      it('[#47657] a write of more lines than one statement names is sent again when it meets a write over a line that came to match', async () => {
+        const [one] = engines as [ObjectQL];
+        const { ids: [id] } = await parents(one, 1);
+        const lines = Array.from({ length: 501 }, (_, k) => `m${id}_${String(k).padStart(3, '0')}`);
+        await one.insert(LINE, [...lines.map((line) => ({ id: line, shelf: id, qty: 3 })), { id: `l${id}`, shelf: id, qty: 1 }] as never);
+        const met = await metHeadOn(
+          { lines: [`l${id}`], late: `l${id}`, wants: lines[0]! },
+          (engine) => engine.update(LINE, { qty: 7 } as never, { where: { shelf: id, qty: { $gte: 2 } }, multi: true } as never),
+        );
+        // PostgreSQL ends the one that waited first, which is this write; MySQL may end the other.
+        expect(met.answer).toBe(502);
+        expect(await standing(one, [id!])).toEqual([[502 * 7 + 2, 504]]);
       });
 
       it('[#46412] two batches over the same parents in opposite order do not lock each other out', async () => {

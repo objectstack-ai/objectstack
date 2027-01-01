@@ -42,6 +42,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { FieldType } from '@objectstack/spec/data';
 import { SqlDriver } from '../src/index.js';
+import { readMysqlServer } from './mysql-server-identity.js';
 import { MYSQL_CELL, dialectCell, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 /** An object of `count` string fields, each declaring the same `maxLength`. */
@@ -184,6 +185,7 @@ declareDialectCell(MYSQL_CELL, 'row byte budget (#11565)', (cell) => {
       'os11565_over255',
       'os11565_grow',
       'os11565_narrow',
+      'os11565_narrower',
       'os11565_undeclared',
     ];
 
@@ -290,16 +292,31 @@ declareDialectCell(MYSQL_CELL, 'row byte budget (#11565)', (cell) => {
 
     /**
      * The SECOND limit, which the card's threshold table does not reach and a
-     * 65535-byte pre-flight would have waved through: InnoDB's per-page limit,
-     * hit here by forty ordinary `maxLength: 63` fields — about a sixth of the
-     * 65535 budget. Reported with the number the SERVER quoted, not with 65535.
+     * 65535-byte pre-flight would have waved through: InnoDB's per-page limit.
+     * Reported with the number the SERVER quoted, not with 65535.
+     *
+     * How many fields reach it is the server's to say. MySQL 8.0 counts a column
+     * of at most 255 bytes at its whole width, so forty ordinary `maxLength: 63`
+     * fields are past it, at about a sixth of the 65535 budget. MySQL counts such
+     * a column as one it may store off the page since 8.1 (measured on 8.1.0,
+     * 8.2.0, 8.3.0, 8.4.0, 8.4.13 and 9.0.1), so those forty create there and
+     * two hundred do not. Two hundred still take less than the 65535 budget.
      */
     it('reports InnoDB page-limit refusals with the page limit, not the row budget', async () => {
       driver = new SqlDriver(cell.config());
       await driver.execute('drop table if exists os11565_narrow');
+      await driver.execute('drop table if exists os11565_narrower');
+      const { product, version } = await readMysqlServer((driver as any).knex);
+      const [major, minor] = version.split('.').map(Number);
+      const countsNarrowOffPage = product === 'mysql' && (major > 8 || (major === 8 && minor >= 1));
 
+      if (countsNarrowOffPage) {
+        await driver.initObjects([wideObject('os11565_narrow', 40, 63)]);
+        expect(await (driver as any).knex.schema.hasTable('os11565_narrow')).toBe(true);
+      }
+      const table = countsNarrowOffPage ? 'os11565_narrower' : 'os11565_narrow';
       const failure = await driver
-        .initObjects([wideObject('os11565_narrow', 40, 63)])
+        .initObjects([wideObject(table, countsNarrowOffPage ? 200 : 40, 63)])
         .then(() => null)
         .catch((e: any) => e);
       expect(failure).toBeInstanceOf(Error);
@@ -307,6 +324,7 @@ declareDialectCell(MYSQL_CELL, 'row byte budget (#11565)', (cell) => {
       expect(message).toMatch(/InnoDB's per-PAGE limit of 8126 bytes/);
       expect(message).not.toMatch(/65535-byte budget for one ROW/);
       expect(message).toMatch(/"f1" varchar\(63\) = 253 bytes/);
+      expect(await (driver as any).knex.schema.hasTable(table)).toBe(false);
     }, 60_000);
 
     /**

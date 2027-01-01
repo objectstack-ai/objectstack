@@ -58,7 +58,7 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { toast } from 'sonner';
-import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
+import { confirmUnsavedLeave, registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
@@ -398,6 +398,14 @@ export function PermissionSetPage(): React.ReactElement {
   });
   const doorFallback = (status: number) => c('write.failed', { reason: `HTTP ${status}` });
 
+  /**
+   * A new set made from this one opens the new set's page, and the re-read before that drops the draft.
+   * So the question is asked here, while staying still means no set was made (objectstack#46994).
+   */
+  function openNewSet(as: 'similar' | 'template') {
+    confirmUnsavedLeave(() => setDialog(as));
+  }
+
   /** A refusal: the sentence in the save bar and, when it names a cell, beside that cell. */
   function showRefusal(outcome: Extract<AdjustmentOutcome, { kind: 'refused' }>) {
     const cell = refusedCellOf(outcome.path);
@@ -568,7 +576,7 @@ export function PermissionSetPage(): React.ReactElement {
               </Button>
             )}
             {canWrite && source.kind === 'app' && (
-              <Button size="sm" variant="outline" onClick={() => setDialog('similar')} data-testid="permission-set-new-similar">
+              <Button size="sm" variant="outline" onClick={() => openNewSet('similar')} data-testid="permission-set-new-similar">
                 {c('page.newSimilar')}
               </Button>
             )}
@@ -585,7 +593,7 @@ export function PermissionSetPage(): React.ReactElement {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setDialog('template')} data-testid="permission-set-template">
+                    <DropdownMenuItem onSelect={() => openNewSet('template')} data-testid="permission-set-template">
                       {c('page.template')}
                     </DropdownMenuItem>
                     <DropdownMenuItem

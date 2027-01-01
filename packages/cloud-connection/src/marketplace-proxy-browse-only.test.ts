@@ -15,11 +15,25 @@
  * catalog cannot answer, before either path (public snapshot or cloud) is asked.
  * A list request carrying a key the snapshot does not evaluate (the cloud's
  * `languages` facet, or any other) takes the cloud path, query string verbatim.
+ *
+ * Every row of the list carries this server's verdict on the protocol range it
+ * declares (`marketplace-row-verdict.ts`), the same whichever way it is served.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { retiredCategoryGuidance } from '@objectstack/spec/marketplace';
 import { MarketplaceProxyPlugin } from './marketplace-proxy-plugin.js';
+
+/** The protocol this server speaks; `undefined` is this build's own. A test that upgrades the server sets it. */
+let serverProtocol: string | undefined;
+vi.mock('@objectstack/metadata-core', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@objectstack/metadata-core')>();
+    return {
+        ...actual,
+        checkProtocolCompat: (manifest: any, version?: string) => actual.checkProtocolCompat(manifest, version ?? serverProtocol),
+    };
+});
 
 /** Drive the plugin's kernel:ready wiring and capture the registered handler. */
 async function captureHandler(plugin: MarketplaceProxyPlugin) {
@@ -325,5 +339,170 @@ describe('catalog list — a key the public snapshot does not evaluate takes the
 
     it('CONTROL: with no public snapshot configured, the same query is forwarded verbatim', async () => {
         await forwarded('?languages=zh-CN,ja-JP&limit=20&offset=0', { publicBase: '' });
+    });
+});
+
+// ── The catalog list door: this server's verdict on each row ────────────────
+
+describe('catalog list — the verdict on each row (`latest_version.protocol_check`)', () => {
+    const MAJOR = Number(PROTOCOL_VERSION.split('.')[0]);
+    const REFUSED = { compatible: false, code: 'OS_PROTOCOL_INCOMPATIBLE' };
+    const FITS = { compatible: true };
+    const version = (engines?: unknown) => ({ id: 'v1', version: '1.0.0', ...(engines === undefined ? {} : { engines }) });
+
+    /** Each row, and what the install door answers for the range it carries. */
+    const CASES: Array<[id: string, latest: unknown, verdict: unknown]> = [
+        ['refused', version({ protocol: `^${MAJOR - 1}` }), REFUSED],
+        ['ahead', version({ protocol: `^${MAJOR + 1}` }), REFUSED],
+        ['fits', version({ protocol: `^${MAJOR}` }), FITS],
+        ['platform', version({ platform: `<${MAJOR}` }), REFUSED],
+        ['norange', version(), undefined],
+        ['emptyrange', version({}), undefined],
+        ['nullrange', version(null), undefined],
+        ['unreadable', version({ protocol: 'workspace:*' }), undefined],
+        ['notatext', version({ protocol: 19 }), undefined],
+        ['listrange', version(['^1']), undefined],
+        ['upstream', { ...version(), protocol_check: REFUSED }, undefined],
+        ['noversion', null, undefined],
+        ['textversion', '1.0.0', undefined],
+    ];
+    const VERDICTS = Object.fromEntries(CASES.map(([id, , verdict]) => [id, verdict]));
+    const ETAG = '"source-1"';
+    const LAST_MODIFIED = 'Thu, 31 Dec 2026 00:00:00 GMT';
+
+    let sourceBody: string;
+    let conditional: Array<string | null>;
+
+    const listBody = (items: unknown[]) => JSON.stringify({ success: true, data: { items, total: items.length, limit: 100, offset: 0 } });
+
+    beforeEach(() => {
+        serverProtocol = undefined;
+        conditional = [];
+        sourceBody = listBody([...CASES.map(([id, latest]) => row(id, { latest_version: latest })), null, 'a row']);
+        vi.stubGlobal('fetch', vi.fn(async (input: any, init?: any) => {
+            fetchCalls.push(String(input));
+            const held = new Headers(init?.headers).get('if-none-match');
+            conditional.push(held);
+            if (held === ETAG) return new Response(null, { status: 304 });
+            return new Response(sourceBody, {
+                status: 200,
+                headers: { 'content-type': 'application/json', 'cache-control': 'max-age=60', etag: ETAG, 'last-modified': LAST_MODIFIED },
+            });
+        }));
+    });
+
+    afterEach(() => {
+        serverProtocol = undefined;
+        vi.useRealTimers();
+    });
+
+    /** One server: every request it is asked shares its cache. */
+    async function server(config: { publicBase?: string; cacheDisabled?: boolean } = {}) {
+        const handler = await captureHandler(new MarketplaceProxyPlugin({
+            controlPlaneUrl: CLOUD, cacheDisabled: config.cacheDisabled ?? false, publicMarketplaceBaseUrl: config.publicBase ?? '',
+        }));
+        return (query = '', { method = 'GET', headers = {}, path = LIST }: { method?: string; headers?: Record<string, string>; path?: string } = {}) => {
+            const c = fakeCtx(method, `${path}${query}`);
+            (c.req as any).header = (name: string) => headers[name.toLowerCase()];
+            return handler(c, async () => 'NEXT') as Promise<Response>;
+        };
+    }
+
+    const verdictsOf = async (res: Response) => {
+        expect(res.status).toBe(200);
+        const body: any = await res.json();
+        return Object.fromEntries(body.data.items.filter((r: any) => r?.id).map((r: any) => [r.id, r.latest_version?.protocol_check]));
+    };
+
+    /** Every way the list is served, by the `X-Cache` the answer names it with. */
+    const WAYS: Array<[xCache: string, ask: () => Promise<Response>]> = [
+        ['PUBLIC-R2', async () => (await server({ publicBase: PUBLIC_BASE }))()],
+        ['PUBLIC-R2-FILTERED', async () => (await server({ publicBase: PUBLIC_BASE }))('?limit=100')],
+        ['MISS', async () => (await server())()],
+        ['HIT', async () => { const ask = await server(); await ask(); return ask(); }],
+        ['REVALIDATED', async () => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            const ask = await server();
+            await ask();
+            vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+            return ask();
+        }],
+        ['BYPASS', async () => (await server({ cacheDisabled: true }))()],
+    ];
+
+    it.each(WAYS)('%s: each row reads what the install door answers for its range', async (xCache, ask) => {
+        const res = await ask();
+        expect(res.headers.get('x-cache')).toBe(xCache);
+        expect(await verdictsOf(res)).toEqual(VERDICTS);
+    });
+
+    it('keeps every row, and everything else in it', async () => {
+        const body: any = await (await (await server())()).json();
+        for (const r of body.data.items) if (r?.latest_version) delete r.latest_version.protocol_check;
+        const source = JSON.parse(sourceBody);
+        for (const r of source.data.items) if (r?.latest_version) delete r.latest_version.protocol_check;
+        expect(body).toEqual(source);
+    });
+
+    it('a cached catalog gives the new verdict after the server is upgraded', async () => {
+        const ask = await server();
+        expect(await verdictsOf(await ask())).toMatchObject({ fits: FITS, ahead: REFUSED });
+        serverProtocol = `${MAJOR + 1}.0.0`;
+        const hit = await ask();
+        expect(hit.headers.get('x-cache')).toBe('HIT');
+        expect(await verdictsOf(hit)).toMatchObject({ fits: REFUSED, ahead: FITS });
+        expect(fetchCalls).toHaveLength(1);
+    });
+
+    it('leaves the source validators out of a marked answer, and still revalidates with the source by them', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const ask = await server();
+        const first = await ask();
+        expect([first.headers.get('etag'), first.headers.get('last-modified')]).toEqual([null, null]);
+        expect(first.headers.get('cache-control')).toBe('max-age=60');
+        vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+        expect((await ask()).headers.get('x-cache')).toBe('REVALIDATED');
+        expect(conditional).toEqual([null, ETAG]);
+    });
+
+    it.each(['', PUBLIC_BASE])('a caller that holds the source etag is answered whole, never 304 (public base %j)', async (publicBase) => {
+        const res = await (await server({ publicBase }))('', { headers: { 'if-none-match': ETAG } });
+        expect(await verdictsOf(res)).toEqual(VERDICTS);
+        expect(conditional).toEqual([null]);
+    });
+
+    it.each(['', PUBLIC_BASE])('HEAD answers the headers of the GET and no body (public base %j)', async (publicBase) => {
+        const config = { publicBase, cacheDisabled: true };
+        const get = await (await server(config))();
+        const head = await (await server(config))('', { method: 'HEAD' });
+        expect([...head.headers]).toEqual([...get.headers]);
+        expect(head.status).toBe(200);
+        expect(await head.text()).toBe('');
+    });
+
+    it.each([
+        ['not JSON', '<html>not a list</html>'],
+        ['JSON that is no list', '{"success":true,"data":{"items":"none"}}'],
+        ['null', 'null'],
+        ['a list with nothing to judge', '{"success": true, "data": {"items": [{"id": "a", "latest_version": {"version": "1.0.0"}}]}}'],
+    ])('a body that is %s is served byte for byte, its validators with it', async (_name, body) => {
+        sourceBody = body;
+        for (const publicBase of ['', PUBLIC_BASE]) {
+            const res = await (await server({ publicBase }))();
+            expect(res.status).toBe(200);
+            expect(res.headers.get('etag')).toBe(ETAG);
+            expect(await res.text()).toBe(body);
+        }
+    });
+
+    it('a refusal of the catalog, and any path but the list, are served as they came', async () => {
+        const detail = await (await server())('', { path: `${LIST}/refused` });
+        expect(await detail.text()).toBe(sourceBody);
+        expect(detail.headers.get('etag')).toBe(ETAG);
+
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(sourceBody, { status: 503 })));
+        const refusal = await (await server())();
+        expect(refusal.status).toBe(503);
+        expect(await refusal.text()).toBe(sourceBody);
     });
 });

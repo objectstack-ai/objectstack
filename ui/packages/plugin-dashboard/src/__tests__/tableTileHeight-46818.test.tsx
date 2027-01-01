@@ -141,4 +141,21 @@ describe('a dataset table tile takes layout.h as its height (objectstack#46818)'
     expect(classesOf(box)).toContain('print:overflow-visible');
     expect(classesOf(box.querySelector('thead')!)).toContain('print:static');
   });
+
+  it.each([
+    ['dataset table', table],
+    ['pivot', { ...table, type: 'pivot', dimensions: ['region', 'stage'] }],
+    ['static table', { id: 'tile', type: 'table', title: 'Sales by region', layout: table.layout, options: { data: { items: [{ region: 'North' }] } } }],
+  ])('%s: on paper the tile takes the full width and its cells wrap (objectstack#46904)', async (_kind, tile) => {
+    await draw(tile);
+    const card = cardOf(await screen.findByText('Sales by region'));
+    expect(classesOf(card)).toEqual(
+      expect.arrayContaining(['print:col-span-full!', 'print:[&_:is(td,th,td_*,th_*)]:whitespace-normal']),
+    );
+  });
+
+  it('a chart keeps its own width on paper', async () => {
+    await draw({ ...table, type: 'bar' });
+    expect(classesOf(cardOf(await screen.findByText('Sales by region')))).not.toContain('print:col-span-full!');
+  });
 });

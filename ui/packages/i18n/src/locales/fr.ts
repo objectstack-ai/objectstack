@@ -5036,6 +5036,7 @@ const fr = {
         placeholder: "Choisir un champ",
         addLayer: "Ajouter un niveau",
         removeLayer: "Retirer ce niveau",
+        hideSubtotals: "Masquer les sous-totaux",
         hideZeroRows: "Masquer les lignes dont tous les nombres sont à 0",
       },
       chart: {

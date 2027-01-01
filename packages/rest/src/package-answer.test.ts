@@ -86,8 +86,11 @@ describe('a package answer', () => {
             const reader = await read(holding('setup.access'));
             expect(reader.actions, form).toEqual([{ ...body.actions[0], body: bare }]);
             expect(reader.objects[0].actions, form).toEqual([{ ...body.objects[0].actions[0], body: bare }, body.objects[0].actions[1]]);
-            // Kept, each in its place: an action served without its source is not an action left out.
-            expect(reader.leftOut, form).toBeUndefined();
+            // Kept, each in its place: an action served without its source is counted as in the file, in part.
+            expect(reader.leftOut, form).toEqual(form === 'export' ? [
+                { type: 'object', count: 1, names: ['crm_lead'], reason: 'served_in_part' },
+                { type: 'action', count: 1, names: ['rate_now'], reason: 'served_in_part' },
+            ] : undefined);
             for (const author of [holding('studio.access'), holding('setup.access', 'manage_metadata'), { isSystem: true }, undefined]) {
                 expect(await read(author), form).toEqual(body);
             }
@@ -114,8 +117,11 @@ describe('a package answer', () => {
             ]);
             expect(reader.jobs, form).toEqual([{ ...body.jobs[0], body: { language: 'js', capabilities: ['log'] } }]);
             expect(JSON.stringify(reader), form).not.toContain('"source"');
-            // Kept, each in its place: a hook served without its source is not a hook left out.
-            expect(reader.leftOut, form).toBeUndefined();
+            // Kept, each in its place. `named` has no source to withhold, so it is served whole and not named.
+            expect(reader.leftOut, form).toEqual(form === 'export' ? [
+                { type: 'hook', count: 2, names: ['guard', 'stamp'], reason: 'served_in_part' },
+                { type: 'job', count: 1, names: ['sweep'], reason: 'served_in_part' },
+            ] : undefined);
             for (const author of [holding('studio.access'), holding('setup.access', 'manage_metadata'), { isSystem: true }, undefined]) {
                 expect(await read(author), form).toEqual(body);
             }
@@ -157,7 +163,10 @@ describe('a package answer', () => {
         };
         const served = await createPackageAnswer(sources(holding('setup.access')))(exported, 'export');
         expect(served).toEqual({
-            ...exported, skills: [{ name: 's', label: 'S' }], viewItems: [], leftOut: [{ type: 'view', count: 1, reason: 'not_readable' }],
+            ...exported, skills: [{ name: 's', label: 'S' }], viewItems: [], leftOut: [
+                { type: 'view', count: 1, reason: 'not_readable' },
+                { type: 'skill', count: 1, names: ['s'], reason: 'served_in_part' },
+            ],
         });
     });
 
@@ -203,6 +212,37 @@ describe('a package answer', () => {
         const reader = createPackageAnswer(sources(holding('setup.access', 'crm.board', 'manage_platform_settings')));
         expect(await reader(whole, 'export')).not.toHaveProperty('leftOut');
         expect(await createPackageAnswer(sources(holding('setup.access')))(whole)).not.toHaveProperty('leftOut');
+    });
+
+    it('names in an export each item it serves in part, and says nothing of what the part holds', async () => {
+        const group = { id: 'g', type: 'group', children: [{ id: 'g1', type: 'object' }] };
+        const exported = {
+            id: 'com.example.crm', version: '1.0.0',
+            apps: [
+                { name: 'crm', navigation: [{ id: 'a', type: 'object' }, { id: 'hidden_board', type: 'object', requiredPermissions: ['crm.nav'] }] },
+                // Its menu is rebuilt by the gate and loses nothing: served whole.
+                { name: 'open', navigation: [group] },
+            ],
+            navigationContributions: [
+                { app: 'setup', items: [{ id: 'c' }, { id: 'hidden_page', requiredPermissions: ['crm.nav'] }] },
+                { app: 'sales', items: [group] },
+            ],
+            views: [{ name: 'lead', list: { type: 'grid' }, listViews: { all: {}, hidden_list: { requiredPermissions: ['crm.nav'] } } }],
+            skills: [...manifest().skills, { label: 'no name', instructions: 'PROMPT' }, { name: 'bare', label: 'B' }],
+        };
+        const read = (caller: Record<string, unknown>) => createPackageAnswer(sources(caller))(exported, 'export') as Promise<any>;
+        const reader = await read(holding('setup.access'));
+        expect(reader.leftOut).toEqual([
+            { type: 'app', count: 1, names: ['crm'], reason: 'served_in_part' },
+            { type: 'navigationContributions', count: 1, reason: 'served_in_part' },
+            { type: 'view', count: 1, names: ['lead'], reason: 'served_in_part' },
+            { type: 'skill', count: 2, names: ['s'], reason: 'served_in_part' },
+        ]);
+        expect(JSON.stringify(reader)).not.toMatch(/hidden_|crm\.nav|PROMPT/);
+        // Whoever reads every item whole gets the file as it is, with no list.
+        expect(JSON.stringify(await read(holding('setup.access', 'manage_metadata')))).toBe(JSON.stringify(exported));
+        // And only an export names them.
+        expect(await createPackageAnswer(sources(holding('setup.access')))(exported)).not.toHaveProperty('leftOut');
     });
 
     it('reads each list once for a whole list of packages, and changes no input', async () => {
