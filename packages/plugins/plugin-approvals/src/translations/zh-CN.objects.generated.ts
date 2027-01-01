@@ -129,6 +129,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "待判定起始时间",
         help: "此请求被决定的时间；在此决定之后的流程尚未判定时记录。"
       },
+      resubmitting_since: {
+        label: "重新提交开始时间",
+        help: "提交人将此退回的请求重新提交的时间；在下一轮尚未打开时记录。"
+      },
       node_config_json: {
         label: "节点配置",
         help: "节点驱动的请求所用审批节点配置（审批人/行为）的快照。"

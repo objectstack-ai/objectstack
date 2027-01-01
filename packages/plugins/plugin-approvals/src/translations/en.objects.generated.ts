@@ -129,6 +129,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Unjudged Since",
         help: "When this request was decided, while what follows the decision has not been judged yet."
       },
+      resubmitting_since: {
+        label: "Resubmitting Since",
+        help: "When the submitter sent this returned request back into review, while the next round has not opened yet."
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."

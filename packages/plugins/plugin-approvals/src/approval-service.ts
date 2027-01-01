@@ -293,7 +293,7 @@ import {
   CLAIM_ATTEMPTS, LostTransitionClaim, REQUEST_ID_PREFIX, claimTransition, recordClaimedAction, retriedDoor,
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
-import { refuseResubmitted, underResubmitMark } from './approval-service/resubmit-mark.js';
+import { refuseWhileResubmitted, underResubmitMark } from './approval-service/resubmit-mark.js';
 import {
   attachCanRecallAsEditor, recordEditorQuestion, requestRowAlone, requestsSeenAsRecordEditor, type RecordEditorQuestion,
 } from './approval-service/record-editor-recall.js';
@@ -5784,8 +5784,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A returned request is only recallable while it is still the run's live
     // frontier — a resubmitted (or later-node) request supersedes it.
     if (inReviseWindow) await this.assertLatestForRun(raw);
-    // [#43129] …and while no resubmit has taken it: the run is on its way to the next round.
-    refuseResubmitted(raw, this.clock.now());
+    // [#43129] …and while no resubmit holds it: the run is on its way to the next round.
+    refuseWhileResubmitted(raw, this.clock.now());
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
@@ -6456,8 +6456,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the declared back-edge into the approval node, whose executor opens the
    * round-N+1 request — fresh approver slate, record re-locks.
    *
-   * [#43129] From its claim on, the request carries the resubmit's mark, which
-   * refuses a second resubmit and a recall (`approval-service/resubmit-mark.ts`).
+   * [#43129] From its claim until the run has gone on, the request carries the
+   * resubmit's mark, which refuses a second resubmit and a recall
+   * (`approval-service/resubmit-mark.ts`).
    */
   async resubmit(
     requestId: string,
@@ -6479,7 +6480,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error('FORBIDDEN: only the submitter may resubmit');
     }
     await this.assertLatestForRun(raw);
-    refuseResubmitted(raw, this.clock.now());
+    refuseWhileResubmitted(raw, this.clock.now());
     await this.assertNoNewerApprovalDecided(raw, context);
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
@@ -6519,8 +6520,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#42744, #43129] A resubmit leaves the request `returned`, so its claim
     // moves the stamp and writes the mark: a second resubmit, or a recall, is
     // refused whether it read the row before this claim or after it. The mark
-    // comes off again unless the run goes on.
-    const claim = await claimTransition(this.transitions, raw, { resubmitted_at: now, updated_at: now });
+    // comes off once the run has gone on, or did not.
+    const claim = await claimTransition(this.transitions, raw, { resubmitting_since: now, updated_at: now });
     const { resumed, resumeError } = await underResubmitMark(this.transitions, requestId, now, async (): Promise<{ resumed: boolean; resumeError?: string }> => {
       await recordClaimedAction(this.transitions, claim, { kind: 'resubmit', actorId: recordedActor(context) }, async () =>
         this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
@@ -8198,7 +8199,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // use, for the same reason.
     await this.assertLatestForRun(raw);
     // [#43129] A resubmit that is still on its way continues the run itself.
-    refuseResubmitted(raw, this.clock.now());
+    refuseWhileResubmitted(raw, this.clock.now());
     await this.refuseAbandonedContinuation(raw, requestId);
 
     // The signal, before the store is asked anything — a request this verb

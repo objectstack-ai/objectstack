@@ -129,6 +129,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "未判定の開始日時",
         help: "この申請が決定された日時。その決定に続く処理がまだ判定されていない間だけ記録されます。"
       },
+      resubmitting_since: {
+        label: "再提出の開始日時",
+        help: "送信者がこの差し戻された申請を再提出した日時。次のラウンドがまだ開いていない間だけ記録されます。"
+      },
       node_config_json: {
         label: "ノード設定",
         help: "ノード駆動のリクエストで使われた承認ノードの設定（承認者／動作）のスナップショット。"

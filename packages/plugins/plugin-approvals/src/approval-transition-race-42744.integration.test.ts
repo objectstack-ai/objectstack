@@ -57,6 +57,7 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService } from './approval-service.js';
+import { underResubmitMark } from './approval-service/resubmit-mark.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
@@ -888,7 +889,7 @@ for (const { dialect, config } of RETURNED_CELLS) {
       return other;
     };
     const markOf = async (id: string) =>
-      new Date(((await ql.find('sys_approval_request', { where: { id }, context: SYS })) as any[])[0].resubmitted_at).getTime();
+      ((await ql.find('sys_approval_request', { where: { id }, context: SYS })) as any[])[0].resubmitting_since ?? null;
 
     for (const door of ['resubmit', 'recall'] as const) {
       it(`a resubmit cut off after its claim: a ${door} gets 409 for ten minutes, then takes effect`, async () => {
@@ -906,13 +907,24 @@ for (const { dialect, config } of RETURNED_CELLS) {
         expect(await told(req)).toMatchObject(door === 'resubmit' ? RESUBMITTED : RECALLED);
         expect(await rounds(req.memo)).toEqual(door === 'resubmit' ? ['pending', 'returned'] : ['recalled']);
 
-        // A process that was only slow does not take the later call's mark off.
-        const mark = await markOf(req.request);
+        expect(await markOf(req.request)).toBeNull();
+
+        // A process that was only slow finds the request moved on.
         stop.release();
         expect(await cutOff).toMatchObject({ ok: false });
-        expect(await markOf(req.request)).toBe(mark);
         expect(await rounds(req.memo)).toEqual(door === 'resubmit' ? ['pending', 'returned'] : ['recalled']);
       });
     }
+
+    it('a resubmit takes off its own mark, and never a later one', async () => {
+      const req = await returned();
+      const host = { engine: gate.engine, systemContext: SYS };
+      const [older, newer] = ['2026-12-31T10:00:00.000Z', '2026-12-31T10:20:00.000Z'];
+      await ql.update('sys_approval_request', { id: req.request, resubmitting_since: newer }, { context: SYS });
+      await underResubmitMark(host, req.request, older, async () => {});
+      expect(new Date(await markOf(req.request)).toISOString()).toBe(newer);
+      await underResubmitMark(host, req.request, newer, async () => {});
+      expect(await markOf(req.request)).toBeNull();
+    });
   });
 }

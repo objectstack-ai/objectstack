@@ -620,17 +620,16 @@ export const SysApprovalRequest = ObjectSchema.create({
       group: 'State',
     }),
 
-    // [#43129] The mark of a resubmit: when the submitter sent this returned
-    // request back into review. Written by the claim the resubmit takes before
-    // anything else, and taken off where the run did not go on. A returned
-    // request that carries it refuses a second resubmit and a recall for a
-    // while (`approval-service/resubmit-mark.ts`). Null on every request that
-    // was not resubmitted.
-    resubmitted_at: Field.datetime({
-      label: 'Resubmitted At',
+    // [#43129] The mark of a resubmit: set by the claim it takes on the
+    // returned request, and cleared once the run has gone on, or did not.
+    // While it stands, and for ten minutes at most, the request refuses a
+    // second resubmit and a recall (`approval-service/resubmit-mark.ts`).
+    // Null on every other request.
+    resubmitting_since: Field.datetime({
+      label: 'Resubmitting Since',
       required: false,
       readonly: true,
-      description: 'When the submitter sent this returned request back into review.',
+      description: 'When the submitter sent this returned request back into review, while the next round has not opened yet.',
       group: 'State',
     }),
 

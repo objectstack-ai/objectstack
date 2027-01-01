@@ -62,7 +62,7 @@ function expectationOf(raw: any): Record<string, unknown> {
   // the resubmit's mark (`resubmit-mark.ts`) tell the second of two calls
   // apart; every claim moves the stamp.
   return raw.status === 'returned'
-    ? { status: 'returned', updated_at: raw.updated_at ?? null, resubmitted_at: raw.resubmitted_at ?? null }
+    ? { status: 'returned', updated_at: raw.updated_at ?? null, resubmitting_since: raw.resubmitting_since ?? null }
     : { status: raw.status, pending_approvers: raw.pending_approvers ?? null };
 }
 
@@ -75,6 +75,8 @@ export async function claimTransition(
   raw: any,
   patch: Record<string, unknown>,
 ): Promise<TransitionClaim> {
+  // [#43129] A claim that moves a request on from a resubmit that was cut off ends its mark.
+  if (raw.resubmitting_since != null && patch.resubmitting_since === undefined) patch = { ...patch, resubmitting_since: null };
   try {
     await host.engine.update('sys_approval_request', { id: raw.id, ...patch }, {
       expect: expectationOf(raw), context: host.systemContext,
