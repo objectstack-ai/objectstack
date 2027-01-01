@@ -110,6 +110,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's source reaches these lazily; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 // The sidebar's source reaches `@objectstack/lint` lazily; its load is paid at collection.
 import '@objectstack/lint';
