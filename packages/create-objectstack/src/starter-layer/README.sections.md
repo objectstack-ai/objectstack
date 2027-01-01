@@ -6,9 +6,8 @@
   section placed before it here. This comment is not copied.
 -->
 
-An ObjectStack environment that starts with companies, the people at them,
-help articles, and the platform's tasks and notes in one menu — the platform's
-Starter app, as source you own.
+An ObjectStack environment that starts with companies, the people at them
+and help articles — the platform's Starter app, a sample as source you own.
 
 ## What this project starts with
 
@@ -31,8 +30,9 @@ as source you own:
   each boot.
 - `src/datasets/` and `src/dashboards/overview.dashboard.ts` — company and
   contact counts, and the Overview dashboard that charts them.
-- `src/apps/starter.app.ts` — the menu: Companies, Contacts, Articles, Tasks,
-  Notes and the Overview.
+- `src/apps/starter.app.ts` — the menu: Companies, Contacts, Articles and the
+  Overview. Its label, **Sample: Companies & Knowledge**, is yours to change,
+  there and under `apps` in each file of `src/translations/`.
 - `src/knowledge/articles.knowledge-source.ts` — a knowledge source over the
   published help articles, each `##` section one passage: see
   [Search the help articles](#search-the-help-articles).
@@ -46,9 +46,10 @@ as source you own:
   there; `objectstack generate object` prints the entry.
 
 **Tasks and Notes are the platform's own objects** (`sys_task`, `sys_note`),
-which every environment carries. This project declares no copy of them: the
-menu points at them, so they stay when your app changes or goes, and a task or
-a note never changes who may see the record it is about.
+which every environment carries and the workbench lists. This project declares
+no copy of them and does not repeat them in its menu, so they stay when your
+app changes or goes, and a task or a note never changes who may see the record
+it is about.
 
 Change any of it freely: rename a field, add one, or replace the objects with
 your own. To remove companies and contacts entirely (help articles go the same
