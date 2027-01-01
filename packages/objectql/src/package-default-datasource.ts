@@ -3,7 +3,8 @@
 /**
  * What a package's `defaultDatasource` means while nothing serves it.
  *
- *  - **Its connect failed, or the host's policy refused it**: the package's
+ *  - **Its connect failed, the host's policy refused it, or it is switched off
+ *    in Setup** (the connection layer marks all three): the package's
  *    objects are refused, as an object bound by name or by a mapping rule is.
  *    The default database would take their rows, and the app shows none of them
  *    once its own database is back.
@@ -14,7 +15,7 @@
  *    ({@link UnservedPackageDefaults}).
  *
  * The platform's own packages all name `cloud`, a datasource of one kind of
- * host. Where its connect failed or the policy refused it they stay on the
+ * host. Where its connect failed, the policy refused it or it is switched off they stay on the
  * default database: refusing them would take sign-in and Setup away, and with
  * them the page that repairs the datasource. While its connect is under way, an
  * edit that replaces it included, they are refused like any other. `index.ts` re-exports nothing from this module.
@@ -91,7 +92,7 @@ export class UnservedPackageDefaults {
           `. Its objects are kept in the default database: ${kept.slice(0, OBJECTS_NAMED).join(', ')}` +
           `${rest > 0 ? `, and ${rest} more` : ''}. ` +
           (exists
-            ? `Set \`autoConnect: true\` on '${name}' (or switch it on in Setup → Datasources), or`
+            ? `Set \`autoConnect: true\` on '${name}', or`
             : `Correct \`defaultDatasource\` in the package's manifest or create '${name}', or`) +
           ' leave `defaultDatasource` out to keep them where they are. Once the package has a database of its own, ' +
           'the records written to the default database until then are not moved to it.',
