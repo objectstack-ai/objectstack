@@ -59,7 +59,7 @@ export const SysSecret = ObjectSchema.create({
   // principal-less read is refused (ADR-0096 D5).
   access: { default: 'private' },
   description:
-    'Cipher store written by three privileged producers (see managedBy); each holds its handle in its own column. Never holds plaintext.',
+    'Stores, encrypted, the secret values that settings, records, data sources and the audit log use. Whatever uses a value keeps only a reference to it. Plain text is never stored here.',
   highlightFields: ['namespace', 'key', 'kms_key_id', 'version', 'rotated_at'],
   listViews: {
     all: {
@@ -125,7 +125,7 @@ export const SysSecret = ObjectSchema.create({
       required: true,
       maxLength: 128,
       description:
-        'Producer-scoped label, not a settings namespace in general: `SettingsService` writes the settings namespace, the engine\'s `secret`-field encryption writes the object name, the datasource binder writes its caller-supplied scope (default `datasource`). See managedBy.',
+        'Where the secret is used: the namespace of a setting, the object of an encrypted field or of an audit log seal or, for a data source, the name given when it was saved, normally “datasource”. Together with “Key” it helps to find a secret; it does not show for certain what uses it.',
     }),
 
     key: Field.text({
@@ -158,7 +158,7 @@ export const SysSecret = ObjectSchema.create({
       label: 'Version',
       required: true,
       defaultValue: 1,
-      description: 'Bumps each time rotateKey() re-wraps this row.',
+      description: 'Goes up each time the secret is encrypted again.',
     }),
 
     ciphertext: Field.text({

@@ -37,7 +37,7 @@ import { RelatedList } from '../RelatedList';
 // Registers `record:related_list`, the block the fold case mounts.
 import '../index';
 
-const EMPTY_TEXT = 'No related records found';
+const EMPTY_TEXT = 'No records you can see';
 const FAILED_TITLE = 'Couldn’t load records';
 const FORBIDDEN_TITLE = 'You don’t have access';
 const FORBIDDEN_MESSAGE =

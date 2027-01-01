@@ -99,6 +99,7 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { SaveMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
+import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
@@ -2798,6 +2799,8 @@ export class ProtocolSaveFacet {
                 : undefined;
             // [ADR-0153 D3] Which pull jobs write the same records, as served before this save.
             const sharedSyncs = mode === 'publish' ? captureSharedSyncs(host.engine, singularTypeForRepo) : undefined;
+            // [#44414] Whether the flow answers at its bare address, as served before this save.
+            const flowAddress = captureFlowBareAddresses(host.engine, mode === 'publish' && singularTypeForRepo === 'flow' ? [request.name] : []);
             let storageSyncRefused = false;
             if (mode === 'publish') {
                 const registryRefusal = await host.applyRegistryWriteThrough({
@@ -2922,6 +2925,7 @@ export class ProtocolSaveFacet {
             // [ADR-0153 D3] A job this save switched on beside another that
             // writes the same records, or off, is told so.
             for (const { issue } of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) saveNotices.push(issue);
+            for (const { issue } of flowAddress.ended(request.userTextLocales ?? [])) saveNotices.push(issue);
             const receiptPackageId = typeof request.packageId === 'string' && request.packageId !== ''
                 ? request.packageId
                 : inheritedDraftPackageId;

@@ -30,8 +30,11 @@
  * Every other class (equal to the app's value, an orphan, an unreadable row)
  * changes nothing in force when the pair goes, and is only counted
  * (`otherAdjustments`). So is a cell on a field the pair itself adds: the
- * field goes with the pair, and no value of the app's takes its place. `customFields` counts the fields the pair adds
- * through its object extensions.
+ * field goes with the pair, and no value of the app's takes its place. So is a
+ * permission cell on an object the pair itself CREATED, or on a field of one,
+ * for the same reason. An object of the app's stays listed, also where the pair
+ * extends it: the pair is then a layer of that object, not its owner.
+ * `customFields` counts the fields the pair adds through its object extensions.
  *
  * A pair that is already disabled has nothing in force: the registry serves
  * none of its rows, so the door answers `packageDisabled: true` and lists
@@ -152,7 +155,7 @@ export interface PackageAccessCensus {
     counts: {
         tightenings: number;
         widenings: number;
-        /** Adjusted cells that change nothing in force (equal to the app's value, orphaned, unreadable). */
+        /** Adjusted cells that change nothing in force (equal to the app's value, orphaned, unreadable), or go with the pair's own object or field. */
         otherAdjustments: number;
         /** Fields the pair adds through its object extensions. */
         customFields: number;
@@ -210,8 +213,13 @@ export function collectPackageAccessCensus(registry: CensusRegistry, id: string)
             // Judged as the objects stand without the pair: what a cell returns to when it goes.
             const side = appAccessSideOf(appManifest, fieldsBesideApp(registry, base, new Map([[id, undefined]])));
             const findings = classifyAccessAdjustments(rows, { current: () => side }).sort(compareAccessAdjustmentFindings);
+            // An object the pair owns (its `own` layer) goes with the pair, and its cells with it.
+            const goesWithPair = (object: string) =>
+                (registry.getObjectContributors?.(object) ?? []).some((layer) => layer.ownership === 'own' && layer.packageId === id);
             for (const f of findings) {
-                const direction = DIRECTION[f.class];
+                const [section, target] = f.cell?.split('.') ?? [];
+                const ofObject = (section === 'objects' || section === 'fields') && target ? target : undefined;
+                const direction = ofObject !== undefined && goesWithPair(ofObject) ? undefined : DIRECTION[f.class];
                 if (direction === undefined) {
                     answer.counts.otherAdjustments += 1;
                     continue;
@@ -226,11 +234,10 @@ export function collectPackageAccessCensus(registry: CensusRegistry, id: string)
                 if (label !== undefined) entry.label = label;
                 if (f.cell !== undefined) {
                     entry.cell = f.cell;
-                    const [section, target] = f.cell.split('.');
-                    if ((section === 'objects' || section === 'fields') && target) {
+                    if (ofObject !== undefined) {
                         // `objects.OBJECT.CELL`, `fields.OBJECT.FIELD.CELL`: the object comes second.
-                        entry.object = target;
-                        const ol = objectLabel(target);
+                        entry.object = ofObject;
+                        const ol = objectLabel(ofObject);
                         if (ol !== undefined) entry.objectLabel = ol;
                     } else if ((section === 'addSets' || section === 'removeSets') && target) {
                         const set = f.cell.slice(section.length + 1);

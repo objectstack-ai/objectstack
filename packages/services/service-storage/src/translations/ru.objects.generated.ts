@@ -59,7 +59,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "Системный файл",
     pluralLabel: "Системные файлы",
-    description: "Метаданные файлов службы хранения (соответствие fileId ↔ key)",
+    description: "Файлы, которые хранит служба хранения: сведения о каждом файле и место хранения его содержимого.",
     fields: {
       id: {
         label: "ID файла"

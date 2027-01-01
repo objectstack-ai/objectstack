@@ -14,7 +14,10 @@
  * - `readRowById`, the by-id row read every provenance and pre-image gate
  *   shares, whose `null` means absent and only absent (#7505).
  *
- * A MOVE, not a redesign. Each function below is the body of the
+ * `isMalformedId` ([#47118]) is no moved body: it was written here later, and its
+ * docblock is its contract. The rest of this header speaks of the moved ones.
+ *
+ * A MOVE, not a redesign. Each moved function below is the body of the
  * `SecurityPlugin` method of the same name as it stood, re-indented one level
  * and otherwise unedited: the same exclusions, the same engine dispatch
  * verdicts, the same read under the caller's context with the same cap and
@@ -232,6 +235,10 @@ export async function refusalOfUnreadableRow(
  * read is refused is used, never a row: it follows from the id and the key's
  * type, so it is the same whether a record exists or not. A store fault
  * propagates as raised (#7505).
+ *
+ * Inside an open transaction on PostgreSQL that can be a 500: the server refuses
+ * a malformed uuid after the statement was sent, which ends the transaction, and
+ * with it this second read. Nothing is written.
  */
 export async function isMalformedId(
   this: Pick<AddressedWritesHost, 'ql'>,

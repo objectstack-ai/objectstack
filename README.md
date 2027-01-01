@@ -63,7 +63,7 @@ Not trying it today? [Star the repo](https://github.com/objectstack-ai/objectsta
 | **Permissions** | By role, row and field, enforced on the server for people and agents alike |
 | **Approvals and automation** | Multi-step approvals, record triggers, scheduled jobs and notifications |
 | **Agents** | Every app is also an MCP server, on by default. An agent can do what its person can do, and no more. [Connect one](https://objectstack.ai/docs/ai/connect-mcp) |
-| **Ownership** | Plain TypeScript in your Git repository, on your own PostgreSQL, MySQL, SQLite or MongoDB |
+| **Ownership** | Plain TypeScript in your Git repository, on your own PostgreSQL, MySQL or SQLite |
 
 <p align="center">
   <a href="https://www.objectos.ai/en/videos/objectstack-overview/"><b>▶ See a full app: four views of the same tasks, an approval, and a read-only key refused (1 min 46 s)</b></a>

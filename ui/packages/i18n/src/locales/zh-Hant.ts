@@ -1670,7 +1670,7 @@ const zhHant = {
     related: '相關',
     relatedRecords: '{{count}} 條記錄',
     relatedRecordOne: '{{count}} 條記錄',
-    noRelatedRecords: '暫無相關記錄',
+    noRelatedRecords: '沒有你可檢視的記錄',
     loading: '載入中…',
     copyToClipboard: '複製到剪貼簿',
     copied: '已複製！',
@@ -4593,7 +4593,7 @@ const zhHant = {
     yourApps: '我的應用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你開啟過的內容會顯示在這裡。',
+    continueEmpty: '你開啟過的記錄會顯示在這裡。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
