@@ -5,7 +5,7 @@
  *
  * Development Mode Plugin for ObjectStack.
  *
- * Auto-enables all platform services (ObjectQL, InMemoryDriver, Auth,
+ * Auto-enables all platform services (ObjectQL, in-memory SQLite, Auth,
  * Hono HTTP server, REST API, Dispatcher, Metadata) with in-memory
  * implementations so that developers can run the full stack locally
  * without external dependencies.

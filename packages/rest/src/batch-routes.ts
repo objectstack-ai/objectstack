@@ -828,6 +828,13 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     const batchInput = req.body ?? {};
                     const parsedBatch = (BatchUpdateRequestSchema as any).safeParse(batchInput);
                     if (!parsedBatch.success) {
+                        // [#47192] A `matchFields` in a place that does not read it
+                        // carries the code and the sentence the protocol answers it
+                        // with, and is answered the way the protocol's refusal is.
+                        const issues = parsedBatch.error.issues;
+                        if (issues.every((issue: any) => issue.params?.code === 'INVALID_REQUEST')) {
+                            throw Object.assign(new Error(issues[0].message), { code: 'INVALID_REQUEST', status: 400 });
+                        }
                         res.status(400).json({
                             error: 'Invalid batch request',
                             code: 'VALIDATION_FAILED',

@@ -89,7 +89,7 @@ organization wall to bound them, so the membership-driven auto-grant
 On a `single` deployment an org admin is therefore **not** short-circuited,
 not even on a posture-permitting object (a better-auth-managed one included):
 the object's RLS policies apply to them as to any other holder. The walled
-postures (`group` / `isolated`) grant the full `organization_admin` unless the
+posture (`isolated`) grants the full `organization_admin` unless the
 deployment suppresses it. A deployment-wide data superuser needs
 `admin_full_access` or an explicit set carrying the bits. See
 `plugin-security/src/objects/default-permission-sets.ts`

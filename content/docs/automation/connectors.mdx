@@ -606,7 +606,7 @@ depends on where the value came from:
 
 Credentials are **environment-level**: one value per reference for the whole
 environment, read by whichever instance names it. On a multi-organization
-environment (the `group` or `isolated` tenancy posture) the store is not used
+environment (the `isolated` tenancy posture) the store is not used
 at all. The three routes refuse with a message naming the posture, and a
 reference resolves from a listed environment variable or the host's resolver only,
 so a row stored before the posture changed is not read.
