@@ -63,6 +63,19 @@ describe('[#44963] the columns of a mapping\'s template', () => {
     expect(columns[3]!.howToFill).toContain('Area, Number are joined in this order with "-"');
   });
 
+  it('says what the app says about the field a column lands in, and names each field of a split column', () => {
+    const schema = { fields: {
+      first: { type: 'text', description: 'Given name' }, last: { type: 'text', description: 'Family name' }, code: { type: 'text' },
+      price: { type: 'number', description: 'Excluding tax' },
+    } };
+    const columns = mappingTemplateColumns([
+      { source: 'Name', target: ['first', 'last'], transform: 'split' },
+      { source: 'Pair', target: ['code', 'last'], transform: 'split' },
+      { source: 'Price', target: 'price' }, { source: 'Code', target: 'code' },
+    ], describeTemplateColumns(schema, Object.keys(schema.fields)), { schema });
+    expect(columns.map((c) => c.description)).toEqual(['first: Given name\nlast: Family name', 'last: Family name', 'Excluding tax', undefined]);
+  });
+
   it('leaves out a column whose field the caller may not write', () => {
     expect(columnsOf([{ source: 'Client', target: 'code' }, { source: 'Pay', target: 'salary' }], ['salary']).map((c) => c.header)).toEqual(['Client *']);
   });

@@ -1,6 +1,5 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { randomUUID } from 'node:crypto';
 import { coerceRow, defineOwnColumn, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import type { HookContext } from '@objectstack/spec/data';
@@ -26,6 +25,7 @@ import {
 } from './company-match-key.js';
 import { CompanyReferences, NumberLookup, type HeldValue, type OpenRow } from './company-reference.js';
 import { reportedCellError } from './reported-cell-error.js';
+import { newRowIds } from './import-new-ids.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
@@ -64,6 +64,10 @@ import { declaredUserMessage, storedWriteOf, isUniqueViolationError, isEngineDup
  * that it may be stored. Rows that bring their own id are written before the
  * others of their batch, so the database's numbers may not follow the order of
  * the file.
+ *
+ * Every other new row gets the id a create would give it, which the driver makes
+ * (`import-new-ids.ts`, #47314): the key column of an external table may be too
+ * short for a UUID.
  *
  * ## The dry run asks; it does not predict (#4633 ruling D)
  *
@@ -271,6 +275,12 @@ export interface ImportProtocolLike {
    * runner's own ids on every object.
    */
   databaseMakesKey?(args: ImportProtocolRequest<{ object: string }>): Promise<boolean>;
+  /**
+   * [#47314] New keys for `count` rows of `object`, as a create would make them
+   * (`IDataDriver.makeKeys`). Where a protocol omits it or answers `undefined`,
+   * the ids are UUIDs.
+   */
+  makeKeys?(args: ImportProtocolRequest<{ object: string; count: number }>): Promise<string[] | undefined>;
   /**
    * [#44091] The company a create of each of these rows would be given, by the
    * insert's own derivation, index-aligned; `null` for none. Asked only where
@@ -2022,7 +2032,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       object: objectName,
       query: { object: objectName, where: { id: { $in: ids } }, limit: ids.length },
     }));
-    return new Map(findRows(r).map((rec: any) => [String(rec.id), rec]));
+    // [#47314] A `char(n)` key reads filled up with blanks (PostgreSQL), and the database compares it without them.
+    const sent = new Set(ids.map(String));
+    const sentForm = (id: string) => (sent.has(id) ? id : id.trimEnd());
+    return new Map(findRows(r).map((rec: any) => [sentForm(String(rec.id)), rec]));
   };
   // [#44981] Asked at each flush that holds a row without an id: the driver
   // keeps its reading. A question that fails is a "no", the safe one: the id
@@ -2081,10 +2094,9 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // Pre-assign ids once per row (framework#3173) — the closures below see
     // the same row objects on every retry attempt, so the ids are stable. An
     // id the user supplied explicitly is respected.
-    const minted: string[] = [];
-    for (const b of batch) {
-      if (b.data.id == null || b.data.id === '') minted.push(b.data.id = randomUUID());
-    }
+    const unnamed = batch.filter(isKeyless);
+    const minted = await newRowIds(p, { object: objectName, count: unnamed.length, ...(context ? { context } : {}), ...(environmentId ? { environmentId } : {}) });
+    unnamed.forEach(({ data }, i) => { data.id = minted[i]!; });
     if (collectUndo && onBeforeCreate) await onBeforeCreate(minted, minted.length < flushed.length);
     if (shouldStop?.()) { cancelled = true; return; }
     // [#22183] Each row's kept option values, keyed by the row object itself

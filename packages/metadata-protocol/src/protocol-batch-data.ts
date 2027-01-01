@@ -989,6 +989,16 @@ export async function databaseMakesKey(
     return driver.databaseMakesKey(request.object, transaction === undefined ? undefined : { transaction });
 }
 
+/** [#47314] The body of `ObjectStackProtocolImplementation#makeKeys`: the driver's own answer, `undefined` where it gives none. */
+export async function makeKeys(
+    engine: BatchDataHost['engine'],
+    request: { object: string, count: number, context?: any }): Promise<string[] | undefined> {
+    const driver = (engine as { getDriverForObject?: (object: string) => IDataDriver | undefined })
+        .getDriverForObject?.(request.object);
+    const transaction = request.context?.transaction;
+    return driver?.makeKeys?.(request.object, request.count, transaction === undefined ? undefined : { transaction });
+}
+
 /**
  * [#44091] The body of `ObjectStackProtocolImplementation#owningCompaniesOf`: the
  * engine's own derivation. An engine without one refuses: a guess would match a
