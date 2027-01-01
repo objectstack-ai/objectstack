@@ -16,6 +16,8 @@ import { useGridFieldAuthoring } from '../../context/gridFieldAuthoring';
 import { useGridCellSelection } from '../../context/gridCellSelection';
 import { editsAtRest, keepUnderWay, underWayEdits, useKeptEditsOfGoneRecords, withoutEdit, withoutKeys } from './keptCellEdits';
 import { useGridColumnDescription, useGridHeaderMenu } from '../../context/gridHeaderMenu';
+import { useGridLongText } from '../../context/gridLongText';
+import { LONG_TEXT_CELL_CLASS, clampsLongText, longTextColumnStyles } from './longTextColumnWidth';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
 import { isRightToLeft, startEdgeX } from './dataTableDirection';
@@ -1770,6 +1772,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // sorting, when a host mounted `GridHeaderMenu`.
   const headerOpensMenu = useGridHeaderMenu();
   const describeColumn = useGridColumnDescription();
+  // objectstack#47644 — the columns a host named long texts (`GridLongText`).
+  const longTextKeys = useGridLongText();
   const selectFirst = cellSelection !== null;
   // objectstack#35827 — the table has one way to edit: select-first, each
   // committed cell saved at once through `onRowSave` (objectstack#35685). The
@@ -2116,6 +2120,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (floor === undefined || (base !== undefined && typeof base !== 'number')) return base;
     return Math.max(base ?? 0, floor);
   };
+
+  const longTextStyles = longTextColumnStyles(columns, longTextKeys, columnWidths);
 
   // Sticky-left offsets for the leading pinned cells (checkbox, row number,
   // frozen data columns), measured from the REAL rendered header-cell widths.
@@ -5191,6 +5197,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                     style={{ 
                       width: columnWidth,
                       minWidth: columnWidth,
+                      ...longTextStyles[col.accessorKey],
                       ...(isFrozen && { insetInlineStart: frozenOffset }),
                       ...(pinnedRightOffset ? { insetInlineEnd: pinnedRightOffset } : {}),
                     }}
@@ -5783,6 +5790,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // other auto columns absorb the remaining space.
                               minWidth: isFit ? undefined : columnWidth,
                               maxWidth: isFit ? undefined : columnWidth,
+                              ...longTextStyles[col.accessorKey],
                               ...(isFrozen && { insetInlineStart: frozenOffset }),
                               // Stacked right pins (objectui#11682): the
                               // header cell's offset, so each body cell sticks
@@ -6239,7 +6247,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                     ? 'w-full whitespace-nowrap'
                                     : isWrap
                                       ? 'w-full whitespace-normal break-words'
-                                      : 'truncate w-full'
+                                      : clampsLongText(col, longTextKeys)
+                                        ? LONG_TEXT_CELL_CLASS
+                                        : 'truncate w-full'
                                 }
                                 // No hint on a MASKED column (objectui#10583) or a
                                 // FOREIGN-KEY one (objectui#13377), nor on a fit
