@@ -12,7 +12,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
@@ -175,7 +175,7 @@ describe('the catalog page\'s org install says which flow\'s short address it en
     });
     await installFromOrgCard();
 
-    expect((await screen.findByTestId('flow-addresses-ended')).textContent).toBe('The short address no longer works.');
+    await waitFor(() => expect(screen.getByTestId('flow-addresses-ended').textContent).toBe('The short address no longer works.'));
     expect(screen.getByText('«marketplace.org.installed»')).toBeInTheDocument();
   });
 });

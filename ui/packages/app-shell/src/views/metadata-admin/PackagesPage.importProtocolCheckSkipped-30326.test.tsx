@@ -10,7 +10,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 
@@ -192,6 +192,6 @@ describe('Packages → Import says which flow\'s short address the import ended'
       { rule: 'flow-bare-address-ended', severity: 'warning', message: 'English for the CLI.', hint: '', userMessage: SENTENCE },
     ] });
     await importFile('zh');
-    expect((await screen.findByTestId('flow-addresses-ended')).textContent).toBe(SENTENCE);
+    await waitFor(() => expect(screen.getByTestId('flow-addresses-ended').textContent).toBe(SENTENCE));
   });
 });
