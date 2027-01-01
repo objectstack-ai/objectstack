@@ -68,7 +68,7 @@ async function boot(database: string, options: BootOptions = {}): Promise<string
     name: 'qa.driver-tap', version: '1.0.0',
     init: async (ctx) => {
       ctx.hook('objectql:drivers-ready', async () => {
-        const driver = [...(ctx.getService('objectql') as any).drivers.values()][0];
+        const driver = [...ctx.getService<{ drivers: Map<string, any> }>('objectql').drivers.values()][0];
         const { logger } = driver;
         driver.logger = {
           ...logger,
