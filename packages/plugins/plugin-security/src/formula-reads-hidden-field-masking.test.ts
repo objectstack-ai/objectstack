@@ -1052,6 +1052,16 @@ describe('what a computed field reads, as the masker names it', () => {
     expect(readComputedFieldExpression({ type: 'formula', expression: { dialect: 'js', source: 'record.a' } })?.reads).toBeNull();
   });
 
+  it('a field that copies a part of an address is withheld with the address (#47728)', () => {
+    const inputs = readComputedFieldInputs({
+      addr: { type: 'address' },
+      country: { type: 'text', expression: cel('record.addr.?countryCode.orValue(null)') },
+      city: { type: 'text', expression: cel('has(record.addr.city) ? trim(record.addr.city) : null') },
+    });
+    expect([...computedFieldsReadingWithheld(inputs, new Set(['addr']))].sort()).toEqual(['city', 'country']);
+    expect([...computedFieldsReadingWithheld(inputs, new Set(['other']))]).toEqual([]);
+  });
+
   it('a field that declares no expression is not computed', () => {
     expect(readComputedFieldExpression({ type: 'number' })).toBeUndefined();
     expect(readComputedFieldExpression(undefined)).toBeUndefined();
