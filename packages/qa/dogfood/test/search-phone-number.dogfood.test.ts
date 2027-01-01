@@ -77,7 +77,9 @@ const TABLE: Array<[typed: string, found: string[]]> = [
   ['hyphens 202-555-0133', []],
   ['202-555-0133 202-555-0112', []],
   ['00', []],
-  ['12', ['bare']],
+  ['12', ['bare', 'hyphens']],
+  // Two digits stay text: `202-555` holds `25` only once its hyphen is left out.
+  ['25', ['bare']],
 ];
 
 describe('dogfood: a telephone number is found in any spelling', () => {
