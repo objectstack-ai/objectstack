@@ -204,6 +204,40 @@ describe('a flow whose steps carry their scripts', () => {
     expect(await push(files)).toEqual([]);
   });
 
+  it('takes a step that changed its type and kept its id, also one that held a function, and leaves the rest as it is', async () => {
+    const files = changed("      config: {\n        body:", "      // Twice as long.\n      config: {\n        body:");
+    await push(files);
+    edit((flow) => {
+      Object.assign(flow.nodes[1], { type: 'assignment', config: { assignments: { doubled: 2 } } });
+      Object.assign(inner(flow), { type: 'assignment', config: { assignments: { hours: 1 } } });
+    });
+    const result = await pull(files);
+    expect([result.unpulled, result.edited]).toEqual([[], []]);
+    expect(result.files.get(FLOW)).toContain(`      id: 'double',
+      type: 'assignment',
+      label: 'Double',
+      // Twice as long.
+      config: { assignments: { doubled: 2 } },
+`);
+    expect(result.files.get(FLOW)).toContain("{ id: 'compute', type: 'assignment', label: 'Compute', config: { assignments: { hours: 1 } } },");
+    expect(await push(result.files)).toEqual([]);
+  });
+
+  it.each([
+    ['above what goes', "      config: {\n        body:", "      config: {\n        // Kept.\n        body:"],
+    ['between what goes', '        inputs: { days', '        // Kept.\n        inputs: { days'],
+  ])('keeps a comment %s when nothing of the settings stays', async (_what, from, to) => {
+    await push(changed(from, to));
+    edit((flow) => Object.assign(flow.nodes[1], { type: 'assignment', config: { assignments: { doubled: 2 } } }));
+    const { files, unpulled } = await pull(changed(from, to));
+    expect(unpulled).toEqual([]);
+    expect(files.get(FLOW)).toContain(`      config: {
+        // Kept.
+        assignments: { doubled: 2 },
+      },
+`);
+  });
+
   it('keeps the function through a change of the settings on the server', async () => {
     await push(FOLDER);
     edit((flow) => { inner(flow).label = 'Count'; inner(flow).config.body.timeoutMs = 4000; inner(flow).config.body.capabilities.push('log'); });
