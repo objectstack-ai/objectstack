@@ -29,6 +29,8 @@
 
 import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// Loaded lazily by the source; paid here, not inside a clocked case (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/driver-sqlite-wasm';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { BACKGROUND_CONNECT_CONCURRENCY, BackgroundConnects, PENDING_CONNECT_REASON } from '../background-connects.js';
 import type { IDatasourceAdminService } from '../contracts/index.js';
