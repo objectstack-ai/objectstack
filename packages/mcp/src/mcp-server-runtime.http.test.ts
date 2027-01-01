@@ -408,7 +408,7 @@ describe('a tool answer is JSON with no indentation: a client pays for each char
   const answerOf = async (name: string, args: Record<string, unknown>) => {
     const runtime = new MCPServerRuntime({ name: 'objectstack-test', version: '9.9.9' });
     const { json } = await call(runtime, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } }, makeBridge());
-    return json.result as { isError?: boolean; content: Array<{ text: string }> };
+    return (json as { result: { isError?: boolean; content: Array<{ text: string }> } }).result;
   };
 
   it.each([
