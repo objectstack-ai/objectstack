@@ -97,7 +97,7 @@ import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { holdingLinks, writeMatchedRows } from './predicate-write-rows.js';
 import { holdReferencesFirst, referenceCheckOfUpdate, writeHoldingReferences } from './reference-row-lock.js';
-import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
+import { copyPayload, renewPreImage, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -2238,7 +2238,12 @@ export class UpdateFacet {
                // [#44638] An `increment` has read this row again already
                // (`lockedRow`): it is locked, or the statement above compares
                // the number and the inputs with it. A no-op stores nothing.
-               if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema)) {
+               // [#47837] So does a write an `afterUpdate` handler hears of: its
+               // `previous` is the row the statement replaced. Read before the lock,
+               // it put another update's change down to this one, and a flow that
+               // starts on that change started twice.
+               if (!lockedRow && !noOpUpdate && (this.hasHooksFor('afterUpdate', object)
+                 || storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema))) {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
@@ -2249,6 +2254,7 @@ export class UpdateFacet {
                      },
                    }, async (row, options) => {
                      priorRecord = row;
+                     renewPreImage(hookContext, coerceBooleanFields(updateSchema as any, row as any));
                      parentsAtWrite.push(row);
                      await settleAndWrite(options);
                    });
