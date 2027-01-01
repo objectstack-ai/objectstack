@@ -66,6 +66,8 @@ function served(body: Bag) {
   return { amountField: (properties.details?.[0] ?? properties).amountField, order: ql.registry.getObject('sales_order') as Bag, converted, warnings };
 }
 
+const unproven = (warnings: string[]): string[] => warnings.filter((w) => w.includes('saves no total'));
+
 describe("the total of a page's detail entry where another package of the app defines the child", () => {
   const lines = { key: 'lines', label: 'Lines', relatedList: 'billing_line' };
 
@@ -97,12 +99,48 @@ describe("the total of a page's detail entry where another package of the app de
     expect(kept.amountField).toBeUndefined();
   });
 
-  it('writes nothing where no package of the app has the child, and `amount` on record:line_items, which reads none', () => {
-    for (const [door, body] of doors([sales({ childObject: 'elsewhere_line' }), billing({ inlineAmountField: 'net' })])) {
-      expect(served(body).amountField, door).toBeUndefined();
-    }
+  it('writes `amount` on record:line_items, which reads no object', () => {
     for (const [door, body] of doors([sales({ type: 'record:line_items' }), billing({ inlineAmountField: 'net' })])) {
       expect(served(body).amountField, door).toBe('amount');
+      expect(unproven(served(body).warnings), door).toEqual([]);
+    }
+  });
+});
+
+describe('a page whose column the app does not prove', () => {
+  const nowhere = sales({ childObject: 'elsewhere_line' });
+  const added = (reference: string): Bag => pkg('ext', {
+    dependencies: { 'com.acme.billing': '^1.0.0' },
+    objectExtensions: [{ extend: 'billing_line', fields: { payer: { type: 'lookup', label: 'Payer', reference } } }],
+  });
+
+  it('gets no column, and the log names the package, the page and the total, and says what to write, once', () => {
+    for (const packages of [[nowhere, billing({ inlineAmountField: 'net' })], [sales(), billing({ inlineAmountField: 'net' }), added('sales_order')]]) {
+      for (const [door, body] of doors(packages)) {
+        const { amountField, warnings } = served(body);
+        expect(amountField, door).toBeUndefined();
+        expect(unproven(warnings), door).toHaveLength(1);
+        expect(unproven(warnings)[0]).toContain("package 'com.acme.sales': the form on page 'sales_desk' saves no total in 'total'");
+        expect(unproven(warnings)[0]).toContain('Set `amountField` to the numeric child column to sum, or delete `totalField`.');
+      }
+    }
+  });
+
+  it('is named in an app of one package too, flat or in a list of one, and its body stays as it is', () => {
+    for (const body of [nowhere.manifest as Bag, wrapper([nowhere]), wrapper([nowhere], { engines: { protocol: '^19.0.0' } })]) {
+      const { amountField, converted, warnings } = served(body);
+      expect(amountField).toBeUndefined();
+      expect(converted).toBe(body);
+      expect(unproven(warnings)).toHaveLength(1);
+      expect(unproven(warnings)[0]).toContain("package 'com.acme.sales': the form on page 'sales_desk'");
+    }
+  });
+
+  it('is not named where the column is proven, or where the window of its package is closed', () => {
+    for (const [door, body] of doors([sales(), billing(), added('elsewhere')])) expect(unproven(served(body).warnings), door).toEqual([]);
+    const later = sales({ childObject: 'elsewhere_line', protocol: AUTHORED_TODAY });
+    for (const body of [later.manifest as Bag, wrapper([later, billing()]), wrapper([later, billing()], { engines: { protocol: AUTHORED_TODAY } })]) {
+      expect(unproven(served(body).warnings)).toEqual([]);
     }
   });
 });

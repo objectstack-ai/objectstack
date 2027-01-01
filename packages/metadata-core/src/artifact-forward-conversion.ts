@@ -209,8 +209,17 @@
  * refused. Over a 19 body there is no view form to move, so the replay is a
  * no-op. A form the move leaves in place (a disagreeing binding, a non-object
  * `data`, a key a `form` item cannot carry, a taken name) stays in `views[]`
- * and meets the strict parse — this door surfaces no TODO, and the loud
+ * and meets the strict parse — this door surfaces no TODO for it, and the loud
  * refusal is the right direction for a form the command could not move either.
+ *
+ * One TODO is surfaced, because no parse follows it: a page's detail entry that
+ * saves a `totalField` and whose amount column is not proven
+ * (`master-detail-amount-field-defaulted`). A stack definition takes a page
+ * component's `properties` as an open record, so the parse of a definition
+ * accepts the entry, and the marketplace install door installs it (200); the
+ * form then saves no total. The refusal stands where the component's own schema
+ * is applied, `os validate` among those doors. The result carries each such site
+ * (`unprovenTotals`), and the package registration seam logs it.
  *
  * The translation tails of a deleted form. The companion moves a form's
  * `title` and `submitBehavior` tails only to a `forms[]` item; for a form the
@@ -385,6 +394,32 @@ export interface ArtifactForwardConversionResult<T> {
    * nothing.
    */
   replayedRetirements: ArtifactReplayedRetirement[];
+  /**
+   * The page entries that save a parent total (`totalField`) and name no
+   * column to sum, where the definition does not prove which one it was
+   * (`master-detail-amount-field-defaulted`). Each is left as written, and the
+   * form then saves no total, which no door refuses: the caller that logs the
+   * notices logs these too.
+   *
+   * ⛔ This one conversion and this one site only. Whatever else the replay
+   * leaves as written is still not surfaced here (see the module doc). Empty
+   * where the window did not open for the conversion.
+   */
+  unprovenTotals: ArtifactUnprovenTotal[];
+}
+
+/**
+ * A detail entry whose amount column the definition does not prove: a
+ * structural mirror of what this door keeps of `ConversionTodoNotice`
+ * (`@objectstack/spec`), for the declaration-surface reason on the import above.
+ */
+export interface ArtifactUnprovenTotal {
+  /** The conversion id that left it (`MetadataConversion.id`). */
+  conversionId: string;
+  /** The entry's `totalField`, located as a notice's `path` is. */
+  path: string;
+  /** Why the column is not proven, and what to write. */
+  reason: string;
 }
 
 /** One retirement the per-entry half of the window replayed (see `'converted-retired-after'`). */
@@ -618,7 +653,7 @@ export function applyArtifactForwardConversions<T>(
       : resolveInstalledSpecVersion();
 
   if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
-    return { definition, verdict: 'not-an-object', authoredFloor: null, runtimeSpecVersion, notices: [], replayedRetirements: [] };
+    return { definition, verdict: 'not-an-object', authoredFloor: null, runtimeSpecVersion, notices: [], replayedRetirements: [], unprovenTotals: [] };
   }
 
   // WHERE the declared range is read from. A stack definition carries it on
@@ -638,7 +673,7 @@ export function applyArtifactForwardConversions<T>(
 
   const runtime = runtimeSpecVersion ? parseVersion(runtimeSpecVersion) : null;
   if (!runtime) {
-    return { definition, verdict: 'runtime-version-unknown', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [] };
+    return { definition, verdict: 'runtime-version-unknown', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [], unprovenTotals: [] };
   }
 
   let verdict: ArtifactForwardConversionVerdict;
@@ -651,7 +686,7 @@ export function applyArtifactForwardConversions<T>(
   } else {
     const perEntry = idsTheFloorPostdates(floor);
     if (perEntry === null) {
-      return { definition, verdict: 'authored-current', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [] };
+      return { definition, verdict: 'authored-current', authoredFloor, runtimeSpecVersion, notices: [], replayedRetirements: [], unprovenTotals: [] };
     }
     verdict = perEntry.majorStep.length > 0 ? 'converted-major-step' : 'converted-retired-after';
     replayedRetirements = perEntry.opened;
@@ -665,6 +700,7 @@ export function applyArtifactForwardConversions<T>(
   }
 
   const notices: ArtifactConversionNotice[] = [];
+  const unprovenTotals: ArtifactUnprovenTotal[] = [];
   const report = (notice: ArtifactConversionNotice): void => {
     notices.push(notice);
     options.onNotice?.(notice);
@@ -691,10 +727,14 @@ export function applyArtifactForwardConversions<T>(
         if (n.conversionId === FORM_MOVE_ID && n.to === REMOVED) deletedAt.push(n.path);
         surface(n);
       },
-      // A TODO sink also lists every refused shape, so only the stretch that has the companion takes one.
-      ...(held.includes(FORM_TAILS_ID) ? {} : {
-        onTodo: (t: { conversionId: string; path: string }) => {
+      // A TODO sink also lists every refused shape, so only a stretch that has one of the two entries read here takes one.
+      ...(held.includes(FORM_TAILS_ID) && held.includes(AMOUNT_FIELD_ID) ? {} : {
+        onTodo: (t: { conversionId: string; path: string; reason: string }) => {
           if (t.conversionId === FORM_TAILS_ID) tailsLeftAt.add(t.path);
+          // The entry's other TODO, a lone empty `amountField`, drew no total before either.
+          if (t.conversionId === AMOUNT_FIELD_ID && t.path.endsWith('.totalField')) {
+            unprovenTotals.push({ conversionId: t.conversionId, path: at === '' ? t.path : `${at}.${t.path}`, reason: t.reason });
+          }
         },
       }),
     });
@@ -715,7 +755,7 @@ export function applyArtifactForwardConversions<T>(
     converted = replayPackageBodies(replay(converted, '', report), (body, at) => replay(body, at, report));
   }
 
-  return { definition: converted as T, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements };
+  return { definition: converted as T, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements, unprovenTotals };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -769,11 +809,14 @@ function holdsSeveralBodies(definition: Record<string, unknown>): boolean {
     && definition.packages.filter((entry: unknown) => isRecord(entry) && isRecord(entry.manifest)).length > 1;
 }
 
+/** The entry whose unproven sites the result carries ({@link ArtifactForwardConversionResult.unprovenTotals}). */
+const AMOUNT_FIELD_ID = 'master-detail-amount-field-defaulted';
+
 /** The entries that read across packages from the definition root (see "Reach"). */
 const CROSS_PACKAGE_ENTRIES: ReadonlySet<string> = new Set([
   'field-related-list-placement-removed',
   'field-related-list-columns-to-parent',
-  'master-detail-amount-field-defaulted',
+  AMOUNT_FIELD_ID,
   'field-inline-grid-keys-to-placing-group',
   'field-title-keys-to-parent',
 ]);

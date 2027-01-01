@@ -309,9 +309,9 @@ function convertWithinApp(stack: Dict, emit: (detail: ConversionApplication) => 
  * `totalField` names the PARENT field the sum is saved to, `amountField` the
  * CHILD column summed. Both renderers filled a missing `amountField` with the
  * child column named `amount`, a column chosen by its name: a child with no such
- * column saved 0 to the parent. From protocol 19 the parse refuses
- * `totalField` without `amountField` on both entries
- * (`refuseTotalFieldWithoutAmountField`, `ui/component.zod.ts`) and the
+ * column saved 0 to the parent. From protocol 19 the component's own schema
+ * refuses `totalField` without `amountField` on both entries
+ * (`dependentRequired`, `ui/component.zod.ts`) and the
  * renderers read `amountField` alone. This entry writes the column each one
  * summed, so the saved total and the running total stay what they were.
  *
@@ -333,8 +333,13 @@ function convertWithinApp(stack: Dict, emit: (detail: ConversionApplication) => 
  * of the child in the stack adds or replaces, or, at rest, whose FK declares
  * no `inlineAmountField` and whose child declares no `amount` field, is NOT
  * converted: it is
- * reported through `context.reportTodo` and the parse refuses it with the
- * prescription until the author names the column. Writing `amount` there would
+ * reported through `context.reportTodo`, and the form saves no total until the
+ * author names the column. The refusal with the prescription stands only where
+ * the component's own schema is applied (`validateComponentProps`,
+ * `@objectstack/lint`, which `os validate` runs). The parse of a definition or
+ * a page takes `properties` as an open record and accepts the entry, and so
+ * does the marketplace install door, so the start log names it
+ * (`unprovenTotals`, `@objectstack/metadata-core`). Writing `amount` there would
  * move a total that summed a declared `inlineAmountField` onto a column chosen
  * by its name, which is the defect this retires. The React `ObjectForm`
  * block's `subforms` prop is JSX in a page's source, no stack collection, and

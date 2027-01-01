@@ -93,6 +93,7 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
     }
     const result = applyArtifactForwardConversions(body);
     warnConvertedForward(this, body, result);
+    warnUnprovenTotals(this, result);
     return result.definition;
 }
 
@@ -145,6 +146,7 @@ function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
             packages: beside.map((other, j) => (j === i ? entry : other)),
         });
         warnConvertedForward(host, manifest, { ...result, notices: result.notices.filter((n) => packageOf(n.path) === i) });
+        warnUnprovenTotals(host, { ...result, unprovenTotals: result.unprovenTotals.filter((u) => packageOf(u.path) === i) });
         return result;
     });
     warnLeftBehind(host, packages, results);
@@ -154,6 +156,9 @@ function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
 
 type ConversionResult = ReturnType<typeof applyArtifactForwardConversions>;
 type ConversionNotice = ConversionResult['notices'][number];
+
+/** What stands at a path of a notice (`packages[0].manifest.pages[1].name`), read from the definition root. */
+const valueAt = (root: unknown, path: string): unknown => path.split(/[.[\]]+/).reduce((at, step) => at?.[step], root as any);
 
 /** The index of the package a notice's path, or the site its `from` names, stands in. */
 const packageOf = (path: string): number => Number(/^packages\[(\d+)\]\./.exec(path)?.[1] ?? -1);
@@ -176,7 +181,7 @@ function warnLeftBehind(host: ConversionHost, packages: readonly any[], results:
             const key = `${idOf(i)}|${n.conversionId}|${site}`;
             if (landed || host.registrationConversionWarned.has(key)) continue;
             host.registrationConversionWarned.add(key);
-            const value = site.split(/[.[\]]+/).reduce((at, step) => at?.[step], { packages } as any);
+            const value = valueAt({ packages }, site);
             host.logger.warn(
                 `[ObjectQL] package '${idOf(i)}' states ${JSON.stringify(value)} at ${site}, which ADR-0087 conversion `
                 + `'${n.conversionId}' moves to package '${idOf(home)}'. That package declares a protocol range past the `
@@ -185,6 +190,26 @@ function warnLeftBehind(host: ConversionHost, packages: readonly any[], results:
             );
         }
     });
+}
+
+/**
+ * One `warn` per page entry that saves a total and whose amount column the app does not prove: the form saves the
+ * total empty and no door refuses it, so this line is the only notice. An app of several packages is converted here
+ * as a whole and then package by package (`registerApp`), so a site is keyed by its place in its own package.
+ */
+function warnUnprovenTotals(host: ConversionHost, { definition, unprovenTotals }: Pick<ConversionResult, 'definition' | 'unprovenTotals'>): void {
+    for (const { conversionId, path, reason } of unprovenTotals) {
+        const [, root = '', site = '', page = ''] = /^(packages\[\d+\]\.manifest\.)?((pages\[\d+\]).*)$/.exec(path) ?? [];
+        const body = (root === '' ? definition : valueAt(definition, root.slice(0, -1))) as { id?: unknown; name?: unknown };
+        const id = String(body.id || body.name || '(unnamed)');
+        const key = `${id}|${conversionId}|${site}`;
+        if (host.registrationConversionWarned.has(key)) continue;
+        host.registrationConversionWarned.add(key);
+        host.logger.warn(
+            `[ObjectQL] package '${id}': the form on page '${String(valueAt(body, `${page}.name`))}' saves no total in `
+            + `'${String(valueAt(body, site))}' (at ${path}). ADR-0087 conversion '${conversionId}' left the entry as written: ${reason}`,
+        );
+    }
 }
 
 /**
