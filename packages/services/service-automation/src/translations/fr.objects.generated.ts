@@ -347,15 +347,20 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Résultat",
-        help: "Ce qu’est devenu le lancement. « Réussi » : c’est fait, et une relance simple ne le refait pas. « Échec » : le flux a rencontré une erreur, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Un flux lié à la date des enregistrements a ses propres lignes pour chaque enregistrement. Vide signifie qu’aucun résultat n’est noté : l’exécution est encore en cours, elle a été interrompue, son résultat n’a pas pu être enregistré, ou la ligne a été écrite par une version antérieure. Une relance simple exécute alors à nouveau un flux planifié, mais un enregistrement d’un flux lié à une date seulement si on la force.",
+        help: "Ce qu’est devenu le lancement. « En attente » : l’exécution est en pause, et aucune autre n’est lancée avant qu’elle se termine. « Réussi » : c’est fait, et une relance simple ne le refait pas. « Échec » : le flux a rencontré une erreur, tout de suite ou après une pause, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Un flux lié à la date des enregistrements a ses propres lignes pour chaque enregistrement. Vide signifie qu’aucun résultat n’est noté : l’exécution est encore en cours, elle a été interrompue, son résultat n’a pas pu être enregistré, ou la ligne a été écrite par une version antérieure. Une relance simple exécute alors à nouveau un flux planifié, mais un enregistrement d’un flux lié à une date seulement si on la force.",
         options: {
+          waiting: "En attente",
           succeeded: "Réussi",
           failed: "Échec"
         }
       },
       settled_at: {
         label: "Résultat noté le",
-        help: "Date à laquelle le résultat a été noté, juste après le retour du flux lancé. Vide tant que « Résultat » est vide."
+        help: "Date à laquelle le résultat a été noté : dès que l’exécution lancée ici s’est mise en pause ou s’est terminée. Vide tant que « Résultat » est vide."
+      },
+      paused_run_id: {
+        label: "Exécution en pause",
+        help: "L’exécution qui attend. Si elle échoue plus tard, elle reste ici jusqu’à ce que la prochaine exécution de la tâche de ce flux ait signalé l’échec. Vide dans les autres cas."
       },
       created_at: {
         label: "Créé le"

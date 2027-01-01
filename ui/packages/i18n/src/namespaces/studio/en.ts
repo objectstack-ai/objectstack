@@ -5095,8 +5095,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.list.extensionDoor.objectLink': 'View objects',
   'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
   'engine.list.extensionDoor.picklistLink': 'View picklists',
-  'engine.list.readOnlyHint':
-    'This type is read-only — instances are defined by code artifacts in packages.',
+  // A type nothing can be made of at runtime, then a list that only this package or this reader cannot add to.
+  'engine.list.comesWithAppsHint': "These come with apps and can't be created here.",
+  'engine.list.readOnlyHint': "You can view this list here, but you can't add to it.",
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.
   'engine.catalog.col.active': 'Active',
   'engine.catalog.status.all': 'All',

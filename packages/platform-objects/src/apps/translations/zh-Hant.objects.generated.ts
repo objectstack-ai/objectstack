@@ -5414,7 +5414,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "知識來源",
-        help: "呼叫方使用的知識來源名稱:套件內的知識來源為 NAMESPACE-NAME,否則為裸名稱。"
+        help: "知識來源的名稱。別處要填知識來源時（例如檢索詞條），就填這個名稱。"
       },
       source_label: {
         label: "知識來源名稱",
@@ -5568,7 +5568,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "知識來源",
-        help: "詞條只適用的那一個知識來源，依呼叫方的稱呼：套件內知識來源為 NAMESPACE-NAME，否則為裸名稱。為空：部署中的所有知識來源。"
+        help: "詞條只適用的那一個知識來源，填「知識庫同步狀態」裡「知識來源」顯示的名稱。為空：部署中的所有知識來源。"
       },
       enabled: {
         label: "啟用",
@@ -5598,7 +5598,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "知識來源",
-            helpText: "套件內的知識來源為 NAMESPACE-NAME，否則為裸名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
+            helpText: "填「知識庫同步狀態」裡「知識來源」顯示的名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
           }
         },
         resultDialog: {

@@ -254,6 +254,56 @@ export interface ApprovalsRouteHost {
     enforceAuth: RestServer['enforceAuth'];
 }
 
+/** The declared refusals of the approvals service: each by its message prefix, with the status and code it answers. */
+const APPROVAL_REFUSALS: ReadonlyArray<readonly [RegExp, number, string]> = [
+    [/^VALIDATION_FAILED/, 400, 'VALIDATION_FAILED'],
+    [/^DUPLICATE_REQUEST/, 409, 'DUPLICATE_REQUEST'],
+    [/^INVALID_STATE/, 409, 'INVALID_STATE'],
+    [/^THROTTLED/, 429, 'THROTTLED'],
+    [/^FORBIDDEN/, 403, 'FORBIDDEN'],
+    [/^REQUEST_NOT_FOUND/, 404, 'REQUEST_NOT_FOUND'],
+    // #4420 — the request and its flow run disagree about whether
+    // the work can still proceed. A conflict, like INVALID_STATE:
+    // the row is fine, the run behind it is not.
+    [/^RESUME_TARGET_LOST/, 409, 'RESUME_TARGET_LOST'],
+    // The outcome IS recorded and its run is stranded — a genuine
+    // server-side inconsistency, but named, so the client can say
+    // which run needs an operator instead of showing a bare 500.
+    [/^RESUME_FAILED/, 500, 'RESUME_FAILED'],
+    // The write IS recorded and NOT rolled back, but the updated
+    // row is invisible inside the caller's organization scope, so
+    // the result envelope cannot be built. Same class as
+    // RESUME_FAILED — a genuine server-side inconsistency, named
+    // (commit 5b3ff63cc): read the request back with a system or
+    // matching-organization context.
+    [/^READ_BACK_FAILED/, 500, 'READ_BACK_FAILED'],
+];
+
+/**
+ * A declared refusal of the approvals service as a door words it: the code,
+ * and the sentence without the code in front. `undefined` for anything else.
+ * [#47939] The hand-over of a banned user's approvals
+ * (`user-work-routes.ts`) words a refused request with it.
+ */
+export function approvalRefusalOf(err: any): { status: number; code: string; message: string } | undefined {
+    const msg = String(err?.message ?? err ?? '');
+    for (const [re, status, code] of APPROVAL_REFUSALS) {
+        // [#13095] The strip is anchored to the CODE this row just
+        // answered — the same declared-code anchoring
+        // `withoutDeclaredCodePrefix` (error-response.ts) and
+        // `respondSharingError`'s prefix arm apply, converged here
+        // by the 2026-08-31 ruling. The blanket
+        // SCREAMING_SNAKE-colon regex that used to sit here
+        // (`/^[A-Z_]+:\s*/`) is exactly the shape #12975 rejected:
+        // it could eat a token the wire carries nowhere else (a
+        // message opening with a DIFFERENT capitalised word and a
+        // colon), where the anchored form can only ever remove a
+        // duplicate of the `code` already on the wire.
+        if (re.test(msg)) return { status, code, message: msg.replace(new RegExp(`^${code}:\\s*`), '') };
+    }
+    return undefined;
+}
+
 /**
  * Register approval endpoints — `RestServer#registerApprovalsEndpoints`' body,
  * called by that method with the server as `this`. The method's own docblock,
@@ -301,30 +351,6 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
         return row;
     };
     const handleApprovalError = (res: any, err: any): boolean => {
-        const msg = String(err?.message ?? err ?? '');
-        const mapping: Array<[RegExp, number, string]> = [
-            [/^VALIDATION_FAILED/, 400, 'VALIDATION_FAILED'],
-            [/^DUPLICATE_REQUEST/, 409, 'DUPLICATE_REQUEST'],
-            [/^INVALID_STATE/, 409, 'INVALID_STATE'],
-            [/^THROTTLED/, 429, 'THROTTLED'],
-            [/^FORBIDDEN/, 403, 'FORBIDDEN'],
-            [/^REQUEST_NOT_FOUND/, 404, 'REQUEST_NOT_FOUND'],
-            // #4420 — the request and its flow run disagree about whether
-            // the work can still proceed. A conflict, like INVALID_STATE:
-            // the row is fine, the run behind it is not.
-            [/^RESUME_TARGET_LOST/, 409, 'RESUME_TARGET_LOST'],
-            // The outcome IS recorded and its run is stranded — a genuine
-            // server-side inconsistency, but named, so the client can say
-            // which run needs an operator instead of showing a bare 500.
-            [/^RESUME_FAILED/, 500, 'RESUME_FAILED'],
-            // The write IS recorded and NOT rolled back, but the updated
-            // row is invisible inside the caller's organization scope, so
-            // the result envelope cannot be built. Same class as
-            // RESUME_FAILED — a genuine server-side inconsistency, named
-            // (commit 5b3ff63cc): read the request back with a system or
-            // matching-organization context.
-            [/^READ_BACK_FAILED/, 500, 'READ_BACK_FAILED'],
-        ];
         // [#13807, maintainer ruling 2026-09-04 batch #37] The
         // machine-readable half of a stranded decision, when the service
         // attached one. The status code does NOT move — a recorded
@@ -355,39 +381,27 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
         // invents one. The decide refusal of a submitter's own approval is
         // its producer, in the decider's language.
         const marked = declaredUserMessage(err);
-        for (const [re, status, code] of mapping) {
-            if (re.test(msg)) {
-                // [#13095] The strip is anchored to the CODE this row just
-                // answered — the same declared-code anchoring
-                // `withoutDeclaredCodePrefix` (error-response.ts) and
-                // `respondSharingError`'s prefix arm apply, converged here
-                // by the 2026-08-31 ruling. The blanket
-                // SCREAMING_SNAKE-colon regex that used to sit here
-                // (`/^[A-Z_]+:\s*/`) is exactly the shape #12975 rejected:
-                // it could eat a token the wire carries nowhere else (a
-                // message opening with a DIFFERENT capitalised word and a
-                // colon), where the anchored form can only ever remove a
-                // duplicate of the `code` already on the wire.
-                res.status(status).json({
-                    code,
-                    error: msg.replace(new RegExp(`^${code}:\\s*`), ''),
-                    ...(marked !== undefined ? { userMessage: marked } : {}),
-                    // Anchored to the code the envelope describes, for the
-                    // same reason the strip above is: these four facts are
-                    // about a recorded-decision-with-stranded-run and
-                    // about nothing else.
-                    //
-                    // [#34579] …and, when the run stranded on a refusal,
-                    // that refusal: `innerRefusal` (ruling B′ on #24914,
-                    // the engine's own shape) and the marked `userMessage`
-                    // at the top level, the channel a record save's refusal
-                    // and every flow door's `FLOW_FAILED` already use. Both
-                    // are present only when the producer attached them and
-                    // the recogniser accepted them.
-                    ...(code === 'RESUME_FAILED' && stranded ? stranded : {}),
-                });
-                return true;
-            }
+        const declared = approvalRefusalOf(err);
+        if (declared) {
+            res.status(declared.status).json({
+                code: declared.code,
+                error: declared.message,
+                ...(marked !== undefined ? { userMessage: marked } : {}),
+                // Anchored to the code the envelope describes, for the
+                // same reason the strip of that code is: these four facts
+                // are about a recorded-decision-with-stranded-run and
+                // about nothing else.
+                //
+                // [#34579] …and, when the run stranded on a refusal,
+                // that refusal: `innerRefusal` (ruling B′ on #24914,
+                // the engine's own shape) and the marked `userMessage`
+                // at the top level, the channel a record save's refusal
+                // and every flow door's `FLOW_FAILED` already use. Both
+                // are present only when the producer attached them and
+                // the recogniser accepted them.
+                ...(declared.code === 'RESUME_FAILED' && stranded ? stranded : {}),
+            });
+            return true;
         }
         // [#22719] A refusal no prefix above matches is asked of the `/data`
         // door's own classification before the caller's outer 500 relays

@@ -197,6 +197,10 @@ Per request, in this order:
 2. A `?locale=` query parameter
 3. The stack's `defaultLocale`
 
+Over HTTP MCP (`/api/v1/mcp`), a request that names no language is answered in the
+person's saved language, then the company's language when it is set in Setup, before
+step 3; to pick another for one client, send `Accept-Language` or `?locale=`.
+
 Within the bundle, matching walks `resolveLocaleAmong`'s five steps
 (`@objectstack/spec/system`): exact (`zh-CN`) → case-insensitive → the
 **platform locale table** language (`zh-TW` / `zh-HK` / `zh-MO` → `zh-Hant`,

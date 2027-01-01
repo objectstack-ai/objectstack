@@ -103,6 +103,10 @@ const CALLERS: Record<string, { calls: number; carries: Carries }> = {
     calls: 1,
     carries: noQuantity('people only: the lookup cell'),
   },
+  'packages/app-shell/src/views/metadata-admin/sharedWithCell.tsx': {
+    calls: 1,
+    carries: noQuantity('the condition of a sharing rule only, as a sentence: no value of a record'),
+  },
   'packages/fields/src/widgets/grid-field/GridAddressCell.tsx': {
     calls: 1,
     carries: noQuantity('addresses only'),

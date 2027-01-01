@@ -28,12 +28,12 @@ import { Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 import {
   useMetadataClient,
   useMetadataTypes,
-  useGlobalDiagnostics,
   type MetadataDiagnosticsEntry,
 } from './useMetadata.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from './i18n.js';
 import { diagnosticsHeaderTone, type DiagnosticsHeaderTone } from './diagnostics-tone.js';
+import { countedItems, usePackageDiagnostics } from '../studio-design/packageDiagnostics.js';
 import { StudioTitleRowEnd } from '../studio-design/studioTitleRow.js';
 
 type Severity = 'error' | 'warning';
@@ -72,11 +72,16 @@ export function MetadataDiagnosticsPage() {
   // no row here, and every row's link stays inside its own package's area. The
   // cross-package leg (`packageId: null`) and Setup (no area) sweep everything.
   const host = useMetadataAreaHost();
-  const { loading, error, summary, reload } = useGlobalDiagnostics(
-    client,
-    severity,
-    host?.packageId ?? undefined,
-  );
+  const packageId = host?.packageId ?? null;
+  const sweep = usePackageDiagnostics(client, severity, packageId);
+  const { summary, reload, pairOfEntry } = sweep;
+  // objectstack#47802 — a package's findings include its `.custom` pair's, so
+  // the page reports nothing, least of all "all clear", before both are read.
+  const loading = sweep.loading || sweep.pairLoading;
+  const error = sweep.error ?? sweep.pairError;
+  // On a package the items are the ones its lists show, the sum of the menu's
+  // and the tiles' counts; the sweep also visits other packages' items it extends.
+  const items = packageId ? countedItems(sweep.countsByType) : summary.scannedItems;
   const { entries: typesEntries } = useMetadataTypes(client);
 
   // Index by type so we can look up the human label per-type without
@@ -142,7 +147,7 @@ export function MetadataDiagnosticsPage() {
             >
               {tFormat('engine.diagnostics.summary', locale, {
                 count: summary.total,
-                items: summary.scannedItems,
+                items,
                 types: summary.scannedTypes,
               })}
             </Badge>
@@ -198,7 +203,7 @@ export function MetadataDiagnosticsPage() {
             <EmptyTitle>{t('engine.diagnostics.cleanTitle', locale)}</EmptyTitle>
             <EmptyDescription>
               {tFormat('engine.diagnostics.cleanHint', locale, {
-                items: summary.scannedItems,
+                items,
                 types: summary.scannedTypes,
               })}
             </EmptyDescription>
@@ -241,12 +246,13 @@ export function MetadataDiagnosticsPage() {
                     const errs = row.diagnostics.errors ?? [];
                     const warns = row.diagnostics.warnings ?? [];
                     const head = (severity === 'warning' && errs.length === 0 ? warns : errs).slice(0, 3);
+                    const pair = pairOfEntry(row);
                     const rest = Math.max(0, (errs.length || warns.length) - head.length);
                     return (
                       <tr key={row.name} className="hover:bg-accent/50 align-top">
                         <td className="px-3 py-2 align-top">
                           <Link
-                            to={`../${encodeURIComponent(type)}/${encodeURIComponent(row.name)}`}
+                            to={`../${encodeURIComponent(type)}/${encodeURIComponent(row.name)}${pair ? `?package=${encodeURIComponent(pair)}` : ''}`}
                             className="text-primary hover:underline font-mono"
                           >
                             {row.name}

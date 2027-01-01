@@ -133,6 +133,7 @@ afterEach(() => {
 });
 
 const WAYS = [
+  ['✕, on a page opened by a direct link', 'Close', undefined, LIST],
   ['✕, on a page a list opened', 'Close', FROM_LIST, `${LIST}?view=all`],
   ['Next record', 'Next record', FROM_LIST, `${LIST}/record/r-2`],
 ] as const;

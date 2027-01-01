@@ -5414,7 +5414,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "知识源",
-        help: "调用方使用的知识源名称:包内知识源为 NAMESPACE-NAME,否则为裸名称。"
+        help: "知识源的名称。别处要填知识源时（比如检索词条），就填这个名称。"
       },
       source_label: {
         label: "知识源名称",
@@ -5568,7 +5568,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "知识源",
-        help: "词条只适用的那一个知识源，按调用方的叫法：包内知识源为 NAMESPACE-NAME，否则为裸名称。为空：部署中的所有知识源。"
+        help: "词条只适用的那一个知识源，填「知识库同步状态」里「知识源」显示的名称。为空：部署中的所有知识源。"
       },
       enabled: {
         label: "启用",
@@ -5598,7 +5598,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "知识源",
-            helpText: "包内知识源为 NAMESPACE-NAME，否则为裸名称。填写后，该知识源自己的词条生效，并在其中统计每个词命中的段落数。"
+            helpText: "填「知识库同步状态」里「知识源」显示的名称。填写后，该知识源自己的词条生效，并在其中统计每个词命中的段落数。"
           }
         },
         resultDialog: {

@@ -264,7 +264,17 @@ export const SysApprovalAction = ObjectSchema.create({
       group: 'Action',
     }),
 
-    comment: Field.textarea({ label: 'Comment', required: false, group: 'Action' }),
+    comment: Field.textarea({
+      label: 'Comment',
+      required: false,
+      group: 'Action',
+      // The service writes an out-of-office hand-over and an SLA escalation by
+      // stored id, because the row is an audit trail of identities. The face
+      // names those people when the row is drawn, so a renamed person reads by
+      // today's name. It reads the row's `action`, so every list fetches it.
+      widget: 'approval-note',
+      dependsOn: ['action'],
+    }),
 
     // #4466 — the one bit of "who really decided this" that was still dropped.
     // A privileged admin may act on a request whose staffed approver slate they

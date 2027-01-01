@@ -3038,6 +3038,7 @@ const de = {
       none: 'Diese Person hat keine Datensätze, die Sie lesen können.',
       summary: 'Datensätze, die Sie lesen können: {{total}}. Besitzer: {{owned}}, zugewiesen: {{assigned}}.',
       row: '{{object}} · {{field}}',
+      approvals: 'Genehmigungsanfragen, die auf diese Person warten',
       notTransferable: 'Enthält mehrere Personen und kann hier nicht übergeben werden.',
       ownerKept: 'Wird nicht übergeben: Dieses Objekt behält den Besitzer jedes Datensatzes bei („Besitzer ändern“ ist dafür aus).',
       truncated: 'Nicht alle Benutzerfelder wurden gezählt; diese Person kann weitere halten.',
