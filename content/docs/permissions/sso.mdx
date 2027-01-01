@@ -1368,10 +1368,11 @@ sync ships with the platform. What an administrator sees of it:
   `os user set-password` ran where it did not find the server's key. To go on, a platform
   administrator drops the records the server cannot read, in the package that carries the sync; the
   server needs a crypto provider for that. The ids recorded under the server's own key stay removed.
-  The dropped ones are forgotten, so that package has to make the next run a first run again, which
-  creates nobody until a platform administrator has confirmed its list. Putting a former key back
-  instead helps only where every record was made under it: one made without a key, or under the newer
-  key, goes on stopping the creations, and secrets sealed under the newer key cannot be opened.
+  The dropped ones are forgotten, so after a drop the door refuses what the sync would create by
+  itself until a platform administrator has confirmed a new list. Putting a former key back instead
+  helps only where every record was made under it: one made without a key, or under the newer key,
+  goes on stopping the creations, and secrets sealed under the newer key cannot be opened. ⛔ Never
+  put back a key that was replaced because it leaked.
 - **One source creates people.** The door creates nobody while SCIM is switched on and one of its
   credentials is in force, or while another provider creates accounts on first sign-in, and no SCIM credential can be minted
   while a sync is on (`409 RESOURCE_CONFLICT`).

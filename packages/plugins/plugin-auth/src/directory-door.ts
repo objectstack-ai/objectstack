@@ -60,7 +60,7 @@ import { instantOf, runAsBanLiftHand } from './directory-ban-history.js';
 import { creatingSources, type CreatingSource } from './directory-creating-sources.js';
 import { waysIn } from './directory-hold.js';
 import { directorySyncPrincipal, runAsDirectorySync } from './directory-sync-actor.js';
-import { forgetId, forgetProvidersIds, forgetUnreadableIds, readRememberedId, readRememberedIds, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
+import { forgetId, forgetProvidersIds, forgetUnreadableIds, isListOwed, oweList, readRememberedId, readRememberedIds, settleList, withoutRememberingIds, type RememberedIdEngine } from './directory-remembered-ids.js';
 import type { EnvironmentUserHostAccessor } from './environment-user-host.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
 import { linkByIdentityProviderIds, type IdentityLinkConfig } from './identity-link.js';
@@ -129,6 +129,8 @@ export type DirectoryRefusal =
   | 'address_of_declared_administrator'
   /** The id's binding was removed here, by an unlink, a reset or a deletion. */
   | 'remembered'
+  /** Removed ids were dropped, and no platform administrator has confirmed a list since. */
+  | 'list_unconfirmed'
   | 'not_bound'
   | 'not_held'
   | 'held_by_administrator'
@@ -218,10 +220,17 @@ export interface DirectoryDoor {
    * A platform administrator drops the removed ids of one provider, one with no
    * entry here any more included. `unreadable`: those made under another crypto
    * key or under none, which stop every creation; the others stay removed. `all`:
-   * every one. What is dropped is forgotten, so the sync that offers this makes
-   * its next run a first run again: it creates nobody before its list is confirmed.
+   * every one. What is dropped is forgotten, so from then on the sync's own
+   * creations are refused (`list_unconfirmed`) until {@link confirmList}; one a
+   * platform administrator confirmed is not.
    */
   dropRemovedIds(input: { providerId: string; which: 'unreadable' | 'all'; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
+  /**
+   * A platform administrator confirmed the whole list of a first run after
+   * removed ids were dropped. Answers `ok` where none was owed. That they were
+   * shown the list is the sync's to see to.
+   */
+  confirmList(input: { providerId: string; by: DirectoryActor }): Promise<{ ok: true } | DirectoryRefused>;
   /**
    * Say that this provider has a sync, and how to ask whether it is on. While
    * one is on, no new SCIM credential is minted (rule 12).
@@ -692,6 +701,9 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
               await assertAdministratorCanSignInOtherwise(engine, providerId);
               const removedAt = await reading('The removed sign-in methods', () => readRememberedId(engine, providerId, accountId));
               if (removedAt) refuse('remembered', 'This id was linked here before and its sign-in method was removed.', { removedAt });
+              if (by.kind === 'sync' && (await reading('Whether a list has to be confirmed', () => isListOwed(engine, providerId)))) {
+                refuse('list_unconfirmed', 'Removed ids of this provider were dropped, so a platform administrator has to confirm the sync\'s list first.');
+              }
               if (given) {
                 const taken = await reading('The address', () => find(engine, USER, { where: { email: given }, fields: ['id'], limit: 1 }));
                 if (taken.length > 0) refuse('address_taken', 'The address already belongs to someone here.');
@@ -932,10 +944,26 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertOwnPeople();
       const engine = engineOf();
       await assertActor(engine, input.by, { administratorOnly: true });
-      await acting(input.providerId, input.by, () => (input.which === 'all'
-        ? forgetProvidersIds(engine, input.providerId)
-        : reading('The removed ids', () => forgetUnreadableIds(engine, input.providerId))));
-      await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_ids_dropped', detail: { which: input.which } });
+      const count = await acting(input.providerId, input.by, () => turn(engine, async () => {
+        await oweList(engine, input.providerId);
+        return input.which === 'all'
+          ? forgetProvidersIds(engine, input.providerId)
+          : reading('The removed ids', () => forgetUnreadableIds(engine, input.providerId));
+      }));
+      await audit(engine, { action: 'delete', providerId: input.providerId, userId: null, by: input.by, event: 'directory.removed_ids_dropped', detail: { which: input.which, count } });
+      return { ok: true };
+    }),
+
+    confirmList: (input) => answering(async () => {
+      await assertServed(input.providerId);
+      const engine = engineOf();
+      await assertActor(engine, input.by, { administratorOnly: true });
+      const owed = await acting(input.providerId, input.by, () => turn(engine, async () => {
+        const standing = await reading('Whether a list has to be confirmed', () => isListOwed(engine, input.providerId));
+        if (standing) await settleList(engine, input.providerId);
+        return standing;
+      }));
+      if (owed) await audit(engine, { action: 'update', providerId: input.providerId, userId: null, by: input.by, event: 'directory.list_confirmed' });
       return { ok: true };
     }),
 

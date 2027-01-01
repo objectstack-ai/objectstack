@@ -20,8 +20,9 @@
  * in whatever unit of work the deletion runs in: a record the store refuses
  * refuses the deletion, and a deletion that is rolled back takes its record with
  * it. Where no unit of work is open and the delete then fails, the record stands
- * beside a binding that is still there; the door asks for the binding first, so
- * that is inert.
+ * beside a binding that is still there. The door asks for the binding first, so
+ * a record of that id is inert; one under no key stops the provider's creations
+ * until it is dropped, as any other.
  *
  * ## What is kept
  *
@@ -50,10 +51,15 @@
  *
  * The id bound again: the person's own explicit link, or a creation a platform
  * administrator allowed. A platform administrator may also drop the records of
- * one provider, those the present key cannot compare or every one. Nothing else does, a provider entry that is missing included.
+ * one provider, those the present key cannot compare or every one. Nothing else
+ * does, a provider entry that is missing included. What is dropped is forgotten,
+ * so the drop leaves a mark that the sync's list is owed: it creates nobody
+ * unasked until a platform administrator has confirmed a list
+ * ({@link isListOwed}).
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { resolveAttributedUserId } from './auth-actor-attribution.js';
 
@@ -67,6 +73,16 @@ const PREFIX = 'directory-id-removed';
 
 /** As the unlink record's: the vendor library's sweep deletes by expiry, so it has to be finite. */
 const TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * The mark a drop leaves. This identifier and that of a record under no key say
+ * nothing secret, so each ends in random characters: the vendor's routes look a
+ * row up, and delete it, by an identifier a visitor sends.
+ */
+const LIST_OWED = 'directory-list-owed';
+
+/** How long the crypto provider has for one digest. A removal and the door's turn wait for it. */
+export const DIGEST_TIME_LIMIT_MS = 10_000;
 
 /** How many ids one read asks for. */
 const ID_PAGE = 500;
@@ -88,9 +104,26 @@ const NO_CRYPTO_PROVIDER =
   '[auth] the ids of removed sign-in methods can be neither recorded nor compared: no crypto provider is wired on the data engine '
   + '(engine.setCryptoProvider), so there is no key to digest them with';
 
+/** The crypto provider's digest, which counts as not answering after {@link DIGEST_TIME_LIMIT_MS}. */
+function digestOf(engine: RememberedIdEngine): ((plain: string) => Promise<string>) | undefined {
+  const digest = engine.getKeyedDigest?.();
+  if (!digest) return undefined;
+  return async (plain) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('the crypto provider did not answer in time')), DIGEST_TIME_LIMIT_MS);
+    });
+    try {
+      return await Promise.race([digest(plain), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
 /** The record's identifier. Throws when the deployment has no key to digest the id with. */
 async function identifierFor(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<string> {
-  const digest = engine.getKeyedDigest?.();
+  const digest = digestOf(engine);
   if (!digest) {
     throw new Error(NO_CRYPTO_PROVIDER);
   }
@@ -114,14 +147,14 @@ const underAnotherKey = async (digest: (plain: string) => Promise<string>, provi
 
 /** Throws while the provider has a record another key wrote; see the head of this file. */
 async function assertOneKey(engine: RememberedIdEngine, providerId: string): Promise<void> {
-  const digest = engine.getKeyedDigest?.();
+  const digest = digestOf(engine);
   // With no key at all, `identifierFor` says so.
   if (!digest) return;
   const other = rows(await engine.find(VERIFICATION, { where: await underAnotherKey(digest, providerId), fields: ['id'], limit: 1 }, SYSTEM));
   if (other.length > 0) {
     throw new Error(
       `the ids removed from '${providerId}' were recorded under another crypto key, or under none, and cannot be compared any more; `
-        + 'a platform administrator has to drop these records (dropRemovedIds, which: unreadable), and the sync has to make its next run a first run again, whose list a platform administrator confirms',
+        + 'a platform administrator has to drop these records (dropRemovedIds, which: unreadable) and to confirm the list of the sync\'s next run',
     );
   }
 }
@@ -178,9 +211,11 @@ async function rememberId(engine: RememberedIdEngine, providerId: string, accoun
   } catch (error) {
     unreadable = true;
     identifier = `${providerPrefix(providerId)}${NO_KEY}:`;
+    const named = encodeURIComponent(providerId);
     logger?.warn(
-      `[auth] a sign-in method of '${providerId}' was removed and its id could not be recorded: there is no crypto key to digest it with, or the crypto provider did not answer. A directory sync of '${providerId}' creates nobody until a platform administrator drops the records it cannot read.`,
-      { providerId, error: (error as Error)?.message ?? String(error) },
+      `[auth] a sign-in method of '${named}' was removed and its id could not be recorded: there is no crypto key to digest it with, or the crypto provider did not answer. A directory sync of '${named}' creates nobody until a platform administrator drops the records it cannot read.`,
+      // The kind alone: a provider's own words could repeat the id.
+      { providerId, error: (error as Error)?.name },
     );
   }
   if ((await writeRecord(engine, providerId, identifier)) && unreadable) await auditUnreadable(engine, providerId, logger);
@@ -219,15 +254,16 @@ async function auditUnreadable(engine: RememberedIdEngine, providerId: string, l
   await (engine.runAwaitedAfterOpenUnitsCommit ? engine.runAwaitedAfterOpenUnitsCommit(write) : write());
 }
 
-/** Answers whether the record is new. */
+/** Answers whether the record is new. An identifier that names no id gets its random end here. */
 async function writeRecord(engine: RememberedIdEngine, providerId: string, identifier: string): Promise<boolean> {
-  const standing = rows(await engine.find(VERIFICATION, { where: { identifier }, fields: ['id'], limit: 1 }, SYSTEM));
+  const open = identifier.endsWith(':');
+  const standing = rows(await engine.find(VERIFICATION, { where: { identifier: open ? { $startsWith: identifier } : identifier }, fields: ['id'], limit: 1 }, SYSTEM));
   if (standing.length > 0) return false;
   const now = new Date();
   await engine.insert(
     VERIFICATION,
     {
-      identifier,
+      identifier: open ? `${identifier}${randomUUID()}` : identifier,
       value: JSON.stringify({ providerId, removedAt: now.toISOString() }),
       expires_at: new Date(now.getTime() + TTL_MS),
       created_at: now,
@@ -244,16 +280,36 @@ export async function forgetId(engine: RememberedIdEngine, providerId: string, a
   await engine.delete(VERIFICATION, { where: { identifier }, multi: true, ...SYSTEM });
 }
 
+const listOwed = (providerId: string): string => `${LIST_OWED}:${encodeURIComponent(providerId)}:`;
+
+/** Whether records of this provider were dropped and no platform administrator has confirmed a list since. */
+export async function isListOwed(engine: RememberedIdEngine, providerId: string): Promise<boolean> {
+  return rows(await engine.find(VERIFICATION, { where: { identifier: { $startsWith: listOwed(providerId) } }, fields: ['id'], limit: 1 }, SYSTEM)).length > 0;
+}
+
+/** Part of a drop, in its unit of work. */
+export async function oweList(engine: RememberedIdEngine, providerId: string): Promise<void> {
+  await writeRecord(engine, providerId, listOwed(providerId));
+}
+
+/** A platform administrator confirmed a list. */
+export async function settleList(engine: RememberedIdEngine, providerId: string): Promise<void> {
+  await engine.delete(VERIFICATION, { where: { identifier: { $startsWith: listOwed(providerId) } }, multi: true, ...SYSTEM });
+}
+
+/** How many rows a delete of many took, where the store says so. */
+const countOf = (deleted: unknown): number | null => (typeof deleted === 'number' ? deleted : null);
+
 /** Drop what the present key cannot compare, and keep the rest. Throws when there is no key to tell them apart. */
-export async function forgetUnreadableIds(engine: RememberedIdEngine, providerId: string): Promise<void> {
-  const digest = engine.getKeyedDigest?.();
+export async function forgetUnreadableIds(engine: RememberedIdEngine, providerId: string): Promise<number | null> {
+  const digest = digestOf(engine);
   if (!digest) throw new Error(NO_CRYPTO_PROVIDER);
-  await engine.delete(VERIFICATION, { where: await underAnotherKey(digest, providerId), multi: true, ...SYSTEM });
+  return countOf(await engine.delete(VERIFICATION, { where: await underAnotherKey(digest, providerId), multi: true, ...SYSTEM }));
 }
 
 /** Drop every record of one provider. */
-export async function forgetProvidersIds(engine: RememberedIdEngine, providerId: string): Promise<void> {
-  await engine.delete(VERIFICATION, { where: { identifier: { $startsWith: providerPrefix(providerId) } }, multi: true, ...SYSTEM });
+export async function forgetProvidersIds(engine: RememberedIdEngine, providerId: string): Promise<number | null> {
+  return countOf(await engine.delete(VERIFICATION, { where: { identifier: { $startsWith: providerPrefix(providerId) } }, multi: true, ...SYSTEM }));
 }
 
 const silent = new AsyncLocalStorage<true>();
