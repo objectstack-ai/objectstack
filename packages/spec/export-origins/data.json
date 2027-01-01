@@ -1328,7 +1328,6 @@
     "passthroughSecretPaths": "src/data/datasource-credential-redaction.ts#passthroughSecretPaths (function)",
     "percentScaleOf": "src/data/percent-scale.ts#percentScaleOf (function)",
     "phoneDigitsOfText": "src/data/phone-digits.ts#phoneDigitsOfText (function)",
-    "phoneDigitsRegexSource": "src/data/phone-digits.ts#phoneDigitsRegexSource (function)",
     "placeholderFree": "src/data/driver/common.zod.ts#placeholderFree (function)",
     "placeholderFreeDeep": "src/data/driver/common.zod.ts#placeholderFreeDeep (function)",
     "platformProvisionsStorage": "src/data/injected-system-column-provenance.ts#platformProvisionsStorage (function)",

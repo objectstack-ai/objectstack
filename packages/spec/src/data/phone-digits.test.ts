@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { PHONE_SIGNS, PhoneDigits, isPhoneDigits, isPhoneText, phoneDigitsOfText, phoneDigitsRegexSource } from './phone-digits';
+import { PHONE_SIGNS, PhoneDigits, isPhoneDigits, isPhoneText, phoneDigitsOfText } from './phone-digits';
 import { PHONE_FIELD_VALUE_RE } from './phone-value';
 
 describe('PhoneDigits', () => {
@@ -47,14 +47,5 @@ describe('phoneDigitsOfText', () => {
   it('isPhoneText takes signs alone, which a run of typed words may hold', () => {
     expect(isPhoneText('-')).toBe(true);
     expect(isPhoneText('x')).toBe(false);
-  });
-});
-
-describe('phoneDigitsRegexSource', () => {
-  const finds = (digits: string, stored: string) => new RegExp(phoneDigitsRegexSource(PhoneDigits.of(digits))).test(stored);
-  it('allows signs between the digits and nothing else', () => {
-    expect(finds('2025550112', '+1 (202) 555.0112')).toBe(true);
-    expect(finds('2025550112', '+1 202x555-0112')).toBe(false);
-    expect(finds('2025550112', '+1 202-555-0113')).toBe(false);
   });
 });

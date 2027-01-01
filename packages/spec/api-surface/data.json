@@ -1345,7 +1345,6 @@
     "passthroughSecretPaths (function)",
     "percentScaleOf (function)",
     "phoneDigitsOfText (function)",
-    "phoneDigitsRegexSource (function)",
     "placeholderFree (function)",
     "placeholderFreeDeep (function)",
     "platformProvisionsStorage (function)",

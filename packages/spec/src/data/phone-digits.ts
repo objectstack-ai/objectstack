@@ -98,12 +98,3 @@ export function phoneDigitsOfText(text: string): string | null {
     ? digits.slice(2)
     : digits;
 }
-
-/**
- * The regular expression source that answers a {@link PhoneDigits} comparand on
- * a backend that matches by pattern: the digits in order, with nothing but
- * {@link PHONE_SIGNS} between them.
- */
-export function phoneDigitsRegexSource(comparand: PhoneDigits): string {
-  return comparand.digits.split('').join('[ \\-().+]*');
-}

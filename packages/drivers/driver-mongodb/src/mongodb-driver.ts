@@ -238,14 +238,10 @@ export class MongoDBDriver implements IDataDriver {
    * still pass `DriverAggregateQuery.timezone`; {@link aggregate} answers a
    * non-UTC zone on a date bucket with NOT_IMPLEMENTED / 501 rather than the
    * UTC bucket. Absent or `UTC` buckets in UTC, as it always has.
-   *
-   * `phoneDigitsMatch`: `translateFilter` lowers a `PhoneDigits` comparand to a
-   * `$regex`, so `$search` writes it for a `phone` field here.
    */
   public readonly supports = {
     batchSchemaSync: true,
     queryDateGranularity: MONGODB_DATE_GRANULARITIES,
-    phoneDigitsMatch: true,
   };
 
   private client: MongoClient;

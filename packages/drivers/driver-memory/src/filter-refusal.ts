@@ -38,7 +38,7 @@ import { FILTER_OPERATORS, LOGICAL_OPERATORS, RETIRED_FILTER_OPERATORS } from '@
 import { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE } from '@objectstack/spec/data';
 // [#7536] The `$like` pattern language's shared gate, so this driver refuses
 // the same malformed patterns as every other face. [#20041] The U+0000 gate too.
-import { hasDanglingLikeEscape, hasNulInLikePattern, isPhoneDigits } from '@objectstack/spec/data';
+import { hasDanglingLikeEscape, hasNulInLikePattern } from '@objectstack/spec/data';
 // [#16178] The canonical bucket-key vocabulary, quoted rather than hand-listed —
 // the refusal below names the accepted set from its one definition.
 import { BUCKET_GRANULARITIES } from '@objectstack/core';
@@ -412,8 +412,6 @@ export interface FilterFaceCapabilities {
   readonly fieldOperators: ReadonlySet<string>;
   /** The logical combinators this face lowers. A subset of `LOGICAL_OPERATORS`. */
   readonly combinators: ReadonlySet<string>;
-  /** Whether the face lowers a `PhoneDigits` comparand of `$icontains`. Absent = refused. */
-  readonly phoneDigits?: boolean;
 }
 
 /**
@@ -426,7 +424,6 @@ export const DRIVER_FILTER_CAPABILITIES: FilterFaceCapabilities = Object.freeze(
   face: 'this driver',
   fieldOperators: SUPPORTED_FIELD_OPERATORS,
   combinators: new Set<string>(LOGICAL_OPERATORS),
-  phoneDigits: true,
 });
 
 /**
@@ -1132,10 +1129,7 @@ function assertFieldConstraintShape(
     // comparand-shape rule and the twin of `driver-sql`'s
     // `icontainsComparandError` — deliberately the same two rejections in one
     // check, because they are one mistake at one position.
-    // A `PhoneDigits` comparand, which `$search` writes on a `phone` field, is
-    // answered where the face lowers it.
-    const phoneDigits = capabilities.phoneDigits === true && isPhoneDigits(spec[op]);
-    if (op === '$icontains' && !phoneDigits && (typeof spec[op] !== 'string' || spec[op] === '')) {
+    if (op === '$icontains' && (typeof spec[op] !== 'string' || spec[op] === '')) {
       throw icontainsComparandError(field, spec[op], `${path}.$icontains`);
     }
     // [#7536] `$like` / `$ilike` carry a PATTERN. Two rules, both of them
