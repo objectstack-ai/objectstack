@@ -1670,7 +1670,7 @@ const zhHant = {
     related: '相關',
     relatedRecords: '{{count}} 條記錄',
     relatedRecordOne: '{{count}} 條記錄',
-    noRelatedRecords: '暫無相關記錄',
+    noRelatedRecords: '沒有你可檢視的記錄',
     loading: '載入中…',
     copyToClipboard: '複製到剪貼簿',
     copied: '已複製！',
@@ -4594,7 +4594,7 @@ const zhHant = {
     yourApps: '我的應用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你開啟過的內容會顯示在這裡。',
+    continueEmpty: '你開啟過的記錄會顯示在這裡。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6373,7 +6373,7 @@ const zhHant = {
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     answerNotUsed: '流程已繼續，但您在這裡填寫的內容沒有被使用。',
-    recordsNotCreated: '有記錄未能建立：{{total}} 條中的 {{refused}} 條',
+    recordsNotCreated: '有記錄未能建立（{{object}}）：{{total}} 條中的 {{refused}} 條',
     firstRefusedRecord: '第一條的原因：{{reason}}',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',
     invalidScreenInput: '這一步有些值未被接受。請檢查後重試。',

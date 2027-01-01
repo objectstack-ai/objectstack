@@ -14,6 +14,7 @@ import type {
 import {
   SystemObjectName,
   audiencePermitsSelfRegistration,
+  platformLocaleTagOf,
   preferredLocaleFromHeader,
 } from '@objectstack/spec/system';
 import {
@@ -1697,6 +1698,11 @@ export function normalizeAuthEmailLocale(raw: string | undefined): string | unde
  * A second parser here would let the mail a user receives disagree with the
  * screen that triggered it — the very class of defect this card is about.
  *
+ * The tag is read through the platform locale table ({@link platformLocaleTagOf}),
+ * because the Console states the table's own tag, `zh-Hans`, while the row is
+ * keyed `zh-CN`: both mean the same table language, as `zh-SG` does. `zh-Hant`
+ * means another one, so it never takes the Simplified mail.
+ *
  * A hit is REQUIRED, not merely preferred: only a locale this platform ships an
  * auth row for takes effect, so `fr-FR` falls through to the deployment default
  * instead of naming a row that does not exist. That is deliberately narrower
@@ -1717,11 +1723,9 @@ export function normalizeAuthEmailLocale(raw: string | undefined): string | unde
 export function authEmailLocaleFromRequest(source: unknown): string | undefined {
   const header = acceptLanguageHeader(source);
   if (!header) return undefined;
-  const preferred = preferredLocaleFromHeader(header);
-  if (!preferred) return undefined;
-  const normalized = normalizeAuthEmailLocale(preferred);
-  const shipped: readonly string[] = AUTH_EMAIL_TEMPLATE_LOCALES;
-  return normalized && shipped.includes(normalized) ? normalized : undefined;
+  const asked = platformLocaleTagOf(preferredLocaleFromHeader(header));
+  if (asked === undefined) return undefined;
+  return AUTH_EMAIL_TEMPLATE_LOCALES.find((row) => platformLocaleTagOf(row) === asked);
 }
 
 /**

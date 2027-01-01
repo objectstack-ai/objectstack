@@ -175,7 +175,7 @@ describe('record:related_list — empty lists of a stack fold into one line (#25
   it('CONTROL: a stack whose lists are ALL empty draws every list as before, with no fold line', async () => {
     const { ds } = mount([list('crm_child_account', 'Child accounts'), list('crm_lead', 'Leads')], {});
     await waitFor(() => expect(ds.find).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getAllByText('No related records found')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('No records you can see')).toHaveLength(2));
     expect(fold()).toBeNull();
     expect(cardTitled('Child accounts')).toBeVisible();
     expect(cardTitled('Leads')).toBeVisible();
@@ -184,7 +184,7 @@ describe('record:related_list — empty lists of a stack fold into one line (#25
   it('CONTROL: a list on its own draws its empty row as before', async () => {
     const { ds } = mount([list('crm_lead', 'Leads')], {});
     await waitFor(() => expect(ds.find).toHaveBeenCalledTimes(1));
-    await screen.findByText('No related records found');
+    await screen.findByText('No records you can see');
     expect(fold()).toBeNull();
     expect(cardTitled('Leads')).toBeVisible();
   });
@@ -241,8 +241,8 @@ describe('record:related_list — a body table of the record page never folds (o
 
     // The sentence is not in the header row: it is drawn under it, in the
     // table's one empty row, with the add entry beside it (objectstack#35597).
-    expect(within(head).queryByText('No related records found')).toBeNull();
-    const sentence = screen.getByText('No related records found');
+    expect(within(head).queryByText('No records you can see')).toBeNull();
+    const sentence = screen.getByText('No records you can see');
     expect(sentence).toBeVisible();
     expect(head.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const emptyRow = sentence.closest('[data-body-table-empty-row]') as HTMLElement;

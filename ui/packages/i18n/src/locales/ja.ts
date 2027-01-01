@@ -1568,7 +1568,7 @@ const ja = {
     related: "関連",
     relatedRecords: "{{count}} 件のレコード",
     relatedRecordOne: "{{count}} 件のレコード",
-    noRelatedRecords: "関連レコードが見つかりません",
+    noRelatedRecords: "表示できるレコードがありません",
     loading: "読み込み中…",
     copyToClipboard: "クリップボードにコピー",
     copied: "コピーしました！",
@@ -4508,7 +4508,7 @@ const ja = {
     yourApps: "あなたのアプリ",
     showMoreApps: "もっと見る",
     showLess: "折りたたむ",
-    continueEmpty: "開いた項目がここに表示されます。",
+    continueEmpty: "開いたレコードがここに表示されます。",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6337,7 +6337,7 @@ const ja = {
     alreadySubmitted: '前回の送信は完了しています。フローはこのステップに進みました。',
     noLongerWaiting: 'このステップはすでに処理された可能性があります。ダイアログを閉じ、レコードを確認してから再試行してください。',
     answerNotUsed: 'フローは続行されましたが、ここで入力した内容は使用されませんでした。',
-    recordsNotCreated: '作成されなかったレコード: {{total}} 件中 {{refused}} 件',
+    recordsNotCreated: '作成されなかったレコード ({{object}}): {{total}} 件中 {{refused}} 件',
     firstRefusedRecord: '最初の 1 件の理由: {{reason}}',
     savedRecordHidden: 'レコードは保存されましたが、閲覧する権限がないため、フローを続行できません。管理者にお問い合わせください。',
     invalidScreenInput: 'このステップの一部の値が受け付けられませんでした。確認してから再試行してください。',

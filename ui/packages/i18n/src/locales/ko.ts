@@ -1568,7 +1568,7 @@ const ko = {
     related: "관련",
     relatedRecords: "{{count}}개 레코드",
     relatedRecordOne: "{{count}}개 레코드",
-    noRelatedRecords: "관련 레코드를 찾을 수 없습니다",
+    noRelatedRecords: "볼 수 있는 레코드가 없습니다",
     loading: "로딩 중…",
     copyToClipboard: "클립보드에 복사",
     copied: "복사됨!",
@@ -4505,7 +4505,7 @@ const ko = {
     yourApps: "내 앱",
     showMoreApps: "더 보기",
     showLess: "간략히",
-    continueEmpty: "열어본 항목이 여기에 표시됩니다.",
+    continueEmpty: "열어본 레코드가 여기에 표시됩니다.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6334,7 +6334,7 @@ const ko = {
     alreadySubmitted: '이전 제출이 완료되었습니다. 플로우가 이 단계로 진행되었습니다.',
     noLongerWaiting: '이 단계는 이미 처리되었을 수 있습니다. 대화 상자를 닫고 레코드를 확인한 후 다시 시도하세요.',
     answerNotUsed: '플로우는 계속 진행되었지만 여기에 입력한 내용은 사용되지 않았습니다.',
-    recordsNotCreated: '생성되지 않은 레코드: {{total}}개 중 {{refused}}개',
+    recordsNotCreated: '생성되지 않은 레코드 ({{object}}): {{total}}개 중 {{refused}}개',
     firstRefusedRecord: '첫 번째 레코드의 이유: {{reason}}',
     savedRecordHidden: '레코드가 저장되었지만 볼 수 있는 권한이 없어 플로우를 계속할 수 없습니다. 관리자에게 문의하세요.',
     invalidScreenInput: '이 단계의 일부 값이 허용되지 않았습니다. 확인한 후 다시 시도하세요.',

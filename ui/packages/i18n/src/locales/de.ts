@@ -1568,7 +1568,7 @@ const de = {
     related: "Verknüpft",
     relatedRecords: "{{count}} Datensätze",
     relatedRecordOne: "{{count}} Datensatz",
-    noRelatedRecords: "Keine verknüpften Datensätze gefunden",
+    noRelatedRecords: "Keine sichtbaren Datensätze",
     loading: "Wird geladen…",
     copyToClipboard: "In Zwischenablage kopieren",
     copied: "Kopiert!",
@@ -4506,7 +4506,7 @@ const de = {
     yourApps: "Ihre Apps",
     showMoreApps: "Mehr",
     showLess: "Weniger anzeigen",
-    continueEmpty: "Elemente, die Sie öffnen, erscheinen hier.",
+    continueEmpty: "Datensätze, die Sie öffnen, erscheinen hier.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -6335,7 +6335,7 @@ const de = {
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
     answerNotUsed: 'Der Flow wurde fortgesetzt, aber Ihre Eingaben in diesem Schritt wurden nicht verwendet.',
-    recordsNotCreated: 'Nicht erstellte Datensätze: {{refused}} von {{total}}',
+    recordsNotCreated: 'Nicht erstellte Datensätze ({{object}}): {{refused}} von {{total}}',
     firstRefusedRecord: 'Der erste: {{reason}}',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',
     invalidScreenInput: 'Einige Werte in diesem Schritt wurden nicht akzeptiert. Prüfen Sie sie und versuchen Sie es erneut.',

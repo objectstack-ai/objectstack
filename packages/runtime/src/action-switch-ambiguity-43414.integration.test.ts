@@ -92,7 +92,7 @@ const delta = () => pack(DELTA,
     [...sharedBy('plugin', 'delta_x'), script('customized_two', 'delta_y')]);
 const beta = () => pack(BETA, [objectOf('beta_invoice', ['env_other', 'env_none', 'env_package'])], [
     ...sharedBy('installed', 'beta_invoice'), ...sharedBy('late', 'beta_invoice'),
-    script('late_same', ORDER), script('late_same_none', NONE), script('armed', NOTE),
+    script('late_same', ORDER), script('late_same_none', NONE), script('armed', NOTE), script('env_sealed', 'beta_invoice'),
     // The platform declares this name on two of its own objects.
     script('enable_two_factor', 'beta_invoice'),
 ]);
@@ -217,7 +217,7 @@ describe('[#43414] the action switch and a name several declarations share', () 
             expect(seen(await flip(rig, ORDER, 'armed', true))).toEqual(OK);
             // The environment's own actions, stored with no package. A new one needs a package today,
             // so each row is stored first and then saved. `disable_two_factor` is the platform's on two objects.
-            for (const [name, object] of [['env_other', NOTE], ['env_none', NONE], ['disable_two_factor', NONE]] as const) {
+            for (const [name, object] of [['env_other', NOTE], ['env_sealed', NOTE], ['env_none', NONE], ['disable_two_factor', NONE]] as const) {
                 await rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(script(name, object)) }, { context: SYS });
                 await save(rig, { type: 'action', name, item: script(name, object) });
             }
@@ -385,6 +385,43 @@ describe('[#43414] the action switch and a name several declarations share', () 
                 vi.spyOn(rig.kernel.getService('protocol') as any, 'getMetaItems').mockImplementation(async () => { throw absent(); });
                 expect(seen(await flip(rig, ORDER, 'booted_none', false))).toEqual(CONFLICT);
                 await expectSwitched(rig, 'installed_other', ORDER, ALPHA);
+            }, 60_000);
+        });
+
+        describe('[#44488] the refusal names a way that works for the owners it lists', () => {
+            /** The ways a refusal can name, each by a word only it has. */
+            const WAYS = { author: 'distinct machine names', apps: 'belong to different apps', own: 'save that one under a new name', stuck: 'stored in no package', disable: 'disable the whole app' };
+            const waysOf = async (object: string, name: string) => {
+                const answer = await flip(rig, object, name, false);
+                expect(seen(answer), answer.message).toEqual(CONFLICT);
+                return Object.entries(WAYS).filter(([, words]) => answer.message!.includes(words)).map(([way]) => way);
+            };
+            it.each([
+                ['one package\'s, on two of its objects', 'two_own_booted', ORDER, ['author']],
+                ['two apps\' of the booted artifact', 'booted_own', ORDER, ['apps', 'disable']],
+                ['two apps\', one installed on the running server', 'installed_own', 'beta_invoice', ['apps', 'disable']],
+                ['the environment\'s, in a package it can write, beside an app\'s', 'env_package', NOTE, ['own', 'disable']],
+                ['the environment\'s, stored in no package, beside one an app ships inside its object', 'env_other', 'beta_invoice', ['own', 'disable']],
+                ['the environment\'s, stored in no package, beside an app\'s action item', 'env_sealed', 'beta_invoice', ['stuck', 'disable']],
+            ])('%s', async (_shape, name, object, ways) => {
+                expect(await waysOf(object, name)).toEqual(ways);
+            }, 60_000);
+
+            it('the environment\'s own beside an app\'s: saved under a new name and the old one removed, each is switched alone', async () => {
+                await save(rig, { type: 'action', name: 'env_renamed', packageId: PAIR, item: script('env_renamed', NOTE) });
+                await (rig.kernel.getService('protocol') as any).deleteMetaItem({ type: 'action', name: 'env_package', packageId: PAIR });
+                expect(seen(await flip(rig, NOTE, 'env_renamed', false))).toEqual(OK);
+                expect([await run(rig, NOTE, 'env_renamed'), await run(rig, 'beta_invoice', 'env_package')]).toEqual([OFF, OK]);
+                expect(seen(await flip(rig, 'beta_invoice', 'env_package', false))).toEqual(OK);
+                expect(await run(rig, 'beta_invoice', 'env_package')).toEqual(OFF);
+            }, 60_000);
+
+            it('stored in no package: removed beside an app\'s embedded action, sealed beside an app\'s action item', async () => {
+                const remove = (name: string) => (rig.kernel.getService('protocol') as any).deleteMetaItem({ type: 'action', name });
+                await expect(save(rig, { type: 'action', name: 'env_sealed', item: script('env_sealed', NOTE, 'EDITED') })).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+                await expect(remove('env_sealed')).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+                await remove('env_other');
+                expect(seen(await flip(rig, 'beta_invoice', 'env_other', false))).toEqual(OK);
             }, 60_000);
         });
 

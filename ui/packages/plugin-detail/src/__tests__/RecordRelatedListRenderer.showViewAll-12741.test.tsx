@@ -128,7 +128,7 @@ describe('record:related_list.showViewAll — default on (objectui#12741)', () =
   // still opens the child list under this record (「↗」).
   it('an EMPTY list: 「↗」 still draws and opens the host’s destination', async () => {
     mount(undefined, { rows: [] });
-    expect(await screen.findByText(/no related records|no records/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no records you can see/i)).toBeInTheDocument();
     const link = viewAll();
     expect(link).toBeInTheDocument();
     fireEvent.click(link!);
