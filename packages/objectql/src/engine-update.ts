@@ -2927,6 +2927,7 @@ export class UpdateFacet {
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,
                          // [#46847] The count names no row. `updateEach` runs this on a stand-in, which holds the row and takes one write.
                          every: !fresh,
+                         unmatched: 0,
                          ...(bulkPerRowRows?.length === 1 && driver === this.facade['getDriver'](object) && {
                            compare: async (links: Readonly<Record<string, unknown>>) =>
                              await driver.updateMany!(object, holdingLinks(reach, links), hookContext.input.data as Record<string, unknown>, reachOptions) || undefined,
