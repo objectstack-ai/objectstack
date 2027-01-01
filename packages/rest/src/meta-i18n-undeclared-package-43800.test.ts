@@ -386,14 +386,15 @@ describe('[#47593] a project that declares a regional tag the platform table doe
         doc.label, doc.fields.status.label, ...doc.fields.status.options.map((o: any) => o.label), doc.fields.email.label,
     ];
     const readIn = async (declared: string[], regional: string, locale: string, owner = PLATFORM) => {
+        const [source] = declared;
         const i18n = createMemoryI18n();
-        i18n.setDefaultLocale(declared[0]);
-        i18n.setFallbackLocale(declared[0]);
+        i18n.setDefaultLocale(source);
+        i18n.setFallbackLocale(source);
         i18n.setSupportedLocales(declared);
-        recordPackageSourceLocales(i18n, { i18n: { defaultLocale: declared[0] } }, PROJECT);
+        recordPackageSourceLocales(i18n, { i18n: { defaultLocale: source } }, PROJECT);
         i18n.replacePackageTranslations(PROJECT, { [regional]: RENAMED } as any);
         for (const [code, data] of Object.entries(PLATFORM_BUNDLES)) i18n.loadTranslations(code, data);
-        const rest = makeRest(Object.assign(i18n, { getFallbackLocale: () => declared[0] }), { object: SERVED(owner) });
+        const rest = makeRest(Object.assign(i18n, { getFallbackLocale: () => source }), { object: SERVED(owner) });
         const one = labels(await item(rest, 'object', 'sys_user', locale));
         expect(labels((await list(rest, 'object', locale))[0])).toEqual(one);
         return one;
