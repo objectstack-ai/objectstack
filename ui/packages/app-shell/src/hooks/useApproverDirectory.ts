@@ -72,6 +72,7 @@
  */
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { isPlaceholderEmail } from '@object-ui/components';
 import { MetadataCtx, useAdapter } from '@object-ui/react';
 import {
   APPROVER_DIRECTORY_BINDINGS,
@@ -79,6 +80,7 @@ import {
   APPROVER_TWO_SOURCE_BINDINGS,
   PERSON_DISPLAY_FIELDS,
   approverKindIsResolvable,
+  namesakes,
   parseApproverRef,
   rowLabel,
   type ResolvedApprover,
@@ -148,7 +150,10 @@ async function resolveLabels(
     const label = rowLabel(row, binding.displayFields);
     if (!label) continue;
     const ref = `${kind}:${String(key)}`;
-    into.set(ref, { ...into.get(ref), label });
+    const email = binding.object === PERSON_OBJECT && typeof row.email === 'string' && !isPlaceholderEmail(row.email)
+      ? row.email.trim()
+      : '';
+    into.set(ref, { ...into.get(ref), label, ...(email ? { email } : {}) });
   }
 }
 
@@ -406,4 +411,27 @@ export function useApproverDirectory(refs: readonly string[]): ApproverDirectory
     // cache itself is module state and cannot be a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
+}
+
+/**
+ * The email of each person {@link namesakes} finds, keyed by the person's slot:
+ * what tells two approvers of one name apart (objectstack#47141), as the people
+ * picker's second line does.
+ *
+ * The email is read with the reader's own access to `sys_user`, and only when a
+ * name is shared, so every other request costs nothing. A person whose email
+ * the reader may not read has no entry. A slot that is an email is its own.
+ */
+export function useNamesakeEmails(...[record, actions]: Parameters<typeof namesakes>): Record<string, string> {
+  const people = useMemo(() => namesakes(record, actions), [record, actions]);
+  const refs = useMemo(() => people.filter((p) => !p.includes('@')).map((p) => `user:${p}`), [people]);
+  const directory = useApproverDirectory(refs);
+  return useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const person of people) {
+      const email = person.includes('@') ? person : directory[`user:${person}`]?.email;
+      if (email) out[person] = email;
+    }
+    return out;
+  }, [people, directory]);
 }
