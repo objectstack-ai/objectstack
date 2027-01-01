@@ -19,15 +19,16 @@ const child = {
     qty: { type: 'number', label: 'Qty' },
   },
 } as never;
+const opts = { booleanLabel: (value: boolean) => String(value) };
 const wordOf = (columns: readonly { name: string }[], name: string) =>
   (columns.find((c) => c.name === name) as { nullLabel?: string } | undefined)?.nullLabel;
 
 describe('the word of an empty amount on a line column (objectstack#46047)', () => {
   it('is carried onto a derived column and onto an authored one, typed or not', () => {
-    const derived = deriveColumns(child, 'order');
+    const derived = deriveColumns(child, { relationshipField: 'order', ...opts });
     expect(wordOf(derived, 'limit')).toBe('不限');
     expect(derived.find((c) => c.name === 'qty')).not.toHaveProperty('nullLabel');
-    expect(wordOf(hydrateColumns([{ name: 'limit' }] as never, child), 'limit')).toBe('不限');
-    expect(wordOf(hydrateColumns([{ name: 'limit', type: 'currency' }] as never, child), 'limit')).toBe('不限');
+    expect(wordOf(hydrateColumns([{ name: 'limit' }] as never, child, opts), 'limit')).toBe('不限');
+    expect(wordOf(hydrateColumns([{ name: 'limit', type: 'currency' }] as never, child, opts), 'limit')).toBe('不限');
   });
 });

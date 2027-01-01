@@ -5,6 +5,7 @@
 '@object-ui/app-shell': patch
 '@object-ui/fields': patch
 '@object-ui/plugin-form': patch
+'@object-ui/console': patch
 ---
 
 fix(ui,types): a field's `nullLabel` is drawn on cards, approval requests, line tables and shared records
