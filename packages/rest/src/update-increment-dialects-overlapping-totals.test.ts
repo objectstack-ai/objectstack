@@ -377,10 +377,16 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
           const driver = engine.getDriverForObject(LINE) as any;
           const updateMany = driver.updateMany.bind(driver);
           driver.updateMany = async (...args: unknown[]) => { const count = await updateMany(...args); counts.push(count); return count; };
+          const byId = async () => expect(await engine.update(LINE, { id: line, ...as }, { context } as never)).toMatchObject({ id: line, shelf: ids[0], qty: 1 });
+          // Nothing listens: the write compares the parent, hears 0 and is sent again on the locked row.
+          await byId();
+          expect(counts.splice(0)).toEqual([0]);
           engine.registerHook('afterUpdate', async () => {}, { object: LINE });
-          expect(await engine.update(LINE, { id: line, ...as }, { context } as never)).toMatchObject({ id: line, shelf: ids[0], qty: 1 });
+          // [#47837] With a listener the row is read under the lock first, so there is no parent to compare.
+          await byId();
+          expect(counts.splice(0)).toEqual([]);
           await engine.update(LINE, as as never, { where: { id: { $in: [line] } }, multi: true, context } as never);
-          expect(counts).toEqual([0, 0, 0]);
+          expect(counts).toEqual([0, 0]);
           expect(await standing(engine, ids)).toEqual([[2, 2]]);
           await engine.delete(LINE, { where: { id: line } } as never);
           expect(await standing(engine, ids)).toEqual([[1, 1]]);

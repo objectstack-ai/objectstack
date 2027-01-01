@@ -2,10 +2,12 @@
 
 /**
  * [ADR-0171 D3, D4] What the sync commands need from a person before they
- * start: which server a bare `os push` goes to and with whose key, and what
- * `os validate` says about a syncable package with neither.
+ * start: which server a bare `os push` goes to and with whose key, which
+ * server of this machine needs neither (#47779), and what `os validate` says
+ * about a syncable package with no server.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -19,6 +21,7 @@ import '@objectstack/spec/migrations';
 import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 import { Doors } from '../src/sync/doors-46467.fixture.js';
 import { ID, folderWith, swap } from '../src/sync/sync-46467.fixture.js';
+import { runtimeStateFileName } from '../src/utils/runtime-state-file.js';
 
 const { default: Push } = await import('../src/commands/push.js');
 const { default: Validate } = await import('../src/commands/validate.js');
@@ -141,7 +144,7 @@ describe('the server a project keeps', () => {
     // Before what this machine remembers for every project.
     remembered(OTHER);
     sent.clear();
-    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining(`It is the server this project keeps, and it comes before ${OTHER}, which \`os environments use-runtime\` remembers.`) });
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringMatching(new RegExp(`No key for ${LEAVE}.[^]*This project goes to ${LEAVE}, not to ${OTHER}, which`)) });
     signedIn(LEAVE);
     expect((await push()).said).toContain(`This project goes to ${LEAVE}, not to ${OTHER}, which`);
     remembered(LEAVE);
@@ -169,6 +172,94 @@ describe('the server a project keeps', () => {
     put(folderWith());
     doors = new Doors();
     expect(await push()).toMatchObject({ exit: 0, said: expect.stringContaining(`go to ${LEAVE}`) });
+  });
+});
+
+describe('a server of this machine', () => {
+  const PORT = 'http://localhost:3000';
+  const LATER = 'http://localhost:3001';
+  const state = (): string => join(home, '.objectstack', runtimeStateFileName('env_local', project));
+  /** `os dev` runs in the project, at `url`. */
+  const runs = (url: string, pid = process.pid): void => writeFileSync(state(), JSON.stringify({ pid, url }));
+  const kept = (): unknown => JSON.parse(readFileSync(join(project, '.objectstack', 'sync', 'server.json'), 'utf8'));
+  const addresses = (): string[] => [...new Set([...sent].map((line) => line.split(' ')[0]!))];
+  const SIGNED_IN = 'Signed in to http://localhost:3000 as admin@example.com, the administrator of that development server.';
+
+  beforeEach(() => {
+    doors.seeded = { email: 'admin@example.com', password: 'seeded', keys: new Set() };
+  });
+
+  it('that `os dev` runs in the project needs no address and no sign-in, comes before what this machine remembers, and keeps no session', async () => {
+    remembered(OTHER);
+    runs(PORT);
+    const { exit, said } = await push();
+    expect(exit).toBe(0);
+    expect(said.split(SIGNED_IN)).toHaveLength(2);
+    expect(said).toContain(`This project goes to ${PORT}, not to ${OTHER}, which`);
+    expect(addresses()).toEqual([PORT]);
+    expect(kept()).toEqual({ url: PORT, own: true });
+    expect(doors.seeded!.keys.size).toBe(0);
+  });
+
+  it('is found again at another port, with the record of the last sync, also when its address is named', async () => {
+    runs(PORT);
+    await push();
+    runs(LATER);
+    sent.clear();
+    for (const argv of [[], ['--url', LATER]]) {
+      // With no record this stops: which side is newer could not be told.
+      put(folderWith({ 'objects/leave_type.object.ts': swap("label: 'Leave type'", `label: 'Sort ${argv.length}'`) }));
+      expect((await push(...argv)).exit).toBe(0);
+      expect(doors.items.get('object/leave_type')!.body.label).toBe(`Sort ${argv.length}`);
+    }
+    expect(addresses()).toEqual([LATER]);
+    expect(kept()).toEqual({ url: PORT, own: true });
+  });
+
+  it.each([
+    ['ended', () => rmSync(state())],
+    ['was killed', () => runs(PORT, spawnSync(process.execPath, ['-e', ''], { env: {} }).pid)],
+  ])('is not looked for at its old address when it %s: another project may have that', async (_, ended) => {
+    runs(PORT);
+    await push();
+    ended();
+    sent.clear();
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining('The server of this project is not running.\n    Start it with `os dev`') });
+    expect(sent.size).toBe(0);
+  });
+
+  it('is started or named by a person when none runs and nothing is remembered; a key that is passed is for the default address', async () => {
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining('The server of this project is not running.') });
+    expect(sent.size).toBe(0);
+    doors.seeded!.keys.add('passed');
+    expect((await push('--token', 'passed')).exit).toBe(0);
+    expect(addresses()).toEqual([PORT]);
+    expect(kept()).toEqual({ url: PORT });
+  });
+
+  it('with a new database does not know the old key: the run signs in by itself, once', async () => {
+    signedIn(PORT, 'of-the-old-database');
+    const { exit, said } = await push();
+    expect(exit).toBe(0);
+    expect(said.split(SIGNED_IN)).toHaveLength(2);
+    expect([...sent].filter((line) => line.endsWith('old-database'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['that names no administrator, since somebody changed the password', () => { doors.seeded = undefined; return push('--url', PORT); }, `No key for ${PORT}.`],
+    ['that refuses a key somebody passed', () => push('--url', PORT, '--token', 'wrong'), 'does not accept this key or sign-in'],
+  ])('%s asks for a sign-in', async (_, asked, said) => {
+    expect(await asked()).toMatchObject({ exit: 1, said: expect.stringContaining(said) });
+  });
+
+  it('is the only one that is signed in to like this', async () => {
+    expect(await push('--url', LEAVE)).toMatchObject({ exit: 1, said: expect.stringContaining(`No key for ${LEAVE}.`) });
+    expect(sent.size).toBe(0);
+  });
+
+  it('that does not answer may not be running', async () => {
+    vi.stubGlobal('fetch', async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); });
+    expect(await push('--url', PORT)).toMatchObject({ exit: 1, said: expect.stringContaining(`No answer from ${PORT} (ECONNREFUSED). Is it running? \`os dev\` starts it.`) });
   });
 });
 

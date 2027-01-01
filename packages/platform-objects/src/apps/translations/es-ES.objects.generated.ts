@@ -5081,6 +5081,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Clave de semilla",
         help: "Identifica una fila de los datos iniciales: los campos con los que se buscó y sus valores, en JSON, por ejemplo `[[\"name\",\"Acme\"]]`."
       },
+      record_id: {
+        label: "ID del registro",
+        help: "El registro que crearon los datos iniciales. Vacío si ya existía un registro con la misma clave o si se cargó antes de que se guardara este dato."
+      },
       organization_id: {
         label: "Organización",
         help: "La organización en la que se cargó la fila de semilla. Al eliminar la organización se eliminan sus filas."

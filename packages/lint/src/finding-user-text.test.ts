@@ -72,6 +72,8 @@ import { FLOW_CALLED_INPUTS_USER_TEXT } from './validate-flow-called-inputs.user
 import { FLOW_UPDATE_READONLY_WHEN_FIELD, validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
 import { FLOW_DECIDER_WRITE_UNGRANTED, validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
+import { FLOW_APPROVAL_OUTCOME_UNTOLD, validateApprovalOutcomeNotice } from './validate-approval-outcome-notice.js';
+import { APPROVAL_OUTCOME_NOTICE_USER_TEXT } from './validate-approval-outcome-notice.user-text.js';
 import { READONLY_FLOW_WRITES_USER_TEXT } from './validate-readonly-flow-writes.user-text.js';
 import { FLOW_CREDENTIAL_LITERAL, lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
 import { FLOW_CREDENTIAL_LITERALS_USER_TEXT } from './lint-flow-credential-literals.user-text.js';
@@ -1354,6 +1356,28 @@ const DECIDER_WRITE_CASES: readonly AdvisoryCase[] = [
 ];
 pinCatalog('decider write ungranted', DECIDER_WRITE_UNGRANTED_USER_TEXT, [FLOW_DECIDER_WRITE_UNGRANTED]);
 pinCases('decider write ungranted', validateDeciderWriteUngranted, DECIDER_WRITE_CASES);
+
+/** An approval step that leaves one outcome to a flow that sends nothing. */
+const untoldStack = (outcomeNotice: string) => ({
+  flows: [{
+    name: 'expense_approval', label: 'Expense approval', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'review', type: 'approval', label: 'Manager review', config: { approvers: [{ type: 'position', value: 'manager' }], outcomeNotice } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'review' },
+      { id: 'e2', source: 'review', target: 'end', label: 'approve' },
+      { id: 'e3', source: 'review', target: 'end', label: 'reject' },
+    ],
+  }],
+});
+pinCatalog('approval outcome notice', APPROVAL_OUTCOME_NOTICE_USER_TEXT, [FLOW_APPROVAL_OUTCOME_UNTOLD]);
+pinCases('approval outcome notice', validateApprovalOutcomeNotice, [
+  { label: 'an approval nobody tells', rule: FLOW_APPROVAL_OUTCOME_UNTOLD, stack: untoldStack('flow_on_approve'), params: { flow: 'Expense approval', node: 'Manager review', outcome: 'approve' } },
+  { label: 'a rejection nobody tells', rule: FLOW_APPROVAL_OUTCOME_UNTOLD, stack: untoldStack('flow_on_reject'), params: { flow: 'Expense approval', node: 'Manager review', outcome: 'reject' } },
+]);
 
 pinCatalog('readonly flow writes', READONLY_FLOW_WRITES_USER_TEXT, [FLOW_UPDATE_READONLY_WHEN_FIELD]);
 pinCases('readonly flow writes', validateReadonlyFlowWrites, READONLY_FLOW_WRITE_CASES);

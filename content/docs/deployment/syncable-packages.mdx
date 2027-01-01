@@ -1,13 +1,14 @@
 ---
 title: Syncable packages — files and Studio in step
 navTitle: Syncable Packages
-description: Write a small package as source files, send it to a server with os push, adjust it in Studio, and bring the change back with os pull. What the files may hold, and what happens when both sides changed.
+description: Write a small package as source files, adjust it in Studio, and keep both in step with os sync, which brings what was changed in Studio into the files and sends what was changed in the files to the server. What the files may hold, and what happens when both sides changed.
 ---
 
 A **syncable package** is a small package that you write as files, by hand or with
-an AI agent, and that people adjust in Studio on a running server. `os push` sends the files to the server, and `os pull` brings what people
-changed there back into the files. The server may be on your machine or remote:
-the two commands are the same.
+an AI agent, and that people adjust in Studio on a running server. `os sync` brings what people
+changed there into the files and sends what changed in the files to the server. `os pull` and
+`os push` do one of the two each. The server may be on your machine or remote: the commands are
+the same.
 
 It suits an app that is still being shaped: a few objects, their list views, the
 numbers people read in reports and on dashboards, pages, forms, flows, a menu, who
@@ -20,12 +21,13 @@ flows that call functions of its own code or with much code is not one. Keep tha
 
 ```bash
 os generate package com.acme.leave --object request
-os push com.acme.leave
+os sync
 ```
 
 The first command writes `packages/com.acme.leave/`: a manifest, one object, its list view
-and an app that opens it. The package passes [the check](#check-the-files) as it is, so the
-second command puts an app on your server that you can open, and adjust in Studio.
+and an app that opens it. The package passes [the check](#check-the-files) as it is, so with
+[`os dev`](/docs/deployment/cli#os-dev) running in the project, the second command puts an app
+there that you can open, and adjust in Studio.
 `--object` names the object, which is `item` without it. The last part of the id becomes the
 package's namespace, the start of each object name: here the object is `leave_request`. An
 id or a namespace that this project has already is refused, and nothing is written.
@@ -35,6 +37,61 @@ Only an administrator can open the new object until a permission set grants it.
 `os generate permission staff --object request --package com.acme.leave` writes such a set,
 see [Permission sets and positions](#permission-sets-and-positions). More files come from
 [`os generate`](#let-os-generate-write-a-file), from an AI agent or from your own hand.
+
+## Keep the files and Studio in step
+
+```bash
+os sync
+```
+
+Run it as often as you like. It takes every syncable package of the project, or the one you
+name, and
+
+1. brings what was changed on the server since the last sync into the files;
+2. sends what was changed in the files to the server and publishes it, a package after those
+   that it names in `dependencies`.
+
+Changes of both sides in different places are both kept, in one object too. Then review the
+files with `git diff`, and commit them as any other change.
+
+It needs no address and no sign-in while `os dev` runs in the project. For another server, see
+[Which server, and whose key](#which-server-and-whose-key).
+
+It sends nothing while a package of the project lacks something that the server holds, or
+holds something that cannot be synced. When somebody has to settle something, it says what, and
+exits `1`:
+
+| It stops when | What to do |
+|:---|:---|
+| both sides changed the same place | The file holds both versions between git's marks: [put them together](#both-sides-changed-the-same-place) |
+| one side deleted an item that the other side changed | The changed one is kept. Run `os sync` again to have it on both sides, or delete it on the other side too |
+| somebody edited a script in Studio that a function in [`logic/`](#functions-in-logic) makes | Carry what you want to keep into `logic/`. The next run puts the function's script back |
+| a file cannot be synced | Correct it. The file and the line are named |
+| a change would lose data, or hide it | Take it back, or let a person confirm it: see [Changes that lose data](#changes-that-lose-data) |
+| somebody drafted another change of the same item in Studio | Publish or discard that draft in Studio |
+| somebody deleted the package on the server | Delete its folder too, or create it there again with `os push ID` |
+| git took files back to an older version, and sending them would undo what people changed in Studio since | Each such change is listed, and a person says which one counts: `os pull ID` brings it into the files again, `os push ID` undoes it on the server |
+| the two sides differ, and nobody can tell what they had in common | Say which side counts: see [How it tells what changed](#how-it-tells-what-changed) |
+
+Run it again when that is settled. When somebody saves a file, or something in Studio, while it
+runs, it starts over by itself, three times at most. A second run in the same project waits for
+the first one.
+
+In a new clone or a git worktree, and so in a new session of an AI agent, it goes on from the last
+sync that somebody committed: see [How it tells what changed](#how-it-tells-what-changed).
+
+### With an AI agent
+
+The agent runs `os sync` itself: before it changes the files, so that it starts from what
+people changed in Studio, and again when it is done, so that they see its work. A project made
+with `npm create objectstack` tells its agent so in `AGENTS.md`. In another project, put this
+where the agent reads its instructions:
+
+```md
+People adjust the apps in `packages/` in Studio. Run `npx os sync` before you change a file
+there, and again when you are done. When it stops, do what it says and run it again. Leave to a
+person what it leaves to a person, such as `--allow-data-loss`. Commit the files after a sync.
+```
 
 ## What makes a package syncable
 
@@ -141,7 +198,7 @@ opens its own reports, dashboards and pages. A dashboard filter may take its cho
 an object of the package or from one of the platform's, such as `sys_user`. The
 package cannot extend or change another package's object.
 
-Both commands read these files without running them. They check them before they
+The commands read these files without running them. They check them before they
 change anything, and print the file and line of each thing that cannot be synced.
 
 ### Let `os generate` write a file
@@ -280,7 +337,7 @@ The script computes a value and nothing else: see
 treat it as the script of a hook, and the plan names the step.
 
 One form cannot be synced: a step that names a `function` of the server's own code,
-because a synced package has no such code. Both commands name the step by file and line,
+because a synced package has no such code. The commands name the step by file and line,
 also when it is inside a loop. Write the script in the step instead, or keep the flow in
 `src/`. When somebody adds such a step in Studio, `os pull` leaves the flow out and names
 the step, and `os push` stops until the step is changed there or the flow is moved to
@@ -333,8 +390,8 @@ so `os pull` brings it into the file. What a form can do is in [Forms](/docs/ui/
 
 A permission set says what may be done with the package's objects, and a position
 names the permission sets it gives. The files hold these definitions only. Who holds
-a set or a position is data of the server: you say it there, in Setup, and neither
-command reads or changes it.
+a set or a position is data of the server: you say it there, in Setup, and no sync
+reads or changes it.
 
 The plan of `os push` says what each one gives and takes, object by object, then the
 capabilities, the fields, the rows and the right to delegate:
@@ -365,7 +422,7 @@ another package and not on all objects at once (`'*'`).
 ### Everything else goes in another package
 
 An item of any other type, such as a job or a connector, is accepted
-by Studio and by the server, and both commands stop while the package holds one.
+by Studio and by the server, and the commands stop while the package holds one.
 Studio says so on the pages of those types. Make the item in a package of its own.
 
 ## Check the files
@@ -388,13 +445,11 @@ An object of another package counts as missing until the manifest names that pac
 ## Push the files to a server
 
 ```bash
-os login --url http://localhost:3000
-os push --url http://localhost:3000
+os push
 ```
 
-Sign in once. The project keeps the server of its first push or pull, so from then on
-it is `os push` and `os pull`. With more than one syncable package in the project, name
-one: `os push com.acme.leave`.
+This is the second half of `os sync`, for one package. With more than one syncable package in
+the project, name it: `os push com.acme.leave`.
 
 The first push creates the package on the server. Every push shows what it will
 do, saves the changed items as drafts and publishes them together: either all of
@@ -407,8 +462,11 @@ when:
 - the server holds a change that is not in your files: run `os pull` first;
 - the server holds a draft of something this push changes or deletes, and the
   draft says something else: publish or discard it in Studio;
-- the files and the server hold different things and no sync is recorded on this
-  machine: see [How it tells what changed](#how-it-tells-what-changed).
+- the files and the server hold different things, and nobody can tell what they had in
+  common: see [How it tells what changed](#how-it-tells-what-changed).
+
+When git took files back to an older version, a push undoes what people changed in Studio
+since. It lists these changes before it sends anything.
 
 A draft of anything else in the package stays a draft; the push names it. A
 change saved in Studio while the push runs stops it too, down to the moment it
@@ -419,11 +477,24 @@ or pull first if you like. The next run finds out whether the changes went live,
 next push takes over the drafts that were left, or takes back those that your files no
 longer ask for.
 
+A change of the manifest in `index.ts` is sent first and by itself. It stays when
+the items are refused after it.
+
+To move the package to another server, push it there: `os push com.acme.leave
+--url https://acme.example.com`. The project still keeps its own server: the next
+run without `--url` goes there.
+
+### Changes that lose data
+
 A change that would lose data, or hide it, such as a dropped field or a deleted
-object, is refused, and no item of the package changes. If it is meant, name it:
-`--allow-data-loss object/leave_request`. The push then lists what changes in that item and
-asks on a terminal, on a local server too, and `--yes` does not answer that question. Deleting an object
-takes it out of the app and leaves its table and records in the database.
+object, is refused, and no item of the package changes. If it is meant, a person names
+the item on a terminal: `os sync --allow-data-loss object/leave_request`, or the same with
+`os push`. The command then lists what changes in that item and asks, on a local server too, and
+`--yes` does not answer that question. Deleting an object takes it out of the app and
+leaves its table and records in the database.
+
+An object with no records, and with none in its recycle bin, has nothing to lose, so its
+fields and the object itself go without a question.
 
 A new field name is read as one field dropped and another added, so it is refused too.
 Declare the old name on the field, `deputy: Field.text({ renamedFrom: ['stand_in'] })`, and
@@ -431,18 +502,13 @@ the push goes through: the server renames the column, and every record keeps its
 Change the places that name the field, such as a view, in the same push. A rename that
 the database cannot carry out is still refused, with the reason.
 
-A change of the manifest in `index.ts` is sent first and by itself. It stays when
-the items are refused after it.
-
-To move the package to another server, push it there: `os push com.acme.leave
---url https://acme.example.com`. The project still keeps its own server: the next
-`os push` without `--url` goes there.
-
 ## Pull what was changed in Studio
 
 ```bash
 os pull
 ```
+
+This is the first half of `os sync`, for one package. It sends nothing.
 
 Only what changed is written, in place: a renamed label changes one line, and the
 rest of the file stays as you wrote it. A new item becomes a new file with its
@@ -464,12 +530,14 @@ Review the result with `git diff` and commit it as any other change.
 ### What a pull lists as not on the server
 
 After it has written the server's changes, a pull lists where your files still say
-something else than the server. These are the changes that your next push sends.
+something else than the server. These are the changes that your next push sends, and that
+`os sync` sends right away.
 
-If you did not make them, the files are an older version: you switched to another
-git branch, or took a file back from an earlier commit, after the last sync. A push
-would then undo what the server has. Bring the newer files back from git, or take
-the server's side with `os pull --replace`.
+A change that somebody made in Studio is not among them when git took it out of the files
+again, with another branch or with a file from an earlier commit: the pull brings it in once
+more. If you find one that you did not make, it was pushed from newer files than yours, and a
+push would undo it. Get those files with git, or take the server's side with
+`os pull --replace`.
 
 A draft that nobody published yet is not pulled. The command names it. Whether
 a list view's tab is pinned, and who sees it, stays on the server and is not
@@ -503,68 +571,97 @@ command exits `1`:
 
 Under the file's name the command lists what each side changed, one line for each
 value. Put the two versions together, so that the file says what both sides
-changed, delete the marker lines, then push. Taking one side whole is right only
-when the other side's change is not wanted: a file with one such place is marked
-line by line, so a block between the marks can hold a neighbouring change too, for
-example a field that somebody added below the one that both of you relabelled. Until the marks are gone, neither command goes on.
+changed, delete the marker lines, then run the command again. What only one side changed is in
+the file already, and where it shares a line with such a place, it is in both versions. Until
+the marks are gone, no command goes on.
 
 ### A package that was made in Studio
 
-Name it by its id. When it holds only the types in [the table](#the-files), the
-command writes the folder and marks the package as `syncable: true` on the
-server. Anything else it holds is named, and nothing is written.
+Name it by its id: `os sync com.acme.leave`. When it holds only the types in
+[the table](#the-files), the command writes the folder and marks the package as
+`syncable: true` on the server. Anything else it holds is named, and nothing is written.
 
-### Which server, and whose key
+## Which server, and whose key
 
-Both commands go to the first of these that is there:
+The commands go to the first of these that is there:
 
 1. the server that `--url` or `OS_RUNTIME_URL` names;
-2. the server the project keeps;
-3. the one that [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
+2. the server the project keeps, which is the one of its first sync;
+3. the one that [`os dev`](/docs/deployment/cli#os-dev) runs in the project;
+4. the one that [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
    remembers on this machine, for every project;
-4. the one you signed in to with [`os login`](/docs/deployment/cli#os-login);
-5. `http://localhost:3000`.
+5. the one you signed in to with [`os login`](/docs/deployment/cli#os-login);
+6. `http://localhost:3000`, when you pass a key.
 
-A project keeps the server of its first sync, and `--url` for one run does not change
-that. A project that was synced with an earlier version keeps none yet: it takes the
-server of its next run without `--url`. When the project's server comes before another
-one that `use-runtime` remembers, the command says so. The address is in
-`.objectstack/sync/server.json`: delete that file to let the next run without `--url` set another. Keep
-`.objectstack/` out of git, or everybody who clones the project goes to your server.
+A `--url` for one run does not change what the project keeps. A project that was synced with an
+earlier version keeps none yet: it takes the server of its next run without `--url`. When the
+project's server comes before another one that `use-runtime` remembers, the command says so. The
+address is in `.objectstack/sync/server.json`: delete that file to let the next run without
+`--url` set another. Keep `.objectstack/` out of git, or everybody who clones the project goes to
+your server.
+
+When the project keeps the server of its own `os dev`, the commands find it at whatever port it
+runs today. While it does not run, they stop and say so: another project may have the port by then.
 
 The key is the one you pass with `--token` or in `OS_RUNTIME_TOKEN`, else the one that
 `use-runtime` remembers, else your sign-in with `os login`. Neither of the last two is
 sent to any server but its own. A key you pass is sent to the server of the list above,
-so name the server with it. `os login` holds one sign-in: `--force` replaces that of
-another server.
+so name the server with it.
+
+A development server on this machine needs none of these. The commands sign in as
+[the administrator that `os dev` made](/docs/deployment/cli#os-dev), for the time of the run, and say so. Once somebody
+changed that administrator's password, sign in with `os login --url ADDRESS`. It holds one
+sign-in: `--force` replaces that of another server.
 
 For CI, or to work with several servers, make a key on the server itself: open the
-**Account** app, then **Developer**, **API Keys** and **Create Key**.
+**Account** app, then **Developer**, **API Keys** and **Create Key**. To write to a server that is
+not on this machine, the commands ask first, or take `--yes`.
 
-Both commands need the key or the sign-in of a person who may change metadata
+The key or the sign-in has to be that of a person who may change metadata
 (`manage_metadata`), and who may see everything in the package. With any other key
-they stop before they write anything: the server serves such a person a menu
+the commands stop before they write anything: the server serves such a person a menu
 without the entries they may not open, and a pull would take those out of your
-files. An app, a
-dashboard or a list view with `requiredPermissions` is shown only to a person who
-holds all of them. When the server holds something it does not show to that
-person, the commands stop and say so, rather than take it for deleted.
+files.
 
-### How it tells what changed
+An app, a dashboard or a list view with `requiredPermissions` is shown only to a person who
+holds all of them. When the server holds something it does not show to that
+person, the commands stop and say so, rather than take it for deleted. An app or a dashboard that
+asks for more than the person who pushes it holds is not published: add
+`requiredPermissions` when that person holds a permission set with them in `systemPermissions`.
+
+## How it tells what changed
 
 Each sync is recorded in `.objectstack/sync/`, for each server. That folder
 belongs to your machine. Add `.objectstack/` to the project's `.gitignore` if it is
-not there yet. On a machine with no record, the
-commands go on when the files and the server hold the same. When they differ, they
-list the differences and stop, because they cannot tell which side is newer.
-`os pull --replace` then makes the files equal to the server, and
-`os push --replace` makes the server equal to the files. Both ask first.
+not there yet.
 
-A record counts for the database it was made with. When another database answers at the
-same address, or an older copy of it after a backup was restored, the commands go on as on
-a machine with no record: an older version that it holds is not taken for a change.
+On a machine with no record, the commands compare the versions that git has of the files with
+the versions that were live on the server, which keeps a history of them. For each value, the
+newest version that both of them had is what the two sides had in common, and what you have not
+committed yet counts as changed here. From there on all is as with a record: what one side
+changed is taken, and only a place that both changed is marked.
+
+With a record they look there too, for files that git changed since: a commit may bring what was
+synced on another machine, and an older one may take out what this machine pulled.
+
+The more git knows, the less they have to ask you:
+
+- Commit the files after a sync. No other machine can know of what was never committed.
+- A clone may lack the older commits, as the one that a hosted AI agent works in often does.
+  `git fetch --unshallow` brings them.
+
+A place of which neither history tells counts as changed on both sides.
+
+Two cases are left in which nobody can tell. The key may not read the server's history, which
+takes the right `studio.access`. Or the server is not the one of the record: another database
+answers at the same address, or an older copy of it after a backup was restored. An older
+version that it holds is not taken for a change. In both cases the commands go on when the files
+and the server hold the same. When they differ, they list the differences and stop.
+`os pull --replace` then makes the files equal to the server, and `os push --replace` makes the
+server equal to the files. Both ask a person on a terminal first.
 
 ## See also
 
-- [`os push`](/docs/deployment/cli#os-push) and [`os pull`](/docs/deployment/cli#os-pull), their flags
+- [`os sync`](/docs/deployment/cli#os-sync), [`os push`](/docs/deployment/cli#os-push) and
+  [`os pull`](/docs/deployment/cli#os-pull), their flags
 - [Install modes](/docs/deployment/install-modes), for an app that you ship to other systems

@@ -811,6 +811,61 @@ describe('ADR-0150 D4 — the engine holds a connector instance by (package, nam
         expect(pings).toEqual([`billing@${A}`, `billing@${B}`]);
     });
 
+    describe('a flow a package stores (made in Studio, no loader ships it)', () => {
+        /** Package `packageId` stores flow `body`: its item in the registry, armed as the stored row it is. */
+        const store = (packageId: string, body: { name: string }) => {
+            registry.registerItem('flow', { ...body, _packageId: packageId, _provenance: 'org' }, 'name' as never, packageId);
+            engine.registerFlow(body.name, body, { source: 'runtime', packageId });
+        };
+        const hold = (...packageIds: string[]) => packageIds.forEach((id) => {
+            declareConnector('billing', id);
+            instance('billing', id);
+        });
+
+        it("two packages hold the name: each package's flow dispatches its own package's instance", async () => {
+            install(A);
+            install(B);
+            hold(A, B);
+            store(A, dispatcher('charge', 'billing'));
+            store(B, dispatcher('charge_copy', 'billing'));
+            for (const name of ['charge', 'charge_copy']) {
+                const result = await engine.execute(name);
+                expect(result.success, String(result.error)).toBe(true);
+            }
+            expect(pings).toEqual([`billing@${A}`, `billing@${B}`]);
+        });
+
+        it('two packages hold the name and neither is in reach of the storing package: refused naming both, nothing dispatched', async () => {
+            [A, B, P].forEach((id) => install(id));
+            hold(A, B);
+            store(P, dispatcher('charge', 'billing'));
+            const result = await engine.execute('charge');
+            expect(result.success).toBe(false);
+            expect(engine.connectorNameRefusal('billing', { flowName: 'charge' } as never))
+                .toMatchObject({ reason: 'outside-closure', callerPackageId: P, candidates: [{ packageId: A }, { packageId: B }] });
+            expect(pings).toEqual([]);
+        });
+
+        it('CONTROL: one package outside its dependencies holds the name: dispatched, as before', async () => {
+            [A, P].forEach((id) => install(id));
+            hold(A);
+            store(P, dispatcher('charge', 'billing'));
+            const result = await engine.execute('charge');
+            expect(result.success, String(result.error)).toBe(true);
+            expect(pings).toEqual([`billing@${A}`]);
+        });
+
+        it('CONTROL: a flow of no package is still refused naming both', async () => {
+            [A, B].forEach((id) => install(id));
+            hold(A, B);
+            author(dispatcher('my_charge', 'billing'));
+            expect((await engine.execute('my_charge')).success).toBe(false);
+            expect(engine.connectorNameRefusal('billing', { flowName: 'my_charge' } as never))
+                .toMatchObject({ reason: 'ambiguous-in-environment', callerPackageId: null });
+            expect(pings).toEqual([]);
+        });
+    });
+
     it("each flow's input is judged against the inputSchema of the instance it dispatches, not another package's of the name", async () => {
         install(A);
         install(B);

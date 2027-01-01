@@ -812,6 +812,11 @@ export interface MetadataAuditEntry {
 /** Response shape for `MetadataClient.audit()`. */
 export interface MetadataAuditResponse {
   events: MetadataAuditEntry[];
+  /**
+   * Present when a package was named: how many rows of the name were left out
+   * because they name no package, so nothing says whose they are.
+   */
+  omittedWithoutPackage?: number;
 }
 
 /**
@@ -2322,10 +2327,15 @@ export class MetadataClient {
   async audit(
     type: string,
     name: string,
-    options: { limit?: number } = {},
+    options: {
+      limit?: number;
+      /** Read one package's rows (`?package=`), for a name more than one package may hold. */
+      packageId?: string;
+    } = {},
   ): Promise<MetadataAuditResponse> {
     const params = new URLSearchParams();
     if (options.limit !== undefined) params.set('limit', String(options.limit));
+    if (options.packageId) params.set('package', options.packageId);
     const qs = params.toString();
     const url = `${this.base}/${encodeURIComponent(type)}/${encodeURIComponent(name)}/audit${qs ? `?${qs}` : ''}`;
     const res = await this.fetchImpl(url, { method: 'GET', headers: this.headers, cache: 'no-store' });

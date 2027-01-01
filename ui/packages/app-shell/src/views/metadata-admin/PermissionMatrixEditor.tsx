@@ -115,7 +115,7 @@ import { PermissionLockReasonControl, PermissionLockReasonScope } from './Permis
 import { PermissionAdvancedFacets, rlsClauseFindingCount } from './PermissionAdvancedFacets.js';
 import { CelPredicateField } from './CelPredicateField.js';
 import type { CelLintIssue } from './celAuthoring.js';
-import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
+import { confirmUnsavedLeave, useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { AssignedUsersSection } from './AssignedUsersSection.js';
 import { SetupAssignmentsLink } from './SetupAssignmentsLink.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
@@ -1902,8 +1902,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // objectui#5987 — one element, two seats: the header slot Save would occupy
   // when the artifact tier locks the surface, and the refused-save strip when a
   // save reached the server anyway. Same label, same hint, same dialog.
+  // objectstack#47735 — the routed copy opens in place of this set, so an
+  // unsaved edit is asked about here, while staying still means nothing was made.
+  const openClone = () => (embedded ? setCloneOpen(true) : confirmUnsavedLeave(() => setCloneOpen(true)));
   const cloneButton = (
-    <Button size="sm" onClick={() => setCloneOpen(true)} disabled={cloneOpen} title={t('perm.clone.hint')}>
+    <Button size="sm" onClick={openClone} disabled={cloneOpen} title={t('perm.clone.hint')}>
       <Copy className="h-4 w-4 me-1" />
       {t('perm.clone.action')}
     </Button>
@@ -2398,7 +2401,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
               onClick={() =>
                 embedded
                   ? setHistoryOpen(true)
-                  : navigate(`./history?type=${encodeURIComponent(type)}`)
+                  : confirmUnsavedLeave(() => navigate(`./history?type=${encodeURIComponent(type)}`))
               }
             >
               <HistoryIcon className="h-4 w-4 me-1" /> {t('engine.edit.history')}

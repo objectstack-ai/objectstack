@@ -20,9 +20,13 @@
  * Counted as requests both feeds actually send, under fake timers (the
  * `sharedUserFeeds.hiddenStop-12439` technique).
  */
+// Pay the source's dynamic import at collection, never inside a case's clocked
+// window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { notifyDataChanged } from '@object-ui/react';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -222,5 +226,102 @@ describe('objectstack#27626 — the bell polls only as the fallback of a push ch
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(reads()).toEqual({ approvals: 1, inbox: 1 });
+  });
+});
+
+describe('objectstack#47919 — a decision taken in this tab reads the waiting count at once', () => {
+  /** The server's waiting requests; a decision takes one away. */
+  let waiting = 1;
+  let held: Array<() => void> | null = null;
+
+  beforeEach(() => {
+    waiting = 1;
+    held = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        const body = JSON.stringify({ data: [], total: waiting });
+        const answer = () => new Response(body, { status: 200 });
+        if (!held) return Promise.resolve(answer());
+        return new Promise((resolve) => held!.push(() => resolve(answer())));
+      }),
+    );
+  });
+
+  const announce = (objectName: string) =>
+    act(async () => {
+      notifyDataChanged({ objectName });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+  it('the last request decided: the badge reads zero without a poll or a reload', async () => {
+    const { result } = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    expect(result.current).toBe(1);
+
+    waiting = 0;
+    await announce('sys_approval_request');
+    expect(result.current).toBe(0);
+    expect(approvalsReads()).toBe(2);
+  });
+
+  it('a decision announced while a read is out is followed by one more read', async () => {
+    const { result } = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+
+    // The poll's read is answered from before the decision.
+    held = [];
+    await advance(FALLBACK_MS);
+    expect(held).toHaveLength(1);
+    const stale = held[0];
+    held = null;
+    waiting = 0;
+    await announce('sys_approval_request');
+    await announce('sys_approval_request');
+    expect(approvalsReads()).toBe(2);
+
+    await act(async () => {
+      stale();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current).toBe(0);
+    expect(approvalsReads()).toBe(3);
+  });
+
+  it('decided on a page that shows no count (the phone): the count is read when it is shown again', async () => {
+    const first = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    first.unmount();
+
+    waiting = 0;
+    await announce('sys_approval_request');
+    expect(approvalsReads()).toBe(1);
+
+    const second = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    expect(second.result.current).toBe(0);
+    expect(approvalsReads()).toBe(2);
+  });
+
+  it('CONTROL: shown again with nothing decided in between, a fresh answer is not read again', async () => {
+    const first = renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    first.unmount();
+    renderHook(() => useSharedPendingApprovalsCount());
+    await settle();
+    expect(approvalsReads()).toBe(1);
+  });
+
+  it('CONTROL: another object, the inbox feed, and a feed nobody shows read nothing', async () => {
+    const { unmount } = mountBothFeeds();
+    await settle();
+    await announce('showcase_invoice');
+    expect(reads()).toEqual({ approvals: 1, inbox: 1 });
+    await announce('sys_approval_request');
+    expect(reads()).toEqual({ approvals: 2, inbox: 1 });
+
+    unmount();
+    await announce('sys_approval_request');
+    expect(reads()).toEqual({ approvals: 2, inbox: 1 });
   });
 });

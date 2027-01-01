@@ -29,6 +29,7 @@ import {
 import { readScopeUnresolvedError } from './read-scope-refusal.js';
 import { readAdmissionUnresolvedError, type ObjectReadAdmissionProvider } from './read-admission.js';
 import { keyedAsGiven } from './strategies/related-record-key.js';
+import { createReferenceValueReader } from './filter-reference-values.js';
 // [#16206] The narrowing from a driver's FOUR-name `dialectName` to the THREE
 // this package's config hook declares — see the bridge below.
 import { asAcceptedSqlDialect, type AcceptedSqlDialect } from './text-match-sql.js';
@@ -1419,6 +1420,15 @@ export class AnalyticsServicePlugin implements Plugin {
           return new Map();
         }
       },
+      // [#47764] The values a filter compares a reference field with, over the same guarded read.
+      readReferenceValues: executeAggregate
+        ? createReferenceValueReader({
+            objectOf: (name) => dataEngine()?.getObject?.(name),
+            assertScopeRunnable: assertLabelScopeRunnable,
+            aggregate: executeAggregate,
+            logger: ctx.logger,
+          })
+        : undefined,
     };
 
     // ADR-0037 P3 — draft data preview: resolve the PENDING seed draft's rows

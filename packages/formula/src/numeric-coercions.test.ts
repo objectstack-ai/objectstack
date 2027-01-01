@@ -267,6 +267,69 @@ describe('a decimal written first is a decimal to compile, and to compile alone'
   });
 });
 
+describe('a whole number written first with a decimal, where no number fits (#47061)', () => {
+  const compiles = (source: string) => celEngine.compile(source).ok;
+  const ROWS: Row[] = [ROW, { ...ROW, n: '7', h: '2.5' }, { ...ROW, ok: true }, { ...ROW, ok: false, n: null }];
+  const answers = (source: string) => ROWS.filter((row) => run(source, row).ok).length;
+
+  it('is refused beside a text, a date or a length of time, and as a condition, where no row has an answer', () => {
+    for (const source of [
+      "'N-' + 3 * 1.5", "3 * 1.5 + '-N'", "('N-' + 3 * 1.5) == 'N-4.5'", "'N-' + 3 * double(record.n)",
+      "'N-' + (1 + 1.5) * 2", "3 * 1.5 > 'x'", 'today() + 3 * 1.5', "upper('N-' + 3 * 1.5)",
+      '1 + 2.5 ? 2 : 1', "(1 + 2.5 ? 2 : 1) + 1", '!(1 + 2.5)',
+    ]) {
+      expect(answers(source), source).toBe(0);
+      const r = celEngine.compile(source);
+      expect(r, source).toMatchObject({ ok: false, error: { kind: 'type' } });
+    }
+    // In the words the decimal written first gets.
+    const words = (source: string) => {
+      const r = celEngine.compile(source);
+      return r.ok ? null : r.error.message.split('\n')[0];
+    };
+    expect(words("'N-' + 3 * 1.5")).toBe(words("'N-' + 1.5 * 3"));
+    expect(words('1 + 2.5 ? 2 : 1')).toBe(words('2.5 + 1 ? 2 : 1'));
+  });
+
+  it('is accepted wherever some row has an answer', () => {
+    for (const source of [
+      '(1 + 1.5) * 2 == 5', '1 + 1.5 == 2.5', '3 * 1.5 > 4', "'N-' + string(3 * 1.5)", "3 * 1.5 == 'x'",
+      '[3 * 1.5, 2]', '[1, 2][1 * 1.0]', 'daysFromNow(3 * 1.5)', '2 * 0.5 in [1, 2]', 'upper(3 * 1.5)',
+      '(record.ok ? 3 * 1.5 : 2) + (record.ok ? 3 * 1.5 : 1.5)',
+      // A branch, a side of a condition and a macro over an empty list are not read on every row.
+      "record.ok ? 'N-' + 3 * 1.5 : 'x'", "record.ok || 'N-' + 3 * 1.5 == 'x'", 'record.ok && (1 + 2.5 ? true : false)',
+      "[].exists(x, 'N-' + 3 * 1.5 == x)", '(1 + 1.5) * 2 == 5 || (1 + 2.5 ? true : false)',
+    ]) {
+      expect(answers(source), source).toBeGreaterThan(0);
+      expect(compiles(source), source).toBe(true);
+    }
+  });
+
+  it('accepts a list of such numbers joined to another list, which answers', () => {
+    for (const [source, value] of [
+      ['[1 * 1.5] + [2]', [1.5, 2n]],
+      ["[3 * 1.5] + ['a']", [4.5, 'a']],
+      ['size([1 * 1.5] + [2]) == 2', true],
+      ['([3 * 1.5] + [1, 2]).exists(x, x > 4)', true],
+    ] as const) {
+      expect(compiles(source), source).toBe(true);
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { record: {} }), source).toMatchObject({ ok: true });
+      expect(JSON.stringify(answer(source), (_, v) => (typeof v === 'bigint' ? Number(v) : v)), source)
+        .toBe(JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? Number(v) : v)));
+    }
+    // A decimal beside a whole list is no join.
+    expect(compiles('3 * 1.5 + [2]')).toBe(false);
+  });
+
+  it('PIN: a list with such a number looked up in it is accepted and has no answer', () => {
+    // A refusal here would have to prove that a number stored as text does not save the row.
+    for (const source of ['(2 % (0.5)) in [abs(6), (0.5) % (record.n)]', '(2 * 0.5) in [abs(6), 0.5 * record.n]']) {
+      expect(compiles(source), source).toBe(true);
+      expect(String(answer(source)), source).toMatch(/List elements must have the same type/);
+    }
+  });
+});
+
 describe('what the second reading costs', () => {
   afterEach(() => { vi.useRealTimers(); });
 

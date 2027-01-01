@@ -3597,6 +3597,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // page of the object list, and not a size the user picked, because the
   // capped posture draws no pager to pick one with.
   const cappedWindow = capped && !compact && paginate;
+  // objectstack#47996 — either short posture draws no filter control, so what
+  // such a control holds is not applied, as on a dataset-bound chart
+  // (`datasetChartOnScreen`): the list would be narrowed with nothing on screen
+  // to show or clear it. A region's width is not known on the first render, so
+  // the full toolbar can mount, and its bar report a default tab, before this
+  // turns true. The view's own `schema.filter` stays applied.
+  const filterControlsUndrawn = datasetChartOnScreen || ((compact || capped) && paginate);
   const effectivePageSize = cappedWindow
     ? resolvePageSize(undefined, authoredPageSize, CAPPED_LIST_DEFAULT_LIMIT)
     : resolvePageSize(
@@ -3684,14 +3691,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [endedChips, setEndedChips] = React.useState<ReadonlySet<string>>(NO_ENDED_CHIPS);
 
   // The user filter this component APPLIES — its fetch, the export, the node of
-  // a view that queries for itself, the empty-state copy. Empty while a
-  // dataset-bound chart is on screen (`datasetChartOnScreen`, objectui#10512).
+  // a view that queries for itself, the empty-state copy. Empty while the list
+  // draws no filter control (`filterControlsUndrawn`): a dataset-bound chart
+  // (objectui#10512) and the compact and capped lists (objectstack#47996).
   // The held `currentFilters` / `userFilterConditions` stay as they are, for
   // the controls and for the host's storage. Each is swapped only when it holds
   // something, so a switch with nothing held hands the fetch effect the
   // identities it already had and re-issues no query (objectui#7394).
   const appliedFilters =
-    datasetChartOnScreen && currentFilters.conditions && currentFilters.conditions.length > 0
+    filterControlsUndrawn && currentFilters.conditions && currentFilters.conditions.length > 0
       ? WITHHELD_FILTER_GROUP
       : currentFilters;
   // objectstack#46980 — what the preset tab and the chips add is resolved as the
@@ -3700,7 +3708,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // a save keeps them (`onToolbarFiltersChange`), and a relative bound stays relative.
   const resolvedUserFilterConditions = useResolvedFilter(userFilterConditions, filterScope);
   const appliedUserFilterConditions =
-    datasetChartOnScreen && resolvedUserFilterConditions.length > 0
+    filterControlsUndrawn && resolvedUserFilterConditions.length > 0
       ? WITHHELD_USER_FILTER_CONDITIONS
       : resolvedUserFilterConditions;
 
@@ -3719,7 +3727,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`viewFilterRequiresOwner`, objectstack#34580): no row of it can sit in a
   // queue. Withheld that way it contributes nothing and a pressed state is let
   // go, so a view that offers it again shows it off rather than re-applying it.
-  // Withheld with the user filters on a dataset-bound chart. Ephemeral like
+  // Withheld where the user filters are (`filterControlsUndrawn`). Ephemeral like
   // the toolbar's other unpersisted toggles: it narrows what is on screen.
   const [sittingInQueueOnly, setSittingInQueueOnly] = React.useState(false);
   const { hasAnyQueue, objectsUsingQueues } = usePermissions();
@@ -3733,7 +3741,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (viewPinsOwner) setSittingInQueueOnly(false);
   }, [viewPinsOwner]);
   const appliedQueueSittingConditions =
-    queueFilterOffered && sittingInQueueOnly && !datasetChartOnScreen
+    queueFilterOffered && sittingInQueueOnly && !filterControlsUndrawn
       ? QUEUE_SITTING_CONDITIONS
       : NO_QUEUE_SITTING_CONDITIONS;
 
