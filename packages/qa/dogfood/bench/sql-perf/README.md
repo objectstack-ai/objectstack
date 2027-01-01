@@ -35,7 +35,7 @@ One run at a time in a checkout: every start compiles `./app` into the same `app
 | `--unit-rules` | off | run the unit-rule leg (see below) in place of the baseline's scenarios |
 | `--unit-rows` | off | with `--unit-rules` on MySQL: store one grant row for the unit in place of one for each person |
 | `--unit-records` | `1000000` | records of the unit-rule leg; the three members see a thousandth, a hundredth and a tenth of them |
-| `--unit-upgrade` | off | run the upgrade leg (see below) over N stored grants in place of the baseline's scenarios (PostgreSQL and SQLite) |
+| `--unit-upgrade` | off | run the upgrade leg (see below) over N stored grants in place of the baseline's scenarios |
 | `--person-shares` | off | run the person-share leg (see below), with N records shared with one member, in place of the baseline's scenarios |
 
 The run writes `results/<dialect>-<scale>.json` (every sample, plus the SQL text
