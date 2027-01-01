@@ -709,6 +709,14 @@ npx @objectstack/scenarios help                                      # the comma
   and `--author-timeout` a slow one, whichever comes first: the `starter` builds measured ran 11–18 s a turn, so the
   60-minute default holds 200–325 of them and both limits bind at about the same point. A `delivery` card's 600 turns
   outlast that default; raise `--author-timeout` with it.
+- **An operation the turn cap cut off is not measured** (`score/turn-cut.ts`): a turn that ended `error_max_turns` and
+  fails only for what it had not done yet leaves its operation **not measured: the ask turn cap cut the turn off
+  (error_max_turns · 13/12 turns)**. The operation leaves the total and shows beside it (`5/5 · 1 not measured`), so a
+  ratio over fewer operations always says so, and a build is not `pass` with one (`src/export/pass.ts`). Read both
+  numbers when two rounds are compared. What the cut turn did still counts: a pass stays a pass; a write on an
+  operation that is refused or waits for the person, and a platform half that failed on the runner's own probe, stay
+  fails. A confirmation turn cut off takes its whole operation out of the total, never leaving the first turn's pass.
+  A question cut off is still graded on the reply it gave.
 - **A build that did not finish is not measured** (`orchestrate.ts`): an authoring turn the timeout killed
   (`--author-timeout`, build and iterate alike) leaves its Build half **not measured: author timed out after N min**;
   one that ended with no result line or an error result (`error_max_turns`, `is_error`), or never ran, leaves it **not

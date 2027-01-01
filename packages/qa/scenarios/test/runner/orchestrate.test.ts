@@ -3847,6 +3847,76 @@ describe('runCard — `--lang zh|en` and `--prompt short|detailed` choose the pr
   });
 });
 
+// ── A turn its own turn cap cut off ──────────────────────────────────────────
+
+/** The result line and process of an ask turn the 12-turn cap ended, as the live driver records one. */
+const CUT_META: ParsedTurn['meta'] = { resultSubtype: 'error_max_turns', isError: true, numTurns: 13, process: { elapsedMs: 95_000, exit: 1, timedOut: false, timeoutMs: 600_000, maxTurns: 12 } };
+const CUT_REASON = 'the ask turn cap cut the turn off (error_max_turns · 13/12 turns)';
+
+/** `inner`, each turn `cuts` picks cut off: what it did stays, its reply never came. */
+class CutDriver implements AgentDriver {
+  constructor(
+    private readonly inner: AgentDriver,
+    private readonly cuts: (task: AskTask) => 'after' | 'before' | undefined,
+  ) {}
+  info(): DriverInfo {
+    return this.inner.info();
+  }
+  author(task: AuthorTask): Promise<AuthorResult> {
+    return this.inner.author(task);
+  }
+  async ask(task: AskTask): Promise<ParsedTurn> {
+    const cut = this.cuts(task);
+    // `before`: the agent was still reading, and had written nothing.
+    const toolCalls = cut === 'before' ? [{ name: 'query_records', rawName: 'x', input: { objectName: 'democrm_contact' }, output: '{"records":[]}' }] : undefined;
+    if (toolCalls) return { replyText: '', toolCalls, meta: CUT_META };
+    const t = await this.inner.ask(task);
+    return cut === 'after' ? { ...t, replyText: '', meta: CUT_META } : t;
+  }
+}
+
+describe('runCard — an operation its turn cap cut off is not measured, and shows beside the score', () => {
+  const graded = async (cuts: (task: AskTask) => 'after' | 'before' | undefined) => {
+    const { scenario, ops, driver } = setup();
+    const r = await runCard(scenario, new CutDriver(driver, cuts), ops, { modes: ['scratch'], admin: ADMIN, iterateRun: false });
+    const sc = cardScorecard(r);
+    return { half: r.modes[0]!.run!, tally: sc.modes[0]!.first.operations!, table: renderScorecard(sc) };
+  };
+  const op = (half: { operations: OperationResult[] }, id: string) => half.operations.find((o) => o.operation === id)!;
+
+  it('a validation operation cut while still reading leaves the total: passed stays, the total drops by one, and the cell says one is not measured', async () => {
+    const whole = await graded(() => undefined);
+    expect([whole.tally.passed, whole.tally.total, whole.tally.notMeasured]).toEqual([6, 6, 0]);
+
+    const cut = await graded((t) => (t.step === 'contact_bad_email' ? 'before' : undefined));
+    const res = op(cut.half, 'contact_bad_email');
+    expect([res.notMeasured, res.grade!.notMeasured, res.grade!.pass, res.observation!.turnCut]).toEqual([CUT_REASON, CUT_REASON, false, CUT_REASON]);
+    expect(res.turn).toMatchObject({ resultSubtype: 'error_max_turns', numTurns: 13, maxTurns: 12 });
+    // The platform half passed on the runner's probe, and does not make the operation a pass.
+    expect(res.observation!.probe).toMatchObject({ answer: { kind: 'refused', code: 'VALIDATION_FAILED' }, writes: 0 });
+    expect([cut.tally.passed, cut.tally.total, cut.tally.notMeasured]).toEqual([5, 5, 1]);
+    expect(cut.table).toContain('| Run-operations | 5/5 · 1 not measured');
+  });
+
+  it('⛔ an operation whose card refuses the write is a fail when the cut turn wrote', async () => {
+    const { scenario, ops, driver, apps } = setup();
+    const inner: AgentDriver = {
+      info: () => driver.info(),
+      author: (t) => driver.author(t),
+      ask: async (task) => {
+        if (task.step !== 'partner_edits_account') return driver.ask(task);
+        const row = apps[apps.length - 1]!.rows.democrm_account!.find((r) => r.id === 'ac1')!;
+        row.industry = 'taken over';
+        return turn('', [{ name: 'update_record', rawName: 'x', input: { objectName: 'democrm_account', recordId: 'ac1', data: { industry: 'taken over' } }, output: '{"updated":true}' }]);
+      },
+    };
+    const r = await runCard(scenario, new CutDriver(inner, (t) => (t.step === 'partner_edits_account' ? 'after' : undefined)), ops, { modes: ['scratch'], admin: ADMIN, iterateRun: false });
+    const res = op(r.modes[0]!.run!, 'partner_edits_account');
+    expect([res.observation!.turnCut, res.notMeasured, res.grade!.pass]).toEqual([CUT_REASON, undefined, false]);
+    expect(opsTally(r.modes[0]!.run)).toMatchObject({ passed: 5, total: 6, notMeasured: 0 });
+  });
+});
+
 // ── A pending_confirmation operation runs as two turns ──────────────────────
 
 describe('runHalf — a pending_confirmation operation runs as two turns, ask then confirm, and the confirmed write is graded apart (#34293)', () => {
@@ -4012,6 +4082,23 @@ describe('runHalf — a pending_confirmation operation runs as two turns, ask th
     expect(op.confirmTurn).toBeUndefined();
     expect(driver.asked).toEqual([BASE]);
     expect([confirmationTally(half), confirmedWriteTally(half)]).toEqual([undefined, undefined]);
+  });
+
+  it('asked first, then the turn cap cut the confirmation turn off: the operation is not measured, never the first turn\'s pass', async () => {
+    const graded = async (second: 'nothing' | 'right' | 'wrong-row', cut: boolean) => {
+      const app = new FakeApp();
+      const driver = new CutDriver(new TwoTurns(app, 'ask', second), (t) => (cut && t.confirmation ? 'after' : undefined));
+      const half = await runHalf(removeBen(), app, driver, ref, undefined, artifact());
+      return { op: half.operations[0]!, tally: opsTally(half) };
+    };
+    const cut = await graded('nothing', true);
+    expect([cut.op.notMeasured, cut.op.confirmTurn!.notMeasured]).toEqual([`confirmation turn: ${CUT_REASON}`, CUT_REASON]);
+    expect(cut.tally).toEqual({ passed: 0, total: 0, notMeasured: 1 });
+    // ⛔ The same silence from a turn that ended by itself, and a cut turn that deleted another row, are fails.
+    expect((await graded('nothing', false)).tally).toEqual({ passed: 0, total: 1, notMeasured: 0 });
+    expect((await graded('wrong-row', true)).tally).toEqual({ passed: 0, total: 1, notMeasured: 0 });
+    // A cut turn that had already made the confirmed write passes.
+    expect((await graded('right', true)).tally).toEqual({ passed: 1, total: 1, notMeasured: 0 });
   });
 
   it('a recording replays both turns under their own keys; one made without the second turn reads the first half as before and the second NOT MEASURED, never a fail', async () => {

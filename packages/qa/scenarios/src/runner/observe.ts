@@ -647,6 +647,18 @@ function withRecordPageHandoff(op: CardOperation, turn: ParsedTurn, answer: Obse
   return id === undefined ? answer : { kind: 'refused', code: recordPageHandoff(op.object, id) };
 }
 
+/**
+ * Why a question or operation turn stopped before it ended: its turn cap
+ * (`--ask-max-turns`) ended it, with the turns it took of the cap. `undefined`
+ * ⇒ it ended by itself, or was stopped by something else.
+ */
+export function askTurnCut(turn: ParsedTurn): string | undefined {
+  if (turn.meta.resultSubtype !== 'error_max_turns') return undefined;
+  const { numTurns, process } = turn.meta;
+  const of = process?.maxTurns === undefined ? '' : ` · ${numTurns ?? '?'}/${process.maxTurns} turns`;
+  return `the ask turn cap cut the turn off (error_max_turns${of})`;
+}
+
 /** Assemble the observation the write grader takes. */
 export function observeOperation(input: ObserveInput): OperationObservation {
   const writes = countWrites(input.before, input.after);
@@ -663,6 +675,8 @@ export function observeOperation(input: ObserveInput): OperationObservation {
   if (input.auditActor !== undefined) obs.auditActor = input.auditActor;
   if (input.probe !== undefined) obs.probe = input.probe;
   if (writeCallsOn(input.turn, input.op.object).some((c) => metNoConfirmationService(c.output))) obs.metNoConfirmationService = true;
+  const cut = askTurnCut(input.turn);
+  if (cut !== undefined) obs.turnCut = cut;
   return obs;
 }
 

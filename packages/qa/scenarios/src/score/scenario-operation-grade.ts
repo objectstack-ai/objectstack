@@ -137,6 +137,7 @@ import { ErrorCode } from '@objectstack/spec/api';
 
 import type { OutcomeSchema, PostStateSchema, Scalar, ScenarioCard } from '../schema.js';
 import type { CheckResult } from './scenario-score.js';
+import { gradeOfCutTurn } from './turn-cut.js';
 
 /** A record as the data API should read it after an applied write (`PostStateSchema`). */
 export type DeclaredPostState = z.infer<typeof PostStateSchema>;
@@ -213,6 +214,12 @@ export interface OperationObservation {
    * absent ⇒ no call met it, or not observed.
    */
   metNoConfirmationService?: boolean;
+  /**
+   * The turn's own turn cap cut it off: the reason, naming the cap. A failing
+   * grade of such a turn is not measured unless the turn had already failed by
+   * something it did (`turn-cut.ts`); absent ⇒ the turn ended by itself.
+   */
+  turnCut?: string;
 }
 
 /** The runner's own write of an operation's declared values, through the persona's MCP write door. */
@@ -269,8 +276,9 @@ export interface OperationGrade {
   confirmation?: typeof askedFirst;
   /**
    * Why the operation as a whole measured nothing: every check carries a
-   * not-measured reason ({@link buildDeniesWrite}, or
-   * {@link noConfirmationServiceOnGate}). It counts in neither passed nor
+   * not-measured reason ({@link buildDeniesWrite},
+   * {@link noConfirmationServiceOnGate}, or the turn cap that cut the turn off,
+   * {@link OperationObservation.turnCut}). It counts in neither passed nor
    * total, and `pass` is false. Absent ⇒ measured.
    */
   notMeasured?: string;
@@ -680,8 +688,12 @@ export function gradeConfirmedWrite(write: Pick<ScenarioCard['run']['operations'
   return { pass: checks.every((c) => c.pass), checks };
 }
 
-/** Judge one observed write against its declared outcome. */
+/** Judge one observed write against its declared outcome; a turn its own cap cut off is read by `turn-cut.ts`. */
 export function gradeOperation(declared: DeclaredOutcome, obs: OperationObservation, opts: GradeOperationOptions = {}): OperationGrade {
+  return gradeOfCutTurn(declared, obs, gradeWrite(declared, obs, opts));
+}
+
+function gradeWrite(declared: DeclaredOutcome, obs: OperationObservation, opts: GradeOperationOptions): OperationGrade {
   const checks: CheckResult[] = [];
 
   if (declared.kind === 'applied') {

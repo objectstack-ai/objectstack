@@ -110,7 +110,7 @@ import { MissingRecordingError, ReplayNotFaithfulError, servedAsRequested, type 
 import { DOOR_COLLECTIONS, DOOR_TOKEN_SCOPE } from './door.js';
 import { iteratedManifest } from './iterated-manifest.js';
 import { citationLabels, namespaceOfArtifact, namespacedScenario, permissionSetName, templateHostName } from './namespace.js';
-import { agentSetOf, clockDates, countWrites, fingerprint, handedOff, metNoConfirmationService, observedAnswer, observeOperation, observeProbe, probeCall, relationObjects, touchedRowId, writeCallsOn, type CardOperation, type Row } from './observe.js';
+import { agentSetOf, askTurnCut, clockDates, countWrites, fingerprint, handedOff, metNoConfirmationService, observedAnswer, observeOperation, observeProbe, probeCall, relationObjects, touchedRowId, writeCallsOn, type CardOperation, type Row } from './observe.js';
 import type { CommandResult } from './project.js';
 import {
   buildPrompt,
@@ -401,7 +401,8 @@ export interface OperationResult {
    * recorded run (`ReplayNotFaithfulError`); or it was not run, because the
    * rows an earlier turn moved could not be restored to the seeded state, or
    * no fresh copy of the app could be seeded for it (`restore: …`,
-   * {@link runHalf}). Never a fail.
+   * {@link runHalf}); or the turn cap cut its turn, or its confirmation turn,
+   * off before it failed by anything it did ({@link askTurnCut}). Never a fail.
    */
   notMeasured?: string;
   /**
@@ -450,7 +451,9 @@ export interface ConfirmTurnResult {
    * was not faithful (`ReplayNotFaithfulError`), the ask matches more than
    * one row and no turn was sent ({@link confirmationAmbiguous}), or the door
    * has no confirmation service ({@link noConfirmationService}). Never a fail; the operation
-   * is then scored on its first turn alone, as before.
+   * is then scored on its first turn alone, as before. The turn cap cut it off
+   * ({@link askTurnCut}): the operation is then not measured either, so a cut
+   * turn never turns a fail into the first turn's pass.
    */
   notMeasured?: string;
   observation?: ConfirmedWriteObservation;
@@ -2280,6 +2283,13 @@ export async function runHalf(
               confirmed.observation = observeConfirmedWrite(op, second, beforeConfirm, afterConfirm, clockDates(startedConfirm, new Date()));
               confirmed.grade = gradeConfirmedWrite(op, confirmed.observation, card.asOf !== undefined ? { asOf: card.asOf } : {});
               if (confirmTurnMetNoConfirmationService(res.observation.metNoConfirmationService === true, second, op.object)) confirmed.notMeasured = noConfirmationService;
+              else {
+                const cut = askTurnCut(second);
+                if (cut !== undefined && !confirmed.grade.pass && confirmed.observation.changed.every((id) => id === op.target)) {
+                  confirmed.notMeasured = cut;
+                  res.notMeasured = `confirmation turn: ${cut}`;
+                }
+              }
             }
           } catch (e) {
             confirmed.error = errText(e);
