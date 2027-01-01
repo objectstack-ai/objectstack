@@ -849,7 +849,7 @@ affected.
 is gated by the activation authority, not by `manage_sharing`:
 
 - the caller must hold `manage_metadata` (`403 PERMISSION_DENIED` otherwise);
-- under a walled tenancy posture (`group` / `isolated`), the caller must also
+- under the walled tenancy posture (`isolated`), the caller must also
   be the **platform operator**, because one row switches the rule off in
   every organization. An organization administrator is refused with
   `403 PERMISSION_DENIED`, and the message says to ask the platform operator;
