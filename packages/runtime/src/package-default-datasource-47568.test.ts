@@ -11,7 +11,7 @@
 //    neither its table nor its seed;
 //  - no datasource has the name: the default database serves it, as always.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Runtime } from './runtime.js';
 import { DriverPlugin } from './driver-plugin.js';
 import { AppPlugin } from './app-plugin.js';
@@ -46,8 +46,9 @@ async function boot(datasource: Record<string, unknown> | undefined, admin: Reco
     data: [{ object: 'led_note', mode: 'upsert', externalId: 'title', records: [{ title: 'seed' }] }],
   } as never));
   await kernel.use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory(), ...admin }));
+  const warn = vi.spyOn((kernel as unknown as { logger: { warn(message: string): void } }).logger, 'warn');
   await kernel.bootstrap();
-  return { main, ql: kernel.getService('objectql') as any };
+  return { main, warn, ql: kernel.getService('objectql') as any };
 }
 
 const query = async (driver: any, sql: string): Promise<any[]> => {
@@ -78,8 +79,11 @@ describe('[#47568] a start of an app whose package names its own default datasou
     expect(await hasTable(main)).toBe(false);
   }, BOOT_TIMEOUT);
 
-  it('control: no datasource has the name, and the default database serves the app', async () => {
-    const { main } = await boot(undefined);
+  it('no datasource has the name: the default database serves the app, and the log names the mistake once', async () => {
+    const { main, warn } = await boot(undefined);
     expect(await titles(main)).toEqual(['seed']);
+    const said = () => warn.mock.calls.map(([message]) => message).filter((line) => line.includes("'com.example.led' names 'ledger'"));
+    // Behind the boot, which waits for no advisory.
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
   }, BOOT_TIMEOUT);
 });

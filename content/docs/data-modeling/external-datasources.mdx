@@ -448,7 +448,7 @@ leaving a server that looks healthy and errors only on the affected pages:
 |:---|:---|
 | **external** with `validation.onMismatch: 'fail'` | refuses the boot |
 | **objects bind explicitly** via `object.datasource` | refuses the boot — the error names them |
-| **`autoConnect: true`** with nothing bound | warning; left unconnected |
+| **`autoConnect: true`** with nothing bound | warning; left unconnected. A package that names it as its `defaultDatasource` is refused, see [A package's default datasource](#a-packages-default-datasource) |
 
 This covers every reason a connect can fail — unreachable database, unresolvable
 `credentialsRef`, unsupported `driver` — because the bound objects are equally
@@ -489,6 +489,34 @@ Setup-created datasource that holds the app's own data: one that an object of a 
 bound to, by `object.datasource` or by a `datasourceMapping` rule, one that a package names as
 its `defaultDatasource`, or the one named `telemetry`.
 </Callout>
+
+### A package's default datasource
+
+`defaultDatasource` in a package's manifest places every object of the package that
+neither names a `datasource` itself nor is placed by a `datasourceMapping` rule. It routes;
+it does not connect. Set `autoConnect: true` on the datasource you declare in code, or create
+the datasource in Setup.
+
+| The datasource it names | The package's objects |
+|:---|:---|
+| connects | are on it: their tables are created there, and their seed records load there |
+| failed to connect, was refused by the host's connect policy, or is still connecting | are refused with `503 ERR_DATASOURCE_UNAVAILABLE`, as an object bound by name is. Nothing is read from or written to the main database |
+| does not exist, or exists and nothing connects it | stay in the main database. One warning in the server log names the package, the datasource and the objects |
+| is `default` | are in the main database |
+
+**When it cannot be connected, the server still starts.** The package's tables are not created
+or changed during that start, and its seed records are refused and logged, not written
+elsewhere. Repair the datasource and restart: the restart creates the tables and loads the
+seed records. Repairing it in Setup creates missing tables at once; the seed records still
+load at the next start. For a datasource created in Setup, a start can leave tables of the
+package in the main database as well. They stay empty.
+
+**Editing the datasource in Setup** replaces its connection. Until the new one is open, requests
+on its objects get the same `503`. When the new connection fails, the previous one stays in use
+and the datasource shows `error`.
+
+The platform's own packages (sign-in, permissions, settings) are the exception: they stay in
+the main database while the datasource they name is not connected.
 
 ### Seeing the state of a datasource
 
