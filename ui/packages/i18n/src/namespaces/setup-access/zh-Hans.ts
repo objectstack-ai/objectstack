@@ -624,7 +624,8 @@ const zh = {
       notAllowed: "打开访问总览需要 {{capability}} 权限。",
       explain: {
         title: "查某个人能否访问",
-        person: "选择人员…", object: "选择对象…", operation: "操作", record: "具体记录（可选）",
+        person: "选择人员…", object: "选择对象…", operation: "操作", record: "记录 ID（可选）",
+        pickRecord: "选择记录", recordId: "记录 ID", enterRecord: "按回车键查这条记录。", clearRecord: "清除记录",
         op: { read: "查看", create: "创建", update: "编辑", delete: "删除", export: "导出" },
         verb: { read: "查看", create: "创建", update: "编辑", delete: "删除", export: "导出" },
         pick: "选好人员和对象，这里会回答能不能。",

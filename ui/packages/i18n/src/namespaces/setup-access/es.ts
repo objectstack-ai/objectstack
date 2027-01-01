@@ -641,7 +641,8 @@ const es = {
       notAllowed: "Para abrir el resumen de acceso se necesita el permiso {{capability}}.",
       explain: {
         title: "Comprobar si alguien tiene acceso",
-        person: "Elija una persona…", object: "Elija un objeto…", operation: "Operación", record: "Registro (opcional)",
+        person: "Elija una persona…", object: "Elija un objeto…", operation: "Operación", record: "ID del registro (opcional)",
+        pickRecord: "Elegir un registro", recordId: "ID del registro", enterRecord: "Pulse Intro para comprobar este registro.", clearRecord: "Quitar el registro",
         op: { read: "Ver", create: "Crear", update: "Editar", delete: "Eliminar", export: "Exportar" },
         verb: { read: "ver", create: "crear", update: "editar", delete: "eliminar", export: "exportar" },
         pick: "Elija una persona y un objeto para ver si tiene acceso.",

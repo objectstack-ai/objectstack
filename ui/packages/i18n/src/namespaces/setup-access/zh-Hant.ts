@@ -621,7 +621,8 @@ const zhHant = {
       notAllowed: "開啟訪問總覽需要 {{capability}} 權限。",
       explain: {
         title: "查某個人能否訪問",
-        person: "選擇人員…", object: "選擇物件…", operation: "操作", record: "具體記錄（可選）",
+        person: "選擇人員…", object: "選擇物件…", operation: "操作", record: "記錄 ID（可選）",
+        pickRecord: "選擇記錄", recordId: "記錄 ID", enterRecord: "按回車鍵查這條記錄。", clearRecord: "清除記錄",
         op: { read: "檢視", create: "建立", update: "編輯", delete: "刪除", export: "匯出" },
         verb: { read: "檢視", create: "建立", update: "編輯", delete: "刪除", export: "匯出" },
         pick: "選好人員和物件，這裡會回答能不能。",

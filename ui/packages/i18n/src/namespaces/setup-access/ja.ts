@@ -624,7 +624,8 @@ const ja = {
       notAllowed: "アクセス概要を開くには {{capability}} 権限が必要です。",
       explain: {
         title: "アクセスできるかを確認",
-        person: "人を選択…", object: "オブジェクトを選択…", operation: "操作", record: "レコード（任意）",
+        person: "人を選択…", object: "オブジェクトを選択…", operation: "操作", record: "レコード ID（任意）",
+        pickRecord: "レコードを選択", recordId: "レコード ID", enterRecord: "Enter キーを押すと、このレコードを確認できます。", clearRecord: "レコードをクリア",
         op: { read: "参照", create: "作成", update: "編集", delete: "削除", export: "エクスポート" },
         verb: { read: "参照", create: "作成", update: "編集", delete: "削除", export: "エクスポート" },
         pick: "人とオブジェクトを選ぶと、アクセスできるかどうかを確認できます。",
