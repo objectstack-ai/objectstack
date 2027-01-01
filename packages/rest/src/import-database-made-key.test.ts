@@ -76,15 +76,19 @@ for (const { label, config, made, given } of CELLS) {
       await engine.destroy();
     });
 
-    const importRows = async (rows: unknown[]) => {
-      const route = rest.getRoutes().find((r) => r.method === 'POST' && r.path === '/api/v1/data/:object/import');
+    const call = async (route: { handler: any }, body: unknown) => {
       const answer: { status: number; body: any } = { status: 200, body: undefined };
       const res: any = {
         write: () => true, end: () => {}, header: () => res,
         status: (code: number) => { answer.status = code; return res; },
         json: (json: unknown) => { answer.body = json; return res; },
       };
-      await route!.handler({ params: { object: 'ext' }, body: { format: 'json', writeMode: 'insert', rows }, query: {}, headers: {} } as never, res);
+      await route.handler({ params: { object: 'ext' }, body, query: {}, headers: {} } as never, res);
+      return answer;
+    };
+    const importRows = async (rows: unknown[]) => {
+      const route = rest.getRoutes().find((r) => r.method === 'POST' && r.path === '/api/v1/data/:object/import')!;
+      const answer = await call(route, { format: 'json', writeMode: 'insert', rows });
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
       return answer.body;
     };
@@ -134,6 +138,18 @@ for (const { label, config, made, given } of CELLS) {
       const ids = rows.map(({ id }) => id.trimEnd());
       expect(sent.mock.calls.flatMap(([, batch]) => batch.map(({ id }) => id))).toEqual(ids);
       for (const id of ids) expect(id).toMatch(shape === 'uuid' ? UUID : PLATFORM_ID);
+    });
+
+    it.skipIf(label === 'sqlite')('a key column too short for that id fails its rows with the answer a create gets', async () => {
+      await setUp('varchar(10) primary key');
+      const create = rest.getRoutes().find((r) => r.method === 'POST' && r.path === '/api/v1/data/:object')!;
+      const refused = await call(create, { title: 'a' });
+      expect(refused).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', fields: [{ field: 'id', code: label === 'live mysql' ? 'required' : 'max_length' }] } });
+      const { field, code, message } = refused.body.fields[0];
+      const body = await importRows([{ title: 'a' }, { title: 'b' }]);
+      expect(body).toMatchObject({ created: 0, errors: 2 });
+      for (const result of body.results) expect(result).toMatchObject({ field, code, error: message });
+      expect(await stored()).toEqual([]);
     });
 
     it.each(Object.entries(given))('%s: a batch whose answer was lost is found by those ids, and stored once', async (_shape, key) => {
