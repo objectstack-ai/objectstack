@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ActionSchema } from '@objectstack/spec/ui';
 import { ID } from './sync-46467.fixture.js';
 
@@ -9,6 +9,35 @@ function kept(key: string, body: any): any {
   const parsed = (action: unknown) => ActionSchema.parse(action);
   if (key.startsWith('page/')) return structuredClone({ ...body, type: body.type ?? 'record' });
   return structuredClone(key.startsWith('action/') ? parsed(body) : Array.isArray(body?.actions) ? { ...body, actions: body.actions.map(parsed) } : body);
+}
+
+/** A version is the checksum of what is kept. */
+const versionOf = (body: unknown): string => createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16);
+
+/** An entry of the metadata history, as the server lists it. */
+export interface HistoryRow {
+  id: string;
+  event_seq: number;
+  type: string;
+  name: string;
+  operation_type: 'create' | 'update' | 'publish' | 'delete';
+  checksum: string | null;
+  previous_checksum: string | null;
+  change_note: string | null;
+  package_id: string | null;
+  metadata: string | null;
+}
+
+/** The records that a list request asks for. */
+export function listed(rows: readonly object[], query: URLSearchParams): Array<Record<string, unknown>> {
+  const filter = JSON.parse(query.get('filter') ?? '{}');
+  const wanted: Array<[string, unknown]> = Array.isArray(filter) ? [[filter[0], filter[2]]] : Object.entries(filter);
+  const sort = query.get('sort') ?? '';
+  const key = sort.replace('-', '');
+  const found = (rows as Array<Record<string, any>>).filter((row) => wanted.every(([at, value]) => ((value as { $in?: unknown[] })?.$in ?? [value]).includes(row[at])))
+    .sort((a, b) => (!sort ? 0 : (a[key] < b[key] ? -1 : 1) * (sort.startsWith('-') ? -1 : 1)));
+  const offset = Number(query.get('offset') ?? 0);
+  return found.slice(offset, offset + Number(query.get('limit'))).map((row) => Object.fromEntries(query.get('select')!.split(',').map((at) => [at, row[at]])));
 }
 
 /** A server's package doors, in memory, for one package. */
@@ -28,6 +57,8 @@ export class Doors {
   readonly repeated = new Set<string>();
   /** Items of another package. */
   readonly others = new Set<string>();
+  /** Items that the list of versions has two rows of. */
+  readonly twice = new Set<string>();
   /** A server that does not read which drafts a publish names: it publishes them all, unpinned. */
   publishesAll = false;
   /** What the publish door answers instead of publishing. */
@@ -36,8 +67,8 @@ export class Doors {
   unrun: readonly string[] | undefined;
   /** Whether the server's config turns flows on; `undefined` is a server that does not say. */
   automation: boolean | undefined;
-  /** The ids of the metadata history, an entry for each change of a published item. */
-  readonly history: string[] = [];
+  /** The metadata history, an entry for each save, publish and delete, oldest first. Null where this key may not read it. */
+  history: HistoryRow[] | null = [];
   /** How many records each object holds, and how many deleted ones its recycle bin does, for a key that sees them all. No key sees all of an object that is not here. */
   readonly records = new Map<string, { live: number; deleted: number }>();
   /** Items the server does not show to this key, as it does an app whose `requiredPermissions` the caller lacks. */
@@ -49,9 +80,28 @@ export class Doors {
   private dead = false;
   private n = 0;
 
+  /** Somebody saves an item, which publishes it at once. */
   save(key: string, body: unknown): void {
-    this.items.set(key, { body: kept(key, body), version: `p${++this.n}` });
-    this.history.push(`${key} ${randomUUID()}`);
+    this.publish(key, kept(key, body), this.items.has(key) ? 'update' : 'create');
+  }
+
+  /** Somebody deletes an item in Studio. */
+  remove(key: string): void {
+    this.log(key, 'delete', null, this.items.get(key)!.version, null);
+    this.items.delete(key);
+  }
+
+  private publish(key: string, body: unknown, operation: HistoryRow['operation_type'], note: string | null = null): void {
+    const [version, live] = [versionOf(body), this.items.get(key)?.version ?? null];
+    if (version === live) return;
+    this.items.set(key, { body, version });
+    this.log(key, operation, version, live, note, body);
+  }
+
+  private log(key: string, operation_type: HistoryRow['operation_type'], checksum: string | null, previous_checksum: string | null, change_note: string | null, body?: unknown): void {
+    const [type, name] = key.split('/') as [string, string];
+    // An object is no package's in the history.
+    this.history?.push({ id: `${key} ${randomUUID()}`, event_seq: ++this.n, type, name, operation_type, checksum, previous_checksum, change_note, package_id: type === 'object' ? null : this.id, metadata: body === undefined ? null : JSON.stringify(body) });
   }
 
   /** The line is back after a {@link cut}. */
@@ -103,13 +153,15 @@ export class Doors {
       return ok({ data: type === 'explain' ? { allowed: true, readFilter: sees ? null : { owner_id: 'me' }, layers: [{ layer: 'vama_bypass', verdict: sees ? 'widens' : 'not_applicable' }] } : {} });
     }
     if (root === 'discovery') return ok({ data: { capabilities: this.automation === undefined ? {} : { automation: { enabled: this.automation } } } });
-    if (root === 'data' && type !== 'sys_metadata_history') {
-      const { live, deleted } = this.records.get(type!)!;
-      return ok(name === 'recycle-bin' ? { entries: deleted > 0 ? [{}] : [] } : { records: [], total: live });
+    if (root === 'data' && type === 'sys_metadata_history') return this.history ? ok({ records: listed(this.history, query) }) : no(403, 'PERMISSION_DENIED');
+    if (root === 'data' && type === 'sys_metadata') {
+      if (!this.history) return no(403, 'PERMISSION_DENIED');
+      const rows = [...this.items].map(([key, { version }]) => ({ id: key, type: key.split('/')[0], name: key.split('/')[1], checksum: version, state: 'active', package_id: this.others.has(key) ? 'com.acme.other' : this.id }));
+      return ok({ records: listed([...rows, ...rows.filter(({ id }) => this.twice.has(id))], query) });
     }
     if (root === 'data') {
-      const filter = query.get('filter');
-      return ok({ records: (filter ? this.history.filter((id) => id === JSON.parse(filter)[2]) : this.history.slice(-1)).map((id) => ({ id })) });
+      const { live, deleted } = this.records.get(type!)!;
+      return ok(name === 'recycle-bin' ? { entries: deleted > 0 ? [{}] : [] } : { records: [], total: live });
     }
     if (root === 'packages') {
       if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
@@ -128,7 +180,7 @@ export class Doors {
         };
         const refused = [...keyed].some(([key, item]) => why(key, item));
         if (refused) return ok({ data: { success: false, outcome: 'refused', failed: [...keyed].map(([key, item]) => ({ type: item.type, name: item.name, ...(why(key, item) ?? failure('BATCH_ABORTED')) })) } });
-        const published = [...keyed].map(([key, { type: t, name: n }]) => { this.save(key, this.drafts.get(key)!.body); this.drafts.delete(key); return { type: t, name: n, version: this.items.get(key)!.version }; });
+        const published = [...keyed].map(([key, { type: t, name: n }]) => { this.publish(key, this.drafts.get(key)!.body, 'publish', body.message ?? null); this.drafts.delete(key); return { type: t, name: n, version: this.items.get(key)!.version }; });
         return ok({ data: { success: true, outcome: 'published', published, commitId: 'c1' } });
       }
       if (method === 'PATCH') Object.assign(this.manifest, body);
@@ -147,14 +199,17 @@ export class Doors {
       if (map === this.items && this.undeletable.has(key)) return no(403, 'FORBIDDEN');
       if (map.get(key)?.version !== pin) return no(409, 'METADATA_CONFLICT');
       map.delete(key);
-      if (map === this.items) this.history.push(`${key} ${randomUUID()}`);
+      if (map === this.items) this.log(key, 'delete', null, pin, null);
       return ok({});
     }
     if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');
     if (this.repeated.has(key)) return no(409, 'DESTRUCTIVE_CHANGE', [{ code: 'unique_over_duplicates', message: 'Two rows repeat it.' }]); // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
     const lost = type === 'object' && live && Object.keys(live.body.fields).find((f) => !body.fields[f]);
     if (lost && query.get('force') !== 'true') return no(409, 'DESTRUCTIVE_CHANGE', [{ message: `Field '${lost}' removed.` }]);
-    this.drafts.set(key, { body: kept(key, body), version: `d${++this.n}` });
-    return ok({ version: `d${this.n}` });
+    const saved = kept(key, body);
+    const version = versionOf(saved);
+    this.drafts.set(key, { body: saved, version });
+    this.log(key, live || draft ? 'update' : 'create', version, draft?.version ?? null, null, saved);
+    return ok({ version });
   }
 }

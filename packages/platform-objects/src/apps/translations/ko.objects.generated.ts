@@ -3464,6 +3464,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "주제",
         help: "알림 주제(예: task.assigned, collab.mention)"
       },
+      title: {
+        label: "제목",
+        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 주제를 표시합니다."
+      },
       payload: {
         label: "페이로드",
         help: "채널로 전달되는 템플릿 입력(title/body/url/actor/source/…)"
@@ -5410,7 +5414,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "소스",
-        help: "호출자가 부르는 소스 이름: 패키지의 소스는 NAMESPACE-NAME, 그 밖에는 이름 그대로."
+        help: "소스의 이름입니다. 검색어처럼 지식 소스를 입력해야 하는 곳에는 이 이름을 입력합니다."
       },
       source_label: {
         label: "소스 이름",
@@ -5564,7 +5568,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "지식 소스",
-        help: "단어가 적용되는 하나의 지식 소스이며 호출자가 부르는 이름으로 지정합니다: 패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만. 비어 있으면 배포의 모든 지식 소스입니다."
+        help: "단어가 적용되는 하나의 지식 소스이며, ‘지식 동기화 상태’의 ‘소스’에 표시되는 이름으로 지정합니다. 비어 있으면 배포의 모든 지식 소스입니다."
       },
       enabled: {
         label: "사용",
@@ -5594,7 +5598,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "지식 소스",
-            helpText: "패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만 씁니다. 지정하면 그 소스의 검색어가 적용되고 각 단어가 일치하는 구절 수를 그 소스에서 셉니다."
+            helpText: "‘지식 동기화 상태’의 ‘소스’에 표시되는 이름을 입력합니다. 지정하면 그 소스의 검색어가 적용되고 각 단어가 일치하는 구절 수를 그 소스에서 셉니다."
           }
         },
         resultDialog: {

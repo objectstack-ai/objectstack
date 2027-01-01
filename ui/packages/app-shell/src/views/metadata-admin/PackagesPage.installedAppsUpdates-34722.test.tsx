@@ -161,8 +161,11 @@ const ledger = (manifestId: string, packageId: string, version: string) => ({
 });
 const LEDGER = [ledger(HOTCRM_ID, 'pkg_hotcrm', '6.2.0'), ledger('com.example.todo', 'pkg_todo', '1.0.0')];
 
-/** What the catalog's package door answers, by package id: a latest version, or a status. */
-type Catalog = Record<string, { latest: string } | { status: number }>;
+/**
+ * What the catalog's package door answers, by package id: a latest version
+ * with this server's verdict on it where it made one, or a status.
+ */
+type Catalog = Record<string, { latest: string; check?: unknown; fromVersions?: boolean } | { status: number }>;
 const LISTED: Catalog = { pkg_hotcrm: { latest: '6.4.0' }, pkg_todo: { latest: '1.0.0' } };
 
 const reply = (status: number, body: unknown) =>
@@ -251,9 +254,12 @@ async function serve({
         const answer = catalog[id];
         if (!answer) return reply(404, { success: false, error: { code: 'NOT_FOUND', message: `no package ${id}` } });
         if ('status' in answer) return reply(answer.status, { success: false, error: { code: 'UPSTREAM', message: 'down' } });
+        const version = { version: answer.latest, ...(answer.check ? { protocol_check: answer.check } : {}) };
         return reply(200, {
           success: true,
-          data: { package: { id, latest_version: { version: answer.latest } }, versions: [] },
+          data: answer.fromVersions
+            ? { package: { id }, versions: [version] }
+            : { package: { id, latest_version: version }, versions: [] },
         });
       }
       return reply(404, { success: false, error: { code: 'NOT_FOUND', message: `no route ${method} ${path}` } });
@@ -401,6 +407,60 @@ describe('Setup → Installed Apps: update available (objectstack#34722)', () =>
     const summary = row('engine.packages.installedApps.updatesSummaryOne', 'zh').replace('{count}', '1');
     expect(summary).not.toContain('newer');
     expect(screen.getByTestId('pkg-updates-summary')).toHaveTextContent(summary);
+  });
+});
+
+describe('Setup → Installed Apps: a version this system cannot run is no update (objectstack#47392)', () => {
+  const REFUSED = { compatible: false, code: 'OS_PROTOCOL_INCOMPATIBLE' };
+  const todo = 'com.example.todo';
+
+  it('the marketplace mark and the version, no offer to update, and it is not counted', async () => {
+    await serve({
+      packages: [HOTCRM, TODO],
+      catalog: { pkg_hotcrm: { latest: '7.0.0', check: REFUSED }, pkg_todo: { latest: '1.1.0', check: { compatible: true } } },
+    });
+    renderAt(SETUP_URL);
+    await settled();
+
+    const cell = screen.getByTestId(`pkg-update-unfit-${HOTCRM_ID}`);
+    expect(cell).toHaveTextContent('v7.0.0');
+    expect(within(cell).getByTestId('version-unfit-badge')).toHaveTextContent('Does not fit this system');
+    expect(within(cell).queryByRole('link')).toBeNull();
+    expect(screen.queryByTestId(`pkg-update-${HOTCRM_ID}`)).toBeNull();
+    // CONTROL: the version that fits is offered, and it alone is counted.
+    expect(screen.getByTestId(`pkg-update-${todo}`)).toHaveTextContent('Update available → v1.1.0');
+    expect(screen.getByTestId('pkg-updates-summary')).toHaveTextContent('1 app has a newer version in the marketplace.');
+  });
+
+  it('a refusal of any other code is the same mark', async () => {
+    await serve({ packages: [HOTCRM], catalog: { pkg_hotcrm: { latest: '7.0.0', check: { compatible: false, code: 'OS_PLATFORM_INCOMPATIBLE' } } } });
+    renderAt(SETUP_URL);
+    await settled();
+    expect(screen.getByTestId(`pkg-update-unfit-${HOTCRM_ID}`)).toBeInTheDocument();
+  });
+
+  it('the newest of the versions is judged where the answer names no latest one', async () => {
+    await serve({ packages: [HOTCRM], catalog: { pkg_hotcrm: { latest: '7.0.0', check: REFUSED, fromVersions: true } } });
+    renderAt(SETUP_URL);
+    await settled();
+    expect(screen.getByTestId(`pkg-update-unfit-${HOTCRM_ID}`)).toHaveTextContent('v7.0.0');
+  });
+
+  it('the version that is installed already is not marked', async () => {
+    await serve({ packages: [HOTCRM], catalog: { pkg_hotcrm: { latest: '6.2.0', check: REFUSED } } });
+    renderAt(SETUP_URL);
+    await settled();
+    expect(screen.queryByTestId('version-unfit-badge')).toBeNull();
+    expect(screen.queryByTestId(`pkg-update-${HOTCRM_ID}`)).toBeNull();
+  });
+
+  it('a namespace that cannot be fetched still names the version, and offers nothing', async () => {
+    namespaceOverride.state = { status: 'failed' };
+    await serve({ packages: [HOTCRM], catalog: { pkg_hotcrm: { latest: '7.0.0', check: REFUSED } } });
+    renderAt(SETUP_URL);
+    await settled();
+    expect(screen.getByTestId(`pkg-update-unfit-${HOTCRM_ID}`)).toHaveTextContent(/^v7\.0\.0$/);
+    expect(screen.queryByTestId(`pkg-update-${HOTCRM_ID}`)).toBeNull();
   });
 });
 

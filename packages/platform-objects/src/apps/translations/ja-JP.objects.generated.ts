@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"
@@ -5410,7 +5414,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "ソース",
-        help: "呼び出し側が使うソース名:パッケージのソースは NAMESPACE-NAME、それ以外は名前そのもの。"
+        help: "ソースの名前。検索語など、ナレッジソースの入力を求められる場所ではこの名前を入力します。"
       },
       source_label: {
         label: "ソース名",
@@ -5564,7 +5568,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       knowledge_source: {
         label: "ナレッジソース",
-        help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"
+        help: "この語を適用する 1 つのナレッジソース。「ナレッジ同期状況」の「ソース」に表示される名前で指定します。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
         label: "有効",
@@ -5594,7 +5598,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           knowledge_source: {
             label: "ナレッジソース",
-            helpText: "パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+            helpText: "「ナレッジ同期状況」の「ソース」に表示される名前を入力します。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
           }
         },
         resultDialog: {

@@ -76,7 +76,10 @@ ObjectStack automatically determines the user's locale using a **fallback chain*
 parameter, then the i18n service's default locale — see `extractLocale` in
 `packages/rest/src/rest-server.ts`. The DB-persisted **user preference**,
 **tenant default**, and **IP geolocation** steps shown below are design intent:
-there is no geolocation or tenant-locale resolution in the runtime today.
+there is no geolocation in the runtime today, and one surface reads the other
+two: the HTTP MCP door (`/api/v1/mcp`) answers a request that names no language
+in the user's saved language, then the tenant's language when it is set in Setup,
+then the default locale.
 </Callout>
 
 ```

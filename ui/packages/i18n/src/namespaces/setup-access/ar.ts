@@ -693,7 +693,8 @@ const ar = {
       notAllowed: "يتطلب فتح النظرة العامة على الوصول الإذن {{capability}}.",
       explain: {
         title: "التحقق من إمكانية وصول شخص ما",
-        person: "اختر شخصًا…", object: "اختر كائنًا…", operation: "العملية", record: "السجل (اختياري)",
+        person: "اختر شخصًا…", object: "اختر كائنًا…", operation: "العملية", record: "معرّف السجل (اختياري)",
+        pickRecord: "اختيار سجل", recordId: "معرّف السجل", enterRecord: "اضغط Enter للتحقق من هذا السجل.", clearRecord: "مسح السجل",
         op: { read: "عرض", create: "إنشاء", update: "تعديل", delete: "حذف", export: "تصدير" },
         verb: { read: "عرض", create: "إنشاء", update: "تعديل", delete: "حذف", export: "تصدير" },
         pick: "اختر شخصًا وكائنًا لمعرفة ما إذا كان الوصول ممكنًا.",
@@ -1358,6 +1359,16 @@ const ar = {
     studioCounterpart: {
       approvals: "تُصمَّم تدفقات الموافقة في App Studio.",
       assignmentRule: "تُصمَّم قواعد الإسناد المرفقة بالتطبيقات في App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "شخص غير معروف",
+      unknownTarget: "شخص أو منصب غير معروف",
+      handOver: "إعادة الإسناد إلى {{to}}",
+      notify: "إشعار المعتمدين",
+      notifyWith: "إشعار المعتمدين و{{to}}",
+      autoApprove: "الموافقة تلقائيًا",
+      autoReject: "الرفض تلقائيًا",
     },
   },
 };

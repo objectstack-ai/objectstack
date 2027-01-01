@@ -437,6 +437,7 @@ async function unitCodeLabels(
   deps: DimensionLabelDeps,
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
+  locale: string | undefined = context?.locale,
 ): Promise<Map<unknown, string>> {
   const codes = [...values].filter((v) => typeof v === 'string' && v.trim() !== '');
   if (codes.length === 0) return new Map();
@@ -451,7 +452,7 @@ async function unitCodeLabels(
     }
   }
   for (const [code, name] of Object.entries(STANDARD_UNIT_NAMES)) {
-    units.set(code, deps.translateStandardUnit?.(code, context?.locale) ?? name);
+    units.set(code, deps.translateStandardUnit?.(code, locale) ?? name);
   }
 
   // Compared as a reader sees them: without case or outer spaces.
@@ -518,6 +519,7 @@ export function createOrderLabelResolver(
   deps: DimensionLabelDeps,
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
+  locale: string | undefined = context?.locale,
 ): OrderLabelResolver {
   const dimByName = new Map(dims.map((d) => [d.name, d]));
   // A relationship-path dimension's meta is its column's, on the object the
@@ -542,7 +544,7 @@ export function createOrderLabelResolver(
       // [#22178] Sort by the label the display pass renders. Sorting by the
       // authored label while rendering the translated one ordered a localized
       // grid, and windowed its `limit`, by text the user never sees.
-      const optionLabels = optionLabelsOf(col, deps, context?.locale);
+      const optionLabels = optionLabelsOf(col, deps, locale);
       if (optionLabels) return optionLabels;
       const target = referenceLabelTarget(meta);
       if (target) {
@@ -556,7 +558,7 @@ export function createOrderLabelResolver(
         }
         return deps.fetchRecordLabels(target, values, scope ?? undefined, context);
       }
-      if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context);
+      if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context, locale);
       return undefined;
     },
   };
@@ -757,6 +759,8 @@ export function formatDateBucket(value: unknown, granularity?: DateGranularity |
  *   {@link DimensionLabelDeps.fetchRecordLabels} so the engine's own middleware
  *   scopes the per-record label read too — the second belt beside `resolveScope`
  *   (#3602)
+ * @param locale - [#47780] the language option labels and standard unit names
+ *   are read in; the context's unless the caller names another
  */
 export async function resolveDimensionLabels(
   baseObject: string,
@@ -765,6 +769,7 @@ export async function resolveDimensionLabels(
   deps: DimensionLabelDeps,
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
+  locale: string | undefined = context?.locale,
 ): Promise<void> {
   if (!rows.length || !dims.length) return;
   if (!deps.getObjectFields(baseObject)) return;
@@ -797,7 +802,7 @@ export async function resolveDimensionLabels(
     // the authored label when no translation is available (no i18n service
     // configured, nothing for this locale, or the option's value carries no
     // bundle entry at all).
-    const labelByValue = optionLabelsOf(col, deps, context?.locale);
+    const labelByValue = optionLabelsOf(col, deps, locale);
     if (labelByValue) {
       if (labelByValue.size === 0) continue;
       for (const row of rows) {
@@ -844,7 +849,7 @@ export async function resolveDimensionLabels(
 
     // ── unit code: code → the unit's label ────────────────────────────
     if (unitCodes) {
-      const labelByCode = await unitCodeLabels(new Set(rows.map((r) => r[dim.name])), deps, resolveScope, context);
+      const labelByCode = await unitCodeLabels(new Set(rows.map((r) => r[dim.name])), deps, resolveScope, context, locale);
       for (const row of rows) {
         const label = labelByCode.get(row[dim.name]);
         if (label != null) row[dim.name] = label;

@@ -2397,6 +2397,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // definition settling re-runs the effect without reading. Any other read is
   // the card's own, as before.
   const seededRead = React.useRef<{ key: string; read: Promise<{ total: number; rows: unknown[] }> } | null>(null);
+  // objectstack#47356 — the count the last read of this list answered, and how
+  // often a later read of the SAME list found another one: rows somebody else
+  // added or removed, which nothing told this list about. The first answer moves
+  // no count, whatever the list held before it: it belongs to the question the
+  // totals were asked with. `of` names that question: list, record, filter and
+  // re-read.
+  const countedRead = React.useRef<{ of: string; count: number | null } | null>(null);
+  const [countMoves, setCountMoves] = React.useState(0);
   // The query this list sent for the rows it shows; null while it sent none.
   const sentQuery = React.useRef<Record<string, unknown> | null>(null);
 
@@ -2608,10 +2616,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           const items = rowsOf(result);
           setRelatedData(items);
           if (tabList) setTabFindParams(asked);
+          const reportedTotal = windowed && !isArrayResult && typeof (result as any)?.total === 'number'
+            ? (result as any).total as number
+            : null;
+          const counted = { of: JSON.stringify([api, referenceField, String(parentId), filterKey, refreshNonce]), count: windowed ? reportedTotal : items.length };
+          if (countedRead.current?.of === counted.of && countedRead.current.count !== counted.count) setCountMoves((n) => n + 1);
+          countedRead.current = counted;
           if (windowed) {
-            const reportedTotal = !isArrayResult && typeof (result as any)?.total === 'number'
-              ? (result as any).total as number
-              : null;
             setTotal(reportedTotal);
             // Prefer the server's own hint; a full page implies "maybe more"
             // when the backend reports neither total nor hasMore.
@@ -4145,8 +4156,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const onRowOpen = rowRecordLink ? handleRowClick : undefined;
 
   // objectstack#35597 — the body table's totals, the server's over every row
-  // of the list (`useBodyTableTotals`). Re-asked when the list's count moves
-  // (a row added or removed) or the list is told to re-read.
+  // of the list (`useBodyTableTotals`). Re-asked when the list is told to
+  // re-read, and when a later read of it finds another count (`countMoves`);
+  // never because its first rows landed (objectstack#47356). Rows the host
+  // hands over carry no read, so their own number stands for one.
   const bodyTotals = useBodyTableTotals({
     enabled: bodyTable,
     columns: effectiveColumns,
@@ -4157,7 +4170,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     parentId,
     listFilterNode,
     filterKey,
-    refreshKey: `${refreshNonce}:${windowed && total != null ? total : relatedData.length}`,
+    refreshKey: `${refreshNonce}:${dataProvided ? relatedData.length : countMoves}`,
   });
   const totalLabel = t('form.masterDetail.total', { defaultValue: 'Total' });
   // objectstack#35831 — a summed column the table left out for width

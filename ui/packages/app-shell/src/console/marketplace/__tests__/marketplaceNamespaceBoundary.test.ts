@@ -63,6 +63,11 @@ const HOOK_GATED_DOORS = new Map<string, readonly string[]>([
     // The same page's import result lists the addresses the package opens (objectstack#43415).
     ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],
   ],
+  [
+    join(MARKETPLACE_DIR, 'InstallRefusalNote.tsx'),
+    // The same Update cell draws the mark of a version this system cannot run (objectstack#47392).
+    ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],
+  ],
 ]);
 
 /** The namespace module, and the hook a hook-gated importer must call from it. */

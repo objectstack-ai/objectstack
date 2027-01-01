@@ -662,6 +662,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
       }
       onPatch={onPatch}
       mintNodeId={mintNodeId}
+      flowName={flowName}
     />
     </FlowLabelTranslationsProvider>
   );

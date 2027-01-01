@@ -25,11 +25,14 @@
  *
  * ## The dialect axis of THIS file
  *
- * SQLite only, and deliberately. PostgreSQL and MySQL add their doubles
- * natively without compensation (`sql-driver.ts`, `AGGREGATE_ACCUMULATION`), so
- * over three or more fractions their native path can differ from the rows path
- * in the last place: that is the residual #20489 states, not a defect a pin
- * here should hold red. An exact `$eq` on a fractional sum compares doubles.
+ * SQLite only: the one dialect whose sum the platform rounds. PostgreSQL and
+ * MySQL are held to the same numbers in `service-analytics`
+ * (`exact-decimal-sums-47904.test.ts`).
+ *
+ * [#47904] Since then the sum is rounded to the decimal places the values have
+ * (`decimalTotal`), on this path and in the SQL SQLite runs: `0.1, 0.2` answer
+ * `0.3` / `0.15` and `0.1, 0.2, 0.3` answer `0.6` / `0.2`. The tables above are
+ * the plain compensated sums.
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -53,10 +56,10 @@ const LEDGER = {
 
 /** group → its values, and SQLite's native `sum` / `avg` over them. */
 const GROUPS: Record<string, { values: number[]; s: number; a: number }> = {
-  card: { values: [0.1, 0.2, 0.3], s: 0.6, a: 0.19999999999999998 },
+  card: { values: [0.1, 0.2, 0.3], s: 0.6, a: 0.2 },
   cancel: { values: [1e16, 1, -1e16], s: 1, a: 0.3333333333333333 },
   cancel_half: { values: [1e16, 0.5, -1e16], s: 0.5, a: 0.16666666666666666 },
-  two: { values: [0.1, 0.2], s: 0.30000000000000004, a: 0.15000000000000002 },
+  two: { values: [0.1, 0.2], s: 0.3, a: 0.15 },
   ints: { values: [1, 2, 3, 40, 500], s: 546, a: 109.2 },
 };
 
@@ -179,12 +182,11 @@ describe('[#20489] sum / avg — one double on both SQLite paths, engine and RES
   it('having $eq on the fractional sum / avg keeps the same group on both paths', async () => {
     const KEPT: ReadonlyArray<readonly [Record<string, unknown>, string[]]> = [
       [{ s: { $eq: 0.6 } }, ['card']],
-      [{ a: { $eq: 0.19999999999999998 } }, ['card']],
+      [{ a: { $eq: 0.2 } }, ['card']],
       [{ s: { $eq: 1 } }, ['cancel']],
       [{ s: { $in: [0.5, 546] } }, ['cancel_half', 'ints']],
-      // The residual, as a double: `0.1 + 0.2` is not `0.3` on any path.
-      [{ s: { $eq: 0.3 } }, []],
-      [{ s: { $eq: 0.30000000000000004 } }, ['two']],
+      [{ s: { $eq: 0.3 } }, ['two']],
+      [{ s: { $eq: 0.30000000000000004 } }, []],
     ];
     for (const [having, kept] of KEPT) {
       for (const path of ['native', 'rows'] as const) {

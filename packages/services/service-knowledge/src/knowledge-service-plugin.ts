@@ -520,7 +520,7 @@ export class KnowledgeServicePlugin implements Plugin {
   /** The one reap guard, and the objects it is registered for so far ({@link syncReapGuards}). */
   private reapGuard: ReturnType<typeof createKnowledgeReapGuard> | undefined;
   private readonly guardedObjects = new Set<string>();
-  /** The job service the reconcile is scheduled on, kept to cancel it at destroy ({@link scheduleReconcile}). */
+  /** The job service the reconcile is scheduled on, kept to take it off this server at destroy ({@link scheduleReconcile}). */
   private jobs: IJobService | undefined;
   /**
    * The durable queue the record sync runs through, captured where the worker
@@ -1460,13 +1460,14 @@ export class KnowledgeServicePlugin implements Plugin {
   async destroy(): Promise<void> {
     // The boot's first-build pass and the reconcile start no further build;
     // one already walking runs to its end (a walk cannot be cancelled
-    // part-way). The reconcile job is cancelled.
+    // part-way). The reconcile job is taken off this server only
+    // (`DbJobAdapter.disarmHere`): a `cancel` switches it off for the others too.
     this.service?.stopBuilds();
-    const jobs = this.jobs;
+    const jobs: (IJobService & { disarmHere?(name: string): Promise<void> }) | undefined = this.jobs;
     this.jobs = undefined;
     if (jobs) {
       try {
-        await jobs.cancel(RECONCILE_JOB);
+        await (jobs.disarmHere?.(RECONCILE_JOB) ?? jobs.cancel(RECONCILE_JOB));
       } catch {
         // the job service is going down too
       }

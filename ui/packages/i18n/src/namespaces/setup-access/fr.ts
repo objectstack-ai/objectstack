@@ -641,7 +641,8 @@ const fr = {
       notAllowed: "L’ouverture de la vue d’ensemble des accès nécessite l’autorisation {{capability}}.",
       explain: {
         title: "Vérifier si une personne a accès",
-        person: "Choisir une personne…", object: "Choisir un objet…", operation: "Opération", record: "Enregistrement (facultatif)",
+        person: "Choisir une personne…", object: "Choisir un objet…", operation: "Opération", record: "ID de l’enregistrement (facultatif)",
+        pickRecord: "Choisir un enregistrement", recordId: "ID de l’enregistrement", enterRecord: "Appuyez sur Entrée pour vérifier cet enregistrement.", clearRecord: "Effacer l’enregistrement",
         op: { read: "Consulter", create: "Créer", update: "Modifier", delete: "Supprimer", export: "Exporter" },
         verb: { read: "consulter", create: "créer", update: "modifier", delete: "supprimer", export: "exporter" },
         pick: "Choisissez une personne et un objet pour savoir si elle y a accès.",
@@ -1274,6 +1275,16 @@ const fr = {
     studioCounterpart: {
       approvals: "Les flux d’approbation se conçoivent dans App Studio.",
       assignmentRule: "Les règles d’attribution fournies par les applications se conçoivent dans App Studio.",
+    },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "personne inconnue",
+      unknownTarget: "une personne ou un poste inconnu",
+      handOver: "Réattribuer à {{to}}",
+      notify: "Prévenir les approbateurs",
+      notifyWith: "Prévenir les approbateurs et {{to}}",
+      autoApprove: "Approuver automatiquement",
+      autoReject: "Rejeter automatiquement",
     },
   },
 };

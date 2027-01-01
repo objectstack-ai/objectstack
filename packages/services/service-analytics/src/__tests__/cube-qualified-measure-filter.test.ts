@@ -88,7 +88,8 @@ describe('[#25906] the cube door answers `CUBE.MEASURE` as the bare measure, its
     expect(bare.sql).toContain('CASE WHEN "stage" = $1 THEN "amount" END');
     expect(qualified.sql).toBe(bare.sql.replace('AS "won_amount"', 'AS "sales.won_amount"'));
     expect(qualified.params).toEqual(bare.params);
-    expect(qualified.params).toEqual(['won']);
+    // Twice: the sum and the decimal places of its amounts read one filter each (#47904).
+    expect(qualified.params).toEqual(['won', 'won']);
   });
 
   it('ObjectQL: the aggregation carries the measure\'s filter under both spellings', async () => {

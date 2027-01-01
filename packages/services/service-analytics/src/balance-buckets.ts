@@ -31,18 +31,14 @@
  *
  * ## The arithmetic
  *
- * The addends are doubles, because every `sum` of the platform is one, over a
- * `decimal` column too (`AGGREGATE_ACCUMULATION`, `@objectstack/core`). The
- * addition is compensated. PostgreSQL and MySQL add their own doubles without
- * that, so over decimals a balance and the total that leaves the date out can
- * differ in the last places: 0.3 beside 0.30000000000000004. `hideZeroRowsBy`
- * reads such a remainder as zero.
+ * A balance goes on with `decimalTotal` (`@objectstack/core`), the exact sum the
+ * databases answer, so it ends on the total that leaves the date out.
  *
  * A record with no date is in no bucket and before none: on the line of undated
  * records a balance is `null`.
  */
 
-import { bucketKeyToCalendarRange, type BucketGranularity } from '@objectstack/core';
+import { bucketKeyToCalendarRange, decimalTotal, type BucketGranularity } from '@objectstack/core';
 import type { Cube } from '@objectstack/spec/data';
 import type { BalanceRead } from './balance-measure.js';
 import { datasetInvalidError } from './dataset-refusal.js';
@@ -98,20 +94,6 @@ const numberOf = (value: unknown): number => {
   const n = value == null ? 0 : Number(value);
   return Number.isFinite(n) ? n : 0;
 };
-
-/** A total that goes on: the step of `compensatedSum` (`@objectstack/core`), read after each addend. */
-function runningSum(first: number): { value: () => number; add: (n: number) => void } {
-  let s = first;
-  let c = 0;
-  return {
-    value: () => (Number.isFinite(c) ? s + c : s),
-    add: (n) => {
-      const t = s + n;
-      c += Math.abs(s) > Math.abs(n) ? (s - t) + n : (n - t) + s;
-      s = t;
-    },
-  };
-}
 
 /**
  * Turn the movements in the balance columns of `rows` into balances, and add the
@@ -185,7 +167,7 @@ export function fillBalances(
 
   const keys = Array.from({ length: count }, (_, i) => calendar.keyAtOrdinal(first + i, granularity));
   for (const [key, { of, lines }] of groups) {
-    const totals = columns.map((c) => runningSum(numberOf(openingsOf.get(c.openings)!.get(key)?.[c.measure])));
+    const totals = columns.map((c) => decimalTotal([numberOf(openingsOf.get(c.openings)!.get(key)?.[c.measure])]));
     for (let i = 0; i < count; i++) {
       let line = lines.get(first + i);
       if (!line) {
@@ -194,9 +176,9 @@ export function fillBalances(
       }
       for (const [c, column] of columns.entries()) {
         const moved = numberOf(line[column.name]);
-        if (column.at === 'start') line[column.name] = totals[c].value();
+        if (column.at === 'start') line[column.name] = totals[c].sum();
         totals[c].add(moved);
-        if (column.at === 'end') line[column.name] = totals[c].value();
+        if (column.at === 'end') line[column.name] = totals[c].sum();
       }
     }
   }
