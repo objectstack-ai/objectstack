@@ -1235,6 +1235,7 @@ export class UpdateFacet {
        let priorRows: Record<string, unknown>[] | null = null;
        let priorRowsRead = false;
        let readPriorRows: () => Promise<Record<string, unknown>[] | null> = async () => null;
+       let matchedRowsOf: (reach: QueryAST, readOptions: DriverOptions | undefined) => Promise<Record<string, unknown>[]> = async () => [];
        let findMatchedRows: (reach: QueryAST, locked: boolean) => Promise<Record<string, unknown>[]> = async () => [];
 
        if (isPredicatePath) {
@@ -1259,7 +1260,7 @@ export class UpdateFacet {
            // [#21613] The matched rows' pre-images, shaped like the
            // by-id prior read: each per-row `afterUpdate` composes its
            // `result` from one of them, so both sides stay declared.
-           const matchedRowsOf = async (reach: QueryAST, readOptions: typeof preOpts) => rowsWithDeclaredColumnsOnly(
+           matchedRowsOf = async (reach, readOptions) => rowsWithDeclaredColumnsOnly(
              (await driver.find(object, reach, readOptions) as Record<string, unknown>[]) ?? [],
              declaredColumnSet(updateSchema),
            );
@@ -2932,6 +2933,7 @@ export class UpdateFacet {
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        noting: { keys: summaryKeys, noted: parentsAtWrite },
+                       readAgain: matchedRowsOf,
                        write: (reach, reachOptions) => writeNotingParents({
                          driver, schema: updateSchema, keys: summaryKeys, payload: hookContext.input.data as Record<string, unknown>, read: fresh ? [] : summaryRows?.previous ?? [],
                          target: reach, driverOptions: reachOptions, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, noted: parentsAtWrite,

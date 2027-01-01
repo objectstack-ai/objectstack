@@ -25,6 +25,14 @@
  *   they do beside the locked read of a predicate delete that walks a cascade.
  *   (An update that stores an expression is the exception, below.)
  *
+ * [#47876] The `afterUpdate` handlers are handed `previous`, and a flow that
+ * starts on a change compares it. Read before the hooks, it put another update's
+ * change down to this one, and the flow started twice. So an update brings
+ * {@link PredicateWrite.readAgain}: the locked read above then fetches the whole
+ * rows, and those are answered as written. That adds no statement for several
+ * rows. One row had no such read and gets it, as an update by id does (#47837).
+ * Where no lock can be held, the rows are read again without one.
+ *
  * What stays undecided, and dispatches for every row read as before: several
  * rows read, a count above 0 and below that number, and no row lock (the
  * memory, MongoDB and OData drivers, remote libSQL, a federated object). Too
@@ -85,6 +93,11 @@ export interface PredicateWrite {
    * and not there, so that its unit asks for no isolation level.
    */
   noting?: { keys: readonly string[]; noted: Row[] };
+  /**
+   * [#47876] Read the rows of a condition whole, shaped as `matched` is. Given,
+   * the rows answered as written are the ones the statement replaced.
+   */
+  readAgain?: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<Row[]>;
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
   write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
 }
@@ -113,21 +126,25 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
   if (!notes && (matched === null || matched.length === 0)) {
     return { result: await w.write(ast, driverOptions), written: matched };
   }
-  if (matched && (isFederatedObject(w.schema) || matched.some((row) => row?.id === undefined || row?.id === null))) {
+  if (matched && matched.some((row) => row?.id === undefined || row?.id === null)) {
     return byCount(matched, await w.write(ast, driverOptions));
   }
-  if (matched?.length === 1) {
-    return byCount(matched, await w.write(withinIds(ast, [matched[0]!.id]), driverOptions));
+  if (matched && isFederatedObject(w.schema)) {
+    return byCount(await unlocked(w, matched), await w.write(ast, driverOptions));
   }
-  if (matched && w.driver.supports?.lockRows !== true) {
-    return byCount(matched, await w.write(ast, driverOptions));
+  const open = driverOptions?.transaction !== undefined && driverOptions.transaction !== null;
+  const locks = w.driver.supports?.lockRows === true && (open || driverSupportsTransactions(w.driver));
+  if (matched?.length === 1 && !(w.readAgain && locks)) {
+    return byCount(await unlocked(w, matched), await w.write(withinIds(ast, [matched[0]!.id]), driverOptions));
   }
-  if (driverOptions?.transaction !== undefined && driverOptions.transaction !== null) {
+  if (matched && !locks) {
+    return byCount(await unlocked(w, matched), await w.write(ast, driverOptions));
+  }
+  if (open) {
     return writeLocked(w, matched, driverOptions);
   }
   if (!driverSupportsTransactions(w.driver)) {
-    const result = await w.write(ast, driverOptions);
-    return matched === null ? { result, written: null } : byCount(matched, result);
+    return { result: await w.write(ast, driverOptions), written: null };
   }
   // The driver's own transaction, not `engine.transaction()`: only the two
   // statements below run in it, so there is no engine work to enrol, and the
@@ -177,14 +194,18 @@ export async function runUnitAgain<T>(driver: IDataDriver, begin: () => Promise<
 
 async function writeLocked(w: PredicateWrite, matched: Row[] | null, driverOptions: DriverOptions): Promise<PredicateWriteOutcome> {
   // In id order, so two such writes over the same rows queue instead of deadlocking.
-  const held = (await w.driver.find(
-    w.object,
-    { ...w.ast, fields: ['id', ...(w.noting?.keys ?? [])], orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST,
-    { ...driverOptions, lockRows: true },
-  )) ?? [];
-  if (w.noting && w.noting.keys.length > 0) for (const row of held) w.noting.noted.push(row);
-  const heldIds = new Set(held.map((row) => String(row.id)));
-  const rows = matched === null ? held : matched.filter((row) => heldIds.has(String(row.id)));
+  const fields = ['id', ...(w.noting?.keys ?? [])];
+  const inIdOrder = { ...w.ast, orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST;
+  const options = { ...driverOptions, lockRows: true } as DriverOptions;
+  const held: Row[] = (await (w.readAgain
+    ? w.readAgain(inIdOrder, options)
+    : w.driver.find(w.object, { ...inIdOrder, fields } as QueryAST, options))) ?? [];
+  // The keys alone: the rows themselves go to the hooks, which may edit them.
+  if (w.noting && w.noting.keys.length > 0) for (const row of held) w.noting.noted.push(Object.fromEntries(fields.map((key) => [key, row[key]])));
+  const byId = new Map(held.map((row) => [String(row.id), row]));
+  const rows = matched === null
+    ? held
+    : matched.filter((row) => byId.has(String(row.id))).map((row) => (w.readAgain ? byId.get(String(row.id))! : row));
   const written = matched && rows;
   if (rows.length === 0) return { result: 0, written };
   if ((w.inSlices || w.matchedOnly) && rows.length > w.idLimit) return { result: await writeInSlices(w, rows, driverOptions), written };
@@ -205,6 +226,17 @@ async function writeInSlices(w: PredicateWrite, rows: Row[], driverOptions: Driv
     count += answer;
   }
   return count;
+}
+
+/**
+ * [#47876] `matched` as it is now, where no lock holds it: that closes the time
+ * the hooks took, and leaves the moment up to the statement. A row that is not
+ * found any more stays as it was read, because the count decides what was written.
+ */
+async function unlocked(w: PredicateWrite, matched: Row[]): Promise<Row[]> {
+  if (!w.readAgain) return matched;
+  const now = new Map((await w.readAgain(reachOf(w.ast, matched, w.schema, w.idLimit), w.driverOptions)).map((row) => [String(row?.id), row]));
+  return matched.map((row) => now.get(String(row.id)) ?? row);
 }
 
 /** The rows the count accounts for. An answer that is no count is left for the caller's shape check. */
