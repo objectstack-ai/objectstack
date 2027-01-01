@@ -7,7 +7,7 @@ description: How metadata flows through Repository, Change Log, Cache and Regist
 This page documents the metadata data path. It is the canonical event stream that powers Studio Hot Module Replacement (HMR), REST writes, and future cloud editing.
 
 <Callout type="info">
-**TL;DR** — Every write goes through a single `MetadataRepository.put()` call. The repository appends to a change log, emits a watch event with a monotonic `seq`, and broadcasts over SSE to the console UI. In dev, the console's `MetadataHmrReloader` subscribes to that stream and triggers a debounced full page reload.
+**TL;DR** — Every write goes through a single `MetadataRepository.put()` call. The repository appends to a change log, emits a watch event with a monotonic `seq`, and broadcasts over SSE to the console UI. In dev, the console's `MetadataHmrReloader` subscribes to that stream, and the open page reads again in place what it shows, without a page reload.
 </Callout>
 
 ---
@@ -80,9 +80,12 @@ When a user edits a view in Studio:
    - Writes the new row + appends a change-log entry with the next `seq`.
    - Emits a `MetadataEvent { op, ref, hash, parentHash, actor, seq, ts, source }`, where `op` is one of `create | update | delete | rename | publish | revert`.
 5. The `MetadataManager` bridge forwards the event over the SSE channel `/api/v1/dev/metadata-events`. The wire payload is **not** the internal `MetadataEvent` — it is a `ChangeEvent { kind: 'metadata-change', type, metadataType, name, path?, timestamp, seq? }` (emitted as `event: metadata-change`). `seq` is the canonical repository sequence and is **absent** for FS-watcher (chokidar) dev events.
-6. In dev, the console's `MetadataHmrReloader` receives the `metadata-change` event and schedules a debounced `location.reload()` (default `debounceMs: 400`, plus a 150 ms toast delay).
+6. Publishing items on the running server, from Studio, [`os push`](/docs/deployment/cli#os-push), [`os sync`](/docs/deployment/cli#os-sync) or an API call, is announced on the same channel as one `event: reload` with `reason: 'published'`, 150 ms after the last item of a batch. It names no item. A saved draft is not announced.
+7. In dev, the console's `MetadataHmrReloader` waits 150 ms for the end of a burst and sends the console's own refresh signal, the one a publish in the same tab sends. The menu, pages, dashboards, lists, forms and the editors of Studio read their definitions again in place. An answer equal to the one in hand redraws nothing. A form or an editor with input that is not saved keeps it, and reads again once it is saved or taken back.
 
-The `seq` is the single source of truth for ordering on the server. Note that the shipped console client does **not** read `seq` — it reloads the whole page rather than invalidating per-item caches. There is no granular-refetch hook or seq status badge in the current UI.
+The `seq` is the single source of truth for ordering on the server. Note that the shipped console client does **not** read `seq`, nor which item an event names: every event has everything that is open read again. There is no seq status badge in the current UI.
+
+In production the channel does not exist, and the console listens to nothing: an open page shows what was published once it is opened again.
 
 ---
 
@@ -255,9 +258,9 @@ The hash is `sha256:` + 64-hex of a canonical JSON serialization of the body, wi
 
 ## HMR end-to-end (latency & ordering)
 
-- **Latency.** The server half (REST `PUT` → DB write → SSE flush) is fast on localhost, but the client half dominates: `MetadataHmrReloader` debounces for 400 ms, waits another 150 ms so its toast can paint, and then does a **full page reload**. Budget roughly half a second plus a cold React mount, not a sub-100 ms in-place re-render.
-- **Ordering.** The `seq` is monotonic per repository. The repository-level `watch()` API supports replay from a `since` cursor, but the dev HMR SSE endpoint does **not** replay on reconnect — it registers a fresh listener, emits a `ready` event, and then streams only live events. A tab that disconnects and reconnects will miss any events that occurred while it was offline; it should refetch the affected metadata on reconnect. (The stream also emits `: ping` heartbeat comments every 15 s.)
-- **Multi-tab.** Every open tab registers its own listener on the same in-process broadcast hub, so all tabs receive the same events in the same order. No tab tracks `seq` client-side — the shipped reloader ignores it entirely.
+- **Latency.** The server half (REST `PUT` → DB write → SSE flush) is fast on localhost. The client waits 150 ms for the end of a burst and reads again in place, so an open page shows a change in about half a second.
+- **Ordering.** The `seq` is monotonic per repository. The repository-level `watch()` API supports replay from a `since` cursor, but the dev HMR SSE endpoint does **not** replay on reconnect: it registers a fresh listener, emits a `ready` event, and then streams only live events. Every event, `ready` included, carries a `revision` that moves with each announcement. A tab that was disconnected, or whose server restarted, finds another `revision` than the last it saw, and reads again. (The stream also emits `: ping` heartbeat comments every 15 s.)
+- **Multi-tab.** Every visible tab registers its own listener on the same in-process broadcast hub, so all of them receive the same events in the same order. A hidden tab closes its stream, because a browser keeps six HTTP/1.1 connections to a host over all its tabs, and reads what it missed when it is shown. No tab tracks `seq` client-side.
 
 ---
 
@@ -275,8 +278,8 @@ The hash is `sha256:` + 64-hex of a canonical JSON serialization of the body, wi
 | `InMemoryRepository`, `LayeredRepository` | ✅ Shipped (`@objectstack/metadata-core`) |
 | `FileSystemRepository` | ✅ Shipped (`@objectstack/metadata-fs`) |
 | Change log + `seq` (per environment, monotonic) | ✅ Shipped |
-| SSE bridge (`/api/v1/dev/metadata-events`, `event: metadata-change`) | ✅ Shipped |
-| Granular client-side HMR hook + seq status badge | ❌ Not implemented — no such hook or badge exists in the console today |
+| SSE bridge (`/api/v1/dev/metadata-events`, `event: metadata-change` and `event: reload`) | ✅ Shipped |
+| Per-item client-side HMR hook + seq status badge | ❌ Not implemented — an event has everything that is open read again |
 | Console dev-mode HMR reloader (`MetadataHmrReloader`) | ✅ Shipped (console app, mounted app-wide, dev-only) |
 | `SysMetadataRepository` (overlay over `sys_metadata`) | ✅ Shipped (`@objectstack/metadata-protocol`) |
 | `LayeredRepository(SysMeta + artifact)` composition | ⏳ Not wired — the class ships, but nothing composes it outside tests |

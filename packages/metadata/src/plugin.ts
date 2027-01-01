@@ -836,6 +836,8 @@ export class MetadataPlugin implements Plugin {
     private repository?: import('@objectstack/metadata-core').MetadataRepository;
     /** Chokidar watcher on the artifact file (local-file mode) — ADR-0008 PR-8. */
     private artifactWatcher?: { close: () => Promise<void> };
+    /** Stops announcing published items to the development stream (objectstack#48074). */
+    private stopPublishedChanges?: () => void;
     /**
      * The context handed to `init()`, retained so `destroy()` can log.
      * [#10772] `Plugin.destroy()` takes NO argument — it is the kernel's only
@@ -1116,11 +1118,12 @@ export class MetadataPlugin implements Plugin {
             };
             const httpServer = readServer('http.server') ?? readServer('http-server');
             if (httpServer && typeof httpServer.getRawApp === 'function') {
-                const { registerMetadataHmrRoutes } = await import('./routes/hmr-routes.js');
+                const { registerMetadataHmrRoutes, broadcastPublishedChanges } = await import('./routes/hmr-routes.js');
                 // `null` when the environment gate refused: nothing was
                 // mounted, so there is no hub, no POST handler to wire, and
                 // nothing to broadcast to.
                 const hub = registerMetadataHmrRoutes(httpServer.getRawApp(), this.manager);
+                if (hub) this.stopPublishedChanges = broadcastPublishedChanges(hub, ctx);
                 // Wire POST → re-load the artifact from disk (when in
                 // local-file artifact mode) so subsequent reads see fresh
                 // metadata. The broadcast happens after the handler returns.
@@ -1242,6 +1245,8 @@ export class MetadataPlugin implements Plugin {
      * teardown is a no-op rather than a second close.
      */
     destroy = async (): Promise<void> => {
+        this.stopPublishedChanges?.();
+        this.stopPublishedChanges = undefined;
         if (this.artifactWatcher) {
             try { await this.artifactWatcher.close(); } catch { /* noop */ }
             this.artifactWatcher = undefined;

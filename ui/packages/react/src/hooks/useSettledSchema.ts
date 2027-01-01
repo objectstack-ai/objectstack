@@ -6,8 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DataSource } from '@object-ui/types';
+import { useDefinitionsRevision } from '../definitions-invalidation.js';
 
 /**
  * The settled result of `{@link useSettledSchema}`: whether the object
@@ -66,6 +67,15 @@ function isEqualPayload(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * `next`, or `prev` itself where both say the same. For a reader of its own
+ * that reads a definition again in place (`useDefinitionsRevision`): what is
+ * keyed on the definition then runs again only for one that changed.
+ */
+export function keepSameDefinition<T>(prev: T, next: T): T {
+  return isEqualPayload(prev, next) ? prev : next;
+}
+
+/**
  * Resolves an object's schema/definition and tracks whether that resolution
  * has SETTLED for the object CURRENTLY being asked about — one piece of
  * state a caller cannot observe half of.
@@ -114,11 +124,13 @@ function isEqualPayload(a: unknown, b: unknown): boolean {
  *
  * ## What this hook does NOT do
  *
- * It does not decide when to fetch beyond "when `key` or `dataSource`
- * change", and it does not decide what a caller's OTHER effects should wait
- * on. A caller that should not fetch at all for the current render (e.g.
- * `ObjectCalendar`'s inline `value` provider, which issues no metadata read)
- * passes `dataSource: undefined` for that render rather than a new "should
+ * It does not decide when to fetch beyond "when `key` or `dataSource` change,
+ * or the host says that definitions changed" (`definitions-invalidation.ts`,
+ * objectstack#48074: read again in place, and a read that then fails keeps the
+ * definition in hand), and it does not decide what a caller's OTHER effects
+ * should wait on. A caller that should not fetch at all for the current render
+ * (e.g. `ObjectCalendar`'s inline `value` provider, which issues no metadata
+ * read) passes `dataSource: undefined` for that render rather than a new "should
  * fetch" flag — the hook already settles-with-`null` whenever `dataSource`
  * is absent, which is the exact "no source to read from" outcome that case
  * needs.
@@ -156,10 +168,15 @@ export function useSettledSchema<TDef = unknown>(
   dataSource: DataSource<any> | null | undefined,
 ): SettledSchema<TDef> {
   const [resolution, setResolution] = useState<{ key: string; def: TDef | null } | null>(null);
+  const definitionsRevision = useDefinitionsRevision();
+  /** What the last run asked for: the same again means that only the definitions changed. */
+  const askedRef = useRef<{ key: string; dataSource: unknown } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
     const settleKey = key;
+    const readAgain = askedRef.current?.key === key && askedRef.current.dataSource === dataSource;
+    askedRef.current = { key, dataSource };
 
     /**
      * Settle THIS effect run's resolution — and, when the answer is one
@@ -207,7 +224,9 @@ export function useSettledSchema<TDef = unknown>(
         if (isMounted) settle(def as TDef);
       } catch (err) {
         console.error('[useSettledSchema] getObjectSchema failed for', settleKey, err);
-        if (isMounted) settle(null);
+        if (!isMounted) return;
+        if (readAgain) setResolution((prev) => (prev?.key === settleKey ? prev : { key: settleKey, def: null }));
+        else settle(null);
       }
     };
 
@@ -215,7 +234,7 @@ export function useSettledSchema<TDef = unknown>(
     return () => {
       isMounted = false;
     };
-  }, [key, dataSource]);
+  }, [key, dataSource, definitionsRevision]);
 
   const ready = resolution !== null && resolution.key === key;
   const def = ready ? (resolution as { key: string; def: TDef | null }).def : null;

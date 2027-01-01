@@ -57,6 +57,7 @@ import { confirmDropUnsavedWork } from './StudioPillarKit.js';
 import { publishSavedItem, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { isAgentDraftSurface } from './StudioDraftMark.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 
 export interface HookItem {
   name?: string;
@@ -274,12 +275,32 @@ export function useObjectHooksBuffer({
     setLoading(true);
   }, [key]);
 
+  // What is published past this tab (`os push`) is read on the live-metadata
+  // pulse (objectstack#48074), once the open hook has no unsent edit. The list
+  // on screen stays until that read lands, and for good when it fails.
+  const refresh = useMetadataRefreshNonce(dirty || saving);
+  const listReadRef = React.useRef({ inputs: '', refresh });
+  // A list that landed over an unsent edit left the open hook the pins of that
+  // edit: once the edit is gone, the list is read again, for the pins as well.
+  const keptEditRef = React.useRef(false);
+  React.useEffect(() => {
+    if (dirty || !keptEditRef.current) return;
+    keptEditRef.current = false;
+    reloadHooks();
+  }, [dirty, reloadHooks]);
   React.useEffect(() => {
     if (!live) return;
     let cancelled = false;
+    let settled = false;
+    const readBefore = listReadRef.current;
+    const inputs = `${key}#${nonce}`;
+    const onPulse = readBefore.inputs === inputs && readBefore.refresh !== refresh;
+    listReadRef.current = { inputs, refresh };
     const publishAtStart = publishNonceRef.current;
-    setLoading(true);
-    setError(null);
+    if (!onPulse) {
+      setLoading(true);
+      setError(null);
+    }
     (async () => {
       try {
         // `list()` serves published hooks only; a pending draft is read too,
@@ -349,6 +370,7 @@ export function useObjectHooksBuffer({
           // The layers say the hook no longer fires here: its publish is not this buffer's to pin.
           else publishedPins.set(n, null);
         });
+        setError(null);
         setListed([...byName.values()]);
         setRefusedHooks(refused);
         setDrafted(pending);
@@ -356,6 +378,7 @@ export function useObjectHooksBuffer({
         setPublishedNames(new Set((pub || []).map((h) => String(h?.name ?? '')).filter(Boolean)));
         // A hook whose buffer holds an unsent edit keeps the pins that edit was built on.
         const open = bufferRef.current;
+        keptEditRef.current = open.dirty;
         for (const [n, pin] of pins) {
           if (publishNonceRef.current !== publishAtStart) break;
           if (open.dirty && open.hook === n) continue;
@@ -363,15 +386,18 @@ export function useObjectHooksBuffer({
           recordHookPublished('hook', n, packageId, publishedPins.get(n) ?? null);
         }
       } catch (e) {
-        if (!cancelled) setError(formatMetadataError(e));
+        if (!cancelled && !onPulse) setError(formatMetadataError(e));
       } finally {
+        settled = true;
         if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
+      // The run after one that had not read yet is the load it was.
+      if (!settled) listReadRef.current = readBefore;
     };
-  }, [client, packageId, objectName, nonce, recordHookRead, recordHookPublished, live]);
+  }, [client, packageId, objectName, key, nonce, refresh, recordHookRead, recordHookPublished, live]);
 
   // Load the selected hook into the buffer: on a selection change and when the
   // list changes, except over an unsent edit of that same hook.

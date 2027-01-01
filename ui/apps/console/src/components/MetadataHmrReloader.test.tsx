@@ -27,8 +27,18 @@
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { act, render, cleanup } from '@testing-library/react';
 import { MetadataHmrReloader } from './MetadataHmrReloader';
+
+const { emitMetadataRefresh, readConsoleDiscovery } = vi.hoisted(() => ({
+  emitMetadataRefresh: vi.fn(),
+  readConsoleDiscovery: vi.fn(),
+}));
+vi.mock('@object-ui/app-shell', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  emitMetadataRefresh,
+}));
+vi.mock('../lib/early-discovery', () => ({ readConsoleDiscovery }));
 
 type Listener = (event: unknown) => void;
 
@@ -63,6 +73,23 @@ class FakeEventSource {
 
   private emit(type: string, event: unknown = {}) {
     for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+
+  /** The server accepted the connection and named what it has announced so far. */
+  openAt(revision: string) {
+    this.readyState = FakeEventSource.OPEN;
+    this.emit('open');
+    this.send('ready', { types: [], revision });
+  }
+
+  send(type: 'ready' | 'reload' | 'metadata-change', data: unknown) {
+    this.emit(type, { data: JSON.stringify(data) });
+  }
+
+  /** The connection is lost, and the browser does not try again by itself. */
+  drop() {
+    this.readyState = FakeEventSource.CLOSED;
+    this.emit('error');
   }
 
   /** The 404 case: the connection never reaches `open` before it closes. */
@@ -165,5 +192,137 @@ describe('MetadataHmrReloader — give up after the first connection fails witho
     render(<MetadataHmrReloader enabled={false} url="/api/v1/dev/metadata-events" />);
 
     expect(FakeEventSource.instances).toHaveLength(0);
+  });
+});
+
+/**
+ * objectstack#48074 — what was published is shown on the open page: the stream's
+ * events send the Console's own refresh signal, never `location.reload()`, which
+ * took what was typed with it.
+ */
+describe('MetadataHmrReloader — the open page follows what is published', () => {
+  const originalEventSource = (globalThis as { EventSource?: unknown }).EventSource;
+  let hidden = false;
+  const show = (shown: boolean) => {
+    hidden = !shown;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const last = () => FakeEventSource.instances[FakeEventSource.instances.length - 1];
+  const settle = () => vi.advanceTimersByTime(1000);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FakeEventSource.instances = [];
+    emitMetadataRefresh.mockClear();
+    readConsoleDiscovery.mockReset();
+    (globalThis as { EventSource?: unknown }).EventSource = FakeEventSource;
+    hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  });
+
+  afterEach(() => {
+    cleanup();
+    (globalThis as { EventSource?: unknown }).EventSource = originalEventSource;
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('refreshes once for a burst, in place', () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
+    render(<MetadataHmrReloader enabled />);
+    last().openAt('a.0');
+    settle();
+    expect(emitMetadataRefresh).not.toHaveBeenCalled();
+
+    last().send('metadata-change', { metadataType: 'view', name: 'leave_request.default', revision: 'a.1' });
+    last().send('reload', { reason: 'published', revision: 'a.2' });
+    settle();
+    expect(emitMetadataRefresh).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it.each(['metadata-change', 'reload'] as const)('a `%s` alone refreshes it', (type) => {
+    render(<MetadataHmrReloader enabled />);
+    last().openAt('a.0');
+    last().send(type, { revision: 'a.1' });
+    settle();
+    expect(emitMetadataRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hidden tab holds no connection, and asks what it missed when it is shown', () => {
+    render(<MetadataHmrReloader enabled />);
+    const first = last();
+    first.openAt('a.3');
+    show(false);
+    expect(first.readyState).toBe(FakeEventSource.CLOSED);
+    settle();
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    show(true);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    last().openAt('a.3');
+    settle();
+    expect(emitMetadataRefresh).not.toHaveBeenCalled();
+
+    show(false);
+    show(true);
+    last().openAt('a.4');
+    settle();
+    expect(emitMetadataRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tab opened in the background reads again when it is first shown', () => {
+    hidden = true;
+    render(<MetadataHmrReloader enabled />);
+    expect(FakeEventSource.instances).toHaveLength(0);
+    show(true);
+    last().openAt('a.1');
+    settle();
+    expect(emitMetadataRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a server that restarted refreshes the page once it answers again', () => {
+    render(<MetadataHmrReloader enabled reconnectDelayMs={2000} />);
+    last().openAt('a.0');
+    last().drop();
+    vi.advanceTimersByTime(2000);
+    last().openAt('b.0');
+    settle();
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(emitMetadataRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a server without the route is not asked again when the tab is shown again', () => {
+    render(<MetadataHmrReloader enabled />);
+    last().failWithoutOpening();
+    show(false);
+    show(true);
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it('is closed for good when it unmounts, a refresh on its way included', () => {
+    const { unmount } = render(<MetadataHmrReloader enabled />);
+    last().openAt('a.0');
+    last().send('reload', { reason: 'published', revision: 'a.1' });
+    unmount();
+    expect(last().readyState).toBe(FakeEventSource.CLOSED);
+    show(false);
+    show(true);
+    settle();
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(emitMetadataRefresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a development server', () => Promise.resolve({ environment: 'development' }), 1],
+    ['a production server', () => Promise.resolve({ environment: 'production' }), 0],
+    ['a server whose discovery could not be read', () => Promise.reject(new Error('discovery timeout')), 0],
+  ])('a built Console before %s opens that many streams', async (_name, answer, opened) => {
+    vi.stubEnv('DEV', false);
+    readConsoleDiscovery.mockImplementation(answer);
+    render(<MetadataHmrReloader />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(FakeEventSource.instances).toHaveLength(opened);
   });
 });
