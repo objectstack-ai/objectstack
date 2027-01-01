@@ -211,7 +211,7 @@ function stackWith(services: Record<string, unknown>, extra: Record<string, unkn
 function arrangeApply(): void {
   seams.flushSchemaDdl.mockResolvedValue([]);
   seams.applyMigrationEntries.mockResolvedValue({ applied: [DROP], skipped: [] });
-  seams.bootSchemaStack.mockResolvedValue(stackWith({ objectql: {} }, {
+  seams.bootSchemaStack.mockResolvedValue(stackWith({ objectql: { [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', unread: [] }) } } }, {
     driver: {},
     drivers: [],
     dbSource: { kind: 'flag' },

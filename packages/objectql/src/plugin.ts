@@ -128,6 +128,48 @@ interface AuthoredActionRows {
   readonly standalone: ReadonlyArray<{ readonly row: unknown; readonly action: any }>;
 }
 
+/** One `sys_metadata` row, by its address. */
+export interface SavedMetadataRow {
+  type: string;
+  name: string;
+  packageId: string | null;
+}
+
+/**
+ * [#47834] How much of what people saved in Studio this kernel has read.
+ * `unread` lists the rows it could not read when `state` is `'rows_unread'`;
+ * it can be empty then, where the protocol counts the rows and does not name them.
+ */
+export interface SavedMetadataReading {
+  state: 'read' | 'rows_unread' | 'store_unread' | 'not_asked';
+  unread: SavedMetadataRow[];
+  /**
+   * The object rows an earlier release stored over an object a package ships:
+   * read, and not in effect, with the fields each declares. Absent when there is none.
+   */
+  unservedObjects?: UnservedObjectRow[];
+}
+
+/** [#47834] See {@link SavedMetadataReading.unservedObjects}. */
+export interface UnservedObjectRow {
+  name: string;
+  packageId: string | null;
+  fields: string[];
+}
+
+/**
+ * [#47834] Where `os migrate` finds that reading: on the engine, before it calls
+ * a column undeclared. `read()` takes the step for a boot that suppressed this
+ * plugin's `start()`; a boot that took it is not read twice.
+ *
+ * ⚠️ An internal arrangement with `@objectstack/cli`
+ * (`utils/saved-changes-reading.ts`), not an API: change both sides together.
+ */
+const SAVED_METADATA_SLOT = Symbol.for('objectstack.objectql.savedMetadata');
+
+/** The saved rows that decide which columns a table has. A view or a flow that cannot be read does not. */
+const DECLARES_COLUMNS: ReadonlySet<string> = new Set(['object', 'object_extension']);
+
 /**
  * Protocol extension for DB-based metadata hydration.
  * `loadMetaFromDb` is implemented by ObjectStackProtocolImplementation but
@@ -152,6 +194,10 @@ interface ProtocolWithDbRestore {
      * verdict it could express before.
      */
     storeUnavailable?: boolean;
+    /** [#47834] The rows whose content is not in the registry after the load. Absent when there is none. */
+    unread?: SavedMetadataRow[];
+    /** [#47834] The object rows no read serves. Absent when there is none. */
+    unservedObjects?: UnservedObjectRow[];
     /**
      * Answers the one line about stored row rules, views and flows that name a
      * field the platform no longer adds. Absent when no row names one.
@@ -687,6 +733,8 @@ export class ObjectQLPlugin implements Plugin {
   private hydrateMetadataFromDb = false;
   /** [#46638] The host said `hydrateMetadataFromDb: false`: what Studio saved stays unread. */
   private hydrationDeclined = false;
+  /** [#47834] `undefined` until this kernel reached the step. See {@link SAVED_METADATA_SLOT}. */
+  private savedMetadata: SavedMetadataReading | undefined;
   /** [#46638] Open over the boot's two schema syncs. See `authored-fields-drift-hold.ts`. */
   private authoredFieldsDrift: AuthoredFieldsDriftHold | undefined;
   private registerProtocol = true;
@@ -1076,6 +1124,12 @@ export class ObjectQLPlugin implements Plugin {
     (this.ql as unknown as Record<symbol, unknown>)[OWNERSHIP_QUEUE_SOURCE_SLOT] = () => ctx.getService(OWNERSHIP_QUEUE_SERVICE);
     // The routing asks which datasources are still connecting the same way: read per request.
     (this.ql as unknown as Record<symbol, unknown>)[DATASOURCE_CONNECTING_SLOT] = (datasource: string) => connectingInKernel(ctx, datasource);
+
+    // [#47834] What this kernel read of `sys_metadata`, for a command that drops columns.
+    (this.ql as unknown as Record<symbol, unknown>)[SAVED_METADATA_SLOT] = {
+      reading: () => this.savedMetadata,
+      read: () => this.readSavedMetadata(ctx),
+    };
 
     // Register as provider for Core Kernel Services
     ctx.registerService('objectql', this.ql);
@@ -1954,16 +2008,9 @@ export class ObjectQLPlugin implements Plugin {
       // guard, hooks, relationships) silently degrades. Safe because each engine
       // owns its registry (no cross-kernel leakage) and hydration tolerates a
       // missing table.
-      let savedChanges: SavedChangesReading = 'read';
-      if (this.environmentId === undefined || this.hydrateMetadataFromDb) {
-          savedChanges = await this.restoreMetadataFromDb(ctx);
-          // A `.custom` row whose body does not parse is served closed and not
-          // counted as an error, and the fields it adds are missing all the same.
-          if (savedChanges === 'read' && this.holdsUnreadableExtension()) savedChanges = 'failed';
-      } else {
-          if (this.hydrationDeclined) savedChanges = 'not-asked';
-          ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
-      }
+      this.savedMetadata = undefined; // A second start of this plugin reads again.
+      const savedMetadata = await this.readSavedMetadata(ctx);
+      const savedChanges = this.savedFieldsIn(savedMetadata);
 
       // [ADR-0048 N.3, ruling letter A on #22307] The environment catalog is in
       // the registry now, and every package registered before it: a package-held
@@ -1981,7 +2028,7 @@ export class ObjectQLPlugin implements Plugin {
       // changed since, or was refused. See `schema-sync-coverage.ts`.
       this.authoredFieldsDrift.secondPass();
       await this.installRegisteredSchemas(ctx, { onlyUncovered: true });
-      await this.authoredFieldsDrift.settle(savedChanges);
+      await this.authoredFieldsDrift.settle(savedChanges, this.tablesWithUnservedFields(savedMetadata));
     } finally {
       this.authoredFieldsDrift?.release();
       this.authoredFieldsDrift = undefined;
@@ -3546,26 +3593,26 @@ export class ObjectQLPlugin implements Plugin {
    * ({@link sysMetadataHasNoStorage}): the storage remedies when no datasource
    * is declared and no driver is registered, the datasource remedy when one is.
    */
-  private async restoreMetadataFromDb(ctx: PluginContext): Promise<SavedChangesReading> {
+  private async restoreMetadataFromDb(ctx: PluginContext): Promise<SavedMetadataReading> {
     // Phase 1: Resolve protocol service (separate from DB I/O for clearer diagnostics)
     let protocol: ProtocolWithDbRestore;
     try {
       const service = ctx.getService('protocol');
       if (!service || !hasLoadMetaFromDb(service)) {
         ctx.logger.debug('Protocol service does not support loadMetaFromDb, skipping DB restore');
-        return 'read'; // No such service, so nothing can have been saved through it.
+        return { state: 'read', unread: [] }; // No such service, so nothing can have been saved through it.
       }
       protocol = service;
     } catch (e: unknown) {
       ctx.logger.debug('Protocol service unavailable, skipping DB restore', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return 'read';
+      return { state: 'read', unread: [] };
     }
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
     try {
-      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice } = await protocol.loadMetaFromDb();
+      const { loaded, errors, invalid = 0, storeUnavailable = false, unread = [], unservedObjects, retiredFieldNotice } = await protocol.loadMetaFromDb();
       this.retiredFieldNotice = retiredFieldNotice;
 
       if (storeUnavailable) {
@@ -3612,25 +3659,47 @@ export class ObjectQLPlugin implements Plugin {
         // Reachable store, nothing in it — the ordinary empty/first-boot case.
         ctx.logger.debug('No persisted metadata found in database');
       }
-      return storeUnavailable || errors > 0 ? 'failed' : 'read';
+      if (storeUnavailable) return { state: 'store_unread', unread: [] };
+      return { state: errors > 0 || unread.length > 0 ? 'rows_unread' : 'read', unread, ...(unservedObjects ? { unservedObjects } : {}) };
     } catch (e: unknown) {
       // Non-fatal: first-run or in-memory driver may not have sys_metadata yet
       ctx.logger.debug('DB metadata restore failed (non-fatal)', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return 'failed';
+      return { state: 'store_unread', unread: [] };
     }
   }
 
   /**
-   * [#46638] Whether an object carries an extension whose stored body could not
-   * be read: `serveUnreadableStoredObjectExtension` (`@objectstack/metadata-protocol`)
-   * registers it marked `_unreadableBody`, with none of its fields.
+   * Hydrate the registry from `sys_metadata` where this kernel does so, once,
+   * and keep what came of it. The step `start()` takes between its two schema
+   * syncs, and the one `os migrate` takes where `start()` does not run.
    */
-  private holdsUnreadableExtension(): boolean {
-    const registry = this.ql?.registry;
-    return registry?.getAllObjects().some((object) => registry.getObjectContributors(object.name)
-      .some(({ definition }) => (definition as { _unreadableBody?: unknown })._unreadableBody === true)) ?? false;
+  private async readSavedMetadata(ctx: PluginContext): Promise<SavedMetadataReading> {
+    if (this.savedMetadata !== undefined) return this.savedMetadata;
+    if (this.environmentId === undefined || this.hydrateMetadataFromDb) {
+      return this.savedMetadata = await this.restoreMetadataFromDb(ctx);
+    }
+    ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
+    return this.savedMetadata = { state: this.hydrationDeclined ? 'not_asked' : 'read', unread: [] };
+  }
+
+  /** What a reading says about the saved FIELDS, as {@link AuthoredFieldsDriftHold} asks it. */
+  private savedFieldsIn({ state, unread }: SavedMetadataReading): SavedChangesReading {
+    if (state === 'read') return 'read';
+    if (state === 'not_asked') return 'not-asked';
+    const bearing = state === 'store_unread' || unread.length === 0 || unread.some((row) => DECLARES_COLUMNS.has(row.type));
+    return bearing ? 'failed' : 'read';
+  }
+
+  /** [#47834] The tables with a field that only a stored object row no read serves declares. */
+  private tablesWithUnservedFields({ unservedObjects = [] }: SavedMetadataReading): ReadonlySet<string> {
+    return new Set(unservedObjects
+      .filter(({ name, fields }) => {
+        const served = this.ql?.registry.getObject(name)?.fields ?? {};
+        return fields.some((field) => !(field in served));
+      })
+      .map(({ name }) => StorageNameMapping.resolveTableName(this.ql?.registry.getObject(name) ?? { name })));
   }
 
   /**

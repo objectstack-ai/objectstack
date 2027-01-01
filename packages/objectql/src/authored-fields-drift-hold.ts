@@ -33,10 +33,12 @@ type Marked = Record<symbol, HeldTables | undefined>;
  */
 export type SavedChangesReading = 'read' | 'failed' | 'not-asked';
 
-const WHY_KEEP: Record<Exclude<SavedChangesReading, 'read'> | 'sync-failed', string> = {
+const WHY_KEEP: Record<Exclude<SavedChangesReading, 'read'> | 'sync-failed' | 'not-served', string> = {
   failed: 'this start could not read all the changes saved in Studio (the log above says why), and a field added there may use it.',
   'not-asked': 'this run does not read the changes saved in Studio, and a field added there may use it.',
   'sync-failed': 'the schema sync of this table failed (the log above says why), and a field added in Studio may use it.',
+  'not-served': 'an earlier release saved fields on this object in a record that no longer takes effect, and this may belong to one of '
+    + 'them. "os migrate plan" names those fields and how to use them again.',
 };
 
 export class AuthoredFieldsDriftHold {
@@ -64,13 +66,18 @@ export class AuthoredFieldsDriftHold {
     this.failedTables.clear();
   }
 
-  /** Report what is still held, as a drop or, where the saved fields are not known, as something to keep. */
-  async settle(saved: SavedChangesReading): Promise<void> {
+  /**
+   * Report what is still held, as a drop or, where the saved fields are not
+   * known, as something to keep. `notServed`: the tables with a field that only
+   * a saved record no read serves declares.
+   */
+  async settle(saved: SavedChangesReading, notServed: ReadonlySet<string> = new Set()): Promise<void> {
     const held = [...this.held.values()];
     this.release();
     for (const [table, findings] of held.flatMap((tables) => [...tables])) {
       if (saved !== 'read') findings.keep(WHY_KEEP[saved]);
       else if (this.failedTables.has(table)) findings.keep(WHY_KEEP['sync-failed']);
+      else if (notServed.has(table)) findings.keep(WHY_KEEP['not-served']);
       else await findings.report();
     }
   }

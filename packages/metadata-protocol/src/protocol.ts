@@ -11232,10 +11232,17 @@ export class ObjectStackProtocolImplementation implements
      *    for it — persisted state and runtime state disagreeing while the
      *    system keeps looking healthy is the `error` class.
      *
+     * [#47834] `unread` names the rows whose content is not in the registry
+     * after this load: one that failed, and a `.custom` row served closed
+     * because its body cannot be read (counted in `invalid`, not in `errors`).
+     * `unservedObjects` names the object rows an earlier release stored over an
+     * object a package ships, with the fields each declares: readable, and
+     * served by no read (ADR-0131 D6). Each is absent when there is none.
+     *
      * It is the boot-side spelling of the same fact `MetadataManager`'s
      * `loadDiagnosed` reports as `degraded` for the loader plane.
      */
-    async loadMetaFromDb(): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
+    async loadMetaFromDb(): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; unread?: Array<{ type: string; name: string; packageId: string | null }>; unservedObjects?: Array<{ name: string; packageId: string | null; fields: string[] }>; retiredFieldNotice?: () => string | undefined }> {
         // [#29985 codemod] The body moved to `protocol-diff-delete-load.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolDiffDeleteLoadFacet.loadMetaFromDb(protocolHost(this));
     }

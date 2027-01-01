@@ -1674,10 +1674,39 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#loadMetaFromDb`; the method's docblock there is its contract. */
-    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
+    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; unread?: Array<{ type: string; name: string; packageId: string | null }>; unservedObjects?: Array<{ name: string; packageId: string | null; fields: string[] }>; retiredFieldNotice?: () => string | undefined }> {
         let loaded = 0;
         let errors = 0;
         let invalid = 0;
+        /**
+         * [#47834] The rows whose content is not in the registry after this load,
+         * each with its address, so a caller about to act on "nothing declares
+         * this" can say which definition it did not read.
+         */
+        const unread: Array<{ type: string; name: string; packageId: string | null }> = [];
+        const packageIdOf = (record: { package_id?: unknown }): string | null =>
+            typeof record.package_id === 'string' && record.package_id !== '' ? record.package_id : null;
+        const notRead = (record: { type?: unknown; name?: unknown; package_id?: unknown }): void => {
+            unread.push({ type: pluralToSingular(String(record.type)), name: String(record.name), packageId: packageIdOf(record) });
+        };
+        /**
+         * [#47834] The object rows this loop skips because a package ships the
+         * object (`isUnservedSealedOverlay`), each with the fields it declares:
+         * their columns are in the table, with values, and nothing served names them.
+         */
+        const unservedObjects: Array<{ name: string; packageId: string | null; fields: string[] }> = [];
+        const notServed = (record: { type?: unknown; name?: unknown; package_id?: unknown; metadata?: unknown }): void => {
+            try {
+                const body = (typeof record.metadata === 'string' ? JSON.parse(record.metadata) : record.metadata) as { fields?: unknown } | null;
+                const fields = body?.fields ?? {};
+                unservedObjects.push({
+                    name: String(record.name), packageId: packageIdOf(record),
+                    fields: Array.isArray(fields) ? fields.flatMap((f) => (typeof f?.name === 'string' ? [f.name] : [])) : Object.keys(fields),
+                });
+            } catch {
+                notRead(record);
+            }
+        };
         /** The rows whose text names a field the platform no longer adds, kept for `retiredFieldNotice`. */
         const namingRetired: any[] = [];
         /** #5897 — see the TSDoc: set only on the non-benign outer-catch branch. */
@@ -1796,7 +1825,10 @@ export class ProtocolDiffDeleteLoadFacet {
                             if (servedInOwnPackageSlot(host, normalizedType, recordName, record.package_id)) ownSlotCensus = censusRow;
                             else sealedOverlays.push(censusRow);
                         }
-                        if (normalizedType === 'object') continue;
+                        if (normalizedType === 'object') {
+                            notServed(record);
+                            continue;
+                        }
                     }
                     if (mayNameRetiredField(normalizedType, record.metadata)) namingRetired.push(record);
                     // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
@@ -1834,6 +1866,7 @@ export class ProtocolDiffDeleteLoadFacet {
                                 : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable, unreadablePermissionExtensionNames(data));
                     if (servedClosed !== undefined) {
                         console.error(servedClosed.line);
+                        notRead(record);
                         if (servedClosed.closed) {
                             invalid++;
                             loaded++;
@@ -2016,6 +2049,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     loaded++;
                 } catch (e) {
                     errors++;
+                    notRead(record);
                     // [#32692] A held census entry whose row the hydration threw on is named after all.
                     if (ownSlotCensus !== undefined) sealedOverlays.push(ownSlotCensus);
                     if (pluralToSingular(record.type) === OBJECT_EXTENSION_TYPE) {
@@ -2113,7 +2147,8 @@ export class ProtocolDiffDeleteLoadFacet {
                 );
             }
         }
-        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable };
+        const notInRegistry = { ...(unread.length > 0 ? { unread } : {}), ...(unservedObjects.length > 0 ? { unservedObjects } : {}) };
+        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable, ...notInRegistry };
         // There only when a row's text names a field the platform no longer adds.
         // Answers the one line to log about the row rules, views and flows whose
         // object does not have the field, or `undefined` when every object does.
@@ -2128,7 +2163,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 },
                 record.metadata, host.engine.registry,
             )));
-        return { loaded, errors, invalid, storeUnavailable, retiredFieldNotice };
+        return { loaded, errors, invalid, storeUnavailable, ...notInRegistry, retiredFieldNotice };
     }
 
     /** The body of `ObjectStackProtocolImplementation#findReferencesToMeta`; the method's docblock there is its contract. */

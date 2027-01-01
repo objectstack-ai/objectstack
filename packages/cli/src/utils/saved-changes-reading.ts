@@ -1,0 +1,185 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#47834] What this run read of the changes people saved in Studio, asked
+ * before a column is called undeclared.
+ *
+ * A field added in Studio is declared by a `sys_metadata` row and by nothing
+ * else. Where that row, or the whole table, could not be read, its column looked
+ * like one nobody uses, and `os migrate apply --allow-destructive` dropped it
+ * with its values. So while an `object` or `object_extension` row is unread, no
+ * destructive change is applied and no face of `os migrate` offers the command:
+ * the rule an installed app that could not be read has had since #44990
+ * (`./installed-packages-reading.ts`), over the other source of fields.
+ *
+ * The whole run is refused, not the unaccounted columns alone: one rule for both
+ * sources, and nobody has to work out which part of a confirmed run was made.
+ * Without the flag every other change is applied, and none of those deletes data.
+ *
+ * A saved record that is read and not in effect is the other case: its columns
+ * are kept and nothing is refused (`./saved-field-columns.ts`).
+ *
+ * The reading is `ObjectQLPlugin`'s (`SavedMetadataReading`, `plugin.ts` in
+ * `@objectstack/objectql`), found on the engine by symbol. ⚠️ Not an API: change
+ * both sides together.
+ */
+
+import type { KeptSavedField } from './saved-field-columns.js';
+
+const SAVED_METADATA_SLOT = Symbol.for('objectstack.objectql.savedMetadata');
+
+/** The `savedChanges` member of the `--json` documents. */
+export interface SavedChangesReading {
+  /**
+   * `read`: every saved object and object extension. `rows_unread`: all but the
+   * ones in `unread`. `store_unread`: `sys_metadata` could not be read.
+   * `not_asked`: this run did not read it.
+   */
+  state: 'read' | 'rows_unread' | 'store_unread' | 'not_asked';
+  unread: Array<{ type: string; name: string; packageId: string | null }>;
+  /** The saved `object` rows that are read and not in effect, with the fields each declares. Absent when there is none. */
+  unservedObjects?: Array<{ name: string; packageId: string | null; fields: string[] }>;
+}
+
+type Slot = { reading(): SavedChangesReading | undefined; read(): Promise<SavedChangesReading> };
+const slotOf = (engine: unknown): Slot | undefined =>
+  (engine as Record<symbol, Slot | undefined> | null | undefined)?.[SAVED_METADATA_SLOT];
+
+/** The saved rows that decide which columns a table has. */
+const DECLARES_COLUMNS: ReadonlySet<string> = new Set(['object', 'object_extension']);
+
+/** Read the saved changes into the engine's registry, where its plugin's `start()` did not run. */
+export async function readSavedChanges(engine: unknown): Promise<void> {
+  await slotOf(engine)?.read();
+}
+
+/**
+ * What the booted stack read. `null` where it has no engine: then it composed no
+ * deployment and proposes nothing. An engine that answers no such question is
+ * one of another release, and what it read is not known.
+ */
+export function savedChangesOf(kernel: unknown): SavedChangesReading | null {
+  let engine: unknown;
+  try {
+    engine = (kernel as { getService?: (name: string) => unknown } | null)?.getService?.('objectql');
+  } catch { return null; }
+  if (engine === undefined || engine === null) return null;
+  const reading = slotOf(engine)?.reading() ?? { state: 'not_asked', unread: [] };
+  if (reading.state !== 'rows_unread' || reading.unread.length === 0) return reading;
+  // A view or a flow that cannot be read declares no column.
+  const unread = reading.unread.filter((row) => DECLARES_COLUMNS.has(row.type));
+  return { ...reading, state: unread.length === 0 ? 'read' : 'rows_unread', unread };
+}
+
+const isComplete = (reading: SavedChangesReading | null): boolean => reading === null || reading.state === 'read';
+
+const nameOf = (row: SavedChangesReading['unread'][number]): string =>
+  `${row.type} '${row.name}'${row.packageId === null ? '' : ` of package ${row.packageId}`}`;
+
+/** What was not read, as the subject of a sentence, and what to do about it. */
+function describe({ state, unread }: SavedChangesReading): { what: string; fix: string } {
+  if (state === 'store_unread') {
+    return {
+      what: 'the changes saved in Studio (the table sys_metadata) could not be read',
+      fix: 'The log above says why. Make the table readable again; where it is damaged, restore the database from a backup. '
+        + 'Do not drop the columns by hand: they may hold the values of fields that people added.',
+    };
+  }
+  if (state === 'not_asked') {
+    return {
+      what: 'this run did not read the changes saved in Studio',
+      fix: 'Do not drop the columns by hand: they may hold the values of fields that people added.',
+    };
+  }
+  return {
+    what: unread.length === 0
+      ? 'some of the changes saved in Studio could not be read'
+      : `${unread.length} definition(s) saved in Studio could not be read (${unread.map(nameOf).join(', ')})`,
+    fix: 'The log above says what is wrong with each one. Correct it, in Studio or through the metadata API, or restore it '
+      + 'from a backup. Delete it only if the fields it declares are no longer wanted: their columns, and the values in them, '
+      + 'can be dropped after that. Do not drop a column by hand.',
+  };
+}
+
+/** One warning for the head of a report, or `null` when everything was read. */
+export function describeUnreadSavedChanges(reading: SavedChangesReading | null): string | null {
+  if (isComplete(reading)) return null;
+  const { what, fix } = describe(reading!);
+  return `This answer is INCOMPLETE: ${what}, so a column of a field added there is listed as one nothing declares. ${fix}`;
+}
+
+/** The end of an answer that would say "nothing to do" had everything been read. */
+export function incompleteSavedChanges(reading: SavedChangesReading | null, found: string): string | null {
+  return isComplete(reading) ? null : `${found} in what could be read, but ${describe(reading!).what} (see above).`;
+}
+
+/** Why `apply --allow-destructive` is refused, or `null`. Asked only with a destructive change on the list. */
+export function refusalWhileChangesUnread(reading: SavedChangesReading | null): string | null {
+  if (isComplete(reading)) return null;
+  const { what, fix } = describe(reading!);
+  return `Refused: ${what}, so a destructive change above may delete the values of a field that people added. `
+    + `Nothing was written; without --allow-destructive the other changes are applied. ${fix}`;
+}
+
+/** Say on each destructive entry that `apply` refuses it for now, in the place of a driver's own apply limit. */
+export function limitDestructiveWhileChangesUnread<D extends { category: string }>(
+  limits: Map<D, string>,
+  drift: readonly D[],
+  reading: SavedChangesReading | null,
+): void {
+  if (isComplete(reading)) return;
+  for (const entry of drift) {
+    if (entry.category !== 'destructive' || limits.has(entry)) continue;
+    limits.set(entry, '"os migrate apply" refuses destructive changes while not all the changes saved in Studio are read '
+      + '(named above): one of them may declare what this finding misses');
+  }
+}
+
+/** The command an orphaned index's finding ends with (`schema-drift.ts`), which this run refuses. */
+const INDEX_DROP_COMMAND = ' — "os migrate apply --allow-destructive" to drop it.';
+
+/** The listing's line for an entry, without that command while the reading is not complete. */
+export function withoutDropCommand<D extends { category: string }>(
+  line: ((entry: D) => string) | undefined,
+  reading: SavedChangesReading | null,
+): ((entry: D) => string) | undefined {
+  if (line === undefined || isComplete(reading)) return line;
+  return (entry) => (entry.category === 'destructive' ? line(entry).replace(INDEX_DROP_COMMAND, '.') : line(entry));
+}
+
+const HOLD_KEY = Symbol.for('objectstack.driverSql.authoredFieldsHold');
+type Held = Map<string, { report(): Promise<void>; keep(because: string): void }>;
+
+/**
+ * Run the held-back schema sync. The driver logs the undeclared columns of each
+ * table it syncs with the command that drops them. Where the reading is not
+ * complete it holds those lines (`held-drift-report.ts`, `@objectstack/driver-sql`),
+ * and they are then said as something to keep. For a table with a kept column
+ * nothing is said: the run's listing named each one, and which are kept.
+ */
+export async function syncKeepingUnread<T>(
+  drivers: readonly unknown[],
+  reading: SavedChangesReading | null,
+  kept: readonly KeptSavedField[],
+  sync: () => Promise<T>,
+): Promise<T> {
+  if (isComplete(reading) && kept.length === 0) return sync();
+  const keeps = new Set(kept.map(({ table }) => table));
+  const marked: Array<[Record<symbol, Held | undefined>, Held]> = [];
+  for (const driver of drivers) {
+    const mark = (driver as { driftWarned?: unknown } | null)?.driftWarned as Record<symbol, Held | undefined> | undefined;
+    if (typeof mark !== 'object' || mark === null || mark[HOLD_KEY]) continue;
+    marked.push([mark, mark[HOLD_KEY] = new Map()]);
+  }
+  try {
+    return await sync();
+  } finally {
+    for (const [mark, held] of marked) {
+      delete mark[HOLD_KEY];
+      for (const [table, findings] of held) {
+        if (!isComplete(reading)) findings.keep('not all the changes saved in Studio were read, and a field added there may use it.');
+        else if (!keeps.has(table)) await findings.report(); // The listing has named each one, and which are kept.
+      }
+    }
+  }
+}

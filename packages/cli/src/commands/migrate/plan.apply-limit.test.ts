@@ -250,7 +250,7 @@ describe('a driver that declares what its apply door cannot perform', () => {
     const { payload, exitCode } = await run(['--json']);
     expect(exitCode).toBe(0);
     expect(Object.keys(payload).sort()).toEqual(
-      ['changes', 'database', 'databaseSource', 'duration', 'installedPackages', 'keptInstalledColumns', 'managedTables', 'nullableTenantColumns', 'pending', 'schemaSync', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
+      ['changes', 'database', 'databaseSource', 'duration', 'installedPackages', 'keptInstalledColumns', 'keptSavedFields', 'managedTables', 'nullableTenantColumns', 'pending', 'savedChanges', 'schemaSync', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
     );
     expect(payload.changes.map((c: Entry) => c.message)).toEqual([DROP.message, TIGHTEN.message, RELAX.message]);
   }, CASE_TIMEOUT_MS);
@@ -317,6 +317,8 @@ const UNVERIFIED = { id: ORGANIZATION_OWNERSHIP_MIGRATION_ID, last_run_at: MARKE
  */
 function engineAnswering(row: Record<string, unknown> | null | Error) {
   return {
+    // [#47834] Every change saved in Studio was read.
+    [Symbol.for('objectstack.objectql.savedMetadata')]: { reading: () => ({ state: 'read', unread: [] }) },
     getObject: (name: string) => (name === 'sys_migration' ? { name } : undefined),
     findOne: vi.fn(async (object: string, options: { where?: { id?: string } }) => {
       expect(object).toBe('sys_migration');
@@ -381,8 +383,9 @@ describe('#24925 — a database the organization-ownership ceremony has not veri
     expect(lines.join('\n')).toContain('4 change(s): 1 safe, 0 needs-confirm, 3 destructive');
 
     expect(footerUnder(lines)).toEqual(['  Apply with: os migrate apply', ceremonyLine(2, 1)]);
-    // Asked once, of the service `apply`'s drop gate asks.
-    expect(getService.mock.calls).toEqual([['objectql']]);
+    // Asked of the service `apply`'s drop gate asks, and read once. [#47834] The
+    // first ask is for what was read of the changes saved in Studio.
+    expect(getService.mock.calls).toEqual([['objectql'], ['objectql']]);
     expect(engine.findOne).toHaveBeenCalledTimes(1);
   }, CASE_TIMEOUT_MS);
 
@@ -436,7 +439,7 @@ describe('#24925 — a database the organization-ownership ceremony has not veri
     const { payload, exitCode } = await run(['--json']);
     expect(exitCode).toBe(0);
     expect(Object.keys(payload).sort()).toEqual(
-      ['changes', 'database', 'databaseSource', 'duration', 'installedPackages', 'keptInstalledColumns', 'managedTables', 'nullableTenantColumns', 'pending', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
+      ['changes', 'database', 'databaseSource', 'duration', 'installedPackages', 'keptInstalledColumns', 'keptSavedFields', 'managedTables', 'nullableTenantColumns', 'pending', 'savedChanges', 'schemaSyncIndexes', 'total', 'undeclaredUniqueIndexes', 'unmanagedTables'],
     );
     expect(payload.changes.map((c: Entry) => c.message)).toEqual([INDEX.message, ORG_JOB.message, LEGACY.message]);
     // [#32460] The `objectql` service is asked for the runtime-owned indexes
