@@ -140,7 +140,7 @@ export function switchedOffFlow(item: CopiedItem): ChangedCopy | undefined {
     if (kind === undefined || kind === 'api') return undefined;
     return {
         body: { ...item.body, status: 'obsolete' },
-        note: { type: item.type, name: item.name, code: 'flow_switched_off' },
+        note: { type: item.type, name: item.name, code: 'flow_switched_off' }, // adr0112-ok: D6c the kind of a note in a 200 answer, not an error.code
     };
 }
 

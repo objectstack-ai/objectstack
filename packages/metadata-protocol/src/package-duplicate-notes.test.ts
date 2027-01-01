@@ -142,14 +142,14 @@ describe('switchedOffFlow', () => {
         const before = structuredClone(body);
         const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body });
         expect(out?.body).toEqual({ ...body, status: 'obsolete' });
-        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', code: 'flow_switched_off' });
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', code: 'flow_switched_off' }); // adr0112-ok: D6c the kind of a note in a 200 answer, not an error.code
         expect(body, 'the body handed in is left as it was').toEqual(before);
     });
 
     it.each([['draft', { status: 'draft' }], ['no status', { status: undefined }]])('switches a flow off that says %s: the engine runs it', (_says, more) => {
         const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', 'record_change', ON_RECORD, more) });
         expect(out?.body.status).toBe('obsolete');
-        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', code: 'flow_switched_off' });
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', code: 'flow_switched_off' }); // adr0112-ok: D6c the kind of a note in a 200 answer, not an error.code
     });
 
     it.each(['obsolete', 'invalid'])('has nothing to say of a flow that is off already (%s)', (status) => {
