@@ -8,7 +8,7 @@ description: "SQLite driver configuration — the config slot of a datasource wh
 
 SQLite driver configuration — the `config` slot of a `datasource` whose
 `driver` resolves to `sqlite` (native `better-sqlite3`, with the dev-only
-step-down to wasm then in-memory, #2229) or to `sqlite-wasm` (pure-JS).
+step-down to wasm, #2229) or to `sqlite-wasm` (pure-JS).
 
 The one key that matters is `filename`, and it is exactly the key the silent
 strip used to hide: an author who wrote `path:` got no error, the connection

@@ -28,7 +28,9 @@ import {
   installedPackagesOf,
   printInstalledPackages,
   refuseWithoutAppObjects,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   rewritingBoot,
+  skippedSchemaSyncField,
   verifiedRunIncomplete,
 } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
@@ -587,6 +589,9 @@ export default class MigrateOptionCodes extends Command {
       return;
     }
 
+    // Before any work: a declared column or table the database lacks can end the walk, so the note is printed first.
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       const engine: OptionCodesEngine = stack.kernel.getService('objectql');
       if (typeof engine?.getObject !== 'function' || typeof engine?.update !== 'function') {
@@ -637,6 +642,7 @@ export default class MigrateOptionCodes extends Command {
         await emitJson({
           database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
+          ...skippedSchemaSyncField(stack),
           // Why the walk does not cover the whole deployment, or `null`.
           incomplete: incomplete?.error ?? null,
           apply,
@@ -680,7 +686,7 @@ export default class MigrateOptionCodes extends Command {
       if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {

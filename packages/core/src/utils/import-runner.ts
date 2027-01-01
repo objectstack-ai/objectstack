@@ -112,9 +112,10 @@ import { declaredUserMessage, storedWriteOf, isUniqueViolationError, isEngineDup
  * `createManyData` answers only the batch-level union, which names no row
  * (its own docblock forbids resolving it to rows), so those rows carry no
  * key — an absent key does not prove nothing was dropped, as the spec's
- * describe says. An update-mode preview runs no `readonlyWhen` or
- * primary-key strip (the `ValidateDataResponseSchema` limit), so a matched
- * row's dry run can name fewer fields than its commit.
+ * describe says. An update-mode preview runs no primary-key strip and judges no
+ * lock on a stored value the caller cannot read (the limits
+ * `ValidateDataResponseSchema` states), so a matched row's dry run can name
+ * fewer fields than its commit.
  *
  * ## A row that is stored counts as stored
  *
