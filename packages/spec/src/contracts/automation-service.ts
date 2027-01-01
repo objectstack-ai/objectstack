@@ -3169,11 +3169,16 @@ export interface IAutomationService {
      * that holds an answer to the screen it was given on asks this. A `map`
      * item's screen is never the run's own, so there it is `false`.
      *
+     * With `screenVisitId`, also whether it is that one showing of the screen
+     * (`ScreenSpec.visitId`), where an earlier form had the same node id. A
+     * screen stored without a `visitId` is judged by `screenNodeId` alone, and
+     * so is every screen by a service that does not read this argument.
+     *
      * `false` for every other paused run, and when no run is suspended under
      * `runId`. Read-only and durable, like {@link getSuspendedScreen}; a store
      * that cannot be read throws.
      */
-    isSuspendedRunReadyToContinue?(runId: string, screenNodeId?: string): Promise<boolean>;
+    isSuspendedRunReadyToContinue?(runId: string, screenNodeId?: string, screenVisitId?: string): Promise<boolean>;
 
     /**
      * The organization a paused run belongs to: the one it is stored under.

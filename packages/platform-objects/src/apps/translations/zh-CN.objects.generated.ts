@@ -3464,6 +3464,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "主题",
         help: "通知主题，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "标题",
+        help: "发送这条通知时的标题；发送时没有标题的，显示其主题。"
+      },
       payload: {
         label: "负载",
         help: "传递给各通道的模板输入（title/body/url/actor/source/…）"
@@ -5080,6 +5084,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "种子键",
         help: "用来识别一条初始数据：匹配时所用的字段和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
+      },
+      record_id: {
+        label: "记录 ID",
+        help: "种子数据创建的那条记录。如果同名的记录原本就在，或者记录是在开始保存此信息之前写入的，则为空。"
       },
       organization_id: {
         label: "组织",

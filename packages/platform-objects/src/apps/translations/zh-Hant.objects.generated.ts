@@ -3464,6 +3464,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "主題",
         help: "通知主題，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "標題",
+        help: "傳送這則通知時的標題；傳送時沒有標題的，顯示其主題。"
+      },
       payload: {
         label: "承載",
         help: "傳遞給各通道的範本輸入（title/body/url/actor/source/…）"
@@ -5080,6 +5084,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "種子鍵",
         help: "用來識別一筆初始資料：比對時所用的欄位和值，JSON 格式，例如 `[[\"name\",\"Acme\"]]`。"
+      },
+      record_id: {
+        label: "記錄 ID",
+        help: "種子資料建立的那筆記錄。如果同名的記錄原本就在，或者記錄是在開始保存此資訊之前寫入的，則為空。"
       },
       organization_id: {
         label: "組織",

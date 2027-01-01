@@ -3464,6 +3464,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "주제",
         help: "알림 주제(예: task.assigned, collab.mention)"
       },
+      title: {
+        label: "제목",
+        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 주제를 표시합니다."
+      },
       payload: {
         label: "페이로드",
         help: "채널로 전달되는 템플릿 입력(title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "시드 키",
         help: "초기 데이터의 한 행을 식별하는 값입니다. 행을 찾을 때 쓴 필드와 값을 JSON으로 나타냅니다. 예: `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "레코드 ID",
+        help: "시드 데이터가 만든 레코드입니다. 같은 키의 레코드가 이미 있었거나 이 정보를 기록하기 전에 넣은 레코드이면 비어 있습니다."
       },
       organization_id: {
         label: "조직",

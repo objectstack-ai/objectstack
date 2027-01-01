@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { getApprovalNodeConfigJsonSchema } from '@objectstack/spec/automation';
 import { jsonSchemaToFlowFields, humanizeKey } from './json-schema-to-fields';
 
 /**
@@ -615,5 +616,41 @@ describe('jsonSchemaToFlowFields — nested-array columns (#2678 P2-5)', () => {
     // Bounded — never recurses without limit.
     expect(depth).toBeLessThanOrEqual(4);
     expect(depth).toBeGreaterThan(0);
+  });
+});
+
+describe('jsonSchemaToFlowFields — `xRef` on the items of a list', () => {
+  const TRIGGER_FIELD = { kind: 'object-field', objectSource: '$trigger' };
+
+  it('the approval contract’s own list of excluded fields carries the reference of its entries', () => {
+    const field = jsonSchemaToFlowFields(getApprovalNodeConfigJsonSchema())!.find((f) => f.id === 'excludeUsersInFields')!;
+    expect(field).toMatchObject({ kind: 'stringList', path: ['config', 'excludeUsersInFields'], ref: TRIGGER_FIELD });
+  });
+
+  it('a list column carries it too', () => {
+    const [rules] = jsonSchemaToFlowFields({
+      type: 'object',
+      properties: {
+        rules: {
+          type: 'array',
+          items: { type: 'object', properties: { fields: { type: 'array', items: { type: 'string', xRef: TRIGGER_FIELD } } } },
+        },
+      },
+    })!;
+    expect(rules.columns).toEqual([{ key: 'fields', label: 'Fields', kind: 'stringList', ref: TRIGGER_FIELD }]);
+  });
+
+  it('items with no reference, or a kind the designer does not know, stay a plain list', () => {
+    const fields = jsonSchemaToFlowFields({
+      type: 'object',
+      properties: {
+        tags: { type: 'array', items: { type: 'string' } },
+        moons: { type: 'array', items: { type: 'string', xRef: { kind: 'moon' } } },
+      },
+    })!;
+    for (const field of fields) {
+      expect(field.kind).toBe('stringList');
+      expect(field).not.toHaveProperty('ref');
+    }
   });
 });

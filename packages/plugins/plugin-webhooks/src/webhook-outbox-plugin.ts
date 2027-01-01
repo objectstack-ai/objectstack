@@ -331,13 +331,14 @@ export class WebhookOutboxPlugin implements Plugin {
                         // `renamedFrom`, which warns). Priority 115: after
                         // Datasources (105) and Cloud Connection (110), the
                         // order the epic's table lists, and before the
-                        // connector pages (120).
+                        // connector pages (120). That slot carries no gate
+                        // (#47926), so each entry states its own.
                         app: 'setup',
                         group: 'group_integrations_dev',
                         priority: 115,
                         items: [
-                            { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', icon: 'webhook', requiresObject: 'sys_webhook' },
-                            { id: 'nav_http_deliveries', type: 'object', label: 'HTTP Deliveries', objectName: 'sys_http_delivery', icon: 'send', requiresObject: 'sys_http_delivery' },
+                            { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', icon: 'webhook', requiresObject: 'sys_webhook', requiredPermissions: ['manage_platform_settings'] },
+                            { id: 'nav_http_deliveries', type: 'object', label: 'HTTP Deliveries', objectName: 'sys_http_delivery', icon: 'send', requiresObject: 'sys_http_delivery', requiredPermissions: ['manage_platform_settings'] },
                         ],
                     },
                 ],

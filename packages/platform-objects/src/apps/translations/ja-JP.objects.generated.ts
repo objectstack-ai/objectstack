@@ -3464,6 +3464,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "トピック",
         help: "通知トピック（例: task.assigned、collab.mention）"
       },
+      title: {
+        label: "タイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "チャネルに渡されるテンプレート入力（title/body/url/actor/source など）"
@@ -5080,6 +5084,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "シードキー",
         help: "初期データの 1 行を識別する値。照合に使った項目とその値を JSON で示します。例：`[[\"name\",\"Acme\"]]`。"
+      },
+      record_id: {
+        label: "レコード ID",
+        help: "シードデータが作成したレコード。同じキーのレコードがすでにあった場合と、この情報を記録する前に投入された場合は空です。"
       },
       organization_id: {
         label: "組織",

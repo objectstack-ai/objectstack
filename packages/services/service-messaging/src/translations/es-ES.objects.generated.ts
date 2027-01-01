@@ -155,6 +155,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Clave de resumen",
         help: "Clave de agrupación recipient|channel|window para las entregas agrupadas (resumen); null en los envíos normales."
       },
+      title: {
+        label: "Título de la notificación",
+        help: "El título con el que se envió la notificación, o su tema si se envió sin título."
+      },
       payload: {
         label: "Carga útil",
         help: "Instantánea del contenido de la notificación ya representado, para su envío."

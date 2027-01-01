@@ -38,6 +38,7 @@
 
 import * as React from 'react';
 import type { FieldValues, UseFormReturn } from 'react-hook-form';
+import { isMissingForRequired } from '@object-ui/core';
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
 
 /** What a host answers for the `form` it renders. */
@@ -47,7 +48,8 @@ export interface ComputedDefaultsSource {
   /**
    * The value the server would store in each field of {@link fieldNames} that
    * `values` leaves out. `values` are the form's, without those the form
-   * filled itself. A field with no answer is absent.
+   * filled itself. `null` is an answer: the server stores nothing either. A
+   * field with no answer, which the server may still fill, is absent.
    */
   resolve(values: Record<string, unknown>): Record<string, unknown>;
   /**
@@ -172,6 +174,8 @@ export class ComputedDefaultLedger {
   }
 }
 
+const NO_FIELDS: ReadonlySet<string> = new Set();
+
 /** The ledger of one form instance. */
 export function useComputedDefaultLedger(): ComputedDefaultLedger {
   const ref = React.useRef<ComputedDefaultLedger | null>(null);
@@ -236,6 +240,9 @@ function keyOf(value: unknown): string {
  * renderer, below its `defaultValues` reset effect, so a fill lands in the
  * same commit, after the reset, and above its dirty watcher, which must read
  * the baseline after this module put it right.
+ *
+ * Returns the fields whose default comes to nothing for the values the form
+ * holds: left empty, a save stores nothing in them (objectstack#47726).
  */
 export function useComputedDefaults({
   form,
@@ -247,7 +254,7 @@ export function useComputedDefaults({
   baselineRef,
   resetInFlightRef,
   openingFillInFlightRef,
-}: UseComputedDefaultsArgs): void {
+}: UseComputedDefaultsArgs): ReadonlySet<string> {
   const source = React.useContext(ComputedDefaultsContext);
   const defaultValuesRef = React.useRef(defaultValues);
   defaultValuesRef.current = defaultValues;
@@ -257,6 +264,7 @@ export function useComputedDefaults({
   // Counts bare resets: the values may read the same after one, and the
   // fields are to be filled anew all the same.
   const [records, setRecords] = React.useState(0);
+  const [comeToNothing, setComeToNothing] = React.useState(NO_FIELDS);
 
   React.useLayoutEffect(() => {
     source?.connect?.({ isEmptied: (name) => ledger.isHeld(name) && isEmptyish(form.getValues(name)) });
@@ -299,6 +307,9 @@ export function useComputedDefaults({
     const given = { ...values };
     for (const name of source.fieldNames) if (ledger.owns(name)) delete given[name];
     const answers = source.resolve(given);
+    const nothing = [...source.fieldNames].filter((name) => hasOwn(answers, name) && isMissingForRequired(answers[name]));
+    // The same set is kept, so an unchanged answer draws nothing again.
+    setComeToNothing((was) => (was.size === nothing.length && nothing.every((name) => was.has(name)) ? was : new Set(nothing)));
 
     for (const name of source.fieldNames) {
       if (ledger.isHeld(name)) continue;
@@ -322,4 +333,6 @@ export function useComputedDefaults({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, ledger, form, defaultsKey, watchedKey, shownFieldNames, hiddenFieldNames, records]);
+
+  return source ? comeToNothing : NO_FIELDS;
 }

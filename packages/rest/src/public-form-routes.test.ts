@@ -466,6 +466,48 @@ describe('[#21180] GET /forms/:slug — lookup, master_detail and user fields ar
     // The plain text field is the control: the strip is by TYPE, not a blanket drop.
     expect(rendered).toEqual(['subject']);
   });
+
+  describe('a section the strip leaves without a field (#47752)', () => {
+    const served = async (sections: any[]) => {
+      const { resolve } = buildServer(sections, crmObject);
+      const res = mockRes();
+      await resolve.handler({ params: { slug: 'test' }, headers: {} } as any, res);
+      expect(res.statusCode).toBe(200);
+      return res.body.form.sections;
+    };
+
+    it('is not served, and nothing in the answer says so; one its author left empty or misspelt is', async () => {
+      const sections = await served([
+        { label: 'People', fields: ['contact_id', { field: 'assignee' }] },
+        { label: 'Details', fields: ['subject', 'account_id'] },
+        { label: 'Anchors', fields: ['owner_id'] },
+        { label: 'Review', fields: [] },
+        { label: 'No list' },
+        { label: 'Typo', fields: ['subjcet'] },
+      ]);
+      expect(sections).toEqual([
+        { label: 'Details', fields: ['subject'] },
+        { label: 'Review', fields: [] },
+        { label: 'No list', fields: [] },
+        { label: 'Typo', fields: ['subjcet'] },
+      ]);
+    });
+
+    const ALL_GONE = [{ label: 'People', fields: ['contact_id'] }, { label: 'Anchors', fields: ['owner_id'] }];
+
+    it('leaves no section when every one goes', async () => {
+      expect(await served(ALL_GONE)).toEqual([]);
+    });
+
+    it('CONTROL: the submit door still judges such a form by its declaration', async () => {
+      const { submit, createData } = buildServer(ALL_GONE, crmObject);
+      const res = mockRes();
+      await submit.handler({ params: { slug: 'test' }, body: { subject: 'x', owner_id: 'usr_victim' } } as any, res);
+      // Not the 400 of a form that declares no fields (#6920).
+      expect(res.statusCode).toBe(201);
+      expect(createData.mock.calls.map(([ask]) => ask.data)).toEqual([{}]);
+    });
+  });
 });
 
 describe('[#21180] GET /forms/:slug/lookup/:field is gone — it answers what any unregistered path answers', () => {

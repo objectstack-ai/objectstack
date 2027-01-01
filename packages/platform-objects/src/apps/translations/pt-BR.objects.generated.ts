@@ -3464,6 +3464,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Tópico",
         help: "Tópico da notificação, por exemplo task.assigned, collab.mention"
       },
+      title: {
+        label: "Título",
+        help: "O título com que a notificação foi enviada, ou o tópico dela quando foi enviada sem título."
+      },
       payload: {
         label: "Conteúdo",
         help: "Entradas do modelo levadas aos canais (title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "Chave de seed",
         help: "Identifica uma linha dos dados iniciais: os campos usados para encontrá-la e seus valores, em JSON, por exemplo `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "ID do registro",
+        help: "O registro que os dados iniciais criaram. Vazio quando já havia um registro com a mesma chave ou quando ele foi carregado antes de esta informação ser guardada."
       },
       organization_id: {
         label: "Organização",

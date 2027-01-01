@@ -3464,6 +3464,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Sujet",
         help: "Sujet de la notification, par ex. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titre",
+        help: "Le titre avec lequel la notification a été envoyée, ou son sujet si elle a été envoyée sans titre."
+      },
       payload: {
         label: "Charge utile",
         help: "Entrées de modèle transmises aux canaux (title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "Clé d’amorçage",
         help: "Identifie une ligne des données de départ : les champs qui ont servi à la reconnaître et leurs valeurs, en JSON, par exemple `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "ID de l'enregistrement",
+        help: "L'enregistrement créé par les données initiales. Vide si un enregistrement de même clé existait déjà, ou s'il a été chargé avant que cette information soit conservée."
       },
       organization_id: {
         label: "Organisation",

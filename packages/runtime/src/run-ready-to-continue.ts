@@ -19,7 +19,9 @@ export const READY_TO_CONTINUE_MESSAGE =
  * `IAutomationService.isSuspendedRunReadyToContinue`, `false` for a service
  * that does not offer it. A store that cannot be read throws.
  */
-export async function isRunReadyToContinue(automation: Partial<IAutomationService>, runId: string, screenNodeId?: string): Promise<boolean> {
+export async function isRunReadyToContinue(
+    automation: Partial<IAutomationService>, runId: string, screenNodeId?: string, screenVisitId?: string,
+): Promise<boolean> {
     if (typeof automation.isSuspendedRunReadyToContinue !== 'function') return false;
-    return automation.isSuspendedRunReadyToContinue(runId, screenNodeId);
+    return automation.isSuspendedRunReadyToContinue(runId, screenNodeId, screenVisitId);
 }

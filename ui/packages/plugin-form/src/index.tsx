@@ -193,6 +193,13 @@ export { createKeepsField } from './createKeepsField';
  */
 export { resolveSectionGroupReferences } from './sectionGroups';
 export type { ResolveSectionGroupsOptions } from './sectionGroups';
+/**
+ * Whether a section the resolver returned is empty because its group came to
+ * nothing: the console's form page leaves such a section out for a reader of a
+ * trimmed definition, as this package's forms do (objectstack#47752).
+ */
+export { unresolvedGroupHandoff } from './sectionGroups';
+export type { UnresolvedGroupHandoff } from './sectionGroups';
 
 /**
  * The field name a section entry resolves to — the identity rule of the three

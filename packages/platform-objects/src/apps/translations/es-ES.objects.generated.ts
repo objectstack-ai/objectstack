@@ -3464,6 +3464,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Tema",
         help: "Tema de la notificación, p. ej., task.assigned o collab.mention."
       },
+      title: {
+        label: "Título",
+        help: "El título con el que se envió la notificación, o su tema si se envió sin título."
+      },
       payload: {
         label: "Carga útil",
         help: "Entradas de plantilla que se envían a los canales (title/body/url/actor/source/…)."
@@ -5080,6 +5084,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "Clave de semilla",
         help: "Identifica una fila de los datos iniciales: los campos con los que se buscó y sus valores, en JSON, por ejemplo `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "ID del registro",
+        help: "El registro que crearon los datos iniciales. Vacío si ya existía un registro con la misma clave o si se cargó antes de que se guardara este dato."
       },
       organization_id: {
         label: "Organización",

@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createODataDriverPlugin } from '@objectstack/driver-odata';
 import { ExternalDatasourceServicePlugin, registerDatasourceAdminRoutes } from '@objectstack/service-datasource';
 import { defineStack } from '@objectstack/spec';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -103,6 +104,18 @@ const SHAPES = {
       { name: 'syncwiz_regions_sync_job', label: 'regions', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_regions_sync' } },
     ],
   },
+  invoices: {
+    draft: {
+      primaryKey: ['billing_document'], external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'billing_document', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } },
+      fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } },
+    },
+    items: [
+      { name: 'syncwiz_invoices_source', label: 'A_BillingDocument (ERP)', datasource: 'sap', external: { remoteName: 'A_BillingDocument', columnMap: { BillingDocument: 'id', TotalNetAmount: 'total_net_amount', LastChangeDateTime: 'last_change_date_time' } }, sharingModel: 'private', fields: { id: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } } },
+      { name: 'syncwiz_invoices', label: 'A_BillingDocument', managedBy: 'synced', sharingModel: 'public_read', fields: { billing_document: { type: 'text', label: 'Billing Document' }, total_net_amount: { type: 'number', label: 'Total Net Amount' }, last_change_date_time: { type: 'datetime', label: 'Last Change Date Time' } } },
+      { name: 'syncwiz_invoices_sync', label: 'A_BillingDocument', targetObject: 'syncwiz_invoices', mode: 'upsert', upsertKey: ['billing_document'], fieldMapping: [{ source: 'id', target: 'billing_document' }, { source: 'total_net_amount', target: 'total_net_amount' }, { source: 'last_change_date_time', target: 'last_change_date_time' }], datasourceSource: { object: 'syncwiz_invoices_source', watermark: { field: 'last_change_date_time', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_invoices_sync_job', label: 'A_BillingDocument', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_invoices_sync' } },
+    ],
+  },
 };
 const TABLES = `
   create table orders (id integer primary key, source_id integer, name text, updated_at datetime);
@@ -115,6 +128,23 @@ const TABLES = `
   insert into users values (1, 'a', '0', '2026-01-01 00:00:00'), (2, 'b', '0', null), (3, 'c', '2', '2026-01-02 00:00:00');
   create table regions (id integer primary key, name text);
   insert into regions values (1, 'a'), (0, 'zero'), (-5, 'below zero');`;
+
+/** An OData v2 service shaped like SAP's. It ignores every filter, as a service may: the engine applies them again. */
+const SAP_METADATA = `<edmx:Edmx xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx" Version="1.0">
+<edmx:DataServices xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" m:DataServiceVersion="2.0">
+<Schema xmlns="http://schemas.microsoft.com/ado/2008/09/edm" Namespace="API">
+<EntityType Name="Doc"><Key><PropertyRef Name="BillingDocument"/></Key>
+<Property Name="BillingDocument" Type="Edm.String" Nullable="false"/><Property Name="TotalNetAmount" Type="Edm.Double"/><Property Name="LastChangeDateTime" Type="Edm.DateTimeOffset"/></EntityType>
+<EntityType Name="Item"><Key><PropertyRef Name="BillingDocument"/><PropertyRef Name="BillingDocumentItem"/></Key>
+<Property Name="BillingDocument" Type="Edm.String" Nullable="false"/><Property Name="BillingDocumentItem" Type="Edm.String" Nullable="false"/></EntityType>
+<EntityContainer Name="C" m:IsDefaultEntityContainer="true"><EntitySet Name="A_BillingDocument" EntityType="API.Doc"/><EntitySet Name="A_BillingDocumentItem" EntityType="API.Item"/></EntityContainer>
+</Schema></edmx:DataServices></edmx:Edmx>`;
+const sapService = createODataDriverPlugin({
+  name: 'sap', version: '2.0', serviceRoot: 'https://sap.example.test/API/',
+  fetch: async (url) => (url.endsWith('$metadata')
+    ? new Response(SAP_METADATA, { headers: { 'content-type': 'application/xml' } })
+    : new Response(JSON.stringify({ d: { results: [1, 2, 3].map((n) => ({ BillingDocument: `9000000${n}`, TotalNetAmount: n * 10, LastChangeDateTime: `2026-01-0${n}T00:00:00Z` })) } }), { headers: { 'content-type': 'application/json' } })),
+});
 
 /** The datasource doors, which the harness does not mount by itself. */
 const datasourceRoutes = {
@@ -153,9 +183,12 @@ beforeAll(async () => {
     datasources: [{
       name: 'erp', label: 'ERP', driver: 'sqlite', schemaMode: 'external', config: { filename },
       external: { allowWrites: false, validation: { onMismatch: 'warn', checkOnBoot: false } },
+    }, {
+      name: 'sap', label: 'SAP', driver: 'sap', schemaMode: 'external', config: {},
+      external: { allowWrites: false, validation: { onMismatch: 'warn', checkOnBoot: false } },
     }],
   } as never) as never, {
-    automation: true, extraPlugins: [new ExternalDatasourceServicePlugin(), datasourceRoutes],
+    automation: true, extraPlugins: [sapService, new ExternalDatasourceServicePlugin(), datasourceRoutes],
   } as never);
   token = await stack.signIn();
   await call('POST', '/packages', { id: BASE, name: 'syncwiz', namespace: 'syncwiz', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' } });
@@ -169,7 +202,7 @@ afterAll(async () => {
 async function sync(shape: keyof typeof SHAPES): Promise<{ run: any; rows: any[] }> {
   const { draft: expected, items } = SHAPES[shape];
   const table = expected.external.remoteName;
-  const { draft } = await call('POST', '/datasources/erp/object-draft', { table });
+  const { draft } = await call('POST', `/datasources/${items[0].datasource}/object-draft`, { table });
   expect({ primaryKey: draft.primaryKey, external: draft.definition.external, fields: draft.definition.fields, digits: draft.digits }).toEqual(expected);
   for (const [i, item] of items.entries()) await call('PUT', `/meta/${TYPES[i]}/${item.name}?package=${BASE}`, item);
   const target = items[1].name;
@@ -210,6 +243,17 @@ describe('a table the sync wizard is pointed at', () => {
     const { run, rows } = await sync('users');
     expect(run).toMatchObject({ status: 'completed', created_count: 2, marked_deleted_count: 0, skipped_null_watermark: 1 });
     expect(rows.map((r) => [r.name, r.del_flag, r._sync_deleted_at ?? null]).sort()).toEqual([['a', '0', null], ['c', '2', null]]);
+  });
+
+  it('of an OData service, which a plugin driver serves, comes in the same way', async () => {
+    const { run, rows } = await sync('invoices');
+    expect(run).toMatchObject({ status: 'completed', created_count: 3 });
+    expect(rows.map((r) => [r.billing_document, r.total_net_amount]).sort()).toEqual([['90000001', 10], ['90000002', 20], ['90000003', 30]]);
+  });
+
+  it('of an OData service with a key of several columns says so in its draft, which the wizard refuses', async () => {
+    const { draft } = await call('POST', '/datasources/sap/object-draft', { table: 'A_BillingDocumentItem' });
+    expect(draft.primaryKey).toEqual(['billing_document', 'billing_document_item']);
   });
 
   it('cut on its key brings in the keys below zero', async () => {

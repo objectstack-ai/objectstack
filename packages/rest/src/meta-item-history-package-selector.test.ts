@@ -23,7 +23,7 @@ import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/objectql';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage, type PackageScopedRefusal } from '@objectstack/core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
-import { RestServer, META_ITEM_DIFF_PARAMS, META_ITEM_HISTORY_PARAMS, META_ITEM_ROLLBACK_PARAMS } from './rest-server.js';
+import { RestServer, META_ITEM_AUDIT_PARAMS, META_ITEM_DIFF_PARAMS, META_ITEM_HISTORY_PARAMS, META_ITEM_ROLLBACK_PARAMS } from './rest-server.js';
 
 const ITEM = '/api/v1/meta/:type/:name';
 const PARAMS = { type: 'flow', name: 'shared_flow' };
@@ -413,8 +413,7 @@ describe('a named-package current read that refuses `not-held-by-qualifier` re-r
 
 /**
  * [#44363, ruling A 8095983439] The audit door's two-holder `409` names its
- * holders in `details.candidates`, as the history and diff doors' does — the
- * one remedy a caller has until the door reads by package. Both places the
+ * holders in `details.candidates`, as the history and diff doors' does. Both places the
  * refusal can come from: the protocol's audit read, and the current-document
  * read the door judges a gated type (`dashboard`, `app`, `book`, …) by first.
  */
@@ -444,5 +443,76 @@ describe('the audit door\'s two-holder 409 names its holders (#44363)', () => {
         const answer = await drive('GET', AUDIT, {});
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
         expect(protocol.auditMetaItem).toHaveBeenCalledTimes(1);
+    });
+});
+
+/**
+ * [#44363] `GET /meta/:type/:name/audit`, the fourth door of the family, takes
+ * `?package=` the same way: the holder whose rows it reads. The real-boot pins
+ * live in `audit-by-package-44363.dogfood.test.ts`.
+ */
+describe('the audit door takes `?package=`, the `/layers` spelling (#44363)', () => {
+    const AUDIT = `${ITEM}/audit`;
+    const NAMED = 'com.acme.alpha.custom';
+    const BOARD = { type: 'dashboard', name: 'shared_board' };
+
+    it('declares `package` in its closed query set', () => {
+        expect(META_ITEM_AUDIT_PARAMS).toContain('package');
+    });
+
+    it('PRESERVATION — the package reaches `auditMetaItem` beside `limit`', async () => {
+        const { protocol, drive } = boot();
+        const answer = await drive('GET', AUDIT, { package: NAMED, limit: '5' });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(protocol.auditMetaItem.mock.calls[0][0]).toEqual({
+            type: 'flow', name: 'shared_flow', limit: 5, packageId: NAMED,
+        });
+    });
+
+    it('CONTROL — no package, `all` and the empty string send no `packageId`', async () => {
+        for (const query of [{}, { package: 'all' }, { package: '' }]) {
+            const { protocol, drive } = boot();
+            const answer = await drive('GET', AUDIT, query);
+            expect(answer.status, `${JSON.stringify(query)}: ${JSON.stringify(answer.body)}`).toBe(200);
+            expect(Object.keys(protocol.auditMetaItem.mock.calls[0][0]), JSON.stringify(query)).not.toContain('packageId');
+        }
+    });
+
+    it('REFUSAL — a repeated `?package=` is a located 400 and the protocol is never called', async () => {
+        const { protocol, drive } = boot();
+        const answer = await drive('GET', AUDIT, { package: [NAMED, 'com.acme.beta.custom'] });
+        expect(answer.status).toBe(400);
+        expect(answer.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(answer.body?.error?.message).toContain('"package" query parameter was supplied 2 times');
+        expect(protocol.auditMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('the named package reaches the current-document read a gated type is judged by', async () => {
+        const { protocol, drive } = boot();
+        protocol.getMetaItem.mockImplementation((r: any) => (r.packageId === NAMED
+            ? Promise.resolve({ ...BOARD, item: { name: BOARD.name }, lock: 'none' })
+            : Promise.reject(twoHolderRefusal())));
+        const answer = await drive('GET', AUDIT, { package: NAMED }, {}, BOARD);
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(protocol.auditMetaItem.mock.calls[0][0]).toEqual({ ...BOARD, packageId: NAMED });
+    });
+
+    it('a dashboard of the named package the caller may not open is refused, and no row is read', async () => {
+        const gated = (systemPermissions: string[]) => {
+            const booted = boot({ caller: { userId: 'u_author', systemPermissions } });
+            // Only the NAMED package's dashboard carries a permission; its namesake is open.
+            booted.protocol.getMetaItem.mockImplementation((r: any) => Promise.resolve({
+                ...BOARD, lock: 'none',
+                item: { name: BOARD.name, ...(r.packageId === NAMED ? { requiredPermissions: ['finance.access'] } : {}) },
+            }));
+            return booted;
+        };
+        const refused = gated(['manage_metadata']);
+        const answer = await refused.drive('GET', AUDIT, { package: NAMED }, {}, BOARD);
+        expect(answer.status, JSON.stringify(answer.body)).toBe(403);
+        expect(answer.body?.error?.code).toBe('PERMISSION_DENIED');
+        expect(refused.protocol.auditMetaItem).not.toHaveBeenCalled();
+        const admitted = gated(['manage_metadata', 'finance.access']);
+        expect((await admitted.drive('GET', AUDIT, { package: NAMED }, {}, BOARD)).status).toBe(200);
     });
 });

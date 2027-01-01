@@ -395,6 +395,11 @@ export default withSharedTestLimits(defineConfig({
               find: /^@objectstack\/runtime$/,
               replacement: path.resolve(__dirname, '../../runtime/src/index.ts'),
             },
+            // The OData driver `sync-wizard-tables.dogfood.test.ts` pulls through, from THIS checkout's source.
+            {
+              find: /^@objectstack\/driver-odata$/,
+              replacement: path.resolve(__dirname, '../../drivers/driver-odata/src/index.ts'),
+            },
             // [#21788] `external-import-saves-like-meta.dogfood.test.ts` mounts
             // `ExternalDatasourceServicePlugin` on a real boot (the harness
             // does not) and drives the import door. The plugin's save path is

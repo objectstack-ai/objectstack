@@ -3464,6 +3464,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Thema",
         help: "Benachrichtigungsthema, z. B. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titel",
+        help: "Der Titel, mit dem die Benachrichtigung gesendet wurde, oder ihr Thema, wenn sie ohne Titel gesendet wurde."
+      },
       payload: {
         label: "Nutzdaten",
         help: "Vorlageneingaben, die an die Kanäle übergeben werden (title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "Seed-Schlüssel",
         help: "Kennzeichnet eine Zeile der Startdaten: die Felder, über die sie abgeglichen wurde, mit ihren Werten, als JSON, zum Beispiel `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Der Datensatz, den die Seed-Daten angelegt haben. Leer, wenn schon ein Datensatz mit demselben Schlüssel vorhanden war oder wenn er geladen wurde, bevor diese Angabe gespeichert wurde."
       },
       organization_id: {
         label: "Organisation",

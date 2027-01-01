@@ -201,16 +201,21 @@ describe('the Branding namespace where no wall stands (#24766)', () => {
       expect(read.body.data.values.workspace_name).toMatchObject({ value: 'Acme', source: 'tenant' });
     });
 
-    it(`${label}: Setup serves the Branding entry exactly once, first in Company Settings`, async () => {
+    it(`${label}: Setup serves the Branding entry exactly once, right after Company Information in Company Settings`, async () => {
       const { ids, configuration } = (await boot(tenancy)).setupNavIds();
       expect(ids.filter((id) => id === 'nav_settings_branding')).toHaveLength(1);
-      // [#39058] First in Company Settings, ahead of platform-objects' Language
-      // & Region and the calendars (the order of the epic #39050 table).
+      // [#39058, #47926] Between two contributions of platform-objects: Company
+      // Information before it, Language & Region, the calendars, the exchange
+      // rates and the units after it.
       expect(configuration).toEqual([
+        'nav_settings_company',
         'nav_settings_branding',
         'nav_settings_localization',
         'nav_work_calendars',
         'nav_work_calendar_exceptions',
+        'nav_exchange_rates',
+        'nav_units_of_measure',
+        'nav_standard_unit_settings',
       ]);
     });
   }

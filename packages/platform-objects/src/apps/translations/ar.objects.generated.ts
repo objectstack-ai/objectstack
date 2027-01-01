@@ -3464,6 +3464,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الموضوع",
         help: "موضوع الإشعار، مثل task.assigned، collab.mention"
       },
+      title: {
+        label: "العنوان",
+        help: "العنوان الذي أُرسل به الإشعار، أو موضوعه إذا أُرسل بلا عنوان."
+      },
       payload: {
         label: "الحمولة",
         help: "مدخلات القالب المنقولة إلى القنوات (title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "مفتاح البذرة",
         help: "يحدد صفًا من البيانات الأولية: الحقول التي استُخدمت لمطابقته وقيمها بصيغة JSON، مثل `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "معرّف السجل",
+        help: "السجل الذي أنشأته البيانات الأولية. يكون فارغًا إذا كان سجل بالمفتاح نفسه موجودًا من قبل، أو إذا حُمّل قبل بدء حفظ هذه المعلومة."
       },
       organization_id: {
         label: "المؤسسة",

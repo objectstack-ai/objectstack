@@ -3464,6 +3464,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Тема",
         help: "Тема уведомления, например task.assigned, collab.mention"
       },
+      title: {
+        label: "Заголовок",
+        help: "Заголовок, с которым отправлено уведомление, или его тема, если оно отправлено без заголовка."
+      },
       payload: {
         label: "Полезная нагрузка",
         help: "Входные данные шаблона, передаваемые в каналы (title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "Ключ начального заполнения",
         help: "Определяет строку начальных данных: поля, по которым её искали, и их значения в формате JSON, например `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "ID записи",
+        help: "Запись, созданная начальными данными. Пусто, если запись с таким же ключом уже была или если она загружена до того, как это стало сохраняться."
       },
       organization_id: {
         label: "Организация",

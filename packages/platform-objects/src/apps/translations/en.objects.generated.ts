@@ -3464,6 +3464,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Topic",
         help: "Notification topic, e.g. task.assigned, collab.mention"
       },
+      title: {
+        label: "Title",
+        help: "The title the notification was sent with, or its topic when it was sent without one."
+      },
       payload: {
         label: "Payload",
         help: "Template inputs carried to channels (title/body/url/actor/source/…)"
@@ -5080,6 +5084,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       seed_key: {
         label: "Seed Key",
         help: "Identifies a row of the seed data: the fields it was matched by and their values, as JSON, for example `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "Record ID",
+        help: "The record the seed data created for the key. Empty when a record with the same key was already there, and for records loaded before this was kept."
       },
       organization_id: {
         label: "Organization",
