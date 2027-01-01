@@ -1920,7 +1920,7 @@ interface CubeScope {
    * which keep their ad-hoc members and their hint.
    */
   readonly datasetDoor?: boolean;
-  /** [#42678] Where this call's queries record whether a row restriction applied; absent when nobody asked. */
+  /** [#42678] Where this call's queries record whether a row restriction kept anything back; absent when nobody asked. */
   readonly rowRestriction?: RowRestrictionRequest;
 }
 
@@ -3983,7 +3983,7 @@ export class AnalyticsService implements IAnalyticsService {
    * "backing object unavailable" answer count nothing.
    *
    * [#42678] `options.rowRestriction` asks whether a row-level restriction
-   * applied to what the answer was computed from (`dataset-row-restriction.ts`).
+   * kept anything back from the answer, or may have (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
    *
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields

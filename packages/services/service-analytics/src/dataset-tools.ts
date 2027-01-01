@@ -800,8 +800,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // windowed in memory (`dataset-group-count.ts`); an answer neither covers
     // leaves the slot empty and the member out.
     const groupCount: GroupCountRequest = {};
-    // [#42678] Whether a row-level restriction applied to the rows behind the
-    // figures, from the scopes the service ran the query under.
+    // [#42678] Whether a row-level restriction kept anything back from the
+    // figures, or may have, from the scopes the service ran the query under.
     const rowRestriction: RowRestrictionRequest = {};
     // [#45042] A request for the option labels of the filter's fields that a
     // dimension labels and, [#45369, #45539], of those no dimension reads. A
@@ -950,7 +950,9 @@ function assertDeclaredMembers(
  * figures. The answer settles it: a grouped dimension is one of its columns.
  *
  * `scope` is `all_records` only where the service answered that no row
- * restriction applied; an unset slot is not known, so it reads restricted
+ * restriction kept anything back: none applied, or one applied only to a
+ * related object that names the groups, and the read showed it hid none of them.
+ * An unset slot is not known, so it reads restricted
  * (`dataset-row-restriction.ts`).
  */
 function composeProvenance(
