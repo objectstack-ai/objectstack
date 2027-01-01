@@ -101,6 +101,7 @@ import {
 import { positionGrantedSets } from './position-granted-sets.js';
 import type { PermissionSetAddressParsed } from '@objectstack/spec/kernel';
 import { resolveSystemWriteOrganization, type SystemWriteOrganizationDecision } from './system-write-organization.js';
+import { isUnregisteredSetting, markLocaleUnset } from './workspace-locale.js';
 import { METADATA_ACTIVATION_TABLE } from '../utils/metadata-activation-store.js';
 
 /** The transport-agnostic authorization envelope produced from a request. */
@@ -4096,7 +4097,9 @@ function putLocalizationEntry(ql: object, key: string, entry: LocalizationCacheE
  * platform default → global → tenant); falls back to direct tenant-scoped
  * `sys_setting` rows of the caller's organization only (ADR-0131 D8 — see
  * {@link localizationFallbackReach}), then the built-ins `UTC` / `en-US`.
- * Never throws.
+ * Never throws. An answer whose `en-US` nobody chose is marked so for the
+ * assembly of a request's context (`workspace-locale.ts`, #47175); this
+ * function's own answer stays the placeholder.
  *
  * The DIRECT `sys_setting` read failing outright (backend fault — table
  * missing, connection refused, etc.) is memoized for
@@ -4352,8 +4355,12 @@ async function resolveLocalizationContextUncached(
   // A settings read threw. It decides only what the answer is remembered under
   // inside a transaction ({@link failureHolderOf}).
   let settingsFailed = false;
-  const refused = (): undefined => {
+  // [#47175] The settings read failed for another reason than a setting nobody
+  // registered: a language somebody set may exist, so none is called unset.
+  let localeUnreadable = false;
+  const refused = (err: unknown): undefined => {
     settingsFailed = true;
+    localeUnreadable ||= !isUnregisteredSetting(err);
     return undefined;
   };
   try {
@@ -4391,10 +4398,10 @@ async function resolveLocalizationContextUncached(
           tzRes = many.timezone;
           localeRes = many.locale;
           currencyRes = many.currency;
-        } catch {
+        } catch (err) {
           // Settings refusal → fall through to the direct `$in` read below.
           // Not a backend fault, so it does not populate the memo (#11877).
-          refused();
+          refused(err);
         }
       } else {
         // Same rule as the batched arm above: a refused key falls through to
@@ -4409,13 +4416,15 @@ async function resolveLocalizationContextUncached(
       const locale = coerceLocale(localeRes?.value);
       const currency = coerceCurrency(currencyRes?.value);
       if (tz || locale || currency) {
-        return { value: { timezone: tz ?? 'UTC', locale: locale ?? 'en-US', currency }, backendFailed: false, probeFailed: false, settingsFailed };
+        const value: LocalizationResult = { timezone: tz ?? 'UTC', locale: locale ?? 'en-US', currency };
+        if (!localeUnreadable && (!locale || localeRes?.source === 'default')) markLocaleUnset(value, ql);
+        return { value, backendFailed: false, probeFailed: false, settingsFailed };
       }
     }
-  } catch {
+  } catch (err) {
     // Settings service unavailable → direct read. Still not a backend fault,
     // so it does not populate the memo either (#11877).
-    refused();
+    refused(err);
   }
   // [ADR-0131 D8] The organization this read may draw on — the reach the
   // settings service itself reads with (#25226): never another organization's
@@ -4453,12 +4462,15 @@ async function resolveLocalizationContextUncached(
     }
   }
   const valueOf = (k: string) => rows.find((r) => r.key === k)?.value;
+  const locale = coerceLocale(valueOf('locale'));
+  const value: LocalizationResult = {
+    timezone: coerceTimeZone(valueOf('timezone')) ?? 'UTC',
+    locale: locale ?? 'en-US',
+    currency: coerceCurrency(valueOf('currency')),
+  };
+  if (!locale && !localeUnreadable && !backendFailed && !probeFailed) markLocaleUnset(value, ql);
   return {
-    value: {
-      timezone: coerceTimeZone(valueOf('timezone')) ?? 'UTC',
-      locale: coerceLocale(valueOf('locale')) ?? 'en-US',
-      currency: coerceCurrency(valueOf('currency')),
-    },
+    value,
     backendFailed,
     probeFailed,
     settingsFailed,

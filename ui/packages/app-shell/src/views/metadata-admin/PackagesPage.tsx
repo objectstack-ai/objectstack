@@ -109,6 +109,7 @@ import { MarketplaceNotLoaded, MarketplaceRowActions } from '../../console/marke
 import { useDependencyMissingText } from '../../console/marketplace/dependencyMissing.js';
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
+import { FlowAddressesNote, type InstallAdvisories } from '../../console/marketplace/FlowAddressesNote.js';
 import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
@@ -1088,8 +1089,10 @@ export function PackagesPage() {
   // (objectstack#30326) — imported, its platform protocol range unchecked.
   // `openAddresses`: the addresses the answer says the package opens to callers
   // who are not signed in, `null` when it could not read them (objectstack#43415).
+  // `advisories`: the answer's own list, read for the flows whose short address the import ended (objectstack#44414).
   const [importMsg, setImportMsg] = React.useState<{
     kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[] | null;
+    advisories?: InstallAdvisories;
   } | null>(null);
   // objectui#12675 — every row with its Source; objectui#12790 — that Source is
   // the row's served `source`, and the marketplace slice's list only supplies
@@ -1382,6 +1385,7 @@ export function PackagesPage() {
         text: tFormat('engine.packages.import.success', locale, { id: res?.manifestId ?? manifest.id }),
         ...(protocolNote ? { protocolNote } : {}),
         openAddresses: res?.openAddresses,
+        advisories: res?.advisories,
       });
       await load();
     } catch (err: any) {
@@ -1501,6 +1505,7 @@ export function PackagesPage() {
         >
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
+          <FlowAddressesNote advisories={importMsg.advisories} />
           {importMsg.openAddresses !== undefined ? <ImportedOpenAddresses openAddresses={importMsg.openAddresses} /> : null}
         </div>
       )}

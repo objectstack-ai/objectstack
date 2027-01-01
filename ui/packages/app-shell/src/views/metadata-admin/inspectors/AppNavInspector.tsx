@@ -276,6 +276,42 @@ function useMetadataOptions(
   return state;
 }
 
+/** One identity for an object with no list view of its own. */
+const NO_VIEWS: ReadonlyArray<{ value: string; label: string }> = [];
+
+/**
+ * objectstack#46635 — the views an object declares in its own `listViews`. They
+ * are no `view` items, so the list of those never names them, while a menu
+ * entry opens one by its key (`resolveViewId`). Read from the object's served
+ * document; an object that cannot be read offers none, and a name can be typed.
+ */
+function useObjectListViewOptions(objectName: string | undefined): ReadonlyArray<{ value: string; label: string }> {
+  const client = useMetadataClient();
+  const [read, setRead] = React.useState<{ of: string; options: ReadonlyArray<{ value: string; label: string }> } | null>(null);
+  React.useEffect(() => {
+    if (!objectName) return undefined;
+    let cancelled = false;
+    void (async () => {
+      let views: unknown;
+      try {
+        views = (await client.get<{ listViews?: unknown }>('object', objectName))?.listViews;
+      } catch {
+        return;
+      }
+      if (cancelled || !views || typeof views !== 'object') return;
+      const options = Object.entries(views as Record<string, { label?: unknown } | null>).map(([key, view]) => ({
+        value: key,
+        label: typeof view?.label === 'string' && view.label && view.label !== key ? `${view.label} (${key})` : key,
+      }));
+      setRead({ of: objectName, options });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, objectName]);
+  return read && read.of === objectName ? read.options : NO_VIEWS;
+}
+
 /**
  * Why the spec refuses `keywords` as an entry's search keywords, or `null` when
  * it takes them (objectstack#39147). Judged by the spec's own declaration, the
@@ -338,6 +374,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   const targetMeta = navType && navType !== 'object' ? NAV_TYPE_TARGETS[navType].metaType : undefined;
   const targetOptions = useMetadataOptions(targetMeta, targetMeta === 'page' ? isStaticPageOption : undefined);
   const viewOptionsRaw = useMetadataOptions(navType === 'object' && objectMode === 'view' ? 'view' : undefined);
+  const ownViewOptions = useObjectListViewOptions(navType === 'object' && objectMode === 'view' ? objectName : undefined);
   // The console's own resolver for what a label-less item inherits.
   const targetLabel = useNavTargetLabel();
   const iconFieldId = React.useId();
@@ -346,13 +383,13 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   const [keywordsRefusal, setKeywordsRefusal] = React.useState<{ id: string; message: string } | null>(null);
   // Views are named `<object>.<key>` (MetadataProvider) — scope the picker
   // to the bound object instead of offering the whole workspace's views.
-  const viewOptions = React.useMemo(
-    () =>
-      objectName
-        ? viewOptionsRaw.options.filter((o) => o.value.startsWith(`${objectName}.`) || !o.value.includes('.'))
-        : viewOptionsRaw.options,
-    [viewOptionsRaw.options, objectName],
-  );
+  const viewOptions = React.useMemo(() => {
+    if (!objectName) return viewOptionsRaw.options;
+    const items = viewOptionsRaw.options.filter((o) => o.value.startsWith(`${objectName}.`) || !o.value.includes('.'));
+    // One name is offered once. The object's `open` and a view item `<object>.open`
+    // are two views, each opened by its own name.
+    return [...items, ...ownViewOptions.filter((o) => !items.some((item) => item.value === o.value))];
+  }, [viewOptionsRaw.options, ownViewOptions, objectName]);
 
   if (!hops || !node) {
     return (

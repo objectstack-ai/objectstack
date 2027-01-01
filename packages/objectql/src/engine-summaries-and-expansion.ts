@@ -54,6 +54,7 @@ import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './inser
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
 import { heldUnmoved, NEWLY_INSERTED, seemUnmoved, sumsMovedByNewLines, type ComputedParent } from './summary-unmoved-parent.js';
+import { asCallersWrite, inCallersWrite } from './callers-write.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, pendingRollUps, runAsEngineWork, runAsHookScope, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { holderIsHooked, hookCouldTell, mayRefuseToCompute, rulesCanRefuse, storesBesideTotals } from './summary-hook-scope.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
@@ -947,6 +948,10 @@ export class SummariesAndExpansionFacet {
       const keysOfAll = (rows: unknown) => (Array.isArray(rows) ? rows : rows ? [rows] : []).map(keysOf);
       owes.owe(summaryBatchKey(childObject, execCtx), { childObject, execCtx, records: keysOfAll(records), previous: keysOfAll(previous) });
       return [];
+    }
+    // [#47769] With no caller's write around it (the end of a batch, a repair) all of it is one.
+    if (!inCallersWrite(this.txStore)) {
+      return await asCallersWrite(this.txStore, false, () => SummariesAndExpansionFacet.recomputeSummaries.call(this, childObject, records, previous, execCtx, above));
     }
     // The elevation described above. Built once per call, spread from the
     // caller's context so transaction / tenant / timezone ride along.

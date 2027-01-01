@@ -85,7 +85,7 @@ describe('InlineFieldInput — structured composite values (objectui#4216)', () 
       expect(screen.getByDisplayValue('San Francisco')).toBeInTheDocument();
       expect(screen.getByDisplayValue('CA')).toBeInTheDocument();
       expect(screen.getByDisplayValue('94102')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('United States')).toBeInTheDocument();
+      expect(screen.getByLabelText('Country')).toHaveTextContent('United States');
     });
 
     it('emits a STRUCTURED OBJECT on edit, preserving the untouched sub-fields', () => {

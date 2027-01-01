@@ -3,7 +3,7 @@
 /**
  * [ADR-0171 D7] What a package was at its last sync, per server:
  * `.objectstack/sync/SERVER/ID.json`, which a project's `.gitignore` leaves
- * out. Both commands tell a change by comparing against it, and a pull merges
+ * out. A sync tells a change by comparing against it, and a pull merges
  * from it. Beside it stands the push whose end nobody saw, when there is one.
  */
 
@@ -123,3 +123,6 @@ export function noteUnfinishedPush(stateFile: string, push: UnfinishedPush | nul
 export const noCommonSync = (elsewhere: boolean): string => `The files and the server both hold this package, they differ, and ${elsewhere
   ? 'the server is not the one of the last sync: it has another database now, or an older copy of that one'
   : 'no earlier sync is recorded here'}`;
+
+/** Whose side counts is a person's to say. */
+export const NO_COMMON_SYNC_REMEDY = '`os pull --replace` takes the server\'s side, `os push --replace` that of the files.';

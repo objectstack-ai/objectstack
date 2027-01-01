@@ -15,30 +15,53 @@ export interface TimerOptions extends JobScheduleOptions {
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
+ * [#47531] Call `fire` once, at `due` (epoch ms); answers the function that
+ * stops it. A wait longer than one timer can hold is taken in parts.
+ *
+ * It is never early. A timer can wake a moment before the clock reads the due
+ * time, and a scheduled flow's dispatch key, taken from the clock, would then
+ * name the window before. It waits out the rest instead.
+ *
+ * The timer does not keep the process running, unless `keepsProcess` is set.
+ */
+export function armAt(due: number, fire: () => void, keepsProcess = false): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = (): void => {
+    timer = setTimeout(() => {
+      if (Date.now() < due) wait();
+      else fire();
+    }, Math.min(Math.max(0, due - Date.now()), MAX_TIMER_MS));
+    if (!keepsProcess) (timer as { unref?: () => void }).unref?.();
+  };
+  wait();
+  return () => clearTimeout(timer);
+}
+
+/**
  * [#47454] Tick at `countsFrom` plus one interval, plus two, and so on; answers
  * the function that stops it. The due times are fixed, so a restart, a run
  * started by hand and a second server move none of them. One that passed before
  * this call is not ticked: a start runs nothing by itself.
- *
- * A tick is never early. A timer can wake a moment before the clock reads the
- * due time, and a scheduled flow's dispatch key, taken from the clock, would
- * then name the window before. It waits out the rest instead.
+ * Each wait is {@link armAt}'s.
  */
-export function armInterval(intervalMs: number, countsFrom: number, tick: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+export function armInterval(
+  intervalMs: number,
+  countsFrom: number,
+  tick: () => void,
+  keepsProcess = false,
+): () => void {
+  let stop: () => void;
   const dueAfter = (ms: number) =>
     countsFrom + Math.max(1, Math.floor((ms - countsFrom) / intervalMs) + 1) * intervalMs;
-  const wait = (due: number): void => {
-    timer = setTimeout(() => {
-      if (Date.now() < due) return wait(due);
+  const arm = (due: number): void => {
+    stop = armAt(due, () => {
       // The next one is armed first, so a tick that cancels the job stops it.
-      wait(dueAfter(Math.max(Date.now(), due)));
+      arm(dueAfter(Math.max(Date.now(), due)));
       tick();
-    }, Math.min(Math.max(0, due - Date.now()), MAX_TIMER_MS));
-    (timer as { unref?: () => void }).unref?.();
+    }, keepsProcess);
   };
-  wait(dueAfter(Date.now()));
-  return () => clearTimeout(timer);
+  arm(dueAfter(Date.now()));
+  return () => stop();
 }
 
 /**

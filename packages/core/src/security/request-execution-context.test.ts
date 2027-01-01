@@ -394,6 +394,47 @@ describe('localization, the request locale and the session bearer', () => {
     expect(lookups).toBe(2);
   });
 
+  /** What the two rungs answer, and the ladder a request with and without a language gets (#47175). */
+  const languages = async (locale: unknown, opts: { appDefault?: unknown; settings?: unknown; requestLocale?: string; noI18n?: boolean } = {}) => {
+    const { engine } = fakeEngine();
+    (engine as Record<symbol, unknown>)[Symbol.for('objectstack.objectql.i18nServiceSource')] = () => {
+      if (opts.noI18n) throw new Error("Service 'i18n' not found");
+      return { getDefaultLocale: () => opts.appDefault ?? 'zh-CN' };
+    };
+    const settings = opts.settings ?? {
+      async get(_ns: string, key: string) {
+        return key === 'locale' ? locale : { value: key === 'timezone' ? 'UTC' : undefined, source: 'default' };
+      },
+    };
+    const ctx = await resolveRequestExecutionContext(input({
+      ql: engine, headers: keyHeaders(), localization: { settings: () => settings }, requestLocale: opts.requestLocale,
+    }));
+    return [ctx?.locale, ctx?.workspaceLocale];
+  };
+  const PLACEHOLDER = { value: 'en-US', source: 'default' };
+
+  it('[#47175] a request that names no language reads the setting somebody set, else the app\'s default, else the placeholder', async () => {
+    expect(await languages(PLACEHOLDER)).toEqual(['zh-CN', 'zh-CN']);
+    for (const source of ['env', 'global', 'tenant']) {
+      expect(await languages({ value: 'en-US', source }), source).toEqual(['en-US', 'en-US']);
+    }
+    // An i18n service answers `en` for an app that declares nothing.
+    expect(await languages(PLACEHOLDER, { appDefault: 'en' })).toEqual(['en-US', 'en-US']);
+    expect(await languages(PLACEHOLDER, { noI18n: true })).toEqual(['en-US', 'en-US']);
+    // No settings service, and no row: nobody set one.
+    expect(await languages(undefined, { settings: {} })).toEqual(['zh-CN', 'zh-CN']);
+  });
+
+  it('[#47175] a request that names a language keeps its whole ladder, the placeholder below it included', async () => {
+    expect(await languages(PLACEHOLDER, { requestLocale: 'fr-FR' })).toEqual(['fr-FR', 'en-US']);
+  });
+
+  it('[#47175] a setting nobody registered is not set; one that could not be read is not called unset', async () => {
+    const refusing = (code?: string) => ({ get: async () => { throw Object.assign(new Error('refused'), { code }); } });
+    expect(await languages(undefined, { settings: refusing('SETTINGS_UNKNOWN_NAMESPACE') })).toEqual(['zh-CN', 'zh-CN']);
+    expect(await languages(undefined, { settings: refusing() })).toEqual(['en-US', 'en-US']);
+  });
+
   it('a settings lookup that rejects reads as no service: the defaults stand', async () => {
     const { engine } = fakeEngine();
     const ctx = await resolveRequestExecutionContext(input({ ql: engine, headers: keyHeaders(), localization: { settings: () => Promise.reject(new Error('down')) } }));
