@@ -178,8 +178,11 @@
  * [#45994] MySQL's wide `bit` columns are found too, with their width, and on
  * PostgreSQL the columns that are no text. `external-bit-text.ts` says what each
  * is read for. So on PostgreSQL a filter reads the catalog of an external object too,
- * once per table and knex client, where it compares a text with a field that is no key,
- * or looks for one in any field.
+ * once per table and knex client, where it holds a text.
+ *
+ * [#47867] So does a write there, and a door that takes ids: the text a field sends to
+ * such a column is judged here ({@link assertBitTexts}), because PostgreSQL's own
+ * refusal names no column.
  */
 
 import type { Knex } from 'knex';
@@ -193,7 +196,7 @@ import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { NOT_A_BINARY_UUID, binaryUuidBytes, type BinaryForm } from './mysql-binary-uuid.js';
 import { REFUSES_UNREAD, mayBeUnread, mssqlUnread, oracleUnread, postgresUnread, type UnreadByKey } from './sql-driver-federated-number-key.js';
 import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
-import { withheldFilterError } from './sql-driver-top-level.js';
+import { NUMERIC_SCALAR_TYPES, withheldFilterError } from './sql-driver-top-level.js';
 import { changesMissing, isCut, isNoMember, mysqlMembers, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero, type NullAsZero, type RowWrite, type StoredMembers, type StoredRange, type TextLength } from './sql-driver-mysql-stored-key.js';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -356,7 +359,15 @@ function firstRefusal(values: readonly unknown[], column: KeyColumn | undefined,
 }
 
 /** What a column's type says of the values it is compared with; `undefined` when it says nothing. */
-type ColumnKind = KeyColumn | 'uuid' | 'bytes' | 'guid' | 'bits' | `bits:${number}` | undefined;
+type ColumnKind = KeyColumn | 'uuid' | 'bytes' | 'guid' | WideBits | undefined;
+
+/** [#45994] A column of more than one bit. */
+export interface WideBits {
+  /** MySQL's width, where the driver turns the column's bytes into digits itself. */
+  readonly width?: number;
+  /** [#47867] How many digits a PostgreSQL column takes, and whether it takes fewer too. Absent where the catalog gives no number. */
+  readonly takes?: { readonly digits: number; readonly fewer: boolean };
+}
 
 /** The dialects that match a column name in any case, so theirs are kept in lower case too. SQL Server's collation can say otherwise: {@link tableColumns}. */
 const ANY_CASE = new Set(['sqlite3', 'mysql', 'mssql']);
@@ -371,8 +382,8 @@ interface KeyColumns {
   readonly bytes: ReadonlySet<string>;
   /** [#46598] SQL Server's `uniqueidentifier` columns, as the catalog spells them. Its driver binds and answers their text itself. */
   readonly guids: ReadonlySet<string>;
-  /** [#45794] The `bit` columns of more than one bit of PostgreSQL and MySQL, and PostgreSQL's `bit varying` ones. MySQL's with their width. */
-  readonly bits: ReadonlyMap<string, number | undefined>;
+  /** [#45794] The `bit` columns of more than one bit of PostgreSQL and MySQL, and PostgreSQL's `bit varying` ones. */
+  readonly bits: ReadonlyMap<string, WideBits>;
   /** [#45994] PostgreSQL's columns that are no text, so that `LIKE` cannot read one. */
   readonly noText: ReadonlySet<string>;
   /** [#45981] The columns of MySQL that would take a missing value as 0, and by which statements. */
@@ -468,7 +479,9 @@ async function readPostgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): R
 
 function postgresKind(type: string, modifier: number): ColumnKind {
   // The modifier of a `bit` is its width, or -1 where a view does not say.
-  if (type === 'varbit' || (type === 'bit' && modifier > 1)) return 'bits';
+  // That of a `bit varying` is its limit, or -1 where it has none.
+  if (type === 'varbit') return modifier > 0 ? { takes: { digits: modifier, fewer: true } } : {};
+  if (type === 'bit' && modifier > 1) return { takes: { digits: modifier, fewer: false } };
   const unread = postgresUnread(type);
   if (unread === undefined) return undefined;
   if (type !== 'numeric') return { ...(type.startsWith('int') ? PG_INTEGER : PG_FLOAT), unread };
@@ -506,7 +519,7 @@ const withRange = (kind: ColumnKind, range: StoredRange | undefined): ColumnKind
 
 function mysqlKind(type: string, length: number, scale: number | string | null, declared: string): ColumnKind {
   const width = Number(/^bit\((\d+)\)/i.exec(declared)?.[1]);
-  if (width > 1) return `bits:${width}`;
+  if (width > 1) return { width };
   if (/^binary$/i.test(type) && length === 16) return 'uuid';
   if (/^(?:var)?binary$/i.test(type)) return 'bytes';
   if (/^(?:tiny|small|medium|big)?int$/i.test(type)) return MYSQL_INTEGER;
@@ -613,7 +626,7 @@ async function tableColumns(
     const uuids = new Set<string>();
     const bytes = new Set<string>();
     const guids = new Set<string>();
-    const bits = new Map<string, number | undefined>();
+    const bits = new Map<string, WideBits>();
     const noText = new Set<string>();
     const nullAsZero = new Map<string, NullAsZero>();
     const noDefault = new Set<string>();
@@ -629,13 +642,13 @@ async function tableColumns(
       if (kind === 'uuid') uuids.add(name);
       else if (kind === 'bytes') bytes.add(name);
       else if (kind === 'guid') guids.add(spelled);
-      else if (typeof kind === 'string') bits.set(name, kind === 'bits' ? undefined : Number(kind.slice('bits:'.length)));
+      else if (isWideBits(kind)) bits.set(name, kind);
       else if (kind !== undefined) numbers.set(name, kind);
     }
     // On PostgreSQL, and under a case-sensitive collation of SQL Server, a text `id`
     // may stand beside a number `ID`: each is judged by its own type under its exact
     // spelling, any other spelling by the fold.
-    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, typeof kind === 'string' ? undefined : kind);
+    for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, typeof kind === 'string' || isWideBits(kind) ? undefined : kind);
     const columns: KeyColumns = { numbers, uuids, bytes, guids, bits, noText, nullAsZero, noDefault, textLengths, members, readAt: Date.now() };
     byTable.set(key, columns);
     // [#46598] The instant order and the instant filter make this reading too, so
@@ -701,18 +714,18 @@ export function binaryFormOf(client: object, object: string, column: string): Bi
 }
 
 /** [#45994] The {@link KeyColumns.bits} of `object`, as its last prime read them; `undefined` where it has none. MySQL's are in lower case. */
-export function wideBitColumns(client: object, object: string): ReadonlyMap<string, number | undefined> | undefined {
+export function wideBitColumns(client: object, object: string): ReadonlyMap<string, WideBits> | undefined {
   const bits = readingsByClient.get(client)?.byObject.get(object)?.bits;
   return bits !== undefined && bits.size > 0 ? bits : undefined;
 }
 
 /** [#45794] What `column` of `object`, as the statement names it, holds where it is one of its {@link wideBitColumns}. */
-export function wideBitsOf(client: object, object: string, column: string): { readonly width?: number } | undefined {
+export function wideBitsOf(client: object, object: string, column: string): WideBits | undefined {
   const bits = wideBitColumns(client, object);
   if (bits === undefined) return undefined;
   const any = ANY_CASE.has(dialectOf(client));
   const name = [column, unqualified(column)].map((spelled) => (any ? spelled.toLowerCase() : spelled)).find((spelled) => bits.has(spelled));
-  return name === undefined ? undefined : { width: bits.get(name) };
+  return name === undefined ? undefined : bits.get(name);
 }
 
 /** [#45994] Whether `column` of `object`, as the statement names it, is one of its {@link KeyColumns.noText}, as its last prime read them. */
@@ -755,8 +768,7 @@ const holdsKey = (shapes: SqlDriver['valueShapeFields'] | undefined, object: str
  * `$null` and of `$exists` is no value of the column, and adds nothing.
  * [#46821] A value a number key could refuse is added for a key alone, and not under
  * the platform's mark, which `platform` says of the node's ancestors.
- * [#45994] On PostgreSQL a text that is compared with a field that is no key, and the
- * text of a pattern operator, add the object, and no suspect.
+ * [#45994] On PostgreSQL every text adds the object, and no suspect.
  */
 function collectSuspectObjects(
   node: unknown, object: string, dialect: string, out: Suspects, shapes: KeyColumnHost['valueShapeFields'], field?: string, platform = false,
@@ -766,7 +778,7 @@ function collectSuspectObjects(
     if (mark !== null) platform = mark === 'policy';
     if (platform) platformNodes.add(node);
   }
-  if (typeof node === 'string' && dialect === 'postgresql' && !holdsKey(shapes, object, field)) suspectsOf(out, object);
+  if (typeof node === 'string' && dialect === 'postgresql') suspectsOf(out, object);
   if (
     asksForTypes(node, dialect) || (typeof node === 'boolean' && dialect === 'postgresql') ||
     (!platform && mayBeUnread(node, dialect) && holdsKey(shapes, object, field))
@@ -971,6 +983,51 @@ export async function assertExactRowKeys(
   const related = Object.keys(shapes).filter((field) => field !== 'id' && REFERENCE_VALUE_TYPES.has(String(shapes[field]?.type)));
   const sent = ['id', ...related].map((field): [string, unknown[]] => [field, rows.map((row) => (row as Record<string, unknown> | null | undefined)?.[field])]);
   await assertExactValues(host, object, sent, 'stored', options, write);
+  await assertBitTexts(host, object, rows, options);
+}
+
+/**
+ * [#47867] Refuse a row that sends a PostgreSQL column of several bits anything but
+ * as many 0s and 1s as it takes, naming the field: what `writtenBits` does on MySQL.
+ * A field declared a yes/no or a number is left to the database, as there.
+ */
+async function assertBitTexts(
+  host: KeyDoorHost & { readonly valueShapeFields: SqlDriver['valueShapeFields'] },
+  object: string,
+  rows: readonly unknown[],
+  options?: DriverOptions,
+): Promise<void> {
+  const { client } = host.getBuilder(object) as Knex.QueryBuilder;
+  if (dialectOf(client) !== 'postgresql' || host.physicalTableByObject[object] === undefined || host.ownsTableOf?.(object)) return;
+  const findings = (columns: KeyColumns | undefined): KeyFinding[] => {
+    if (columns === undefined || columns.bits.size === 0) return [];
+    const found = new Map<string, KeyFinding>();
+    for (const row of rows) {
+      for (const [field, value] of Object.entries((row ?? {}) as Record<string, unknown>)) {
+        if (value === null || value === undefined || value instanceof Uint8Array || found.has(field)) continue;
+        const type = String(host.valueShapeFields[object]?.[field]?.type ?? '');
+        if (type === 'boolean' || type === 'toggle' || NUMERIC_SCALAR_TYPES.has(type)) continue;
+        const bits = columns.bits.get(unqualified(host.remoteColumn(object, field, field)));
+        if (bits === undefined || takesBits(bits, value)) continue;
+        const { digits, fewer } = bits.takes ?? {};
+        found.set(field, {
+          field, code: 'invalid_format',
+          message: `${field} is not ${digits === undefined ? 'a text of binary digits' : `${fewer ? 'at most ' : ''}${digits} binary digits`}. ` +
+            'Its database column holds bits, and it is written the way it reads: as a text of 0s and 1s.',
+        });
+      }
+    }
+    return [...found.values()];
+  };
+  // A refusal reads an old reading again first: the column may have been changed since.
+  const refused = findings(await keyColumnsOf(host, object, options, (held) => findings(held).length > 0));
+  if (refused.length > 0) throw keyRefusal(object, refused);
+}
+
+/** Whether `value` is a text a PostgreSQL column of these bits stores as it is written. */
+export function takesBits({ takes }: WideBits, value: unknown): boolean {
+  return typeof value === 'string' && /^[01]*$/.test(value)
+    && (takes === undefined || value.length === takes.digits || (takes.fewer && value.length < takes.digits));
 }
 
 /** Judge the values `sent` for each field against that field's column, and refuse every field that has one it must not be given. */
@@ -988,7 +1045,7 @@ async function assertExactValues(
   const dialect = dialectOf((host.getBuilder(object) as Knex.QueryBuilder).client);
   // [#46598] Read before the write, because a refused one can ask nothing any more.
   if (dialect === 'oracle' && use === 'stored') await federatedColumnTypes(host.getBuilder(object) as Knex.QueryBuilder, dialect, options);
-  const reads = dialect === 'mysql' || (dialect === 'mssql' && use === 'stored');
+  const reads = dialect === 'mysql' || dialect === 'postgresql' || (dialect === 'mssql' && use === 'stored');
   if (!reads && !sent.some(([, values]) => values.some((value) => asksForTypes(value, dialect) || (use === 'compared' && mayBeUnread(value, dialect))))) return;
   const judged = (columns: KeyColumns | undefined): KeyFinding[] => findingsOf(host, object, sent, use, dialect, columns, write, options);
   // [#45981] A refusal of a row on MySQL says to change the column, so it ends once that is done.
@@ -1057,6 +1114,8 @@ function findingsOf(
   }
   return findings;
 }
+
+const isWideBits = (kind: ColumnKind): kind is WideBits => typeof kind === 'object' && !('whole' in kind);
 
 interface KeyFinding { field: string; code: FieldErrorCode; message: string }
 

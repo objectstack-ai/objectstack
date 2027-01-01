@@ -125,14 +125,37 @@ for (const cell of LIVE_DIALECT_CELLS) {
         expect(await driver.findOne(TABLE, { where: { id: 'w' } } as DriverQuery)).toMatchObject({ mask: '000000000110', eight: '00000110', huge: LONG });
         await driver.update(TABLE, 'w', { eight: '10000000' });
         expect(await value()).toBe(128);
-        // An empty text is refused on PostgreSQL too, but as a server fault: `writeValueRefusal` does not know it yet.
-        for (const wrong of ['5', '101', '000000101', 5, ...(isPostgres ? [] : [''])]) {
-          await expect(driver.update(TABLE, 'w', { eight: wrong }), String(wrong)).rejects.toMatchObject({ status: 400 });
+        for (const wrong of ['5', '101', '000000101', 5, '', 'B1', 'x05', 'b00000101', ' 0000101', '0000010１']) {
+          const refused = { status: 400, message: expect.stringContaining('eight') };
+          await expect(driver.update(TABLE, 'w', { eight: wrong }), String(wrong)).rejects.toMatchObject(refused);
+          // Beside other values that are only 0s and 1s, which are not the ones at fault.
+          await expect(driver.update(TABLE, 'w', { eight: wrong, mask: '000000000111', one: true }), String(wrong)).rejects.toMatchObject(refused);
+          await expect(driver.create(TABLE, { id: 'v', eight: wrong }), String(wrong)).rejects.toMatchObject(refused);
+          await expect(driver.upsert(TABLE, { id: 'v', eight: wrong }, ['id']), String(wrong)).rejects.toMatchObject(refused);
+          await expect(driver.bulkCreate(TABLE, [{ id: 'u', eight: '00000001' }, { id: 'v', eight: wrong }]), String(wrong)).rejects.toMatchObject(refused);
+          await expect(driver.updateMany(TABLE, { where: { id: 'w' } } as DriverQuery, { eight: wrong }), String(wrong)).rejects.toMatchObject(refused);
+          await expect(driver.bulkUpdate(TABLE, [{ id: 'w', data: { eight: wrong } }]), String(wrong)).rejects.toMatchObject(refused);
         }
+        expect(await ids({ id: { $in: ['u', 'v', 'w'] } })).toEqual(['w']);
         expect(await value()).toBe(128);
         await driver.update(TABLE, 'w', { eight: null });
         expect((await driver.findOne(TABLE, { where: { id: 'w' } } as DriverQuery) as Row).eight).toBeNull();
         await driver.delete(TABLE, 'w');
+      });
+
+      it.runIf(isPostgres)('a `bit varying` takes fewer digits and an empty text, and nothing it would spell in another way', async () => {
+        await driver.create(TABLE, { id: 'l', loose: '' });
+        const loose = async () => ((await driver.findOne(TABLE, { where: { id: 'l' } } as DriverQuery)) as Row).loose;
+        expect(await loose()).toBe('');
+        for (const held of ['1', '00000101']) {
+          await driver.update(TABLE, 'l', { loose: held });
+          expect(await loose()).toBe(held);
+        }
+        for (const wrong of ['000000001', 'x05', 'b101', '2', 101]) {
+          await expect(driver.update(TABLE, 'l', { loose: wrong }), String(wrong)).rejects.toMatchObject({ status: 400, fields: [{ field: 'loose' }] });
+        }
+        expect(await loose()).toBe('00000101');
+        await driver.delete(TABLE, 'l');
       });
 
       it('opens, changes and deletes a record keyed by bits', async () => {
@@ -147,6 +170,25 @@ for (const cell of LIVE_DIALECT_CELLS) {
           await driver.create(KEYED, { id: '00000101', name: 'five' });
           expect(await driver.findOne(KEYED, { where: { id: '00000101' } } as DriverQuery)).toMatchObject({ id: '00000101', name: 'five' });
           expect(await driver.update(KEYED, '00000101', { name: 'V' })).toMatchObject({ id: '00000101', name: 'V' });
+          // A text that is no key of it finds no row, whether or not this client has read the column types yet.
+          for (const wrong of ['5', '101', 'abc', 'x05', '']) {
+            const fresh = new SqlDriver({ ...cell.config(), schemaMode: 'external' } as never);
+            try {
+              await fresh.registerExternalObject({
+                name: KEYED, external: { remoteName: KEYED, writable: true }, fields: { id: { type: 'text' }, name: { type: 'text' } },
+              } as never);
+              for (let round = 0; round < 2; round++) {
+                expect(await fresh.find(KEYED, { where: { id: wrong } } as DriverQuery), wrong).toEqual([]);
+                expect(await fresh.find(KEYED, { where: { id: { $in: [wrong, '00000101'] } } } as DriverQuery), wrong).toHaveLength(1);
+              }
+            } finally {
+              await fresh.disconnect();
+            }
+            expect(await driver.update(KEYED, wrong, { name: 'no' }), wrong).toBeNull();
+            expect(await driver.delete(KEYED, wrong), wrong).toBe(false);
+            await driver.bulkDelete(KEYED, [wrong]);
+            await expect(driver.create(KEYED, { id: wrong, name: 'no' }), wrong).rejects.toMatchObject({ status: 400 });
+          }
           await driver.delete(KEYED, '00000101');
           expect(await driver.find(KEYED, {} as DriverQuery)).toEqual([]);
         } finally {
