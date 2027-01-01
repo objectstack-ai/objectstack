@@ -36,10 +36,11 @@
  *
  * The other readers of the same ladder keep their own code because each
  * answers a different question: a request that names no language asks it where
- * its context is assembled (`security/workspace-locale.ts`), the auth mail binds the workspace's setting at
- * boot and on change, the notification text reads the recipient first, and the
- * seed load reads the installing user between the two rungs. The seed load's
- * rung 1 IS this one and calls {@link readOrganizationLocaleSetting}.
+ * its context is assembled (`security/workspace-locale.ts`), the auth mail
+ * binds the workspace's setting at boot and on change, the notification text
+ * reads the recipient first, and the seed load reads the installing user
+ * between the two rungs. The seed load's rung 1 IS this one and calls
+ * {@link readOrganizationLocaleSetting}.
  */
 
 import { appDefaultLocale, isUnregisteredSetting } from './security/workspace-locale.js';
