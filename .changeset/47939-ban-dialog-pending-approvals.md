@@ -1,9 +1,9 @@
 ---
-'@objectstack/core': minor
-'@objectstack/rest': minor
-'@objectstack/client': minor
-'@object-ui/app-shell': minor
-'@object-ui/i18n': minor
+'@objectstack/core': patch
+'@objectstack/rest': patch
+'@objectstack/client': patch
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
 ---
 
 feat(core,rest,client,app-shell): the ban dialog counts the approval requests waiting on the person and can hand them over
