@@ -44,6 +44,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { objectNotFoundError } from '@objectstack/core';
 import { judgeWhereAdmission } from './engine-top-level.js';
 import { statedDefinitionLookup } from './stated-object-definitions.js';
+import { authoredPackageDatasource } from './package-datasource-placement.js';
 import { ObjectQL } from './engine.js';
 
 /**
@@ -274,7 +275,10 @@ export class SecretsAndRoutingFacet {
     const owner = this._registry.getObjectOwner(fqn);
     if (owner?.packageId) {
       const manifest = this.manifests.get(owner.packageId);
-      const packageDatasource = manifest?.defaultDatasource;
+      // A package created at runtime is in the registry alone: `package-datasource-placement.ts` says what of it follows.
+      const packageDatasource = manifest
+        ? manifest.defaultDatasource
+        : authoredPackageDatasource(this._registry, owner.packageId, fqn);
       if (packageDatasource && packageDatasource !== 'default'
         && (this.drivers.has(packageDatasource) || this.packageDefaultRefuses(packageDatasource, manifest))) {
         return { datasource: packageDatasource, via: 'package', packageId: owner.packageId };

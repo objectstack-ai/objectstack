@@ -72,6 +72,7 @@ export const PACKAGE_MANIFEST_SERVED_KEYS: readonly string[] = [
 export const PACKAGE_RECORD_SERVED_KEYS: readonly string[] = [
   'manifest', 'source', 'status', 'enabled', 'installedAt', 'updatedAt', 'installedVersion', 'previousVersion',
   'statusChangedAt', 'errorMessage', 'upgradeHistory', 'registeredNamespaces', 'writable', 'disableable',
+  'defaultDatasourceNotFollowed',
 ];
 
 /** The platform's own annotations, on a record and on a manifest alike. */

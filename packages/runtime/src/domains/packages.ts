@@ -435,6 +435,8 @@ const INSTALLED_PACKAGE_RESPONSE_FIELDS = [
     // says which value is a credential (`package-manifest-redaction.ts`).
     'upgradeHistory',
     'registeredNamespaces',
+    // Where the package's `defaultDatasource` is not followed: the engine writes it on the record.
+    'defaultDatasourceNotFollowed',
 ] as const;
 
 /**

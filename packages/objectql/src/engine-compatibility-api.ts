@@ -54,6 +54,7 @@ import type { IntrospectedSchema as SpecIntrospectedSchema } from '@objectstack/
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { RUNTIME_COMPATIBILITY_PACKAGE_ID } from '@objectstack/core';
 import { isFederatedObject } from './federated-object.js';
+import { settlePackageDatasource } from './package-datasource-placement.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -227,6 +228,9 @@ export async function syncObjectSchema(
   // The storage layer's object, as {@link syncSchemas} reads it.
   const obj = this._registry.getStorageObject(objectName) as any;
   if (!obj) return;
+  // Before its table is made: does it follow the default datasource of a package created at runtime?
+  const owner = this._registry.getObjectOwner(obj.name)?.packageId;
+  if (owner) await settlePackageDatasource(this._registry, owner, { except: obj.name });
   const driver = this.getDriverForObject(objectName);
   if (!driver) return;
   // Federated (external) object (ADR-0015): register read metadata WITHOUT DDL

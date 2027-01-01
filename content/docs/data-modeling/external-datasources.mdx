@@ -545,6 +545,22 @@ the package, or change the rule or the objects that name it. `DELETE /api/v1/met
 answers with the same status, code and sentence: the number of objects and the package, without the
 list of objects.
 
+**A package created in Studio or through `POST /api/v1/packages`** follows the same table, unless
+records of it are in the main database already. Nothing moves them, so:
+
+- while none of its objects has a record there, all of them are in the datasource it names, whichever
+  of the two you create first;
+- once one has, and the datasource holds none of the package's records, all of them stay in the main
+  database. The package's answer carries `defaultDatasourceNotFollowed` with the datasource, the
+  objects and a sentence on what to do, and the server log says the same;
+- when both hold records of the package, each object stays where its own are. An object with records
+  in both is read from the datasource, and the log names it.
+
+To make such a package use its datasource, move the records there, remove them from the main
+database and restart. Installing the package again with another `defaultDatasource`, or without one,
+changes it only while the datasource it has now holds no records of the package. Until then the
+package keeps the one it has, and its answer says so.
+
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is
 switched off in Setup, they stay in the main database. While it is still connecting, or an edit
