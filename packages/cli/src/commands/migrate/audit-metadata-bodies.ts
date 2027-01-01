@@ -218,8 +218,9 @@ export default class MigrateAuditMetadataBodies extends Command {
       // the refusal of a table that is not there reads as no rows
       // (`absentTableReads`). Believing the measurement would skip the very rows
       // this command exists to reach.
-      // ⛔ Only a table that is MEASURED absent: any other refused read is
-      // still counted in `failures` and still exits non-zero.
+      // ⛔ Only a table that is MEASURED absent or, where the boot skipped the
+      // schema sync and measured none, one whose read is refused as a missing
+      // table (`whereUnmeasured`): any other refused read is still counted in `failures` and still exits non-zero.
       const reads = absentTableReads(stack, (object) => engine.getObject(object), { whereUnmeasured: true });
       const readView: Pick<IObjectQLEngine, 'find' | 'findOne' | 'update'> = {
         find: (object, query, options) => reads.rows(object, () => engine.find(object, query, options)),

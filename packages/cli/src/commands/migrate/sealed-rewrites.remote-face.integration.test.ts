@@ -1,5 +1,4 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 180 — with a sqld binary: a sealing pass in one child, then the built CLI twenty times, 120 s here on a shared machine; CI has no sqld and skips it
 
 /**
  * [#47324] The runs that rewrite sealed rows (`lifecycle.seal`, ADR-0154 D7)

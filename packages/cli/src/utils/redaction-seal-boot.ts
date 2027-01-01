@@ -51,8 +51,9 @@ export function skippedSyncOfSealedRewrite(stack: { schemaSync?: string }, apply
   const work = 'creates a table or column that is missing and rewrites a date and time stored in an older spelling to the same instant';
   return 'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back. '
     + (apply
-      ? `Before its first rewrite this run brings ${tables} up to date: it ${work}. The counts leave that out.`
-      : `This dry run writes nothing. --apply first brings ${tables} up to date: it ${work}. The counts leave that out.`);
+      ? `Once it holds the audit seal lock, and before its first rewrite, this run brings ${tables} up to date: it ${work}. The counts leave that out.`
+      : `This dry run writes nothing. --apply first brings ${tables} up to date: it ${work}. The counts leave that out. `
+        + 'A column the database lacks can end this dry run with an error.');
 }
 
 interface SyncingEngine {

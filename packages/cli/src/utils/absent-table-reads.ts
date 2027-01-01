@@ -17,7 +17,8 @@ import type { SecretReferenceEngineLike } from './secret-reference-union.js';
  * does not exist stores nothing, so the true answer to a read of it is no rows.
  *
  * This is the one place a door asks. It wraps {@link SchemaStack.tableAbsent}:
- * ⛔ it recognises no refused read of an ordinary table, so a table that exists
+ * ⛔ on a boot that measured its tables it recognises no refused read of an
+ * ordinary table (for one that did not, see the last section), so a table that exists
  * but lacks a column (`add_columns`), or any other refused read, is still issued
  * and still reported as it always was. A write mode that
  * boots plain measures nothing, so every read is real there.
