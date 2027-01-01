@@ -14,7 +14,7 @@ Metadata-protocol: none
 BREAKING for writes that used to be accepted. Each of these now answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding that gives counts and no value, and `force` does not lift it:
 
 - **publishing a draft** whose new `unique` the records repeat by then. Before, the draft went live and the rule was not enforced. The draft stays a draft. Publishing a package checks all its drafts before it writes: one such draft fails the publish, none of the others is published, and the answer names the draft. A draft that makes nothing unique is published as before;
-- **a new unique field with a constant `defaultValue`** on an object with two records or more, because the database writes that one value into all of them;
+- **a new unique field with a constant `defaultValue`** when two records would share the key: two records of one organization, or any two under `'global'` or on an object without an organization column. The database writes that one value into all of them;
 - **a field renamed with `renamedFrom` and made unique in the same save** when the old column repeats values. A rename that keeps a unique rule it already had is saved as before.
 
 To go through: change or delete the repeated records first, or take the unique rule out of the save or the draft. For the constant default, save the field without `unique`, give the records different values, then make it unique.

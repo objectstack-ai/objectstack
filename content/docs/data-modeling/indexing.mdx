@@ -77,9 +77,10 @@ with values in the stored records:
 - a field renamed with [`renamedFrom`](/docs/data-modeling/fields) and made
   unique: it takes over the old column's values, so those are read;
 - a new unique field with a constant `defaultValue`: every stored record gets
-  that same value, so the save is refused when the object has two records or
-  more. Save the field without `unique` first, give the records different
-  values, then make it unique.
+  that same value, so the save is refused when two records would share the key:
+  two records of one organization, or any two under `'global'` or on an object
+  without an organization column. Save the field without `unique` first, give
+  the records different values, then make it unique.
 
 **A draft is checked when it is saved and again when it is published.** Records
 may have repeated the value in between: the publish then answers the same `409`

@@ -585,7 +585,9 @@ export interface UniqueRuleNotInForce {
  * database does not keep now, because stored rows repeat the key: what an
  * install names, asked AFTER its schema sync. `declaration` is what the
  * installed package declares (an object's body, or an extension's), so a rule
- * somebody else declared on the object is not named.
+ * somebody else declared on the object is not named. An unmanaged copy hands
+ * over the whole object as it is served under its new name, so every rule on
+ * that object is asked, whoever declared it.
  *
  * One reading for the object, and one more per rule only when that one found a
  * conflict. Empty for an object without a unique rule, for one whose table
