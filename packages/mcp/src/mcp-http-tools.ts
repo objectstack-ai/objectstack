@@ -1234,7 +1234,7 @@ async function actionDetails(
       return row;
     });
     const refusedFaces = faced.refusedFaces.filter((r) => indexes.some((i) => visible[i].face === r.face));
-    return compactResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
+    return textResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
   }
   const where = (objectName !== undefined ? ` on object "${objectName}"` : '')
     + (namespace !== undefined ? ` in namespace "${namespace}"` : '');
@@ -1244,11 +1244,6 @@ async function actionDetails(
     message: `list_actions lists no action${name !== undefined ? ` named "${name}"` : ''}${where} for you. `
       + 'Call it with no arguments for every action you may run.',
   });
-}
-
-/** A tool answer in compact JSON, for an answer whose size is what it is judged by. */
-function compactResult(value: unknown) {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
 }
 
 function textResult(value: unknown) {
@@ -3436,9 +3431,10 @@ function withWithheldFields(value: unknown, withheld: readonly string[]): unknow
   return { result: value, ...member };
 }
 
+/** A tool answer's text: JSON with no indentation, which a client would pay for and no reader needs. */
 function jsonText(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2);
+    return JSON.stringify(value);
   } catch {
     return String(value);
   }
@@ -5873,7 +5869,7 @@ export function registerActionTools(
         }
         // [ADR-0150 D6, Q3] A face two listed actions derive is refused once.
         const faced = faceListOfActions(visible);
-        return compactResult({
+        return textResult({
           ...(faced.actions.length > 0 ? { note: SHORT_LIST_NOTE } : {}),
           actions: shortActionRows(faced.actions),
           totalCount: faced.actions.length,
