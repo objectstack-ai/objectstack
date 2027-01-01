@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 132 |
-| Object name statically decidable | 77 |
-| Object name chosen at run time | 55 |
+| Write call sites | 134 |
+| Object name statically decidable | 78 |
+| Object name chosen at run time | 56 |
 | Object name spelled inline | 50 |
-| Object name spelled through a `const` | 27 |
+| Object name spelled through a `const` | 28 |
 | Object name is an `object: string` parameter | 4 |
-| Object name is some other run-time expression | 51 |
-| Against a tenancy-enabled object | 74 |
+| Object name is some other run-time expression | 52 |
+| Against a tenancy-enabled object | 75 |
 | Against an object declaring tenancy off | 3 |
 | Threading a tenant context | 83 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
-| Options argument unreadable | 32 |
-| …and decidably tenancy-enabled | 16 |
+| Options argument unreadable | 34 |
+| …and decidably tenancy-enabled | 17 |
 | Threading a decidably elevated (`isSystem`) context | 55 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 60 |
-| Receiver carried a readable engine type | 100 |
+| Threading a context of undecidable elevation | 62 |
+| Receiver carried a readable engine type | 102 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -83,7 +83,8 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/demo-staff.ts` | `insert` | `sys_user_position` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/dev-seed-credential-retirement.ts` | `delete` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/dev-seed-credential.ts` | `update` | `SystemObjectName.USER` | undecidable | elevated | 1 |
-| `packages/plugins/plugin-auth/src/directory-remembered-ids.ts` | `delete` | `VERIFICATION` | undecidable | options unreadable | 2 |
+| `packages/plugins/plugin-auth/src/directory-remembered-ids.ts` | `insert` | `sys_audit_log` | enabled | options unreadable | 1 |
+| `packages/plugins/plugin-auth/src/directory-remembered-ids.ts` | `delete` | `VERIFICATION` | undecidable | options unreadable | 3 |
 | `packages/plugins/plugin-auth/src/directory-remembered-ids.ts` | `insert` | `VERIFICATION` | undecidable | options unreadable | 1 |
 | `packages/plugins/plugin-auth/src/ensure-default-organization.ts` | `insert` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/ensure-default-organization.ts` | `update` | `sys_member` | enabled | elevated | 1 |
