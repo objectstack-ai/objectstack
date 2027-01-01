@@ -11,7 +11,8 @@ export const entry: SemanticMigration = {
   replacement:
     'Give the selector another snake_case id, such as `active_data`, and write the new id wherever a navigation entry '
     + 'reads the selector\'s value: `{data}` becomes `{active_data}` in `recordId`, in `filters` values and in `params` '
-    + 'values. ⛔ Leave `{data}` as it is on an entry that declares its own `dataSource`.',
+    + 'values. ⛔ Leave `{data}` as it is in the `recordId` of an entry that declares its own `dataSource`. In an `object` '
+    + 'entry\'s `filters` and a `page` entry\'s `params` it is refused, with a `dataSource` or without one.',
   reason:
     "A selector's value is read in navigation entries as `{ID}`, and `{data}` already names the value an entry's own "
     + '`dataSource` selects. With a selector of that id, one spelling had two meanings, decided by whether the entry '
@@ -20,8 +21,8 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'No app declares a context selector with the id `data`, and `os validate` reports no issue at '
     + '`apps[].contextSelectors[].id`. After renaming, no navigation entry without a `dataSource` still writes '
-    + '`{data}` in `recordId`, `filters` or `params`: only the `recordId` spelling is refused, and a `{data}` left in '
-    + 'the other two resolves to nothing. Every other selector id parses byte-identically to before. Census at the '
+    + '`{data}` in `recordId`, `filters` or `params`: it is refused in `recordId`, in an `object` entry\'s `filters` and in '
+    + 'a `page` entry\'s `params` (see `nav-item-filters-params-data-refused`), and resolves to nothing elsewhere. Every other selector id parses byte-identically to before. Census at the '
     + 'time of the change: no app in this repository or in HotCRM declares a selector with that id.',
   relevantWhen: { kind: 'stack-declares', keys: ['apps'] },
 };

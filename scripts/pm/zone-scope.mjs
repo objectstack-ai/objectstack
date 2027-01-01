@@ -18,8 +18,8 @@
  *
  * ## The three spellings
  *
- *   scope record   a comment on the seat's seat post (any repository — the cloud seat post lives in
- *                  objectstack-ai/cloud), first line the seat's signature, then three keyed lines:
+ *   scope record   a comment on the seat's seat post (any repository — an application repository's seat post
+ *                  lives in that repository), first line the seat's signature, then three keyed lines:
  *                    `Zone scope: ZONE`
  *                    `Scope-words: 「the maintainer's verbatim words」 — where he said them`
  *                    `Scope-match: TOKEN TOKEN …`

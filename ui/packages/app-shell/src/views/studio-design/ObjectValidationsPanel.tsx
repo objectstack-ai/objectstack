@@ -62,10 +62,11 @@
  * Why the panel and not the pillar's hold: the pillar holds a draft its write
  * guard would refuse (`objectHeldEdit` in `metadataError.ts`) and routes "Show
  * me" to a field. A rule that has never been written is not an edit of that
- * draft, and nothing it needs lives in the draft yet. The known cost, which the
- * pillar's hold does not have: leaving the Rules view, or the object, before the
- * rule has a condition drops it, and Publish does not wait for it (it was never
- * in the draft, and the line says it is not saved).
+ * draft, and nothing it needs lives in the draft yet. So leaving the Rules view,
+ * or the object, before the rule is complete drops it; the panel registers it
+ * with the shell's leave guard (`chrome/unsavedEdits.ts`), which asks first
+ * (objectstack#46635). Publish does not wait for it (it was never in the draft,
+ * and the line says it is not saved).
  *
  * A `state_machine` rule also waits for a starting state while the publish door
  * would refuse it without one (`owesStartingStates` in `stateMachineEntry.ts`).
@@ -145,6 +146,7 @@ import { ruleTypeBadgeLabel } from './ruleTypeBadge.js';
 import { StartingStatesField } from './StartingStatesField.js';
 import { TransitionsField } from './TransitionsField.js';
 import { owesStartingStates, useHeldRuleEdits } from './stateMachineEntry.js';
+import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 
 /** objectstack#39661 — the selection key of a package rule is its name behind this prefix, never a rule name's spelling. */
 const PACKAGE_RULE_KEY = 'package:';
@@ -1029,6 +1031,10 @@ export function ObjectValidationsPanel({
   const [unsaved, setUnsaved] = React.useState<ValidationRuleDraft[]>([]);
   // Edits of the draft's own rules kept back until they name a starting state.
   const { shown: shownRules, held: heldEdits, hold: holdEdit, drop: dropHeldEdit } = useHeldRuleEdits(rules);
+  // objectstack#46635 — both live in this panel alone, so the menu, another tab,
+  // the close button and a reload ask before they are dropped.
+  const holdsEdits = unsaved.length > 0 || rules.some((r) => heldEdits.has(r.name ?? ''));
+  useRegisterUnsavedEdits(holdsEdits, t('engine.edit.unsavedLeaveConfirm', locale), true);
   // objectstack#39471 — the package's rules, read-only, and the names they hold.
   const locked = React.useMemo(() => readRules(packageRules), [packageRules]);
   const lockedNames = React.useMemo(() => new Set(locked.map((r) => r.name ?? '')), [locked]);

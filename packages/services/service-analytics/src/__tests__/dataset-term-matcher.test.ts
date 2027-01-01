@@ -12,7 +12,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { normalizeDatasetTerm } from '@objectstack/spec/ui';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import type { AnalyticsService } from '../analytics-service.js';
-import { findDatasetTermCandidates, matchDatasetTerms } from '../dataset-term-matcher.js';
+import { findDatasetTermCandidates, isNearDatasetTerm, matchDatasetTerms, readDatasetTerms } from '../dataset-term-matcher.js';
 
 const members = {
   dimensions: [
@@ -74,7 +74,8 @@ describe('matchDatasetTerms', () => {
 /**
  * [#34763, ADR-0149 D3 amendment note] `list_datasets.candidates`: the
  * members offered for a term with no hit anywhere. Near is containment either
- * way after the same normalization, both sides at least two code points; the
+ * way after the same normalization, on whole words in a script that spaces
+ * them (the last suite of this file), both sides at least two code points; the
  * order is the listing order and the cap is the spec's.
  */
 describe('findDatasetTermCandidates', () => {
@@ -524,5 +525,118 @@ describe('[#38953] a phrase near nothing by itself is read again without its tot
         { term: 'balance', dataset: 'receivables_aging', member: 'measures.outstanding_balance' },
       ]);
     });
+  });
+});
+
+/**
+ * [#47687] "Near" does not look inside a word. "accounts receivable" holds the
+ * letters of `Counts` and was offered the number of stock counts; "still to
+ * deliver", cut at "to", was offered every measure with "still" in it, inside
+ * "Standstills" too. Containment now holds on whole words in the scripts that
+ * space them, a plain plural apart, and is what it was in the ones that do not.
+ */
+describe('[#47687] a term is near a target on whole words, and never by a filler word alone', () => {
+  const one = (label: string, over: Record<string, unknown> = {}) => ({
+    name: 'd', dimensions: [], measures: [{ name: 'm_1', label, ...over }],
+  });
+  /** Whether `term` is offered the one measure labelled `label`. */
+  const near = (term: string, label: string) => findDatasetTermCandidates([term], [one(label)]).length === 1;
+
+  const STOCK_COUNTS = { name: 'stock_counts', dimensions: [], measures: [{ name: 'count_total', label: 'Counts', synonyms: ['stock counts'] }] };
+  const MACHINES = {
+    name: 'machines',
+    dimensions: [],
+    measures: [
+      { name: 'machines_still', label: 'Machines Standing Still' },
+      { name: 'standstill_events', label: 'Standstills' },
+      { name: 'open_orders', label: 'Open', synonyms: ['still open'] },
+    ],
+  };
+
+  it('the card: "accounts receivable" and "still to deliver" are offered nothing', () => {
+    expect(findDatasetTermCandidates(['accounts receivable', 'still to deliver'], [STOCK_COUNTS, MACHINES])).toEqual([]);
+    // The controls: the words themselves, and a phrase that holds them whole.
+    expect(findDatasetTermCandidates(['count', 'counts of the week', 'standstill'], [STOCK_COUNTS, MACHINES])).toEqual([
+      { term: 'count', dataset: 'stock_counts', member: 'measures.count_total' },
+      { term: 'counts of the week', dataset: 'stock_counts', member: 'measures.count_total' },
+      { term: 'standstill', dataset: 'machines', member: 'measures.standstill_events' },
+    ]);
+  });
+
+  it('inside a word is not near, whichever side holds the other and at either end', () => {
+    for (const [term, label] of [
+      ['accounts receivable', 'Counts'], ['count', 'Accounts'],
+      ['deadlines missed', 'Lines'], ['line', 'Pipeline value'],
+      ['rate', 'Separate lots'], ['art', 'Parts'], ['order', 'Borders crossed'],
+      ['заказ', 'Перезаказы'], ['2026', 'FY20261'],
+    ]) expect(near(term, label), `${term} ~ ${label}`).toBe(false);
+    // A later place in the same text is still found.
+    expect(near('count', 'Account count')).toBe(true);
+  });
+
+  it('whole words are near in both directions, across any separator', () => {
+    for (const [term, label] of [
+      ['sales orders', 'Orders'], ['orders', 'Sales orders'], ['order', 'Work-order cost'],
+      ['customer', "Customer's balance"], ['q1', 'Q1/Q2 revenue'], ['заказы', 'Новые заказы'],
+    ]) expect(near(term, label), `${term} ~ ${label}`).toBe(true);
+  });
+
+  it('a plain plural ending is no other word, and no other ending is allowed', () => {
+    for (const [term, label] of [
+      ['booking', 'Bookings'], ['bookings', 'Booking'], ['contract amounts', 'Contract amount'],
+      ['account', 'Accounts receivable'], ['box', 'Boxes'], ['branch', 'Branches opened'], ['address', 'Addresses'],
+    ]) expect(near(term, label), `${term} ~ ${label}`).toBe(true);
+    for (const [term, label] of [
+      ['acces', 'Access'], ['not', 'Notes'], ['claim', 'Claimed'], ['bill', 'Billing'], ['sale', 'Salesmen'],
+      // Plain containment did not find these either.
+      ['category', 'Categories'], ['bookings', 'Booking count'],
+    ]) expect(near(term, label), `${term} ~ ${label}`).toBe(false);
+  });
+
+  it('scripts without spaces, Korean, and mixed text keep containment, judged place by place', () => {
+    for (const [term, label] of [
+      ['金额', '合同金额'], ['合同金额', '金额'], ['売上', '月間売上高'], ['オーダー', 'セールスオーダー'],
+      ['금액', '계약금액'], ['매출은', '매출'], ['ยอดขาย', 'รวมยอดขายสุทธิ'],
+      ['VIP客户', '客户'], ['VIP', 'VIP客户数'], ['Q3 合同金额', '金额'], ['客户', 'CRM客户record'],
+    ]) expect(near(term, label), `${term} ~ ${label}`).toBe(true);
+    // The Latin half of a mixed text is still whole words.
+    expect(near('IP', 'VIP客户数')).toBe(false);
+  });
+
+  it('a cut phrase of which only filler words are left offers nothing; a noun left of the cut is read', () => {
+    const offer = (term: string) => findDatasetTermCandidates([term], [MACHINES]).map((c) => c.member);
+    for (const term of ['still to deliver', 'what is still to deliver', 'left to bill', 'now in total']) {
+      expect(offer(term), term).toEqual([]);
+    }
+    // A filler word beside another stays and is tested with it.
+    expect(offer('still open by owner')).toEqual(['measures.open_orders']);
+    expect(offer('standstills to date')).toEqual(['measures.standstill_events']);
+  });
+
+  it('the field take-out reads whole words too: "count" does not name the field "account"', () => {
+    const measure = (field: string) => one('Count of key customers', {
+      filter: { key: true }, aggregatedField: { object: 'deal', name: field, labels: [] },
+    });
+    expect(readDatasetTerms(['count'], [measure('account')])).toEqual({
+      candidates: [{ term: 'count', dataset: 'd', member: 'measures.m_1' }], namedFields: [],
+    });
+    const named = readDatasetTerms(['count'], [measure('head_count')]);
+    expect(named.candidates).toEqual([]);
+    expect(named.namedFields).toEqual([expect.objectContaining({ term: 'count', object: 'deal', field: 'head_count' })]);
+  });
+
+  it('the host-side read stays as wide as the offer: every measure offered is near by isNearDatasetTerm', () => {
+    const datasets = [STOCK_COUNTS, MACHINES, one('合同金额'), one('Bookings')];
+    const terms = ['count', 'booking total', '金额合计', 'still open by owner', 'machines standing still today', 'standstill'];
+    const offered = findDatasetTermCandidates(terms, datasets);
+    expect(new Set(offered.map((c) => c.term))).toEqual(new Set(terms));
+    for (const term of terms) {
+      for (const dataset of datasets) {
+        for (const measure of dataset.measures) {
+          if (findDatasetTermCandidates([term], [{ ...dataset, measures: [measure] }]).length === 0) continue;
+          expect(isNearDatasetTerm(term, measure), `${term} ~ ${measure.label}`).toBe(true);
+        }
+      }
+    }
   });
 });

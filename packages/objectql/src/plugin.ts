@@ -113,6 +113,7 @@ import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride 
 import { ObjectOwnershipConflictError, collectManifestBoundActions, collectManifestObjectNames, describeBoundActionCollision, describeUnboundActionTargets, FIND_BOUND_ACTION_COLLISIONS, type BoundActionCollision } from './registry.js';
 // [#31715] The one schema-migration lock `os migrate apply` takes too.
 import { acquireSchemaMigrationLock, type SchemaMigrationLock } from './schema-migration-lock.js';
+import { AuthoredFieldsDriftHold, type SavedChangesReading } from './authored-fields-drift-hold.js';
 import { SCHEMA_SYNC_COVERS_ENGINE_KEY, SchemaSyncCoverage } from './schema-sync-coverage.js';
 import { StartLimit } from './start-limit.js';
 import { HeldUniqueIndexes } from './held-unique-indexes.js';
@@ -684,6 +685,10 @@ export class ObjectQLPlugin implements Plugin {
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
+  /** [#46638] The host said `hydrateMetadataFromDb: false`: what Studio saved stays unread. */
+  private hydrationDeclined = false;
+  /** [#46638] Open over the boot's two schema syncs. See `authored-fields-drift-hold.ts`. */
+  private authoredFieldsDrift: AuthoredFieldsDriftHold | undefined;
   private registerProtocol = true;
   /**
    * Armed at the end of `start()` (AFTER the one-shot
@@ -778,6 +783,7 @@ export class ObjectQLPlugin implements Plugin {
         ? opts.skipSchemaSync
         : process.env.OS_SKIP_SCHEMA_SYNC === '1';
     this.hydrateMetadataFromDb = opts.hydrateMetadataFromDb === true;
+    this.hydrationDeclined = opts.hydrateMetadataFromDb === false;
     this.registerProtocol = opts.registerProtocol !== false;
     this.lifecycleOptions = opts.lifecycle;
     this.recycleBinRetention = opts.recycleBinRetention;
@@ -1930,6 +1936,9 @@ export class ObjectQLPlugin implements Plugin {
       // See {@link ExtensionSignUpBoot}.
       if (this.ql) this.extensionSignUp = new ExtensionSignUpBoot(this.ql, ctx.logger);
       await this.settleExtensionSignUp(ctx, { beforeSchemaSync: true });
+      // [#46638] A column nothing declares yet may be a field Phase 2 reads, so
+      // the drivers report it after Phase 3 and not from this pass.
+      this.authoredFieldsDrift = new AuthoredFieldsDriftHold(this.ql?.['drivers']?.values() ?? []);
       await this.installRegisteredSchemas(ctx);
 
       // Phase 2: Hydrate SchemaRegistry from sys_metadata (loads custom/template objects).
@@ -1945,9 +1954,14 @@ export class ObjectQLPlugin implements Plugin {
       // guard, hooks, relationships) silently degrades. Safe because each engine
       // owns its registry (no cross-kernel leakage) and hydration tolerates a
       // missing table.
+      let savedChanges: SavedChangesReading = 'read';
       if (this.environmentId === undefined || this.hydrateMetadataFromDb) {
-          await this.restoreMetadataFromDb(ctx);
+          savedChanges = await this.restoreMetadataFromDb(ctx);
+          // A `.custom` row whose body does not parse is served closed and not
+          // counted as an error, and the fields it adds are missing all the same.
+          if (savedChanges === 'read' && this.holdsUnreadableExtension()) savedChanges = 'failed';
       } else {
+          if (this.hydrationDeclined) savedChanges = 'not-asked';
           ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
       }
 
@@ -1965,8 +1979,12 @@ export class ObjectQLPlugin implements Plugin {
       // (e.g. CRM objects seeded via template — they must have tables before use).
       // What Phase 1 covered is not asked again: only an object that is new,
       // changed since, or was refused. See `schema-sync-coverage.ts`.
+      this.authoredFieldsDrift.secondPass();
       await this.installRegisteredSchemas(ctx, { onlyUncovered: true });
+      await this.authoredFieldsDrift.settle(savedChanges);
     } finally {
+      this.authoredFieldsDrift?.release();
+      this.authoredFieldsDrift = undefined;
       await migrationLock?.release();
     }
 
@@ -3264,6 +3282,7 @@ export class ObjectQLPlugin implements Plugin {
     ): void => {
       failed++;
       this.schemaSyncCoverage.recordFailed(obj?.name);
+      this.authoredFieldsDrift?.syncFailed(tableName);
       // NB `Logger.error` is `(message, error?, meta?)` — the Error goes in the
       // SECOND slot, unlike `warn`'s `(message, meta?)`. This call was written
       // as a mechanical warn→error swap and the mismatch only surfaced in the
@@ -3527,21 +3546,21 @@ export class ObjectQLPlugin implements Plugin {
    * ({@link sysMetadataHasNoStorage}): the storage remedies when no datasource
    * is declared and no driver is registered, the datasource remedy when one is.
    */
-  private async restoreMetadataFromDb(ctx: PluginContext): Promise<void> {
+  private async restoreMetadataFromDb(ctx: PluginContext): Promise<SavedChangesReading> {
     // Phase 1: Resolve protocol service (separate from DB I/O for clearer diagnostics)
     let protocol: ProtocolWithDbRestore;
     try {
       const service = ctx.getService('protocol');
       if (!service || !hasLoadMetaFromDb(service)) {
         ctx.logger.debug('Protocol service does not support loadMetaFromDb, skipping DB restore');
-        return;
+        return 'read'; // No such service, so nothing can have been saved through it.
       }
       protocol = service;
     } catch (e: unknown) {
       ctx.logger.debug('Protocol service unavailable, skipping DB restore', {
         error: e instanceof Error ? e.message : String(e),
       });
-      return;
+      return 'read';
     }
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
@@ -3593,12 +3612,25 @@ export class ObjectQLPlugin implements Plugin {
         // Reachable store, nothing in it — the ordinary empty/first-boot case.
         ctx.logger.debug('No persisted metadata found in database');
       }
+      return storeUnavailable || errors > 0 ? 'failed' : 'read';
     } catch (e: unknown) {
       // Non-fatal: first-run or in-memory driver may not have sys_metadata yet
       ctx.logger.debug('DB metadata restore failed (non-fatal)', {
         error: e instanceof Error ? e.message : String(e),
       });
+      return 'failed';
     }
+  }
+
+  /**
+   * [#46638] Whether an object carries an extension whose stored body could not
+   * be read: `serveUnreadableStoredObjectExtension` (`@objectstack/metadata-protocol`)
+   * registers it marked `_unreadableBody`, with none of its fields.
+   */
+  private holdsUnreadableExtension(): boolean {
+    const registry = this.ql?.registry;
+    return registry?.getAllObjects().some((object) => registry.getObjectContributors(object.name)
+      .some(({ definition }) => (definition as { _unreadableBody?: unknown })._unreadableBody === true)) ?? false;
   }
 
   /**
