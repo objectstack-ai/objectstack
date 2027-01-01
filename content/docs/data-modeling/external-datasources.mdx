@@ -544,12 +544,14 @@ in the main database.
 **Deleting the datasource in Setup** is refused while it holds objects: those that name it, those
 a `datasourceMapping` rule places there, and those of a package that names it as its
 `defaultDatasource`. The refusal lists them and names that package. To delete it, first uninstall
-the package, or change the rule or the objects that name it.
+the package, or change the rule or the objects that name it. `DELETE /api/v1/meta/datasource/:name`
+gives the same refusal.
 
 The platform's own packages (sign-in, permissions, settings) are an exception in one case: when
 the datasource they name failed to connect, was refused by the host's connect policy, or is
-switched off in Setup, they stay in the main database. While it is still connecting, or an edit replaces its connection, they get the
-same `503`.
+switched off in Setup, they stay in the main database. While it is still connecting, or an edit
+replaces its connection, they get the same `503`. They hold the datasource only while it is switched
+on: to delete one that only they use, switch it off first.
 
 ### Seeing the state of a datasource
 

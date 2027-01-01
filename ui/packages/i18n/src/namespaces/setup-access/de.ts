@@ -1076,6 +1076,7 @@ const de = {
       delete: "Löschen",
       deleteBoundBody: "Diese Objekte verwenden {{name}} noch, daher kann die Datenquelle noch nicht gelöscht werden. Löschen Sie zuerst jedes Objekt, oder verschieben Sie es in eine andere Datenquelle:",
       deleteBoundRefused: "{{name}} wurde nicht gelöscht. Noch in Verwendung durch: {{objects}}. Löschen Sie diese Objekte, oder verschieben Sie sie in eine andere Datenquelle, und löschen Sie {{name}} dann erneut.",
+      deleteBoundPackages: "Sie ist die Standarddatenquelle dieser Pakete: {{packages}}. Deinstallieren Sie diese zuerst.",
       boundObjectSeparator: ", ", title: "Datenquellen",
       subtitle: "Externe Datenbanken verbinden und deren Tabellen als Objekte synchronisieren.",
       refresh: "Aktualisieren", new: "Neue Datenquelle", loading: "Wird geladen…",

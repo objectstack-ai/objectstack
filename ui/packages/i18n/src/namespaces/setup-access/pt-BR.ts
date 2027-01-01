@@ -1108,6 +1108,7 @@ const pt = {
       deleteBody: "A conexão {{name}} é removida. Não é possível desfazer.", delete: "Excluir",
       deleteBoundBody: "Estes objetos ainda usam {{name}}, portanto a fonte de dados ainda não pode ser excluída. Exclua primeiro cada objeto ou mova-o para outra fonte de dados:",
       deleteBoundRefused: "A fonte de dados {{name}} não foi excluída. Ainda em uso por: {{objects}}. Exclua esses objetos ou mova-os para outra fonte de dados e exclua {{name}} novamente.",
+      deleteBoundPackages: "É a fonte de dados padrão destes pacotes: {{packages}}. Desinstale-os primeiro.",
       boundObjectSeparator: ", ", title: "Fontes de dados",
       subtitle: "Conecte bancos de dados externos e sincronize as tabelas deles como objetos.",
       refresh: "Atualizar", new: "Nova fonte de dados", loading: "Carregando…",

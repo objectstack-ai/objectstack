@@ -1108,6 +1108,7 @@ const es = {
       deleteBody: "Se quita la conexión {{name}}. Esta acción no se puede deshacer.", delete: "Eliminar",
       deleteBoundBody: "Estos objetos todavía usan {{name}}, así que la fuente de datos aún no se puede eliminar. Elimine primero cada objeto o páselo a otra fuente de datos:",
       deleteBoundRefused: "No se eliminó {{name}}. Todavía lo usan: {{objects}}. Elimine estos objetos o páselos a otra fuente de datos y vuelva a eliminar {{name}}.",
+      deleteBoundPackages: "Es la fuente de datos predeterminada de estos paquetes: {{packages}}. Desinstálelos primero.",
       boundObjectSeparator: ", ", title: "Fuentes de datos",
       subtitle: "Conecte bases de datos externas y sincronice sus tablas como objetos.",
       refresh: "Actualizar", new: "Nueva fuente de datos", loading: "Cargando…",

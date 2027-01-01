@@ -48,6 +48,9 @@
  * both, or an invitation, which is never moved) keeps the refusal, and so does
  * a commit revert, which announces nothing.
  *
+ * A stored datasource is judged at the same removals, and by its own owner: what
+ * holds it is objects, not assignments (`protocol-datasource-removal.ts`).
+ *
  * ## Who counts the rows
  *
  * This package does not know the assignment tables. The plugin that owns them
@@ -87,6 +90,7 @@
  */
 
 import { catalogNameHolderReaderOf, type CatalogNameHolders } from '@objectstack/core';
+import { datasourceRemovalRefusal, type RemovalRefusal } from './protocol-datasource-removal.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { registryPackageHoldersOf } from './protocol-save-door-refusals.js';
 
@@ -127,6 +131,9 @@ function heldBy(held: CatalogNameHolders): string {
 /** The protocol members this judge reads. */
 export type HeldNameHost = Pick<ProtocolHost,
     'authoringChannel' | 'engine' | 'isArtifactBacked' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
+
+/** …and the one it reads besides, of a removal: who owns a datasource. */
+export type HeldNameRemovalHost = HeldNameHost & Pick<ProtocolHost, 'getServicesRegistry'>;
 
 /** Does a definition already stand under the name, where this write lands? */
 async function definitionStands(
@@ -178,7 +185,7 @@ export interface HeldNameRemoval {
 
 /** What the delete door does with a removal that passed: the position to announce once it is done. */
 export interface HeldNameDeleteVerdict {
-    readonly refusal?: HeldNameRefusal;
+    readonly refusal?: RemovalRefusal;
     readonly renamedTo?: string;
 }
 
@@ -186,7 +193,8 @@ export interface HeldNameDeleteVerdict {
  * The delete door's verdict: the refusal, or the renamed position that takes
  * every holder along (module header, "What a delete is").
  */
-export async function heldNameDeleteVerdict(host: HeldNameHost, removal: HeldNameRemoval): Promise<HeldNameDeleteVerdict> {
+export async function heldNameDeleteVerdict(host: HeldNameRemovalHost, removal: HeldNameRemoval): Promise<HeldNameDeleteVerdict> {
+    if (removal.singularType === 'datasource') return { refusal: await heldDatasourceRefusal(host, removal) };
     const held = await heldByRemoval(host, removal);
     if (held?.renamedTo?.takesAll) return { renamedTo: held.renamedTo.name };
     const refused = held && deleteRefusal(removal, held);
@@ -198,9 +206,22 @@ export async function heldNameDeleteVerdict(host: HeldNameHost, removal: HeldNam
  * definition that no longer exists (module header, "What a delete is"), or
  * `undefined`.
  */
-export async function heldNameDeleteRefusal(host: HeldNameHost, removal: HeldNameRemoval): Promise<HeldNameRefusal | undefined> {
+export async function heldNameDeleteRefusal(host: HeldNameRemovalHost, removal: HeldNameRemoval): Promise<RemovalRefusal | undefined> {
+    if (removal.singularType === 'datasource') return heldDatasourceRefusal(host, removal);
     const held = await heldByRemoval(host, removal);
     return held && deleteRefusal(removal, held);
+}
+
+/** The refusal of a removal that leaves no datasource of the name, while objects are on it. */
+async function heldDatasourceRefusal(host: HeldNameRemovalHost, removal: HeldNameRemoval): Promise<RemovalRefusal | undefined> {
+    if (host.authoringChannel === 'package-author' || removal.stillShipped || await anotherRowStands(host, removal)) return undefined;
+    return datasourceRemovalRefusal(host, removal.name);
+}
+
+/** One slot per name: another stored row of the name still defines it. */
+async function anotherRowStands(host: HeldNameHost, { singularType, name, packageId }: HeldNameRemoval): Promise<boolean> {
+    const rows = await host.readItemActiveRows(singularType, name);
+    return rows.some((row) => ((row as { package_id?: string | null }).package_id || null) !== packageId);
 }
 
 /** What holds the name a removal leaves undefined, or `undefined` where the removal is not judged. */
@@ -208,11 +229,7 @@ async function heldByRemoval(host: HeldNameHost, removal: HeldNameRemoval): Prom
     const { singularType, name, packageId, actor } = removal;
     const reader = catalogNameHolderReaderOf(host.engine, singularType);
     if (!reader || host.authoringChannel === 'package-author' || removal.stillShipped) return undefined;
-    if (singularType === 'position') {
-        // One slot per name: another stored row of the name still defines it.
-        const rows = await host.readItemActiveRows(singularType, name);
-        if (rows.some((row) => ((row as { package_id?: string | null }).package_id || null) !== packageId)) return undefined;
-    }
+    if (singularType === 'position' && await anotherRowStands(host, removal)) return undefined;
     return reader({ name, packageId, removing: true, ...(actor !== undefined ? { actor } : {}) });
 }
 

@@ -150,7 +150,8 @@ function renderBound(
     deleteStatus = 400,
     message = SERVER_REFUSAL,
     details = BOUND_DETAILS as Record<string, unknown> | null,
-  }: { objects?: unknown[]; deleteStatus?: number; message?: string; details?: Record<string, unknown> | null } = {},
+    detail,
+  }: { detail?: Record<string, unknown>; objects?: unknown[]; deleteStatus?: number; message?: string; details?: Record<string, unknown> | null } = {},
 ) {
   const deletes: string[] = [];
   state.metadataClient = { list: async (type: string) => (type === 'object' ? objects : []) };
@@ -159,6 +160,7 @@ function renderBound(
     if (url === '/api/v1/datasources' && method === 'GET') {
       return ok({ datasources: [{ ...BASE, name: 'parts_db', label: 'Parts DB' }] });
     }
+    if (detail && url === '/api/v1/datasources/parts_db' && method === 'GET') return ok({ datasource: { name: 'parts_db', ...detail } });
     if (method === 'DELETE') {
       deletes.push(url);
       return reply(deleteStatus, { success: false, error: { code: 'DATASOURCE_ADMIN_ERROR', message, ...(details ? { details } : {}) } });
@@ -216,6 +218,24 @@ describe('DatasourceResourcePage — the objects that still use a datasource are
         name: 'parts_db',
         objects: ['Part (part)', '供应商 (supplier)', 'stock_level'].join(word('boundObjectSeparator', 'zh-CN')),
       }),
+    );
+  });
+
+  it('[#47784] the confirm and the refusal name the objects the server names, and the package whose default it is', async () => {
+    // `invoice` names no datasource: only the server knows that its package places it there.
+    renderBound('zh', {
+      objects: [{ name: 'invoice', label: '发票' }, { name: 'account', label: 'Account', datasource: 'default' }],
+      detail: { boundObjects: ['invoice'], boundPackages: ['com.example.billing'] },
+    });
+    const dialog = await openConfirm(word('delete', 'zh-CN'));
+    const list = await within(dialog).findByTestId('datasource-delete-bound');
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['发票 (invoice)']);
+    const packages = within(dialog).getByTestId('datasource-delete-packages').textContent;
+    expect(packages).toMatch(/\p{Script=Han}.*com\.example\.billing/u);
+    fireEvent.click(within(dialog).getByTestId('datasource-delete-confirm'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(
+      `${word('deleteBoundRefused', 'zh-CN', { name: 'parts_db', objects: '发票 (invoice)' })} ${packages}`,
     );
   });
 

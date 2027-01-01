@@ -1565,7 +1565,7 @@ export class ProtocolPackageCommitsFacet {
      *   can lift is not asked about: `'keep'` keeps it (`kept[]`), otherwise its
      *   refusal is in `failed[]`. The items of one revert are still not one transaction.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'facade' | 'getServicesRegistry' | 'receiptVersion' | 'storedOverlayEntries' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -2012,8 +2012,8 @@ export class ProtocolPackageCommitsFacet {
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }
-                    // …and a position or permission set people still hold is not
-                    // removed, as the delete door refuses it (`protocol-held-name.ts`).
+                    // …and a position or permission set people still hold, or a
+                    // datasource with objects on it, is not removed, as the delete door refuses it (`protocol-held-name.ts`).
                     const heldName = current ? await heldNameDeleteRefusal(host, {
                         singularType: singularPlanType(it), name: it.name, packageId: commitPackageId,
                         stillShipped: host.isArtifactBacked(it.type, it.name)
@@ -2021,7 +2021,8 @@ export class ProtocolPackageCommitsFacet {
                         ...(request.actor ? { actor: request.actor } : {}),
                     }) : undefined;
                     if (heldName) {
-                        failed.push({ type: it.type, name: it.name, error: heldName.message, code: heldName.code });
+                        // What holds it can be of this commit, and not taken back yet.
+                        refusedForNow(it, { type: it.type, name: it.name, error: heldName.message, code: heldName.code });
                         continue;
                     }
                     // Created by this commit → soft-remove (metadata only; table stays).

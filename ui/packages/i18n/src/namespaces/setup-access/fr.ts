@@ -1114,6 +1114,7 @@ const fr = {
       delete: "Supprimer",
       deleteBoundBody: "Ces objets utilisent encore {{name}} ; la source de données ne peut donc pas encore être supprimée. Supprimez d’abord chaque objet ou déplacez-le vers une autre source de données :",
       deleteBoundRefused: "La source de données {{name}} n’a pas été supprimée. Encore utilisée par : {{objects}}. Supprimez ces objets ou déplacez-les vers une autre source de données, puis supprimez {{name}} de nouveau.",
+      deleteBoundPackages: "C’est la source de données par défaut de ces paquets : {{packages}}. Désinstallez-les d’abord.",
       boundObjectSeparator: ", ", title: "Sources de données",
       subtitle: "Connectez des bases de données externes et synchronisez leurs tables sous forme d’objets.",
       refresh: "Actualiser", new: "Nouvelle source de données", loading: "Chargement…",

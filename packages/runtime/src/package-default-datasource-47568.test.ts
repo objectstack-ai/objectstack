@@ -60,7 +60,7 @@ async function boot(datasource: Record<string, unknown> | undefined, admin: Reco
   await kernel.use(new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory(), ...admin }));
   const warn = vi.spyOn((kernel as unknown as { logger: { warn(message: string): void } }).logger, 'warn');
   await kernel.bootstrap();
-  return { main, warn, ql: kernel.getService<EngineView>('objectql'), admin: kernel.getService<IDatasourceAdminService>('datasource-admin') };
+  return { main, warn, ql: kernel.getService<EngineView>('objectql'), admin: kernel.getService<IDatasourceAdminService>('datasource-admin'), protocol: kernel.getService<Record<string, (request: unknown) => Promise<any>>>('protocol') };
 }
 
 const query = async (driver: any, sql: string): Promise<any[]> => {
@@ -116,6 +116,63 @@ describe('[#47568] a start of an app whose package names its own default datasou
       await kernels.pop()?.shutdown?.();
       rmSync(dir, { recursive: true, force: true });
     }
+  }, BOOT_TIMEOUT);
+
+  it.each([['it serves', true], ['it is switched off', false]])('[#47784] the metadata door refuses the same delete as Setup while %s, and deletes one that holds nothing', async (_label, active) => {
+    const dir = mkdtempSync(join(tmpdir(), 'os-47784-'));
+    try {
+      const file = join(dir, 'main.db');
+      const first = await boot(undefined, {}, file);
+      for (const name of ['ledger', 'spare']) {
+        await first.ql.insert('sys_metadata', {
+          name, type: 'datasource', scope: 'platform', state: 'active', version: 1,
+          metadata: JSON.stringify({ name, label: name, schemaMode: 'managed', ...SQLITE, active }),
+        }, asSystem);
+      }
+      await query(first.main, 'DELETE FROM led_note');
+      await kernels.pop()?.shutdown?.();
+
+      const { main, ql, admin, protocol } = await boot(undefined, {}, file);
+      const thrown = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
+      const answer = ({ code, status, message, details }: any) => ({ code, status, message, details });
+      const setup = await thrown(admin.removeDatasource('ledger'));
+      const door = await thrown(protocol.deleteMetaItem({ type: 'datasource', name: 'ledger' }));
+      expect(answer(door)).toEqual(answer(setup));
+      expect(door).toMatchObject({
+        status: 400, message: expect.stringContaining("package 'com.example.led'"),
+        details: { reason: 'objects_bound', count: 1, objects: ['led_note'], packages: ['com.example.led'] },
+      });
+      expect((await admin.listDatasources()).map(({ name }) => name)).toContain('ledger');
+      await ql.insert('led_note', { title: 'new' }, asSystem).catch(() => undefined);
+      expect(await titles(main)).toEqual([]);
+
+      await protocol.deleteMetaItem({ type: 'datasource', name: 'spare' });
+      expect((await admin.listDatasources()).map(({ name }) => name)).not.toContain('spare');
+    } finally {
+      await kernels.pop()?.shutdown?.();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, BOOT_TIMEOUT);
+
+  it('[#47784] undoing a publish takes back the datasource it created, once its object is taken back too', async () => {
+    const { admin, protocol } = await boot(undefined);
+    const packageId = 'com.example.undo';
+    await protocol.installPackage({ manifest: { id: packageId, name: packageId, version: '1.0.0', type: 'app', scope: 'project', namespace: 'undo' } });
+    const save = (type: string, item: { name: string }) => protocol.saveMetaItem({ type, name: item.name, item, packageId, mode: 'draft' });
+    const datasource = { name: 'undo_db', label: 'Undo', schemaMode: 'managed', ...SQLITE };
+    await save('datasource', datasource);
+    await save('object', { name: 'undo_note', label: 'Note', datasource: 'undo_db', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } } as { name: string });
+    // Saved again, the datasource is the last item of the publish, so the undo,
+    // which goes backwards, asks it first, while the object is still on it.
+    await protocol.deleteMetaItem({ type: 'datasource', name: 'undo_db', packageId, state: 'draft' });
+    await save('datasource', datasource);
+    const { commitId, published } = await protocol.publishPackageDrafts({ packageId });
+    expect(published.map(({ name }: { name: string }) => name)).toEqual(['undo_note', 'undo_db']);
+    await expect(protocol.deleteMetaItem({ type: 'datasource', name: 'undo_db', packageId }))
+      .rejects.toMatchObject({ details: { reason: 'objects_bound', objects: ['undo_note'] } });
+
+    expect(await protocol.revertCommit({ commitId })).toMatchObject({ success: true, failed: [] });
+    expect((await admin.listDatasources()).map(({ name }) => name)).not.toContain('undo_db');
   }, BOOT_TIMEOUT);
 
   it('no datasource has the name: the default database serves the app, and the log names the mistake once', async () => {

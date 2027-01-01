@@ -1040,6 +1040,7 @@ const zhHant = {
       deleteTitle: "刪除資料來源“{{item}}”？", deleteBody: "連線 {{name}} 將被移除。此操作不可撤銷。", delete: "刪除",
       deleteBoundBody: "以下物件仍在使用 {{name}}，暫時無法刪除。請先刪除這些物件，或把它們改到其他資料來源：",
       deleteBoundRefused: "未刪除 {{name}}：{{objects}} 仍在使用它。請先刪除這些物件或把它們改到其他資料來源，再刪除 {{name}}。",
+      deleteBoundPackages: "它是這些軟體包的預設資料來源：{{packages}}。請先解除安裝這些軟體包。",
       boundObjectSeparator: "、", title: "資料來源", subtitle: "連線外部資料庫，並將其中的表同步為物件。", refresh: "重新整理",
       new: "新建資料來源", loading: "載入中…", empty: "還沒有資料來源。點選{{action}}連線一個。", test: "測試", sync: "同步物件",
       edit: "編輯", statusOk: "已連線", statusError: "連線失敗", statusBlocked: "被策略阻止", statusUnvalidated: "未連線",

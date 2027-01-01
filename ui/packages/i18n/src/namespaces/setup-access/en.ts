@@ -1073,6 +1073,7 @@ const en = {
       deleteBody: "The connection {{name}} is removed. This cannot be undone.", delete: "Delete",
       deleteBoundBody: "These objects still use {{name}}, so it cannot be deleted yet. Delete each object or move it to another datasource first:",
       deleteBoundRefused: "{{name}} was not deleted: {{objects}} still use it. Delete these objects or move them to another datasource, then delete {{name}} again.",
+      deleteBoundPackages: "It is the default datasource of these packages: {{packages}}. Uninstall them first.",
       boundObjectSeparator: ", ", title: "Datasources",
       subtitle: "Connect external databases and sync their tables in as objects.", refresh: "Refresh",
       new: "New datasource", loading: "Loading…",
