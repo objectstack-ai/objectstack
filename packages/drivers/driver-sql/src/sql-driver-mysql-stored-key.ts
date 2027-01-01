@@ -101,15 +101,20 @@ export function mysqlTextLength(
   return { most: Number(length), text, bytes: (!text || /text/i.test(type)) && /^utf8/i.test((text ? charset : spoken) ?? '') };
 }
 
+/** `text` without the spaces at its end, cut in one pass. */
+function withoutPadding(text: string): string {
+  let end = text.length;
+  while (text[end - 1] === ' ') end -= 1;
+  return text.slice(0, end);
+}
+
 /** Whether MySQL, without strict mode, cuts `value` in a column of `length`, as strict mode refuses it. A number is stored as its text, and `json` says that any value is. */
 export function isCut(value: unknown, length: TextLength, json = false): boolean {
   if (value == null || (!json && !['string', 'number', 'bigint'].includes(typeof value))) return false;
   const text = json ? JSON.stringify(value) : String(value);
-  let end = text.length;
-  while (length.text && text[end - 1] === ' ') end -= 1;
+  const kept = length.text ? withoutPadding(text) : text;
   // A character is one or two units, and a unit is at most three bytes.
-  if (end * (length.bytes ? 3 : 1) <= length.most) return false;
-  const kept = text.slice(0, end);
+  if (kept.length * (length.bytes ? 3 : 1) <= length.most) return false;
   return (length.bytes ? Buffer.byteLength(kept) : [...kept].length) > length.most;
 }
 
@@ -118,8 +123,8 @@ export interface StoredMembers {
   readonly members: readonly string[];
   /** A `set`: a value is a list of members, with commas between them. */
   readonly many: boolean;
-  /** How the column's collation tells two texts apart; absent where by every character. */
-  readonly alike?: Intl.Collator;
+  /** The column's collation; `binary` where its character set is, which keeps the spaces at the end of a text. */
+  readonly collation: string;
 }
 
 const MEMBER = /'((?:[^'\\]|''|\\.)*)'(,|$)/sy;
@@ -137,25 +142,50 @@ export function mysqlMembers(columnType: unknown, collation: string | null | und
     if (member === null) return undefined;
     members.push(member[1]!.replace(/''|\\(.)/gs, (pair, escaped?: string) => (escaped === undefined ? pair[0]! : ESCAPED[escaped] ?? escaped)));
   }
-  const name = collation ?? '';
-  const sensitivity = /_bin$|^binary$/i.test(name) ? undefined : /_cs$/i.test(name) ? 'variant' : /_as_ci/i.test(name) ? 'accent' : 'base';
-  return { members, many: /^set$/i.test(type[1]!), ...(sensitivity && { alike: new Intl.Collator('und', { sensitivity }) }) };
+  // MySQL names no collation for the `binary` character set, MariaDB does.
+  return { members, many: /^set$/i.test(type[1]!), collation: (collation ?? 'binary').toLowerCase() };
 }
 
-/** Whether MySQL stores another text than `value` in a column of `stored`. An empty text stays one. `json` says that any value is its text of JSON. */
+/** Collations that take one plain letter, or several, for another: `y` is `i` in Lithuanian, `ccs` is `cscs` in Hungarian. */
+const OWN_LETTERS = /lithuanian|_l[tv]_|hungarian|_hu_|roman|_la_|^macce/;
+/** All but the plain characters that no other collation takes for another one, the case aside: Big5 takes `e` for a backtick. */
+const NOT_PLAIN = /[^\x20-\x7e]|[`~]/;
+
+/**
+ * Whether the server may take `text` for `member`: never `false` where it does.
+ * Two plain texts differ by more than their case in every collation of MySQL 8.0 and
+ * MariaDB 10.11 but those of {@link OWN_LETTERS}, and a digit is no other plain
+ * character in any. The rest, such as `\u00df` for `s`, is in the server's own tables
+ * and is left to it.
+ */
+function mayBeMember(text: string, member: string, collation: string): boolean {
+  if (text === member) return true;
+  if (/_bin$/.test(collation)) return false;
+  // Read as a place where it is no member, with spaces or a sign before it too.
+  if (/^\s*[-+]?\d+$/.test(text)) return NOT_PLAIN.test(member) && /\p{N}/u.test(member);
+  if (NOT_PLAIN.test(text) || NOT_PLAIN.test(member) || OWN_LETTERS.test(collation)) return true;
+  return !/^binary$|_cs$/.test(collation) && text.toLowerCase() === member.toLowerCase();
+}
+
+/**
+ * Whether MySQL is certain to find no member for `value` in a column of `stored`, or
+ * to read it as the place of another one. An empty text stays one. `json` says that
+ * any value is its text of JSON.
+ */
 export function isNoMember(value: unknown, stored: StoredMembers, json = false): boolean {
   if (value == null || (!json && !['string', 'number', 'bigint'].includes(typeof value))) return false;
-  const { members, many, alike } = stored;
+  const { members, many, collation } = stored;
   if (!json && typeof value !== 'string') {
     // The place of a member; of a set, one bit for each.
     const place = Number(value);
     const named = many ? members.filter((_, at) => Math.floor(place / 2 ** at) % 2 === 1).join(',') : members[place - 1];
     return named !== String(value);
   }
-  const text = (json ? JSON.stringify(value) : String(value)).replace(/ +$/, '');
+  const sent = json ? JSON.stringify(value) : String(value);
+  const text = collation === 'binary' ? sent : withoutPadding(sent);
   if (text === '') return false;
-  const parts = many ? text.split(',') : [text];
-  return !parts.every((part) => members.some((member) => member === part || alike?.compare(member, part) === 0));
+  const parts = many ? [...new Set(text.split(','))] : [text];
+  return !parts.every((part) => members.some((member) => mayBeMember(part, member, collation)));
 }
 
 /** How a door stores its rows: a statement for each, or one for several. */

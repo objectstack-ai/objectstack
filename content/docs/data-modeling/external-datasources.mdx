@@ -188,7 +188,8 @@ refused with `400 VALIDATION_FAILED` and the field, and nothing is written. Othe
 what MySQL stores. Without strict mode, MySQL also cuts a text to the length of its column. A record's own
 `id`, or a `lookup`, that is longer than its column is refused with `max_length`, as strict mode refuses it.
 So is one that is no member of its `enum` or `set` column, with `invalid_type`: there MySQL would store an
-empty text or, in strict mode too, read digits as the place of a member.
+empty text or, in strict mode too, read digits as the place of a member. Where only the collation of the
+column can tell, as for a value or a member with characters other than plain ASCII, MySQL decides as before.
 A `lookup` that holds several ids is stored as one text, and that text has to fit. In a `text` column, or a
 binary one such as `varbinary`, MySQL counts bytes. Where those are of a character set other than UTF-8 with
 several bytes to a character, such as `gbk`, only the characters are counted, so a text can still be cut there.

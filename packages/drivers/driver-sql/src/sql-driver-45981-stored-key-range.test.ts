@@ -17,7 +17,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { notNullViolationSite } from '@objectstack/types';
 import { SqlDriver } from './sql-driver.js';
-import { changesMissing, isCut, mysqlMembers, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, isCut, isNoMember, mysqlMembers, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
 import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45981_orders';
@@ -54,6 +54,10 @@ const COLUMNS = [
   ['one_of', "enum('a','B','7','it''s','x,y','\\\\n')", [['zz', 'invalid_type'], ['2', 'invalid_type'], [2, 'invalid_type'], [7, 'invalid_type'], [9n, 'invalid_type'], ['a,B', 'invalid_type']], ['a', 'B', '7', "it's", 'x,y', '\\n']],
   ['numbered', "enum('1','2','3')", [[4, 'invalid_type'], ['4', 'invalid_type']], ['2', 2, 3n]],
   ['exact_case', "enum('a','b') character set utf8mb4 collate utf8mb4_bin", [['A', 'invalid_type']], ['a']],
+  // What the server takes as a member by its collation is left to it, and so is the space a binary one keeps.
+  ['folded', "enum('s','Y') character set utf8mb4 collate utf8mb4_general_ci", [['zz', 'invalid_type'], ['1', 'invalid_type']], ['s']],
+  ['swedish', "enum('q','Ü') character set latin1 collate latin1_swedish_ci", [['1', 'invalid_type']], ['Ü']],
+  ['spaced', "enum('a ','b') character set binary", [['a', 'invalid_type'], ['b ', 'invalid_type']], ['a ', 'b']],
   ['some_of', "set('x','y','4')", [['zz', 'invalid_type'], ['x,zz', 'invalid_type'], ['2', 'invalid_type'], [2, 'invalid_type'], [1n, 'invalid_type']], ['x', 'x,y', 4, '']],
 ] as const;
 
@@ -159,7 +163,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
       });
 
       it('a member of an enum or a set is found as the column compares it', async () => {
-        for (const [sent, stored] of [[{ one_of: 'A' }, 'a'], [{ one_of: 'b  ' }, 'B'], [{ some_of: 'Y,x' }, 'x,y']] as const) {
+        for (const [sent, stored] of [[{ one_of: 'A' }, 'a'], [{ one_of: 'b  ' }, 'B'], [{ some_of: 'Y,x' }, 'x,y'], [{ folded: 'ß' }, 's'], [{ swedish: 'y' }, 'Ü']] as const) {
           await reset();
           await driver.update(T, 'seed', { ...sent }, BYPASS);
           expect((await rows())[0]).toMatchObject({ [Object.keys(sent)[0]!]: stored });
@@ -406,6 +410,52 @@ describe('the rule, with no server', () => {
     }
     // Not read whole: left to the server.
     for (const type of ['varchar(3)', "enum('a", "enum('a' 'b')", 'int', undefined]) expect(mysqlMembers(type, null), String(type)).toBeUndefined();
+  });
+
+  it('refuses only what is a member under no comparison the column can make', () => {
+    const refused = (type: string, collation: string | null, value: unknown, json = false) => isNoMember(value, mysqlMembers(type, collation)!, json);
+    const general = 'utf8mb4_general_ci';
+    for (const [type, collation, taken, no] of [
+      // A number is a place, and so are digits that are no member.
+      ["enum('1','2','10')", general, [1, 2n, '2', '10', '', null, undefined], [3, 10, 10n, 0, -1, 1.5, '3', '01', '0', '-1', '1.5']],
+      ["set('x','y','4')", general, [4, 4n, 'y,x', 'x,x', 'X', 'x  ', ''], [1, 0, 8, -1, 1.5, '1', 'x,1', 'x,zz', 'x,,y', 'x,', ',']],
+      // By the collation: the case, the accent, every character.
+      ["enum('a','é')", general, ['A', 'a  ', 'É', 'e', 'ß'], ['1', '+2', '  2', 7]],
+      ["enum('a','b')", 'utf8mb4_0900_as_cs', ['a', 'á'], ['A', 'zz']],
+      ["enum('a','b')", 'utf8mb4_uca1400_ai_cs', ['a', 'á'], ['A', 'zz']],
+      ["enum('a','é')", 'utf8mb4_0900_as_ci', ['A', 'É'], ['2']],
+      ["enum('a','é')", 'utf8mb4_bin', ['a ', 'é'], ['A', 'e', 'á']],
+      // The collation takes more than the case for one: left to the server.
+      ["enum('s','Y')", general, ['ß', 'S'], ['zz', '1']],
+      ["enum('q','Ü')", 'latin1_swedish_ci', ['y', 'Ü'], ['1']],
+      ["enum('2²')", 'utf8mb4_0900_ai_ci', ['22'], []],
+      ["enum('E','y')", 'big5_chinese_ci', ['`', '~'], ['zz']],
+      ["enum('i','u')", 'utf8mb4_lt_0900_ai_ci', ['y'], ['1']],
+      ["enum('i','u')", 'utf8mb4_uca1400_roman_ai_cs', ['J', 'V'], ['1']],
+      ["enum('cscs')", 'utf8mb4_hu_0900_ai_ci', ['ccs'], ['1']],
+      // A binary one keeps the spaces at the end. MySQL names no collation for it, MariaDB does.
+      ["enum('a ','b')", null, ['a ', 'b'], ['a', 'b ', 'B', 'zz']],
+      ["enum('a ','b')", 'binary', ['a ', 'b'], ['a', 'b ', 'B', 'zz']],
+    ] as const) {
+      for (const value of taken) expect(refused(type, collation, value), `${collation} ${type} takes ${String(value)}`).toBe(false);
+      for (const value of no) expect(refused(type, collation, value), `${collation} ${type} refuses ${String(value)}`).toBe(true);
+    }
+    // A lookup of several ids is its text of JSON; another value is another check's.
+    expect(refused(`enum('["a"]')`, general, ['a'], true)).toBe(false);
+    expect(refused(`enum('["a"]')`, general, ['b'], true)).toBe(true);
+    expect(refused("enum('a')", general, { id: 'b' })).toBe(false);
+  });
+
+  it('cuts the spaces at the end in one pass, and no others', () => {
+    const spaces = ' '.repeat(200_000);
+    for (const type of ["enum('a')", "set('a')"]) {
+      const stored = mysqlMembers(type, 'utf8mb4_general_ci')!;
+      expect(isNoMember(`a${spaces}`, stored), type).toBe(false);
+      expect(isNoMember(`${spaces}a`, stored), type).toBe(true);
+      expect(isNoMember(`a${spaces}a`, stored), type).toBe(true);
+    }
+    // MySQL cuts them at the end of a set's whole text, not at the end of a part.
+    expect(isNoMember('a ,a', mysqlMembers("set('a')", 'utf8mb4_general_ci')!)).toBe(true);
   });
 
   it('judges a value as the column rounds it', () => {
