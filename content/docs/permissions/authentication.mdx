@@ -1324,11 +1324,22 @@ administrator may and a delegated admin, who assigns inside a subtree only, is
 refused with `INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. The invite dialogs ask for
 a unit whenever a position is chosen.
 
+Each name in `positions` must be the name of a position that exists, as in an
+assignment made by hand. Otherwise no invitation is stored and no mail is sent:
+the request is refused with `400 VALIDATION_FAILED`, and `fields` names each
+unknown position. The issuer's authority is checked first, so an issuer who may
+not place people is refused with `INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. So is an
+organization administrator or a delegated admin who names an unknown position,
+because it cannot be shown to be inside what they may hand out. The names are not looked up again
+for an invitation that is already stored, so a position that was deleted since
+does not stop the person from joining.
+
 On acceptance the person becomes a member of the unit, where one is named (a
 `sys_business_unit_member` row), and the positions become real
 `sys_user_position` rows. The unit is their primary one when they have no
 primary unit in that organization, or only one whose membership has ended;
-otherwise their primary unit stays as it is.
+otherwise their primary unit stays as it is. A person who is in the unit already
+keeps that membership as it is, primary or not.
 An invitation that names a unit and no position, or positions and no unit, is
 authorized again at this point, on what its issuer may do now; one with both is
 not.
@@ -1340,7 +1351,8 @@ invitation, the person, the unit, the positions and every reason. Nothing retrie
 it: add what is missing by hand. A unit that was switched off after the invitation was sent is
 refused at this point: the person joins the organization, and neither the unit
 nor the positions are written. A person whose earlier membership of the unit has
-ended is reported the same way: change its end date to place them again.
+ended gets the positions but not the unit, and the log says so: change its end
+date to place them in the unit again.
 
 <Callout type="warn">
 Earlier releases registered every declared position and permission-set name as
