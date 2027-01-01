@@ -20,7 +20,7 @@ A record in the recycle bin kept its links while the records they point at were 
 
 - An optional `lookup` or `tree` field whose record is gone now comes back empty. A `lookup` with `multiple: true` loses only the records that are gone. A required lookup refuses the restore when none of its records is left, and comes back as it was otherwise, as before.
 - If the other record is in the recycle bin too, restoring it fills the link again, unless somebody changed the field since. The bin is searched up to 2,000 entries for a record that went as a line of another one.
-- The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none, and it leaves out a field the caller may not query. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
+- The answer of a restore has a new optional key, `emptied`: a list of `{ object, id, field }`, one for each field that lost a record, also a multi-valued one that still holds others. It is absent when there is none, and it names the fields the caller may see. `RecycleBinRestoreReport` in `@objectstack/client` declares it.
 - In the Console, the message after a restore names those fields.
 - `beforeRestore` and `afterRestore` hooks, roll-ups and the `data.record.restored` event read the record with those fields empty.
 

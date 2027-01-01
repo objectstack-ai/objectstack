@@ -1849,6 +1849,23 @@ describe('a restore whose optional reference names a record that is gone', () =>
     expect(made.ticket()).toMatchObject({ agent: null, corrects: 't0', cost: -10 });
   });
 
+  it('names the fields the restorer may see, empties the others too, and logs those', async () => {
+    const made = await deleteTicket({ agent: 'p1', unit: 'u_gone' });
+    await made.erase('person', 'p1');
+    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.object === 'sys_unit_double' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) {
+        throw Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 });
+      }
+      await next();
+    });
+    const info = vi.spyOn((made.engine as any).logger, 'info');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
+    expect(made.ticket()).toMatchObject({ agent: null, unit: null });
+    expect(info.mock.calls.filter(([m]) => String(m).includes('does not name the field')).map(([, meta]) => meta))
+      .toEqual([{ entryId: made.entryId, object: 'ticket', id: 't1', field: 'unit' }]);
+  });
+
   it('a field the restorer may not query is emptied and not named', async () => {
     const made = await deleteTicket({ agent: 'p1', watchers: ['p1'] });
     await made.erase('person', 'p1');

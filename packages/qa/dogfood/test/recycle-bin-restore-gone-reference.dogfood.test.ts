@@ -4,7 +4,7 @@
 // optional reference comes back empty, the answer names it, and restoring the
 // other record afterwards links the two again. On the real SQL store, where a
 // multi-valued reference and an entry's snapshot are stored text. A caller who
-// may not read one of the fields is not told of it, with the security plugin on. The cases of
+// is told of the fields they may see, with the security plugin on. The cases of
 // the rule are in `@objectstack/objectql` `recycle-bin/restore.test.ts`.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -26,9 +26,14 @@ const stackDef = defineStack({
       fields: { title: Field.text({ label: 'Title', required: true }) },
     } as never),
     ObjectSchema.create({
+      name: 'rgr_vendor', label: 'Vendor', sharingModel: 'public_read_write',
+      fields: { title: Field.text({ label: 'Title', required: true }) },
+    } as never),
+    ObjectSchema.create({
       name: 'rgr_ticket', label: 'Ticket', sharingModel: 'public_read_write',
       fields: {
         title: Field.text({ label: 'Title', required: true }),
+        vendor: Field.lookup('rgr_vendor', { label: 'Vendor' } as never),
         agent: Field.lookup('rgr_person', { label: 'Agent' } as never),
         watchers: Field.lookup('rgr_person', { label: 'Watchers', multiple: true } as never),
       },
@@ -110,7 +115,7 @@ describe('a restore over HTTP of a record that names a record that is gone', () 
     expect((await restore('rgr_ticket', entry)).json.data.emptied).toEqual([{ object: 'rgr_ticket', id, field: 'agent' }]);
     expect(await ticket(id)).toMatchObject({ agent: null });
   });
-  it('names only the fields the caller may read, and empties the others too', async () => {
+  it('names the fields the caller may see, and empties the others too', async () => {
     const SYSTEM = { context: { isSystem: true } };
     const email = 'clerk@rgr.test';
     const clerk = await stack.signUp(email);
@@ -119,14 +124,17 @@ describe('a restore over HTTP of a record that names a record that is gone', () 
     await ql.insert('sys_user_permission_set', { user_id: user.id, permission_set: 'rgr_clerk' }, SYSTEM);
 
     const p1 = await create('rgr_person', {});
-    const id = await create('rgr_ticket', { agent: p1, watchers: [p1] });
+    const v1 = await create('rgr_vendor', {});
+    const id = await create('rgr_ticket', { agent: p1, watchers: [p1], vendor: v1 });
     const entry = await remove('rgr_ticket', id);
     await remove('rgr_person', p1);
+    await remove('rgr_vendor', v1);
 
     const back = await restore('rgr_ticket', entry, clerk);
     expect(back.status, back.text).toBe(200);
     expect(back.json.data.emptied).toEqual([{ object: 'rgr_ticket', id, field: 'watchers' }]);
-    expect(back.text).not.toContain('agent');
+    expect(back.text).not.toMatch(/agent|vendor/);
     expect(await ticket(id)).toEqual({ agent: null, watchers: null });
+    expect((await ql.findOne('rgr_ticket', { where: { id }, ...SYSTEM })).vendor ?? null).toBeNull();
   });
 });

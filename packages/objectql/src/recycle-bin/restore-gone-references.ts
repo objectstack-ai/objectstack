@@ -53,11 +53,16 @@ export interface EmptiedReference {
   readonly field: string;
 }
 
+/** An emptied reference and the object it links to. */
+export interface GoneReference extends EmptiedReference {
+  readonly target: string;
+}
+
 /** What {@link emptyGoneReferences} answers. */
 export interface GoneReferences {
   /** The entry's rows as they are written: a row that lost no reference is the snapshot's own. */
   readonly rows: RecycleBinSnapshotRow[];
-  readonly emptied: readonly EmptiedReference[];
+  readonly emptied: readonly GoneReference[];
   /** The emptied references whose target another entry holds, by that entry's id. */
   readonly handedOver: ReadonlyMap<string, readonly RecycleBinClearedReference[]>;
 }
@@ -172,7 +177,7 @@ export async function emptyGoneReferences(
   }
   return {
     rows: rows.map((row) => { const values = written.get(row); return values ? { ...row, values } : row; }),
-    emptied: gone.map(({ row, field }) => ({ object: row.object, id: row.id, field })),
+    emptied: gone.map(({ row, field, target }) => ({ object: row.object, id: row.id, field, target })),
     handedOver,
   };
 }
