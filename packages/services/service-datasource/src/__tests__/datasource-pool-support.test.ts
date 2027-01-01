@@ -37,6 +37,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { DatasourceSchema } from '@objectstack/spec/data';
 import {
   POOL_UNSUPPORTED_DRIVER_IDS,
   driverReadsDeclaredPool,
@@ -678,5 +679,14 @@ describe('#7243 — boot and the Setup wizard refuse it too', () => {
     expect(await refusalAccount(
       service.updateDatasource('reporting', { driver: 'turso', config: { url: 'libsql://x.turso.io' } }),
     )).toMatch(/neither libSQL transport has a connection pool to size/);
+  });
+});
+
+// `check:pm-dispatch-gates` reads this list to know which change to the block
+// owes this package's tests, so a new `pool` key is judged on every arm.
+describe('the pool block', () => {
+  it('declares exactly these keys', () => {
+    const declared = Object.keys((DatasourceSchema.shape.pool as any).unwrap().shape);
+    expect(declared).toEqual(['min', 'max', 'idleTimeoutMillis', 'connectionTimeoutMillis']);
   });
 });
