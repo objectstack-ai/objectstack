@@ -28,7 +28,7 @@ export const FILTER_TOKEN_UNKNOWN_EXPLANATION: RuleExplanation = {
       'clicked value. `{event.category}` without the `$`, and a pivot\'s `${event.rowKey}` and ' +
       '`${event.colKey}`, are refused there too. Not every chart carries every name: a click on a funnel ' +
       'stage names no series and no series label, and a scatter, treemap or sankey chart may name no ' +
-      'series label. A field compared with a name the click does not carry loses its condition, so ' +
+      'series label. A field set equal to a name the click does not carry loses its condition, so ' +
       'the list is wider than the filter reads; on a dataset chart split by a second dimension such a ' +
       'click opens nothing. Use `category` unless the chart always has the other.',
     'Anything else does not resolve: the data engine refuses the query (`FILTER_TOKEN_UNKNOWN`, 400) ' +
