@@ -347,7 +347,8 @@ export function InspectorComboField({
             once keeps it. A value no row carries highlights nothing. */}
         <Command shouldFilter={false} defaultValue={value}>
           <CommandInput value={search} onValueChange={setSearch} placeholder={searchPlaceholder} />
-          <CommandList>
+          {/* Unnamed, the list takes the English name `cmdk` gives it. */}
+          <CommandList label={ariaLabel}>
             {/* Drawn only where no row is: neither the typed text nor the empty value's row below. */}
             {!showCustom && filtered.length === 0 && !showEmptyValue && (
               <CommandEmpty>{loading ? t('engine.inspector.combo.loading', locale) : emptyText}</CommandEmpty>

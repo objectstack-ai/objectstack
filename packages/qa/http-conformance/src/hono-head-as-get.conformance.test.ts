@@ -80,6 +80,9 @@ function fakeServicesPlugin(): Plugin {
 /** Headers a transport adds or drops on its own, independent of the route. */
 const TRANSPORT_HEADERS = new Set(['date', 'connection', 'keep-alive', 'content-length', 'transfer-encoding']);
 
+/** Both doors echo the caller's request id, so a comparison of their headers sends one. */
+const REQUEST_ID = { 'x-request-id': 'conformance' };
+
 interface Snapshot { status: number; headers: Array<[string, string]>; body: string }
 async function snapshot(res: Response): Promise<Snapshot> {
     return {
@@ -148,7 +151,7 @@ describe('[#24245] a HEAD is answered as its GET on a createHonoApp host (confor
     }, 30_000);
 
     const init = (method: 'GET' | 'HEAD', signedIn: boolean): RequestInit =>
-        ({ method, headers: signedIn ? { [SESSION_HEADER]: '1' } : {} });
+        ({ method, headers: { ...REQUEST_ID, ...(signedIn ? { [SESSION_HEADER]: '1' } : {}) } });
 
     for (const row of ROWS) {
         const who = row.signedIn ? 'signed-in' : 'anonymous';

@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '../../ui';
 import { cn } from '../../lib/utils';
+import { useTriggerFocusReturn } from './action-menu';
 import { Loader2, ChevronDown } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
@@ -276,8 +277,9 @@ export const DropdownActionItem: React.FC<{
       <DropdownMenuItem
         disabled={isDisabled}
         {...menuItemReasonAria(disabledReason)}
-        onSelect={async (e) => {
-          e.preventDefault();
+        // Not `preventDefault`: a chosen entry closes the menu, as in
+        // `action:menu` (objectstack#46991); the group owns the run.
+        onSelect={async () => {
           if (isDisabled) return;
           await onSelect(action);
         }}
@@ -343,6 +345,9 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
     const { execute: runnerExecute, runner } = useAction();
     const [dropdownLoading, setDropdownLoading] = useState(false);
     const dropdownInFlight = useRef(false);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const chosen = useRef(false);
+    useTriggerFocusReturn(triggerRef, dropdownLoading, chosen);
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
     const recordData = usePredicateRecordContext(data);
@@ -489,6 +494,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
       async (action: UIActionSchema) => {
         if (dropdownInFlight.current) return;
         dropdownInFlight.current = true;
+        chosen.current = true;
         setDropdownLoading(true);
         try {
           await handleExecute(action, setDropdownLoading);
@@ -512,6 +518,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={triggerRef}
               type="button"
               variant={toButtonVariant(schema.variant as UIActionSchema['variant'], 'outline')}
               size={(schema.size === 'md' ? 'default' : (schema.size || 'default')) as any}
