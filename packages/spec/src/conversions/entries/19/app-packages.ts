@@ -3,7 +3,9 @@
 /**
  * An app of several packages at rest (`packages[]`, ADR-0130 D4) read as one
  * app: the protocol 19 layout moves need it, because the parent of a
- * relationship can be an object of a SISTER package of the child's.
+ * relationship can be an object of a SISTER package of the child's, and
+ * `master-detail-amount-field-defaulted`, because the child of a page's detail
+ * entry can be one of the page's.
  *
  * Each of those entries has a step that runs on the definition root, which has
  * every body in hand, and writes only what crosses from one package to

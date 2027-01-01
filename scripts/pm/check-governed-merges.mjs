@@ -5982,20 +5982,20 @@ export function timelineAsQueued(events, landed, { enqueueEvent, dequeueEvent, r
 
 /**
  * S2 of #33603, the tie every seat leg starts from: `{ landed }`, the pull's merge time in ms when GitHub says the pull
- * landed as THIS commit, else `{ settled }`. Pure.
+ * landed as THIS commit, else `{ settled }`. `clearance` names what the leg would clear the landing by. Pure.
  */
-function landingTie({ entry, headSha, attribution }) {
+function landingTie({ entry, headSha, attribution, clearance = 'record' }) {
   const unmeasured = (reason) => ({ state: 'not-measured', reason, headSha });
   // S2: the record's head is tied to THIS commit only through the pull's own merge. A pull GitHub says is not
   // merged, or merged as another commit, cannot excuse this one: never `pass`.
-  if (!attribution) return { settled: unmeasured('its merge could not be read, so no record can be tied to this commit') };
+  if (!attribution) return { settled: unmeasured(`its merge could not be read, so no ${clearance} can be tied to this commit`) };
   const landed = Date.parse(attribution.mergedAt ?? '');
   if (attribution.mergedAt == null || Number.isNaN(landed)) {
-    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} is not merged (no \`merged_at\`), so no record on it covers this commit` } };
+    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} is not merged (no \`merged_at\`), so no ${clearance} on it covers this commit` } };
   }
   const merged = String(attribution.mergeCommitSha ?? '').toLowerCase();
   if (merged !== String(entry.sha ?? '').toLowerCase()) {
-    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} landed as ${merged ? merged.slice(0, 12) : '(no merge_commit_sha)'}, not as this commit, so its record does not cover it` } };
+    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} landed as ${merged ? merged.slice(0, 12) : '(no merge_commit_sha)'}, not as this commit, so no ${clearance} on it covers this commit` } };
   }
   return { landed };
 }
@@ -6307,7 +6307,7 @@ export async function readForkLanding(entry, { paths, repo, readers, fetchers, r
   } catch (error) {
     return unmeasured(`${pull ? 'its timeline' : 'its pull request'} could not be read (${why(error)})`);
   }
-  const tie = landingTie({ entry, headSha, attribution });
+  const tie = landingTie({ entry, headSha, attribution, clearance: 'approval or enqueue' });
   if (tie.settled) return tie.settled.state === 'breach' ? { ...tie.settled, untied: true } : tie.settled;
   const { landed } = tie;
   const repoGone = pull.fork?.measured === true && pull.fork.headRepo === null;
@@ -6568,6 +6568,11 @@ export function withoutEmptyForkEntries(entries, forkAlone) {
   return entries.filter((e) => e.fork || !forkAlone.has(e));
 }
 
+/** Did an entry that the sweep still lists go without its `merged_by` reading? Asked after `withoutEmptyForkEntries`, so a dropped one leaves no week incomplete. Pure. */
+export function attributionMissing(entries) {
+  return entries.some((e) => Boolean(e.attributionError));
+}
+
 /** A landing from a fork's cell under a sweep row (`readForkLanding`), or ''. Pure. */
 export function forkCell(entry) {
   const f = entry?.fork;
@@ -6594,7 +6599,7 @@ export function seatLegName(entry) {
  * What the audit's BREACH list holds, as both of its headings print it (the run summary and the card): seat landings on
  * ANY seat leg, each row naming its own (S1 of record 7238665187) — never the arm alone, since #35612 files the split's too.
  */
-export const AUDIT_BREACH_WHAT = 'landing(s) the audit refuses — each row names its leg: a seat landing whose record does not clear the low-risk skills arm, the `.claude/**` declaration split or a workflow-only landing, or a landing from a fork that the queue guard refuses';
+export const AUDIT_BREACH_WHAT = 'landing(s) the audit refuses — each row names its leg: a seat landing whose record does not clear the low-risk skills arm, the `.claude/**` declaration split or a workflow-only landing, or a landing from a fork that the queue guard refuses or that did not land as its commit';
 
 /**
  * The per-run NAMED fallback lines (#9619): one line per repo+reason group
@@ -8205,7 +8210,6 @@ async function main() {
   const ctx = apiContext(process.env);
   const channels = attributionChannels(process.env);
   let lookups = 0;
-  let attributionFailed = false;
   // The weekly audit reads a pull request from a fork the way the queue guard reads it: the ones in this repository's
   // window, each an entry whatever its paths where its landed tree has the guard's fork leg.
   const self = repoById.get(SELF_REPO_ID);
@@ -8236,7 +8240,6 @@ async function main() {
       entry.attribution = got.attribution;
       entry.attributionChannel = got.channel;
     } else {
-      attributionFailed = true;
       entry.attributionError = got.failure;
     }
   }
@@ -8278,6 +8281,7 @@ async function main() {
     if (entry.workflow?.state === 'not-measured') workflowUnmeasured += 1;
   }
   entries = withoutEmptyForkEntries(entries, forkAlone);
+  const attributionFailed = attributionMissing(entries);
 
   const unaudited = repos.filter((r) => r.status !== 'audited');
   const edged = repos.filter((r) => r.status === 'audited' && r.windowIncomplete);
@@ -13086,7 +13090,7 @@ async function selfTest() {
       await forkState({ attribution: null }, 'not-measured', /its merge could not be read/) === true && await forkState({ rd: { available: false, reason: 'no guard' } }, 'not-measured', /no guard/) === true &&
       await forkState({ fork: { measured: false, isFork: false, headRepo: null, baseRepo: null } }, 'not-measured', /names no base repository/) === true && await forkState({ paths: [], entry: forkEntry() }, 'not-measured', /its paths could not be read/) === true);
     const untied = await runFork({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) }, reviews: [APPROVED('os-zhuang')] });
-    assert('⭐ a-BREACH-by-the-landings-own-tie-says-so-and-not-that-the-guard-refuses-it', forkCell({ fork: untied }).includes('⛔ BREACH — landing from a fork on head 222222222222: #71 landed as 777777777777') && !forkCell({ fork: untied }).includes('refuses') && forkCell({ fork: await runFork() }).includes("the queue guard's fork leg refuses"), forkCell({ fork: untied }));
+    assert('⭐ a-BREACH-by-the-landings-own-tie-says-so-and-not-that-the-guard-refuses-it', forkCell({ fork: untied }).endsWith('⛔ BREACH — landing from a fork on head 222222222222: #71 landed as 777777777777, not as this commit, so no approval or enqueue on it covers this commit') && !/record/.test((await runFork({ attribution: null })).reason) && !/record/.test((await runFork({ attribution: { mergedAt: null } })).reason) && !forkCell({ fork: untied }).includes('refuses') && forkCell({ fork: await runFork() }).includes("the queue guard's fork leg refuses"), forkCell({ fork: untied }));
     assert('⛔ a-pull-that-landed-as-another-commit-or-not-at-all-is-a-BREACH', await forkState({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) }, reviews: [APPROVED('os-zhuang')] }, 'breach', /landed as 777777777777/) === true && await forkState({ attribution: { mergedAt: null } }, 'breach', /is not merged/) === true);
     assert('the-leg-is-read-off-the-real-guard-in-this-tree', FORK_LEG_DECLARED.test(readFileSync(join(scriptDir, 'check-governed-queue-guard.mjs'), 'utf8')));
 
@@ -13129,6 +13133,10 @@ async function selfTest() {
     assert('⭐ an-entry-made-for-the-fork-reading-alone-does-not-stay-without-one-every-other-entry-does',
       withoutEmptyForkEntries([alone, emptied, listed], new Set([alone, emptied])).length === 2 && !withoutEmptyForkEntries([alone, emptied, listed], new Set([alone, emptied])).includes(emptied) && withoutEmptyForkEntries([emptied], new Set()).length === 1 &&
       /\n  entries = withoutEmptyForkEntries\(entries, forkAlone\);/.test(own) && /entries\.push\(entry\);\n        forkAlone\.add\(entry\);/.test(own));
+    const failed = (e) => ({ ...e, attributionError: 'HTTP 502' });
+    assert('⭐ a-failed-merged-by-reading-counts-only-on-an-entry-the-sweep-still-lists',
+      attributionMissing([listed, failed(alone)]) === true && attributionMissing([listed, alone]) === false && attributionMissing([]) === false &&
+      /\n  entries = withoutEmptyForkEntries\(entries, forkAlone\);\n  const attributionFailed = attributionMissing\(entries\);/.test(own));
     const forkAt = (pr, fork, over = {}) => ({ ...forkEntry(), pr, subject: `fix: y (#${pr})`, attribution: { mergedBy: 'os-steve', mergedAt: MERGED_AT, title: 't', size: null }, attributionChannel: 'env-token', fork, ...over });
     const forkBad = forkAt(92, await runFork());
     const forkUnread = forkAt(93, { state: 'not-measured', reason: 'x', headSha: null });
@@ -13140,7 +13148,7 @@ async function selfTest() {
     const forkCard = readAuditSweep({ exit: '2', raw: sweep([forkAt(91, forkOk), forkBad, forkUnread]) });
     assert('⭐ the-audit-card-files-its-BREACH-and-lists-an-unread-one-each-named-as-that-leg',
       forkCard.verdict === 'breach-and-unread' && forkCard.breaches.length === 1 && forkCard.breaches[0].line.startsWith('PR #92 — landing from a fork BREACH — ') && forkCard.unread.some((u) => u.startsWith('PR #93 landing from a fork NOT MEASURED')) &&
-      forkCard.readings['PR #91'] === 'cleared by an authorized approval or enqueue' && forkCard.readings['PR #93'] === 'NOT MEASURED as a landing from a fork' && /a landing from a fork/.test(AUDIT_BREACH_WHAT), JSON.stringify(forkCard));
+      forkCard.readings['PR #91'] === 'cleared by an authorized approval or enqueue' && forkCard.readings['PR #93'] === 'NOT MEASURED as a landing from a fork' && AUDIT_BREACH_WHAT.endsWith('or a landing from a fork that the queue guard refuses or that did not land as its commit'), JSON.stringify(forkCard));
     const cutRepos = allAudited.map((r, i) => (i === 0 ? { ...r, forksUnread: 'page 3 did not read' } : r));
     const cutCard = readAuditSweep({ exit: '2', raw: JSON.stringify({ entries: [], repos: cutRepos, complete: false }) });
     const cutReport = renderReport({ window: dateWindowFor('2026-11-24T00:00:00Z'), repos: cutRepos, scanned: 3, lookups: 3, entries: [] });
