@@ -187,6 +187,17 @@ describe('a stored mongodb row, `options`: an option name in another letter case
     expect(records[0]!.config).toEqual({ url, options });
   });
 
+  it.each(['auth', 'AUTH', 'Auth'])(
+    'an edit that writes the login secret as `options.%s.password` is refused, and the record stays', async (auth) => {
+      const { call, records } = mountDoor([stored('mongodb', { url, options: { replicaSet: 'rs0' } })]);
+      const edit = await call('PATCH', '/orders', { config: { url, options: { replicaSet: 'rs0', [auth]: { username: 'app', password: SECRET } } } });
+      expect(edit.status).toBe(400);
+      expect(JSON.stringify(edit.body)).toContain(`options.${auth}.password`);
+      expect(JSON.stringify(edit.body)).not.toContain(SECRET);
+      expect(records[0]!.config).toEqual({ url, options: { replicaSet: 'rs0' } });
+    },
+  );
+
   it('the migration refuses the row and names the position as written', async () => {
     const { call, records } = mountDoor([stored('mongodb', { url, options: { AUTH: { username: 'app', password: SECRET } } })]);
     const { result } = (await call('POST', '/orders/migrate-credential')).body.data;

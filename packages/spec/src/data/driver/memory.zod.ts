@@ -15,15 +15,10 @@ import {
  * Memory Driver Configuration Schema
  *
  * Defines the configuration options for the in-memory driver.
- * Reference: objectql/packages/drivers/memory (Mingo-powered production-ready driver)
  *
- * The memory driver is ideal for:
- * - Unit testing (no database setup required)
- * - Development & prototyping
- * - Edge/Worker environments (Cloudflare Workers, Deno Deploy)
- * - Client-side state management
- * - Temporary data caching
- * - CI/CD pipelines
+ * Since 19.2 the platform no longer opens this driver. This definition only
+ * reads a configuration that is already stored, and protects it. For a database
+ * in memory, use `driver: 'sqlite'` with `filename: ':memory:'`.
  */
 
 // ==========================================================================
