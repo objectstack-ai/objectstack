@@ -20,6 +20,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMemoryI18n } from '@objectstack/core';
+// Loaded here so that its first load, which the manager does lazily, is not timed as part of a test.
+import '@objectstack/core/egress';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { AuthManager } from './auth-manager';
 import { AuthPlugin } from './auth-plugin';
@@ -247,13 +249,24 @@ function untranslatedWarns(warns: Array<{ msg: string; meta?: unknown }>) {
 
 /**
  * The platform bundles loaded, and the deployment's declared
- * `i18n.supportedLocales` set on the service — the read
- * `translateMetaList` takes its bundle from (`getLocales()`).
+ * `i18n.supportedLocales` set on the service: what `getLocales()` answers.
  */
 function declaringI18n(supportedLocales: string[]) {
   const i18n = platformI18n();
   i18n.setSupportedLocales(supportedLocales);
   return i18n;
+}
+
+/** A service that holds the platform's English bundle and no other language's. */
+function englishOnlyI18n() {
+  const i18n = platformI18n();
+  return {
+    getLocales: () => ['en'],
+    getTranslations: (locale: string) => (locale === 'en' ? i18n.getTranslations('en') : {}),
+    getDefaultLocale: () => 'en',
+    t: (key: string) => key,
+    loadTranslations: () => {},
+  };
 }
 
 describe('#25802 — a zh-CN mail whose role label stayed English says so, once', () => {
@@ -263,10 +276,20 @@ describe('#25802 — a zh-CN mail whose role label stayed English says so, once'
     expect(warns.filter((w) => w.msg.includes('invitation mail'))).toHaveLength(0);
   });
 
-  it('a service whose locales omit zh-CN names Member, with one warn naming the role and the locale', async () => {
+  it.each([
+    ['zh-CN', 'member', '成员'],
+    ['ja-JP', 'admin,member', '管理者、メンバー'],
+  ])('#47374: a project that declares English only still names the role in a %s mail, with no warn', async (deployment, role, named) => {
+    const i18n = declaringI18n(['en']);
+    const { input, warns } = await invite({ role, deployment, getI18n: () => i18n });
+    expect(input.data.role).toBe(named);
+    expect(warns.filter((w) => w.msg.includes('invitation mail'))).toHaveLength(0);
+  });
+
+  it('a service that holds no zh-CN translation names Member, with one warn naming the role and the locale', async () => {
     // The reported shape: the label read answers without throwing, holds no
     // zh-CN entry, and the authored English label lands in a Chinese sentence.
-    const i18n = declaringI18n(['en']);
+    const i18n = englishOnlyI18n();
     const { input, warns } = await invite({ role: 'member', deployment: 'zh-CN', getI18n: () => i18n });
     expect(input.data.role).toBe('Member');
     const named = untranslatedWarns(warns);
@@ -277,7 +300,7 @@ describe('#25802 — a zh-CN mail whose role label stayed English says so, once'
   });
 
   it('a list warns once, naming every token that stayed English', async () => {
-    const i18n = declaringI18n(['en']);
+    const i18n = englishOnlyI18n();
     const { input, warns } = await invite({ role: 'admin,member', deployment: 'ja-JP', getI18n: () => i18n });
     expect(input.data.role).toContain('Admin');
     expect(input.data.role).toContain('Member');

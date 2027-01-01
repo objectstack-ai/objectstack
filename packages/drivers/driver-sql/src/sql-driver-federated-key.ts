@@ -54,7 +54,10 @@
  * (`'unfit'`): without strict mode MySQL cuts the id to the column, or stores 0,
  * and the row is there under a key that nobody was told.
  *
- * Both readings are held, since a numeric id asks for one too. A row that is to be
+ * [#47122] So is one for a number key that nothing is seen to fill (`'unset'`): the
+ * driver's own id is no number.
+ *
+ * All three readings are held, since a numeric id asks for one too. A row that is to be
  * refused by one {@link READING_TRUSTED_MS} old reads the catalog again, and no
  * other row does. Where that read fails, the refusal stands: the driver's own id
  * would be cut to the column it was refused for.
@@ -115,6 +118,9 @@ const REFUSED = {
   unreported:
     'may be filled by a default or a trigger of the database, and MySQL does not say which key a new row got, ' +
     'so the stored record could not be answered. Send an id, or make the column an integer with AUTO_INCREMENT.',
+  unset:
+    'is a number that nothing in the database is seen to fill (no AUTO_INCREMENT, no default, no trigger), ' +
+    'so the record would have no key of its own. Send an id, or make the column an integer with AUTO_INCREMENT.',
   unfit:
     `cannot hold the id the platform makes, a text of ${DEFAULT_ID_LENGTH} characters, ` +
     'so the record would be stored under another key. Send an id that the column can hold.',
@@ -239,8 +245,8 @@ const MYSQL_KEEPS_TEXT = /^(?:(?:var)?char|varbinary|(?:tiny|medium|long)?(?:tex
  * id a read answers would be the one written. A text column whose default is
  * `uuid()` gets what that default makes.
  *
- * A number nothing is seen to fill in answers `'nanoid'`: the driver's id is then
- * refused as no number.
+ * A number nothing is seen to fill in is `'unset'`: a view and a login without
+ * the `TRIGGER` privilege do not show everything that does.
  */
 async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
   const [rows] = (await runner.raw(
@@ -261,7 +267,7 @@ async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
   if (MYSQL_KEEPS_TEXT.test(type) && length >= DEFAULT_ID_LENGTH) return length >= 36 && /^uuid\(\)$/i.test(preset ?? '') ? 'uuid' : 'nanoid';
   if (!MYSQL_NUMERIC.test(type)) return 'unfit';
   // MariaDB spells "no default" as the text NULL.
-  return Number(found.triggered) === 1 || (preset != null && preset !== 'NULL') ? 'unreported' : 'nanoid';
+  return Number(found.triggered) === 1 || (preset != null && preset !== 'NULL') ? 'unreported' : 'unset';
 }
 
 /**
