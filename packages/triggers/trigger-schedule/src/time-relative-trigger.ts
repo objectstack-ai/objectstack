@@ -587,7 +587,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
             }
             // What failed after a pause since the last job run is named on this one, whatever this one does itself.
             const late = await this.pausedRunFailures(binding.flowName, swept);
-            if (late && failure) failure = new Error(`${failure.message}. ${late}`, { cause: failure });
+            if (late && failure) failure = new Error(`${failure.message}. ${late}`);
             else if (late) undone = undone === undefined ? late : `${undone} ${late}`;
             // A failed sweep is a failed job run, said the one way the
             // `JobHandler` contract has: by rejecting. As `ScheduleTrigger`
@@ -866,7 +866,8 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     ? this.organizationOfRecord(engine, desc.object, record)
                     : null);
             const recordName = String((record as { id?: unknown }).id ?? '?');
-            let outcome: ScheduleDispatchOutcome | 'waiting' = 'succeeded';
+            let outcome: ScheduleDispatchOutcome = 'succeeded';
+            let paused = false;
             const noteFailure = (error: string) => {
                 outcome = 'failed';
                 if (failed++ === 0) firstFailure = `record '${recordName}': ${error}`;
@@ -940,7 +941,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 if (ran && ran.outcome === 'failed') noteFailure(ran.error);
                 else launched++;
                 // The engine keeps the claims of a paused run, and settles them when it ends.
-                if (ran?.outcome === 'waiting') outcome = 'waiting';
+                paused = ran?.outcome === 'waiting';
             } catch (err) {
                 noteFailure(errMessage(err));
                 // Error isolation per record: one failing flow run must not stop
@@ -952,8 +953,8 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 );
             }
             if (claimKey != null) {
-                if (outcome !== 'waiting') await this.claims.settle(flowName, { claimKey, legacyKey }, outcome);
-                if (outcome !== 'failed') delivered.push({ claimKey, legacyKey, recordName, paused: outcome === 'waiting' });
+                if (!paused) await this.claims.settle(flowName, { claimKey, legacyKey }, outcome);
+                if (outcome === 'succeeded') delivered.push({ claimKey, legacyKey, recordName, paused });
                 this.inFlight.delete(claimKey);
             }
         }

@@ -972,7 +972,7 @@ export class ScheduleTrigger implements FlowTrigger {
                     this.logger.debug?.(
                         `[schedule] flow '${binding.flowName}' already dispatched for ${window!.label} — skipping`,
                     );
-                    return;
+                    return undefined;
                 }
                 // Not even a forced replay starts a second run beside one that waits.
                 const waiting = claimed ? undefined : (await this.readClaims(binding.flowName, key, legacyKey)).find((c) => c.outcome === 'waiting');
@@ -1045,6 +1045,7 @@ export class ScheduleTrigger implements FlowTrigger {
             // the job run reads `failed` a plain `replay()` is let through.
             if (key && !waits) await this.settleDispatch(binding.flowName, key, failure ? 'failed' : 'succeeded', legacyKey);
             if (failure) throw failure;
+            return undefined;
         };
         // What failed after a pause since the last job run is named on this one, whatever this one does itself.
         const handler: JobHandler = async (jobRun) => {
@@ -1056,7 +1057,7 @@ export class ScheduleTrigger implements FlowTrigger {
                 failure = err;
             }
             const note = await this.pausedRunFailures(binding.flowName, schedule);
-            if (failure !== undefined) throw note ? new Error(`${(failure as Error)?.message ?? String(failure)}. ${note}`, { cause: failure }) : failure;
+            if (failure !== undefined) throw note ? new Error(`${(failure as Error)?.message ?? String(failure)}. ${note}`) : failure;
             if (!note) return answer;
             return { outcome: 'degraded', reason: answer?.reason ? `${answer.reason} ${note}` : note };
         };

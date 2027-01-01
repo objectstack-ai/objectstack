@@ -164,6 +164,7 @@ export {
 import type {
     FlowDispatchOutcome,
     FlowDispatchClaim,
+    PausedDispatchFailure,
     MissedScheduledRun,
     MissedRunOutcome,
     FlowDispatchStore,
@@ -345,7 +346,6 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.rejudgeSubflowCallers(...a),
             (...a) => this.enablement.rekeyFlow(...a),
             (...a) => this.run.executeKey(...a),
-            (...a) => this.dispatch.paused.dispatching(...a),
             (...a) => this.run.rekeyFlow(...a),
             (...a) => this.suspension.rekeyFlow(...a),
         );
@@ -520,6 +520,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.declineOntoSubflowRetriedCallout(...a),
             (...a) => this.execute(...a),
             (...a) => this.run.executeKey(...a),
+            (...a) => this.dispatch.paused.dispatching(...a),
             (...a) => this.slots.flowKeyNow(...a),
             (...a) => this.slots.flowSlotName(...a),
             (...a) => this.slots.flowSlotPackage(...a),
