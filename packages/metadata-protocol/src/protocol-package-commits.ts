@@ -61,7 +61,7 @@ import {
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
 import { sharedObjectOfCopiedJob } from './protocol-shared-sync-notice.js';
-import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, labelledAsSaved, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
 import type { FormReadHost } from './protocol-form-reads.js';
 import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
@@ -768,7 +768,7 @@ export class ProtocolPackageCommitsFacet {
             // a flow that starts by itself switched off. Off the SOURCE body, before
             // the rename: the rename follows an object's name into any text, so a
             // link spelled with it would be noted as an address the source form does
-            // not hold.
+            // not hold. Only the note's label is read after it (`labelledAsSaved`).
             const changed = besideOriginal({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects
@@ -915,9 +915,12 @@ export class ProtocolPackageCommitsFacet {
                     });
                 }
                 copied.push({ type: row.type, name: newName });
-                if (changed) notes.push(changed.note);
-                if (changed?.note.code === 'job_switched_off') {
-                    switchedOffJobs.push({ note: changed.note, original: { name: row.name, body: item }, body: rewritten });
+                if (changed) {
+                    const note = labelledAsSaved(changed.note, rewritten);
+                    notes.push(note);
+                    if (note.code === 'job_switched_off') {
+                        switchedOffJobs.push({ note, original: { name: row.name, body: item }, body: rewritten });
+                    }
                 }
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.

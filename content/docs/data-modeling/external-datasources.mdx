@@ -242,8 +242,9 @@ is named by its place in the table (`column_7`), and the draft's review asks you
 An imported table's own name follows the same rule, except that one with nothing to spell is named
 `table_` and eight characters derived from its name. The label is the remote name itself wherever
 the spelling loses part of it, and `external.columnMap` holds the remote name of every column
-whose field is named differently. Over the API, `rename` gives a column a field name of your
-choice.
+whose field is named differently. Over the API and in the MCP tool `import_object`, `rename` gives a
+column a field name of your choice. If it names a column the table does not have, the call is refused
+with the reason `column_not_found`.
 
 Importing a table again refreshes the object that has the name an import gives the table. It keeps
 that name and the field names the object already gives the columns, so only a column added since is
@@ -299,6 +300,10 @@ Nothing is mapped by guess. In these cases the `review` names the table, the rea
 - **Another column is named `id` already.** Records are opened by that column. To open them by the
   key, import with `rename: { "id": "line_id", "order_no": "id" }`.
 
+If an object of the table is already saved, give a new `name` with the `rename`. Under the same name the
+import would take a field away from the saved object, and it is refused with `DESTRUCTIVE_CHANGE`. The
+first object stays, and both read the same table, so delete the one you do not use.
+
 An object imported before this rule keeps its fields, and importing its table again does not change
 them. It lists its rows with an empty `id`. To repair it, delete the object and import the table
 again. Only the object's definition is deleted: the remote table and its rows stay. Views, flows and
@@ -332,6 +337,19 @@ The declared places also change how every import shows its numbers, a read-only 
 12.3 as 12.30, and a stored 4.5 in a whole-number column as 5. A whole-number column loses its
 thousands separators: 1,234,567 reads 1234567, unless the field sets `useGrouping: true`,
 which the next import resets.
+
+**A column of several bits is text.** On PostgreSQL and MySQL, a `bit` column of one bit is imported
+as a yes/no field. A wider one, such as `bit(8)`, and PostgreSQL's `bit varying` become a `text`
+field that reads, filters and is written as its digits: `00000101`. On MySQL, a value that is not
+exactly as many 0s and 1s as the column is wide is refused. PostgreSQL judges the value itself. It
+refuses another number of digits for a `bit(8)`, and any other character, but it also reads a text
+that begins with `b` or `x`: `x05` is stored as `00000101`. An empty text sent to a PostgreSQL
+`bit(8)` is not stored, but the answer is a `500` that does not name the field. A `bit varying`
+takes fewer digits, and an empty text too; more digits than it can hold are also answered with a
+`500`. Reconnect the datasource after the width of a MySQL `bit` column changes: until then the
+driver reads and writes the old width. An object imported before this rule keeps its yes/no field,
+which is true when any bit is set, also when you import the table again. The import's `review` names
+the field. To read the digits, change the field's type to `text`.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without
