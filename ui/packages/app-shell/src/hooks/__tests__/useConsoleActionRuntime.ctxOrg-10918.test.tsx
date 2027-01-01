@@ -70,6 +70,8 @@ vi.mock('../../views/ActionParamDialog', () => ({ ActionParamDialog: () => null 
 vi.mock('../../views/ActionResultDialog', () => ({ ActionResultDialog: () => null }));
 vi.mock('../../views/FlowRunner', () => ({ FlowRunner: () => null }));
 
+// Its first load is paid here, not inside a case's time limit.
+import '@objectstack/formula/eval-permissions';
 import { ConsoleActionRuntimeProvider } from '../useConsoleActionRuntime';
 import { useAction } from '@object-ui/react';
 

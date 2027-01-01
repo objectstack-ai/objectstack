@@ -118,6 +118,8 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   };
 });
 
+// Its first load is paid here, not inside a case's time limit.
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 

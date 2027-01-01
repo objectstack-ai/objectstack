@@ -34,6 +34,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// Its first load is paid here, not inside a case's time limit.
+import '@objectstack/formula/eval-permissions';
 import { resolveActionUser } from './RecordDetailView';
 
 const user = { id: 'u1', name: 'Ada', email: 'ada@example.com', image: 'https://cdn/a.png' };
