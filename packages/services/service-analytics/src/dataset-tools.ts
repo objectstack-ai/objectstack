@@ -273,15 +273,6 @@ export interface DatasetToolsDeps {
    */
   readonly translationLocale?: (context: ExecutionContext | undefined) => Promise<string | undefined>;
   /**
-   * [#47750] The organization's default currency (`localization.currency`):
-   * its code, `null` when the organization has set none, `undefined` when that
-   * could not be read. Asked only for a measure that is an amount in it and
-   * whose column carries no `currency`, so `sourceLine` can say that none is
-   * set. Optional: absent, answering `undefined` or throwing, the line says
-   * nothing about that measure's currency.
-   */
-  readonly organizationCurrency?: (context: ExecutionContext | undefined) => Promise<string | null | undefined>;
-  /**
    * [ADR-0149 D3, amendment note of 2026-12-01] The label of `field` on
    * `object`, read where `describe_object` reads it for this caller: the
    * authored label (`authored`) and the translation-bundle label resolved for
@@ -306,6 +297,15 @@ export interface DatasetToolsDeps {
   } | undefined>;
   /** `query_dataset`'s row cap — the bridge's `maxQueryLimit`. Default {@link DATASET_TOOL_DEFAULT_MAX_ROWS}. */
   readonly maxQueryLimit?: number;
+  /**
+   * [#47750] The organization's default currency (`localization.currency`):
+   * its code, `null` when the organization has set none, `undefined` when that
+   * could not be read. Asked only for a measure that is an amount in it and
+   * whose column carries no `currency`, so `sourceLine` can say that none is
+   * set. Optional: absent, answering `undefined` or throwing, the line says
+   * nothing about that measure's currency.
+   */
+  readonly organizationCurrency?: (context: ExecutionContext | undefined) => Promise<string | null | undefined>;
   /**
    * The bridge's ADR-0090 D10 probe for the dataset's base object. Optional:
    * without it the answer carries no narrowing statement, as `query_records`

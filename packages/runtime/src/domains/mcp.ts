@@ -2111,12 +2111,12 @@ export interface McpDatasetToolsService {
     datasetTools(deps: {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
-        /** [#47750] The organization's default currency: `null` when none is set, `undefined` when not known. */
-        organizationCurrency?: (context: unknown) => Promise<string | null | undefined>;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
         /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale, [#45539] with its select options in it. */
         readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown; options?: ReadonlyArray<{ value?: unknown; label?: unknown }> } | undefined>;
         maxQueryLimit?: number;
+        /** [#47750] The organization's default currency: `null` when none is set, `undefined` when not known. */
+        organizationCurrency?: (context: unknown) => Promise<string | null | undefined>;
     }): {
         readonly definitions: ReadonlyArray<{ name: string; description: string }>;
         listDatasets(input: unknown, context?: unknown): Promise<any>;
