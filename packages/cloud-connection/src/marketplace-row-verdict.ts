@@ -32,6 +32,7 @@
 import {
     checkPlatformRelease,
     checkProtocolCompat,
+    PlatformIncompatibleError,
     platformUnmetOf,
     type PlatformIncompatibleAnswer,
     type ProtocolHandshakeManifest,
@@ -62,7 +63,7 @@ function protocolCheckOf(engines: unknown): CatalogRowProtocolCheck | undefined 
             const { platformVersion, minimumVersion } = unmet;
             return {
                 compatible: false,
-                code: 'OS_PLATFORM_INCOMPATIBLE',
+                code: new PlatformIncompatibleError(unmet).code,
                 platformVersion,
                 requiredRange: unmet.unmet[0]!.requiredRange,
                 ...(minimumVersion !== undefined ? { minimumVersion } : {}),
