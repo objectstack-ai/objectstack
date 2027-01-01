@@ -3962,6 +3962,10 @@ export class AnalyticsService implements IAnalyticsService {
    * applied to what the answer was computed from (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
    *
+   * [#47780] `options.labelLocale` is the language the answer's texts are in:
+   * option labels and the label sort, standard unit names, column headers and
+   * the no-value label. Absent, the context's. It decides nothing else.
+   *
    * [#45042] `options.filterOptionLabels` asks for the option labels of fields
    * the selection's filter names (`dimension-labels.ts`), answered once the
    * query ran, for the fields this caller may be told of. [#45413] So does
@@ -3972,7 +3976,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest; labelLocale?: string },
   ): Promise<AnalyticsResult> {
     // [#47076] As in {@link query}.
     assertDateRangesInOrder(selection?.timeDimensions);
@@ -4003,7 +4007,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest; labelLocale?: string },
   ): Promise<AnalyticsResult> {
     // The generic-exit gate's object half, then the read admission, on every
     // object the dataset declares, before it is judged or compiled and before
@@ -4247,7 +4251,7 @@ export class AnalyticsService implements IAnalyticsService {
         // whether a pending seed draft existed — and preview is what an author
         // is looking at WHILE authoring the dataset, which is when column
         // metadata matters most.
-        this.enrichResultColumns(previewResult, dataset, selection, context);
+        this.enrichResultColumns(previewResult, dataset, selection, context, options?.labelLocale);
         // ⛔ What stays skipped here, deliberately, is dimension VALUE label
         // resolution — turning a stored lookup id into the related record's
         // display name. Drafted seed rows reference lookups by NAME (the seed
@@ -4294,6 +4298,7 @@ export class AnalyticsService implements IAnalyticsService {
           labelDeps,
           resolveScope,
           context,
+          options?.labelLocale,
         )
       : undefined;
 
@@ -4625,13 +4630,13 @@ export class AnalyticsService implements IAnalyticsService {
           // `context` rides alongside `resolveScope` — the label lookup's SECOND
           // belt. `resolveScope` is this layer's own predicate; the context lets
           // the engine's middleware scope the same per-record read itself.
-          await resolveDimensionLabels(dataset.object, dims, result.rows, labelDeps, resolveScope, context);
+          await resolveDimensionLabels(dataset.object, dims, result.rows, labelDeps, resolveScope, context, options?.labelLocale);
           // Totals rows (#1753) carry dimension values too (a row subtotal is
           // keyed by its row bucket) — resolve each grouping's own subset.
           for (const total of result.totals ?? []) {
             const subset = dims.filter((d) => total.dimensions.includes(d.name));
             if (subset.length) {
-              await resolveDimensionLabels(dataset.object, subset, total.rows, labelDeps, resolveScope, context);
+              await resolveDimensionLabels(dataset.object, subset, total.rows, labelDeps, resolveScope, context, options?.labelLocale);
             }
           }
         } catch (e) {
@@ -4659,7 +4664,7 @@ export class AnalyticsService implements IAnalyticsService {
       );
     }
 
-    this.enrichResultColumns(result, dataset, selection, context);
+    this.enrichResultColumns(result, dataset, selection, context, options?.labelLocale);
     return result;
   }
 
@@ -4769,13 +4774,15 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context: ExecutionContext | undefined,
+    labelLocale: string | undefined,
   ): void {
     // [#6761] The audience's language for THIS request, and the only locale
     // either field-label enrichment site below is entitled to use.
     //
     // `ExecutionContext.locale` is the BCP-47 tag `resolveExecutionContext`
     // resolves per request — the caller's `Accept-Language` when it expressed a
-    // preference, else the workspace `localization` setting. It is the same
+    // preference, else the workspace `localization` setting, unless the caller
+    // of `queryDataset` named another (`labelLocale`, #47780). It is the same
     // context field the currency chain a few lines down already reads, so both
     // display decisions in this response answer to one request identity.
     //
@@ -4784,7 +4791,7 @@ export class AnalyticsService implements IAnalyticsService {
     // resolver documents nullish as "no locale known" and answers `en`, the
     // platform's source language. Choosing a different default in this file
     // would be this service disagreeing with the renderer about the same map.
-    const requestLocale = context?.locale;
+    const requestLocale = labelLocale ?? context?.locale;
 
     // ADR-0021 — enrich measure columns with their display `label` + `format`
     // so presentations show "Tasks" / "$616,000" instead of the raw measure

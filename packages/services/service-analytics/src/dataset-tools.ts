@@ -287,6 +287,14 @@ export interface DatasetToolsDeps {
    */
   readonly translationLocale?: (context: ExecutionContext | undefined) => Promise<string | undefined>;
   /**
+   * [#47780] Read the texts of `query_dataset`'s rows and columns (option
+   * labels and the order a label sort gives, standard unit names, headers, the
+   * no-value label) in the answer's locale ({@link translationLocale}) too. For
+   * a host whose answer may be in another language than the context names: the
+   * HTTP MCP door. Absent, they are read in the context's locale.
+   */
+  readonly rowsInAnswerLocale?: boolean;
+  /**
    * [ADR-0149 D3, amendment note of 2026-12-01] The label of `field` on
    * `object`, read where `describe_object` reads it for this caller: the
    * authored label (`authored`) and the translation-bundle label resolved for
@@ -867,7 +875,10 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // [#45413, #47764] The filter's values that are none of their field's options, or no
     // record this caller can read, noted on the answer.
     const notAnOption: NotAnOptionRequest = { filter: raw.selection.runtimeFilter, locale };
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels, notAnOption });
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, {
+      groupCount, rowRestriction, filterOptionLabels, notAnOption,
+      ...(deps.rowsInAnswerLocale && locale !== undefined ? { labelLocale: locale } : {}),
+    });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
