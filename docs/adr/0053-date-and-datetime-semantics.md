@@ -430,10 +430,13 @@ determinism + computed fields can reference user/org), independent of timezone.
 | 3. tz-aware `today()`/`daysFromNow()`/`daysAgo()` + shared `partsInTz` util | `formula/stdlib.ts`, `cel-engine.ts`, `formula/types.ts` | compute | behind flag |
 | 4. Render-tz in template formatters + email path | `formula/template-engine.ts` (date/datetime formatters already take `locale` → add `timeZone`); `plugin-email` rendering currently bypasses the formatter pipeline and needs routing through it | render | low blast radius (one centralized formatter) + one outlier |
 | 5. Analytics bucket tz | `service-analytics` `preview-evaluator.ts`, `dimension-labels.ts`, `dataset-executor.ts` | compute | highest (dialect — see D2) |
-| 5. Analytics bucket tz — the in-memory face | `packages/drivers/driver-memory/src/memory-analytics.ts` | compute | follows D2's in-JS rule, so the dialect split cannot arise |
+| 5. Analytics bucket tz — the in-memory face | `driver-memory`'s `memory-analytics.ts` | compute | follows D2's in-JS rule, so the dialect split cannot arise |
 | 6. Report schedule → croner+tz | `plugin-reports/report-service.ts` | compute | low; doubles as liveness cleanup |
 
 Cron day-boundaries (`sys_job`) need **no change** — already tz-wired via croner.
+
+> **Note (2027-01-01, topic [#47610](https://github.com/objectstack-ai/objectstack/issues/47610)).** What this record says of `driver-memory` and MongoDB, in this map and in the later addenda, is history from 19.2 on, which ships
+> without either driver (maintainer's decision of 2027-01-01).
 
 Slice 5 has **two** analytics faces, and the second is `driver-memory`'s. `memory-analytics.ts`
 labels an `AnalyticsQuery.timeDimensions[].granularity` with
