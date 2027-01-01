@@ -20,7 +20,8 @@ function engine(usersReadable = true): UserWorkEngine {
     count: async () => 0,
     find: async (_object, q) => {
       if (!usersReadable) throw Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED' });
-      return USERS.filter((u) => u.id === q.where.id);
+      const rows = USERS.filter((u) => Object.entries(q.where).every(([k, v]) => (u as Record<string, unknown>)[k] === v));
+      return typeof q.limit === 'number' ? rows.slice(0, q.limit) : rows;
     },
     update: async () => { throw new Error('the hand-over of an approval writes no row itself'); },
   };
