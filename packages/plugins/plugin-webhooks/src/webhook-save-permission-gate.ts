@@ -159,13 +159,13 @@ export const WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE = 'plugin-webhooks:save-permis
 const GATE_PRIORITY = 1_000_000;
 
 /**
- * What the gate asked about, per write: the target whose question the caller
- * passed. An update by id runs its `before` and its `after` handlers on one
- * context. ⛔ Not worked out again from `ctx.previous` after the write: that is
+ * What the gate asked about: per write, by the `scope` its `before*` and
+ * `after*` contexts share, the target of each row whose question the caller
+ * passed. ⛔ Not worked out again from `ctx.previous` after the write: that is
  * the row the write replaced ([#47837]), another save's change included, and
  * not the row that was judged.
  */
-const passedTargets = new WeakMap<object, string>();
+const passedTargets = new WeakMap<object, Map<string, string>>();
 
 /** Ask whether the caller of the write reads everything `target` sends, and throw the refusal where not. */
 async function judge(
@@ -240,7 +240,9 @@ export function bindWebhookSavePermissionGate(
     if (!isOn(willHold(ctx, 'active'))) return;
     const target = targetOf(willHold(ctx, WEBHOOK_TARGET_FIELD));
     await judge(engine, getSecurity, logger, ctx, target);
-    passedTargets.set(ctx, target);
+    const write = ctx.dispatch?.scope;
+    if (!update || !write) return;
+    passedTargets.set(write, (passedTargets.get(write) ?? new Map<string, string>()).set(String(ctx.input.id), target));
   };
 
   for (const event of ['beforeInsert', 'beforeUpdate'] as const) {
@@ -266,9 +268,7 @@ const checkedEngines = new WeakSet<object>();
  * The gate above judges the row read before the write together with the change.
  * After the write no other save can change the row until this one commits, so it
  * is read again here, and the same question is asked wherever it is on and its
- * target is not the one the gate asked about. A write by a condition has a
- * context of its own per row here, so each of its rows is asked about again. A
- * refusal takes the update back.
+ * target is not the one the gate asked about. A refusal takes the update back.
  *
  * How is asked of the store, once the datasources are connected:
  *  - One that locks rows gives the update a unit of its own, a savepoint inside
@@ -302,7 +302,7 @@ export function bindWebhookStoredRowCheck(
       }
       if (!stored || !isOn(stored.active)) return;
       target = targetOf(stored[WEBHOOK_TARGET_FIELD]);
-      if (passedTargets.get(ctx) === target) return;
+      if (passedTargets.get(ctx.dispatch?.scope)?.get(String(id)) === target) return;
       await judge(engine, getSecurity, logger, ctx, target);
     } catch (refusal) {
       if (ownUnit) throw refusal;

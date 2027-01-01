@@ -14,4 +14,4 @@ An update by id read the record before it held it, and handed that reading to it
 
 Validation rules now judge such an update on the record read again too. So a rule on a change of status can refuse the later of two overlapping saves that was stored before. An app need not change for this, but it can meet that refusal.
 
-A hook registered in code that took `ctx.previous` in `afterUpdate` for the row its own `beforeUpdate` handler had seen now gets the row the update replaced: keep what the first handler judged instead. The check of who may save a webhook does this now, and a person's update of several webhooks by a condition is asked about each webhook once more after the write.
+A hook registered in code that took `ctx.previous` in `afterUpdate` for the row its own `beforeUpdate` handler had seen now gets the row the update replaced: keep what the first handler judged instead. The check of who may save a webhook does this now.

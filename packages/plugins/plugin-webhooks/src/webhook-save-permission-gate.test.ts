@@ -169,9 +169,9 @@ describe('which saves are asked', () => {
         expect((await stored()).filter((r) => r.active)).toHaveLength(1);
     });
 
-    it('an update by id that stores the row it was judged on is asked once', async () => {
-        const { asked, as, update } = await withStoredRow();
-        await update({ url: 'https://receiver.example/other' }, as('u_all'));
+    it.each([['by id', {}], ['over many rows', { multi: true }]])('an update that stores the row it was judged on is asked once (%s)', async (_label, options) => {
+        const { engine, id, asked, as } = await withStoredRow();
+        await engine.update('sys_webhook', { url: 'https://receiver.example/other' }, { where: { id }, ...options, ...as('u_all') } as any);
         expect(asked.map((q) => q.object)).toEqual(['contact']);
     });
 
