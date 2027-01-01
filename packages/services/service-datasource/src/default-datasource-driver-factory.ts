@@ -15,10 +15,13 @@
  *   - `sqlite` / `sqlite3`             → `@objectstack/driver-sql` (better-sqlite3)
  *   - `sqlite-wasm` / `wasm-sqlite`    → `@objectstack/driver-sqlite-wasm` (pure-JS)
  *   - `mysql` / `mysql2`               → `@objectstack/driver-sql` (client `mysql2`)
- *   - `mongodb` / `mongo`              → `@objectstack/driver-mongodb` (peer dep)
  *   - `turso` / `libsql`               → `@objectstack/driver-turso` (peer dep)
- *   - `memory` / `inmemory`            → `@objectstack/driver-memory` (ephemeral,
- *     per-datasource — see {@link buildMemoryConfig})
+ *
+ * `mongodb` and `memory` keep a config contract and are NOT built: `create()`
+ * throws the refusal that names the replacement (`retired-database-driver.ts`),
+ * never another engine. `supports()` still claims both, so that the refusal is
+ * what a caller hears: an unclaimed id is answered with "no driver factory
+ * supports", which reads as a missing plugin and names no way out.
  *
  * The full alias table lives in `@objectstack/spec` (`resolveDriverId`), which
  * is also what selects each driver's config contract — see {@link resolveKind}.
@@ -36,18 +39,16 @@
  * factory started claiming it. Without an arm the claim would have been answered
  * by the trailing `memory` fall-through — a libSQL datasource silently built as
  * an ephemeral in-process store, which is the #3276 class with a new spelling.
- * The arm is the same shape `mongodb` and `sqlite-wasm` already use, since all
- * three ride in optional packages. The trailing fall-through is gone too: the
- * last arm is now an explicit `memory` case with an exhaustiveness throw after
- * it, so the NEXT builtin cannot inherit the same trap.
+ * The arm is the same shape `sqlite-wasm` uses, since both ride in optional
+ * packages. The trailing fall-through is gone too: an exhaustiveness throw
+ * follows the last arm, so the NEXT builtin cannot inherit the same trap.
  *
  * SECURITY: the cleartext `spec.secret` is used only to open the connection and
  * is never persisted or logged here.
  */
 
-import { join } from 'node:path';
 import { parse as parsePostgresConnectionString } from 'pg-connection-string';
-import { resolveDriverId, urlUserinfoUsername, type BuiltinDriverId } from '@objectstack/spec/data';
+import { resolveDriverId, type BuiltinDriverId } from '@objectstack/spec/data';
 import type {
   IDatasourceDriverFactory,
   DatasourceConnectionSpec,
@@ -59,6 +60,7 @@ import { buildTursoDriverConfig, resolveTursoUrl } from './turso-driver-config.j
 import { buildMssqlConnection } from './mssql-driver-config.js';
 import { resolveSslOption } from './datasource-ssl-option.js';
 import { MissingDriverPackageError } from './missing-driver-package-error.js';
+import { retiredDatabaseDriverOf, retiredDatasourceDriverError, type RetiredDatabaseDriverId } from './retired-database-driver.js';
 import type { SqliteAbsentFileMode } from '@objectstack/driver-sql';
 
 /**
@@ -69,13 +71,15 @@ import type { SqliteAbsentFileMode } from '@objectstack/driver-sql';
  * driver's CONFIG CONTRACT could disagree: a spelling only this table knew
  * would be built while its config was validated against nothing — the exact
  * silent acceptance the config gate exists to end, reintroduced as a lookup
- * miss. One table, so "buildable" and "has a contract" are the same set by
- * construction.
+ * miss. One table, so "buildable" is "has a contract" by construction, less the
+ * retired drivers (`retired-database-driver.ts`), which keep their contract and
+ * are never built.
  */
-type ResolvedKind = BuiltinDriverId;
+type ResolvedKind = Exclude<BuiltinDriverId, RetiredDatabaseDriverId>;
 
 function resolveKind(driverId: string): ResolvedKind | undefined {
-  return resolveDriverId(driverId);
+  const id = resolveDriverId(driverId);
+  return id === 'mongodb' || id === 'memory' ? undefined : id;
 }
 
 /**
@@ -124,8 +128,8 @@ export const TURSO_DRIVER_INSTALL_COMMAND = `npm install ${TURSO_DRIVER_PACKAGE}
  * load-bearing beyond context: this re-throw drops the original `code`, so
  * `isUnbuiltWorkspaceFailure` (via `isModuleNotFoundError`) can only recognise
  * an unbuilt/uninstalled workspace from the `Cannot find package` /
- * `Cannot find module` TEXT it carries — the same reason the `sqlite-wasm` and
- * `mongodb` arms interpolate theirs.
+ * `Cannot find module` TEXT it carries — the same reason the `sqlite-wasm` arm
+ * interpolates its own.
  */
 export function missingTursoDriverMessage(args: { datasource?: string; cause: unknown }): string {
   const cause = args.cause instanceof Error ? args.cause.message : String(args.cause);
@@ -147,13 +151,13 @@ export function missingTursoDriverMessage(args: { datasource?: string; cause: un
  *
  * The two prose fields are per-engine and are NOT decoration. #7384 wrote the
  * libSQL wording around a REMOTE database being shadowed by a local one — true
- * for libSQL, true for mongo, and false for `sqlite-wasm`, which has no remote
- * to shadow. Copying that sentence onto the other arms would have produced a
- * remedy that reads well and lies, so each arm states its own consequence and
+ * for libSQL, and false for `sqlite-wasm`, which has no remote to shadow.
+ * Copying that sentence onto the other arm would have produced a remedy that
+ * reads well and lies, so each arm states its own consequence and
  * its own reason for being an optional install.
  */
 interface OptionalDriverPackage {
-  /** Noun phrase for what was asked for: *"a MongoDB datasource"*. */
+  /** Noun phrase for what was asked for: *"a WASM SQLite datasource"*. */
   readonly requested: string;
   /** @see {@link TURSO_DRIVER_PACKAGE} */
   readonly packageName: string;
@@ -172,11 +176,10 @@ interface OptionalDriverPackage {
  * The shared shape of "the optional driver package for this arm is not here"
  * (#7385), generalised from the libSQL wording #7314 landed.
  *
- * All three of `sqlite-wasm`, `mongodb` and `turso` ride in optional packages,
- * and until #7314 all three answered an absent one with the fault and nothing
- * else. #7314 fixed the libSQL arm; an admin who added a mongo datasource in
- * Setup still got the strictly worse answer, decided by nothing but which
- * driver they picked. This builder is what makes "same class of problem, same
+ * `sqlite-wasm` and `turso` ride in optional packages, and until #7314 both
+ * answered an absent one with the fault and nothing else. #7314 fixed the
+ * libSQL arm; the other still gave the strictly worse answer, decided by nothing
+ * but which driver was picked. This builder is what makes "same class of problem, same
  * quality of answer" a property of the file rather than of whoever edits an arm
  * next.
  *
@@ -244,23 +247,6 @@ export const SQLITE_WASM_DRIVER_PACKAGE = '@objectstack/driver-sqlite-wasm';
 export const SQLITE_WASM_DRIVER_INSTALL_COMMAND = `npm install ${SQLITE_WASM_DRIVER_PACKAGE}`;
 
 /**
- * The optional package that provides the MongoDB driver, and the exact command
- * an operator runs to install it.
- *
- * `@objectstack/service-datasource` declares it as an OPTIONAL PEER (commit 090f2302e)
- * beside its `devDependencies` entry, and `@objectstack/runtime` carries it as
- * an `optionalDependencies` entry — two different optional idioms, and neither
- * installs it for a consumer of THIS package — so `--omit=optional` and a direct
- * install of this service both reach the missing package path. (`@objectstack/cli` depends on it outright.)
- *
- * @see {@link TURSO_DRIVER_PACKAGE} for why these are constants and not inline.
- */
-export const MONGODB_DRIVER_PACKAGE = '@objectstack/driver-mongodb';
-
-/** @see {@link MONGODB_DRIVER_PACKAGE} */
-export const MONGODB_DRIVER_INSTALL_COMMAND = `npm install ${MONGODB_DRIVER_PACKAGE}`;
-
-/**
  * What this factory says when the OPTIONAL WASM SQLite package is absent
  * (#7385).
  *
@@ -283,29 +269,6 @@ export function missingSqliteWasmDriverMessage(args: { datasource?: string; caus
         + 'shutdown, leaving the file this datasource names empty, and stepping down to the native '
         + 'better-sqlite3 build would need exactly the native addon a WASM datasource is chosen to '
         + 'avoid',
-    },
-    args,
-  );
-}
-
-/**
- * What this factory says when the OPTIONAL MongoDB package is absent (#7385).
- *
- * This arm's consequence IS the libSQL one in substance — a remote server
- * shadowed by something local — because mongo, like libSQL, is a database this
- * process connects to rather than one it opens.
- */
-export function missingMongodbDriverMessage(args: { datasource?: string; cause: unknown }): string {
-  return missingDriverPackageMessage(
-    {
-      requested: 'a MongoDB datasource',
-      packageName: MONGODB_DRIVER_PACKAGE,
-      installCommand: MONGODB_DRIVER_INSTALL_COMMAND,
-      optionalBecause: 'so a default install stays free of the mongodb Node.js client',
-      consequence:
-        'a silent fallback would open a local database that accepts writes while the MongoDB server '
-        + 'this datasource points at stays untouched, and every write would land in the wrong '
-        + 'database',
     },
     args,
   );
@@ -589,11 +552,10 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
     // embedding `app:embedded-legacy@`: effective password `'embedded-legacy'`
     // — the DSN beating the credential an operator deliberately bound.
     //
-    // ⛔ Not fixable by symmetry with either sibling arm, and this is the whole
+    // ⛔ Not fixable by symmetry with the sibling arm, and this is the whole
     // point of the card: `mysql2` merges a `uri` UNDER its sibling keys (the
     // explicit key wins, which is why `buildMysqlConnection` returns
-    // `{ uri, password }`), and the mongo arm rides beside an untouched url in
-    // `options.auth`. `pg` merges the other way, so the only place a credential
+    // `{ uri, password }`). `pg` merges the other way, so the only place a credential
     // survives is a config the client will not re-parse.
     //
     // ## Why pg's own parse, and not a re-serialised userinfo
@@ -625,10 +587,7 @@ function buildSqlConnection(spec: DatasourceConnectionSpec, client: 'pg' | 'bett
     // credential-free, embedded-password and no-userinfo forms — identical in
     // every case.
     //
-    // A url naming no user still gets the credential, unlike the mongo arm's
-    // deliberate no-op there. The asymmetry is mechanical, not a second policy:
-    // `MongoClient` cannot carry a password without a username and would turn a
-    // working anonymous connection into a guaranteed failure, whereas `pg` sends
+    // A url naming no user still gets the credential: `pg` sends
     // a password only when the server asks for one — so injecting cannot break
     // a datasource that connects today, and refusing would drop a credential the
     // operator bound. Making that contradictory pair loud belongs at the
@@ -816,9 +775,7 @@ function buildSqlPool(spec: DatasourceConnectionSpec): Record<string, unknown> {
  * `MysqlConfigSchema` declares the key honoured with no branch caveat (*"TLS
  * settings, passed to `mysql2`"*), and its `sslmode` / `tls` / `usessl` aliases
  * all rewrite to it — where the schema means "not honoured, put it in the url"
- * it says so in as many words, as the `charset` guidance does. The mongo arm's
- * *"TLS is a connection-string concern here"* guidance is that arm's, not this
- * one's. So the triage ruling (honour the declared channel; refuse only if the
+ * it says so in as many words, as the `charset` guidance does. So the triage ruling (honour the declared channel; refuse only if the
  * branch genuinely cannot) applies with nothing to refuse: `mysql2` reads a
  * DSN and the `ssl` option as separate channels, exactly as `pg` does, and the
  * explicit key is the one it keeps.
@@ -941,260 +898,9 @@ function assertOracleSslNotDeclared(spec: DatasourceConnectionSpec): void {
 }
 
 /**
- * Host-composition keys the CLI/standalone stack stamps into a `default`
- * datasource's `config` for the SQL builders (#3826). They are not memory-driver
- * config, so they are stripped before the rest of `config` is handed through.
- */
-const NON_MEMORY_CONFIG_KEYS = ['schemaMode', 'autoMigrate', 'persist'] as const;
-
-/** `.objectstack/data/memory-<datasource>.json` — one file per pool, never one for all. */
-function memoryStatePath(datasource: string): string {
-  return join('.objectstack', 'data', `memory-${datasource}.json`);
-}
-
-/** `objectstack:memory-db:<datasource>` — the localStorage equivalent of the above. */
-function memoryStateKey(datasource: string): string {
-  return `objectstack:memory-db:${datasource}`;
-}
-
-/**
- * Scope a REQUESTED persistence mode to one datasource.
- *
- * `InMemoryDriver`'s own persistence defaults are process-global — one file
- * (`.objectstack/data/memory-driver.json`), one localStorage key — so two
- * `driver: 'memory'` datasources in the same process load and save the SAME
- * store: each sees the other's tables, and the last teardown to flush clobbers
- * the other's rows. Expanding the string forms (`'auto'`/`'file'`/`'local'`) to
- * the object form is what lets the default path/key carry the datasource name.
- * An author-supplied `path`/`key` is theirs and is left alone, as is a custom
- * `adapter` — they chose the destination.
- */
-function scopeMemoryPersistence(persistence: unknown, datasource: string): unknown {
-  if (persistence === false) return false;
-  if (typeof persistence === 'string') {
-    return { type: persistence, path: memoryStatePath(datasource), key: memoryStateKey(datasource) };
-  }
-  if (persistence && typeof persistence === 'object' && !('adapter' in persistence)) {
-    const p = persistence as { path?: string; key?: string };
-    return {
-      ...p,
-      ...(p.path ? {} : { path: memoryStatePath(datasource) }),
-      ...(p.key ? {} : { key: memoryStateKey(datasource) }),
-    };
-  }
-  return persistence;
-}
-
-/**
- * Build the `InMemoryDriver` config for a `memory` datasource (#4083).
- *
- * Two things the bare `new InMemoryDriver()` this replaces got wrong:
- *
- *  - **It was not ephemeral.** `InMemoryDriver`'s own `persistence` default is
- *    `'auto'`, which in Node resolves to a file adapter at the *relative* path
- *    `.objectstack/data/memory-driver.json`. Every memory datasource therefore
- *    flushed its whole store into the server's CWD at teardown and reloaded it
- *    on the next boot — the opposite of what this driver id promises the
- *    operator who asks for it ("ephemeral, not real SQL", see
- *    `cli/src/utils/storage-driver.ts`), and why the ADR-0062 D1 federated-read
- *    acceptance read 2 rows on a clean checkout and 2×N on the Nth run (#4083).
- *  - **Every pool shared one destination.** See {@link scopeMemoryPersistence}.
- *
- * So: default to no persistence, honor the datasource's own `config` (dropped on
- * the floor entirely before — `initialData`/`strictMode` never reached the
- * driver), and scope the destination per datasource when an author *does* ask
- * for persistence without naming a path/key of their own.
- */
-function buildMemoryConfig(spec: DatasourceConnectionSpec): Record<string, unknown> {
-  const cfg = { ...((spec.config ?? {}) as Record<string, unknown>) };
-  for (const key of NON_MEMORY_CONFIG_KEYS) delete cfg[key];
-  if (cfg.persistence === undefined) return { ...cfg, persistence: false };
-  return { ...cfg, persistence: scopeMemoryPersistence(cfg.persistence, spec.name ?? 'default') };
-}
-
-/**
- * The file a `memory` datasource saves its data to, or `undefined` when it
- * saves to none. Read from the config the driver is built with, so the judge
- * of that file (`datasource-file-place.ts`) and the driver name the same one.
- */
-export function memoryPersistencePath(spec: DatasourceConnectionSpec): string | undefined {
-  return persistenceFile(buildMemoryConfig(spec).persistence);
-}
-
-/** The file a memory driver built with this `persistence` saves to, by the driver's own reading of it. */
-export function persistenceFile(persistence: unknown): string | undefined {
-  const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
-    type?: unknown;
-    path?: unknown;
-    adapter?: unknown;
-  };
-  if (adapter || (type !== 'file' && type !== 'auto')) return undefined;
-  return typeof path === 'string' && path ? path : join('.objectstack', 'data', 'memory-driver.json');
-}
-
-/**
- * Build a mongodb connection URL from a spec's config + secret.
- *
- * Two keys became real here in #4410. `password` was declared on
- * `MongoConfigSchema` and ignored — a mongo datasource carrying one composed
- * `user:@host`, i.e. connected with an EMPTY password, which fails as an auth
- * error nobody would trace back to a config key. `authSource` was declared and
- * dropped the same way. Both now behave the way the SQL builders already did:
- * a datasource secret wins, the config value is the fallback.
- *
- * The DSN branch's half of that is closed by {@link buildMongoAuth} (commit 90a12fb18),
- * NOT here: this function still returns the authored `config.url` byte for
- * byte. The credential rides beside it in the client options, so nothing in
- * this repo re-encodes or rewrites a `mongodb://…` — the client keeps owning
- * its own grammar, the same reason the mysql arm hands `mysql2` a `uri` rather
- * than parsed fields.
- */
-function buildMongoUrl(spec: DatasourceConnectionSpec): string {
-  const cfg = (spec.config ?? {}) as Record<string, unknown>;
-  // `url` is the one spelling (`MongoConfigSchema`); the legacy `uri`/`user`
-  // are rewritten to `url`/`username` at load by the ADR-0087 conversion
-  // `datasource-config-driver-key-aliases` (#4456), and authoring rejects
-  // them with a rename hint.
-  const explicit = cfg.url as string | undefined;
-  if (explicit) return explicit;
-  const host = (cfg.host as string | undefined) ?? 'localhost';
-  const port = (cfg.port as number | string | undefined) ?? 27017;
-  const db = (cfg.database as string | undefined) ?? '';
-  const user = cfg.username as string | undefined;
-  const password = spec.secret ?? (cfg.password as string | undefined) ?? '';
-  const auth = user ? `${encodeURIComponent(user)}:${encodeURIComponent(password)}@` : '';
-  const authSource = cfg.authSource as string | undefined;
-  const query = authSource ? `?authSource=${encodeURIComponent(authSource)}` : '';
-  return `mongodb://${auth}${host}:${port}/${db}${query}`;
-}
-
-/**
- * The `MongoClient` `auth` block that carries a bound `spec.secret` onto the
- * DSN branch of the mongo arm (commit 90a12fb18) — the half {@link buildMongoUrl} does
- * not, and cannot, do.
- *
- * ## The defect this closes
- *
- * `DatasourceConnectionService` resolves `external.credentialsRef` to a
- * cleartext secret and hands it here as `spec.secret`. With a `config.url`
- * present the arm returned that url verbatim and applied the secret nowhere:
- * measured on `origin/main` @ 792524c22, `mongodb://app@db.internal:27017/app`
- * plus a bound secret reached `MongoClient` as
- * `credentials{username:'app', password:''}`. Since #8082 refuses a
- * `user:password@` userinfo at the publish door, that bare-username DSN plus a
- * bound secret is the ONLY authorable URL shape for an authenticated mongo
- * datasource — so the arm dropped the credential of exactly the configuration
- * `MongoConfigSchema.url` tells operators to write (*"bind the secret … and it
- * is injected at connect time. A bare username (`user@host1`) stays
- * writable."*), and the datasource then connected with no credential at all.
- * Declared, resolved, injected, dropped at the last call site — Prime
- * Directive #10 one layer down.
- *
- * ## Why `options.auth` and not a URL rewrite
- *
- * Measured on mongodb 7.5.0, no connection opened (the `MongoClient`
- * constructor resolves credentials eagerly):
- *
- * ```text
- * url 'mongodb://app@db.internal:27017/app'   + auth{app,BOUND} -> password BOUND
- * url 'mongodb://app:embedded-legacy@h/app'   + auth{app,BOUND} -> password BOUND
- * url 'mongodb://app@h1:27017,h2:27017/app'   + auth{app,BOUND} -> password BOUND
- * url 'mongodb+srv://app@c0.example.net/app'  + auth{app,BOUND} -> password BOUND
- * url 'mongodb://app@h/app?authSource=admin'  + auth{app,BOUND} -> source admin
- * ```
- *
- * So the authored url is handed over untouched — no rewrite, no re-encoding of
- * the secret, no second dialect of `mongodb://…` in this repo — and the bound
- * secret wins over a legacy embedded userinfo password, the same precedence the
- * mysql arm states. Multi-host and `+srv` forms ride through unharmed, which a
- * rewrite could not have promised: `new URL()` cannot even PARSE the multi-host
- * form this schema documents (measured `ERR_INVALID_URL`), which is why the
- * username is read through the platform's own DSN grammar
- * ({@link urlUserinfoUsername}, commit d634e665b) rather than WHATWG parsing, and why
- * hand-rolling that parse here would have been the second copy of the userinfo
- * boundaries #8082's ruling rejects by name.
- *
- * ⛔ Do NOT reach this shape by symmetry from the mysql arm. The clients merge
- * a DSN against explicit keys in OPPOSITE directions — `pg` merges
- * `parse(connectionString)` OVER the explicit config, which is why the postgres
- * arm looked correct while being broken one layer lower, and why commit 096106522 had to
- * close it with a THIRD shape again (no `connectionString` at all). Each arm's
- * precedence is measured against its own client.
- *
- * ## Why a userinfo-free url gets NOTHING, deliberately
- *
- * `auth` is not constructible from a password alone — `{password}` without a
- * username throws `MongoParseError: credentials must be an object with
- * 'username' and 'password' properties` — and inventing one is worse than
- * silence in the one direction that matters: measured,
- * `mongodb://db.internal:27017/app` carries NO credentials at all, while the
- * same url with `auth{'',BOUND}` carries `credentials{username:''}`. Injecting
- * on a url that declares no userinfo would therefore turn a datasource that
- * connects anonymously today into a guaranteed handshake failure. So the rule
- * is: inject only where the url already declares authenticated intent.
- *
- * That leaves "secret bound, url names no user" a silent no-op, and that is
- * chosen rather than merely inherited. It is what the COMPOSED branch above
- * has always done with the same input (`const auth = user ? … : ''` — no
- * username, no credential, secret unused), so making this branch loud would
- * plant a second per-branch asymmetry inside one function, which is the exact
- * defect class this change closes. And the loud half cannot live here anyway:
- * `MongoConfigSchema` declares injection on `url`, so refusing at connect
- * would contradict a published contract and reject the shape #8155's landed
- * migration instructs operators to write. Making the contradictory pair
- * (`external.credentialsRef` bound + a url with no userinfo) loud belongs at
- * the authoring door, where both halves are visible at once — filed, not
- * guessed at here.
- *
- * @returns the `auth` block, or `undefined` when nothing should be injected —
- *   no secret bound, no DSN (the composed branch injects through the url it
- *   builds), or a url naming no user.
- */
-function buildMongoAuth(spec: DatasourceConnectionSpec): { username: string; password: string } | undefined {
-  if (!spec.secret) return undefined;
-  const cfg = (spec.config ?? {}) as Record<string, unknown>;
-  const url = cfg.url as string | undefined;
-  if (!url) return undefined;
-  const username = urlUserinfoUsername(url);
-  // `''` (present-but-empty userinfo) is deliberately NOT excluded here: the
-  // accessor keeps it distinct from `undefined` precisely so this call site can
-  // decide, and the decision is that userinfo present = authenticated intent.
-  // It is inert either way — `MongoClient` refuses `mongodb://:p@h/db` and
-  // `mongodb://@h/db` outright ('URI contained empty userinfo section'), with
-  // or without `auth` — so the client renders that verdict, not this function.
-  if (username === undefined) return undefined;
-  return { username: decodeUserinfoUsername(username), password: spec.secret };
-}
-
-/**
- * Percent-decode a userinfo username for `MongoClient`'s `auth.username`.
- *
- * The spec accessor answers with the RAW component by contract (byte-level
- * alignment with the redaction half), and the client decodes the same
- * component when it reads it from the url itself — `mongodb://a%2Fb@h/db`
- * authenticates as `a/b`, measured. Handing the raw value through would
- * authenticate a DSN-branch datasource as a DIFFERENT user (`a%2Fb`) than the
- * url names, so decoding is required, not cosmetic.
- *
- * A malformed escape falls back to the raw component instead of throwing.
- * `decodeURIComponent('100%')` raises `URIError: URI malformed`, and
- * `MongoClient` raises `MongoParseError: URI malformed` on that same url one
- * line later — measured, both. The url is fatal either way; the only thing
- * decided here is WHICH error the operator reads, and the client's names the
- * client and the URI. Nothing is tolerated: an unusable url stays unusable.
- */
-function decodeUserinfoUsername(raw: string): string {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
-
-/**
  * Create the default datasource driver factory. Driver packages are imported
- * lazily so a host that never builds (e.g.) a mongo connection doesn't pay for
- * the mongo SDK.
+ * lazily so a host that never builds (e.g.) a libSQL connection doesn't pay for
+ * its client.
  */
 export interface DefaultDatasourceDriverFactoryOptions {
   /**
@@ -1228,13 +934,13 @@ export function createDefaultDatasourceDriverFactory(
 ): IDatasourceDriverFactory {
   return {
     supports(driverId: string): boolean {
-      return resolveKind(driverId) !== undefined;
+      return resolveKind(driverId) !== undefined || retiredDatabaseDriverOf(driverId) !== undefined;
     },
 
     async create(spec: DatasourceConnectionSpec): Promise<DatasourceDriverHandle> {
       const kind = resolveKind(spec.driver);
       if (!kind) {
-        throw new Error(`Unsupported driver id '${spec.driver}'.`);
+        throw retiredDatasourceDriverError(spec) ?? new Error(`Unsupported driver id '${spec.driver}'.`);
       }
 
       // A `pool` block this driver cannot honour is rejected here rather than
@@ -1298,7 +1004,7 @@ export function createDefaultDatasourceDriverFactory(
         // Pure-JS WASM sqlite: real SQL with no native build. File-backed
         // databases persist on write; `:memory:` stays ephemeral. Mirrors the
         // construction the standalone stack used before its `default` became a
-        // declared datasource (#3826). Lazy + caught like mongodb: the wasm
+        // declared datasource (#3826). Lazy + caught like turso: the wasm
         // driver rides as an optional install for published consumers.
         let SqliteWasmDriver: any;
         try {
@@ -1370,63 +1076,12 @@ export function createDefaultDatasourceDriverFactory(
         return toHandle(driver, () => mssqlServerVersion(driver));
       }
 
-      if (kind === 'mongodb') {
-        let MongoDBDriver: any;
-        try {
-          ({ MongoDBDriver } = await import('@objectstack/driver-mongodb' as any));
-        } catch (err: any) {
-          // Same generalisation as the `sqlite-wasm` arm above (#7385): this
-          // said "mongodb driver requested but @objectstack/driver-mongodb is
-          // not installed (…)" and stopped, so an admin who added a mongo
-          // datasource in Setup was told less than one who added a libSQL one.
-          throw new Error(missingMongodbDriverMessage({ datasource: spec.name, cause: err }));
-        }
-        // `options` (the MongoClient passthrough) and the datasource's `pool`
-        // block reach the client since #4410 — the driver has always read
-        // `options` / `minPoolSize` / `maxPoolSize`; only `url` was ever passed.
-        //
-        // `min` / `max` are the ONLY keys taken out of the block, and that is
-        // now enforced rather than merely true: `pool.idleTimeoutMillis` and
-        // `pool.connectionTimeoutMillis` used to be dropped here in silence —
-        // half a block honoured, which reads to the author as a whole one — and
-        // since #7243 the guard at the top of `create()` rejects them by name
-        // (`POOL_UNREAD_KEYS_BY_DRIVER`). Wiring them onto the MongoClient's
-        // `maxIdleTimeMS` / `connectTimeoutMS` was the option NOT taken
-        // (maintainer ruling 2026-08-11): no measured consumer asked for them.
-        // Adding a key here therefore means deleting it from that table in the
-        // same change — the pin in `datasource-pool-support.test.ts` reads this
-        // arm's source and fails if the two disagree.
-        const pool = (spec.pool ?? {}) as Record<string, unknown>;
-        // Commit 90a12fb18 — the bound secret rides into the SAME passthrough on the DSN
-        // branch (see `buildMongoAuth`), so it is merged rather than assigned:
-        // the author's `options` keep arriving verbatim, and the injected
-        // `auth` is spread LAST so a resolved `external.credentialsRef` wins
-        // over an `auth` block someone wrote into the passthrough by hand —
-        // the same precedence the mysql arm gives it over a legacy embedded
-        // password. A fresh object every time: `cfg.options` is the stored
-        // config's own object and the cleartext secret must never be written
-        // back onto it.
-        const mongoAuth = buildMongoAuth(spec);
-        const mongoOptions = {
-          ...(cfg.options && typeof cfg.options === 'object' ? (cfg.options as Record<string, unknown>) : {}),
-          ...(mongoAuth ? { auth: mongoAuth } : {}),
-        };
-        const driver = new MongoDBDriver({
-          url: buildMongoUrl(spec),
-          ...(cfg.database ? { database: cfg.database } : {}),
-          ...(Object.keys(mongoOptions).length > 0 ? { options: mongoOptions } : {}),
-          ...(typeof pool.min === 'number' ? { minPoolSize: pool.min } : {}),
-          ...(typeof pool.max === 'number' ? { maxPoolSize: pool.max } : {}),
-        });
-        return toHandle(driver);
-      }
-
       if (kind === 'turso') {
-        // libSQL/Turso (commit e2798fab7). Lazy + caught exactly like `mongodb` and
-        // `sqlite-wasm` above: all three ship in optional packages, and a driver
+        // libSQL/Turso (commit e2798fab7). Lazy + caught exactly like
+        // `sqlite-wasm` above: both ship in optional packages, and a driver
         // being an optional INSTALL has never meant it lacks a contract.
         //
-        // This arm exists because `supports()` is `resolveKind() !== undefined`.
+        // This arm exists because `supports()` claims every id with a contract.
         // Giving turso a config contract made it a `BuiltinDriverId`, so the
         // factory began claiming it; before this arm that claim was answered by
         // the trailing `memory` fall-through, i.e. a libSQL datasource built as
@@ -1495,19 +1150,7 @@ export function createDefaultDatasourceDriverFactory(
         return toHandle(driver, () => sqlServerVersion(driver, 'sqlite'));
       }
 
-      if (kind === 'memory') {
-        // memory — ephemeral per datasource unless the author opts into
-        // persistence, and then into a destination of its own (#4083).
-        //
-        // `spec.pool` is not read here and never was: `InMemoryDriver` opens no
-        // connection, so there is nothing for one to size. It used to be dropped
-        // in silence; since #5931 the guard above rejects it, which is why this
-        // arm needs no pool handling of its own rather than merely having none.
-        const { InMemoryDriver } = await import('@objectstack/driver-memory');
-        return toHandle(new InMemoryDriver(buildMemoryConfig(spec)));
-      }
-
-      // Every `BuiltinDriverId` must have an arm above (commit e2798fab7). Until then this
+      // Every buildable id must have an arm above (commit e2798fab7). Until then this
       // was `memory`'s implicit position: an id the spec table knew and this
       // switch did not silently became an in-process store that accepted writes
       // and lost them. `kind` is `never` here, so adding a builtin without an

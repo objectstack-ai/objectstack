@@ -3645,12 +3645,12 @@ export default class Serve extends Command {
       // Priority:
       //   1. OS_DATABASE_DRIVER env var (explicit override)
       //   2. URL scheme inferred from OS_DATABASE_URL
-      //        mongodb://, mongodb+srv://       → mongodb
       //        postgres://, postgresql://       → postgres
       //        mysql://, mysql2://              → mysql
       //        libsql://, http(s):// + .turso.  → turso
       //        wasm-sqlite://, *.wasm.db        → sqlite-wasm
       //        memory://, mingo://              → REFUSED (the retired in-memory engine)
+      //        mongodb://, mongodb+srv://       → REFUSED (MongoDB is no longer supported)
       //        file:, sqlite:, *.db, :memory:   → sqlite (SQLite's own in-memory mode)
       //   3. Default: dev SQLite (native → wasm → in-memory step-down); prod none
       //
@@ -3747,8 +3747,8 @@ export default class Serve extends Command {
            // construction errors keep the prior best-effort silent behavior.
            //   • UnsupportedDriverError — a selection with no usable definition
            //     (`--database-driver turso` with no URL to connect to, an unknown
-           //     spelling, or the retired in-memory engine's spelling). The
-           //     `memory://` / `mingo://` refusal is the same class, raised by
+           //     spelling, or a retired engine's spelling). The `memory://` /
+           //     `mingo://` / `mongodb://` refusal is the same class, raised by
            //     `resolveDriverType` above this `try` and fatal the same way.
            //   • MissingDriverPackageError (#5602) — the optional driver package for
            //     a `libsql://` selection is not installed. Fatal for the same reason
@@ -3759,14 +3759,6 @@ export default class Serve extends Command {
            // The legacy telemetry file could not be merged back (ADR-0057 §3.6
            // amendment): booting on would stop reading its rows without a word.
            if (e instanceof LegacyTelemetryMergeError) throw e;
-           // Same class of fatal (#3724): a driver that refuses to run in this
-           // deployment's tenancy mode — driver-mongodb has no row-level tenant
-           // isolation and rejects a non-`single` posture. Swallowing it would
-           // boot the server with NO driver at all, burying "your database
-           // cannot isolate tenants" under a later, unrelated failure. Matched
-           // by `code` (duck-typed) so the CLI keeps no dependency on the
-           // driver package and cross-realm `instanceof` can't bite.
-           if (e?.code === 'MONGODB_MULTI_TENANT_UNSUPPORTED') throw e;
            // silent
          }
       } else if (standaloneSqlitePrimary !== undefined) {
@@ -8411,10 +8403,9 @@ export function describeRegisteredDriver(
 ): { label: string; url: string; sqliteFile?: string } | null {
   const candidates = [
     'driver.com.objectstack.driver.sql',
-    'driver.com.objectstack.driver.mongodb',
     'driver.com.objectstack.driver.turso',
     'driver.com.objectstack.driver.memory',
-    'driver.sql', 'driver.mongodb', 'driver.turso', 'driver.memory',
+    'driver.sql', 'driver.turso', 'driver.memory',
   ];
   for (const name of candidates) {
     let driver: any;
@@ -8426,8 +8417,8 @@ export function describeRegisteredDriver(
 
     // Read the address by shape, not by which branch matches first. Every
     // driver here has a `config` property — SqlDriver's is knex-shaped,
-    // MongoDBDriver's holds a top-level `url`, InMemoryDriver's is `{}` — so
-    // returning early on "has a config" meant the mongo and in-memory arms
+    // a remote TursoDriver's holds a top-level `url`, InMemoryDriver's is `{}` — so
+    // returning early on "has a config" meant the arms for the other shapes
     // below never ran and every non-SqlDriver boot banner read `(unknown)`.
     // `driver.url` still covers a driver that keeps its DSN on the instance.
     const url = describeDriverConnection(cfg)
@@ -8657,7 +8648,7 @@ export interface MultiReplicaPrimaryDatabase {
  *     never a second reading of it; a URL that classification refuses is left
  *     to the driver, which refuses it too.
  *
- * Every other kind — postgres, mysql, mongodb, and libSQL over a server URL
+ * Every other kind — postgres, mysql, and libSQL over a server URL
  * (`libsql://`, a Turso `https://` host) — is one database every replica
  * reaches, and is not refused. The text names the variable and the remedy and
  * never the URL, which can carry a credential.

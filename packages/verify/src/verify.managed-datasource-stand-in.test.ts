@@ -25,9 +25,10 @@
  *    the stand-ins, the REST create answered and read back, and the app's seed
  *    and hook rows for the mongodb object are in the stand-in;
  *  - CONTROL: the factory `objectstack dev` builds declared datasources with
- *    opens that very file and writes a row into it, and connects to that very
- *    listener, for the same declarations, so the silence above is verify's
- *    stand-in and not an unreachable store.
+ *    opens that very file and writes a row into it, for the same declaration,
+ *    and that very listener counts a connection made to it, so the silence
+ *    above is verify's stand-in and not an unreachable store. The factory
+ *    itself refuses `mongodb`, which the platform no longer supports.
  *
  * A second describe pins the refusal: a managed datasource on a plugin's
  * driver id refuses the boot before anything is composed, naming the
@@ -416,16 +417,18 @@ describe('os verify runs a declared managed datasource on an ephemeral stand-in,
     expect(restCreate.readBack, restCreate.body).toBe(200);
   });
 
-  it("CONTROL: the factory `objectstack dev` uses connects to that mongodb address for the same declaration", async () => {
+  it("CONTROL: that mongodb address is reachable, and the factory `objectstack dev` uses refuses the driver without calling it", async () => {
     const before = mongoConnections;
-    const handle = await createDefaultDatasourceDriverFactory().create({
+    await expect((async () => createDefaultDatasourceDriverFactory().create({
       ...docsDatasource,
       config: { ...docsDatasource.config },
-    } as DatasourceConnectionSpec);
-    // The listener closes every connection, so the connect fails; what counts is that it was made.
-    await Promise.resolve(handle.connect?.()).catch(() => undefined);
-    await Promise.resolve(handle.disconnect?.()).catch(() => undefined);
-    expect(mongoConnections).toBeGreaterThan(before);
+    } as DatasourceConnectionSpec))()).rejects.toThrow(/selects MongoDB, which ObjectStack no longer supports/);
+    expect(mongoConnections).toBe(before);
+    const { hostname, port } = new URL(docsDatasource.config.url);
+    await new Promise<void>((resolve) => {
+      net.connect(Number(port), hostname).on('error', () => undefined).on('close', () => resolve());
+    });
+    expect(mongoConnections).toBe(before + 1);
   }, BOOT_TIMEOUT);
 
   it("CONTROL for the refusal: the plugin's driver, behind an external datasource verify boots, takes a REST write", () => {

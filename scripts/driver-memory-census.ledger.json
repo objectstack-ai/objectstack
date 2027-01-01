@@ -44,12 +44,6 @@
       "why": "DevPlugin's zero-install dev stack registers an ephemeral InMemoryDriver alongside its in-memory cache/queue/job/i18n/storage/search stubs. #5704 carved out 'plugin-dev 的开发默认后端' explicitly — it is a shipped default, not a test backend."
     },
     {
-      "file": "packages/services/service-datasource/src/default-datasource-driver-factory.ts",
-      "kind": "dynamic-import",
-      "axis": "product-consumer",
-      "why": "the `memory` arm of the datasource driver factory — the registry face that turns a declared datasource `driver: 'memory'` into a driver instance. #5704 excluded the factory registry面 from the migration surface (批次 1)."
-    },
-    {
       "file": "packages/services/service-datasource/src/sqlite-driver-fallback.ts",
       "kind": "dynamic-import",
       "axis": "product-consumer",
@@ -164,7 +158,7 @@
       "file": "packages/services/service-datasource/package.json",
       "field": "dependencies",
       "axis": "product-consumer",
-      "why": "serves the two UNGUARDED `await import()` sites ledgered above in this package: the `memory` arm of createDefaultDatasourceDriverFactory, and rung 3 of the sqlite step-down in sqlite-driver-fallback.ts. #10062 moved it out of devDependencies because neither load sits in a try/catch — a consumer reaching either path met ERR_MODULE_NOT_FOUND rather than a diagnosis, so the declaration is a runtime one and the manifest now says so. The sentence retired here claimed all five drivers were devDependencies by design, on the reasoning that the factory reaches every backend by dynamic import and the HOST supplies the one it uses; that argument survives only for the three GUARDED arms (driver-mongodb, driver-sqlite-wasm, driver-turso), each of which answers an absent package with a named error carrying its install command and is therefore still declared nowhere. No investment in the driver either way: this entry is bookkeeping, and it goes when the last consumer it serves goes."
+      "why": "serves the two UNGUARDED `await import()` sites ledgered above in this package: the `memory` arm of createDefaultDatasourceDriverFactory, and rung 3 of the sqlite step-down in sqlite-driver-fallback.ts. #10062 moved it out of devDependencies because neither load sits in a try/catch — a consumer reaching either path met ERR_MODULE_NOT_FOUND rather than a diagnosis, so the declaration is a runtime one and the manifest now says so. The sentence retired here claimed all five drivers were devDependencies by design, on the reasoning that the factory reaches every backend by dynamic import and the HOST supplies the one it uses; that argument survives only for the two GUARDED arms (driver-sqlite-wasm, driver-turso), each of which answers an absent package with a named error carrying its install command and is therefore still declared nowhere. No investment in the driver either way: this entry is bookkeeping, and it goes when the last consumer it serves goes."
     }
   ]
 }

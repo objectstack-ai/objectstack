@@ -105,12 +105,11 @@
  *
  * ## A missing OPTIONAL driver package is an install too (#24937)
  *
- * Three of the shared factory's arms load their driver from a package this
- * service declares only as an OPTIONAL peer — `@objectstack/driver-turso`,
- * `@objectstack/driver-mongodb` and `@objectstack/driver-sqlite-wasm`
- * ({@link OPTIONAL_DRIVER_PACKAGES}). A project installs those itself, and when
+ * Two of the shared factory's arms load their driver from a package this
+ * service declares only as an OPTIONAL peer — `@objectstack/driver-turso` and
+ * `@objectstack/driver-sqlite-wasm` ({@link OPTIONAL_DRIVER_PACKAGES}). A project installs those itself, and when
  * one is absent the arm already says so and names the install
- * (`missingTursoDriverMessage` and its two siblings in
+ * (`missingTursoDriverMessage` and its sibling in
  * `default-datasource-driver-factory.ts`). The refusal used to append the
  * unbuilt remedy after that text anyway, so it named two fixes that contradict
  * each other: the install, then "a build precondition … Run `pnpm install &&
@@ -162,8 +161,8 @@
  */
 
 import { isModuleNotFoundError } from '@objectstack/types';
+import { RetiredDatabaseDriverError } from './retired-database-driver.js';
 import {
-  MONGODB_DRIVER_PACKAGE,
   SQLITE_WASM_DRIVER_PACKAGE,
   TURSO_DRIVER_PACKAGE,
 } from './default-datasource-driver-factory.js';
@@ -208,6 +207,13 @@ export function defaultDegradedBootConsequence(cause: unknown, until: string): s
     connectFailureRemedy(cause, true)
   );
 }
+
+/**
+ * The remedy when the datasource names a driver the platform no longer opens.
+ * The refusal above it already names the replacement, so this says only to act
+ * on it: a start that leaves this datasource out does not bring it back later.
+ */
+export const RETIRED_DRIVER_REMEDY = `Point this datasource at the database named above, then start again.`;
 
 /**
  * The remedy when the driver package could not be loaded at all.
@@ -256,7 +262,7 @@ export function missingDriverClientRemedy(client: string): string {
 
 /**
  * The driver packages this service declares as OPTIONAL peers and the shared
- * factory loads lazily — one per arm (`turso`, `mongodb`, `sqlite-wasm`), named
+ * factory loads lazily — one per arm (`turso`, `sqlite-wasm`), named
  * through the factory's own constants so the two cannot drift. A
  * module-not-found naming one of these, as a bare specifier, is a missing
  * install and not an unbuilt workspace.
@@ -268,7 +274,6 @@ export function missingDriverClientRemedy(client: string): string {
  */
 export const OPTIONAL_DRIVER_PACKAGES: readonly string[] = [
   TURSO_DRIVER_PACKAGE,
-  MONGODB_DRIVER_PACKAGE,
   SQLITE_WASM_DRIVER_PACKAGE,
 ];
 
@@ -355,9 +360,9 @@ export function missingOptionalDriverPackage(cause: unknown): string | undefined
  * That classifier checks the **structured** signal first (`err.code` is
  * `ERR_MODULE_NOT_FOUND` under ESM `import()`, `MODULE_NOT_FOUND` under CJS
  * `require()`) and only then falls back to the message text. The fallback earns
- * its place on this path specifically: the factory's `sqlite-wasm` and `mongo`
- * arms re-throw a `new Error(...)` that interpolates the original message but
- * drops its `code`, so those two arms reach here with the text signal alone.
+ * its place on this path specifically: the factory's `sqlite-wasm`
+ * arm re-throws a `new Error(...)` that interpolates the original message but
+ * drops its `code`, so that arm reaches here with the text signal alone.
  *
  * `undefined` — the call sites that have no thrown value to classify, such as
  * an unsupported driver id — is never a module-resolution failure.
@@ -378,6 +383,7 @@ export function isUnbuiltWorkspaceFailure(cause: unknown): boolean {
  * @param isDefault the datasource is `default`, the server's main database.
  */
 export function connectFailureRemedy(cause: unknown, isDefault = false): string {
+  if (cause instanceof RetiredDatabaseDriverError) return RETIRED_DRIVER_REMEDY;
   const client = missingDriverClient(cause);
   if (client !== undefined) return missingDriverClientRemedy(client);
   const driverPackage = missingOptionalDriverPackage(cause);

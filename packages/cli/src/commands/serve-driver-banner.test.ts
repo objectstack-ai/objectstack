@@ -12,6 +12,20 @@
 
 import { describe, it, expect } from 'vitest';
 import { describeRegisteredDriver } from './serve.js';
+// `serve.ts` loads these inside function bodies. Loading them here pays the
+// transform during collection, not inside a case's clocked window.
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 
 /** A kernel whose `getService` throws for anything not registered, like the real one. */
 function fakeKernel(services: Record<string, unknown>) {
@@ -69,20 +83,21 @@ describe('describeRegisteredDriver', () => {
     }
   });
 
-  it('reads the top-level url a MongoDBDriver keeps on its config', () => {
-    // Every driver has a `config` property (MongoDBDriver's is `{ url, … }`,
-    // InMemoryDriver's is `{}`), so the old "has a config → it's a SqlDriver"
-    // early return meant *every* mongo boot banner read `(unknown)`.
+  it('reads the top-level url a remote TursoDriver keeps on its config', () => {
+    // Every driver has a `config` property (a remote TursoDriver's holds a
+    // `url`, InMemoryDriver's is `{}`), so the old "has a config → it's a
+    // SqlDriver" early return meant such a boot banner read `(unknown)`.
     const kernel = fakeKernel({
-      'driver.com.objectstack.driver.mongodb': {
-        constructor: { name: 'MongoDBDriver' },
-        name: 'com.objectstack.driver.mongodb',
-        config: { url: 'mongodb://admin:hunter2@cluster0.mongodb.net/app', database: 'app' },
+      'driver.com.objectstack.driver.turso': {
+        constructor: { name: 'TursoDriver' },
+        name: 'com.objectstack.driver.turso',
+        config: { client: 'better-sqlite3', url: 'libsql://app-org.turso.io?authToken=secret-jwt' },
       },
     });
+    // The label is the knex client's, which a remote TursoDriver names too.
     expect(describeRegisteredDriver(kernel)).toEqual({
-      label: 'MongoDBDriver',
-      url: 'mongodb://cluster0.mongodb.net/app',
+      label: 'SqlDriver(better-sqlite3)',
+      url: 'libsql://app-org.turso.io',
     });
   });
 

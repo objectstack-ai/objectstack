@@ -16,7 +16,6 @@
  * Auto-detects the appropriate driver from the database URL scheme:
  *   - `postgres[ql]://`, `pg://` → SqlDriver (pg)
  *   - `mysql[2]://`             → SqlDriver (mysql2)
- *   - `mongodb[+srv]://`        → MongoDBDriver (optional `@objectstack/driver-mongodb`)
  *   - `libsql://`, `http(s)://*.turso.*` → TursoDriver (optional `@objectstack/driver-turso`)
  *   - `file:` / `sqlite://` (alias, #6469) / no scheme → SqlDriver (better-sqlite3);
  *     the bare `:memory:` is SQLite's own in-memory database
@@ -30,6 +29,10 @@
  * `mingo://` here, where it used to fall to the unsupported-scheme refusal, is
  * what makes this host and the CLI answer it alike: the CLI's inference has
  * always classified both schemes as the one engine.
+ *
+ * `mongodb://` and `mongodb+srv://` are RECOGNISED and REFUSED in the same
+ * places: the platform no longer supports MongoDB. The refusal names PostgreSQL
+ * and MySQL and the page on moving the data (`retiredMongodbDriverMessage`).
  *
  * Unknown URL schemes throw — we never silently fall back to sqlite, since
  * that historically created bogus directories on disk (e.g. `mongodb:/`)
@@ -77,7 +80,11 @@ import {
     resolveDatabaseDriverId,
 } from '@objectstack/spec/data';
 import { PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
-import type { IDatasourceDriverFactory } from '@objectstack/service-datasource';
+import {
+    namesRetiredMongodbDriver,
+    retiredMongodbDriverMessage,
+    type IDatasourceDriverFactory,
+} from '@objectstack/service-datasource';
 import { loadArtifactBundle, isHttpUrl } from './load-artifact-bundle.js';
 import { makeDirectorySync } from './make-directory.js';
 import { loadTursoDriverFactory } from './turso-driver-factory.js';
@@ -144,7 +151,8 @@ export function resolveObjectStackHome(): string {
  * door accepts it. Enumerating the contract face here would have kept offering
  * an id every door of this stack refuses. The TYPE is still the contract
  * union, because the URL detection below classifies the engine's schemes as
- * `memory` before {@link refuseRetiredMemoryEngine} refuses them.
+ * `memory` before {@link refuseRetiredEngine} refuses them. `mongodb` has
+ * left the selection face the same way.
  */
 export const StandaloneDatabaseDriverSchema = z.enum(DATABASE_DRIVER_SELECTION_IDS);
 
@@ -179,6 +187,9 @@ function unsupportedDriverMessage(raw: string, source: 'OS_DATABASE_DRIVER' | 'd
     // retirement's own sentence, the same one every other memory door gives.
     if (namesRetiredMemoryEngine(raw)) {
         return `[StandaloneStack] ${retiredMemoryEngineMessage(`${source} "${raw}"`)}`;
+    }
+    if (namesRetiredMongodbDriver(raw)) {
+        return `[StandaloneStack] ${retiredMongodbDriverMessage(`${source} "${raw}"`)}`;
     }
     return (
         `[StandaloneStack] Unsupported ${source} value: "${raw}". ` +
@@ -518,7 +529,7 @@ function detectDriverFromUrl(dbUrl: string): ResolvedDriverKind {
     // The in-memory (mingo) engine's two schemes — character-for-character the
     // CLI's `inferDriverTypeFromUrl` regex, for the reason the mysql and turso
     // arms below give. Classified here and REFUSED by the caller
-    // ({@link refuseRetiredMemoryEngine}), which knows where the URL came from
+    // ({@link refuseRetiredEngine}), which knows where the URL came from
     // and so can name the cause; `mingo://` used to fall to the unsupported-
     // scheme refusal below while the CLI classified it as this engine.
     if (/^(memory|mingo):\/\//i.test(dbUrl)) return 'memory';
@@ -531,6 +542,7 @@ function detectDriverFromUrl(dbUrl: string): ResolvedDriverKind {
     // needs no optional package: the shared factory's `mysql` arm builds a
     // SqlDriver on `mysql2`, which `@objectstack/driver-sql` already ships.
     if (/^mysql2?:\/\//i.test(dbUrl)) return 'mysql';
+    // Classified here and refused by the caller, like the in-memory engine.
     if (/^mongodb(\+srv)?:\/\//i.test(dbUrl)) return 'mongodb';
     // libSQL / Turso (#5820). The same two spellings the CLI classifies as
     // `turso` (`utils/storage-driver.ts` `inferDriverTypeFromUrl`, #5602) — kept
@@ -569,7 +581,6 @@ function detectDriverFromUrl(dbUrl: string): ResolvedDriverKind {
     throw new Error(
         `[StandaloneStack] Unsupported database URL scheme "${scheme}". ` +
         `Supported schemes: postgres://, pg://, mysql://, mysql2://, ` +
-        `mongodb://, mongodb+srv://, ` +
         `libsql:// (optional @objectstack/driver-turso), file: ` +
         `(sqlite:// is accepted as an alias of file:; :memory: is SQLite's in-memory database)`
     );
@@ -619,12 +630,11 @@ function resolveExplicitDriver(
  * nothing named where that is (fork 2 of commit e2798fab7).
  *
  * The URL ladder always produces SOMETHING — its last rung is the unified
- * default file — so before this check a `postgres`/`mysql`/`mongodb`/`turso`
+ * default file — so before this check a `postgres`/`mysql`/`turso`
  * selection with no URL anywhere was handed `file:<state dir>/data/objectstack.db`
  * and failed inside the driver, two layers from the cause, with a message about
  * a file for an operator who asked for a server. (The CLI's mirror of this bug
- * guessed differently — `url: undefined` into `pg`, an invented
- * `mongodb://localhost:27017/objectstack` — which is why the ruling makes both
+ * guessed differently — `url: undefined` into `pg` — which is why the ruling makes both
  * sides refuse instead of making the two guesses agree.)
  *
  * Only the FALLBACK rungs are refused. A URL that came from `--database`,
@@ -648,42 +658,45 @@ function assertUrlNamedForRemoteDriver(
     );
 }
 
-/** Every kind a boot can actually open — the resolution's answer once the retired engine is refused. */
-type BootDriverKind = Exclude<ResolvedDriverKind, 'memory'>;
+/** Every kind a boot can actually open — the resolution's answer once the retired engines are refused. */
+type BootDriverKind = Exclude<ResolvedDriverKind, 'memory' | 'mongodb'>;
 
 /**
- * Refuse the in-memory (mingo) engine wherever the URL ladder produced it — the
- * standalone half of the retirement's URL door.
+ * Refuse the in-memory (mingo) engine and MongoDB wherever the URL ladder
+ * produced them — the standalone half of the two retirements' URL door.
  *
- * Three places can hand this stack a `memory://` / `mingo://` URL, and the
+ * Three places can hand this stack a `memory://` / `mingo://` / `mongodb://` /
+ * `mongodb+srv://` URL, and the
  * refusal names the one that did: `databaseUrl` / `--database` (`explicit`),
  * `OS_DATABASE_URL` / `DATABASE_URL` (`env`), or the project's declared
- * default datasource (`config-datasource`, whose `driver: memory` the spec's
+ * default datasource (`config-datasource`, whose retired `driver` the spec's
  * contract face still parses). The explicit DRIVER spellings never reach here:
  * the shared resolver and {@link unsupportedDriverMessage} refuse them first,
  * with the same sentence.
  *
- * Returning the narrowed kind is what lets the dispatch below drop its `memory`
- * arm and keep its `never` exhaustiveness check honest: past this line no
- * resolution can name the engine.
+ * Returning the narrowed kind is what lets the dispatch below drop both arms
+ * and keep its `never` exhaustiveness check honest: past this line no
+ * resolution can name either engine.
  */
-function refuseRetiredMemoryEngine(
+function refuseRetiredEngine(
     driver: ResolvedDriverKind,
     url: string,
     resolution: { source: ProjectDatabaseUrlSource; datasourceName?: string },
 ): BootDriverKind {
-    if (driver !== 'memory') return driver;
+    if (driver !== 'memory' && driver !== 'mongodb') return driver;
     // The URL's scheme, never the URL ({@link urlSchemeOf}): `memory://` and
-    // `mingo://` accept anything after the `//`, a `user:password@` included.
-    // `driver` is `memory` only when {@link detectDriverFromUrl} matched one of
-    // the two, so there is always a scheme to name.
+    // `mingo://` accept anything after the `//`, a `user:password@` included,
+    // and a MongoDB URL usually carries one. `driver` is either kind only when
+    // {@link detectDriverFromUrl} matched its scheme, so there is always one to
+    // name.
     const scheme = urlSchemeOf(url) ?? '';
     const selection = resolution.source === 'config-datasource'
-        ? `The project's default datasource "${resolution.datasourceName ?? 'default'}" (driver: memory, URL scheme "${scheme}")`
+        ? `The project's default datasource "${resolution.datasourceName ?? 'default'}" (driver: ${driver}, URL scheme "${scheme}")`
         : resolution.source === 'env'
             ? `An OS_DATABASE_URL with the "${scheme}" scheme`
             : `A database URL with the "${scheme}" scheme`;
-    throw new Error(`[StandaloneStack] ${retiredMemoryEngineMessage(selection)}`);
+    const message = driver === 'mongodb' ? retiredMongodbDriverMessage(selection) : retiredMemoryEngineMessage(selection);
+    throw new Error(`[StandaloneStack] ${message}`);
 }
 
 /**
@@ -832,7 +845,7 @@ function makeSqliteDatabaseDirectory(filename: string): void {
 export interface ResolvedStandaloneDatabase {
     url: string;
     /**
-     * The engine this boot opens. Never `memory`: the in-memory engine is
+     * The engine this boot opens. Never `memory` or `mongodb`: both are
      * refused by every door of this resolution (see the module header).
      */
     driver: BootDriverKind;
@@ -953,7 +966,7 @@ function constructArtifactAppPlugin<T>(build: () => T, artifactPath: string, sou
  * ({@link resolveExplicitDriver}) — and on every door to the retired in-memory
  * engine: its driver spellings (the shared resolver, ahead of every rung) and
  * its `memory://` / `mingo://` schemes, typed or declared
- * ({@link refuseRetiredMemoryEngine}). All of these refusals happen HERE rather
+ * ({@link refuseRetiredEngine}) — and to MongoDB, by its own spellings. All of these refusals happen HERE rather
  * than at boot so `os migrate`'s pre-boot probe reads the same verdict the boot
  * would.
  */
@@ -967,7 +980,7 @@ export function resolveStandaloneDatabase(config?: StandaloneStackConfig): Resol
     });
     const url = resolution.url;
     const explicitDriver = resolveExplicitDriver(cfg);
-    const driver = refuseRetiredMemoryEngine(explicitDriver || detectDriverFromUrl(url), url, resolution);
+    const driver = refuseRetiredEngine(explicitDriver || detectDriverFromUrl(url), url, resolution);
     // Fork 2 (commit e2798fab7) — refuse before deriving a sqlite filename from a URL the
     // selected driver was never going to open.
     assertUrlNamedForRemoteDriver(driver, resolution.source);
@@ -1066,9 +1079,9 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
      * case; everything else about the connect stays shared.
      */
     let hostFactory: IDatasourceDriverFactory | undefined;
-    // No `memory` arm: the in-memory engine is not a boot store, and
-    // `resolveStandaloneDatabase` refuses every door to it, so `dbDriver` cannot
-    // name it here (its type says so, which keeps the `never` check below honest).
+    // No `memory` or `mongodb` arm: neither is a boot store, and
+    // `resolveStandaloneDatabase` refuses every door to them, so `dbDriver` cannot
+    // name one here (its type says so, which keeps the `never` check below honest).
     if (dbDriver === 'postgres') {
         // Factory applies the pg pool default ({ min: 0, max: 5 }) internally.
         driverId = 'postgres';
@@ -1081,12 +1094,6 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
         // config: { url } }`. The only thing that was missing was this arm, and
         // the detection arm above it.
         driverId = 'mysql';
-        driverConfig = { url: dbUrl };
-    } else if (dbDriver === 'mongodb') {
-        // A missing @objectstack/driver-mongodb peer dep surfaces at boot via
-        // the connection service's fail-fast (the factory's "not installed"
-        // message rides inside it) — add the peer dependency to fix.
-        driverId = 'mongodb';
         driverConfig = { url: dbUrl };
     } else if (dbDriver === 'turso') {
         // libSQL / Turso (#5820). Unlike every other kind, the driver comes from
