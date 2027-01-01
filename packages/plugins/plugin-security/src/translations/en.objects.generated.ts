@@ -108,7 +108,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Business Unit",
-        help: "The business unit this position applies in. If the position's permissions limit reading or changing to the records of a business unit, this is that unit; when this is empty, it is the units the person belongs to. Delegated administrators must choose a unit they manage. A business unit that an assignment still uses cannot be deleted until the assignment is moved to another unit or removed."
+        help: "The business unit this position applies in. If the position only lets people read or change the records of a business unit, that means this unit, or the units the person belongs to when this is empty. Delegated administrators must choose a unit they manage. A business unit that an assignment still uses cannot be deleted until the assignment is moved to another unit or removed."
       },
       organization_id: {
         label: "Organization",
