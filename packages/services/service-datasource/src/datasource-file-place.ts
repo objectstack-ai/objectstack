@@ -16,8 +16,9 @@
  *  - `package` — declared by an installed package. The same, and its file is
  *    named by a relative path that stays inside the server's data directory.
  *
- * Callers: `DatasourceConnectionService`, before every build of a driver, and
- * the admin service, at Test and at Save.
+ * Callers: `DatasourceConnectionService`, before every build of a driver, the
+ * admin service, at Test and at Save, and the metadata save
+ * (`datasource-file-save-gate.ts`).
  *
  * ⛔ A refusal says which key and what to write. It never says whether the
  * file exists.
@@ -279,6 +280,15 @@ export function datasourceFileRefusal(
     if (memory && !isMemoryStateOrFree(followed, reading !== readings[0])) return kept;
   }
   return undefined;
+}
+
+/** Do `a` and `b` name one file, under the same key and written alike? `false` when either names none. */
+export function namesTheSameFile(
+  a: { name?: string; driver: string; config?: unknown },
+  b: { name?: string; driver: string; config?: unknown },
+): boolean {
+  const [one, other] = [namedDatabaseFile(a), namedDatabaseFile(b)];
+  return one !== undefined && other !== undefined && one.key === other.key && one.readings[0] === other.readings[0];
 }
 
 /** The files a datasource of the host names, in every reading; `[]` when it names none. */

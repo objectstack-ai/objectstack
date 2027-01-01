@@ -96,7 +96,7 @@ export const SysCommentReaction = ObjectSchema.create({
       label: 'Comment',
       required: true,
       maxLength: 255,
-      description: 'The id of the sys_comment this reaction is on. The reaction is readable exactly when that comment is.',
+      description: 'The comment this reaction is on. Only people who can read that comment can read the reaction.',
       group: 'Reaction',
     }),
 

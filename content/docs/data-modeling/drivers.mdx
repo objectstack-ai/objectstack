@@ -1,7 +1,7 @@
 ---
-title: Database drivers — Postgres, MySQL, Mongo
+title: Database drivers — Postgres, MySQL, SQLite
 navTitle: Database Drivers
-description: Connect ObjectStack to PostgreSQL, MySQL, SQLite, MongoDB, Turso or memory — URL-based driver inference, per-driver config keys and dialect caveats.
+description: Connect ObjectStack to PostgreSQL, MySQL, SQLite or Turso — URL-based driver inference, per-driver config keys and dialect caveats.
 ---
 
 ObjectStack supports multiple database backends through a unified driver interface.
@@ -9,7 +9,6 @@ Drivers can be selected in two ways:
 
 1. **Env var only — auto-inferred from the URL scheme** (the simplest path):
    ```bash
-   export OS_DATABASE_URL=mongodb://localhost:27017/myapp   # → MongoDB
    export OS_DATABASE_URL=postgres://user:pass@host/db      # → PostgreSQL
    export OS_DATABASE_URL=mysql://user:pass@host/db         # → MySQL
    export OS_DATABASE_URL=file:./data/app.db                # → SQLite
@@ -43,13 +42,12 @@ Drivers can be selected in two ways:
 
 | URL pattern | Inferred driver | npm package |
 | :--- | :--- | :--- |
-| `mongodb://…`, `mongodb+srv://…` | MongoDB | `@objectstack/driver-mongodb` |
 | `postgres://…`, `postgresql://…` | PostgreSQL (Knex `pg`) | `@objectstack/driver-sql` + `pg` (**optional** peer — a CLI project already has it, through `@objectstack/cli`'s `@objectstack/knowledge-pgvector`; an embedder without the CLI installs it, or boot fails loudly) |
 | `mysql://…`, `mysql2://…` | MySQL (Knex `mysql2`) | `@objectstack/driver-sql` + `mysql2` (**optional** peer — install it yourself, or boot fails loudly) |
 | `libsql://…`, `http(s)://*.turso.…` | Turso / libSQL | `@objectstack/driver-turso` (**optional** — install it yourself) |
 | `wasm-sqlite://…`, `*.wasm.db` | SQLite (pure-JS WASM) | `@objectstack/driver-sqlite-wasm` |
 | `file:…`, `sqlite:…`, `:memory:`, `*.db` / `*.sqlite` | SQLite (Knex `better-sqlite3`) | `@objectstack/driver-sql` + `better-sqlite3` |
-| _(unset, dev mode)_ | SQLite (native, falling back to WASM, then in-memory) | `@objectstack/driver-sql` / `-sqlite-wasm` / `-memory` |
+| _(unset, dev mode)_ | SQLite (native, falling back to WASM) | `@objectstack/driver-sql` / `-sqlite-wasm` |
 
 <Callout type="info">
 **Turso / libSQL needs one extra install.** `libsql://` and `*.turso.io` URLs *are*
@@ -77,9 +75,7 @@ libSQL data stayed untouched. Pass the token with `--database-auth-token`
 | **MySQL** | `@objectstack/driver-sql` (peer: `mysql2`) | `SqlDriver` | `mysql` \| `mysql2` (supported, with four dialect caveats — see [below](#mysql-dialect-caveats)) |
 | **SQLite** | `@objectstack/driver-sql` (peer: `better-sqlite3`) | `SqlDriver` | `sqlite` \| `sql` |
 | **SQLite (WASM)** | `@objectstack/driver-sqlite-wasm` | `SqliteWasmDriver` | `sqlite-wasm` \| `wasm-sqlite` \| `wasm` |
-| **MongoDB** | `@objectstack/driver-mongodb` | `MongoDBDriver` | `mongodb` (single-tenant only — see [below](#multi-tenancy-not-supported)) |
 | **Turso / libSQL** | `@objectstack/driver-turso` (optional install — see the callout above) | `TursoDriver` | `turso` \| `libsql` |
-| **Memory** | `@objectstack/driver-memory` | `InMemoryDriver` | none — not a boot store (see [Memory Driver](#memory-driver)) |
 | **Oracle Database** | `@objectstack/driver-sql` (peer: `oracledb`, Thin mode) | `SqlDriver` | none — federation only, an external datasource (see [External datasources](/docs/data-modeling/external-datasources#7-oracle-database)) |
 | **SQL Server** | `@objectstack/driver-sql` (peer: `tedious`) | `SqlDriver` | none — federation only: an `external` datasource reads (and, opted in, writes) existing tables; see [SQL Server](/docs/data-modeling/external-datasources#8-sql-server-federation-only) |
 
@@ -88,6 +84,9 @@ libSQL data stayed untouched. Pass the token with `--database-auth-token`
 > `driver-postgres`, `driver-mysql`, or `driver-sqlite` package. Pick the
 > Knex client name (`pg` / `mysql2` / `better-sqlite3`) when you instantiate
 > `SqlDriver`.
+
+MongoDB and the in-memory driver are removed in 19.2: see
+[what to use instead](#mongodb-and-the-in-memory-driver).
 
 ## `config` is validated per driver
 
@@ -102,15 +101,8 @@ driver ships that contract as a zod schema, exported from `@objectstack/spec/dat
 | `mysql` \| `mysql2` \| `mariadb` | `MysqlConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `ssl`, `allowPublicKeyRetrieval`, `autoMigrate` |
 | `sqlite` \| `sqlite3` | `SqliteConfigSchema` | `filename`, `autoMigrate` |
 | `sqlite-wasm` \| `wasm-sqlite` | `SqliteWasmConfigSchema` | `filename`, `persist` |
-| `mongodb` | `MongoConfigSchema` | `url`, `host`, `port`, `database`, `username`, `password`, `authSource`, `options` |
-| `memory` \| `in-memory` \| `mingo` | `MemoryConfigSchema` | `initialData`, `strictMode`, `persistence` |
 | `oracle` \| `oracledb` | `OracleConfigSchema` | `connectString`, `host`, `port`, `serviceName`, `username` (federation only; TLS by a `tcps://` connect string) |
 | `mssql` \| `sqlserver` \| `tedious` | `MssqlConfigSchema` | `host`, `port`, `instanceName`, `database`, `username`, `ssl` (federation only; the password comes from `external.credentialsRef`) |
-
-`mongo` was a second spelling of `mongodb` until 18. It is retired: an authored
-`driver: 'mongo'` is refused with the prescription naming `mongodb`, and
-`OS_DATABASE_DRIVER=mongo` is no longer a driver selection. `os migrate meta --from 16`
-lists the edit for existing sources, and stored datasource rows keep loading.
 
 An unrecognised key is rejected with its correction, at authoring time and in the
 Setup → Datasources wizard alike:
@@ -127,9 +119,9 @@ save, the connection probe — reported success.
 
 ### Which file a datasource may name
 
-Four settings name a file on the server: `config.filename` of `sqlite` and
-`sqlite-wasm`, a `file:` `config.url` of `turso`, and `config.persistence.path`
-of `memory`. Which file is accepted depends on who declares the datasource:
+These settings name a file on the server: `config.filename` of `sqlite` and
+`sqlite-wasm`, and a `file:` `config.url` of `turso`. Which file is accepted
+depends on who declares the datasource:
 
 | Declared in | The file it may name |
 | :--- | :--- |
@@ -140,8 +132,7 @@ of `memory`. Which file is accepted depends on who declares the datasource:
 The server keeps for itself the platform's own database, the databases the
 project declares in its configuration, the files kept beside each of them
 (`-wal`, `-shm`, `-journal` and `<name>.telemetry.<ext>`), and the environment
-files `.env` and `.env.*`. A `memory` datasource writes only to a new file or to one it wrote
-before. The data directory is `.objectstack/data` under the directory the
+files `.env` and `.env.*`. The data directory is `.objectstack/data` under the directory the
 server runs in, and `$OS_HOME/data` as well when `OS_HOME` is set. A path is judged where it leads, symbolic
 links and `..` included. Write the path itself: a SQLite `filename` does
 not begin with `file:`, and a turso `url` has it once. `:memory:` names no file and is always accepted.
@@ -156,33 +147,25 @@ Two things live **outside** `config`, because they are not driver-specific:
 
 - **Pool sizing** — the `pool` block on the datasource (`min`, `max`,
   `idleTimeoutMillis`, `connectionTimeoutMillis`), honoured by the pooled
-  drivers: `postgres`, `mysql` and `oracle` pass all four to Knex, and `mongodb` maps
-  `min` / `max` — and only those two — onto the client's `minPoolSize` /
-  `maxPoolSize`. Everywhere else the block is an **authoring error**, rejected by
+  drivers: `postgres`, `mysql` and `oracle` pass all four to Knex.
+  Everywhere else the block is an **authoring error**, rejected by
   the Setup wizard when you save and by the boot when a declared datasource
   carries one, rather than dropped:
 
   | Driver | Verdict on `pool` |
   | --- | --- |
   | `postgres`, `mysql`, `oracle` | all four keys honoured |
-  | `mongodb` | `min` / `max` honoured; `idleTimeoutMillis` and `connectionTimeoutMillis` **rejected by name** |
   | `sqlite`, `sqlite-wasm` | whole block **rejected** |
-  | `memory` | whole block **rejected** |
   | `turso` / `libsql` | whole block **rejected** |
 
   Each arm says why in its own terms. A SQLite connection strategy is owned by
   the driver (one connection per database, because a second connection to
-  `:memory:` opens a separate, empty one); `memory` opens no connection at all;
+  `:memory:` opens a separate, empty one);
   neither libSQL transport pools — a `file:` url runs that same local SQLite
   engine and a `libsql://` url is a remote request transport capped by
   `config.concurrency`. Every one of these used to be dropped in silence: an
-  `app-crm` datasource asking for `max: 5` measurably ran on one connection,
-  and a
-  mongo datasource asking for `max: 20, idleTimeoutMillis: 30000` got the first
-  and lost the second without a word
-  — the
-  half-honoured case, which is the hardest to notice. The fix is always to
-  delete the rejected keys; they were reaching nothing either way.
+  `app-crm` datasource asking for `max: 5` measurably ran on one connection.
+  The fix is always to delete the rejected keys; they were reaching nothing either way.
 - **TLS certificates** — the `ssl` block on the datasource (`enabled`,
   `rejectUnauthorized`, `ca`, `cert`, `key`). `ca`, `cert` and `key` take the
   content of the file as PEM text, line breaks kept; with TLS on, a connection to
@@ -249,7 +232,9 @@ the login password, resolved through `external.credentialsRef` (or the
 connection form's password field) into `sys_secret` at connect time. A small
 number of other config keys are secret-shaped too, but the binder has no
 second slot to put them in, and the client library that owns them — not
-ObjectStack — is what makes them secrets:
+ObjectStack — is what makes them secrets. They all belong to MongoDB, which is
+[removed in 19.2](#mongodb-and-the-in-memory-driver), and stay listed because a
+datasource stored before that keeps its row, these values included:
 
 | Driver | Key | What it carries |
 | :--- | :--- | :--- |
@@ -350,8 +335,7 @@ error nothing like *the database is unreachable* — while the schema sync that
 follows `init()` issues DDL against a datasource that isn't there.
 
 The reason is **not** that the connection can never come back. Client libraries
-do re-establish connections on their own — the MongoDB driver's topology monitor
-reconnects, and knex/pg opens a fresh connection per acquire. What never
+do re-establish connections on their own: knex/pg opens a fresh connection per acquire. What never
 comes back is the **boot sequence that was skipped**: nothing re-runs the schema
 sync, so those objects can be left with no tables even after the database
 returns.
@@ -409,8 +393,7 @@ async connect(): Promise<void> {
 ```
 
 Checks that need no connection can still run in the constructor, which fails
-even earlier — that is where `MongoDBDriver` puts its
-[tenancy guard](#multi-tenancy-not-supported).
+even earlier.
 
 A driver need not front a database at all: a plugin can publish one over a REST API or
 any other system, and an `external` object bound to it is served from there on every
@@ -912,7 +895,7 @@ const answer = await lock({ mode: 'shared', transaction: trx, waitMs: 10_000 });
 | PostgreSQL | Takes an advisory lock that ends with the transaction. Any number of transactions hold it `shared`, one holds it `exclusive`. |
 | MySQL 8.0.1 or later | The same, by locking a row of the table `_objectstack_object_lock`. |
 | SQLite, Turso in local mode | Needs no lock and sends nothing. The answer is `not-needed`. |
-| MySQL before 8.0.1, MariaDB, TiDB, SQL Server, Oracle, CockroachDB, Turso in remote or replica mode, MongoDB, in-memory | `undefined` |
+| MySQL before 8.0.1, MariaDB, TiDB, SQL Server, Oracle, CockroachDB, Turso in remote or replica mode | `undefined` |
 
 - The lock stops only those who ask for it. It locks no record and no table.
 - Read what the lock protects in a statement after the answer, and only when
@@ -953,8 +936,6 @@ Those reads must answer current data. So the platform opens its transactions at
 | MySQL | repeatable read | read committed |
 | SQL Server, Oracle | read committed | read committed |
 | SQLite, local Turso | serializable, the only one | unchanged |
-| MongoDB | the client's read concern | unchanged |
-| In-memory | none | unchanged |
 
 There is one exception, on every database: an `update` or `delete` with
 `multi: true` that the platform wraps in a transaction of its own keeps the
@@ -999,67 +980,6 @@ opened. Without the option the database's own default applies.
 | SQL Server | the same four and `snapshot` |
 | Oracle | `read_uncommitted` and `read_committed`, both as read committed |
 | SQLite, local Turso | every level, as serializable |
-| MongoDB | `read_uncommitted`, `read_committed`, `repeatable_read`, `snapshot` |
-| In-memory | takes every level and isolates nothing |
-
-## MongoDB
-
-Configuration properties for the MongoDB driver.
-
-| Property | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| **url** | `string` | ✅ | Connection URI (e.g., `mongodb://host:27017/db`) |
-| **database** | `string` | optional | Database name (overrides the database in the URI) |
-| **maxPoolSize** | `number` | optional | Max connection pool size (default: `10`) |
-| **minPoolSize** | `number` | optional | Min connection pool size (default: `1`) |
-| **connectTimeoutMS** | `number` | optional | Connection timeout in milliseconds |
-| **serverSelectionTimeoutMS** | `number` | optional | Server selection timeout in milliseconds |
-| **options** | `MongoClientOptions` | optional | Additional MongoClient options (e.g. `ssl`, `replicaSet`, `readPreference`, `authSource`) |
-
-**Example (config):**
-
-```typescript
-import { MongoDBDriver } from '@objectstack/driver-mongodb';
-
-new MongoDBDriver({
-  url: 'mongodb+srv://admin:secret@cluster.mongodb.net/myapp',
-  maxPoolSize: 50,
-  options: { readPreference: 'nearest' },
-});
-```
-
-**Example (env-var, recommended for `objectstack dev` / `objectstack serve`):**
-
-```bash
-export OS_DATABASE_URL=mongodb://localhost:27017/myapp
-pnpm dev
-```
-
-The CLI infers the MongoDB driver from the `mongodb://` (or `mongodb+srv://`)
-URL scheme automatically — no `OS_DATABASE_DRIVER` needed. Set
-`OS_DATABASE_DRIVER=mongodb` only if you want to be explicit.
-
-### Multi-tenancy: not supported
-
-<Callout type="warn">
-The MongoDB driver is **single-tenant only**. It implements no row-level tenant
-isolation — unlike `SqlDriver`, it ignores `DriverOptions.tenantId`, so reads
-carry no tenant predicate and writes are not stamped with a tenant column.
-</Callout>
-
-Rather than serve a multi-tenant deployment without isolation, the driver
-**refuses to start** in one:
-
-| Signal | Checked in | Result |
-| :--- | :--- | :--- |
-| Tenancy posture is not `single` — `OS_TENANCY_POSTURE=isolated`, or derived from `OS_MULTI_ORG_ENABLED=true` | `new MongoDBDriver()`, re-checked in `connect()` | throws `MongoDBMultiTenantUnsupportedError`; `objectstack serve` exits 1 |
-| An object declares `tenancy.enabled: true` | `syncSchema()` / `syncSchemasBatch()` | throws, naming every offending object |
-
-The error carries `code === 'MONGODB_MULTI_TENANT_UNSUPPORTED'`. There is no
-override flag — one would restore exactly the silent cross-tenant access the
-guard prevents. For multi-tenant deployments use `@objectstack/driver-sql`
-(PostgreSQL / MySQL / SQLite), which enforces tenant scoping at the driver
-level.
 
 ## SQLite (via `@objectstack/driver-sql`)
 
@@ -1087,6 +1007,11 @@ export OS_DATABASE_URL=file:./data/app.db
 # or
 export OS_DATABASE_URL=:memory:
 ```
+
+`os dev` runs on the native build (`better-sqlite3`), or on the WASM build when
+the native one cannot load. When neither loads, the start is refused with both
+reasons and the repair: `npm rebuild better-sqlite3`, or
+`npm install @objectstack/driver-sqlite-wasm`.
 
 ### Journal mode: WAL, and cross-process access
 
@@ -1159,79 +1084,37 @@ view under the table's name, and expired shards are reclaimed with a single
 space with their own vacuum machinery, and rotation falls back to an
 equivalent age-based reap.
 
-## Memory Driver
+## MongoDB and the in-memory driver
 
-The in-memory driver keeps records in plain in-process objects (queried via
-[`mingo`](https://github.com/kofrasa/mingo)). Data is lost when the process
-exits unless persistence is explicitly requested.
-It is the **last-resort fallback** in dev mode: `objectstack dev` prefers native
-SQLite (`better-sqlite3`), falls back to the pure-JS WASM SQLite driver if the
-native binary is unavailable, and only drops to the in-memory driver if WASM also
-fails to load.
+Both are **removed in 19.2**. Version 19.1 is the last one that has
+`@objectstack/driver-mongodb` and `@objectstack/driver-memory`.
 
-<Callout type="warn">
-**It cannot be selected as a boot store.** The driver has no row-level tenant
-isolation and refuses every tenant-scoped call, so a server booted on it signs a
-user in and then answers `503` to every data request. Every boot door refuses it,
-naming the replacement: `OS_DATABASE_DRIVER=memory` / `mingo` / `in-memory`,
-`--database-driver memory`, a `memory://` or `mingo://` database URL, and a
-project whose **default** datasource is declared with `driver: 'memory'`. For a
-throwaway database use `os dev --fresh`; for SQLite's own in-memory database use
-the URL `:memory:` (`OS_DATABASE_URL=:memory:`). The driver package itself is
-unchanged: the declared datasources and direct construction below still build it.
-</Callout>
-
-**Both ways of building the driver are ephemeral by default**:
-
-| How it is built | Persistence |
+| You used | Use instead |
 | :--- | :--- |
-| A **declared datasource** — `{ driver: 'memory' }` in a stack/app config (not as the project's default datasource, which the boot refuses) | **Ephemeral.** Nothing is written to disk unless the declaration sets `config.persistence` — and when it does, the destination is scoped per datasource, so two memory datasources never share one file. |
-| `new InMemoryDriver()` **constructed directly** | **Ephemeral.** Pass `persistence` to opt in (see below). Note the scoping above is the *factory's* job: two directly-constructed `'auto'` drivers in one process still share the single default path. |
+| MongoDB, as the main database or as a datasource | PostgreSQL or MySQL. Move your records **before** you upgrade: see [Move from MongoDB](/docs/deployment/move-from-mongodb) |
+| The in-memory driver, for a throwaway database or in tests | SQLite's own in-memory database, `:memory:` |
+
+Write `OS_DATABASE_URL=:memory:` for a server,
+`{ driver: 'sqlite', config: { filename: ':memory:' } }` for a datasource, and this
+for a driver you construct yourself:
 
 ```typescript
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 
-new InMemoryDriver();                         // pure memory — the default
-new InMemoryDriver({ persistence: 'file' });  // opt in to durability
+new SqlDriver({
+  client: 'better-sqlite3',
+  connection: { filename: ':memory:' },
+  useNullAsDefault: true,
+});
 ```
 
-### Persistence is opt-in
+Where no native build is available, use `new SqliteWasmDriver({ filename: ':memory:' })`
+from `@objectstack/driver-sqlite-wasm`. SQLite is a real database: a table must
+exist before you write to it, so a test that uses the driver directly calls
+`syncSchema()` first and `disconnect()` at the end.
 
-A bare `new InMemoryDriver()` persists nothing. Durability is requested
-explicitly:
-
-```typescript
-new InMemoryDriver({ persistence: 'file' })   // Node.js — .objectstack/data/memory-driver.json
-new InMemoryDriver({ persistence: 'local' })  // browser — localStorage
-new InMemoryDriver({ persistence: 'auto' })   // pick per environment (file / localStorage / off)
-```
-
-`'auto'` chooses localStorage in a browser, a file under Node.js, and **disables**
-persistence in serverless/edge runtimes (Vercel, Lambda, Netlify, Cloud Run, Deno
-Deploy) where a local write would be silently discarded — supply a custom adapter
-there instead.
-
-<Callout type="warn">
-Before v17 the default was `'auto'`, which on Node.js meant **file** — so a bare
-`new InMemoryDriver()` silently wrote `.objectstack/data/memory-driver.json` into
-the working directory and reloaded it on the next boot. If you relied on that,
-pass `persistence: 'auto'` (or `'file'`) explicitly.
-</Callout>
-
-<Callout type="tip">
-For tests, prefer in-memory **SQLite** — `SqlDriver` with
-`connection: { filename: ':memory:' }`, or `SqliteWasmDriver({ filename: ':memory:' })`
-when you want no native build. Both give the SQL semantics production runs on;
-the memory driver enforces **field-level `unique`** (with the same
-per-organization scoping the SQL family applies) and nothing else — no primary
-keys, no `NOT NULL`, no column types and no object-level composite `indexes[]`
-— so a green run against it is still weaker evidence than it looks. The
-framework's own dogfood gate boots on WASM SQLite at `:memory:` for this reason.
-
-The memory driver remains fine where you want no setup at all and the assertions
-do not depend on storage semantics — it is ephemeral by default, so one run
-cannot see what an earlier run left behind.
-</Callout>
+If you let the in-memory driver save to a file, name a SQLite file instead of
+`:memory:`. Its `localStorage` persistence in a browser has no replacement.
 
 ## Local Environment Runtime
 
@@ -1240,9 +1123,9 @@ at `/api/v1/data/*` use the driver selected by `OS_DATABASE_URL` and
 `OS_DATABASE_DRIVER`.
 
 ```bash
-# Run the showcase with MongoDB as the local environment DB:
+# Run the showcase with PostgreSQL as the local environment DB:
 OS_ENVIRONMENT_ID=env_local \
-OS_DATABASE_URL=mongodb://localhost:27017/objectstack \
+OS_DATABASE_URL=postgres://localhost:5432/objectstack \
 pnpm dev
 
 # Pin the driver explicitly when the URL is ambiguous:
@@ -1273,9 +1156,9 @@ export default defineStack({
       driver: 'postgres',
       config: { url: process.env.ANALYTICS_URL },
     },
-    cache: {
-      driver: 'mongodb',
-      config: { url: process.env.MONGO_URL },
+    catalog: {
+      driver: 'mysql',
+      config: { url: process.env.CATALOG_URL },
     },
   },
 });
@@ -1283,7 +1166,7 @@ export default defineStack({
 
 Each `url` must be credential-free when the stack is published: a
 `user:password@` URL is refused, like an inline `config.password`. Keep the user
-in the URL (`mongodb://svc@host/db`) and supply the password at runtime: a
+in the URL (`postgres://svc@host/db`) and supply the password at runtime: a
 datasource declared in code reads it at connect from `OS_DATASOURCE_<NAME>_PASSWORD`
 (`OS_DATASOURCE_ANALYTICS_PASSWORD` here), which `os serve` / `os start` honour by
 default, and the value is injected beside the user. A datasource created through

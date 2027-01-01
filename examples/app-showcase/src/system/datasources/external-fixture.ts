@@ -79,8 +79,8 @@ interface OnEnableContext {
  * datasource auto-connects at boot (ADR-0062 D1/D8).
  */
 export async function setupShowcaseExternalDatasource(ctx: OnEnableContext): Promise<void> {
-  // Build the managed provisioning driver through the shared native → wasm →
-  // in-memory step-down (#2229). In dev, a native better-sqlite3 ABI/load
+  // Build the managed provisioning driver through the shared native → wasm
+  // step-down (#2229). In dev, a native better-sqlite3 ABI/load
   // failure steps down to wasm SQLite (real SQL + on-disk persistence) so the
   // fixture — and therefore `onEnable` / app-plugin boot — never crashes on a
   // `NODE_MODULE_VERSION` mismatch; in production it returns the native driver

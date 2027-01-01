@@ -67,7 +67,9 @@
  * installed app that is its customization package, whose own translations
  * come first (ADR-0146 D2). An entry added with a name typed outside the
  * source language is stored without one, and its name is its translation;
- * the source language names it when someone sets it there. The translation
+ * the source language names it when someone sets it there. A link, a group and
+ * the AI inquiry page have nothing else to show by then, so they store the
+ * typed name too (`splitLabelEdits`, objectstack#47838). The translation
  * is written before the menu, and alone when it is all the save holds.
  *
  * Published before the menu, the translation of an added entry names an entry
@@ -377,11 +379,6 @@ export async function prepareAppMenuSave(
     const parts = splitLabelEdits(served, navigation, storedById, language, input.labels.language);
     navigation = parts.navigation;
     translated = parts.labels;
-    if (areas) {
-      // An area must have a name of its own, so a new one keeps the name typed as its stored label too.
-      const typed = new Map(input.navigation.map((area) => [area.id, area.label]));
-      navigation = navigation.map((area) => (area.label === undefined ? { ...area, label: typed.get(area.id) } : area));
-    }
     if (translated.size > 0) translation = { name: menuTranslationName(appName, language.locale), locale: language.locale, labels: {} };
   }
   // A translation is keyed by the entry's id, so an entry stored without one is given one.

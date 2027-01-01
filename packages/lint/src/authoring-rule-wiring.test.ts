@@ -518,6 +518,7 @@ describe('authoring-rule registry wiring (#4409)', () => {
       // the bulk `confirmText` template slots — registered ahead of the rest.
       expect(runtimeAuthoringRulesFor('view').map((r) => r.name)).toEqual([
         'validateStackExpressions',
+        'validateBalanceSplits', // #46940 — a balance grouped in a way its query is refused for
         'validatePresetComparands',
         'validateReferenceIntegrity',
         // #40293 — a list view's `conditionalFormatting` option-label comparand,

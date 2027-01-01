@@ -12,7 +12,8 @@
  *
  * What holds now, each claim read back through a SECOND libSQL connection:
  *
- *  - every such dry run answers and leaves the database as it was, a stored
+ *  - every such dry run answers, says in both faces that the schema sync was
+ *    skipped ([#46134]), and leaves the database as it was, a stored
  *    datetime in a spelling a remote schema sync would rewrite included;
  *  - the companies `owning-companies` counts are the ones `--apply` writes;
  *  - where the database lacks a column this release declares, both modes end
@@ -280,6 +281,10 @@ describe.skipIf(!SQLD)('a dry run on a Turso REMOTE database (sqld)', () => {
       const { payload } = await run(command, ...argv, '--json');
       expect(payload, JSON.stringify(payload).slice(0, 800)).not.toHaveProperty('error');
       if (finds) expect(JSON.stringify(payload)).toMatch(finds);
+      // [#46134] Every one of them says in both faces that its boot skipped the schema sync.
+      expect(payload).toMatchObject({ schemaSync: 'skipped' });
+      const { printed } = await run(command, ...argv);
+      expect(printed).toContain('Schema sync was SKIPPED');
       expect(await dump()).toEqual(before);
     }, CASE_TIMEOUT_MS);
   }

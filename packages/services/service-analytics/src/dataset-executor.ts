@@ -36,7 +36,7 @@ import { axisBoundsStatedByFilter, cubeMemberColumn, narrowDayWindow, type AxisB
 import { emptyNotAdded, notAddedMeasures, type NotAddedReason, type NotAddedReasonOf } from './totals-not-added.js';
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { measureFilterKey, withMeasureFilterInWhere } from './measure-filter-in-where.js';
-import { balanceAxisOf, balanceQueryOf, withBalanceApplied, type BalanceRead, type BalanceReadRequest } from './balance-measure.js';
+import { balanceAxesOf, balanceQueryOf, withBalanceApplied, type BalanceRead, type BalanceReadRequest } from './balance-measure.js';
 import {
   balancePeriodDays, blankUndatedBalances, fillBalances, type BalanceAxis, type BalanceBuckets, type BucketCalendar,
 } from './balance-buckets.js';
@@ -1921,22 +1921,10 @@ export class DatasetExecutor {
     dimensions: string[],
     measures: string[],
   ): Map<string, BalanceAxis> {
-    const axes = new Map<string, BalanceAxis>();
-    const columns = rowKeyColumns(selection, dimensions);
-    for (const m of measures) {
-      const balance = compiled.balances?.[m];
-      const axis = balance && balanceAxisOf(compiled.cube, balance, [m], columns, (d) => this.granularityOf(compiled, selection, d));
-      if (axis) axes.set(m, axis);
-    }
-    const [[one, first] = [], ...rest] = axes;
-    const other = rest.find(([, axis]) => axis.dimension !== first!.dimension);
-    if (other) {
-      throw datasetInvalidError(
-        `[dataset-executor] Balance measures "${one}" and "${other[0]}" of dataset "${compiled.cube.name}" are taken on two dates, `
-        + `"${first!.dimension}" and "${other[1].dimension}", and the selection is split by both. Split by one of them.`,
-      );
-    }
-    return axes;
+    return balanceAxesOf(
+      compiled.cube, compiled.balances, measures, rowKeyColumns(selection, dimensions),
+      (d) => this.granularityOf(compiled, selection, d),
+    );
   }
 
   /**

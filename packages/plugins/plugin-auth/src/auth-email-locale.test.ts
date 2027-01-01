@@ -50,6 +50,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AuthManager, normalizeAuthEmailLocale, authEmailLocaleFromRequest } from './auth-manager';
+import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { memoryVerificationStore } from './__tests__/verification-store.testkit';
 // The SSO discovery egress guard the source loads with a dynamic import, paid
 // here, during collection (check-test-source-alias, "The source reach").
@@ -398,6 +399,24 @@ describe('#14319 — Accept-Language outranks the deployment default', () => {
     }
   });
 
+  it.each([
+    // What the Console sends: `<html lang>`, a tag of the platform locale table.
+    ['zh-Hans', 'zh-CN'],
+    ['ja', 'ja-JP'],
+    ['es', 'es-ES'],
+  ])('a Console in %s gets the %s mail on every request-triggered send', async (tag, row) => {
+    const { sent, requesterIsRecipient } = await driveWithHeader('en', tag);
+    expect(sent).toHaveLength(5);
+    for (const input of requesterIsRecipient) {
+      expect(input.locale, `${input.template} did not follow the request`).toBe(row);
+    }
+  });
+
+  it('a Console in zh-Hant keeps the deployment default, never the Simplified mail', async () => {
+    const { requesterIsRecipient } = await driveWithHeader('en', 'zh-Hant');
+    for (const input of requesterIsRecipient) expect(input.locale).toBe('en-US');
+  });
+
   it.each(['ja-JP', 'es-ES', 'en-US'])('and the same for a %s caller', async (tag) => {
     const { requesterIsRecipient } = await driveWithHeader('zh-CN', tag);
     for (const input of requesterIsRecipient) expect(input.locale).toBe(tag);
@@ -466,6 +485,27 @@ describe('#14319 — authEmailLocaleFromRequest', () => {
   it('promotes a bare language to the row we ship for it', () => {
     expect(authEmailLocaleFromRequest({ headers: { 'accept-language': 'zh' } })).toBe('zh-CN');
     expect(authEmailLocaleFromRequest({ headers: { 'accept-language': 'en' } })).toBe('en-US');
+  });
+
+  it('answers every tag of the platform locale table, each one a tag the Console can send', () => {
+    const answers = Object.fromEntries(
+      PLATFORM_LOCALE_TAGS.map((tag) => [tag, authEmailLocaleFromRequest({ headers: { 'accept-language': tag } })]),
+    );
+    const shipped = { en: 'en-US', 'zh-Hans': 'zh-CN', es: 'es-ES', ja: 'ja-JP' };
+    for (const tag of PLATFORM_LOCALE_TAGS) {
+      expect(answers[tag], tag).toBe((shipped as Record<string, string>)[tag]);
+    }
+  });
+
+  it.each(['zh', 'zh-CN', 'zh-SG', 'zh-Hans', 'zh-hans', 'zh-Hans-CN', 'zh-Hans-SG', 'zh-Hans;q=0.9,en;q=0.8'])(
+    'reads %s as Simplified Chinese',
+    (header) => {
+      expect(authEmailLocaleFromRequest({ headers: { 'accept-language': header } })).toBe('zh-CN');
+    },
+  );
+
+  it.each(['zh-Hant', 'zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-TW'])('never reads %s as Simplified Chinese', (header) => {
+    expect(authEmailLocaleFromRequest({ headers: { 'accept-language': header } })).toBeUndefined();
   });
 
   it('refuses a locale we ship no auth row for, rather than naming a missing row', () => {

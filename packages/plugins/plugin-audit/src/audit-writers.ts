@@ -1766,10 +1766,9 @@ export function installAuditWriters(
    * write's provenance — the app-automation elevation mark of an action body
    * or a system hook, a flow run's `flowRunId` — so under such a write the
    * platform's own ledger rows were judged as the automation's insert into an
-   * append-only object (plugin-security's deprecation today, its refusal once
-   * that arm ships, which would lose the audit trail of every such write). An
-   * api the engine did not build has no context to derive from and keeps its
-   * own `sudo()`.
+   * append-only object, which plugin-security refuses: the audit trail of every
+   * such write would be lost. An api the engine did not build has no context to
+   * derive from and keeps its own `sudo()`.
    *
    * [#44245] Inside a unit of work the rows are HELD, and written with those of
    * the unit's other writes just before it commits (`audit-unit-rows.ts`). A

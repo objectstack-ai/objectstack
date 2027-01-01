@@ -104,8 +104,8 @@ export interface ProvisionTelemetryDatasourceOptions {
  *
  * Returns the telemetry file it registered, or `undefined` when none was:
  * {@link resolveTelemetryDbPath} declined (no `OS_TELEMETRY_DB`, or
- * `OS_TELEMETRY_DB=0`), the primary is not an on-disk file, the sqlite
- * step-down could only offer an in-memory engine, or the provision failed.
+ * `OS_TELEMETRY_DB=0`), the primary is not an on-disk file, or the
+ * provision failed (no build of SQLite loading included).
  * Best-effort by design: a failed telemetry provision must never block boot —
  * the lifecycle-classed objects simply stay on the primary datasource.
  *
@@ -146,9 +146,6 @@ export async function provisionTelemetryDatasource(
       ...(opts.oneShot?.readOnlyProbe ? { sqliteAbsentFile: 'empty-in-memory' as const } : {}),
       warn: opts.warn,
     });
-    // The ABI-broken step-down case: separating one in-memory store into
-    // another has no reclamation value, and would lose telemetry on restart.
-    if (telemetry.engine === 'memory') return undefined;
     Object.defineProperty(telemetry.driver, 'name', { value: TELEMETRY_DATASOURCE });
     await opts.use(new DriverPlugin(telemetry.driver));
     return telemetryPath;

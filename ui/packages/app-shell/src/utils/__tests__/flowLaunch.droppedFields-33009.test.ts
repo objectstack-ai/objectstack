@@ -128,7 +128,7 @@ describe('launchConsoleFlow — a failed run says only that it failed', () => {
       triggerParams: {},
       objects: [],
       language: 'en',
-      droppedFields: ctx,
+      droppedFields: { ...ctx, objectLabel: (def) => def.label },
     });
     expect(launch.judged.result.success).toBe(false);
     await new Promise((r) => setTimeout(r, 0));

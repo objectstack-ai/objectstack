@@ -259,7 +259,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "만료 일시",
-        help: "설정하면 이 시각 이후 resolveToken이 null을 반환합니다"
+        help: "이 시각부터 링크가 더 이상 작동하지 않습니다. 비어 있으면 만료되지 않습니다."
       },
       email_allowlist: {
         label: "이메일 허용 목록",
@@ -290,11 +290,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       last_used_at: {
         label: "마지막 사용 일시",
-        help: "resolveToken이 기록하며, 대시보드가 활성 링크를 강조할 때 사용합니다"
+        help: "이 링크로 공유 내용을 마지막으로 본 시각입니다. 한 번도 쓰지 않았으면 비어 있습니다."
       },
       use_count: {
         label: "사용 횟수",
-        help: "성공적으로 해석될 때마다 resolveToken이 증가시킵니다"
+        help: "이 링크로 공유 내용을 본 횟수입니다."
       }
     },
     _views: {

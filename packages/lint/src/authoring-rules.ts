@@ -108,6 +108,7 @@ import { validateAppNavigationPresent, validateObjectShellReach } from './valida
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
 import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
+import { validateBalanceSplits } from './validate-balance-splits.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
 import { validateFilterTokens } from './validate-filter-tokens.js';
@@ -1429,6 +1430,26 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['dataset'],
     run: (stack) => validateDatasetMemberVocabulary(stack),
+  },
+  // [#46940] A report, widget or chart that groups a balance measure by its bare
+  // date, by that date twice, or with a second balance by two dates: the dataset
+  // executor refuses the query, and until now only the reader of the dashboard
+  // was told. Advisory: the item still saves and its other tiles draw. The
+  // verdict is `judgeBalanceSplit` (`@objectstack/spec/ui`), the executor's own.
+  //
+  // On the runtime door for every type that carries such a query. It resolves
+  // against `stack.datasets` alone, which every per-write snapshot carries, and
+  // says nothing of a dataset it cannot find. ⛔ Not `dataset`: the snapshot of a
+  // dataset write carries no report or dashboard to judge.
+  {
+    name: 'validateBalanceSplits',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-balance-splits.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['dashboard', 'report', 'view', 'object', 'page'],
+    run: (stack) => validateBalanceSplits(stack),
   },
   // ADR-0049 / #3367 — a dashboard header action naming a dead target ships a
   // button that renders and refuses (or does nothing) on click: a `script`
@@ -4219,6 +4240,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // snapshot carries `objects` as context (`validateFormLayout` above reads it
   // the same way), and a position whose single bound object it does not carry
   // is not judged.
+  //
+  // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
+  // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
+  // `data.object` binding, and an object's own `listViews`. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

@@ -1574,6 +1574,7 @@
     "isSubscribableChannel (function)",
     "makeAiAgentRunErrorSchema (function)",
     "makeApiErrorSchema (function)",
+    "misplacedMatchFieldsRefusal (function)",
     "normalizeEndpointPath (function)",
     "packageInstallScopeRefusal (function)",
     "readAuthFamilies (function)",

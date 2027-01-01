@@ -1528,6 +1528,7 @@
     "isSubscribableChannel": "src/api/discovery.zod.ts#isSubscribableChannel (function)",
     "makeAiAgentRunErrorSchema": "src/api/ai-agent-run.zod.ts#makeAiAgentRunErrorSchema (function)",
     "makeApiErrorSchema": "src/api/contract.zod.ts#makeApiErrorSchema (function)",
+    "misplacedMatchFieldsRefusal": "src/api/batch.zod.ts#misplacedMatchFieldsRefusal (function)",
     "normalizeEndpointPath": "src/api/endpoint.zod.ts#normalizeEndpointPath (function)",
     "packageInstallScopeRefusal": "src/api/package-api.zod.ts#packageInstallScopeRefusal (function)",
     "readAuthFamilies": "src/api/discovery.zod.ts#readAuthFamilies (function)",

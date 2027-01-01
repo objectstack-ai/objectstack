@@ -2024,7 +2024,7 @@ const en = {
     related: 'Related',
     relatedRecords: '{{count}} records',
     relatedRecordOne: '{{count}} record',
-    noRelatedRecords: 'No related records found',
+    noRelatedRecords: 'No records you can see',
     loading: 'Loading…',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
@@ -5277,7 +5277,7 @@ const en = {
     yourApps: 'Your apps',
     showMoreApps: 'More',
     showLess: 'Show less',
-    continueEmpty: 'Items you open will show up here.',
+    continueEmpty: 'Records you open will show up here.',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -5925,6 +5925,7 @@ const en = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: 'Are you sure you want to delete this record?',
     restoredNamed: '{{label}} "{{name}}" restored',
+    restoredEmptied: 'Links to deleted records were removed from: {{fields}}.',
     restoreSuccess: '{{label}} restored',
     restoreFailed: 'Failed to restore {{label}}',
     deleteConfirmTitle: 'Delete {{label}} "{{name}}"?',
@@ -6650,42 +6651,6 @@ const en = {
       contactSalesCta: 'Contact sales',
     },
   },
-  cloudConnection: {
-    checking: 'Checking connection…',
-    retry: 'Try again',
-    errors: {
-      expired: 'The request expired before it was approved. Start again.',
-      accessDenied: 'The connection request was denied. Start again.',
-      bindFailed: 'Binding failed.',
-      deviceCodeFailed: 'Device code request failed.',
-    },
-    waiting: {
-      popupOpened: 'Approve the connection in the window that just opened — this page updates by itself.',
-      polling: 'Waiting for approval in the cloud console…',
-      openApproval: 'Open the approval page',
-      copy: 'Copy',
-      copied: 'Copied',
-      codePrefilled: 'The code is pre-filled on the approval page.',
-      openItHere: 'Window did not appear? Open it here',
-      cancel: 'Cancel',
-    },
-    bound: {
-      title: 'Connected to ObjectOS Cloud',
-      runtime: 'Runtime',
-      organization: 'Organization',
-      approvedBy: 'Approved by',
-      runtimeId: 'Runtime ID',
-      environment: 'System',
-      since: 'Since',
-      privatePackages: 'Your organization\'s private packages now appear in the Marketplace under “Your organization”.',
-      disconnect: 'Disconnect',
-    },
-    unbound: {
-      title: 'Not connected',
-      body: 'This runtime is not connected to a control plane. Connect opens your cloud account in a new window, where one click approves the link — no ids or credentials are typed into this page.',
-      connect: 'Connect',
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/en.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:
@@ -7305,7 +7270,7 @@ const en = {
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
     // Beside the run's own toast: a step that creates a list of records was
     // refused some of them (objectstack#46716), then why.
-    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    recordsNotCreated: 'Records not created ({{object}}): {{refused}} of {{total}}',
     firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.

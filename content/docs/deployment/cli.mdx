@@ -192,8 +192,8 @@ os dev --database file:./data/test.db --auth-secret $(openssl rand -hex 32)
 | Flag | Env equivalent | Purpose |
 |---|---|---|
 | `-a, --artifact <path\|url>` | `OS_ARTIFACT_URL` / `OS_ARTIFACT_PATH` | Boot a pre-built artifact directly; **skips auto-compile** |
-| `-d, --database <url>` | `OS_DATABASE_URL` | `file:…` / `:memory:` / `libsql://` / `postgres://` / `mongodb://` |
-| `--database-driver <kind>` | `OS_DATABASE_DRIVER` | Force `sqlite` \| `sqlite-wasm` \| `turso` \| `postgres` \| `mysql` \| `mongodb` |
+| `-d, --database <url>` | `OS_DATABASE_URL` | `file:…` / `:memory:` / `libsql://` / `postgres://` / `mysql://` |
+| `--database-driver <kind>` | `OS_DATABASE_DRIVER` | Force `sqlite` \| `sqlite-wasm` \| `turso` \| `postgres` \| `mysql` |
 | `--database-auth-token <t>` | `OS_DATABASE_AUTH_TOKEN` | libsql/Turso token |
 | `--auth-secret <s>` | `OS_AUTH_SECRET` | Override the dev-fallback secret |
 | `--environment-id <id>` | `OS_ENVIRONMENT_ID` | Environment identifier (default `env_local`) |
@@ -359,7 +359,9 @@ forever.
 Starts the ObjectStack server with automatic plugin discovery:
 
 - Auto-loads **ObjectQL Engine** when objects are defined
-- Auto-loads **InMemory Driver** in dev mode
+- Auto-loads the **database driver** when the config registers none: the one
+  `OS_DATABASE_DRIVER` / `OS_DATABASE_URL` name, or SQLite in development.
+  A production start with no database named loads none
 - Auto-loads **App Plugin** for metadata
 - Auto-loads **Hono HTTP Server** for REST APIs
 - Auto-loads the **`auth` tier** plugins (`@objectstack/plugin-auth`,
@@ -584,8 +586,8 @@ os start
 |---|---|---|
 | `-a, --artifact <path\|url>` | `OS_ARTIFACT_PATH` | File path or `http(s)://` URL to the compiled artifact |
 | — | `OS_ARTIFACT_URL` | Boot a published artifact **by reference**, optionally content-hash pinned via a `#sha256=` fragment. See [Artifact-pinned boot](/docs/deployment/self-hosting#artifact-pinned-boot-os_artifact_url) |
-| `-d, --database <url>` | `OS_DATABASE_URL` | `file:…` / `:memory:` / `libsql://` / `postgres://` / `mongodb://` |
-| `--database-driver <kind>` | `OS_DATABASE_DRIVER` | Force `sqlite` \| `sqlite-wasm` \| `turso` \| `postgres` \| `mysql` \| `mongodb` when the URL is ambiguous |
+| `-d, --database <url>` | `OS_DATABASE_URL` | `file:…` / `:memory:` / `libsql://` / `postgres://` / `mysql://` |
+| `--database-driver <kind>` | `OS_DATABASE_DRIVER` | Force `sqlite` \| `sqlite-wasm` \| `turso` \| `postgres` \| `mysql` when the URL is ambiguous |
 | `--database-auth-token <token>` | `OS_DATABASE_AUTH_TOKEN` | Auth token for libsql/Turso |
 | `--auth-secret <secret>` | `OS_AUTH_SECRET` / `AUTH_SECRET` | Secret for `@objectstack/plugin-auth`. If neither the flag nor the env var is set, `os start` **auto-generates one** and persists it at `<home>/auth-secret` — except on a deployment that declares several replicas (`OS_EXPECT_MULTI_NODE=true` / `OS_CLUSTER_REPLICAS` > 1) over the redis cluster driver, where it refuses to start and names the variable |
 | `--home <dir>` | `OS_HOME` | Home directory for persistent state (default `<cwd>/.objectstack` when an `objectstack.config.ts` is present, otherwise `~/.objectstack`) |
@@ -624,14 +626,14 @@ tenant-scoped read, so a server booted on it signed you in and then answered
 `mingo://` database URL, each with a message naming the replacement. Use SQLite
 instead: `os dev --fresh` for a throwaway database that is deleted on exit, or
 `--database :memory:` (`OS_DATABASE_URL=:memory:`) for SQLite's own in-memory
-database. A datasource you declare with `driver: 'memory'` still validates;
-as the project's **default** datasource it is refused at boot the same way.
+database. The engine is removed in 19.2, and so is MongoDB: see
+[MongoDB and the in-memory driver](/docs/data-modeling/drivers#mongodb-and-the-in-memory-driver).
 </Callout>
 
 **What it boots:**
 - Reads the artifact's `manifest`, `objects`, `views`, `flows`, …
 - Auto-registers the platform services declared in `requires: [...]` (e.g. `ai`, `automation`, `analytics`, `auth`, `ui`). Declaring a **service** capability (`automation`, `analytics`, `ai`, `audit`, …) is a *requirement*: if its provider package isn't installed, boot **fails fast** with a clear error instead of silently starting without a capability you asked for. (`auth` and `ui` are tier-gated with their own opt-in rules — `auth`'s secret-gated skip is described below.)
-- Auto-detects the driver from the database URL scheme (`libsql://`/`https://*.turso.*` → Turso — via the optional `@objectstack/driver-turso` package, and a loud failure with the install command when it is missing rather than a fallback to sqlite —, `postgres[ql]://`/`pg://` → pg, `mongodb[+srv]://` → MongoDB, otherwise sqlite; `:memory:` is SQLite's own in-memory database). `memory://` and `mingo://` are refused — see the callout above.
+- Auto-detects the driver from the database URL scheme (`libsql://`/`https://*.turso.*` → Turso — via the optional `@objectstack/driver-turso` package, and a loud failure with the install command when it is missing rather than a fallback to sqlite —, `postgres[ql]://`/`pg://` → pg, `mysql://` → MySQL, otherwise sqlite; `:memory:` is SQLite's own in-memory database). `memory://` and `mingo://` are refused, and `mongodb://` is not supported from 19.2 on — see the callout above.
 - Runs standalone boot mode with one active environment.
 
 **Authentication:**
@@ -1329,6 +1331,10 @@ The [data migrations](#data-migrations) that read and rewrite records, such as
 `Database:` line and in `database` under `--json`. They print the local file as well only
 where a rule keeps some object in it.
 
+Where the project declares its default datasource and no rule keeps an object in the local
+SQLite file, a one-shot command that writes does not create that file: only `os migrate apply`
+does, for `sys_packages`.
+
 The commands over the platform's own tables connect to the declared default too, however
 it is declared: by `host` and `port`, by `url` or by a SQLite `filename`. These are the
 other [data migrations](#data-migrations), such as `os migrate comment-participants` and
@@ -1569,9 +1575,9 @@ occupancy on its own.
 
 | Category | Examples | Applied by |
 |----------|----------|------------|
-| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), convert a MySQL `TEXT` column to `LONGTEXT` where the declared length needs it (`widen_text_to_longtext`; MySQL rewrites the table and holds back writes to it until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite | `os migrate apply` (and dev auto-reconcile) |
+| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), convert a MySQL `TEXT` column to `LONGTEXT` where the declared length needs it (`widen_text_to_longtext`; MySQL rewrites the table and holds back writes to it until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite, drop a generated lookup index that a platform release itself retired (`drop_index`, expected after that upgrade) | `os migrate apply` (and dev auto-reconcile) |
 | `needs_confirm` | relax `NOT NULL` → nullable (`relax_not_null`), non-narrowing type change, rebuild a non-unique index whose columns changed | `os migrate apply` — except `manual_column_type_change` (only `os migrate multi-value-columns --apply` runs it), and `manual_widen_varchar_to_text` and `unbuildable_index`, which nothing applies. Never dev auto-reconcile |
-| `destructive` | drop an orphaned column or index, tighten `NOT NULL`, narrow a type, rebuild an index as `UNIQUE`, create a `UNIQUE` index existing rows already violate | `os migrate apply --allow-destructive` |
+| `destructive` | drop an orphaned column, drop an orphaned index that the platform did not retire itself, tighten `NOT NULL`, narrow a type, rebuild an index as `UNIQUE`, create a `UNIQUE` index existing rows already violate | `os migrate apply --allow-destructive` |
 
 Publishing an object (a save in publish mode, a publish, or a package's publish-drafts) also applies
 its column changes to the existing table: every `safe` column change, and a `relax_not_null` whose
@@ -1612,7 +1618,7 @@ created, applied or dropped, the run's other changes included. A run without
 | `create_index` | Metadata declares an index the database does not have. A `UNIQUE` one runs the same duplicate pre-flight probe `recreate_index` does: rows that already violate it **block** the op with a report naming the conflicting key groups and their row counts, instead of failing a boot on the database's own error, and the declared constraint stays unenforced until they are resolved |
 | `replace_unique_index` | A field's `unique` used to be enforced installation-wide, but metadata now scopes it per organization — the legacy single-column index is swapped for the NULL-safe `(COALESCE(organization_id, '__global__'), field)` composite. The same step carries a wider scope to `unique: 'company'`. A pure relaxation: it creates before it drops, and cannot fail |
 | `recreate_index` | An index exists under the declared name but with different columns/uniqueness. The additive sync skips it by name, so it must be dropped and rebuilt. This is also how a per-organization unique becomes NULL-safe: a **tightening**, so it runs a duplicate pre-flight probe first — rows the old NULL-distinct index wrongly admitted **block** the op with a report instead of failing a boot, and the old index stays in place until they are resolved |
-| `drop_index` | An index carrying ObjectStack's generated naming (`uniq_…` / `idx_…`) that metadata no longer declares |
+| `drop_index` | An index carrying ObjectStack's generated naming (`uniq_…` / `idx_…`) that metadata no longer declares. Category `destructive`, with one exception: a plain lookup index that a platform release itself stopped declaring is `safe`. It enforces no constraint, so dropping it loses no data, and a plain `os migrate apply` drops it. Its line in the plan names the release and the reason. A `UNIQUE` index is never one of these |
 | `unbuildable_index` | Metadata declares an index whose key column can never exist: the name is not a field of the object (a misspelling), or it is a virtual `formula` field. Report-only, category `needs_confirm`: severity `error` for a `UNIQUE` index (the declared uniqueness is not enforced), `warning` for a plain one. `os migrate apply` never performs it — it reports the entry `skipped`. Fix the metadata: make every column in the index's `fields` a stored field, or remove the index. A column that is merely not added yet is pending `add_columns` work and is not reported |
 
 Orphan detection is deliberately limited to indexes ObjectStack itself
@@ -1769,14 +1775,21 @@ Each entry of `formsOfUnreadPackages` has `form`, `package`, `version` and `file
 record, and is `null` where there is none to name; a record without a `package` is
 the one that cannot be read.
 
+When an `--apply` switched, its `--json` answer holds `runAgainOnceLoaded`: one entry
+per installed app it could not read, with `package`, `version` and `file`. `package`
+and `version` are `null` where the install record itself cannot be read. Run the
+command again once these apps load. The list is `[]` when there is no such app, and
+the switch is then finished.
+
 A stored form that the switch leaves as it is does not hold it. Once the app loads,
 run `os migrate protocol --to 19 --apply` again: that run moves what the app adds.
 Two things to know before you switch without the app:
 
 - The second run can be refused, by a stored row that would have stopped the first
-  one had the app been read. It then writes nothing and the server keeps starting,
-  but the deployment has already switched, and the action it prints is written for
-  the release before the upgrade.
+  one had the app been read. It then writes nothing and the server keeps starting:
+  the deployment has already switched, and it stays switched. The refusal lists each
+  row that holds the run, with an action. Take each action on the release you are
+  running now, then run `os migrate protocol --to 19 --apply --yes` again.
 - Until the second run succeeds, a form left in the shape before protocol 19 is not
   served. Once the app loads, the app's own form of that name is not served either.
 
@@ -2334,12 +2347,13 @@ A dry run over 100,000 empty records takes a few seconds, and `--apply` one to t
 minutes. The server can stay up: a record that gets a company meanwhile keeps it. On
 SQLite, stop it first or pass `--force`.
 
-**On a remote libSQL (Turso) database**, neither the dry run nor `--apply` creates a
-table or column. The command says so before it starts, and `--json` carries
-`schemaSync: 'skipped'`. Start the deployment on the new release first, then run the dry
-run, then `--apply`. Where a table or column is still missing, both stop with an error
-and write nothing. One dry run does not work there yet: where a record to fill is one of
-a sealed object, it stops with an error and shows no counts.
+**On a remote libSQL (Turso) database**, the start of the command creates no table or
+column in that database, in a dry run or with `--apply`. The command says so before it
+starts its work, and `--json` carries `schemaSync: 'skipped'`. Start the deployment on the new release
+first, then run the dry run, then `--apply`. Where a table or column is still missing,
+both stop with an error and write nothing. Only an `--apply` that fills records of a
+sealed object first brings the table of that object and the one of the amendments up to
+date, and it says so.
 
 #### `os migrate blank-single-values`
 
