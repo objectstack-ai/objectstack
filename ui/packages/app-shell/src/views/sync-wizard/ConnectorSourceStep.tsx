@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { Check, CircleCheck, Database, Globe, Loader2, Plus, X } from 'lucide-react';
+import { Check, CircleCheck, Database, Globe, Loader2, Plus, Server, X } from 'lucide-react';
 import { Button, Checkbox, Input, Label, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, cn } from '@object-ui/components';
 import { loadHanRomanizer, romanizerPending } from '@object-ui/react';
 import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
@@ -73,16 +73,17 @@ export function useServices(api: SyncApi, packageId: string, open: boolean): { s
   return { services: answer?.services ?? null, askedFor: answer?.askedFor ?? packageId };
 }
 
-export interface SourceChoice { id: string; label: string; web: boolean }
+/** A database, another system a plugin's driver reads, or a web service a connector calls. */
+export interface SourceChoice { id: string; label: string; kind: 'database' | 'system' | 'web' }
 
 export function SourcePicker({ choices, value, onPick, locale }: { choices: readonly SourceChoice[]; value: string; onPick: (id: string) => void; locale: SupportedLocale }) {
-  const groups = [[false, 'engine.studio.sync.databases', Database], [true, 'engine.studio.sync.services', Globe]] as const;
+  const groups = [['database', 'engine.studio.sync.databases', Database], ['system', 'engine.studio.sync.systems', Server], ['web', 'engine.studio.sync.services', Globe]] as const;
   return (
     <Select value={value} onValueChange={onPick}>
       <SelectTrigger id="sync-source" className={PICKER}><SelectValue placeholder={t('engine.studio.sync.chooseSource', locale)} /></SelectTrigger>
       <SelectContent>
-        {groups.map(([web, title, Icon]) => {
-          const own = choices.filter((c) => c.web === web);
+        {groups.map(([kind, title, Icon]) => {
+          const own = choices.filter((c) => c.kind === kind);
           return own.length > 0 && (
             <SelectGroup key={title}>
               <SelectLabel className="text-xs font-normal text-muted-foreground">{t(title, locale)}</SelectLabel>

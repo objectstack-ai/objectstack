@@ -13,6 +13,9 @@
  * record what is written.
  */
 
+// Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const emitMetadataRefresh = vi.hoisted(() => vi.fn());
@@ -65,6 +68,7 @@ function doors(stored: Menu, writable: boolean) {
       return { basePackageId: base, packageId: `${base}.custom`, namespace: 'crm_custom', created: false, writable: true };
     },
     client: {
+      list: async () => [],
       layered: async (...args) => {
         calls.push(['layered', ...args]);
         const code = { name: 'crm', label: 'CRM', navigation: stored, _packageId: 'com.acme.crm' };

@@ -76,7 +76,6 @@ export const deSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.group_routing_approvals.label': 'f4c3fc86150a067a',
   'apps.setup.navigation.group_audit_data.label': '907b6f0bb492a8b7',
   'apps.setup.navigation.group_company.label': '51357bad83fcaa20',
-  'apps.setup.navigation.group_currency_units.label': '05f3d81d414dfc78',
   'apps.setup.navigation.group_notifications.label': 'e0fdb90b1d31078d',
   'apps.setup.navigation.group_login_security.label': 'c20a3fe111222f9d',
   'apps.setup.navigation.group_integrations_dev.label': '108f3557a21159e3',

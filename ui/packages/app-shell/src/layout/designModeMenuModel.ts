@@ -1198,6 +1198,10 @@ function needsStoredName(entry: MenuEntry, shown: MenuEntry | null, stored: Menu
  * text. The entry is the Studio nav editors' own choice (`renamedLabel` /
  * `clearedLabel`), never a second copy of it. A plain-string label is
  * replaced as before.
+ *
+ * `both` names the entries whose stored label and translation are one text
+ * (objectstack#47973): a name typed for one stays in the menu and comes out
+ * as a label too.
  */
 export function splitLabelEdits(
   served: Menu,
@@ -1205,6 +1209,7 @@ export function splitLabelEdits(
   storedById: ReadonlyMap<string, MenuEntry>,
   language: MenuLabelLanguage,
   shownIn: string,
+  both: (id: string) => boolean = () => false,
 ): MenuLabelSplit {
   const s = locate(served, idOf);
   const labels = new Map<string, string | null>();
@@ -1221,7 +1226,9 @@ export function splitLabelEdits(
       const was = id ? s.get(id)?.entry ?? null : null;
       const typed = (entry as Record<string, unknown>).label;
       const relabelled = was ? JSON.stringify(typed) !== JSON.stringify(was.label) : typed !== undefined;
-      if (id && relabelled && labelGoesToTranslation(language, was, storedById.get(id))) {
+      if (id && was && relabelled && both(id)) {
+        labels.set(id, typeof typed === 'string' && typed ? typed : null);
+      } else if (id && relabelled && labelGoesToTranslation(language, was, storedById.get(id))) {
         const text = typeof typed === 'string' && typed ? typed : null;
         // An entry added without a name has no translation to drop.
         if (text !== null || was) labels.set(id, text);

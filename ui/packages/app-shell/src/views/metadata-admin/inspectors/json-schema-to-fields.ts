@@ -26,7 +26,8 @@
  *                                   'expression'` marker makes it a CEL expression)
  *   • number / integer            → number
  *   • boolean                     → boolean
- *   • array of string             → stringList
+ *   • array of string             → stringList (an `xRef` on the items makes each
+ *                                   entry a reference with its own picker)
  *   • array of number / integer   → numberList
  *   • array of object             → objectList (columns from item props; an item
  *                                   prop that is itself an array of string /
@@ -346,14 +347,17 @@ const MAX_COLUMN_NEST_DEPTH = 4;
 function nestedListColumn(
   prop: JsonSchemaNode,
   depth: number,
-): { kind: 'stringList' | 'numberList' | 'objectList'; columns?: FlowConfigColumn[] } | null {
+): { kind: 'stringList' | 'numberList' | 'objectList'; columns?: FlowConfigColumn[]; ref?: FlowReferenceSpec } | null {
   const item = isObject(prop.items) ? prop.items : undefined;
   const itemType = item ? schemaType(item) : undefined;
   if (item && itemType === 'object' && isObject(item.properties)) {
     if (depth >= MAX_COLUMN_NEST_DEPTH) return null; // too deep → Advanced JSON
     return { kind: 'objectList', columns: columnsFor(item, depth + 1) };
   }
-  if (itemType === 'string') return { kind: 'stringList' };
+  if (item && itemType === 'string') {
+    const ref = refOf(item);
+    return { kind: 'stringList', ...(ref ? { ref } : {}) };
+  }
   if (itemType === 'number' || itemType === 'integer') return { kind: 'numberList' };
   return null;
 }
@@ -396,6 +400,7 @@ function columnsFor(item: JsonSchemaNode, depth = 0): FlowConfigColumn[] {
           label: prop.title || humanizeKey(key),
           kind: nested.kind,
           ...(nested.columns ? { columns: nested.columns } : {}),
+          ...(nested.ref ? { ref: nested.ref } : {}),
           ...(prop.description ? { help: prop.description } : {}),
         });
         continue;
@@ -510,8 +515,9 @@ export function jsonSchemaToFlowFields(schema: unknown): FlowConfigField[] | nul
       const itemType = item ? schemaType(item) : undefined;
       if (item && itemType === 'object' && isObject(item.properties)) {
         fields.push({ id: key, path: ['config', key], kind: 'objectList', columns: columnsFor(item), ...meta(prop, key) });
-      } else if (itemType === 'string') {
-        fields.push({ id: key, path: ['config', key], kind: 'stringList', ...meta(prop, key) });
+      } else if (item && itemType === 'string') {
+        const ref = refOf(item);
+        fields.push({ id: key, path: ['config', key], kind: 'stringList', ...(ref ? { ref } : {}), ...meta(prop, key) });
       } else if (itemType === 'number' || itemType === 'integer') {
         fields.push({ id: key, path: ['config', key], kind: 'numberList', ...meta(prop, key) });
       }

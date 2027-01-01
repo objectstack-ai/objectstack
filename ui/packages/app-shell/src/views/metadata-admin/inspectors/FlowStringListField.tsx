@@ -12,7 +12,7 @@
 
 import * as React from 'react';
 import { Plus, X } from 'lucide-react';
-import { Button, Input, Label } from '@object-ui/components';
+import { Button, Input, Label, cn } from '@object-ui/components';
 import { RequiredMarker, uniqueId } from './_shared.js';
 
 interface Row {
@@ -47,6 +47,18 @@ function toList(value: unknown): string[] {
   return [];
 }
 
+/** One entry's value and its commits, for a caller that draws the entry's control itself. */
+export interface ListEntryControl {
+  value: string;
+  /** A keystroke: the entry changes on screen and is committed on blur. */
+  onChange: (value: string) => void;
+  /** A choice from a picker: the entry is committed at once. */
+  onPick: (value: string) => void;
+  onBlur: () => void;
+  /** Whether this is the list's last entry. */
+  last: boolean;
+}
+
 export interface FlowStringListFieldProps {
   label: string;
   value: unknown;
@@ -64,6 +76,8 @@ export interface FlowStringListFieldProps {
   itemText?: (value: string) => string;
   /** Entries suggested in the box, each under its {@link itemText}. */
   suggestions?: readonly string[];
+  /** Draws an entry's control in place of the text box. */
+  renderEntry?: (entry: ListEntryControl) => React.ReactNode;
   /** The spec requires this list (objectui#10948): the label carries {@link RequiredMarker}. */
   required?: boolean;
 }
@@ -79,6 +93,7 @@ export function FlowStringListField({
   emptyLabel,
   itemText,
   suggestions,
+  renderEntry,
   required,
 }: FlowStringListFieldProps) {
   const listId = React.useId();
@@ -105,6 +120,12 @@ export function FlowStringListField({
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, value: v } : r)));
   };
 
+  const pickRowValue = (id: string, v: string) => {
+    const next = rows.map((r) => (r.id === id ? { ...r, value: v } : r));
+    setRows(next);
+    flush(next);
+  };
+
   const addRow = () => {
     setRows((rs) => [...rs, { id: uniqueId('sl', rs.map((r) => r.id)), value: '' }]);
   };
@@ -127,10 +148,17 @@ export function FlowStringListField({
         {rows.length === 0 && (
           <p className="text-[11px] italic text-muted-foreground">{emptyLabel}</p>
         )}
-        {rows.map((row) => {
+        {rows.map((row, index) => {
           const text = itemText && row.value !== '' ? itemText(row.value) : row.value;
           return (
-          <div key={row.id} className="flex items-center gap-1.5">
+          <div key={row.id} className={cn('flex gap-1.5', renderEntry ? 'items-start' : 'items-center')}>
+            {renderEntry ? renderEntry({
+              value: row.value,
+              onChange: (v) => setRowValue(row.id, v),
+              onPick: (v) => pickRowValue(row.id, v),
+              onBlur: () => flush(rows),
+              last: index === rows.length - 1,
+            }) : (
             <Input
               list={suggestions ? listId : undefined}
               title={text !== row.value ? row.value : undefined}
@@ -148,6 +176,7 @@ export function FlowStringListField({
               disabled={disabled}
               className="h-8 flex-1 text-xs"
             />
+            )}
             <Button
               type="button"
               variant="ghost"

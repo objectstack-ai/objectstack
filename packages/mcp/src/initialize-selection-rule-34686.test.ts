@@ -313,6 +313,35 @@ describe('[#35005] initialize instructions — the ask-back is scoped in the sam
 });
 
 /**
+ * [#47771] What a person may see is more than what is theirs: a manager who
+ * asked for "my" figure was given the sum of everybody they can see. The rule
+ * and each tool that computes or lists say that the question needs a filter
+ * with the caller; `{"claimant":"{current_user_id}"}` on a lookup to an
+ * employee answers 0, so each names the field that holds the person as a user.
+ */
+describe('[#47771] a question about the asker\'s own records needs a filter with {current_user_id}', () => {
+  const NEEDS = ['{current_user_id}', 'the person as a user', 'other people\'s records too'];
+
+  it('the rule says it, for a dataset selection and for an object query, only where the rule is served', async () => {
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const text = await instructionsOf(runtime, makeBridge());
+    for (const part of [...NEEDS, 'selection.runtimeFilter or where']) expect(text).toContain(part);
+    expect(await instructionsOf(runtime, makeBridge(['queryDataset']))).not.toContain('{current_user_id}');
+  });
+
+  it('query_dataset, query_records and aggregate_records say it in their descriptions', async () => {
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const bridge = Object.assign(makeBridge([], [...getDatasetToolDefinitions()]), { async aggregate() { return []; } });
+    const json = await rpc(runtime, bridge, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const descriptions = new Map((json.result.tools as Array<{ name: string; description: string }>).map((t) => [t.name, t.description]));
+    for (const tool of ['query_dataset', 'query_records', 'aggregate_records']) {
+      for (const part of [...NEEDS, '{"employee":{"user":"{current_user_id}"}}']) expect(descriptions.get(tool), tool).toContain(part);
+    }
+    expect(descriptions.get('query_dataset')).toContain('selection.runtimeFilter');
+  });
+});
+
+/**
  * [#34774] The authoring contract line (#34659 ruling D4 = A), where authoring
  * tools register; and the bound the longest default text stays under: a
  * client reads the first 4,096 characters of a server's instructions.
