@@ -47,9 +47,11 @@ import {
   REPORT_BUILDER_CHART_TYPES,
   boundDataset,
   chartSplits,
+  offersHideSubtotals,
   offersShowEmptyGroups,
   chartTakesTargetLine,
   fillDefaults,
+  hidesSubtotals,
   hidesZeroRows,
   missingPiece,
   pickChartType,
@@ -60,6 +62,7 @@ import {
   selectedChartType,
   selectedGrouping,
   selectedMeasure,
+  setHideSubtotals,
   setHideZeroRows,
   setReaderFilters,
   setShowValues,
@@ -574,6 +577,19 @@ export function ReportBuilder({
                 <Plus className="me-1 h-3.5 w-3.5" />
                 {tt('report.builder.grouping.addLayer', 'Add another layer')}
               </Button>
+            ) : null}
+            {offersHideSubtotals(report) ? (
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="report-builder-hide-subtotals" className="text-sm font-normal">
+                  {tt('report.builder.grouping.hideSubtotals', 'Hide subtotals')}
+                </Label>
+                <Switch
+                  id="report-builder-hide-subtotals"
+                  checked={hidesSubtotals(report)}
+                  onCheckedChange={(on) => onChange(setHideSubtotals(report, on))}
+                  data-testid="report-builder-hide-subtotals"
+                />
+              </div>
             ) : null}
             {grouping.first ? (
               <div className="flex items-center justify-between gap-2">

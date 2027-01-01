@@ -211,7 +211,7 @@ const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })**
   federated datasource exposes (an OData datasource's entity sets), read live
   from the remote schema. A table's \`organizationColumn\` is its own
   organization column: say so before importing that table as \`"shared"\`.
-- **import_object({ datasource, remoteName, name?, writable?, organizationScope? })** —
+- **import_object({ datasource, remoteName, name?, writable?, organizationScope?, rename? })** —
   import one remote table as a federated object. It is saved at once, not as a
   draft, and is read-only unless \`writable: true\`. A navigation becomes a
   lookup only when its target is already imported, so import targets first; the
@@ -219,7 +219,10 @@ const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })**
   digits a field cannot declare, and the digits an import over an existing
   object narrows. The table's key column is saved as the field \`id\`; the
   \`review\` says so where the column has another name, or why no column could
-  be and what to do. Where the deployment keeps its organizations apart, state
+  be and what to do. \`rename\` gives columns field names of your own, as in
+  \`{ "order_no": "id" }\`: where the \`review\` names a \`rename\`, import again
+  with it and, if an object of the table is already saved, a new \`name\`.
+  Where the deployment keeps its organizations apart, state
   \`organizationScope\`: \`"shared"\` when every organization reads the same
   rows, or \`{ column }\`, the remote column that holds each row's organization
   id. Ask which one is true of the table; do not guess it.

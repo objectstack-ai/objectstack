@@ -224,6 +224,16 @@ describe('[#20020] four refusal doors × filter-subtree provenance', () => {
       expect(author.message).toContain(MISSING_COL);
     });
 
+    it('[#47409] a withheld column does not blame the caller\'s filter; a column the caller named still does', async () => {
+      const policy = await refusalOf(markFilterSubtreeProvenance({ [MISSING_COL]: SECRET }, 'policy'));
+      expect(policy.message).toMatch(/^A condition on object 'deal'/);
+      expect(policy.message).toContain('an access rule the platform adds');
+      expect(policy.message).not.toContain('run schema sync');
+      const author = await refusalOf(markFilterSubtreeProvenance({ [MISSING_COL]: SECRET }, 'author'));
+      expect(author.message).toMatch(new RegExp(`^Filter on '${MISSING_COL}'`));
+      expect(author.message).not.toContain('access rule');
+    });
+
     it('named by BOTH an author arm and a policy arm ⇒ withheld', async () => {
       const err = await refusalOf({
         $and: [

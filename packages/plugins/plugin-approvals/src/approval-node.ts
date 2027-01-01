@@ -205,6 +205,37 @@ function runTriggerUser(context: { userId?: string; triggerUserId?: unknown } | 
 }
 
 /**
+ * The node's config against its contract, with an approver's retired
+ * `organization` (ADR-0105 D9) carried past the parse: a stored flow that has
+ * the key runs until an approver is looked up by it, and the look-up is what
+ * refuses it (`ApproverResolver.refuseRetiredOrganization`). Anything that is
+ * not text was never a value of the key, and stays for the parse to refuse.
+ */
+function parseNodeConfig(
+  raw: unknown,
+): { success: true; data: ApprovalNodeConfig } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } } {
+  const config = { ...(raw as Record<string, unknown>) };
+  const carried: Array<{ list: string; index: number; organization: string }> = [];
+  for (const list of ['approvers', 'fallbackApprovers']) {
+    const entries = config[list];
+    if (!Array.isArray(entries)) continue;
+    config[list] = entries.map((entry, index) => {
+      if (typeof entry?.organization !== 'string') return entry;
+      const { organization, ...rest } = entry;
+      carried.push({ list, index, organization });
+      return rest;
+    });
+  }
+  const parsed = ApprovalNodeConfigSchema.safeParse(config);
+  if (!parsed.success) return parsed;
+  const data = parsed.data as ApprovalNodeConfig;
+  for (const { list, index, organization } of carried) {
+    (data as unknown as Record<string, Array<Record<string, unknown>>>)[list]![index]!.organization = organization;
+  }
+  return { success: true, data };
+}
+
+/**
  * Register the `approval` node executor on the automation engine, plus the
  * `approval_revise` window the ADR-0044 send-back parks on. Idempotent at the
  * engine level (re-registering replaces). Safe to skip when no automation
@@ -255,12 +286,12 @@ export function registerApprovalNode(
       configSchema: getApprovalNodeConfigJsonSchema(),
     }),
     async execute(node, variables, context) {
-      const parsed = ApprovalNodeConfigSchema.safeParse(node.config ?? {});
+      const parsed = parseNodeConfig(node.config ?? {});
       if (!parsed.success) {
         const msg = parsed.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
         return { success: false, error: `Approval node '${node.id}' has invalid config: ${msg}` };
       }
-      const config = parsed.data as ApprovalNodeConfig;
+      const config = parsed.data;
 
       const runId = variables.get('$runId');
       const record = (variables.get('$record') ?? context?.record ?? {}) as Record<string, unknown>;

@@ -5,13 +5,11 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Simplified Chinese (`zh-Hans`).
  *
- * AI-written from the English source. Carried over from the former `zh-CN` bundle, now under the platform tag. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source. Carried over from the former `zh-CN` bundle, now under the platform tag.
  */
 export const zhHans: TranslationData = {
   packages: {
-    'com.example.starter': { name: '入门应用', description: '公司、联系人与知识文章，菜单中附带平台的任务和备注。' },
+    'com.example.starter': { name: '示例：客户与知识库', description: '可以照着修改的示例：公司、联系人与知识文章。' },
   },
   objects: {
     biz_company: {
@@ -106,7 +104,7 @@ export const zhHans: TranslationData = {
     },
   },
   apps: {
-    biz_app: { label: '入门应用', description: '公司、联系人与知识文章，菜单中附带平台的任务和备注。' },
+    biz_app: { label: '示例：客户与知识库', description: '可以照着修改的示例：公司、联系人与知识文章。' },
   },
   datasets: {
     biz_company_metrics: {
@@ -147,8 +145,8 @@ export const zhHans: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: '入门应用成员', description: '查看、新建并编辑公司、联系人与知识文章。' },
-    biz_staff: { label: '入门应用员工', description: '查看并导出公司、联系人与知识文章。' },
+    biz_member: { label: '示例：客户与知识库（成员）', description: '查看、新建并编辑公司、联系人与知识文章。' },
+    biz_staff: { label: '示例：客户与知识库（员工）', description: '查看并导出公司、联系人与知识文章。' },
   },
   knowledgeSources: {
     biz_articles: { label: '知识文章', description: '已发布的知识文章，每一节是一个段落。' },

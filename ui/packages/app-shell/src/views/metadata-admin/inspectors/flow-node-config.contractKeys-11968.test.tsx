@@ -73,6 +73,11 @@ import * as Automation from '@objectstack/spec/automation';
 // The Zod wrapper-key vocabulary the sibling spec walks read (objectui#6923).
 import { ZOD_WRAPPER_KEYS } from '@object-ui/test-support';
 import { FlowNodeInspector } from './FlowNodeInspector';
+// Pays these lazy first loads at collection, never inside a clocked case.
+import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import {
   fieldsForNodeType,
   FLOW_NODE_CONFIG_TYPES,
@@ -243,6 +248,9 @@ interface Write {
 function columnWrites(group: string, field: string, base: readonly string[], columns: readonly FlowConfigColumn[]): Write[] {
   const out: Write[] = [];
   for (const column of columns) {
+    // Drawn only on a stored row that has the key, and only to take it away:
+    // the list's counterpart of a `__legacy__` field.
+    if (column.retired) continue;
     const path = [...base, column.key];
     const virtual = VIRTUAL_COLUMNS.some(
       (v) => v.group === group && fmt(path) === fmt(['config', v.list, EACH, v.column]),

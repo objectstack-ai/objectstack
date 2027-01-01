@@ -106,6 +106,7 @@ import { sealBareNameHoldersAtColdBoot } from './registry.js';
 import { backfillActivationLedgerAtBoot } from './activation-ledger-backfill.js';
 import { selectAuthoredHooks } from './authored-hook-selection.js';
 import { BARE_NAME_COLD_BOOT_MODE } from './bare-name-one-holder.js';
+import { UnservedPackageDefaults } from './package-default-datasource.js';
 import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride } from './package-upgrade-environment.js';
 // [ADR-0029 D3] The registry's own refusal of a second owner — read, never
 // re-derived, when a residual object's name is already owned.
@@ -725,6 +726,7 @@ export class ObjectQLPlugin implements Plugin {
 
   /** What the hydration kept for {@link logRetiredFieldNotice}. */
   private retiredFieldNotice?: () => string | undefined;
+  private readonly unservedPackageDefaults = new UnservedPackageDefaults();
 
   /**
    * [#24400] Set at `kernel:ready` beside the registry's picklist seal
@@ -1666,6 +1668,7 @@ export class ObjectQLPlugin implements Plugin {
         // `os migrate summary-nulls`; a bounded sample read that writes nothing
         // and never fails the boot (`summary-hole-announce.ts`).
         if (ql) runAfterBoot(ctx, 'objectql: roll-up advisory', () => announceSummaryHoles(ql, ctx.logger));
+        this.announceUnservedPackageDefaults(ctx);
         // [ADR-0161 K4 · ADR-0078] `knowledge_source` items with no knowledge
         // service to load them are valid and inert: said once, at warn, never
         // a boot refusal (`knowledge-source-unserved.ts`).
@@ -1750,6 +1753,8 @@ export class ObjectQLPlugin implements Plugin {
             });
             await this.reloadSchemaSync;
         }
+        // A package installed now may name a default datasource nobody has.
+        this.announceUnservedPackageDefaults(ctx);
         // [ADR-0110 D5] Re-run the inventory after a live metadata reload —
         // a Studio edit can orphan a handler (declaration deleted) or bind
         // one (declaration added), and a boot-only snapshot goes stale the
@@ -3160,6 +3165,17 @@ export class ObjectQLPlugin implements Plugin {
         `registered ${registered} object schema(s) with their drivers WITHOUT DDL`,
       { registered, federated, unsupported, unbound, total: allObjects.length },
     );
+  }
+
+  /** Say, once each and behind the boot, which packages' default datasource serves nothing (`package-default-datasource.ts`). */
+  private announceUnservedPackageDefaults(ctx: PluginContext): void {
+    const ql = this.ql;
+    if (!ql) return;
+    runAfterBoot(ctx, 'objectql: package default datasources', () => this.unservedPackageDefaults.announce(
+      ql as unknown as Parameters<UnservedPackageDefaults['announce']>[0],
+      async (name) => (await ctx.getService<IMetadataService>('metadata').get('datasource', name)) !== undefined,
+      (message) => ctx.logger.warn(message),
+    ));
   }
 
   /**

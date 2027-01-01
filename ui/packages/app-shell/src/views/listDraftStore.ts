@@ -37,6 +37,7 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react';
+import { columnIdentity } from '@object-ui/core';
 import type { GroupingConfig } from '@objectstack/spec/ui';
 import type { RowHeight } from '@object-ui/core';
 import type { ListViewLayout } from './listLayoutStore.js';
@@ -89,7 +90,10 @@ export interface ListDraft {
   filters?: ListFilterGroupPreference;
   grouping?: GroupingConfig;
   search?: string;
-  /** The grid's column order, as the reader dragged it. */
+  /**
+   * The grid's column order, as the reader dragged it; absent once the columns
+   * are back in the view's own ({@link nextColumnOrderDraft}).
+   */
   columnOrder?: string[];
   /** The columns the reader hid: the whole list the Hide Fields popover emits. */
   hiddenFields?: string[];
@@ -153,6 +157,50 @@ export function nextKanbanDraft(
     if (sameAsOwn) delete merged[key];
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+/** The key of the grid's own actions column, reported with an order but no column of a view. */
+const ROW_ACTIONS_COLUMN = '_actions';
+
+/**
+ * The column order the draft keeps after the list reported `order`
+ * (objectstack#47152): `undefined` once the shown columns stand as they do
+ * with no order at all, which is no change to the view.
+ *
+ * `own` is what that order comes from: the list's columns (the view's, then
+ * the ones the reader added), the view's `fieldOrder`, and the hidden columns.
+ * A hidden column has no place on screen, so it is not compared; the draft
+ * keeps it behind the others (objectstack#47052). Nor is a column the report
+ * leaves out (one the reader may not read). A pinned column is drawn at its
+ * edge wherever the order puts it. An order that names a column the list does
+ * not have cannot be judged, and is kept.
+ */
+export function nextColumnOrderDraft(
+  order: readonly string[],
+  own: {
+    columns: readonly unknown[] | undefined;
+    fieldOrder?: readonly string[] | undefined;
+    hidden?: readonly string[] | undefined;
+  },
+): string[] | undefined {
+  if (order.length === 0) return undefined;
+  const hidden = own.hidden ?? [];
+  const kept = [...order, ...hidden.filter((name) => !order.includes(name))];
+
+  const edge = new Map<string, number>();
+  for (const column of own.columns ?? []) {
+    const name = columnIdentity(column);
+    const pinned = (column as { pinned?: unknown } | null)?.pinned;
+    if (name) edge.set(name, pinned === 'left' ? 0 : pinned === 'right' ? 2 : 1);
+  }
+  const reported = order.filter((name) => name !== ROW_ACTIONS_COLUMN && !hidden.includes(name));
+  if (reported.some((name) => !edge.has(name))) return kept;
+
+  const place = new Map((own.fieldOrder ?? []).map((name, i) => [name, i]));
+  const at = (name: string) => place.get(name) ?? Number.MAX_SAFE_INTEGER;
+  const drawn = (names: string[]) => names.sort((a, b) => edge.get(a)! - edge.get(b)!);
+  const before = drawn([...edge.keys()].filter((name) => reported.includes(name)).sort((a, b) => at(a) - at(b)));
+  return JSON.stringify(drawn(reported)) === JSON.stringify(before) ? undefined : kept;
 }
 
 /** A patch: a part set to `undefined` is dropped back to the view's own. */

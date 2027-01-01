@@ -380,6 +380,28 @@ export function setHideZeroRows(report: ReportDraft, on: boolean): ReportDraft {
   return { ...setShowEmptyGroups(report, false), hideZeroRows: true };
 }
 
+/** Whether the report leaves out the heading and subtotal of each outer grouping (`hideSubtotals`). */
+export function hidesSubtotals(report: ReportDraft): boolean {
+  return report.hideSubtotals === true;
+}
+
+/** Turn "Hide subtotals" on or off. Off removes the key, as a report that never had it stores. */
+export function setHideSubtotals(report: ReportDraft, on: boolean): ReportDraft {
+  const next = { ...report };
+  if (on) next.hideSubtotals = true;
+  else delete next.hideSubtotals;
+  return next;
+}
+
+/**
+ * Whether the builder shows that switch: only a `summary` with two or more
+ * groupings draws subtotals, so nothing else reads the key. An edit that leaves
+ * one grouping keeps a stored key, which takes effect again with the second.
+ */
+export function offersHideSubtotals(report: ReportDraft): boolean {
+  return report.type === 'summary' && names(report.rows).length > 1;
+}
+
 /** The target line's value, when the chart draws one. */
 export function targetLine(report: ReportDraft): number | undefined {
   const annotations = chartOf(report)?.annotations;

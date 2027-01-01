@@ -73,6 +73,8 @@ interface JsonSchemaNode {
    */
   xEnumDeprecated?: unknown[];
   const?: unknown;
+  /** `{}` on a key the contract has retired: it stays declared and takes no value. */
+  not?: unknown;
   default?: unknown;
   description?: string;
   title?: string;
@@ -356,12 +358,31 @@ function nestedListColumn(
   return null;
 }
 
+/**
+ * A key the contract has retired: the executor's Zod keeps it declared so that
+ * writing it is refused with what to do instead, and its JSON Schema is
+ * `{ not: {} }`, which no value satisfies. As a list column it is marked
+ * {@link FlowConfigColumn.retired}: nothing to author, and a stored value is
+ * shown rather than dropped by the next edit.
+ */
+function takesNoValue(prop: JsonSchemaNode): boolean {
+  return isObject(prop.not) && Object.keys(prop.not).length === 0;
+}
+
 /** Derive `objectList` columns from an item object's properties. */
 function columnsFor(item: JsonSchemaNode, depth = 0): FlowConfigColumn[] {
   const props = item.properties ?? {};
   const cols: FlowConfigColumn[] = [];
   for (const [key, prop] of Object.entries(props)) {
     if (!isObject(prop)) continue;
+    if (takesNoValue(prop)) {
+      cols.push({
+        key, label: prop.title || humanizeKey(key), kind: 'text', retired: true,
+        // `[REMOVED] ` marks the key for a schema reader; the sentence after it is for the author.
+        ...(prop.description ? { help: prop.description.replace(/^\[REMOVED\]\s*/, '') } : {}),
+      });
+      continue;
+    }
     const t = schemaType(prop);
 
     // A nested array → a nested list column (repeater-in-repeater). When the

@@ -235,7 +235,8 @@ export const CheckDaysHook: Data.Hook = {
 `os build` does for an app, and sends that. The rules are the same too: see
 [Hook bodies](/docs/automation/hook-bodies). A type error in `logic/` stops the push.
 `os generate types` writes the types of the package's objects too, so the name of an
-object or a field is checked, in the editor and by the push.
+object or a field is checked, in the editor and by the push. It needs no
+`objectstack.config.ts`.
 
 This script goes one way, from the files to the server:
 

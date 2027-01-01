@@ -49,6 +49,7 @@
  * nothing re-exports this module, so the published surface does not move.
  */
 
+import { lockedObjectOf } from './action-lock-object.js';
 import type { ObjectStackProtocolImplementation, MetadataIssueEntry, MetadataWriteFace } from './protocol.js';
 import { overlaySchemaDeclaredKey, specValidationFindings } from './protocol.js';
 // [ADR-0138 D2b] The one cross-item judge of the anonymous flow endpoint ×
@@ -1069,7 +1070,7 @@ export async function authoredLockFamily(
     }
     const stored = lockFamilyOf(head?.body);
     if (Object.keys(sent).length > 0 && !sameLockFamily(sent, stored)) {
-        const address: ItemAddress = { type: args.type, name: args.name, packageId: args.packageId ?? undefined };
+        const address: ItemAddress = { type: args.type, name: args.name, packageId: args.packageId ?? undefined, object: lockedObjectOf(args.type, body) };
         let overlayLockLayer: unknown;
         try {
             overlayLockLayer = await this.overlayLockLayerAt(address, { otherSpelling: true });

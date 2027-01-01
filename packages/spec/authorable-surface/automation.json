@@ -40,7 +40,7 @@
     "automation/ApprovalEscalation:notifySubmitter",
     "automation/ApprovalEscalation:timeoutHours",
     "automation/ApprovalNodeApprover:group",
-    "automation/ApprovalNodeApprover:organization",
+    "automation/ApprovalNodeApprover:organization [RETIRED]",
     "automation/ApprovalNodeApprover:resolveAs",
     "automation/ApprovalNodeApprover:type",
     "automation/ApprovalNodeApprover:value",

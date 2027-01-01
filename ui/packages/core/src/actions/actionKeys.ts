@@ -292,6 +292,10 @@ export const SPEC_ACTION_KEYS = [
   // enforcement is `@objectstack/lint`'s authoring-time check.
   'execution',
   'handler',
+  // The author's note that the handler was checked for a hidden field
+  // (objectstack#47065). Read by the build alone: `ActionDef` does NOT declare
+  // it and the runner does not read it.
+  'handlerReads',
   'icon',
   'label',
   'locations',

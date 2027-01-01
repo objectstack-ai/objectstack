@@ -68,7 +68,9 @@
  * catalog is asked again where its reading is {@link READING_TRUSTED_MS} old.
  *
  * [#47224, #47313] Without it MySQL also cuts a text to the length of its column.
- * An `id` or a lookup that is too long is refused as strict mode refuses it.
+ * An `id` or a lookup that is too long is refused as strict mode refuses it. So is
+ * one that is no member of its `enum` or `set`, which MySQL stores as an empty text or
+ * as another member.
  *
  * A column whose type was not read refuses nothing, as before, but for a
  * fixed-read leaf on MySQL, which is not compiled then
@@ -184,7 +186,7 @@ import { NOT_A_BINARY_UUID, binaryUuidBytes, type BinaryForm } from './mysql-bin
 import { REFUSES_UNREAD, mayBeUnread, mssqlUnread, oracleUnread, postgresUnread, type UnreadByKey } from './sql-driver-federated-number-key.js';
 import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
-import { changesMissing, isCut, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero, type NullAsZero, type RowWrite, type StoredRange, type TextLength } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, isCut, isNoMember, mysqlMembers, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero, type NullAsZero, type RowWrite, type StoredMembers, type StoredRange, type TextLength } from './sql-driver-mysql-stored-key.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** How a number column compares a text: see the table in the module docblock. */
@@ -369,6 +371,8 @@ interface KeyColumns {
   readonly noDefault: ReadonlySet<string>;
   /** [#47224] The length of MySQL's text columns. */
   readonly textLengths: ReadonlyMap<string, TextLength>;
+  /** What MySQL's `enum` and `set` columns hold. */
+  readonly members: ReadonlyMap<string, StoredMembers>;
   /** When the catalog answered. */
   readonly readAt: number;
 }
@@ -410,7 +414,7 @@ type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schem
 /** `again` says that a reading is held and a value is about to be refused by it. The readers of SQL Server and Oracle hold one of their own, and ask its age; for the others {@link tableColumns} does. */
 type ColumnReader = (
   runner: Pick<Knex, 'raw'>, path: string[], table: Knex.QueryBuilder, options?: DriverOptions, again?: boolean,
-) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean, textLength?: TextLength]>>;
+) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean, textLength?: TextLength, members?: StoredMembers]>>;
 
 /** By the dialect knex compiles for; one that is not listed is not read. */
 const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
@@ -466,21 +470,21 @@ function postgresKind(type: string, modifier: number): ColumnKind {
  * compares as doubles, plain digits too (#43363). It rounds a text it stores in
  * a column that declares a scale, a `double(20,0)` included.
  */
-async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean, TextLength | undefined]>> {
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean, TextLength | undefined, StoredMembers | undefined]>> {
   const [rows] = (await runner.raw(
-    'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.CHARACTER_SET_NAME AS charset, c.NUMERIC_SCALE AS scale, ' +
+    'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.CHARACTER_SET_NAME AS charset, c.COLLATION_NAME AS collation, c.NUMERIC_SCALE AS scale, ' +
       'c.COLUMN_TYPE AS declared, c.IS_NULLABLE AS nullable, c.COLUMN_DEFAULT AS preset, c.EXTRA AS extra, ' +
       't.ENGINE AS engine, @@SESSION.sql_mode AS mode, @@SESSION.character_set_connection AS spoken ' +
       'FROM information_schema.COLUMNS c LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME ' +
       'WHERE c.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND c.TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
   )) as unknown as [Array<{
-    name: string; type: string; length: number | string | null; charset?: string | null; scale: number | string | null;
+    name: string; type: string; length: number | string | null; charset?: string | null; collation?: string | null; scale: number | string | null;
     declared: string; nullable: string; preset: string | null; extra: string; engine: string | null; mode: string; spoken?: string | null;
   }>];
-  return rows.map(({ name, type, length, charset, scale, declared, nullable, preset, extra, engine, mode, spoken }) => [
+  return rows.map(({ name, type, length, charset, collation, scale, declared, nullable, preset, extra, engine, mode, spoken }) => [
     name, withRange(mysqlKind(type, Number(length), scale), mysqlStoredRange(declared)), nullable === 'NO' ? storesNullAsZero(mode, engine) : undefined,
-    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), mysqlTextLength(type, length, charset, spoken),
+    nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra), mysqlTextLength(type, length, charset, spoken), mysqlMembers(declared, collation),
   ]);
 }
 
@@ -598,11 +602,13 @@ async function tableColumns(
     const nullAsZero = new Map<string, NullAsZero>();
     const noDefault = new Set<string>();
     const textLengths = new Map<string, TextLength>();
-    for (const [spelled, kind, takesNull, needsValue, textLength] of rows) {
+    const members = new Map<string, StoredMembers>();
+    for (const [spelled, kind, takesNull, needsValue, textLength, held] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
       if (takesNull) nullAsZero.set(name, takesNull);
       if (needsValue) noDefault.add(name);
       if (textLength !== undefined) textLengths.set(name, textLength);
+      if (held !== undefined) members.set(name, held);
       if (kind === 'uuid') uuids.add(name);
       else if (kind === 'bytes') bytes.add(name);
       else if (kind === 'guid') guids.add(spelled);
@@ -613,7 +619,7 @@ async function tableColumns(
     // may stand beside a number `ID`: each is judged by its own type under its exact
     // spelling, any other spelling by the fold.
     for (const [spelled, kind] of rows) if (kind !== 'uuid') numbers.set(spelled, typeof kind === 'string' ? undefined : kind);
-    const columns: KeyColumns = { numbers, uuids, bytes, guids, bits, nullAsZero, noDefault, textLengths, readAt: Date.now() };
+    const columns: KeyColumns = { numbers, uuids, bytes, guids, bits, nullAsZero, noDefault, textLengths, members, readAt: Date.now() };
     byTable.set(key, columns);
     // [#46598] The instant order and the instant filter make this reading too, so
     // it can be hours old here: asked once more as a held one, with the age limit.
@@ -802,6 +808,8 @@ const NOT_A_GUID =
 const OUT_OF_RANGE = 'is outside the range its database column can store.';
 /** [#47224] Worded as the refusal MySQL's strict mode is answered with. */
 const TOO_LONG = 'is longer than its database column can store.';
+/** Worded as the refusal of a value the server itself found to be no member. */
+const NOT_STORED = 'is not a value its database column can store.';
 const CANNOT_BE_NULL = 'is required: its database column takes no null, and the database would store 0 or an empty value in its place.';
 const NOT_PLAIN = 'is not a plain number, and the key is a number in the database.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
@@ -987,8 +995,14 @@ function findingsOf(
     }
     const length = use === 'stored' && !columns?.uuids.has(column.toLowerCase()) ? columns?.textLengths.get(column.toLowerCase()) : undefined;
     const shape = host.valueShapeFields?.[object]?.[field];
-    if (length !== undefined && values.some((value) => isCut(value, length, shape !== undefined && isMultiValueField(shape)))) {
+    const json = shape !== undefined && isMultiValueField(shape);
+    if (length !== undefined && values.some((value) => isCut(value, length, json))) {
       findings.push({ field, code: 'max_length', message: `${field} ${TOO_LONG}` });
+      continue;
+    }
+    const members = use === 'stored' ? columns?.members.get(column.toLowerCase()) : undefined;
+    if (members !== undefined && values.some((value) => isNoMember(value, members, json))) {
+      findings.push({ field, code: 'invalid_type', message: `${field} ${NOT_STORED}` });
       continue;
     }
     const kind = kindOf(columns, column);

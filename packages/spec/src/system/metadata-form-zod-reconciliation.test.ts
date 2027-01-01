@@ -432,6 +432,15 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     why: 'authored in source beside (or as) a `handler` function, which a form cannot hold: the build moves it into `body`, whose own control the form offers, so no stored row and no artifact carries the key, and the parse refuses it without the function',
   })),
 
+  // [#47065] The author's note that a handler was checked for a hidden field.
+  {
+    kind: 'omit',
+    type: 'action',
+    path: ROOT_PATH,
+    key: 'handlerReads',
+    why: 'answers a build warning (`security-action-handler-reads-hidden-field`) that saving an action does not raise, so Studio has nothing an author would settle with it. It is written in source, where `os lint` and `os build` report the warning; a save keeps the key an action already carries',
+  },
+
   // Platform-written, never authored.
   {
     kind: 'omit',

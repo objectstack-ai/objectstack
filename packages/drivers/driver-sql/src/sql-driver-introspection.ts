@@ -91,6 +91,7 @@ import type {
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
 import { mariadbJsonColumns } from './mariadb-json-column.js';
+import { markInvalidIndexes } from './pg-invalid-index.js';
 import { dottedOwnName, postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { newKeyMaker } from './sql-driver-federated-key.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
@@ -994,7 +995,7 @@ export async function introspectIndexes(
       // catalog spells it — see `postgresRelationSpellings`.
       const res: any = await this.knex.raw(
         `SELECT i.relname AS index_name, ix.indisunique AS is_unique, ix.indisprimary AS is_primary,
-                  (ix.indpred IS NOT NULL) AS is_partial,
+                  (ix.indpred IS NOT NULL) AS is_partial, ix.indisvalid AS is_valid,
                   pg_get_indexdef(ix.indexrelid) AS indexdef
              FROM pg_index ix
              JOIN pg_class i ON i.oid = ix.indexrelid
@@ -1002,12 +1003,16 @@ export async function introspectIndexes(
             ORDER BY i.relname`,
         postgresRelationSpellings(tableName),
       );
+      const invalid = new Set<string>();
       for (const r of res.rows) {
         const entry = upsert(r.index_name, r.is_unique === true, r.is_primary === true);
+        if (r.is_valid === false) invalid.add(entry.name);
         if (r.is_partial === true) entry.partial = true;
         const parsed = parseIndexDdl(r.indexdef);
         if (parsed) applyIndexKeyParts(entry, parsed.keyParts);
       }
+      // #47036: an INVALID index is still listed; the drift report reads the mark.
+      await markInvalidIndexes((sql, bindings) => this.knex.raw(sql, (bindings ?? []) as any), tableName, byName.values(), invalid);
     } else if (this.isMysql) {
       // `EXPRESSION` only exists from MySQL 8.0.13 (functional indexes); on an
       // older server or MariaDB the column is unknown and the query errors, so

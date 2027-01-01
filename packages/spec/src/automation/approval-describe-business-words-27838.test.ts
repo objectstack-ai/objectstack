@@ -28,6 +28,9 @@ function descriptions(node: unknown, path: string, out: { path: string; text: st
     return;
   }
   if (!node || typeof node !== 'object') return;
+  // A retired key is no setting: the inspector draws no field for it, and its
+  // description is the prescription an author reads when the parse refuses it.
+  if (String((node as { description?: unknown }).description ?? '').startsWith('[REMOVED]')) return;
   for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
     if (key === 'description' && typeof value === 'string') out.push({ path: path || '(root)', text: value });
     else descriptions(value, path ? `${path}.${key}` : key, out);
@@ -57,7 +60,7 @@ describe('approval describe text opens in business words', () => {
     // Controls: a node-level key, an approver column, an escalation field and a
     // typed decision output, so a walk that stopped at the top level reds here.
     expect(paths).toContain('properties.excludeSubmitter');
-    expect(paths.some((p) => p.endsWith('properties.organization'))).toBe(true);
+    expect(paths.some((p) => p.endsWith('properties.resolveAs'))).toBe(true);
     expect(paths.some((p) => p.endsWith('properties.timeoutHours'))).toBe(true);
     expect(paths.some((p) => p.endsWith('properties.multiple'))).toBe(true);
   });
@@ -86,12 +89,9 @@ const EXPRESSION_NAMES = /`|\bcurrent\.|\btrigger\.|\bvars\.|\$root|\$parent/;
 describe('approval help names expressions only as examples', () => {
   it('the controls still name each expression, inside an aside', () => {
     const value = collected.find((d) => /properties\.value$/.test(d.path) && /current\./.test(d.text));
-    const organization = collected.find((d) => d.path.endsWith('properties.organization'));
     expect(value?.text).toMatch(/\([^()]*`current\.[^()]*\)/);
     expect(value?.text).toMatch(/\([^()]*`trigger\.[^()]*\)/);
     expect(value?.text).toMatch(/\([^()]*`vars\.[^()]*\)/);
-    expect(organization?.text).toMatch(/\([^()]*`\$root`[^()]*\)/);
-    expect(organization?.text).toMatch(/\([^()]*`\$parent`[^()]*\)/);
   });
 
   it('no description names an expression root or organization symbol outside an aside', () => {

@@ -11,7 +11,7 @@ export const entry: SemanticMigration = {
   surface:
     'data.Object validations[] (every predicate a rule carries, on an object or an objectExtensions entry) and a '
     + 'formula field\'s expression: a read through a reference the platform injects and the object does not declare '
-    + '(owner_id, created_by, updated_by, organization_id, owning_business_unit_id), as record.owner_id.FIELD. '
+    + '(owner_id, created_by, updated_by, organization_id), as record.owner_id.FIELD. '
     + 'Refused as expression-invalid by os validate / lint / compile / build and by the runtime publish gate on an '
     + 'object or object_extension write: a FIELD the target does not declare (where the target is in the stack or '
     + 'among the door\'s objects, as for a declared lookup), and the reference read both through the hop and as a '

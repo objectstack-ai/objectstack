@@ -42,7 +42,8 @@
  * What a package holds and its file does not carry is named in the closing
  * lines, per package, with the reason: the read's `leftOut` (a datasource, say,
  * which holds the connection details of the exported environment, or the
- * package's functions, which are code) and its
+ * package's functions, which are code; an item the file holds only in part,
+ * because the exporting account is served only part of it) and its
  * `withheldMaps` (a connector's header and environment-variable maps). A last
  * line says what is not part of a package at all: business records, users and
  * position assignments.
@@ -151,6 +152,7 @@ const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
   deployment_settings: 'a setting of the server, not of the package. Set it on the target server.',
   not_readable: 'your account may not open this. Export again with an account that may.',
   not_supported: 'this version of the export cannot carry it. Make it again in the target environment.',
+  served_in_part: 'in the file, but without the parts your account may not read. Export again with an account that also holds `manage_metadata`.',
 };
 
 /**
@@ -184,6 +186,10 @@ export function leftOutLines(leftOut: unknown, withheldMaps: unknown): string[] 
   }
   return lines;
 }
+
+/** Whether the read says that the file holds some of the package's items only in part. */
+export const servedInPart = (leftOut: unknown): boolean =>
+  Array.isArray(leftOut) && leftOut.some((entry) => (entry as LeftOut | null)?.reason === 'served_in_part');
 
 /** The closing line on what no package holds. */
 export const NOT_PART_OF_A_PACKAGE =
@@ -281,7 +287,7 @@ export default class PackageExport extends Command {
         dir: exportedPackagePath(outDir, index, packages.length, (entry as { id: string }).id),
       }));
       await mkdir(outDir, { recursive: true });
-      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[]; id: string; notCarried: string[] }> = [];
+      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[]; id: string; notCarried: string[]; inPart: boolean }> = [];
       for (const { entry, dir } of planned) {
         await mkdir(dir);
         const file = join(dir, EXPORTED_PACKAGE_FILE);
@@ -292,6 +298,7 @@ export default class PackageExport extends Command {
           adjustments: pairCarriedAccessAdjustments(entry as Record<string, unknown>),
           id,
           notCarried: leftOutLines(leftOut, withheldMaps),
+          inPart: servedInPart(leftOut),
         });
       }
 
@@ -309,9 +316,9 @@ export default class PackageExport extends Command {
       for (const { file, adjustments } of written) {
         if (adjustments.length > 0) printWarning(carriedAdjustmentsWarning(file, adjustments));
       }
-      for (const { id, notCarried } of written) {
+      for (const { id, notCarried, inPart } of written) {
         if (notCarried.length === 0) continue;
-        printWarning(`Left out of ${id}:`);
+        printWarning(inPart ? `The export of ${id} is not complete. Left out of ${id}:` : `Left out of ${id}:`);
         for (const line of notCarried) console.log(`      ${line}`);
       }
       printInfo(NOT_PART_OF_A_PACKAGE);

@@ -27,12 +27,10 @@
  * both halves create, as the door does: the preview promises it and the
  * commit writes it.
  *
- * ⚠️ The one cell where the halves still differ is pinned as the named limit,
- * not as a goal: an upsert row matched to a record whose `readonlyWhen` is
- * true. The preview asks `validateData` in `update` mode, which runs no
- * `readonlyWhen` strip (it has no prior record), so the dry run names nothing
- * while the commit reports `readonly_when`, as `PATCH` does. The spec states
- * the limit on `ValidateDataResponseSchema` and on the row's `droppedFields`.
+ * An upsert row matched to a record whose `readonlyWhen` is true was the one
+ * cell where the halves differed: the dry run named nothing. [#46967] The
+ * update-mode preview judges the lock on the stored row now, so it reports
+ * `readonly_when` as the commit and `PATCH` do.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -209,7 +207,7 @@ describe('[#20701] an upsert row matched to an existing record: the update\'s ow
     }
   });
 
-  it('a readonlyWhen-locked record: the commit reports readonly_when as PATCH does; the update-mode preview cannot (the named limit)', async () => {
+  it('a readonlyWhen-locked record: [#46967] the dry run and the commit report readonly_when as PATCH does', async () => {
     const b = await boot();
     const patch = await b.call('PATCH', '/api/v1/data/:object/:id', { locked: 'NEW' }, { object: OBJECT, id: 'e2' });
     expect(patch.body.droppedFields).toEqual([READONLY_WHEN]);
@@ -218,10 +216,8 @@ describe('[#20701] an upsert row matched to an existing record: the update\'s ow
     expect(commit.body.results[0]).toEqual({ row: 1, ok: true, action: 'updated', id: 'e2', droppedFields: [READONLY_WHEN] });
     expect(await b.engine.findOne(OBJECT, { where: { id: 'e2' } })).toMatchObject({ locked: 'L' });
 
-    // The named limit: `validateData` in `update` mode runs no `readonlyWhen`
-    // strip. Closing it flips this assertion on purpose.
     const dry = await b.importRows([{ id: 'e2', locked: 'NEW2' }], { dryRun: true, upsert: true });
-    expect(dry.body.results[0]).toEqual({ row: 1, ok: true, action: 'updated', id: 'e2' });
+    expect(dry.body.results[0]).toEqual(commit.body.results[0]);
   });
 });
 
