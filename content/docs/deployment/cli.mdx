@@ -359,7 +359,9 @@ forever.
 Starts the ObjectStack server with automatic plugin discovery:
 
 - Auto-loads **ObjectQL Engine** when objects are defined
-- Auto-loads **InMemory Driver** in dev mode
+- Auto-loads the **database driver** when the config registers none: the one
+  `OS_DATABASE_DRIVER` / `OS_DATABASE_URL` name, or SQLite in development.
+  A production start with no database named loads none
 - Auto-loads **App Plugin** for metadata
 - Auto-loads **Hono HTTP Server** for REST APIs
 - Auto-loads the **`auth` tier** plugins (`@objectstack/plugin-auth`,

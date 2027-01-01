@@ -168,8 +168,8 @@ function productionOverrideWarnings(
   }
   if (opts.driverEnabled) {
     lines.push(
-      '    • Data goes to an in-memory SQLite database — every record is lost '
-      + 'when this process exits.',
+      '    • Unless the host brings its own database, data goes to an in-memory SQLite database — '
+      + 'every record is lost when this process exits.',
     );
   }
   return lines;
@@ -474,16 +474,20 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * running the dev assembly under a production `NODE_ENV` cannot look like an
  * ordinary production start.
  */
+/** `DefaultDatasourcePlugin`'s name: this stack's own, or the one a host mounts. */
+const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
+
 export class DevPlugin implements Plugin {
   name = 'com.objectstack.plugin.dev';
   type = 'standard' as const;
   version = '1.0.0';
   /**
-   * An engine the host mounts itself is initialised first, so that `init()`
-   * sees whether it already has a database. Optional: this stack brings its own
-   * engine unless `services.objectql` is off.
+   * An engine and a database the host mounts itself are initialised first,
+   * whichever side of this plugin they are registered on: `init()` opens a
+   * database only where the engine has none. Optional, because this stack
+   * brings both where the host brings neither.
    */
-  optionalDependencies = ['com.objectstack.engine.objectql'];
+  optionalDependencies = ['com.objectstack.engine.objectql', 'com.objectstack.runtime.default-datasource'];
 
   private options: Required<
     Pick<DevPluginOptions, 'port' | 'seedAdminUser' | 'authSecret' | 'verbose'>
@@ -1077,18 +1081,21 @@ export class DevPlugin implements Plugin {
     initialised: Plugin[],
   ): Promise<void> {
     const queue = [...this.childPlugins];
-    let databaseDeferred = false;
+    // A database, or an engine, that comes with `extraPlugins` is initialised
+    // after the other children; this stack's own then waits for it.
+    let databaseWaits = queue.some((child) => child !== this.databasePlugin && child.name === DEFAULT_DATASOURCE_PLUGIN);
+    let databaseRequeued = false;
     for (const plugin of queue) {
       try {
         if (plugin === this.databasePlugin) {
-          const outcome = await this.initDatabase(ctx);
-          // An engine that comes with `extraPlugins` is initialised last.
-          if (outcome === 'no-engine' && !databaseDeferred) {
-            databaseDeferred = true;
+          const outcome = databaseWaits ? 'no-engine' : await this.initDatabase(ctx);
+          databaseWaits = false;
+          if (outcome === 'no-engine' && !databaseRequeued) {
+            databaseRequeued = true;
             queue.push(plugin);
             continue;
           }
-          if (outcome !== 'initialised') {
+          if (outcome !== 'opened') {
             if (outcome === 'no-engine') {
               ctx.logger.warn('  ✘ No data engine in this stack — DevPlugin opened no database');
             }
@@ -1134,14 +1141,18 @@ export class DevPlugin implements Plugin {
   }
 
   /**
-   * Opens this stack's database, and says so only where it is open.
+   * Opens this stack's database, and says so only where it is open. Any other
+   * answer takes the child out of the stack, because its `destroy()` would
+   * disconnect whatever `default` the engine holds by then.
    *
-   *  - `no-engine`: nothing to connect it to yet.
-   *  - `host-owned`: the engine came with a default database. It stays the
-   *    host's to close, so the child is not initialised: its `destroy()` would
-   *    disconnect whatever `default` the engine holds.
+   *  - `no-engine`: nothing to connect it to.
+   *  - `host-owned`: the host brought a database. Either the engine has its
+   *    default already, or a driver is published as a `driver.*` service, which
+   *    the engine adopts as its default when it starts.
+   *  - `unopened`: OS_ALLOW_DRIVER_CONNECT_FAILURE let the boot go on without
+   *    it; the connection service has said so in a banner of its own.
    */
-  private async initDatabase(ctx: PluginContext): Promise<'initialised' | 'no-engine' | 'host-owned'> {
+  private async initDatabase(ctx: PluginContext): Promise<'opened' | 'no-engine' | 'host-owned' | 'unopened'> {
     const defaultDriver = (): { engine: boolean; name?: string } => {
       try {
         const engine = ctx.getService<{ getDefaultDriverName?(): string | undefined }>('data');
@@ -1152,15 +1163,15 @@ export class DevPlugin implements Plugin {
     };
     const before = defaultDriver();
     if (!before.engine) return 'no-engine';
-    if (before.name) {
-      ctx.logger.info(`  ✔ Database: the engine already has one (${before.name}), DevPlugin opens none`);
+    const hosts = before.name || [...(ctx.getServices?.().keys() ?? [])].find((name) => name.startsWith('driver.'));
+    if (hosts) {
+      ctx.logger.info(`  ✔ Database: the host brings one (${hosts}), DevPlugin opens none`);
       return 'host-owned';
     }
     await this.databasePlugin!.init(ctx);
-    // Nothing is registered where OS_ALLOW_DRIVER_CONNECT_FAILURE let the boot
-    // go on; the connection service has said so in a banner of its own.
-    if (defaultDriver().name) ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
-    return 'initialised';
+    if (!defaultDriver().name) return 'unopened';
+    ctx.logger.info('  ✔ Database enabled (SQLite, in memory)');
+    return 'opened';
   }
 
   /**
@@ -1297,10 +1308,9 @@ export class DevPlugin implements Plugin {
    * its own plugins (`teardown-order.ts` in `@objectstack/core`).
    */
   async destroy(): Promise<void> {
-    const database = this.databasePlugin;
-    const order = this.childPlugins.filter((child) => child !== database).reverse();
-    if (database !== undefined && this.childPlugins.includes(database)) order.push(database);
-    for (const plugin of order) {
+    const closesDatabase = (child: Plugin) => child.name === DEFAULT_DATASOURCE_PLUGIN;
+    const reversed = [...this.childPlugins].reverse();
+    for (const plugin of [...reversed.filter((c) => !closesDatabase(c)), ...reversed.filter(closesDatabase)]) {
       if (plugin.destroy) {
         try {
           await plugin.destroy();
