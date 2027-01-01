@@ -443,9 +443,9 @@ appears on every surface that word covers:
 | Location | Acts on | Where the button renders |
 |:---|:---|:---|
 | `list` | No record | List view toolbar |
-| `record` | One record | Record page header **and** the per-row menu in list views |
+| `record` | One record | Record page header **and** the row's actions in list views. An object's list page shows those once the row is ticked or right-clicked: see [a button on each row](#row-buttons) |
 | `record_page` | One record, opened | Record page header |
-| `record_row` | One record, in a list | Per-row menu in list views |
+| `record_row` | One record, in a list | The row's actions in list views, shown as for `record`: see [a button on each row](#row-buttons) |
 | `record_related` | One record, in its parent | Each row of a related list inside a parent record — there only, never on the object's own list views (unlike `record_row`). Declared, not yet placed: the console does not draw it on those rows yet |
 | `record_section` | One record | Named action bars on record pages |
 | `selection` | Many records | The selection bar a grid shows once two or more rows are selected, on every grid view of the object; run once per selected record |
