@@ -21,6 +21,11 @@
  * that moment, `404` when the record left the caller's sight and `403` when
  * the caller can still read it (ADR-0142 D4 as ruled on objectstack#39065).
  *
+ * To a holder of `allowTransfer` the gate gives no such condition: the same
+ * update is a transfer. Claim means "if nobody has it" whoever presses, so the
+ * write also carries the version of the record the page shows
+ * (objectstack#47606). Taking a record from somebody is Change Owner's.
+ *
  * The server is the only judge. This module holds two reads and one write:
  *
  *  - {@link recordSitsInQueue} reads the record's own two columns to decide
@@ -34,9 +39,9 @@
  *    here: a second client-side judge is exactly what the server's answer
  *    replaces.
  *  - {@link claimQueuedRecord} sends `{ owner_id: <self> }` through the normal
- *    update path and reports the server's answer as it came: claimed, taken by
- *    someone else (the 409), no longer waiting to be claimed (a 404 or 403),
- *    or refused for another reason.
+ *    update path, at the version the page loaded, and reports the server's
+ *    answer as it came: claimed, taken by someone else (the 409), no longer
+ *    waiting to be claimed (a 404 or 403), or refused for another reason.
  *
  * Unlike `useRecordEditable`, the probe FAILS CLOSED: Edit is an affordance the
  * record already has and a hint must never hide it; Claim exists only where
@@ -178,9 +183,10 @@ export type QueueClaimOutcome =
   /** `409 CONCURRENT_UPDATE`: another user took the record first. */
   | { readonly outcome: 'taken' }
   /**
-   * `404` or `403` straight after a claim: the record is no longer waiting to
-   * be claimed. It may have been claimed by someone else, moved or deleted;
-   * the answer does not say which, so neither does the caller.
+   * `404` or `403` straight after a claim, or a record that has left its queue
+   * since and has no owner: the record is no longer waiting to be claimed. It
+   * may have been claimed by someone else, moved or deleted; a refusal does not
+   * say which, so neither does the caller.
    */
   | { readonly outcome: 'unavailable'; readonly error: unknown }
   /** Any other refusal, carried as thrown so the caller can say what it was. */
@@ -202,28 +208,64 @@ function refusalStatusOf(error: unknown): number | undefined {
 
 /** The one write a claim is: `owner_id` set to the caller, through `update`. */
 export interface ClaimWriter {
-  update(objectName: string, recordId: string, data: Record<string, unknown>): Promise<unknown>;
+  update(
+    objectName: string,
+    recordId: string,
+    data: Record<string, unknown>,
+    opts?: { ifMatch?: string },
+  ): Promise<unknown>;
 }
+
+/** Versions one press tries before it gives up on a record that keeps changing. */
+const CLAIM_TRIES = 5;
 
 /**
  * Claim a record: `{ owner_id: <userId> }` through the normal update path,
  * nothing else in the payload — the queue column stays as it is, because a
  * claim leaves the home queue unchanged (ADR-0142 D4). The server decides;
  * this reports which answer it gave.
+ *
+ * `seen` is the record as the page shows it, unowned. Its `updated_at` goes
+ * with the write, so a record somebody claimed since is not taken from them,
+ * also when the one who presses could transfer it (objectstack#47606). Any
+ * other change moves the version too: a `409` whose current record still sits
+ * in a queue is tried again at that version, and the last one of a record that
+ * never stops changing is reported as refused. Without a version (hidden from
+ * the user, or not kept by the object) the write goes unguarded, and only the
+ * gate's own condition is left, which a holder of `allowTransfer` does not get.
  */
 export async function claimQueuedRecord(
   writer: ClaimWriter,
   objectName: string,
   recordId: string,
   userId: string,
+  seen?: { readonly updated_at?: unknown } | null,
 ): Promise<QueueClaimOutcome> {
-  try {
-    await writer.update(objectName, recordId, { owner_id: userId });
-    return { outcome: 'claimed' };
-  } catch (error) {
-    if (isConcurrentUpdateError(error)) return { outcome: 'taken' };
-    const status = refusalStatusOf(error);
-    if (status === 404 || status === 403) return { outcome: 'unavailable', error };
-    return { outcome: 'refused', error };
+  let version = seen?.updated_at;
+  for (let tries = 1; ; tries++) {
+    try {
+      await writer.update(
+        objectName, recordId, { owner_id: userId },
+        ...(typeof version === 'string' && version ? [{ ifMatch: version }] : []),
+      );
+      return { outcome: 'claimed' };
+    } catch (error) {
+      if (isConcurrentUpdateError(error)) {
+        const current = error.currentRecord;
+        if (!current) return { outcome: 'taken' };
+        const owner = current.owner_id;
+        if (owner === userId) return { outcome: 'claimed' };
+        if (owner != null && owner !== '') return { outcome: 'taken' };
+        // An owner the user may not read is none to report, and none to rule out.
+        if (owner === undefined) return { outcome: 'refused', error };
+        if (recordSitsInQueue(current) === null) return { outcome: 'unavailable', error };
+        if (!error.currentVersion || tries === CLAIM_TRIES) return { outcome: 'refused', error };
+        version = error.currentVersion;
+        continue;
+      }
+      const status = refusalStatusOf(error);
+      if (status === 404 || status === 403) return { outcome: 'unavailable', error };
+      return { outcome: 'refused', error };
+    }
   }
 }

@@ -43,6 +43,7 @@ import {
     retiredCategoryGuidance,
 } from '@objectstack/spec/marketplace';
 import { repeatedQueryParamMessage } from '@objectstack/rest';
+import { withRowVerdicts } from './marketplace-row-verdict.js';
 
 const MARKETPLACE_PREFIX = '/api/v1/marketplace';
 
@@ -287,6 +288,16 @@ export class MarketplaceProxyPlugin implements Plugin {
                         listQuery = read.query;
                     }
 
+                    // The catalog list carries this server's verdict on each
+                    // row (`marketplace-row-verdict.ts`), whichever way below
+                    // serves it: EVERY return of a served answer goes through
+                    // `answered`. A HEAD of the list is served as a GET up to
+                    // there, because its headers depend on the body.
+                    const isList = listQuery !== undefined;
+                    const serveMethod = isList ? 'GET' : method;
+                    const answered = (resp: Response): Response | Promise<Response> =>
+                        isList ? withRowVerdicts(resp, method) : resp;
+
                     // ── Public R2 fast-path ─────────────────────────
                     // When OS_MARKETPLACE_PUBLIC_BASE_URL is configured,
                     // GETs for snapshot-backed paths fetch directly from
@@ -295,10 +306,10 @@ export class MarketplaceProxyPlugin implements Plugin {
                     // work even when cloud is asleep or completely down.
                     if (publicBaseUrl && (method === 'GET' || method === 'HEAD')) {
                         const r2Resp = await tryPublicMarketplaceFetch(
-                            publicBaseUrl, incomingUrl, listQuery, method, c.req.header('accept'),
+                            publicBaseUrl, incomingUrl, listQuery, serveMethod, c.req.header('accept'),
                             ctx.logger,
                         );
-                        if (r2Resp) return r2Resp;
+                        if (r2Resp) return await answered(r2Resp);
                         // Fall through on miss / error, or on a list query the
                         // snapshot cannot evaluate, to the cloud path.
                     }
@@ -336,7 +347,7 @@ export class MarketplaceProxyPlugin implements Plugin {
                     if (cache && !bypass) {
                         const hit = cache.get(cacheKey);
                         if (hit && hit.expiresAt > now) {
-                            return buildCachedResponse(hit, method, 'HIT');
+                            return await answered(buildCachedResponse(hit, serveMethod, 'HIT'));
                         }
                         if (hit) {
                             // TTL expired — try conditional revalidate so we
@@ -358,12 +369,12 @@ export class MarketplaceProxyPlugin implements Plugin {
                                 if (newEtag) hit.etag = newEtag;
                                 if (newLm) hit.lastModified = newLm;
                                 cache.set(cacheKey, hit);
-                                return buildCachedResponse(hit, method, 'REVALIDATED');
+                                return await answered(buildCachedResponse(hit, serveMethod, 'REVALIDATED'));
                             }
                             // 200 (or anything else): fall through to the
                             // normal fetch+store path below, using the
                             // revalidation response we already have in hand.
-                            return await consumeAndMaybeCache(revalResp, cacheKey, incomingUrl.pathname, method, cache);
+                            return await answered(await consumeAndMaybeCache(revalResp, cacheKey, incomingUrl.pathname, serveMethod, cache));
                         }
                     }
 
@@ -380,9 +391,9 @@ export class MarketplaceProxyPlugin implements Plugin {
 
                     if (bypass || !cache) {
                         // Don't write to cache; just stream back.
-                        return await passthroughResponse(resp, method, bypass ? 'BYPASS' : 'MISS');
+                        return await answered(await passthroughResponse(resp, serveMethod, bypass ? 'BYPASS' : 'MISS'));
                     }
-                    return await consumeAndMaybeCache(resp, cacheKey, incomingUrl.pathname, method, cache);
+                    return await answered(await consumeAndMaybeCache(resp, cacheKey, incomingUrl.pathname, serveMethod, cache));
                 } catch (err: any) {
                     const errObj = err instanceof Error ? err : new Error(err?.message ?? String(err));
                     ctx.logger?.error?.('[MarketplaceProxyPlugin] proxy failed', errObj);

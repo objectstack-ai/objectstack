@@ -7927,3 +7927,89 @@ describe('RecordDetailView.childWriteApproval-46859', () => {
     });
   });
 });
+
+// ── RecordDetailView.claimVersion-47606 ─────────────────────────────────────
+
+/**
+ * objectstack#47606 — Claim takes a record only while nobody has it, also for
+ * a user who may change its owner. The page sends the claim at the version it
+ * shows, and says it where somebody was faster.
+ */
+describe('RecordDetailView.claimVersion-47606', () => {
+  restoreAfterBlock();
+
+  const OBJECT_NAME = 'os_47606_case';
+  const RECORD_ID = 'CASE-1';
+  const OBJECTS = [{
+    name: OBJECT_NAME, label: 'Case',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+  }];
+  const LEAD: MePermissionsAuthenticatedResponse = {
+    authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: true,
+    objectsUsingQueues: [OBJECT_NAME], permissionSets: [],
+    objects: { [OBJECT_NAME]: { allowRead: true, allowEdit: true, allowTransfer: true } },
+    fields: {},
+  };
+  const PARKED = { id: RECORD_ID, name: 'Broken printer', owner_id: null, queue: 'intake', updated_at: '2027-01-01T05:00:00.000Z' };
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const body = url.endsWith('/security/explain')
+        ? { allowed: true, record: { recordId: RECORD_ID, visible: true }, queueClaim: true }
+        : { data: [] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  async function pressClaim(update: ReturnType<typeof vi.fn>) {
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [] })),
+      findOne: vi.fn(async () => PARKED),
+      create: vi.fn(async () => ({})), update, delete: vi.fn(async () => ({})),
+    } as any;
+    const metadata = {
+      objects: OBJECTS, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
+      getItem: async () => null, getItemsByType: () => [],
+    } as any;
+    render(
+      <MemoryRouter initialEntries={[`/apps/desk/${OBJECT_NAME}/${RECORD_ID}`]}>
+        <AdapterCtx.Provider value={{ getClient: () => ({ approvals: { getRecordLock: vi.fn() } }) } as any}>
+          <MetadataCtx.Provider value={metadata}>
+            <MePermissionsProvider initialPermissions={LEAD}>
+              <RecordDetailView
+                dataSource={dataSource} objects={OBJECTS as any} onEdit={() => {}}
+                objectNameOverride={OBJECT_NAME} recordIdOverride={RECORD_ID}
+              />
+            </MePermissionsProvider>
+          </MetadataCtx.Provider>
+        </AdapterCtx.Provider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Claim' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+  }
+
+  it('sends the claim at the version the page shows', async () => {
+    const update = vi.fn(async () => ({}));
+    await pressClaim(update);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('You own this record now.'));
+    expect(update.mock.calls).toEqual([[OBJECT_NAME, RECORD_ID, { owner_id: 'u1' }, { ifMatch: PARKED.updated_at }]]);
+  });
+
+  it('says that somebody else was first, and does not try again', async () => {
+    const update = vi.fn(async () => {
+      throw Object.assign(new Error('changed'), {
+        code: 'CONCURRENT_UPDATE', httpStatus: 409,
+        currentVersion: '2027-01-01T05:00:01.000Z', currentRecord: { ...PARKED, owner_id: 'u_agent' },
+      });
+    });
+    await pressClaim(update);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Someone else claimed this record first.'));
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});

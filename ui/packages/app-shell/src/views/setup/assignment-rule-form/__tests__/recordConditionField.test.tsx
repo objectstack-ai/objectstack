@@ -15,6 +15,8 @@ import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
+import { loadSetupAccessCatalogue } from '@object-ui/i18n/namespaces/setup-access';
+import type enWords from '@object-ui/i18n/namespaces/setup-access/en';
 import { registerAllFields } from '@object-ui/fields';
 import { ObjectForm } from '@object-ui/plugin-form';
 import { MePermissionsProvider } from '@object-ui/permissions';
@@ -63,6 +65,8 @@ const RULE = {
   fields: {
     object_name: { type: 'text', label: 'Object' },
     criteria: { type: 'textarea', label: 'Condition', widget: 'record-condition' },
+    strategy: { type: 'text', label: 'Pick a Member' },
+    load: { type: 'textarea', label: 'Open Work', widget: 'record-condition' },
   },
 };
 
@@ -71,7 +75,7 @@ const EVERYTHING = {
   objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
 };
 
-function open(record: Record<string, unknown>, mode: 'edit' | 'view' = 'edit') {
+function open(record: Record<string, unknown>, mode: 'edit' | 'view' = 'edit', language = 'en') {
   const row = { id: 'r1', ...record };
   const dataSource = {
     getObjectSchema: vi.fn(async () => RULE),
@@ -81,7 +85,7 @@ function open(record: Record<string, unknown>, mode: 'edit' | 'view' = 'edit') {
     update: vi.fn(async (_object: string, _id: string, data: Record<string, unknown>) => ({ ...row, ...data })),
   };
   render(
-    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
       <MemoryRouter>
         <MePermissionsProvider initialPermissions={EVERYTHING as never}>
           <SchemaRendererProvider dataSource={dataSource as never}>
@@ -97,9 +101,9 @@ function open(record: Record<string, unknown>, mode: 'edit' | 'view' = 'edit') {
   return dataSource;
 }
 
-const condition = async () => {
-  await waitFor(() => expect(document.querySelector('[data-field="criteria"]')).not.toBeNull());
-  return document.querySelector('[data-field="criteria"]') as HTMLElement;
+const condition = async (name = 'criteria') => {
+  await waitFor(() => expect(document.querySelector(`[data-field="${name}"]`)).not.toBeNull());
+  return document.querySelector(`[data-field="${name}"]`) as HTMLElement;
 };
 
 afterEach(cleanup);
@@ -215,5 +219,99 @@ describe("Setup's assignment-rule form: the condition", () => {
       './dist/views/setup/assignment-rule-form/register.js',
       './src/views/setup/assignment-rule-form/register.tsx',
     ]));
+  });
+});
+
+describe("the condition's words", () => {
+  const wordsIn = async (language: string) =>
+    ((await loadSetupAccessCatalogue(language)) as unknown as typeof enWords).setupAccess.assignmentRule.condition;
+  /** Latin text that is no word of a language: stored text and the expression language's name. */
+  const SPELLED = /record\.\w+|CEL|'[^']*'|\b(?:in|record|subject|priority|(?:High|Low)?(?:high|low)|High|Low|Subject|Priority)\b/g;
+  const said = (element: Element): string => {
+    const named = [element, ...element.querySelectorAll('*')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('placeholder')]);
+    const texts: string[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) if (!walker.currentNode.parentElement?.closest('style')) texts.push(walker.currentNode.textContent ?? '');
+    return [...texts, ...named].filter(Boolean).join(' | ');
+  };
+  /** The builder itself: the label above it is the server's. */
+  const builder = async () => within(await condition()).findByRole('group');
+  const english = (element: Element): string[] => said(element).replace(SPELLED, '').match(/[A-Za-z]{2,}[\w.]*/g) ?? [];
+
+  it.each(['ja', 'ar', 'ru'] as const)('follow the console language in the rows and their lists (%s)', async (language) => {
+    const words = await wordsIn(language);
+    open({ object_name: 'crm_case', criteria: "record.priority == 'High' && record.subject == 'a'" }, 'edit', language);
+    const field = await builder();
+    expect(await within(field).findByTestId('condition-option-literal-warning')).toBeInTheDocument();
+    expect(english(field)).toEqual([]);
+
+    // Two fields, two operators, one join and one option: every list, opened.
+    for (let i = 0; i < (await rows()).length; i += 1) {
+      const control = (await rows())[i];
+      await act(async () => { fireEvent.click(control); });
+      if (!screen.queryByRole('listbox')) await act(async () => { fireEvent.keyDown(control, { key: 'ArrowDown' }); });
+      const list = await screen.findByRole('listbox');
+      expect(english(list)).toEqual([]);
+      const search = list.ownerDocument.querySelector('[cmdk-input]');
+      if (search) {
+        expect(search).toHaveAttribute('placeholder', words.searchFields);
+        await act(async () => { fireEvent.change(search, { target: { value: 'zzz' } }); });
+        expect(screen.getByText(words.noMatch)).toBeInTheDocument();
+      }
+      await act(async () => { fireEvent.keyDown(search ?? list, { key: 'Escape' }); });
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    }
+  });
+
+  it.each(['ja', 'ar', 'ru'] as const)('follow it in the expression editor too, a refusal included (%s)', async (language) => {
+    const words = await wordsIn(language);
+    open({ object_name: 'crm_case', criteria: LIST }, 'edit', language);
+    const field = await builder();
+    const box = await within(field).findByDisplayValue(LIST);
+    await within(field).findByText(words.celValid);
+    expect(english(field)).toEqual([]);
+    for (const [text, sentence] of [
+      ["record.priorty in ['high']", words.celUnknownFieldOn],
+      ["priority in ['high']", words.celBareName],
+      ["nosuch(record.subject)", words.celUnknownFunction],
+    ]) {
+      await act(async () => { fireEvent.change(box, { target: { value: text } }); });
+      const [longest] = sentence.split(/\{\{\w+\}\}/).sort((a, b) => b.length - a.length);
+      await waitFor(() => expect(field.textContent).toContain(longest));
+      expect(field.textContent).not.toMatch(/\{\w+\}|engine\.|setupAccess/);
+    }
+  });
+
+  it.each(['ja', 'ar', 'ru'] as const)('follow it in the list the expression editor suggests from (%s)', async (language) => {
+    const words = await wordsIn(language);
+    open({ object_name: 'crm_case', criteria: LIST }, 'edit', language);
+    const box = await within(await builder()).findByDisplayValue(LIST);
+    const tags = async (text: string) => {
+      await act(async () => { fireEvent.change(box, { target: { value: text, selectionStart: text.length, selectionEnd: text.length } }); });
+      const list = await screen.findByRole('listbox', { name: words.celSuggestions });
+      return [...new Set(within(list).getAllByRole('option').map((row) => row.lastElementChild?.textContent))];
+    };
+    expect(await tags('r')).toEqual([words.celScope, words.celFunction]);
+    expect(await tags('record.')).toEqual([words.celField]);
+  });
+
+  it.each([
+    ['least_loaded', 'required'],
+    ['round_robin', 'none'],
+  ] as const)('say what an empty "Open Work" means under %s, and an empty "Condition" still takes every record', async (strategy, key) => {
+    const words = await wordsIn('ja');
+    open({ object_name: 'crm_case', strategy }, 'edit', 'ja');
+    expect(await within(await condition('load')).findByText(words[key])).toBeInTheDocument();
+    expect(await within(await condition()).findByText(words.always)).toBeInTheDocument();
+  });
+
+  it('cover every word the builder and its expression editor read', () => {
+    const read = (file: string) => readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..', file), 'utf8');
+    const asked = ['metadata-admin/inspectors/ConditionBuilder.tsx', 'metadata-admin/inspectors/OptionValueField.tsx', 'metadata-admin/CelPredicateField.tsx', 'metadata-admin/celAuthoring.ts', 'metadata-admin/celRefusalWords.ts']
+      .flatMap((file) => read(file).match(/'(?:engine|perm)\.[\w.]+'/g) ?? []);
+    const mapped = read('setup/assignment-rule-form/RecordConditionField.tsx');
+    /** Not said at this mount: prior values, change operators, the field picker, the result type, the test run, Studio's own cells. */
+    const ELSEWHERE = /previousField|op\.(?:becomes|changed)|flowVariable|perm\.cel\.(?:insertField|searchFields|noMatchingFields|type)|inspector\.optionValue\.|engine\.(?:celTest|flowSim)\./;
+    expect([...new Set(asked)].filter((key) => !ELSEWHERE.test(key) && !mapped.includes(key))).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { oneShotCrypto, type OneShotCrypto } from '../../utils/one-shot-settings.js';
 import { absentTableReads, secretUnionReadView } from '../../utils/absent-table-reads.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
@@ -199,8 +200,10 @@ export default class SecretRewrap extends Command {
         ],
         // The dry run boots READ-ONLY, the boot `os migrate plan` takes.
         // `--apply` keeps the plain boot: it writes rows.
-        ...(flags.apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        // A remote libSQL database has a boot of its own: see `previewedBoot`.
+        ...previewedBoot(flags.apply),
       });
+      await settleMissingSchema(stack, { write: flags.apply, json: json });
     } catch (error) {
       // [#31007] A boot that fails with a declared provider in it may be that
       // provider failing: the refusal names it either way, and nothing was

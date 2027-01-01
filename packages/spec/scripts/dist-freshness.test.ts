@@ -26,7 +26,6 @@
 // still absent.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,12 +38,12 @@ import {
   packageDirLabel,
   prerequisiteNotMetText,
 } from './lib/dist-freshness';
+import { spawnScript } from './lib/spawn-with-limit';
 import { declarationStamp } from '../../../scripts/check-regen-pending.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, '..');
 const REPO_ROOT = path.resolve(PKG, '../..');
-const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 
 /** A throwaway `packages/spec`-shaped directory: `src/` plus `dist/`. */
 let sandbox: string;
@@ -439,9 +438,8 @@ function seed(spec: string, { distMtime, srcMtime }: { distMtime: number; srcMti
 }
 
 function runGenerator(spec: string, args: string[]) {
-  return spawnSync(TSX, ['scripts/build-api-surface.ts', ...args], {
+  return spawnScript('scripts/build-api-surface.ts', args, {
     cwd: spec,
-    encoding: 'utf8',
     env: { ...process.env, OS_SKIP_DTS: '' },
   });
 }

@@ -1043,7 +1043,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       referenceNameVisible: {
         label: "Afficher le nom si illisible",
-        helpText: "Permet à un lecteur de cet enregistrement de voir le nom de l’enregistrement référencé, en texte brut sans lien, même s’il ne peut pas ouvrir cet enregistrement. Rien d’autre n’en est affiché, et une règle au niveau du champ sur le nom continue de s’appliquer (le nom s’affiche alors sous la forme Record # suivi de l’id). Non défini : une telle référence s’affiche comme un enregistrement restreint."
+        helpText: "Permet à un lecteur de cet enregistrement de voir le nom de l’enregistrement référencé, en texte brut sans lien, même s’il ne peut pas ouvrir cet enregistrement. Rien d’autre n’en est affiché, et une règle au niveau du champ sur le nom continue de s’appliquer (le nom s’affiche alors sous la forme Record # suivi de l’id). Même avec ce réglage activé, un enregistrement de certaines tables de la plateforme s’affiche sous la forme Record # suivi de l’id pour un lecteur qui ne peut pas l’ouvrir : le fil d’activité, les commentaires et leurs réactions, les pièces jointes et leurs versions, les e-mails envoyés et reçus et leurs liens vers des enregistrements, les notifications dans l’application, ainsi que les appareils et les liens d’espace de discussion d’une personne. Non défini : une telle référence s’affiche comme un enregistrement restreint."
       },
       deleteBehavior: {
         label: "Comportement à la suppression",

@@ -16,6 +16,7 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack, type SqlDriverLike } from '../../utils/schema-migrate.js';
+import { previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { installedPackagesOf, printInstalledPackages, verifiedRunIncomplete } from '../../utils/installed-packages-reading.js';
@@ -454,10 +455,8 @@ export default class MigrateMultiValueColumns extends Command {
         composeDeclaredDatasources: true,
         // Held back so the boot itself performs no create-table / add-column
         // work — the only statements this command may run are the remedy's.
+        ...previewedBoot(apply),
         deferSchemaDdl: true,
-        // A dry run must not bring a database into existence either (#6743);
-        // an apply run needs the real target to write into.
-        ...(apply ? {} : { readOnlyProbe: true }),
       });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }

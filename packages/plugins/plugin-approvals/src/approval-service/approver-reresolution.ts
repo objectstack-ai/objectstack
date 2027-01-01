@@ -41,9 +41,9 @@
  * slate does not say that `<p>` asked nobody, because a pass that finds nobody
  * leaves that address too.
  *
- * An entry that names another organization (ADR-0105 D9) is not looked up: the
- * companies of this one say nothing of it, and a deployment may no longer offer
- * the lookup it was opened with. Whom it asked stays, and so does the slot it
+ * An entry that names another organization (ADR-0105 D9, retired: only a request
+ * opened before has one) is not looked up: the companies of this one say nothing
+ * of it, and the look-up it was opened with is gone. Whom it asked stays, and so does the slot it
  * left. Where the step names the same position in both organizations, a recorded
  * origin does not say which entry asked, so whoever holds it in this one is
  * looked up and everyone else stays.
@@ -211,7 +211,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const unheld: string[] = [];
   for (const slot of handedPositions) {
     const asked = { ...subjectOfRequest(raw), record: parseJson(raw.payload_json, undefined), levels: Promise.resolve(levels) };
-    if (!(await deps.holders.expandPositionUsers(addressedPosition(slot)!, org, org, asked)).length) unheld.push(slot);
+    if (!(await deps.holders.expandPositionUsers(addressedPosition(slot)!, org, asked)).length) unheld.push(slot);
   }
   const unchanged: NewSlate = { next: pending, added: [], changed: false, nodeConfig: stamped, unplaced: [], unheld };
   const handedBy = groupedBy(handOffs, (a) => String(a.reassign_from ?? ''));

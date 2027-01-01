@@ -17,7 +17,6 @@ import {
   ADMIN_RESCUE_GROUP,
   APPROVER_EXPRESSION_ROOTS,
   ApproverDirectoryUnreadableError,
-  crossOrgFilterReadFailure,
   DIRECTORY_REFUSING_APPROVER_TYPES,
   GRAPH_APPROVER_TYPES,
   holderReadRefusal,
@@ -54,13 +53,6 @@ describe('approver-directory.ts', () => {
     expect(err.message).toMatch(/^\[approvals\] team members of team t1 could not be read: connection reset\. /);
     expect((err as Error & { cause?: unknown }).cause).toBe(cause);
     expect(holderReadRefusal('x', 'plain').message).toContain('could not be read: plain.');
-  });
-
-  it('a failed cross-organization filter read names both organizations and the reason', () => {
-    const text = crossOrgFilterReadFailure('org_dir', 'org_req', new Error('boom'));
-    expect(text).toContain("organization 'org_dir'");
-    expect(text).toContain("organization 'org_req'");
-    expect(text.endsWith('could not be read: boom.')).toBe(true);
   });
 
   it('a failed directory read refuses the node, retryable, naming the approver and the read', () => {
