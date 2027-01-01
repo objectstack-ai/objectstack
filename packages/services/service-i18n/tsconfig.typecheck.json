@@ -12,7 +12,7 @@
 // `check:type-check-coverage`'s `isUncheckedSourceCandidate` skips
 // `depth === 0` by construction (the package-root line), so the gate reported
 // this package COVERED at the same time -- the same green-over-unread-source
-// shape #13284 found and fixed in `packages/drivers/driver-memory` and
+// shape #13284 found and fixed in the since deleted `packages/drivers/driver-memory` and
 // `packages/plugins/plugin-hono-server`, and #14386 found two more instances
 // of (`plugin-auth`, `plugin-security`) beside this one. See
 // `scripts/check-type-check-coverage.mjs`'s `ROOT_SOURCE_FILES` for the
@@ -20,8 +20,8 @@
 //
 // A SIBLING rather than a wider `include` on `tsconfig.json`, the distinction
 // #5475 drew for `packages/spec` and #10756 for `packages/objectql/scripts`,
-// and the shape `packages/drivers/driver-memory/tsconfig.typecheck.json`
-// (#13284) used for the identical case: that config EMITS (`rootDir: "src"`,
+// and the shape the since deleted `packages/drivers/driver-memory` used in
+// its `tsconfig.typecheck.json` (#13284) for the identical case: that config EMITS (`rootDir: "src"`,
 // `outDir: "dist"`), so widening it to reach the package root would put the
 // manifest in front of the emit -- the measured failure mode there is TS6059
 // ("File ... is not under 'rootDir' ... 'rootDir' is expected to contain all

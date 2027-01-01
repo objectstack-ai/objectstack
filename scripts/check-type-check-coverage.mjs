@@ -1813,8 +1813,8 @@ function unreadFiles(rels, programs) {
  *
  * `objectstack.config.ts` is admitted because it is not tooling -- it is a
  * plugin manifest authoring site of exactly the class #13284 put inside a tsc
- * program (`packages/drivers/driver-memory`, `packages/plugins/
- * plugin-hono-server`), and #14386 found three more package-root instances of
+ * program (`packages/plugins/plugin-hono-server`, and the since deleted
+ * `packages/drivers/driver-memory`), and #14386 found three more package-root instances of
  * it sitting outside every program with no ledger entry: a green gate over
  * unread source. Declared as an exact filename set rather than matched by a
  * pattern (e.g. any `*.config.ts`) so that growing it to cover a new filename
@@ -4474,9 +4474,8 @@ function measureLedgers(packages, rootName, state) {
 // in check-engine-double-contract.mjs (which this PR fixes), and in
 // check-durability-degradation-log-level.mjs, check-role-word.mjs and
 // check-driver-conformance.mjs (which it does not; see the report/finding).
-// `check-driver-memory-census.mjs` is the precedent worth copying: its output
-// already refuses the weakening remedy outright ("Do NOT add an entry to make
-// ...").
+// `check-adr-links.mjs` is the precedent worth copying: its output already
+// refuses the weakening remedy outright.
 //
 // ⛔ This convention STRENGTHENS ratchet governance. Nothing here relaxes a
 // threshold, adds a baseline entry, or raises a ledger number -- the verdicts

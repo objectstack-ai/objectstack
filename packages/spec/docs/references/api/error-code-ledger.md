@@ -175,7 +175,8 @@ measured on its tree, and commit 613bfbd3d the fourteen `boot-refusal` rows
 `@objectstack/driver-mongodb` with the #8035 removal reversed on the
 record. What still retires a row is the FIRST ground only: no producer
 left anywhere in `packages/**` source. That is how this one left for good:
-its package was deleted (#47615).
+its package was deleted (#47615), and how
+`MEMORY_MULTI_TENANT_UNSUPPORTED` left with `@objectstack/driver-memory` (#47616).
 Before deleting a row, check that no producer remains repo-wide AND
 that no consumer — including `objectui` and `cloud` — reads the literal;
 tests that merely CONSTRUCT the code are not producers, and a test pinned to
@@ -454,7 +455,6 @@ const result = ErrorCode.parse(data);
 * `MARKETPLACE_PROXY_FAILED`
 * `MARKETPLACE_STORAGE_FAILED`
 * `MARKETPLACE_UNAVAILABLE`
-* `MEMORY_MULTI_TENANT_UNSUPPORTED`
 * `METADATA_BRANCH`
 * `METADATA_CONFLICT`
 * `METADATA_NOT_FOUND`

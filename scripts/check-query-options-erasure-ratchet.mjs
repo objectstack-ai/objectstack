@@ -27,7 +27,7 @@
 //     (`objectql`, `runtime`, `spec`, `drivers/driver-mongodb`,
 //     `plugins/plugin-approvals`, `plugins/plugin-auth`) exclude `**/*.test.ts`
 //     from their `tsconfig.json` — ~143 of the 240 counted sites sit in files
-//     `pnpm --filter <pkg> typecheck` never reads at all (`drivers/driver-memory`,
+//     `pnpm --filter <pkg> typecheck` never reads at all (`drivers/driver-memory`, deleted since,
 //     `drivers/driver-sql` and `drivers/driver-sqlite-wasm` hold the other ~97
 //     and ARE type-checked). Re-derive the split any time with
 //     `git log`-free measurement: run the two `measure()` calls below against

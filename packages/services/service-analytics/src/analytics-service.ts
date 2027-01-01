@@ -1239,8 +1239,8 @@ export interface AnalyticsServiceConfig {
     context?: ExecutionContext;
   }) => Promise<Record<string, unknown>[]>;
   /**
-   * Fallback IAnalyticsService (e.g. MemoryAnalyticsService).
-   * Used by InMemoryStrategy.
+   * Fallback IAnalyticsService the chain delegates to last
+   * (`FallbackDelegateStrategy`).
    */
   fallbackService?: IAnalyticsService;
   /**
@@ -1941,7 +1941,7 @@ interface CubeReads {
  * |:---:|:---|:---|
  * | P1 (10) | NativeSQLStrategy | Driver supports raw SQL |
  * | P2 (20) | ObjectQLStrategy | Driver supports aggregate AST |
- * | P3 (30) | (custom / InMemoryStrategy from driver-memory) | Injected by user |
+ * | P3 (30) | (custom) | Injected by user |
  *
  * When `fallbackService` is configured, an internal delegate strategy
  * is automatically appended at priority 30 as a safety net.
@@ -2263,8 +2263,7 @@ export class AnalyticsService implements IAnalyticsService {
     }
 
     // Build strategy chain (built-in + custom, sorted by priority)
-    // InMemoryStrategy is NOT built-in — it lives in @objectstack/driver-memory
-    // and should be passed via config.strategies when needed.
+    // A host passes strategies of its own via config.strategies.
     // When fallbackService is configured, an internal delegate is added at P3.
     const builtIn: AnalyticsStrategy[] = [
       new NativeSQLStrategy(),
@@ -6807,7 +6806,7 @@ export function inferredCallerMeasureSql(measure: string, cubeName: string): str
  * [#29364] The service's date-bucket door (`dataset-date-bucket-door.ts`) in
  * front of the delegated service, on both the query and the dry run.
  *
- * The delegate (`MemoryAnalyticsService` is the in-repo one) folds a bucketed
+ * The delegate (measured on the since deleted `MemoryAnalyticsService`) folds a bucketed
  * time dimension itself and reads no field type, so on `origin/main` `aca58cdb`
  * a month bucket over a `formula` answered 200 with one `null` group holding
  * every row, and over a `text` column one `null` group beside whatever text
@@ -6841,8 +6840,7 @@ function assertDelegatedDateBucketsTemporal(query: AnalyticsQuery, ctx: Strategy
  * FallbackDelegateStrategy — Internal strategy for fallback service delegation.
  *
  * Automatically added to the strategy chain when `fallbackService` is configured.
- * Not exported — consumers who need explicit in-memory support should use
- * `InMemoryStrategy` from `@objectstack/driver-memory`.
+ * Not exported.
  */
 class FallbackDelegateStrategy implements AnalyticsStrategy {
   readonly name = 'FallbackDelegateStrategy';

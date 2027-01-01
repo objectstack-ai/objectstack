@@ -42,16 +42,6 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 import '@objectstack/driver-sql';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 import { startAndConnect } from './outside-connects.fixture.js';
-// This suite hands the admin plugin its own driver factory, so the default
-// factory's `memory` arm is never called. The mock answers its static reach
-// without loading the in-memory driver (scripts/driver-memory-census.ledger.json).
-vi.mock('@objectstack/driver-memory', () => ({
-  InMemoryDriver: class {
-    constructor() {
-      throw new Error('the in-memory driver is not used by this suite');
-    }
-  },
-}));
 
 type Row = Record<string, unknown>;
 

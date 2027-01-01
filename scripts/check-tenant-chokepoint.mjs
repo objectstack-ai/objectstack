@@ -85,11 +85,6 @@
  * the readings line (`getBuilder` bindings, read doors, tenant predicates, D8
  * arms) is what a split compares before and after, and it must not move.
  *
- * `driver-memory` is outside it, and NOT because #5499 froze it: it does not
- * use this mechanism at all. It contains neither `getBuilder` nor
- * `applyTenantScope`. There is therefore no verdict for this gate to force on a frozen driver and
- * no DEBT row to record — a real absence, stated rather than left to inference.
- *
  * ## What is NOT covered, named rather than implied
  *
  *   - A builder passed to a HELPER that applies the scope on the caller's

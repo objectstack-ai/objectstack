@@ -85,8 +85,8 @@ describe('describeRegisteredDriver', () => {
 
   it('reads the top-level url a remote TursoDriver keeps on its config', () => {
     // Every driver has a `config` property (a remote TursoDriver's holds a
-    // `url`, InMemoryDriver's is `{}`), so the old "has a config → it's a
-    // SqlDriver" early return meant such a boot banner read `(unknown)`.
+    // `url`), so the old "has a config → it's a SqlDriver" early return meant
+    // such a boot banner read `(unknown)`.
     const kernel = fakeKernel({
       'driver.com.objectstack.driver.turso': {
         constructor: { name: 'TursoDriver' },
@@ -121,18 +121,6 @@ describe('describeRegisteredDriver', () => {
       'driver.sql': { config: { client: 'pg', connection: () => ({ host: 'h' }) } },
     });
     expect(describeRegisteredDriver(kernel)).toEqual({ label: 'SqlDriver(pg)', url: '(unknown)' });
-  });
-
-  it('labels an in-memory driver "(in-memory)", not "(unknown)"', () => {
-    const kernel = fakeKernel({
-      // InMemoryDriver always has a `config` — `{}` when none was passed.
-      'driver.memory': {
-        constructor: { name: 'InMemoryDriver' },
-        name: 'com.objectstack.driver.memory',
-        config: {},
-      },
-    });
-    expect(describeRegisteredDriver(kernel)).toEqual({ label: 'InMemoryDriver', url: '(in-memory)' });
   });
 
   it('does not paste a Client class into the label (SqliteWasmDriver)', () => {
@@ -179,10 +167,6 @@ describe('describeRegisteredDriver', () => {
 
       expect(describeRegisteredDriver(fakeKernel({
         'driver.sql': { config: { client: 'pg', connection: { host: 'db.example.com', port: 5432, database: 'app' } } },
-      }))?.sqliteFile).toBeUndefined();
-
-      expect(describeRegisteredDriver(fakeKernel({
-        'driver.memory': { constructor: { name: 'InMemoryDriver' }, config: {} },
       }))?.sqliteFile).toBeUndefined();
     });
   });

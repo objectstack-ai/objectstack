@@ -3921,13 +3921,6 @@ jobs:
         continue-on-error: true
         run: pnpm check:resume-authority-declared
 
-      # Rationale: `scripts/check-driver-memory-census.mjs` header (#6664, #5704, #5499,
-      # #5784, #6468, #6553, #4868).
-      - name: driver-memory census gate
-        id: driver-memory-census-gate
-        continue-on-error: true
-        run: pnpm check:driver-memory-census
-
       # Merge-driver wiring gate (#6008, from #4675 / #4868). `merge=os-regen`
       # is what stops generator-owned artifacts (spec-changes.json, the ADR-0087
       # registries, the api-surface baselines) from text-merging into a

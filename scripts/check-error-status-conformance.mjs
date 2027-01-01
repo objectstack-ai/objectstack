@@ -736,7 +736,7 @@ export function deriveRuntimeStatuses(sources, index, translations = []) {
     // the same identifier. Every rule above reads a DECLARATION — a class
     // property, a call argument, an object literal — so a producer that builds
     // its envelope by assigning onto a plain `Error` matched nothing at all.
-    // `driver-memory`'s `conflictRefusal` is exactly that shape, and its 409
+    // The since deleted driver-memory's `conflictRefusal` was exactly that shape, and its 409
     // was the second of this code's two invisible producers.
     for (const pair of assignmentPairs(src, structural)) {
       const where = `${path}:${pair.line}: assignment`;
@@ -1623,7 +1623,7 @@ function selfTest() {
     braceInText.emitted.get('PERMISSION_DENIED')?.has(403) === true, [...braceInText.emitted.keys()].join(','));
 
   // 24 — R6, the ASSIGNMENT form, and the two bounds that keep it honest.
-  //      `driver-memory`'s `conflictRefusal` stamps its ADR-0112 envelope by
+  //      The since deleted driver-memory's `conflictRefusal` stamped its ADR-0112 envelope by
   //      assigning onto a plain `Error`; every rule before R6 reads a
   //      DECLARATION, so that producer matched nothing. The bounds are the
   //      whole risk of reading assignments: two halves that never belonged to

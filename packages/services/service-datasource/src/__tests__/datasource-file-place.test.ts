@@ -358,14 +358,6 @@ describe('a file is named by its path', () => {
 describe('a default database of another engine', () => {
   const draft = (file: string) => ({ name: 'draft', driver: 'sqlite', config: { filename: file } });
 
-  it('a driver a host supplies, in memory with a file to save to: that file is kept', async () => {
-    const file = join(elsewhere, 'state.json');
-    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
-    (driver as unknown as { config: unknown }).config = { persistence: { type: 'file', path: file } };
-    const { admin } = await boot([], { hostDriver: driver });
-    expect(await admin.testConnection(draft(file))).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
-  });
-
   it('over a `file:` url: the file it leads to is kept', async () => {
     const file = join(elsewhere, 'main.db');
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });

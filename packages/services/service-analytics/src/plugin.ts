@@ -339,8 +339,7 @@ function composeNarrowedReadAdmission(
  *
  * Lifecycle:
  * 1. **init** — Creates `AnalyticsService`, registers as `'analytics'` service.
- *    If an existing analytics service is already registered (e.g. MemoryAnalyticsService
- *    from dev-plugin), it is captured as the `fallbackService`.
+ *    If an existing analytics service is already registered, it is captured as the `fallbackService`.
  * 2. **start** — Triggers `'analytics:ready'` hook so other plugins can
  *    register cubes or extend the service.
  * 3. **destroy** — Cleans up references.

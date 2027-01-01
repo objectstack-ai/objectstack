@@ -13,8 +13,9 @@
 // this package's `typecheck` named — puts 181 files in the program, 15 of them
 // this package's own `src/**`, and **0** of its 29 `src/**/*.test.ts`. Positive
 // controls in the SAME run: `packages/rest`'s test program 186 test files,
-// `packages/metadata-core`'s 15, `packages/drivers/driver-memory`'s build
-// config 44. Under this file the count is **29 of 29** (271 files in program).
+// `packages/metadata-core`'s 15, and the since deleted
+// `packages/drivers/driver-memory`'s build config 44. Under this file
+// the count is **29 of 29** (271 files in program).
 //
 // What differs from the build config, and what deliberately does NOT:
 //   - MODULE SEMANTICS, and this is the ONE package of the seven onboarded with
