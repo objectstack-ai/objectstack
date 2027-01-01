@@ -267,3 +267,41 @@ PR #47575 (`c66163068`).
 ### D5: what the plan of a push says
 
 A form with a public address is open to anyone who has the address, without signing in. The plan names each such address that the push opens, and each that takes no more submissions because its form was switched off, moved or deleted (`packages/cli/src/sync/scripts.ts#addressNote`). The server refuses a push that gives the address of one form to another in one step.
+
+## Addendum (2027-01-01, card 47794): os sync, and no automatic sync in os dev
+
+A dated note. It adds to D4, D5, D7, stage 3 and Known limits, and to the addendum of 2026-12-30, and rewrites none of them. It says what `main` holds at `f605af9a1`. Where a line above says something else, that line is the record as it was written, and this note is what the commands do.
+
+zhuangjianguo, as comment 8279219534 on #45433 records the words: 2027-01-01 10:31Z, on the card 「同意改为由 AI 自己运行 os sync 来同步，并开始开发吗？」, the option 「同意，按 5 个 PR 开发」.
+
+### D4: a third command, its server and its key
+
+PR #47833 (`fcc41da7d`); `packages/cli/src/commands/sync.ts#Sync`.
+
+- `os sync [ID]` does what `os pull` and then `os push` do, for one package or for every syncable package of the project. It pulls all of them, in the order of their ids, then pushes each after the packages that its `dependencies` name.
+- It sends nothing, for any package, while a pull leaves something to settle. It says what, and exits 1.
+- When a file or the server changes while it runs, it starts over. After three rounds it stops.
+- The order of servers in the addendum of 2026-12-30 has one more entry: the project's own server, which `os dev` runs, at the port it has now. It stands after the server the project keeps and before the one that `use-runtime` remembers (`packages/cli/src/sync/target.ts#syncTarget`). A kept server that is the project's own counts as this entry, and the commands stop while it does not run. The last entry, `http://localhost:3000`, now needs a passed key.
+- At a loopback address, with no key passed and none stored, or a stored one that the server refuses, the commands sign in for the run as the administrator that a development server seeded (`packages/cli/src/sync/server.ts#SyncServer.signIn`). The server itself names that account, in development only and while its password is unchanged.
+- One sync command runs at a time in a project (`packages/cli/src/sync/lock.ts#lockProject`).
+
+### D5 step 7: an object without records needs no flag
+
+PR #47833. A `409 DESTRUCTIVE_CHANGE` and a deleted object still wait for `--allow-data-loss TYPE/NAME`, except for an object that holds no record: its save then goes again with `?force=true`, or it is deleted, without the flag (`packages/cli/src/sync/push.ts#saveDraft`, `packages/cli/src/commands/push.ts#pushPackage`). That counts only when it is certain: this key reads every record of the object, there is none, and the recycle bin is empty (`packages/cli/src/sync/server.ts#SyncServer.hasNoRecords`).
+
+### D7: a push that was cut off, another database, no record
+
+- PR #47775 (`86adf71bd`). Before it sends, a push writes down what it sends, in `ID.unfinished` beside the record (`packages/cli/src/sync/state.ts#UnfinishedPush`). The next command reads it (`packages/cli/src/sync/session.ts#lastSync`): when the server holds all of it, the push went through and is recorded. Otherwise the next push takes its drafts over, or takes back those that the files no longer ask for. So the known limit on a draft left by an interrupted run no longer holds on that machine.
+- PR #47775, card #47747. A record names the newest entry of the server's metadata history at its sync (`packages/cli/src/sync/server.ts#SyncServer.newestEntry`). A server without that entry has another database behind the address, or an older copy, and the record does not count there.
+- PR #48065 (`457cef1ac`). Where no record is, or git changed the files since the last sync, the commands work out the base (`packages/cli/src/sync/starting-point.ts#startingPoint`): the newest version that the commits of a file and the server's metadata history both hold. Where neither history tells, both sides count as changed. Where git took a file back behind a change made in Studio, `os sync` sends nothing and names the places.
+- So D7's "With no state" line keeps its first sentence. Its stop until `--replace` is now for two cases (`packages/cli/src/sync/state.ts#noCommonSync`). One: no record is on this machine, and the key may not read the history, which takes `studio.access` (`packages/metadata-core/src/objects/sys-metadata-history.object.ts#SysMetadataHistoryObject`). Two: the record is of another database.
+- D7 says that a pull merges with `git merge-file`. Since PR #47296 (`e272ab270`), where git finds a conflict though no value was changed on both sides, a pull merges by value (`packages/cli/src/sync/merge-values.ts#mergeValues`, called in `packages/cli/src/sync/pull.ts#mergeFolders`). Git's marks are left where both sides changed one value, and since PR #48065 they hold only that.
+- Only what changed is read, where the key may read the list of stored versions: an item whose version the record holds is not read again (`packages/cli/src/sync/server.ts#SyncServer.items`). Where it may not, every item is read (`#SyncServer.versions`).
+- Two limits (PR #48065). The history does not say that a person chose an old value again, so an edit that sets a value the server had before, committed before the first sync on a machine, can be taken for that older version. The server keeps no history of the manifest: the oldest committed one stands for it.
+
+### Stage 3: an AI agent runs the command
+
+- No automatic sync is built, and `os dev` stays as it is (`packages/cli/src/commands/dev.ts`). An AI agent runs `os sync` before it changes the files of a syncable package, so that it starts from what people changed in Studio, and again when it is done. The project template tells it so (`packages/create-objectstack/src/templates/AGENTS.md`).
+- Stage 3 says "built only if it makes the developer's experience better", and that is how the maintainer chose.
+- Of the five parts, 1 to 3 are on `main`: PR #47775, #47833 and #48065. Part 4, by which open pages follow a push in development (card #48074), and part 5, by which Studio merges at Save, are not.
+- The comment named above gives the reasons. It also records that a background sync is decided on after the command has been in use.
