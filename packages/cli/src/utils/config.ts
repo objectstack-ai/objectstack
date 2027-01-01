@@ -11,8 +11,8 @@ import { hasStackProvenance, stackConversionsOf, type ConversionNotice } from '@
 import { printErrorToStderr, printWarningToStderr } from './format.js';
 import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
 import { REFUSED_SEED_PRELUDE, SEED_HELPER, documentArgument } from './authored-source-seed-helper.js';
-import { REFUSED_CALL_PRELUDE } from './authored-source-refused.js';
-import { configLoadRefusal, isRawZodError, missingHelperRefusal, type EvaluatedConfigBundle } from './config-load-refusal.js';
+import { REFUSED_CALL_PRELUDE, locateRefusedCalls } from './authored-source-refused.js';
+import { configLoadRefusal, isRawZodError, locateConfigLoadZodError, missingHelperRefusal, type EvaluatedConfigBundle } from './config-load-refusal.js';
 import { isNotAFunctionError } from './config-load-typo.js';
 
 export interface LoadedConfig {
@@ -496,7 +496,9 @@ async function authoredSourceHelpersOf(
  * `__recordStack` is the hand-over hook the `defineStack` wrap alone passes:
  * it records the stack it hands through, with the options it was called
  * with, in the load's one hand-through record, and notes the call for the
- * command's verdict (`authored-source-refused.ts`).
+ * command's verdict (`authored-source-refused.ts`). `calledFrom` is the stack
+ * of the refused call from its caller up, which is how that verdict says where
+ * the call is written.
  *
  * `__keepAuthored` is the other `defineStack`-only hook, for the call that
  * SUCCEEDS: it keeps the argument beside the stack the real call returned,
@@ -520,26 +522,28 @@ const AUTHORED_SOURCE_PRELUDE: readonly string[] = [
   `    && typeof __specRoot.formatZodError === 'function'`,
   `    ? __specRoot.formatZodError(error, label + ' validation failed')`,
   `    : (error && error.message) || String(error);`,
-  `const __tolerant = (label, call, asAuthored, handOver, keep) => (...authored) => {`,
+  `const __tolerant = (label, call, asAuthored, handOver, keep) => function tolerant(...authored) {`,
   `  let built;`,
   `  try {`,
   `    built = call(...authored);`,
   `  } catch (error) {`,
+  `    const calledFrom = {};`,
+  `    Error.captureStackTrace(calledFrom, tolerant);`,
   `    console.warn(`,
   `      '[authored-source] ' + label + '(): the current schema refuses this '`,
   `      + 'artifact, so it is handed to the migration chain exactly as authored. '`,
   `      + __refusal(label, error),`,
   `    );`,
-  `    if (handOver) handOver(authored);`,
-  `    return asAuthored(authored);`,
+  `    if (handOver) handOver(authored, calledFrom.stack);`,
+  `    return asAuthored(authored, calledFrom.stack);`,
   `  }`,
   `  if (keep) keep(built, authored);`,
   `  return built;`,
   `};`,
-  `const __recordStack = (authored) => {`,
+  `const __recordStack = (authored, calledFrom) => {`,
   `  if (authored[0] === null || typeof authored[0] !== 'object') return;`,
   `  __handedThrough.set(authored[0], authored[1]);`,
-  `  __recordRefused({ stack: authored[0], again: (stack) => __specRoot.${STACK_PRODUCER}(stack, authored[1]) });`,
+  `  __recordRefused({ helper: ${JSON.stringify(STACK_PRODUCER)}, calledFrom, stack: authored[0], again: (stack) => __specRoot.${STACK_PRODUCER}(stack, authored[1]) });`,
   `};`,
   `const __authoredKey = Symbol.for(${JSON.stringify(AUTHORED_ARGUMENT_KEY)});`,
   `const __keepAuthored = (built, authored) => {`,
@@ -855,6 +859,7 @@ export async function bundleConfigModule(
         return dynamicImport(outfile, ctx);
       },
     });
+    locateRefusedCalls((stack) => locateConfigLoadZodError(stack, bundle, cwd));
     // The bundler names its inputs relative to the directory it ran in.
     return {
       ...takeLogicExports(mod),

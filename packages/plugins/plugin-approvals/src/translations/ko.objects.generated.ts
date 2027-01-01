@@ -33,7 +33,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "출처",
-        help: "요청의 출처 — 노드 기반 승인은 `flow:<flowName|nodeId>`"
+        help: "요청이 어디에서 왔는지 나타냅니다. `flow:` 뒤에 흐름의 이름이 오며, 흐름 이름을 모르면 노드의 ID가 옵니다."
       },
       process_package: {
         label: "제공 앱",

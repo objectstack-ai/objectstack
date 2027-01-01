@@ -59,7 +59,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "Systemdatei",
     pluralLabel: "Systemdateien",
-    description: "Dateimetadaten des Speicherdienstes (Zuordnung fileId ↔ key)",
+    description: "Dateien, die der Speicherdienst aufbewahrt: die Angaben zu jeder Datei und wo ihr Inhalt gespeichert ist.",
     fields: {
       id: {
         label: "Datei-ID"

@@ -16,6 +16,9 @@ import { checkAppNavGroupRenamedFrom } from './app-nav-group-renamed-from';
 import {
   CONTEXT_SELECTOR_ID_DATA_RESERVED,
   CONTEXT_SELECTOR_ID_NOT_DATA,
+  CONTEXT_SELECTOR_ID_NOT_SESSION_VARIABLE,
+  CONTEXT_SELECTOR_ID_SESSION_VARIABLE_RESERVED,
+  navItemFiltersParamsReadNoData,
   navItemRecordIdDataNeedsDataSource,
 } from './app-nav-record-id-data';
 import { appNavUrlRefusal } from './navigation-target';
@@ -685,7 +688,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    * it tolerates (`recordId` + `viewName`).
    */
   filters: z.record(z.string(), z.string()).optional().describe(
-    'URL filter conditions — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support template vars {current_user_id}, {current_org_id}. Mutually exclusive with recordId/viewName.',
+    'URL filter conditions — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support template vars {current_user_id}, {current_org_id}, and {ID} of the app\'s context selectors; {data} is refused. Mutually exclusive with recordId/viewName.',
   ).meta({ title: 'Filters' }),
   /**
    * Deep-link open (#4848): after landing on the object's LIST surface, the
@@ -795,7 +798,7 @@ export const PageNavItemSchema = lazySchema(() => strictObject(navItemSurface('p
   type: z.literal('page').meta({ title: 'Type' }),
   pageName: z.string().describe('Target custom page component name').meta({ title: 'Page' }),
   // OPEN by design: the page owns its own param contract.
-  params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the page context').meta({ title: 'Params' }),
+  params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the page context. A string value supports the template vars of an object entry\'s `filters`; {data} is refused').meta({ title: 'Params' }),
 }));
 
 /** The subject every refusal of a navigation entry's `url` opens with. */
@@ -1349,6 +1352,8 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
     .superRefine(navItemVisibleDataNeedsDataSource)
     // The same omission in `recordId`: `{data}` with no `dataSource` to select it.
     .superRefine(navItemRecordIdDataNeedsDataSource)
+    // `{data}` where nothing fills it: an object entry's `filters`, a page entry's `params`.
+    .superRefine(navItemFiltersParamsReadNoData)
     // `componentRef: 'ai:chat'` entries: params judged by `AiChatNavParamsSchema`.
     .superRefine(checkAiChatNavParams) as unknown as z.ZodType<NavigationItem, NavigationItemInput>
 );
@@ -1679,11 +1684,13 @@ export const AppContextSelectorSchema = lazySchema(() => strictObject(
    * Identifier — also the template-variable name the selected value is
    * exposed under. Reference it in nav items as `{<id>}`
    * (e.g. `id: 'active_package'` → `{active_package}`). `data` is refused:
-   * `{data}` is the value an entry's own `dataSource` selects.
+   * `{data}` is the value an entry's own `dataSource` selects. So are
+   * `current_user_id` and `current_org_id`, which the session fills.
    */
   id: SnakeCaseIdentifierSchema
     .regex(CONTEXT_SELECTOR_ID_NOT_DATA, { message: CONTEXT_SELECTOR_ID_DATA_RESERVED })
-    .describe('Selector id; selected value is exposed as the nav template var {<id>}. `data` is refused: {data} is the value a navigation entry\'s own `dataSource` selects'),
+    .regex(CONTEXT_SELECTOR_ID_NOT_SESSION_VARIABLE, { message: CONTEXT_SELECTOR_ID_SESSION_VARIABLE_RESERVED })
+    .describe('Selector id; selected value is exposed as the nav template var {<id>}. `data` is refused: {data} is the value a navigation entry\'s own `dataSource` selects. `current_user_id` and `current_org_id` are refused: the session fills them'),
 
   /** Display label for the dropdown. */
   label: I18nLabelSchema.describe('Dropdown label'),

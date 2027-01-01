@@ -240,7 +240,7 @@ it is published.
 | `object-master-detail-form` | `details[].relationshipField`, when the form edits a record (`mode: 'edit'` with a `recordId`) | every other field, and `details[].relationshipField` when the form creates |
 | `object-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
 | `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
-| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
+| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` with `userFilters.element: 'tabs'` | `userFilters.fields`, a column's `summary.field` and `prefix.field`, and a tab filter with any other `userFilters.element`, or none, because no tabs are drawn |
 | An app page's `record` | `filter` | none |
 
 A `sort` and a `dataSource.filter` are checked too:
