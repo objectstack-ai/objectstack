@@ -44,6 +44,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { objectNotFoundError } from '@objectstack/core';
 import { judgeWhereAdmission } from './engine-top-level.js';
 import { statedDefinitionLookup } from './stated-object-definitions.js';
+import { refusesWhileUnavailable } from './package-default-datasource.js';
 import { ObjectQL } from './engine.js';
 
 /**
@@ -69,6 +70,7 @@ export interface SecretsAndRoutingHost {
   resolveDatasourceFromMapping: ObjectQL['resolveDatasourceFromMapping'];
   resolveObjectName: ObjectQL['resolveObjectName'];
   tenancyPostureProvider: ObjectQL['tenancyPostureProvider'];
+  readonly unavailableDatasources: ObjectQL['unavailableDatasources'];
 }
 
 /** The bodies of the "Crypto, secrets, internal fields, schema and datasource routing, init" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
@@ -213,14 +215,15 @@ export class SecretsAndRoutingFacet {
    * they are BINDINGS, and `getDriver` stops there (it throws rather than
    * falling through — #4462). Steps 3-5 answer only when their driver is
    * registered, because that registration is what turns each of them on.
-   * One exception: a package's `defaultDatasource` whose connect is still under
-   * way answers too, and `getDriver` refuses the request
-   * (`connecting-datasources.ts`).
+   * One exception: a package's `defaultDatasource` answers too while its connect
+   * is under way (`connecting-datasources.ts`), and after it failed or the host's
+   * policy refused it (`package-default-datasource.ts`), and `getDriver` refuses
+   * the request. The default database would take rows the app never shows again.
    *
    * `undefined` means nothing routes the object anywhere: no binding, and no
    * global default driver to fall back to.
    */
-  static resolveDatasourceBinding(this: Pick<SecretsAndRoutingHost, '_registry' | 'defaultDriver' | 'drivers' | 'isDatasourceConnecting' | 'manifests' | 'resolveDatasourceFromMapping'>, objectName: string): {
+  static resolveDatasourceBinding(this: Pick<SecretsAndRoutingHost, '_registry' | 'defaultDriver' | 'drivers' | 'isDatasourceConnecting' | 'manifests' | 'resolveDatasourceFromMapping' | 'unavailableDatasources'>, objectName: string): {
     datasource: string;
     via: 'explicit' | 'mapping' | 'lifecycle' | 'package' | 'default';
     /** Owning package, on `via: 'package'` only — for the debug line. */
@@ -275,7 +278,9 @@ export class SecretsAndRoutingFacet {
       const manifest = this.manifests.get(owner.packageId);
       const packageDatasource = manifest?.defaultDatasource;
       if (packageDatasource && packageDatasource !== 'default'
-        && (this.drivers.has(packageDatasource) || this.isDatasourceConnecting(packageDatasource))) {
+        && (this.drivers.has(packageDatasource)
+          || this.isDatasourceConnecting(packageDatasource)
+          || (this.unavailableDatasources.has(packageDatasource) && refusesWhileUnavailable(manifest)))) {
         return { datasource: packageDatasource, via: 'package', packageId: owner.packageId };
       }
     }

@@ -406,6 +406,20 @@ export class DatasourceAdminServicePlugin implements Plugin {
       dataDirectory: this.options.dataDirectory,
       projectDatasources: () => codeDatasourceNamesOf(ctx)?.projectDatasources?.() ?? [],
       refusalLogger: this.options.logger ?? ctx.logger,
+      // The platform's own packages all name `cloud` and sync their tables
+      // themselves: a datasource of that name made here gets none of them.
+      packageDefaultObjects: (record) => {
+        const { name } = record;
+        const registry = safeGetService<Partial<Pick<IObjectQLEngine, 'registry'>>>(ctx, 'objectql')?.registry as {
+          getObjectOwner?(object: string): { packageId?: string } | undefined;
+          getPackage?(id: string): { manifest?: { defaultDatasource?: unknown; scope?: unknown } } | undefined;
+        } | undefined;
+        return this.objectsToSync(record as StoredDatasource).filter((object) => {
+          const owner = registry?.getObjectOwner?.(object)?.packageId;
+          const manifest = owner === undefined ? undefined : registry?.getPackage?.(owner)?.manifest;
+          return manifest?.defaultDatasource === name && manifest.scope !== 'system';
+        });
+      },
       logger: this.options.logger,
     });
     ctx.registerService('datasource-connection', this.connection);

@@ -6143,6 +6143,7 @@ export class ObjectQL implements IObjectQLEngine {
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
       get tenancyPostureProvider() { return engine.tenancyPostureProvider; },
       set tenancyPostureProvider(v) { engine.tenancyPostureProvider = v; },
+      get unavailableDatasources() { return engine.unavailableDatasources; },
     }));
     securityResolversHost.install((engine) => ({
       get _effectiveObjectPermissionsResolver() { return engine._effectiveObjectPermissionsResolver; },
