@@ -223,6 +223,8 @@ export default class SecretOrphans extends Command {
       stack = await bootSchemaStack({
         jsonOutput: json,
         databaseUrl: flags['database-url'],
+        // The app's own objects are read too, so a project without build output brings its config's.
+        readsAppObjects: true,
         // Settings is registered so its REGISTERED manifests are readable: the
         // attribution set is theirs, and without it nothing is attributable and
         // nothing is deletable (the safe direction, reported as a note).
@@ -239,7 +241,7 @@ export default class SecretOrphans extends Command {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (json) { await emitJson({ error: 'boot_failed', message }, 1, { compact: true }); return; }
+      if (json) { await emitJson({ error: 'boot_failed', message, ...errorCodeFields(error) }, 1, { compact: true }); return; }
       printError(message);
       this.exit(1);
       return;
