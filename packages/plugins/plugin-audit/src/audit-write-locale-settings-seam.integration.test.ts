@@ -124,7 +124,7 @@ describe('audit writers — a localization change reaches the very next @mention
     await kernel.use(new AuditPlugin());
     kernel.registerService('settings', {
       async get(namespace: string, key: string) {
-        const rows = await engine.find('sys_setting', { where: { namespace, key }, context: { isSystem: true } } as any);
+        const rows = await engine.find('sys_setting', { where: { namespace, key }, ...SYSTEM });
         const row = (rows as Array<{ value?: unknown }>)[0];
         return row ? { value: row.value, source: 'tenant' } : { value: 'en-US', source: 'default' };
       },
