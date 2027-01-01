@@ -25,12 +25,11 @@
 ### A third answer: no kernel at all
 
 If the host only needs the **data engine** — query / CRUD / hooks / validation —
-neither kernel is the answer. Import `ObjectQL` from
+import `ObjectQL` from
 `@objectstack/objectql/core` (ADR-0076): no kernel, no `ObjectQLPlugin`, no
 metadata-management layer, and the *same* `ObjectSchema.create({ … })`
-definitions a full backend ships. `examples/embed-objectql` is the worked
-example; it is the right shape for a thin, latency-sensitive host such as a
-gateway.
+definitions a full backend ships. It suits a thin, latency-sensitive host such
+as a gateway.
 
 ### ObjectKernel Configuration
 
@@ -180,12 +179,12 @@ export default AuditPlugin;
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { DriverPlugin } from '@objectstack/runtime';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 import AuditPlugin from './plugins/audit';
 
 const kernel = new ObjectKernel();
 await kernel.use(new ObjectQLPlugin());
-await kernel.use(new DriverPlugin(new InMemoryDriver()));
+await kernel.use(new DriverPlugin(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true })));
 await kernel.use(AuditPlugin);
 await kernel.bootstrap();
 
