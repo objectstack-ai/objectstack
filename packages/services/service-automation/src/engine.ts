@@ -33,14 +33,9 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 // calls their bodies itself. [#38905 item 4] Edge traversal, regions and run
 // attempts are the run module's (./engine-run.ts); [#38905 item 5] the
 // suspension bodies are the suspension module's.
-// [#25222] The flow definitions' option and row shapes the engine's
-// signatures name; the bodies are the modules' (the flow catalogue's and the
-// enablement module's), which call them themselves.
-import type {
-    FlowRegistrationOptions,
-    FlowRuntimeStateRow,
-    StoredFlowCanonicalizeOptions,
-} from './flow-definitions.js';
+// [#25222] The flow definitions' option and row shapes the engine's signatures
+// name; the bodies are the flow catalogue's and the enablement module's.
+import type { FlowRegistrationOptions, FlowRuntimeStateRow, StoredFlowCanonicalizeOptions } from './flow-definitions.js';
 // [ADR-0150 D3/D4] The one package-scoped resolver's answer, read through the
 // reader the host attaches (`setFlowNameResolver`).
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
@@ -1449,12 +1444,7 @@ export class AutomationEngine implements IAutomationService {
         return this.catalog.getRunFlow(context);
     }
 
-    /**
-     * [#47724] The identity the run `context` acts under, as its data steps
-     * use it: {@link resolveRunDataContext}, which also throws for a run that
-     * names nobody. For a plugin's node executor, which is handed the engine.
-     * Engine-local.
-     */
+    /** [#47724] The identity the run's data steps act under, for a plugin's executor; throws for a run that names nobody. */
     dataContextOf(context: AutomationContext | undefined): RunDataContext | undefined {
         return resolveRunDataContext(context);
     }
@@ -1465,8 +1455,7 @@ export class AutomationEngine implements IAutomationService {
      * stamped it (`root-run.ts`). `undefined` where the run carries none: a
      * run parked before root runs were stamped whose chain of parents the
      * resume could not read whole, a child of such a run, or a context that is
-     * no run's. A node
-     * executor reads it here, as it reads {@link flowKeyOfRun}. Engine-local.
+     * no run's. A node executor reads it here, as {@link flowKeyOfRun}. Engine-local.
      */
     rootRunOf(context: AutomationContext | undefined): RootRun | undefined {
         return this.suspension.rootRunOf(context);

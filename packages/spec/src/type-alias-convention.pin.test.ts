@@ -317,9 +317,11 @@ import type * as M212 from './ai/conversation-window.zod.js';
 import type * as M213 from './security/company-coverage.zod.js';
 // Which record a row of a related list leads to -- new module, next free index.
 import type * as M214 from './data/related-list-record-link.zod.js';
+// [#47724] the reasons a reassign step moved nothing
+import type * as M215 from './automation/approval-reassign.zod.js';
 
 // ---------------------------------------------------------------------------
-// 940 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 941 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -869,6 +871,9 @@ export type Iso_automation_apiTriggerSecretRef__ApiTriggerSecretRefSchema = Asse
 export type Iso_automation_apiTriggerSignature__ApiTriggerBodySignatureSchema = Assert<Eq< z.input< typeof M200.ApiTriggerBodySignatureSchema >, z.infer< typeof M200.ApiTriggerBodySignatureSchema > >>;
 export type Iso_automation_apiTriggerSignature__ApiTriggerSignatureSchema = Assert<Eq< z.input< typeof M200.ApiTriggerSignatureSchema >, z.infer< typeof M200.ApiTriggerSignatureSchema > >>;
 export type Iso_automation_apiTriggerSignature__ApiTriggerTimestampedSignatureSchema = Assert<Eq< z.input< typeof M200.ApiTriggerTimestampedSignatureSchema >, z.infer< typeof M200.ApiTriggerTimestampedSignatureSchema > >>;
+
+// automation/approval-reassign.zod.ts
+export type Iso_automation_approvalReassign__ApprovalReassignSkipReason = Assert<Eq< z.input< typeof M215.ApprovalReassignSkipReason >, z.infer< typeof M215.ApprovalReassignSkipReason > >>;
 
 // automation/approval.zod.ts
 export type Iso_automation_approval__ApprovalDecision = Assert<Eq< z.input< typeof M37.ApprovalDecision >, z.infer< typeof M37.ApprovalDecision > >>;
@@ -1937,7 +1942,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 940 isomorphic pins', () => {
+  it('still declares all 941 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -2176,12 +2181,12 @@ describe('ADR-0122 type-alias convention', () => {
     // zoom/center would read as a declared camera and defeat the fit. Pinned
     // as `Iso851`.
     //
-    // 838 -> 839 is #9406 — the batch publish door's
+    // 838 -> 839 is #9416 — the batch publish door's
     // `PublishPackageDraftsResponseSchema` (the #7294 move one door over,
     // `Iso836`). Isomorphism MEASURED, not assumed: booleans, strings,
     // `z.number().int()`s, arrays of plain objects, one referenced
     // `RuntimeAuthoringIssueSchema` (itself pinned, `Iso837`) and one
-    // `z.unknown()` (`probes`, deliberately opaque by the #9406 ruling) — no
+    // `z.unknown()` (`probes`, deliberately opaque by the #9416 ruling) — no
     // `.default()`, `.transform()`, `.catch()` or `.pipe()` anywhere. The
     // absence of `.default()` is load-bearing beyond this pin: the door's
     // byte-stability promise (an advisory-free publish response unchanged by
@@ -3174,7 +3179,9 @@ describe('ADR-0122 type-alias convention', () => {
     // (Iso_data_relatedListRecordLink__RelatedListRecordLinkSchema). +1 added.
     // 939 -> 940 is #46294: what the field of a sharing rule's recipient names,
     // `SharingRuleExpandAs`, an enum of two words. +1 added.
-    expect(pins).toHaveLength(940);
+    // 940 -> 941 is #47724: the reasons a reassign step moved nothing
+    // (Iso_automation_approvalReassign__ApprovalReassignSkipReason). +1 added.
+    expect(pins).toHaveLength(941);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either
