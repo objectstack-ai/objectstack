@@ -331,7 +331,8 @@ texts inside a page's blocks are the page's content and are stored as typed.
 Objects follow the same rule for their `label`, `pluralLabel` and
 `description`: a value that differs from the owning package's declaration (a
 label an [object extension](/docs/data-modeling/object-extensions) contributes,
-for one) is served as written. An extension that renames the object and sets
+for one) is served as written, except to the readers of a language in which
+somebody stored a translation of it (see below). An extension that renames the object and sets
 no `pluralLabel` is served with no plural in every locale, since the catalog's
 `pluralLabel` translates the old name, unless the owning package's `.custom`
 pair saves a translation of `objects.<name>.pluralLabel`: that one is served.
@@ -344,7 +345,8 @@ with the message of the rule of the same `name` that a package shipped, a
 owning package's declaration or, for a rule an
 [object extension](/docs/data-modeling/object-extensions) adds, the extending
 package's. An organization that overlays a packaged object and rewords a rule's
-message, keeping its name, gets that sentence as written in every locale. The
+message, keeping its name, gets that sentence as written in every locale it
+stored no translation of it in. The
 rules it left alone are still translated, and both places always show the same
 sentence. Unlike a widget or a bulk action, a rule
 no package ships (one the organization added) is **still translated** under its
@@ -358,6 +360,21 @@ other language the package's translation stays until somebody changes the label
 there: App Studio saves the label of a field or an option typed in another
 language as that language's translation in the pair, and for Users and
 Organizations in the organization customization package.
+
+The server answers the same way on everything it writes itself: the error a
+rejected write returns, an exported file, a notification. For a changed text of
+an object, a field, an option or a validation rule message, in this order:
+
+1. a translation **stored in the environment** for the reader's language, in the
+   pair, in the organization customization package or in any other package;
+2. the changed text.
+
+A translation a package **ships** does not apply to a changed text: it
+translates the text that is gone. Readers of the language the object is written
+in always get the changed text. A stored translation stays when the text is
+renamed again, so after a rename check the translations stored for it: change
+the name in App Studio in that language, or delete it from the `translation`
+item.
 
 ## Organizing the files
 
