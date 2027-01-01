@@ -146,6 +146,7 @@ const OBJECTLESS_DOORS: Record<string, Call> = {
   execute: (d) => d.execute('SELECT 1', [], OPTIONS),
   listPhysicalColumns: (d) => d.listPhysicalColumns('ticket', OPTIONS),
   databaseMakesKey: (d) => d.databaseMakesKey('ext_numbers', OPTIONS),
+  makeKeys: (d) => d.makeKeys('ext_numbers', 1, OPTIONS),
 };
 const NEW_ROW = new Set(['create', 'upsert', 'bulkCreate']);
 

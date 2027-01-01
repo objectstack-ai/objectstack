@@ -18,10 +18,13 @@
  * What passes untouched:
  *  - the better-auth adapter (its engine calls carry no caller context);
  *  - plugin / system writes (`isSystem` contexts, e.g. import, sign-in
- *    stamps, provenance hooks).
+ *    stamps, provenance hooks);
+ *  - the engine's own clear of a lookup in {@link ENGINE_CLEARED_LOOKUPS}, when
+ *    the record it names is deleted ({@link isEngineClearOfListedLookup}).
  *
- * For the platform's own columns the only opening is a per-object UPDATE
- * whitelist ({@link registerManagedUpdateWhitelist}); other keys are
+ * For a person's own write of the platform's columns the only opening is a
+ * per-object UPDATE whitelist ({@link registerManagedUpdateWhitelist}), beside
+ * the engine's clear of a listed lookup named above; other keys are
  * stripped, and a payload that strips to nothing throws — a loud failure,
  * not a silent no-op. First registration:
  * `sys_user → SYS_USER_PROFILE_EDIT_FIELDS` (name, image, locale — `locale`
@@ -87,7 +90,9 @@ const updateWhitelists = new Map<string, ReadonlySet<string>>();
  * Open a per-object UPDATE whitelist on a better-auth-managed table. The
  * listed fields become editable through the generic data path for callers
  * the permission layer already admits; everything else stays stripped.
- * Registering is the ONLY way to open a managed table — absence = deny.
+ * Registering is the ONLY way to open a managed table to a caller's own write —
+ * absence = deny. The engine's own clear of a lookup in
+ * {@link ENGINE_CLEARED_LOOKUPS} is the one other write that passes.
  *
  * A call REPLACES the object's whole list. A host needs no call for a field
  * its own package adds: the guard reads those from the registry.
@@ -121,6 +126,45 @@ function forbidden(object: string, message: string): Error {
   err.status = 403;
   err.object = object;
   return err;
+}
+
+/**
+ * The identity lookups the engine may clear while a person deletes the record
+ * they name: object, then field. A lookup that is not here keeps the guard's
+ * refusal, and with it the record it names.
+ *
+ * - `sys_invitation.business_unit_id`: a pending, unexpired invitation refuses
+ *   the unit's delete before any clear
+ *   (plugin-security's `business-unit-pending-invitation-delete-refusal.ts`), so
+ *   the ones that reach a clear are history and must not keep the unit. That
+ *   refusal is plugin-security's: a host that runs this plugin without it
+ *   would clear the unit of a pending invitation too.
+ *
+ * `sys_user.primary_business_unit_id` is the other identity lookup at an object
+ * a person may delete, and is left out on purpose: a unit that is somebody's
+ * primary one is not deleted. Every other `set_null` lookup on an identity
+ * table names an identity record, which a person cannot delete here at all.
+ */
+const ENGINE_CLEARED_LOOKUPS: Readonly<Record<string, ReadonlySet<string>>> = {
+  sys_invitation: new Set(['business_unit_id']),
+};
+
+/**
+ * Is this update the engine's `set_null` clear of a listed lookup, and nothing
+ * beside it?
+ *
+ * `ctx.referentialFieldClear` is the hook contract's own statement about this
+ * one write. The engine sets it from its record of the clear it issued, never
+ * from the caller's context or options, so neither a request nor a write that a
+ * hook makes during the clear carries it.
+ */
+function isEngineClearOfListedLookup(ctx: any): boolean {
+  if (ctx.referentialFieldClear !== true) return false;
+  const data = (ctx.input?.data ?? {}) as Record<string, unknown>;
+  const written = Object.keys(data).filter((key) => key !== 'id' && !LIFECYCLE_PASSTHROUGH.has(key));
+  return written.length === 1
+    && data[written[0]] === null
+    && ENGINE_CLEARED_LOOKUPS[ctx.object]?.has(written[0]) === true;
 }
 
 const DEDICATED_SURFACE_HINT =
@@ -220,6 +264,7 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
 
   const guardUpdate = async (ctx: any) => {
     if (!isManaged(ctx.object) || !isUserContextWrite(ctx.session)) return;
+    if (isEngineClearOfListedLookup(ctx)) return;
 
     const whitelist = updateWhitelists.get(ctx.object);
     if (!whitelist) {

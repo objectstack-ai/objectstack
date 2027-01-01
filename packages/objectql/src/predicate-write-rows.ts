@@ -139,17 +139,40 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
   // committed a server that does not take the driver's primary key hint (MariaDB,
   // MySQL before 8.0.20) can answer one of them with a deadlock, when it deletes
   // by reading the whole table.
-  const transaction = await w.driver.beginTransaction();
-  let outcome: PredicateWriteOutcome;
-  try {
-    outcome = await writeLocked(w, matched, { ...driverOptions, transaction } as DriverOptions);
-    await w.driver.commit(transaction);
-  } catch (error) {
-    // The write's own error is the answer; a failed rollback adds nothing to it.
-    await w.driver.rollback(transaction).catch(() => undefined);
-    throw error;
+  const noted = w.noting?.noted.length ?? 0;
+  return runUnitAgain(w.driver, () => w.driver.beginTransaction(), (transaction) => {
+    if (w.noting) w.noting.noted.length = noted;
+    return writeLocked(w, matched, { ...driverOptions, transaction } as DriverOptions);
+  });
+}
+
+/** How often {@link runUnitAgain} runs a unit at most. */
+const UNIT_TRIES = 3;
+
+/**
+ * [#47657] A unit of the driver's own statements, run again when the database
+ * ended it to resolve a deadlock. The engine owns it whole: no hook ran in it
+ * and nothing of it is stored, so the same statements can be sent again. ⛔ Not
+ * for the caller's transaction, which ends with everything in it.
+ *
+ * The driver answers `LOCK_CONFLICT` for a deadlock and for a lock that was not
+ * free in time, and only its text tells them apart (`sql-driver-lock-conflict.ts`).
+ * The second is not waited for again.
+ */
+export async function runUnitAgain<T>(driver: IDataDriver, begin: () => Promise<unknown>, work: (transaction: unknown) => Promise<T>): Promise<T> {
+  for (let tried = 1; ; tried++) {
+    const transaction = await begin();
+    try {
+      const answer = await work(transaction);
+      await driver.commit(transaction);
+      return answer;
+    } catch (error) {
+      // The write's own error is the answer; a failed rollback adds nothing to it.
+      await driver.rollback(transaction).catch(() => undefined);
+      const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+      if (tried >= UNIT_TRIES || code !== 'LOCK_CONFLICT' || !String(message).includes('each waiting for a row')) throw error;
+    }
   }
-  return outcome;
 }
 
 async function writeLocked(w: PredicateWrite, matched: Row[] | null, driverOptions: DriverOptions): Promise<PredicateWriteOutcome> {

@@ -487,9 +487,10 @@ ObjectSchema.create({
 Surfaces can also reference actions **by name**:
 
 ```typescript
-// List views — the row menu. A LIST-VIEW key, so it nests under `list` (or a
-// `listViews` entry) — never at the container top level: `ViewSchema` is a
-// strict object and rejects it there.
+// List views — one record's actions. Where a list page draws them: see "Put a
+// button on each row of a list" below. A LIST-VIEW key, so it nests under
+// `list` (or a `listViews` entry) — never at the container top level:
+// `ViewSchema` is a strict object and rejects it there.
 defineView({
   // ...
   list: {
@@ -526,6 +527,46 @@ single-record home by construction — exist at all. A per-record bulk action is
 placed at `selection` like any other location (protocol 19 retired the view's
 `bulkActions` list; `os migrate meta --from 18` moves it).
 </Callout>
+
+### Put a button on each row of a list [#row-buttons]
+
+An object's list page draws no row actions on its rows. Ticking one row brings that row's
+actions up in the selection bar, and a right-click on the row lists them. This holds for the
+names in `rowActions` and for actions placed at `record` or `record_row`. Outside a list
+page, in a related list or a grid on a page, the row keeps its own actions.
+
+For a work queue, such as "Waiting for me" with Approve on each row, switch ticking off in
+the view and make the main action `primary`:
+
+```typescript
+// On the object: the action that gets the button
+defineAction({
+  name: 'travel_approve',
+  label: 'Approve',
+  variant: 'primary',
+  // ...
+});
+
+// On the view
+defineView({
+  // ...
+  list: {
+    // ...
+    selection: { type: 'none' },
+    rowActions: ['travel_approve', 'travel_reject'],
+  },
+});
+```
+
+- Each row then shows one button, the first action with `variant: 'primary'` that the row
+  offers. Its other actions are in the row's ⋮ menu. With no `primary` action, the row
+  shows the ⋮ menu alone.
+- The cost: rows of this list cannot be ticked, so it offers no bulk action, including
+  actions placed at `selection` and the view's `bulkActionDefs`.
+- Keep the columns few. When the table is wider than its space and scrolls sideways, the
+  button moves into the ⋮ menu, which shows when the pointer is on the row.
+- On a phone each record is a card with a ⋮ menu, and no button, with or without
+  `selection`.
 
 ## Declare the bulk dispatch contract
 

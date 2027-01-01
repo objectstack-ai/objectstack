@@ -177,7 +177,7 @@ import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
 // (`AutonumberHost`).
-import { databaseMakesKey } from './sql-driver-database-key.js';
+import { databaseMakesKey, makeKeys } from './sql-driver-database-key.js';
 import { collidingAutoNumberReservations, fillAutoNumberFields, getNextSequenceValue, issueAutonumbers, maxAutonumberCounter, resyncSequenceToDataMax } from './sql-driver-autonumber.js';
 // [#25521 cut 13] The cross-field and now-anchored comparison compile (`applyCrossFieldComparison`,
 // `applyNowAnchorComparison`, and the operand builders `nowAnchorBaseExpr` and `crossFieldOffsetExpr`);
@@ -3305,11 +3305,7 @@ export class SqlDriver implements IDataDriver {
   // Bulk & Batch Operations
   // ===================================
 
-  /**
-   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it, pinned by
-   * `sql-driver-doors-declared-types.test.ts`: the inserted rows, each through
-   * `formatOutput()` for read-back parity with {@link create}.
-   */
+  /** [#15267] The inserted rows, each through `formatOutput()` as {@link create} reads back (`sql-driver-doors-declared-types.test.ts`). */
   bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.bulkCreate.call(bulkOperationsHost.of(this), object, data, options);
@@ -3318,6 +3314,11 @@ export class SqlDriver implements IDataDriver {
   /** [#44981] `IDataDriver.databaseMakesKey`, answered by the reading {@link create} acts on. */
   databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
     return databaseMakesKey(bulkOperationsHost.of(this), object, options);
+  }
+
+  /** [#47314] `IDataDriver.makeKeys`, from the same reading. */
+  makeKeys(object: string, count: number, options?: DriverOptions): Promise<string[] | undefined> {
+    return makeKeys(bulkOperationsHost.of(this), object, count, options);
   }
 
   /**
