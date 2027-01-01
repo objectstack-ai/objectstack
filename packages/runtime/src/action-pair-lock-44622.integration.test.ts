@@ -101,7 +101,7 @@ const remove = (rig: Rig, name: string, query: Record<string, unknown> = AT) => 
 const publish = (rig: Rig, name: string, query: Record<string, unknown> = AT) => door(() => rig.protocol.publishMetaItem(item(name, query)));
 const rollback = (rig: Rig, name: string, toVersion: number, query: Record<string, unknown> = AT) => door(() => rig.protocol.rollbackMetaItem({ ...item(name, query), toVersion }));
 const rowsOf = async (rig: Rig, name: string, state = 'active') =>
-    ((await rig.engine.find('sys_metadata', { where: { type: 'action', name, state }, context: { isSystem: true } } as any)) as any[])
+    ((await rig.engine.find('sys_metadata', { where: { type: 'action', name, state }, context: { isSystem: true } })) as any[])
         .map((row) => (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata));
 const KERNELS = [
     { environmentId: 'env_local', title: 'a kernel with an environmentId' },

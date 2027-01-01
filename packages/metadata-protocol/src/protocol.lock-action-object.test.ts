@@ -12,7 +12,7 @@ import { lockedObjectOf, touchedByDelete, touchedByPublish, touchedByRollback, t
 import { resolveArtifactLockLayer, type ItemAddress } from './item-lock.js';
 import { ACTION, ACTION_PAIR_TABLE, artifactsOfPair, expectedOf, NAMED_OBJECTS, shippedAction, SHIPPER, titleOfPair } from './lock-action-object.testkit.js';
 import { getEffectiveLock } from './protocol-lock-version-gates.js';
-import type { StoredItemRow } from './stored-item-rows.js';
+import { pickItemRows, type StoredItemRow } from './stored-item-rows.js';
 
 /** The gate over `artifacts`, no stored row of its own declaring a lock. */
 const gateOver = (artifacts: readonly unknown[], failure: 'outage' | 'unprovisioned' = 'outage') => (type: string, touched?: TouchedActionsReader) =>
@@ -28,8 +28,8 @@ const verbs = ({ lock }: { lock: Parameters<typeof evaluateLockForWrite>[0] }) =
 const row = (object: string | null, state: 'active' | 'draft' = 'active', package_id: string | null = `${SHIPPER}.custom`): StoredItemRow =>
     ({ type: 'action', name: ACTION, state, package_id, metadata: JSON.stringify(shippedAction(object)) });
 const hostOf = (rows: readonly StoredItemRow[], versions: readonly StoredItemRow[] = []) => ({
-    findEnvironmentRows: async (object: string, query: { where: Record<string, unknown> }) => (object === 'sys_metadata_history' ? versions : rows)
-        .filter((stored) => Object.entries(query.where).every(([key, value]) => stored[key] === value)),
+    findEnvironmentRows: async (object: string, { where }: { where: Record<string, unknown> }) =>
+        pickItemRows(object === 'sys_metadata_history' ? versions : rows, where),
 }) as unknown as Parameters<typeof touchedByDelete>[0];
 
 describe('[#44622] the lock of one of two same-named actions', () => {
