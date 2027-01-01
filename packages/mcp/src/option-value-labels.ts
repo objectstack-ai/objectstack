@@ -266,7 +266,7 @@ async function valuesThatAreNoRecord(
         if (!(await admitsRead(target))) return NOT_READABLE;
         const served = await bridge.servedObjectDefinitionOf?.(target);
         if (served === null) return NOT_READABLE;
-        const fields = (served?.fields ?? {}) as Record<string, { type?: unknown } | undefined>;
+        const fields = (served?.fields ?? {}) as Record<string, { type?: string } | undefined>;
         const title = resolveDisplayField({ nameField: served?.nameField, displayNameField: served?.displayNameField } as never);
         return await readReferenceValues(values, {
           rowsBy: async (groupBy, condition) => (await aggregate(target, {
