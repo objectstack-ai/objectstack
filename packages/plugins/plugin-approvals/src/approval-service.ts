@@ -6861,23 +6861,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * [#47665] The places of a waiting request an administrator may hand on,
-   * none while somebody the step names can decide it:
+   * [#47665] The places of a waiting request an administrator may hand on, or
+   * `undefined` where they may not, as somebody the step names can decide it.
+   * An empty list is a request nobody holds a place of: it is handed on whole.
    *
    *  - nobody on the slate or among the stand-by approvers can: every place;
    *  - administrators stand in only for some places of the step
    *    ({@link handingOnOf}) and no stand-by approver can decide it: those
    *    places. The others on the slate cannot fill them, so the request would
-   *    wait for good.
+   *    wait for good;
+   *  - the slate is empty, as where the others have answered and a part is left
+   *    open, and no stand-by approver can decide it: that part.
    *
    * A read that fails throws: it is never "nobody".
    */
-  private async placesToHandOn(raw: any): Promise<string[]> {
+  private async placesToHandOn(raw: any): Promise<string[] | undefined> {
     const handingOn = handingOnOf(raw);
     const standby = standbySlateOf(raw);
-    if (handingOn.length && standby.length && await this.someoneCanDecide(raw, standby)) return [];
     const deciding = decidingSlateOf(raw);
-    return !deciding.length || !await this.someoneCanDecide(raw) ? [...new Set(pendingSlateOf(raw))] : handingOn;
+    if ((handingOn.length || !deciding.length) && standby.length && await this.someoneCanDecide(raw, standby)) return undefined;
+    if (!deciding.length || !await this.someoneCanDecide(raw)) return [...new Set(pendingSlateOf(raw))];
+    return handingOn.length ? handingOn : undefined;
   }
 
   /**
@@ -6896,7 +6900,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw this.namedApproversRefusal(
         `actor '${actorId}' may not hand this request on: its step sets namedApproversOnly`, context);
     }
-    let places: string[];
+    let places: string[] | undefined;
     try {
       places = await this.placesToHandOn(raw);
     } catch (err) {
@@ -6909,7 +6913,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const pending = pendingSlateOf(raw);
     const named = from !== undefined && pending.includes(from) ? from : undefined;
-    if ((!places.length && pending.length) || (named !== undefined && !places.includes(named))) {
+    if (!places || (named !== undefined && !places.includes(named))) {
       throw this.namedApproversRefusal(
         `request '${String(raw.id)}' waits at a step that sets namedApproversOnly and somebody on it can still decide `
         + 'it, so an administrator may not reassign it', context);
@@ -10987,7 +10991,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const handsOn = !!caller && heldSlot(askedToHandOn(raw), caller.userId, caller) !== undefined;
       const rescue = namedOnly && (handsOn || this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingSlateOf(raw)))
         && (handsOn && !standbyOf(raw).length
-          || asksRescue && await this.placesToHandOn(raw).then((slots) => slots.length > 0 || !pendingSlateOf(raw).length, () => false));
+          || asksRescue && await this.placesToHandOn(raw).then((slots) => slots !== undefined, () => false));
       return { namedOnly, standby, rescue };
     }));
   }

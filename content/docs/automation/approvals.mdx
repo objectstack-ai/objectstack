@@ -1214,8 +1214,9 @@ What to know before you turn it on:
   instead, or `fail` to stop the flow. Where administrators stand in for only part
   of a step that asks several approvals, they hand on that part. An administrator
   the step itself names decides the place they are named for and stands in for no
-  other: a part nobody else can stand in for waits until the others have answered,
-  and is then handed to somebody with *Reassign*.
+  other: a part nobody else can stand in for waits until the others have answered.
+  It is then handed to somebody with *Reassign*, unless a stand-by approver can
+  still decide the request.
 - **If the platform cannot find out whether somebody is left**, because reading the
   accounts fails, the reassignment is answered `409 INVALID_STATE` and can be sent
   again.

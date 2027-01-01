@@ -391,6 +391,26 @@ describe('namedApproversOnly and standbyApprovers on an approval step', () => {
         expect((await rowOf(id)).status).toBe('approved');
       });
 
+      it('an open part is not handed on while a stand-by approver can decide it', async () => {
+        const openPart = async (standby: string) => {
+          const { id } = await open([user('u_admin', 'legal'), user('u_eng', 'tech')], { ...PARTS, standbyApprovers: [user(standby)] });
+          await decide(id, 'u_admin', 'approve', ADMIN);
+          expect((await rowOf(id)).pending_approvers ?? '').toBe('');
+          return id;
+        };
+        const waits = await openPart('u_sam');
+        expect(await viewerOf(waits, admin)).toMatchObject({ can_act: false, can_override_reassign: false });
+        expect((await refused(reassign(waits, 'u_admin', 'u_zoe', ADMIN))).message).toMatch(FORBIDDEN);
+        await decide(waits, 'u_sam', 'approve');
+        expect((await rowOf(waits)).status).toBe('approved');
+
+        const stuck = await openPart('u_gone');
+        expect(await viewerOf(stuck, admin)).toMatchObject({ can_override_reassign: true });
+        await reassign(stuck, 'u_admin', 'u_zoe', ADMIN);
+        await decide(stuck, 'u_zoe', 'approve');
+        expect((await rowOf(stuck)).status).toBe('approved');
+      });
+
       it('with the option off they fill it, as before', async () => {
         const { id } = await open([user('u_admin', 'legal'), user('u_eng', 'tech')], { ...PARTS, namedApproversOnly: false });
         await decide(id, 'u_admin', 'approve', ADMIN);
