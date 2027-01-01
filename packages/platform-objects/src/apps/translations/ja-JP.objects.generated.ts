@@ -3995,6 +3995,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "ジョブ失敗の通知"
+      },
       run_again: {
         label: "再実行",
         confirmText: "{{ record.job_name }} を今すぐ再実行しますか？{{ record.started_at | datetime }} の実行では、処理がすべては完了していません。再実行は現在の日時で行われ、その日の分をさかのぼって処理するものではありません。日付でレコードを順に処理するフローは、処理済みのレコードを飛ばします。それ以外のジョブは最初からやり直すため、失敗前に行った処理が重複することがあります。",
@@ -5217,6 +5220,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           title: "計量単位はまだありません",
           message: "キログラム（KGM）や個（H87）などの標準単位はすでに使えます。標準単位にない単位が組織で必要な場合にのみ、ここに追加してください。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準単位の小数桁数"
       }
     },
     _validations: {

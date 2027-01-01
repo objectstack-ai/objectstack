@@ -3995,6 +3995,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "المهام المتعثرة"
+      },
       run_again: {
         label: "تشغيل مرة أخرى",
         confirmText: "هل تريد تشغيل {{ record.job_name }} مرة أخرى الآن؟ لم يُنجز تشغيلها بتاريخ {{ record.started_at | datetime }} كل عملها. تعمل المهمة وفق الوقت الحالي، لا عن يوم ذلك التشغيل. التدفق الذي يمر على السجلات بحسب التاريخ يتجاوز السجلات التي أنجزها. أي مهمة أخرى تبدأ من البداية، فقد تكرر ما أنجزته قبل الفشل.",
@@ -5217,6 +5220,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           title: "لا توجد وحدات قياس بعد",
           message: "الوحدات القياسية مثل الكيلوغرام (KGM) والقطعة (H87) متاحة بالفعل. أضف وحدة هنا فقط عندما تحتاج مؤسستك إلى وحدة لا تشملها."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "المنازل العشرية للوحدات القياسية"
       }
     },
     _validations: {

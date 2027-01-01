@@ -3995,6 +3995,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Сбои заданий"
+      },
       run_again: {
         label: "Запустить снова",
         confirmText: "Запустить {{ record.job_name }} снова? Запуск от {{ record.started_at | datetime }} выполнил не всю работу. Задание выполнится по состоянию на текущий момент, а не за день того запуска. Поток, который обрабатывает записи по дате, пропустит уже обработанные. Любое другое задание начнётся с начала и может повторить то, что успело сделать до сбоя.",
@@ -5217,6 +5220,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           title: "Единиц измерения пока нет",
           message: "Стандартные единицы, такие как килограмм (KGM) и штука (H87), уже доступны. Добавляйте единицу здесь, только если вашей организации нужна такая, которой среди них нет."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Десятичные знаки стандартных единиц"
       }
     },
     _validations: {

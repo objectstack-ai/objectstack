@@ -36,6 +36,7 @@ import { AppSchema, NavigationContributionSchema } from '@objectstack/spec/ui';
 
 import { SETUP_APP } from './setup.app.js';
 import { SETUP_NAV_CONTRIBUTIONS } from './setup-nav.contributions.js';
+import { SetupAppTranslations } from './translations/index.js';
 import { en } from './translations/en.js';
 import { zhCN } from './translations/zh-CN.js';
 import { zhHant } from './translations/zh-Hant.js';
@@ -108,7 +109,7 @@ const platformItem = (id: string): NavItem | undefined =>
 // them, and Public Forms is no longer the last entry there.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
-  ['group_company', ['nav_settings_company', 'nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions', 'nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['公司信息', '语言与区域', '工作日历', '节假日与调休', '汇率', '计量单位', '标准单位小数位']],
+  ['group_company', ['nav_settings_company', 'nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions', 'nav_exchange_rates', 'nav_units_of_measure'], ['公司信息', '语言与区域', '工作日历', '节假日与调休', '汇率', '计量单位']],
   ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
@@ -120,7 +121,7 @@ const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[
 
 // ── Renamed entries: the former and the new label in every locale ────────────
 //
-// The first fourteen are this package's entries; the last two are contributed
+// The first thirteen are this package's entries; the last two are contributed
 // by capability plugins and only labelled here. Positions and Permission Sets
 // (#41584) are new entries that took over the retired plugin-security entries
 // Position Members and Permission Set Grants: each keeps the retired entry's
@@ -133,7 +134,6 @@ const NEW_LABEL: Record<string, Record<Locale, string>> = {
   nav_packages: { 'en': 'Installed Apps', 'zh-CN': '已安装应用', 'zh-Hant': '已安裝應用程式', 'ja-JP': 'インストール済みアプリ', 'ko': '설치된 앱', 'es-ES': 'Aplicaciones instaladas', 'fr': 'Applications installées', 'pt-BR': 'Aplicativos instalados', 'ru': 'Установленные приложения', 'de': 'Installierte Apps', 'ar': 'التطبيقات المثبتة' },
   nav_settings_company: { 'en': 'Company Information', 'zh-CN': '公司信息', 'zh-Hant': '公司資訊', 'ja-JP': '会社情報', 'ko': '회사 정보', 'es-ES': 'Información de la empresa', 'fr': 'Informations sur l’entreprise', 'pt-BR': 'Informações da empresa', 'ru': 'Сведения о компании', 'de': 'Unternehmensinformationen', 'ar': 'معلومات الشركة' },
   nav_settings_localization: { 'en': 'Language & Region', 'zh-CN': '语言与区域', 'zh-Hant': '語言與地區', 'ja-JP': '言語と地域', 'ko': '언어 및 지역', 'es-ES': 'Idioma y región', 'fr': 'Langue et région', 'pt-BR': 'Idioma e região', 'ru': 'Язык и регион', 'de': 'Sprache und Region', 'ar': 'اللغة والمنطقة' },
-  nav_standard_unit_settings: { 'en': 'Standard Unit Decimals', 'zh-CN': '标准单位小数位', 'zh-Hant': '標準單位小數位數', 'ja-JP': '標準単位の小数桁数', 'ko': '표준 단위 소수 자릿수', 'es-ES': 'Decimales de unidades estándar', 'fr': 'Décimales des unités standard', 'pt-BR': 'Casas decimais das unidades padrão', 'ru': 'Десятичные знаки стандартных единиц', 'de': 'Dezimalstellen der Standardeinheiten', 'ar': 'المنازل العشرية للوحدات القياسية' },
   nav_work_calendar_exceptions: { 'en': 'Holidays & Workday Swaps', 'zh-CN': '节假日与调休', 'zh-Hant': '節假日與補班', 'ja-JP': '祝日と振替出勤', 'ko': '공휴일 및 대체 근무일', 'es-ES': 'Festivos y días laborables trasladados', 'fr': 'Jours fériés et jours ouvrés déplacés', 'pt-BR': 'Feriados e dias úteis compensados', 'ru': 'Праздники и переносы рабочих дней', 'de': 'Feiertage und verschobene Arbeitstage', 'ar': 'العطلات وأيام العمل البديلة' },
   nav_settings_mail: { 'en': 'Email Channel', 'zh-CN': '邮件通道', 'zh-Hant': '郵件通道', 'ja-JP': 'メールチャネル', 'ko': '이메일 채널', 'es-ES': 'Canal de correo', 'fr': 'Canal e-mail', 'pt-BR': 'Canal de e-mail', 'ru': 'Канал электронной почты', 'de': 'E-Mail-Kanal', 'ar': 'قناة البريد الإلكتروني' },
   nav_settings_sms: { 'en': 'SMS Channel', 'zh-CN': '短信通道', 'zh-Hant': '簡訊通道', 'ja-JP': 'SMS チャネル', 'ko': 'SMS 채널', 'es-ES': 'Canal de SMS', 'fr': 'Canal SMS', 'pt-BR': 'Canal de SMS', 'ru': 'Канал SMS', 'de': 'SMS-Kanal', 'ar': 'قناة الرسائل النصية' },
@@ -155,7 +155,6 @@ const FORMER_LABEL: Record<string, Record<Locale, string>> = {
   nav_packages: { 'en': 'Packages', 'zh-CN': '软件包', 'zh-Hant': '套件', 'ja-JP': 'パッケージ', 'ko': '패키지', 'es-ES': 'Paquetes', 'fr': 'Packages', 'pt-BR': 'Pacotes', 'ru': 'Пакеты', 'de': 'Pakete', 'ar': 'الحزم' },
   nav_settings_company: { 'en': 'Company', 'zh-CN': '公司', 'zh-Hant': '公司', 'ja-JP': '会社', 'ko': '회사', 'es-ES': 'Empresa', 'fr': 'Entreprise', 'pt-BR': 'Empresa', 'ru': 'Компания', 'de': 'Unternehmen', 'ar': 'الشركة' },
   nav_settings_localization: { 'en': 'Localization', 'zh-CN': '本地化', 'zh-Hant': '在地化', 'ja-JP': 'ローカリゼーション', 'ko': '현지화', 'es-ES': 'Localización', 'fr': 'Localisation', 'pt-BR': 'Localização', 'ru': 'Локализация', 'de': 'Lokalisierung', 'ar': 'الترجمة والإعدادات المحلية' },
-  nav_standard_unit_settings: { 'en': 'Standard Unit Settings', 'zh-CN': '标准单位设置', 'zh-Hant': '標準單位設定', 'ja-JP': '標準単位の設定', 'ko': '표준 단위 설정', 'es-ES': 'Ajustes de unidades estándar', 'fr': 'Paramètres des unités standard', 'pt-BR': 'Configurações de unidades padrão', 'ru': 'Настройки стандартных единиц', 'de': 'Standardeinheiten-Einstellungen', 'ar': 'إعدادات الوحدات القياسية' },
   nav_work_calendar_exceptions: { 'en': 'Calendar Exceptions', 'zh-CN': '日历例外', 'zh-Hant': '日曆例外', 'ja-JP': 'カレンダー例外', 'ko': '캘린더 예외', 'es-ES': 'Excepciones de calendario', 'fr': 'Exceptions de calendrier', 'pt-BR': 'Exceções de calendário', 'ru': 'Исключения календаря', 'de': 'Kalenderausnahmen', 'ar': 'استثناءات التقويم' },
   nav_settings_mail: { 'en': 'Mail Delivery', 'zh-CN': '邮件投递', 'zh-Hant': '郵件投遞', 'ja-JP': 'メール配信', 'ko': '메일 전송', 'es-ES': 'Envío de correo', 'fr': 'Envoi des e-mails', 'pt-BR': 'Envio de e-mail', 'ru': 'Доставка почты', 'de': 'E-Mail-Versand', 'ar': 'إرسال البريد' },
   nav_settings_sms: { 'en': 'SMS Delivery', 'zh-CN': '短信投递', 'zh-Hant': '簡訊投遞', 'ja-JP': 'SMS 配信', 'ko': 'SMS 전송', 'es-ES': 'Envío de SMS', 'fr': 'Envoi des SMS', 'pt-BR': 'Envio de SMS', 'ru': 'Доставка SMS', 'de': 'SMS-Versand', 'ar': 'إرسال الرسائل النصية' },
@@ -168,6 +167,16 @@ const FORMER_LABEL: Record<string, Record<Locale, string>> = {
   nav_access_permission_sets: { 'en': 'Permission Set Grants', 'zh-CN': '权限集授权', 'zh-Hant': '權限集授權', 'ja-JP': '権限セットの付与', 'ko': '권한 세트 부여', 'es-ES': 'Concesiones de conjuntos de permisos', 'fr': 'Octroi des ensembles d’autorisations', 'pt-BR': 'Concessões de conjuntos de permissões', 'ru': 'Предоставление наборов разрешений', 'de': 'Vergabe von Berechtigungssätzen', 'ar': 'منح مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Record Shares', 'zh-CN': '记录共享', 'zh-Hant': '記錄共用', 'ja-JP': 'レコード共有', 'ko': '레코드 공유', 'es-ES': 'Registros Compartidos', 'fr': 'Partages d’enregistrements', 'pt-BR': 'Compartilhamentos de registros', 'ru': 'Общий доступ к записям', 'de': 'Datensatzfreigaben', 'ar': 'مشاركات السجلات' },
   nav_queues: { 'en': 'Queues', 'zh-CN': '队列', 'zh-Hant': '佇列', 'ja-JP': 'キュー', 'ko': '대기열', 'es-ES': 'Colas', 'fr': 'Files d’attente', 'pt-BR': 'Filas', 'ru': 'Очереди', 'de': 'Warteschlangen', 'ar': 'قوائم الانتظار' },
+};
+
+/**
+ * Pages that left the menu for the toolbar of the list they belong to
+ * (#47925): every name the page had in the menu finds that list's entry.
+ */
+const PAGES_UNDER_A_LIST: Record<string, Record<Locale, string[]>> = {
+  nav_queues: { 'en': ['Queue Members'], 'zh-CN': ['队列成员'], 'zh-Hant': ['佇列成員'], 'ja-JP': ['キューメンバー'], 'ko': ['대기열 구성원'], 'es-ES': ['Miembros de cola'], 'fr': ['Membres de file d’attente'], 'pt-BR': ['Membros da fila'], 'ru': ['Участники очереди'], 'de': ['Warteschlangenmitglieder'], 'ar': ['أعضاء قائمة الانتظار'] },
+  nav_job_runs: { 'en': ['Failing Jobs'], 'zh-CN': ['任务失败提醒'], 'zh-Hant': ['任務失敗提醒'], 'ja-JP': ['ジョブ失敗の通知'], 'ko': ['작업 실패 알림'], 'es-ES': ['Tareas que fallan'], 'fr': ['Tâches en échec'], 'pt-BR': ['Tarefas com falha'], 'ru': ['Сбои заданий'], 'de': ['Fehlschlagende Jobs'], 'ar': ['المهام المتعثرة'] },
+  nav_units_of_measure: { 'en': ['Standard Unit Decimals', 'Standard Unit Settings'], 'zh-CN': ['标准单位小数位', '标准单位设置'], 'zh-Hant': ['標準單位小數位數', '標準單位設定'], 'ja-JP': ['標準単位の小数桁数', '標準単位の設定'], 'ko': ['표준 단위 소수 자릿수', '표준 단위 설정'], 'es-ES': ['Decimales de unidades estándar', 'Ajustes de unidades estándar'], 'fr': ['Décimales des unités standard', 'Paramètres des unités standard'], 'pt-BR': ['Casas decimais das unidades padrão', 'Configurações de unidades padrão'], 'ru': ['Десятичные знаки стандартных единиц', 'Настройки стандартных единиц'], 'de': ['Dezimalstellen der Standardeinheiten', 'Standardeinheiten-Einstellungen'], 'ar': ['المنازل العشرية للوحدات القياسية', 'إعدادات الوحدات القياسية'] },
 };
 
 const FORMER_GROUP_NAMES: Record<string, Record<Locale, string[]>> = {
@@ -188,7 +197,6 @@ const SOURCE_KEYWORDS: Record<string, string[]> = {
   nav_packages: ['Packages'],
   nav_settings_company: ['Company'],
   nav_settings_localization: ['Localization'],
-  nav_standard_unit_settings: ['Standard Unit Settings'],
   nav_work_calendar_exceptions: ['Calendar Exceptions'],
   nav_settings_mail: ['Mail Delivery'],
   nav_settings_sms: ['SMS Delivery'],
@@ -260,7 +268,7 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     // After the Audit Log (plugin-audit, 100) and Branding (service-settings, 100).
     expect(priorities('group_audit_data', 'nav_recycle_bin')).toBe(200);
     expect(priorities('group_company', 'nav_settings_localization')).toBe(200);
-    // After Failing Jobs (service-job, 300) and Sharing Details (plugin-sharing, 310).
+    // After Sharing Details (plugin-sharing, 310).
     expect(priorities('group_audit_data', 'nav_notifications')).toBe(320);
     expect(priorities('group_audit_data', 'nav_notification_events')).toBe(320);
     // Notification Templates before the channels, Notification Preferences after.
@@ -304,7 +312,7 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
         const label = NEW_LABEL[id]![locale];
         expect({ locale, label: node?.label }).toEqual({ locale, label });
         // The source locale's aliases sit on the item, never on its bundle node.
-        const expected = locale === 'en' ? undefined : [FORMER_LABEL[id]![locale]];
+        const expected = locale === 'en' ? undefined : [FORMER_LABEL[id]![locale], ...(PAGES_UNDER_A_LIST[id]?.[locale] ?? [])];
         expect({ locale, keywords: node?.keywords }).toEqual({ locale, keywords: expected });
       }
       if (!PLUGIN_ITEMS.has(id)) {
@@ -360,6 +368,32 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     expect(Object.keys(FORMER_GROUP_NAMES).sort()).toEqual(
       shellGroups().filter((g) => (g.renamedFrom ?? []).length > 0).map((g) => g.id).sort(),
     );
+  });
+
+  it('a page that left the menu for its list\'s toolbar is found by its names under that list (#47925)', () => {
+    for (const [host, byLocale] of Object.entries(PAGES_UNDER_A_LIST)) {
+      for (const locale of TRANSLATED) {
+        expect({ host, locale, keywords: bundleNode(locale, host)?.keywords ?? [] })
+          .toEqual({ host, locale, keywords: expect.arrayContaining(byLocale[locale]) });
+      }
+      // The source names sit on the item; Work Queues is plugin-sharing's.
+      if (!PLUGIN_ITEMS.has(host)) expect(platformItem(host)?.keywords).toEqual(byLocale.en);
+    }
+    for (const gone of ['nav_queue_members', 'nav_settings_failing_jobs', 'nav_standard_unit_settings']) {
+      expect(platformItem(gone)).toBeUndefined();
+      for (const locale of LOCALES) expect({ locale, node: bundleNode(locale, gone) }).toEqual({ locale, node: undefined });
+    }
+  });
+
+  it('the button on each list carries the name of the page it opens, in every language (#47925)', () => {
+    const objects = (locale: Locale) =>
+      (SetupAppTranslations as Record<string, { objects?: Record<string, { pluralLabel?: string; _actions?: Record<string, { label?: string }> }> }>)[locale].objects!;
+    for (const locale of LOCALES) {
+      expect({ locale, label: objects(locale).sys_unit?._actions?.open_standard_unit_decimals?.label })
+        .toEqual({ locale, label: objects(locale).sys_standard_unit_setting?.pluralLabel });
+      expect({ locale, label: objects(locale).sys_job_run?._actions?.open_failing_jobs?.label })
+        .toEqual({ locale, label: PAGES_UNDER_A_LIST.nav_job_runs![locale][0] });
+    }
   });
 
   it('the retired Overview group\'s name still finds the pinned System Overview entry', () => {

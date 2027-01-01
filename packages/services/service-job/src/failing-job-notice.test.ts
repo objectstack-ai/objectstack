@@ -10,11 +10,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
+import { SysJobRun } from '@objectstack/platform-objects/audit';
 import { SettingsManifestSchema } from '@objectstack/spec/system';
-import { NavigationContributionSchema } from '@objectstack/spec/ui';
 import { DbJobAdapter } from './db-job-adapter.js';
 import { FAILING_JOBS_TOPIC, FailingJobNotice, MAX_JOBS_IN_NOTICE } from './failing-job-notice.js';
-import { FAILING_JOBS_NAV_CONTRIBUTION } from './failing-job-setup.js';
+import { JobServicePlugin } from './job-service-plugin.js';
 import { failingJobsSettingsManifest } from './failing-job-settings.js';
 import { enFailingJobMessages, failingJobsTranslations } from './translations/failing-job-notice.js';
 
@@ -252,17 +252,43 @@ describe('the notice is asked for', () => {
 });
 
 describe('the page and the texts', () => {
-  it('the menu entry opens the page, under the title the page has in every language', () => {
-    const { items, ...contribution } = NavigationContributionSchema.parse(FAILING_JOBS_NAV_CONTRIBUTION);
-    expect(contribution).toMatchObject({ app: 'setup', group: 'group_audit_data' });
-    expect(items).toEqual([expect.objectContaining({ url: '/apps/setup/system/settings/failing_jobs' })]);
+  it('the button on the Job Runs list opens the page, under the title the page has in every language (#47925)', () => {
+    const open = SysJobRun.actions?.find((action) => action.name === 'open_failing_jobs');
+    expect(open).toMatchObject({
+      type: 'url',
+      locations: ['list'],
+      target: '/apps/setup/system/settings/failing_jobs',
+      // The page's own read permission: who may not open it is not offered it.
+      requiredPermissions: [failingJobsSettingsManifest.readPermission],
+    });
     for (const [locale, data] of Object.entries(failingJobsTranslations)) {
-      const menuOf = (id: string): string => (SetupAppTranslations as Row)[locale].apps.setup.navigation[id].label;
-      const menu = menuOf('nav_settings_failing_jobs');
-      expect(data.messages!.jobFailingBody).toContain(menuOf('nav_job_runs'));
-      expect({ locale, title: (data as Row).settings?.failing_jobs.title ?? failingJobsSettingsManifest.label })
-        .toEqual({ locale, title: menu });
+      const bundle = (SetupAppTranslations as Row)[locale];
+      const jobRuns = bundle.apps.setup.navigation.nav_job_runs;
+      const title = (data as Row).settings?.failing_jobs.title ?? failingJobsSettingsManifest.label;
+      expect(data.messages!.jobFailingBody).toContain(jobRuns.label);
+      expect({ locale, button: bundle.objects.sys_job_run._actions.open_failing_jobs.label }).toEqual({ locale, button: title });
     }
+  });
+
+  it('the button is there only where the service registers the page', async () => {
+    const buttonsWith = async (adapter: 'auto' | 'db' | 'interval' | 'cron'): Promise<string[]> => {
+      let manifest: Row = {};
+      const ctx = {
+        getService: (name: string) => (name === 'manifest' ? { register: (m: Row) => { manifest = m; } } : undefined),
+        registerService: () => {}, replaceService: () => {}, hook: () => {}, trigger: async () => {},
+        getServices: () => new Map(), getKernel: () => undefined,
+        logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+      };
+      const plugin = new JobServicePlugin({ adapter });
+      await plugin.init(ctx as never);
+      await plugin.destroy?.();
+      const runs = (manifest.objects as Row[]).find((o) => o.name === 'sys_job_run');
+      expect(manifest.navigationContributions ?? []).toEqual([]);
+      return (runs?.actions as Row[]).map((a) => a.name);
+    };
+    expect(await buttonsWith('auto')).toEqual(['open_failing_jobs', 'run_again']);
+    expect(await buttonsWith('interval')).toEqual(['run_again']);
+    expect(await buttonsWith('cron')).toEqual(['run_again']);
   });
 
   it('the settings manifest is one the settings service takes', () => {

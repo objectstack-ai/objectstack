@@ -337,6 +337,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      open_all_members: {
+        label: "All Members"
+      }
+    },
     _validations: {
       queue_name_shape: {
         message: "The API name must start with a lowercase letter and use only lowercase letters, digits and underscores, such as after_sales. Records, assignment rules, approvals and sharing rules refer to the queue by it."

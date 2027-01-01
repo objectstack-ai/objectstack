@@ -143,8 +143,7 @@ const CONTRIBUTORS: readonly Contributor[] = [
     load: () => ({ plugin: new WebhookOutboxPlugin({ autoEnqueue: false }) }),
   },
   { source: '@objectstack/service-messaging', apps: ['setup'], load: () => ({ plugin: new MessagingServicePlugin({}) }) },
-  // Registers `sys_job_run`, which the shell's `nav_job_runs` opens, and lands
-  // the Failing Jobs page's own entry (#45484).
+  // Registers `sys_job_run`, which the shell's `nav_job_runs` opens.
   { source: '@objectstack/service-job', apps: ['setup'], load: () => ({ plugin: new JobServicePlugin() }) },
   {
     source: '@objectstack/service-datasource',

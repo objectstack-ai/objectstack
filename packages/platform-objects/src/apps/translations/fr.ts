@@ -84,8 +84,7 @@ export const fr: TranslationData = {
 
         nav_sharing_rules: { label: 'Règles de partage' },
         nav_record_shares: { label: 'Détail des partages', keywords: ['Partages d’enregistrements'] },
-        nav_queues: { label: 'Files de travail', keywords: ['Files d’attente'] },
-        nav_queue_members: { label: 'Membres de file d’attente' },
+        nav_queues: { label: 'Files de travail', keywords: ['Files d’attente', 'Membres de file d’attente'] },
         nav_assignment_rules: { label: 'Règles d’attribution' },
         // Conditionally contributed by `@objectstack/plugin-auth` (only when an
         // external IdP is wired), so `check:app-nav-i18n` cannot see it — see
@@ -118,8 +117,7 @@ export const fr: TranslationData = {
         // Livraisons, as sys_http_delivery's fr object label does.
         nav_settings_localization: { label: 'Langue et région', keywords: ['Localisation'] },
         nav_exchange_rates: { label: 'Taux de change' },
-        nav_units_of_measure: { label: 'Unités de mesure' },
-        nav_standard_unit_settings: { label: 'Décimales des unités standard', keywords: ['Paramètres des unités standard'] },
+        nav_units_of_measure: { label: 'Unités de mesure', keywords: ['Décimales des unités standard', 'Paramètres des unités standard'] },
         nav_work_calendars: { label: 'Calendriers de travail' },
         nav_work_calendar_exceptions: { label: 'Jours fériés et jours ouvrés déplacés', keywords: ['Exceptions de calendrier'] },
         nav_settings_company: { label: 'Informations sur l’entreprise', keywords: ['Entreprise'] },
@@ -136,8 +134,7 @@ export const fr: TranslationData = {
         nav_search_terms: { label: 'Termes de recherche' },
         nav_settings_lifecycle: { label: 'Conservation des données', keywords: ['Cycle de vie des données'] },
         nav_recycle_bin: { label: 'Corbeille' },
-        nav_job_runs: { label: 'Exécutions de tâches' },
-        nav_settings_failing_jobs: { label: 'Tâches en échec' },
+        nav_job_runs: { label: 'Exécutions de tâches', keywords: ['Tâches en échec'] },
         nav_public_forms: { label: 'Formulaires publics' },
         nav_notification_preferences: { label: 'Préférences de notification' },
         nav_notification_templates: { label: 'Modèles de notification' },

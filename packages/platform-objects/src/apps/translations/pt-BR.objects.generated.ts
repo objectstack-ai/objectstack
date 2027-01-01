@@ -3995,6 +3995,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Tarefas com falha"
+      },
       run_again: {
         label: "Executar novamente",
         confirmText: "Executar {{ record.job_name }} novamente agora? A execução de {{ record.started_at | datetime }} não fez todo o trabalho. Ela usa a data de agora, não a do dia daquela execução. Um fluxo que percorre registros por data deixa de fora os que já processou. Qualquer outra tarefa começa do início, então pode repetir o que fez antes de falhar.",
@@ -5217,6 +5220,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           title: "Nenhuma unidade de medida ainda",
           message: "Unidades padrão como quilograma (KGM) e peça (H87) já estão disponíveis. Adicione uma unidade aqui apenas quando a sua organização precisar de uma que elas não cubram."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Casas decimais das unidades padrão"
       }
     },
     _validations: {

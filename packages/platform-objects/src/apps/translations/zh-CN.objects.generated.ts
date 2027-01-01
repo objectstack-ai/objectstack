@@ -3995,6 +3995,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "任务失败提醒"
+      },
       run_again: {
         label: "重新运行",
         confirmText: "现在重新运行 {{ record.job_name }} 吗？它在 {{ record.started_at | datetime }} 的那次执行没有完成全部工作。重新运行按当前时间执行，不会补做那一天的工作。按日期逐条处理记录的流程会跳过已处理好的记录；其他任务从头开始，失败前已做过的部分可能会重复。",
@@ -5217,6 +5220,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           title: "尚无计量单位",
           message: "千克（KGM）、件（H87）等标准单位已可直接使用。仅当组织需要标准单位未涵盖的单位时，才在此添加。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "标准单位小数位"
       }
     },
     _validations: {

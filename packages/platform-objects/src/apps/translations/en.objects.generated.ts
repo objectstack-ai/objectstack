@@ -3995,6 +3995,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "Failing Jobs"
+      },
       run_again: {
         label: "Run Again",
         confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
@@ -5217,6 +5220,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           title: "No units of measure yet",
           message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "Standard Unit Decimals"
       }
     },
     _validations: {

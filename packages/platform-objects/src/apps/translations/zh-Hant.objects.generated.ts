@@ -3995,6 +3995,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _actions: {
+      open_failing_jobs: {
+        label: "任務失敗提醒"
+      },
       run_again: {
         label: "重新執行",
         confirmText: "現在重新執行 {{ record.job_name }} 嗎？它在 {{ record.started_at | datetime }} 的那次執行沒有完成全部工作。重新執行以目前時間為準，不會補做那一天的工作。依日期逐筆處理記錄的流程會略過已處理好的記錄；其他任務從頭開始，失敗前已做過的部分可能會重複。",
@@ -5217,6 +5220,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           title: "還沒有計量單位",
           message: "公斤（KGM）、件（H87）等標準單位已可直接使用。僅當組織需要標準單位未涵蓋的單位時，才在此新增。"
         }
+      }
+    },
+    _actions: {
+      open_standard_unit_decimals: {
+        label: "標準單位小數位數"
       }
     },
     _validations: {
