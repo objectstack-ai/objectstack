@@ -2242,15 +2242,17 @@ export class UpdateFacet {
                // `previous` is the row the statement replaced. Read before the lock,
                // it put another update's change down to this one, and a flow that
                // starts on that change started twice.
-               if (!lockedRow && !noOpUpdate && (this.hasHooksFor('afterUpdate', object)
-                 || storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema))) {
+               const computes = storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema);
+               if (!lockedRow && !noOpUpdate && (computes || this.hasHooksFor('afterUpdate', object))) {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
                        if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
-                       if (!row) throw recordNotFoundError(object, id, opCtx.context);
-                       return row;
+                       if (row) return row;
+                       if (computes) throw recordNotFoundError(object, id, opCtx.context);
+                       // Gone since the first read: answered as where nothing listens, by the statement that finds no row.
+                       return priorRecord!;
                      },
                    }, async (row, options) => {
                      priorRecord = row;
