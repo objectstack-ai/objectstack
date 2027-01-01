@@ -193,8 +193,10 @@ function warnLeftBehind(host: ConversionHost, packages: readonly any[], results:
 }
 
 /**
- * One `warn` per page entry that saves a total and whose amount column the app does not prove: the form saves the
- * total empty and no door refuses it, so this line is the only notice. An app of several packages is converted here
+ * One `warn` per page entry that names a total and whose amount column the app does not prove. The form saves that
+ * total empty unless the parent's field group that places the lines names a column, which is not resolved here: the
+ * line says so before the remedy, so that a working `totalField` is kept. No door refuses the entry, so this line is
+ * the only notice. An app of several packages is converted here
  * as a whole and then package by package (`registerApp`), so a site is keyed by its place in its own package.
  */
 function warnUnprovenTotals(host: ConversionHost, { definition, unprovenTotals }: Pick<ConversionResult, 'definition' | 'unprovenTotals'>): void {
@@ -206,8 +208,10 @@ function warnUnprovenTotals(host: ConversionHost, { definition, unprovenTotals }
         if (host.registrationConversionWarned.has(key)) continue;
         host.registrationConversionWarned.add(key);
         host.logger.warn(
-            `[ObjectQL] package '${id}': the form on page '${String(valueAt(body, `${page}.name`))}' saves no total in `
-            + `'${String(valueAt(body, site))}' (at ${path}). ADR-0087 conversion '${conversionId}' left the entry as written: ${reason}`,
+            `[ObjectQL] package '${id}': the form on page '${String(valueAt(body, `${page}.name`))}' names no column to sum `
+            + `into '${String(valueAt(body, site))}' (at ${path}), so it saves no total there unless the parent's field group `
+            + 'that places the lines names one (`amountField`). If that group names one, change nothing. If it names none, '
+            + `name the column here: ADR-0087 conversion '${conversionId}' left the entry as written. ${reason}`,
         );
     }
 }

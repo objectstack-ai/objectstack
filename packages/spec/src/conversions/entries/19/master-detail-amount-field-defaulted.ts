@@ -334,7 +334,8 @@ function convertWithinApp(stack: Dict, emit: (detail: ConversionApplication) => 
  * no `inlineAmountField` and whose child declares no `amount` field, is NOT
  * converted: it is
  * reported through `context.reportTodo`, and the form saves no total until the
- * author names the column. The refusal with the prescription stands only where
+ * author names the column, unless the parent's field group that places the
+ * lines names one (`amountField`), which the form takes. The refusal with the prescription stands only where
  * the component's own schema is applied (`validateComponentProps`,
  * `@objectstack/lint`, which `os validate` runs). The parse of a definition or
  * a page takes `properties` as an open record and accepts the entry, and so

@@ -213,13 +213,14 @@
  * refusal is the right direction for a form the command could not move either.
  *
  * One TODO is surfaced, because no parse follows it: a page's detail entry that
- * saves a `totalField` and whose amount column is not proven
+ * names a `totalField` and whose amount column is not proven
  * (`master-detail-amount-field-defaulted`). A stack definition takes a page
  * component's `properties` as an open record, so the parse of a definition
  * accepts the entry, and the marketplace install door installs it (200); the
- * form then saves no total. The refusal stands where the component's own schema
- * is applied, `os validate` among those doors. The result carries each such site
- * (`unprovenTotals`), and the package registration seam logs it.
+ * form then saves no total, unless the parent's field group that places the
+ * lines names the column (`amountField`). The refusal stands where the
+ * component's own schema is applied, `os validate` among those doors. The result
+ * carries each such site (`unprovenTotals`), and the registration seam logs it.
  *
  * The translation tails of a deleted form. The companion moves a form's
  * `title` and `submitBehavior` tails only to a `forms[]` item; for a form the
@@ -395,11 +396,12 @@ export interface ArtifactForwardConversionResult<T> {
    */
   replayedRetirements: ArtifactReplayedRetirement[];
   /**
-   * The page entries that save a parent total (`totalField`) and name no
-   * column to sum, where the definition does not prove which one it was
+   * The page entries that name a parent total (`totalField`) and no column to
+   * sum, where the definition does not prove which one it was
    * (`master-detail-amount-field-defaulted`). Each is left as written, and the
-   * form then saves no total, which no door refuses: the caller that logs the
-   * notices logs these too.
+   * form then saves no total, unless the parent's field group that places the
+   * lines names a column (`amountField`): this list does not say whether one
+   * does. No door refuses it: the caller that logs the notices logs these too.
    *
    * ⛔ This one conversion and this one site only. Whatever else the replay
    * leaves as written is still not surfaced here (see the module doc). Empty
@@ -409,8 +411,8 @@ export interface ArtifactForwardConversionResult<T> {
 }
 
 /**
- * A detail entry whose amount column the definition does not prove: a
- * structural mirror of what this door keeps of `ConversionTodoNotice`
+ * A detail entry whose amount column the definition does not prove (its form
+ * may still sum the one the parent's field group names): a structural mirror of what this door keeps of `ConversionTodoNotice`
  * (`@objectstack/spec`), for the declaration-surface reason on the import above.
  */
 export interface ArtifactUnprovenTotal {

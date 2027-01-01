@@ -44,6 +44,9 @@ const billing = (fk: Bag = {}, protocol?: string) => pkg('billing', {
   }],
 }, protocol);
 
+/** The field group of the parent that places the lines. */
+const lines = { key: 'lines', label: 'Lines', relatedList: 'billing_line' };
+
 const wrapper = (packages: Bag[], over: Bag = {}): Bag => ({
   id: 'com.acme.suite', name: 'suite', version: '1.0.0', type: 'app', packages, ...over,
 });
@@ -66,10 +69,10 @@ function served(body: Bag) {
   return { amountField: (properties.details?.[0] ?? properties).amountField, order: ql.registry.getObject('sales_order') as Bag, converted, warnings };
 }
 
-const unproven = (warnings: string[]): string[] => warnings.filter((w) => w.includes('saves no total'));
+const unproven = (warnings: string[]): string[] => warnings.filter((w) => w.includes('names no column to sum'));
 
 describe("the total of a page's detail entry where another package of the app defines the child", () => {
-  const lines = { key: 'lines', label: 'Lines', relatedList: 'billing_line' };
+  const order = sales().manifest.objects[0] as Bag;
 
   it("gets the column the child's relationship declares, which then moves to the parent's group", () => {
     const parent = sales({ object: { fieldGroups: [lines] } });
@@ -86,6 +89,13 @@ describe("the total of a page's detail entry where another package of the app de
     for (const [door, body] of doors([sales({ object: { fieldGroups: [{ ...lines, amountField: 'net' }] } }), billing()])) {
       expect(served(body).amountField, door).toBe('net');
     }
+  });
+
+  it("takes the group's column over the child's own where the page stands with the child, whose package alone would prove the other", () => {
+    const grouped = pkg('sales', { objects: [{ ...order, fieldGroups: [{ ...lines, amountField: 'gross' }] }] });
+    const child = billing({ inlineAmountField: 'net' });
+    const withPage = { manifest: { ...child.manifest, pages: sales().manifest.pages } };
+    for (const [door, body] of doors([grouped, withPage])) expect(served(body).amountField, door).toBe('gross');
   });
 
   it("reads a sister package of a later range, and never rewrites it or a page's package of one", () => {
@@ -120,9 +130,27 @@ describe('a page whose column the app does not prove', () => {
         const { amountField, warnings } = served(body);
         expect(amountField, door).toBeUndefined();
         expect(unproven(warnings), door).toHaveLength(1);
-        expect(unproven(warnings)[0]).toContain("package 'com.acme.sales': the form on page 'sales_desk' saves no total in 'total'");
+        expect(unproven(warnings)[0]).toContain("package 'com.acme.sales': the form on page 'sales_desk' names no column to sum into 'total'");
         expect(unproven(warnings)[0]).toContain('Set `amountField` to the numeric child column to sum, or delete `totalField`.');
       }
+    }
+  });
+
+  it("is named with the one condition under which its form sums after all: the parent's group that places the lines names the column", () => {
+    const parent = sales({ object: { fieldGroups: [lines] } }).manifest as Bag;
+    const child = billing({ inlineAmountField: 'net' });
+    const second = added('sales_order');
+    const alone = { ...parent, objects: [...parent.objects, ...child.manifest.objects], objectExtensions: second.manifest.objectExtensions };
+    for (const [door, body] of [...doors([{ manifest: parent }, child, second]), ['one package', alone] as [string, Bag]]) {
+      const { amountField, order, warnings } = served(body);
+      expect(amountField, door).toBeUndefined();
+      expect(order.fieldGroups, door).toMatchObject([{ ...lines, amountField: 'net' }]);
+      expect(unproven(warnings), door).toHaveLength(1);
+      const [line] = unproven(warnings) as [string];
+      const condition = line.indexOf("unless the parent's field group that places the lines names one (`amountField`)");
+      expect(condition, door).toBeGreaterThan(-1);
+      // The condition stands before the advice to delete a `totalField` that here works.
+      expect(line.indexOf('delete `totalField`'), door).toBeGreaterThan(condition);
     }
   });
 
