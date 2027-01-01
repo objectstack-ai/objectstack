@@ -3540,8 +3540,7 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * Operators who need the old lenient behaviour opt in explicitly with
    * `OS_ALLOW_DRIVER_CONNECT_FAILURE=1`, which boots in a state that is warned
-   * about loudly rather than assumed. It is not offered when the DEFAULT driver
-   * is the one that failed: `os start` and `os serve` do not start without it.
+   * about loudly rather than assumed.
    */
   init(): Promise<void> {
     // [#29986 codemod] The body moved to `engine-secrets-and-routing.ts` (see `SecretsAndRoutingHost`).

@@ -9,6 +9,8 @@
 // verdict — as a factory-built one.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The source under test imports this lazily; its first load is paid here, during collection.
+import '@objectstack/driver-sql';
 import { createPrebuiltDriverFactory } from '../prebuilt-driver-factory.js';
 import { DatasourceConnectionService } from '../datasource-connection-service.js';
 import type { IDataDriver } from '@objectstack/spec/contracts';
