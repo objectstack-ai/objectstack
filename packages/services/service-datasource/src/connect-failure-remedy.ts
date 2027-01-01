@@ -138,6 +138,21 @@
  * accepted cost is a contributor whose install is stale enough to lack the link
  * itself: they are pointed at the package's install, not at `pnpm install`.
  *
+ * ## The MAIN database is not offered the setting (#47558)
+ *
+ * The generic remedy is right for a datasource the server can start without.
+ * For the `default` one it named a way to start that does not start: with
+ * `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` and the main database down, `os start`
+ * and `os serve` printed the DEGRADED BOOT banner and then stopped at the auth
+ * plugin, which reads `sys_organization` while it starts (a walled posture
+ * stops one plugin later, at the package service). Measured with PostgreSQL,
+ * MySQL and MongoDB. So the refusal for `default` ends on
+ * {@link DEFAULT_CONNECT_FAILURE_REMEDY}, which does not mention the setting.
+ *
+ * The setting itself still works there, because a host that mounts no plugin
+ * reading this database does start; the banner says which hosts do
+ * ({@link defaultDegradedBootConsequence}).
+ *
  * ## Scope: a message branch, nothing else
  *
  * This changes no behaviour. The fail-fast verdict, when it fires, which error
@@ -154,8 +169,9 @@ import {
 } from './default-datasource-driver-factory.js';
 
 /**
- * The remedy for every cause except the unbuilt workspace — a database that is
- * genuinely unreachable, a wrong DSN, a credential that will not resolve.
+ * The remedy, for a datasource other than `default`, for every cause except the
+ * unbuilt workspace — a database that is genuinely unreachable, a wrong DSN, a
+ * credential that will not resolve.
  *
  * **Byte-for-byte the sentence this message has always ended on.** Pinned as a
  * constant rather than left inline so that "the other causes are unchanged" is
@@ -164,6 +180,34 @@ import {
 export const GENERIC_CONNECT_FAILURE_REMEDY =
   `Fix the datasource configuration, or set OS_ALLOW_DRIVER_CONNECT_FAILURE=1 to boot anyway and ` +
   `serve errors until it is reachable.`;
+
+/**
+ * The same, for the `default` datasource: what to check, and no setting. One
+ * that starts a server without its main database is not offered, because
+ * `os start` and `os serve` do not start without it (see the module note).
+ */
+export const DEFAULT_CONNECT_FAILURE_REMEDY =
+  `This is the server's main database. Check that its server is running and can be reached from ` +
+  `this host, and that the address (OS_DATABASE_URL, or the default datasource the project ` +
+  `declares), the database name and the credentials are right, then start again.`;
+
+/**
+ * What the DEGRADED BOOT banner says of a start that goes on without `default`.
+ * ⛔ Not "starting anyway": whether the start finishes depends on the plugins
+ * the host mounts. The later failure is announced here because it names a
+ * plugin and not the database.
+ *
+ * @param until when the datasource comes back, as the banner words it.
+ */
+export function defaultDegradedBootConsequence(cause: unknown, until: string): string {
+  return (
+    `so the start goes on without the main database. Only a host that mounts no plugin reading ` +
+    `that database can finish it: \`os start\` and \`os serve\` mount auth, which does, so they ` +
+    `stop, and a failure to read it reported after this line has this cause. In a host that does ` +
+    `start, nothing this database holds can be read or written ${until} ` +
+    connectFailureRemedy(cause, true)
+  );
+}
 
 /**
  * The remedy when the driver package could not be loaded at all.
@@ -331,11 +375,13 @@ export function isUnbuiltWorkspaceFailure(cause: unknown): boolean {
  * The sentence a fail-fast connect failure ends on, chosen by cause.
  *
  * @param cause the value `connect()`/the factory threw, when there is one.
+ * @param isDefault the datasource is `default`, the server's main database.
  */
-export function connectFailureRemedy(cause: unknown): string {
+export function connectFailureRemedy(cause: unknown, isDefault = false): string {
   const client = missingDriverClient(cause);
   if (client !== undefined) return missingDriverClientRemedy(client);
   const driverPackage = missingOptionalDriverPackage(cause);
   if (driverPackage !== undefined) return missingOptionalDriverPackageRemedy(driverPackage);
-  return isUnbuiltWorkspaceFailure(cause) ? UNBUILT_WORKSPACE_REMEDY : GENERIC_CONNECT_FAILURE_REMEDY;
+  if (isUnbuiltWorkspaceFailure(cause)) return UNBUILT_WORKSPACE_REMEDY;
+  return isDefault ? DEFAULT_CONNECT_FAILURE_REMEDY : GENERIC_CONNECT_FAILURE_REMEDY;
 }

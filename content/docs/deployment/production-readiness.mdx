@@ -194,8 +194,9 @@ unless the kernel registers a shared `cache` service. See the
       **datasource** that objects bind to explicitly (`datasource: 'analytics'`):
       those objects have no fallback, so a misconfigured `analytics` URL fails
       the deploy instead of leaving a server where most pages work and that one
-      subset errors. Setting the flag boots without the database and never
-      reconnects; never set it in production.
+      subset errors. Setting the flag boots without such a datasource and never
+      reconnects, and it does not start a server whose main database is down;
+      never set it in production.
 - [ ] `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` is a **decision**, not a default.
       Package-authored scheduled work — time-triggered flows and packaged
       `defineJob` cron jobs — runs in every posture unless this is `false`, so a

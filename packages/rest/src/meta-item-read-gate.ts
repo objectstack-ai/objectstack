@@ -69,9 +69,12 @@ import type {
     AudienceCaller, Book, DocAudienceReader, ItemTranslationI18n, ResolvedBook, ResolveOptions, ResolverDoc, UnreachedBookDoc,
 } from '@objectstack/spec/system';
 import {
-    PLATFORM_LOCALE_TAGS, deploymentTranslateOptions, itemOwnerPackageId, itemTranslateOptions, platformLocaleTagOf,
-    preferredLocaleFromHeader, readsOwnLanguageOnly, renderOperationMessage, resolveBundleLocale, resolveLocaleAmong,
+    deploymentTranslateOptions, itemOwnerPackageId, itemTranslateOptions,
+    preferredLocaleFromHeader, renderOperationMessage,
 } from '@objectstack/spec/system';
+import {
+    itemTranslationTable, readerLocale, readerTranslationTables, type ReaderI18n, type ReaderTranslationTables,
+} from '@objectstack/types';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { canonicalMetaUrlType, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
@@ -3856,79 +3859,43 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
     return metaTranslationBundlesOf(i18n, undefined, reportFault)?.declared;
 }
 
-/** The two catalogs a metadata read translates from: {@link metaTranslationBundlesOf}. */
-interface MetaTranslationBundles {
-    /** The languages the service reports (`getLocales()`), and no other: a package that declares `i18n` reads these. */
-    readonly declared: any;
-    /** Those, plus the platform language the reader asked for when the service holds it: every other item, and the platform's own text. */
-    readonly platform: any;
-}
-
 /**
  * [#47374] {@link translationBundleOf}'s catalog, and the same one with the
- * reader's PLATFORM language added.
- *
- * `getLocales()` answers the languages the project declares
- * (`i18n.supportedLocales`), and that declaration is about the project's own
- * content. The platform's apps, objects and metadata forms ship translations
- * in every language of the platform locale table, the service holds them, and
- * the Console offers those languages to everyone. Read from the declared
- * languages alone, a person who picked Arabic in a project that declares
- * Chinese and English got the platform's menus in English.
- *
- * The declared catalog stays apart so that a package that declares `i18n`
- * keeps its declaration: a translation it ships in a language it left out is
- * not served for its items ({@link itemBundleOf}).
+ * reader's PLATFORM language added (`readerTranslationTables`,
+ * `@objectstack/types`): read from the declared languages alone, a person who
+ * picked Arabic in a project that declares Chinese and English got the
+ * platform's menus in English. A fault is answered as
+ * {@link translationBundleOf} says.
  */
 function metaTranslationBundlesOf(
     i18n: unknown,
     locale: string | undefined,
     reportFault?: (warning: string) => void,
-): MetaTranslationBundles | undefined {
-    const service: any = i18n;
-    if (!service || typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') {
-        return undefined;
-    }
-    const declared: Record<string, any> = {};
-    let platform = declared;
+): ReaderTranslationTables | undefined {
     try {
-        const locales: string[] = service.getLocales();
-        if (!locales.length) return undefined;
-        for (const code of locales) {
-            const data = service.getTranslations(code);
-            if (data && typeof data === 'object') declared[code] = data;
-        }
-        const tag = locale === undefined ? undefined : resolveLocaleAmong(locale, PLATFORM_LOCALE_TAGS);
-        if (tag !== undefined && !locales.some((code) => platformLocaleTagOf(code) === tag)) {
-            const data = service.getTranslations(tag);
-            if (data && typeof data === 'object' && Object.keys(data).length > 0) platform = { ...declared, [tag]: data };
-        }
+        return readerTranslationTables(i18n as ReaderI18n, locale);
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         logWarn(`[meta] The translations could not be read (${reason}), so labels and descriptions are served untranslated.`);
         reportFault?.(META_TRANSLATION_FAULT_WARNING);
         return undefined;
     }
-    return Object.keys(platform).length ? { declared, platform } : undefined;
 }
 
 /**
  * [#47374] The catalog an item is translated from: the declared languages when
  * the package that owns it declares `i18n`, else the reader's platform language
- * too. The question is {@link metaItemTranslateOptions}'s own
- * (`readsOwnLanguageOnly`, `@objectstack/spec/system`), so an item's catalog
- * and its options cannot come from different owners.
+ * too (`itemTranslationTable`, `@objectstack/types`). The owner is
+ * {@link metaItemTranslateOptions}'s, so an item's catalog and its options
+ * cannot come from different owners.
  */
 function itemBundleOf(
     i18n: unknown,
-    bundles: MetaTranslationBundles | undefined,
+    bundles: ReaderTranslationTables | undefined,
     packagedBase: unknown,
     item: unknown,
 ): any | undefined {
-    if (bundles === undefined) return undefined;
-    return readsOwnLanguageOnly(i18n as ItemTranslationI18n, itemOwnerPackageId(packagedBase, item))
-        ? bundles.platform
-        : bundles.declared;
+    return itemTranslationTable(i18n as ReaderI18n, bundles, itemOwnerPackageId(packagedBase, item));
 }
 
 /**
@@ -3945,7 +3912,7 @@ function itemBundleOf(
  * ITEM's options are {@link metaItemTranslateOptions}.
  *
  * [#36466] `locale` is the request's tag NEGOTIATED against the locales the
- * service holds ({@link negotiatedTranslationLocale}), the tag the server-side
+ * service holds (`readerLocale`, `@objectstack/types`), the tag the server-side
  * readers hand the same translators (objectql's `negotiatedMessageLocale`,
  * plugin-approvals' `negotiatedReaderLocale`). Handed the raw tag, an `en-US`
  * request in a deployment authored in `en` that holds an `en` pack was not the
@@ -3953,7 +3920,7 @@ function itemBundleOf(
  * where those readers name the same object `Account`.
  */
 export function metaTranslateOptions(i18n: unknown, locale: string): ResolveOptions {
-    return deploymentTranslateOptions(i18n as ItemTranslationI18n, negotiatedTranslationLocale(i18n, locale));
+    return deploymentTranslateOptions(i18n as ItemTranslationI18n, readerLocale(i18n as ReaderI18n, locale));
 }
 
 /**
@@ -3972,47 +3939,9 @@ export function metaItemTranslateOptions(
 ): ResolveOptions {
     return itemTranslateOptions(
         i18n as ItemTranslationI18n,
-        negotiatedTranslationLocale(i18n, locale),
+        readerLocale(i18n as ReaderI18n, locale),
         itemOwnerPackageId(packagedBase, item),
     );
-}
-
-/**
- * [#36466] The locale `service` can ANSWER in, for the tag the request asked
- * for: `resolveBundleLocale` (`@objectstack/spec/system`, the platform's one
- * locale ladder) over what `getLocales()` reports — the question objectql's
- * `negotiatedMessageLocale` and plugin-approvals' `negotiatedReaderLocale` ask,
- * over the same set. ⛔ No rule of its own: neither of those is reachable from
- * this package without a new export, so only the offered-set plumbing is
- * repeated here.
- *
- * The requested tag passes through untouched when there is nothing to
- * negotiate against (no service, no `getLocales`, a throwing, empty or
- * non-array answer, or no match), so a request for a locale the deployment
- * holds no pack for still walks the declared chain to the default locale.
- *
- * [#47374] It passes through too when it names one platform language and the
- * match another: `zh-Hant` in a project that declares `zh-Hans`. The ladder
- * still finds the project's Simplified text for it, and the platform's own
- * text and columns answer in Traditional Chinese.
- */
-function negotiatedTranslationLocale(service: any, requested: string): string {
-    if (!service || typeof service.getLocales !== 'function') return requested;
-    let available: unknown;
-    try {
-        available = service.getLocales();
-    } catch {
-        // `translationBundleOf` reports the same fault; the request's tag stands.
-        return requested;
-    }
-    if (!Array.isArray(available) || available.length === 0) return requested;
-    const offered: Record<string, true> = {};
-    for (const code of available) {
-        if (typeof code === 'string' && code.length > 0) offered[code] = true;
-    }
-    const negotiated = resolveBundleLocale(offered, requested) ?? requested;
-    const tag = platformLocaleTagOf(requested);
-    return tag !== undefined && platformLocaleTagOf(negotiated) !== tag ? requested : negotiated;
 }
 
 /**

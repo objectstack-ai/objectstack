@@ -13,7 +13,8 @@
  *    the writer reads, so with two organizations a unit outside the writer's
  *    reach answers as an unknown one (the second block below).
  *  - A unit with members, or a company that owns records, is not deleted; switching it
- *    off works and leaves both in place.
+ *    off works and leaves both in place. A unit that is still somebody's primary one
+ *    says so, in the reader's language, and names the people.
  *
  * The rules themselves, on every write shape, are pinned on a real engine in
  * `packages/plugins/plugin-sharing/src/business-unit-member-write-rules.test.ts`.
@@ -84,6 +85,23 @@ describe('department membership rules and unit deletion over HTTP', () => {
     expect(text).toContain('VALIDATION_FAILED');
     expect(text).toContain('business_unit_id');
     expect(text).toContain('Rules Closed');
+  });
+
+  it("a unit that is still somebody's primary one answers 409 on delete, naming the people in the reader's language", async () => {
+    // The case above left South the person's primary unit.
+    expect(await projected()).toBe(units.South);
+    const name = (await ql.findOne('sys_user', { where: { id: userId }, context: SYS }))?.name as string;
+    const res = await stack.api(`${UNIT}/${units.South}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${admin}`, 'Accept-Language': 'zh-CN' },
+    });
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(409);
+    expect(body).toMatchObject({ code: 'DELETE_RESTRICTED', dependentObject: 'sys_user', dependentCount: 1 });
+    expect(body.error).toContain(name);
+    expect(body.error).toContain('主属业务单元');
+    expect(await projected()).toBe(units.South);
+    expect((await ql.find('sys_business_unit', { where: { id: units.South }, context: SYS })).length).toBe(1);
   });
 
   it('a unit with members, and a company that owns records, answer 409 on delete; both can be switched off', async () => {

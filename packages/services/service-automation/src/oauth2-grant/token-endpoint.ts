@@ -73,7 +73,7 @@ export interface OAuth2TokenRequest {
     readonly params: Readonly<Record<string, string>>;
     /** Per-request deadline in ms (the instance's `requestTimeoutMs`, else {@link DEFAULT_TOKEN_TIMEOUT_MS}). */
     readonly timeoutMs?: number;
-    /** The transport, for tests. Default the global `fetch`. */
+    /** The transport: the host's `connectorAuthFetch`, or a test's. Default the global `fetch`. */
     readonly fetch?: typeof fetch;
     /** The clock, for tests. Default `Date.now`. */
     readonly now?: () => number;

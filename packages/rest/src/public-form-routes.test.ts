@@ -820,6 +820,25 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     });
 
     it.each([
+      ['A: declares en, reads German', ['en'], 'de', 'Bitte ausfüllen: {{label}}'],
+      ['B: declares en and zh-Hans, reads Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '請填寫{{label}}'],
+      ['CONTROL: declares en and zh-Hans, reads zh-Hans', ['en', 'zh-Hans'], 'zh-Hans', '请填写{{label}}'],
+    ])('[#47514] a sentence the platform holds in a language the project does not declare. %s', async (_case, declared, header, wanted) => {
+      const held: Record<string, string> = {
+        en: OVERRIDE_EN, 'zh-Hans': '请填写{{label}}', 'zh-Hant': '請填寫{{label}}', de: 'Bitte ausfüllen: {{label}}',
+      };
+      const service = {
+        ...i18n,
+        t: (key: string, locale: string) => (key === 'validation.field.required' ? (held[locale] ?? held.en) : key),
+        getLocales: () => declared,
+        getTranslations: (locale: string) => (held[locale] ? { validation: { field: { required: held[locale] } } } : {}),
+        getDefaultLocale: () => 'en',
+      };
+      const { res } = await submitServed(header, refusing, {}, service);
+      expect(messagesOf(res.body).subject, JSON.stringify(res.body)).toBe(fill(wanted));
+    });
+
+    it.each([
       ['a malformed', 'zh_CN!'],
       ['an overlong', 'zh-CN-abcdefgh-abcdefgh-abcdefgh-abcd'],
     ])('%s visitor locale falls back to the deployment default', async (_kind, header) => {

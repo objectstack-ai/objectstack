@@ -634,13 +634,13 @@ describe('[#26950] a predicate update or delete hands recomputeSummaries its mat
     expect(log.map((e) => `${e.op} ${e.object}`)).toEqual(['updateMany plain', 'deleteMany plain']);
   });
 
-  // [#46464] A row that moves is read once more, right before the write: its parent can be another by then.
-  it('a predicate update that moves rows reads only the FK columns, twice, and recomputes the old and the new parent', async () => {
+  // [#46464][#46847] Right before the write: the parent of a row can be another by then.
+  it('a predicate update that moves rows reads only the FK columns, once, and recomputes the old and the new parent', async () => {
     const { a, b } = await seed();
     expect(await engine.update('inv_line', { inv: b }, { where: { grp: 'x' }, multi: true })).toBe(2);
 
     const reads = readsBeforeWrite('inv_line');
-    expect(reads.map((e) => e.ast.fields)).toEqual([['inv'], ['id', 'inv']]);
+    expect(reads.map((e) => e.ast.fields)).toEqual([['id', 'inv']]);
     for (const read of reads) expect(read.ast.where).toEqual({ grp: 'x' });
     expect(parent(a)).toMatchObject({ line_total: 0, line_count: 0 });
     expect(parent(b)).toMatchObject({ line_total: 47, line_count: 3 });
@@ -652,33 +652,35 @@ describe('[#26950] a predicate update or delete hands recomputeSummaries its mat
 
     const reads = readsBeforeWrite('inv_line');
     expect(reads).toHaveLength(1);
-    expect(reads[0].ast.fields).toEqual(['inv']);
+    expect(reads[0].ast.fields).toEqual(['id', 'inv']);
     expect(parent(a)).toMatchObject({ line_total: 0, line_count: 0 });
     expect(parent(b)).toMatchObject({ line_total: 5, line_count: 1 });
   });
 
-  it('reuses the matched-row read the per-row hooks already made: no second read, but for rows that move', async () => {
+  // [#46847] This driver holds no rows, so nothing else reads them at the write. Where rows are locked
+  // the locked read brings the keys (`summary-moved-parent-46464.test.ts`).
+  it('reads the keys again at the write where the per-row hooks had the rows read: a parent can be another by then', async () => {
     const { a, b } = await seed();
     engine.registerHook('afterUpdate', () => {}, { object: 'inv_line' } as any);
     engine.registerHook('afterDelete', () => {}, { object: 'inv_line' } as any);
 
     await engine.update('inv_line', { amount: 7 }, { where: { grp: 'x' }, multi: true });
-    expect(readsBeforeWrite('inv_line'), 'update: the hooks\' one read').toHaveLength(1);
+    expect(readsBeforeWrite('inv_line'), 'update: the hooks\' read, and the one at the write').toHaveLength(2);
     expect(parent(a)).toMatchObject({ line_total: 14, line_count: 2 });
 
     log.length = 0;
     await engine.update('inv_line', { inv: b }, { where: { grp: 'x' }, multi: true });
-    expect(readsBeforeWrite('inv_line'), 'update: the hooks\' read, and the one of a move').toHaveLength(2);
+    expect(readsBeforeWrite('inv_line'), 'update: the hooks\' read, and the one at the write').toHaveLength(2);
     expect(parent(a)).toMatchObject({ line_count: 0 });
     expect(parent(b)).toMatchObject({ line_count: 3 });
 
     log.length = 0;
     await engine.delete('inv_line', { where: { inv: b }, multi: true });
-    expect(readsBeforeWrite('inv_line'), 'delete: the hooks\' one read').toHaveLength(1);
+    expect(readsBeforeWrite('inv_line'), 'delete: the hooks\' read, and the one at the write').toHaveLength(2);
     expect(parent(b)).toMatchObject({ line_total: 0, line_count: 0 });
   });
 
-  it('a delete that runs the referential walk carries the FK columns on the walk\'s own id read', async () => {
+  it('a delete that runs the referential walk carries the FK columns on the walk\'s own id read, and reads them again at the statement where no row is held', async () => {
     engine.registry.registerObject({
       name: 'inv_note',
       fields: { line: { type: 'lookup', reference: 'inv_line' } },
@@ -686,7 +688,7 @@ describe('[#26950] a predicate update or delete hands recomputeSummaries its mat
     const { a } = await seed();
     expect(await engine.delete('inv_line', { where: { grp: 'x' }, multi: true })).toBe(2);
 
-    expect(readsBeforeWrite('inv_line').map((e) => e.ast.fields)).toEqual([['id', 'inv']]);
+    expect(readsBeforeWrite('inv_line').map((e) => e.ast.fields)).toEqual([['id', 'inv'], ['id', 'inv']]);
     expect(parent(a)).toMatchObject({ line_total: 0, line_count: 0 });
   });
 

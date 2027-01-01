@@ -52,7 +52,11 @@ describe('[#44884] the compiled statement', () => {
     expect(bare).toBe(`select * from ${CHILD} where parent in (select id from ${PARENT} where owner = ?)`);
   });
 
-  it.each([['varchar', 'varchar'], ['binary', 'binary']])('mysql: a %s lookup beside a %s key is compiled as before', async (child, parent) => {
+  it.each([
+    ['varchar', 'varchar'], ['binary', 'binary'],
+    // Bytes of any width are compared with bytes as they are, so neither column is wrapped.
+    ['varbinary', 'binary'], ['binary', 'varbinary'], ['varbinary', 'varchar'], ['varchar', 'varbinary'],
+  ])('mysql: a %s lookup beside a %s key is compiled as before', async (child, parent) => {
     expect(await compiled('mysql2', { child, parent })).toBe(await compiled('mysql2'));
   });
 
@@ -97,7 +101,7 @@ declareDialectCell(MYSQL_CELL, 'a uuid lookup kept as text beside a key kept as 
       await knex.raw(`create table ${TEXTS} (id varchar(64) primary key, owner varchar(20), title varchar(20))`);
       await knex.raw(`create table ${OF_BYTES} (id varchar(64) primary key, parent varchar(64) collate utf8mb4_bin, title varchar(20), key (parent))`);
       await knex.raw(`create table ${OF_TEXTS} (id int primary key, parent binary(16), title varchar(20), key (parent))`);
-      await knex.raw(`create table ${ANY_BYTES} (id int primary key, parent varbinary(16), title varchar(20))`);
+      await knex.raw(`create table ${ANY_BYTES} (id int primary key, parent varbinary(16), title varchar(20), key (parent))`);
 
       const object = (name: string, fields: object, external: object = {}) =>
         driver.registerExternalObject({ name, external: { remoteName: name, ...external }, fields } as never);
@@ -186,6 +190,23 @@ declareDialectCell(MYSQL_CELL, 'a uuid lookup kept as text beside a key kept as 
 
     it('a VARBINARY(16) lookup of a key kept as bytes answers as it did', async () => {
       expect(await titles(ANY_BYTES, { parent: readable(BYTES) })).toEqual(['a', 'c']);
+    });
+
+    it('that lookup is found by its index', async () => {
+      // Enough rows that reading the whole table costs more than the index.
+      await knex(ANY_BYTES).insert(Array.from({ length: 500 }, (_, i) => ({ id: 100 + i, parent: hex(`eeeeeeee-0000-4000-8000-${String(i).padStart(12, '0')}`), title: 'filler' })));
+      await knex.raw(`analyze table ${ANY_BYTES}, ${BYTES}`);
+      const statements: Array<{ sql: string; bindings: unknown[] }> = [];
+      const note = (query: { sql: string; bindings: unknown[] }): void => void statements.push(query);
+      knex.on('query', note);
+      try {
+        expect(await titles(ANY_BYTES, { parent: readable(BYTES) })).toEqual(['a', 'c']);
+      } finally {
+        knex.removeListener('query', note);
+      }
+      const read = statements.find(({ sql }) => sql.includes(`from \`${ANY_BYTES}\``))!;
+      const [plan] = (await knex.raw(`explain ${read.sql}`, read.bindings as never)) as unknown as [Array<{ table: string; type: string; key: string | null }>];
+      expect(plan.find(({ table }) => table === ANY_BYTES)).toMatchObject({ type: 'ref', key: 'parent' });
     });
   });
 });

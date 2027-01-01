@@ -78,9 +78,18 @@ describe('ObjectQL.init() — driver connect fail-fast (framework#3741)', () => 
     expect(err.message).toContain('2 of 3');
     expect(err.message).toContain('sql: connect ECONNREFUSED 127.0.0.1:5432');
     expect(err.message).toContain('mongodb: multi-tenant mode is not supported');
-    expect(err.message).toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE=1');
+    // The default driver is among them, so no setting is offered (#47558).
+    expect(err.message).not.toContain(ENV);
     // First failure is reachable as `cause` for DEBUG / structured logging.
     expect((err.cause as Error)?.message).toBe('connect ECONNREFUSED 127.0.0.1:5432');
+  });
+
+  it('offers the setting when only a driver other than the default one failed', async () => {
+    const engine = new ObjectQL();
+    engine.registerDriver(ok('sql'), true);
+    engine.registerDriver(fails('warehouse', 'down'));
+    const err = await engine.init().then(() => undefined, (e: Error) => e);
+    expect(err!.message).toContain(`${ENV}=1`);
   });
 
   it('lets a driver veto boot by throwing a semantic (non-network) error from connect()', async () => {
@@ -136,6 +145,21 @@ describe('ObjectQL.init() — driver connect fail-fast (framework#3741)', () => 
     // the client reconnects on its own, but nothing re-runs the DDL (#3759).
     expect(warned).toContain('SKIPPED FOR GOOD');
     expect(warned).toContain('sql');
+    // The default driver is down, so the banner promises no start (#47558).
+    expect(warned).not.toContain('starting anyway');
+  });
+
+  it('the banner says "starting anyway" when only a driver other than the default one is down', async () => {
+    process.env[ENV] = '1';
+    const warnings: string[] = [];
+    const engine = new ObjectQL({
+      logger: { debug() {}, info() {}, error() {}, warn: (msg: string) => { warnings.push(msg); } },
+    } as any);
+    engine.registerDriver(ok('sql'), true);
+    engine.registerDriver(fails('warehouse', 'down'));
+
+    await expect(engine.init()).resolves.toBeUndefined();
+    expect(warnings.join('\n')).toContain('starting anyway');
   });
 
   it('repeats the degraded banner on stderr, which the operator log level cannot filter away', async () => {

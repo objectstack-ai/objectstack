@@ -16,8 +16,8 @@
  * `options` of each field, with the translation bundle laid over them by
  * `translateObject` (`@objectstack/spec/system`) — the function behind
  * `GET /meta/object/:name`, whose answer the console's select control renders.
- * The bundle is built from the i18n service exactly as the metadata route
- * builds it, and the same locale options go with it. So the label a formula
+ * The bundle and the locale options are the metadata route's own
+ * (`readerTranslation`, `@objectstack/types`). So the label a formula
  * prints is the label the select control shows the same reader, field-level
  * entry first and a shared picklist's entry after it, by construction rather
  * than by a second lookup that agrees today. ⛔ No key is spelled here.
@@ -44,12 +44,8 @@
  * source scan per formula and nothing else.
  */
 
-import {
-  objectTranslateOptions,
-  translateObject,
-  type ObjectFieldLike,
-  type TranslationBundle,
-} from '@objectstack/spec/system';
+import { translateObject, type ObjectFieldLike } from '@objectstack/spec/system';
+import { readerTranslation } from '@objectstack/types';
 import { declaresOptions, type EvalOptionLabels } from '@objectstack/formula';
 
 /** The slice of `II18nService` the labels are translated through — what the metadata route reads. */
@@ -60,6 +56,8 @@ export interface OptionLabelI18n {
   getDefaultLocale?: () => string | undefined;
   /** [#33634] The declared `i18n.sourceLocale`; read before `getDefaultLocale` as the authored language. */
   getSourceLocale?: () => string | undefined;
+  /** [#43800] Whether the package that owns the object declared its language. */
+  getPackageSourceLocale?: (packageId: string) => string | undefined;
 }
 
 /** The slice of a formula plan entry this module reads: its expression. */
@@ -113,20 +111,6 @@ function labelMap(fields: Record<string, ObjectFieldLike> | ObjectFieldLike[] | 
 }
 
 /**
- * The bundle the metadata route translates with — every locale the service
- * holds, keyed by locale — or `undefined` when the service holds none.
- */
-function bundleOf(i18n: OptionLabelI18n): TranslationBundle | undefined {
-  if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
-  const bundle: Record<string, unknown> = {};
-  for (const locale of i18n.getLocales()) {
-    const data = i18n.getTranslations(locale);
-    if (data && typeof data === 'object') bundle[locale] = data;
-  }
-  return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
-}
-
-/**
  * The DECLARED option labels of `schema` — what a stored expression's
  * `label()` reads — or `undefined` when no formula of `plan` calls `label()`.
  */
@@ -163,9 +147,9 @@ export function readerOptionLabels(
   const name = (schema as { name?: unknown } | undefined)?.name;
   if (!locale || !i18n || typeof name !== 'string' || Object.keys(fields).length === 0) return labelMap(fields);
   try {
-    const bundle = bundleOf(i18n);
-    if (!bundle) return labelMap(fields);
-    const translated = translateObject({ name, fields }, bundle, objectTranslateOptions(i18n, locale, registry, name, schema));
+    const translation = readerTranslation(i18n, locale)?.forObject(registry, name, schema);
+    if (!translation?.bundle) return labelMap(fields);
+    const translated = translateObject({ name, fields }, translation.bundle, translation.options);
     return labelMap(translated.fields);
   } catch {
     return labelMap(fields);

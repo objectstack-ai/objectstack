@@ -648,6 +648,7 @@ instead depends on the action's `type`:
 |:---|:---|
 | A static request body for `type: 'api'` | `bodyExtra: { name: '{{page.inquiryName}}' }` — merged last, `{{page.<var>}}` tokens resolved by the runtime |
 | A value to interpolate into a `type: 'url'` `target` | Put it in the `target` string itself. `${param.X}` interpolates a value the params **dialog** collected; `${ctx.X}` one from the action context |
+| A name for the file an export link downloads | `fileNamePrefix` in the `target` of a `type: 'url'` action: `/api/v1/data/invoice_line/export?fileNamePrefix=Bills%202026-11` ([the name of the file](/docs/api/data-api#the-name-of-the-file)) |
 | A new tab for `type: 'url'` | `openIn: 'new-tab'` (for an *async* handler that redirects, use `opensInNewTab` instead) |
 
 There is no object form of `params` on a url action to migrate to: the two

@@ -14,7 +14,7 @@
  *    Localization setting somebody set, else the app's `i18n.defaultLocale`
  *    (parameter 3) — the reading the flow record write's text field uses;
  *  - the translated sentence first, `hooks.<hook>.texts.<key>.message` through
- *    the `i18n` service, negotiated by `resolveBundleLocale`; then its `{{ }}`
+ *    the `i18n` service, negotiated by `readerTextLocale`; then its `{{ }}`
  *    holes are filled from `params` through the formula template engine, the
  *    one a declared refusal is filled with (parameter 1). A translation whose
  *    holes do not render is dropped for the declared `message`, filled;
@@ -63,9 +63,9 @@ import type { Hook } from '@objectstack/spec/data';
 import { undeclaredActionTextAtRun, undeclaredHookTextAtRun } from '@objectstack/spec/data';
 import { actionTextMessageKey, hookTextMessageKey, itemOwnerPackageId, readItemTranslation } from '@objectstack/spec/system';
 import { readCallerTextLocale, readOrganizationTextLocale } from '@objectstack/core';
+import { readerTextLocale } from '@objectstack/types';
 import {
   actionOwnObject,
-  negotiatedLocale,
   renderHookTemplate,
   type HookRefusalI18nService,
   type HookRefusalI18nSource,
@@ -157,7 +157,8 @@ function pickTranslatedText(
   if (!service || typeof service.t !== 'function') return undefined;
   const translationKey = owner.messageKey(key);
   try {
-    const translated = readItemTranslation(service, translationKey, negotiatedLocale(service, locale), owner.packageId ?? i18n?.packageId);
+    const packageId = owner.packageId ?? i18n?.packageId;
+    const translated = readItemTranslation(service, translationKey, readerTextLocale(service, translationKey, locale, packageId), packageId);
     if (translated !== undefined && translated.trim().length > 0) return translated;
   } catch (err: unknown) {
     logger?.warn?.(

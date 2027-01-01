@@ -25,6 +25,12 @@ export default withSharedTestLimits(defineConfig({
         find: /^@objectstack\/metadata-protocol$/,
         replacement: path.resolve(__dirname, '../../metadata-protocol/src/index.ts'),
       },
+      // [#47514] `option-label-table.ts` builds its labels with
+      // `readerTranslation`, so its tests read that function from this checkout.
+      {
+        find: /^@objectstack\/types$/,
+        replacement: path.resolve(__dirname, '../../types/src/index.ts'),
+      },
     ],
   },
   test: {

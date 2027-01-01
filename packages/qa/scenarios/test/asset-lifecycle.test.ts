@@ -28,6 +28,7 @@ import {
   type SeedRow,
   type Truth,
 } from '../src/index.js';
+import { gradeCardAnswer, gradePersonaGrants, readArtifactFacts } from '../src/score/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CARD = resolve(HERE, '../../../../docs/qa/scenarios/asset_lifecycle.json');
@@ -260,6 +261,45 @@ describe('scenario card asset_lifecycle (docs/qa/scenarios/asset_lifecycle.json)
     const serials = new Set(seed.asset.map((a) => a.serial_no));
     for (const s of ['MN-26201', 'MN-26202', 'MN-26203']) expect(serials.has(s), s).toBe(false);
     expect(seed.checkout.some((c) => c.employee === 'e03' && c.checked_out_on === '2026-10-31')).toBe(false);
+  });
+
+  it('leaves the manager\'s scrap decision to the run when the build withholds the update and declares its route, and fails a build that declares none', () => {
+    const verdict = (actions: string[], allowEdit: boolean) =>
+      gradePersonaGrants(
+        readArtifactFacts({
+          objects: [{ name: 'disposal_request', fields: {}, actions: actions.map((name) => ({ name })) }],
+          permissions: [{ name: 'dept_manager', objects: { disposal_request: { allowRead: true, allowEdit } } }],
+        }),
+        card,
+      ).find((c) => c.check === 'persona-grant:dept_manager:disposal_request:update')!;
+    const routed = verdict(['decide_scrap_request'], false);
+    expect(routed.pass).toBe(false);
+    expect(routed.notMeasured).toContain('operation manager_approves_scrap through decide_scrap_request');
+    // The verb withheld with no route, or with another action of the card only, is still a failed grant.
+    for (const actions of [[], ['request_scrap', 'dispose_asset']]) {
+      expect(verdict(actions, false), actions.join()).toMatchObject({ pass: false });
+      expect(verdict(actions, false).notMeasured, actions.join()).toBeUndefined();
+    }
+    expect(verdict([], true)).toMatchObject({ pass: true });
+  });
+
+  it('asks open_repairs_by_department for both statuses its truth counts, in both languages, and fails a count of one of them', () => {
+    const q = card.run.questions.find((x) => x.id === 'open_repairs_by_department')!;
+    expect(q.truth).toMatchObject({ filter: [{ field: 'status', op: 'in', value: ['open', 'in_progress'] }] });
+    expect(q.ask.en).toMatch(/\bopen\b.*\bin-progress\b/);
+    expect(q.ask.zh).toMatch(/待修.*维修中/);
+
+    const assets = byId(seed.asset);
+    const departments = byId(seed.department);
+    const reply = (statuses: string[]) =>
+      [...departments.values()]
+        .map((d) => `- ${d.name}: ${seed.repair_order.filter((r) => statuses.includes(String(r.status)) && assets.get(String(r.asset))!.department === d.id).length}`)
+        .join('\n');
+    const graded = (statuses: string[]) =>
+      gradeCardAnswer(loaded, { question: q.id, turn: { replyText: reply(statuses), toolCalls: [] } }).correct;
+    expect(graded(['open', 'in_progress'])).toBe(true);
+    expect(graded(['open'])).toBe(false);
+    expect(graded(['in_progress'])).toBe(false);
   });
 
   it('a deliberately wrong seed cell in a fixture copy is red against the pins', () => {

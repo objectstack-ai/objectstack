@@ -51,6 +51,15 @@ const TRIGGER: Partial<Record<DialectId, string[]>> = {
   mysql: ['CREATE TRIGGER g46593 BEFORE INSERT ON t46593_plain FOR EACH ROW SET NEW.key_col = 7'],
 };
 
+/** One that runs once the row is stored, so it can set no key. */
+const AFTER_TRIGGER: Partial<Record<DialectId, string[]>> = {
+  pg: [
+    'CREATE OR REPLACE FUNCTION f46593_after() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
+    'CREATE TRIGGER g46593_after AFTER INSERT ON t46593_plain FOR EACH ROW EXECUTE FUNCTION f46593_after()',
+  ],
+  mysql: ['CREATE TRIGGER g46593_after AFTER INSERT ON t46593_plain FOR EACH ROW SET @os46593 = NEW.key_col'],
+};
+
 for (const dialect of DIALECT_CELLS) {
   declareDialectCell(dialect, '[#46593] who makes a new key', (cell) => {
     describe(`[#46593] who makes a new key: ${cell.label}`, { timeout: LIVE_CELL_TIMEOUT_MS }, () => {
@@ -76,6 +85,11 @@ for (const dialect of DIALECT_CELLS) {
       it('the introspection says it of a key of one column, and of no other table', async () => {
         const said = Object.fromEntries(Object.entries(KEYS[cell.id]).map(([shape, [, maker]]) => [shape, maker]));
         expect(await makers()).toEqual({ ...said, two: undefined, nothing: undefined });
+      });
+
+      it.runIf(AFTER_TRIGGER[cell.id])('a trigger that runs after the row is stored makes no key', async () => {
+        for (const statement of AFTER_TRIGGER[cell.id]!) await driver.getKnex().raw(statement);
+        expect((await makers()).plain).toBe('none');
       });
 
       // [#47223] Nor what a trigger made, though the trigger sets it.

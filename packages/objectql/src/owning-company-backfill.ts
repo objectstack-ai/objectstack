@@ -120,7 +120,7 @@ export const OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE =
 /** What both runs add where a record holds a value in a source lookup whose object is not registered: the lookups, as `object.field (target)`. */
 function passedOverSourcesNote(lookups: Iterable<string>): string {
   return `Not asked for a company, because the object is not loaded here: ${[...lookups].sort().join(', ')}. `
-    + 'A record with a value there takes the company of its next source document or of its owner, and --apply writes that for good.';
+    + 'A record with a value there can take the company of its next source document or of its owner, and --apply writes that for good.';
 }
 
 /** The engine surface the run needs. */
