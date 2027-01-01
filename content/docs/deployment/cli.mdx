@@ -359,7 +359,9 @@ forever.
 Starts the ObjectStack server with automatic plugin discovery:
 
 - Auto-loads **ObjectQL Engine** when objects are defined
-- Auto-loads **InMemory Driver** in dev mode
+- Auto-loads the **database driver** when the config registers none: the one
+  `OS_DATABASE_DRIVER` / `OS_DATABASE_URL` name, or SQLite in development.
+  A production start with no database named loads none
 - Auto-loads **App Plugin** for metadata
 - Auto-loads **Hono HTTP Server** for REST APIs
 - Auto-loads the **`auth` tier** plugins (`@objectstack/plugin-auth`,
@@ -5554,8 +5556,8 @@ the command prints that order too, and never re-sorts what the read answered.
 - **Menu entries in other apps travel.** The entries an installed app adds to
   another app's menu (`navigationContributions`) are in the file as the
   exporting account is served them: a caller without `manage_metadata` carries
-  only the entries that account's own menu would show, and nothing in the file
-  marks one it lacks. A managed install adds them to the same app. If that app
+  only the entries that account's own menu would show, and the `leftOut` list
+  says that entries are missing. A managed install adds them to the same app. If that app
   is not installed on the target, the install does not say so; the entries show
   once it is. An unmanaged install refuses an app that has such entries.
 - **A customization package keeps some work for you.** A `.custom` package names
@@ -5571,11 +5573,13 @@ the command prints that order too, and never re-sorts what the read answered.
 - **Who can export.** The same callers who can read a single package's export:
   `studio.access` or `setup.access`. Each item comes as its own read serves it to
   that caller, so export with an account that also holds `manage_metadata`: it
-  gets every skill and every app whole. Without `manage_metadata`, an app leaves
-  with the menu that caller is served, and nothing in the file marks an entry
-  that menu lacks; without `studio.access` as well, a skill leaves without its
-  `instructions`. An item the caller may not open is not in the file; the
-  `leftOut` list counts it under the reason `not_readable`.
+  gets every item whole. Without `manage_metadata`, an app leaves
+  with the menu that caller is served; without `studio.access` as well, a skill leaves without its
+  `instructions`, and an action, a hook, a job or a script step of a flow without its code. The
+  `leftOut` list names each such item under the reason `served_in_part`, and the command says that
+  the package is not complete. An item the caller may not open is not in the file; the
+  `leftOut` list counts it under the reason `not_readable`. A file from an older version does not
+  say which items it holds in part.
 
 **Options:**
 

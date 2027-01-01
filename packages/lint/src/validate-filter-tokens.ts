@@ -9,6 +9,7 @@ import {
 
 import { scanForFilters, walkAuthoredFilters, type AuthoredFilter, type FilterSurface } from './filter-walk.js';
 import { recordsOf } from './object-graph.js';
+import { walkPageComponents } from './page-walk.js';
 import { subjectCollection } from './subject-reads.js';
 
 /**
@@ -95,6 +96,17 @@ import { subjectCollection } from './subject-reads.js';
  * label, and deliberately holds no judgement about the item it came from.
  * The page loop spells the path and label exactly as the walk does, and a test
  * holds the two equal.
+ *
+ * ## `${event.NAME}` — valid in an object chart's `drillDown.filter` only
+ *
+ * A click on a chart segment fills these itself, before any query is sent
+ * (`computeDrillFilter` in `ui/packages/core/src/utils/drill-down.ts`), so the
+ * engine never sees them. The position is one: `properties.drillDown.filter` of
+ * an `object-chart` component on a page ({@link chartDrillFilterPaths}). The
+ * spelling is one too, the whole string `${event.NAME}` with a name of
+ * {@link CHART_CLICK_NAMES}: `{event.category}` is not filled, and a pivot's
+ * names (`rowKey`, `colKey`) are on no chart click. Every other filter refuses
+ * all of them, the chart's own `filter` included.
  */
 
 /**
@@ -158,6 +170,34 @@ interface RecordScope {
   readonly recordInContext: boolean;
   /** e.g. `a dashboard`, `a page of type "list"`. Unused when a record is in context. */
   readonly surface: string;
+  /** Whether the filter is an object chart's `drillDown.filter`, which a click fills. */
+  readonly chartClick?: boolean;
+}
+
+/**
+ * What a click on a chart segment carries, by the names `ChartDrillDownSchema.filter`
+ * documents. Not every click carries every one: a funnel stage names no series.
+ */
+const CHART_CLICK_NAMES = ['category', 'categoryLabel', 'series', 'seriesLabel', 'value'] as const;
+
+const CHART_CLICK_VALUES: ReadonlySet<string> = new Set(CHART_CLICK_NAMES.map((name) => `\${event.${name}}`));
+
+const CHART_CLICK_LIST = [...CHART_CLICK_VALUES].join(', ');
+
+/** The spelling the drill fills: with a name no click carries, it compares with nothing. */
+const CLICK_VALUE_RE = /^\$\{event\.[a-zA-Z0-9_]+\}$/;
+
+/**
+ * The config paths of a page's object-chart drill filters, where a click's own
+ * values resolve. Paths, not the filter objects: one object written in two
+ * places is two positions, and only one of them may be a drill filter.
+ */
+function chartDrillFilterPaths(page: AnyRec, pagePath: string): ReadonlySet<string> {
+  return new Set(
+    walkPageComponents(page, pagePath)
+      .filter(({ component }) => component.type === 'object-chart')
+      .map(({ path }) => `${path}.properties.drillDown.filter`),
+  );
 }
 
 /** `PageSchema.type`'s default: a record page. */
@@ -230,6 +270,7 @@ function walkFilterValues(
   if (node === null || node === undefined) return;
 
   if (typeof node === 'string') {
+    if (scope.chartClick && CHART_CLICK_VALUES.has(node)) return;
     const cls = classifyFilterToken(node);
     if (cls?.kind === 'record-context' && !scope.recordInContext) {
       out.push(recordContextFinding(node, cls.token, path, where, scope));
@@ -240,16 +281,20 @@ function walkFilterValues(
         rule: FILTER_TOKEN_UNKNOWN,
         where,
         path,
-        message:
-          `Filter value "${node}" is not a resolvable placeholder. The data engine refuses a ` +
-          `query that carries it (\`FILTER_TOKEN_UNKNOWN\`, 400), so the surface never shows ` +
-          `the data the filter meant.`,
+        message: scope.chartClick && CLICK_VALUE_RE.test(node)
+          ? `Filter value "${node}" names nothing a chart click carries, so the condition has ` +
+            `nothing to compare with and the drilled list is not the one the filter meant.`
+          : `Filter value "${node}" is not a resolvable placeholder. The data engine refuses a ` +
+            `query that carries it (\`FILTER_TOKEN_UNKNOWN\`, 400), so the surface never shows ` +
+            `the data the filter meant.`,
         hint: suggestion && isRecordContextToken(suggestion)
           ? `Did you mean "{${suggestion}}"? It resolves only in a filter on a component of a ` +
             `\`type: 'record'\` page, to the id of the record in view.`
           : suggestion
           ? `Did you mean "{${suggestion}}"? Context tokens are {${KNOWN_LIST}}; ` +
             `time-based values use date macros such as {today}, or the week key {current_iso_week}.`
+          : scope.chartClick
+          ? `Write the clicked value as one of ${CHART_CLICK_LIST}, or use a context token or a date macro.`
           // [#22161] One remedy line; the three vocabularies in full, and why a
           // literal shaped like a placeholder cannot be filtered on, are
           // `os explain filter-token-unknown`.
@@ -340,12 +385,12 @@ export function validateFilterTokens(stack: Record<string, unknown> | undefined 
   for (const surface of TOKEN_FILTER_SURFACES) {
     if (surface.kind === 'page') {
       recordsOf(subjectCollection(stack, surface.key)).forEach((page, i) => {
-        scanForFilters(
-          page,
-          `${surface.key}[${i}]`,
-          `${surface.kind} "${itemLabel(page, i)}"`,
-          judge(pageRecordScope(page)),
-        );
+        const pagePath = `${surface.key}[${i}]`;
+        const scope = pageRecordScope(page);
+        const drillFilters = chartDrillFilterPaths(page, pagePath);
+        scanForFilters(page, pagePath, `${surface.kind} "${itemLabel(page, i)}"`, (filter) => {
+          judge(drillFilters.has(filter.path) ? { ...scope, chartClick: true } : scope)(filter);
+        });
       });
       continue;
     }

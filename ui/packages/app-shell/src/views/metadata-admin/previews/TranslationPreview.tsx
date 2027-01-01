@@ -42,6 +42,7 @@ import {
   Gauge,
   Globe2,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   Languages,
   LibraryBig,
@@ -120,6 +121,8 @@ const CATEGORY_DEFS = {
   hooks: { label: 'engine.translationPreview.category.hooks', icon: Webhook, flat: false },
   positions: { label: 'engine.translationPreview.category.positions', icon: Users, flat: false },
   permissions: { label: 'engine.translationPreview.category.permissions', icon: ShieldCheck, flat: false },
+  // A capability's label and description, headed by the type's own name (objectstack#47663).
+  capabilities: { type: 'capability', icon: KeyRound, flat: false },
   // A declared ownership queue's label and description, headed by the type's own name.
   queues: { type: 'queue', icon: Inbox, flat: false },
   // A knowledge source's label and description, headed the same way (objectstack#47437).
