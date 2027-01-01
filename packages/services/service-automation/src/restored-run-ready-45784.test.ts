@@ -121,9 +121,12 @@ const start = async (engine: AutomationEngine, name: string) => {
     expect(started).toMatchObject({ success: true, status: 'paused' });
     return started.runId!;
 };
+/** The one showing of the first form, in the run {@link restored} put back last. */
+let firstShowing: string | undefined;
 /** Starts `name`, answers both forms of the called flow, loses the step after them, and restores the run. */
 async function restored(engine: AutomationEngine, name: string): Promise<string> {
     const runId = await start(engine, name);
+    firstShowing = (await engine.getSuspendedScreen(runId))?.visitId;
     await engine.resume(runId, { variables: { one: '1' } });
     failNext = true;
     expect(await engine.resume(runId, { variables: { two: '2' } })).toMatchObject({ success: false, status: 'stranded' });
@@ -145,9 +148,8 @@ describe.each(['memory', 'database'] as const)('a restored run, on an engine tha
         expect(await engine.isSuspendedRunReadyToContinue(runId, 'first')).toBe(true);
         expect(await engine.isSuspendedRunReadyToContinue(runId, 'second')).toBe(false);
         // And with the one showing of it, where an earlier form had the same node id.
-        const { visitId } = (await held(engine, runId)).screen!;
-        expect(visitId).toEqual(expect.any(String));
-        expect(await engine.isSuspendedRunReadyToContinue(runId, 'first', visitId)).toBe(true);
+        expect(firstShowing).toEqual(expect.any(String));
+        expect(await engine.isSuspendedRunReadyToContinue(runId, 'first', firstShowing)).toBe(true);
         expect(await engine.isSuspendedRunReadyToContinue(runId, 'first', 'another showing')).toBe(false);
         expect(await engine.isSuspendedRunReadyToContinue(runId, undefined, 'another showing')).toBe(false);
     });
