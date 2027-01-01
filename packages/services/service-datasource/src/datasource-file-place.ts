@@ -256,7 +256,7 @@ export function hostDatabaseFiles(ds: { name?: string; driver: string; config?: 
 /**
  * The file an `InMemoryDriver` a host constructs itself saves to, by the
  * driver's own reading of `persistence`. No datasource opens that driver any
- * more; this goes with its package.
+ * more; this leaves with its package (#47616).
  */
 function persistenceFile(persistence: unknown): string | undefined {
   const { type, path, adapter } = (typeof persistence === 'string' ? { type: persistence } : persistence ?? {}) as {
