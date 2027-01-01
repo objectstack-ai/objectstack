@@ -29,22 +29,25 @@ The fix: give the read a default, or write the plain read.
 - FROM `isBlank(record.?a)` TO `isBlank(record.?a.orValue(null))`, or `isBlank(record.a)` where the record always carries the key
 - FROM `coalesce(record.?a, 0)` TO `coalesce(record.?a.orValue(null), 0)`
 
-**Stored metadata with such a call changes what it does, until you rewrite it.**
+**Stored metadata with such a call changes what it does, until you rewrite it.** After the upgrade:
 
-These stop or refuse something:
+| Where the call stands | What happens |
+|---|---|
+| A validation rule of severity `error`, `requiredWhen` | each save that evaluates it is refused, also of a record with the field filled |
+| `readonlyWhen`, the `visibleWhen` of an option | the write that it judges is refused |
+| The `condition` of a hook | every operation it guards is refused |
+| A condition of a flow, or a value a step sets | the flow is not registered at the next start, and none of its runs start |
+| An approver expression | the step fails |
+| `publicSharing.eligibility` | no link is issued |
+| A seed value | the seed is refused |
+| An advisory validation rule | it is not applied, and the save goes on |
+| An entry of an assignment rule | it does not match, with one warning in the server log; the record goes to a later entry or has no owner |
+| The `visibleWhen` of a field | the field is shown in the form |
+| The `visible` of a button | the button is hidden for everybody |
+| The `disabled` of a button | the button is disabled for everybody |
+| A formula field, a stored computed field, a default value | it is empty, with a warning in the server log |
 
-- A validation rule of severity `error` and a `requiredWhen` refuse each save that evaluates them. Before, `isBlank(record.?a)` never fired. `!isBlank(record.?a) && record.a > 1` answered right where `a` was filled, and now that save is refused too.
-- A `readonlyWhen`, and the `visibleWhen` of an option, refuse the write that they judge.
-- A hook whose `condition` is such a call refuses every operation it guards.
-- A flow with such a call in a condition or in a value that a step sets is not registered at the next start, and none of its runs start. An approver expression fails its step.
-- `publicSharing.eligibility` issues no link. A seed value is refused.
-
-These change without a refusal, so look for them:
-
-- An advisory validation rule is not applied, and the save goes on.
-- An entry of an assignment rule does not match any more, with one warning in the server log. The record goes to a later entry, or has no owner.
-- The `visibleWhen` of a field shows the field in the form. The `visible` of a button hides it for everybody, and its `disabled` disables it for everybody.
-- A formula field, a stored computed field and a default value are empty in place of the wrong text, with a warning in the server log.
+The last six give no refusal, so look for them.
 
 **How to find them.** An older `os validate` does not see them.
 
