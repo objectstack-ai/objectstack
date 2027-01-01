@@ -2914,7 +2914,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "SCIM 连接凭据",
     pluralLabel: "SCIM 连接凭据",
-    description: "用于认证 SCIM 预配连接的 Bearer 凭据（单向摘要）",
+    description: "身份提供商自动创建和停用本系统账号时使用的凭据。密钥只在签发时显示一次。",
     fields: {
       id: {
         label: "ID"
@@ -2968,7 +2968,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "还没有 SCIM 凭据",
+          message: "只有要让身份提供商自动管理本系统账号时才需要。点「签发凭据」，再把密钥填到身份提供商里。"
+        }
       }
     },
     _actions: {
@@ -3451,7 +3455,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "通知事件",
     pluralLabel: "通知事件",
-    description: "平台发出的每一条通知，每个事件一行。",
+    description: "系统发出的每一条通知，每个事件一行。发给了谁、有没有发成功，看「发送记录」。",
     fields: {
       id: {
         label: "通知 ID"
@@ -3502,7 +3506,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "尚无事件",
-          message: "尚未发出任何通知事件。"
+          message: "系统每发出一条通知，这里就多一行。要告诉大家停机维护这类事，可以用「发送站内消息」。"
         }
       },
       by_topic: {
@@ -5121,7 +5125,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "汇率",
     pluralLabel: "汇率",
-    description: "从组织本位币到外币的汇率，按生效日期记录——外币金额折算为本位币时所用的汇率。",
+    description: "外币金额折算成本位币时用的汇率，每个生效日期一行。改动只影响本组织之后保存的金额。",
     fields: {
       id: {
         label: "ID"
@@ -5154,7 +5158,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         description: "1 单位组织本位币（系统设置 → 公司设置 → 语言与区域 → 默认货币）= 汇率 单位的该币种。示例：本位币 USD、币种 EUR、汇率 0.92，表示 1 USD = 0.92 EUR。",
         emptyState: {
           title: "还没有汇率",
-          message: "每个币种在汇率变动的每个日期各录一行，例如每月初为每个币种录一行。"
+          message: "只有用到外币时才需要。每个币种在汇率变动的每个日期各录一行，例如每月初录一次。"
         }
       }
     }
@@ -5162,7 +5166,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "计量单位",
     pluralLabel: "计量单位",
-    description: "组织自定义的计量单位，与所有组织共有的标准单位并列——每个单位一行，以组织命名空间中的代码标识。",
+    description: "组织自己的计量单位，补充千克、件等标准单位。加好后，本组织所有人都能使用。",
     fields: {
       id: {
         label: "ID"
@@ -5235,7 +5239,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "标准单位小数位",
     pluralLabel: "标准单位小数位",
-    description: "本组织中以标准计量单位（KGM、H87 等）表示的数量显示几位小数，组织设置过的每个标准单位一行。",
+    description: "千克、件等标准单位在本组织默认显示几位小数，每个单位一行。只影响显示，不改已存的数值。",
     fields: {
       id: {
         label: "ID"
@@ -5271,7 +5275,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "工作日历",
     pluralLabel: "工作日历",
-    description: "工作日历：每周的工作时段、时段所在的时区，以及节假日维护到哪一天。按工作时间计算的到期日读取它们。",
+    description: "每周的工作时段、时区，以及节假日录到哪一天。审批时限等按工作时间计算的到期日以它为准。",
     fields: {
       code: {
         label: "代码",
@@ -5333,7 +5337,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         emptyState: {
           title: "还没有工作日历",
-          message: "添加一个日历并填写每周工作时段，将其中一个设为默认，然后录入它的节假日和调休工作日。"
+          message: "审批时限等到期日需要只算工作时间时再添加。填写每周工作时段，将其中一个设为默认，然后录入它的节假日和调休工作日。"
         }
       },
       needs_maintenance: {
@@ -5353,7 +5357,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "节假日与调休",
     pluralLabel: "节假日与调休",
-    description: "工作日历的按日期覆盖：法定节假日、调休工作日和停工日。工作日须带上当天完整的工作时段。",
+    description: "与每周工作时段不同的日子：法定节假日、调休上班和停工日。影响按所属工作日历计算的到期日。",
     fields: {
       id: {
         label: "ID"
@@ -5394,7 +5398,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "知识库同步状态",
     pluralLabel: "知识库同步状态",
-    description: "每个知识源一行:最近一次构建,以及同步失败且尚未修复的记录。仅由知识服务写入。",
+    description: "每个知识源的索引是否建好，有没有记录没同步上。由系统自动写入，只能查看。没同步上的内容，AI 问答可能找不到。",
     fields: {
       id: {
         label: "知识源键",
@@ -5510,12 +5514,21 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新时间"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "全部",
+        emptyState: {
+          title: "还没有建好索引的知识源",
+          message: "系统第一次为知识源建索引时，这里会自动出现一行。AI 问答找不到刚改过的内容时，来这里看原因。"
+        }
+      }
     }
   },
   sys_search_term: {
     label: "检索词条",
     pluralLabel: "检索词条",
-    description: "管理员为检索添加的词：提问切词时保持完整的自定义词，以及从提问中去掉的停用词。整个部署共用一份，叠加在平台词之上。",
+    description: "让知识库检索认得你们的专有词，或忽略没有意义的词。整个系统共用一份，影响所有人的知识库检索和 AI 问答。",
     fields: {
       id: {
         label: "ID"
@@ -5556,6 +5569,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "备注",
         help: "添加该词条的原因，留给下一位管理员。"
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "全部",
+        emptyState: {
+          title: "还没有检索词条",
+          message: "大多数组织不需要改这里。当知识库检索把你们的专有词拆开、找不到该找的内容时，再来加一条。"
+        }
       }
     },
     _actions: {

@@ -70,12 +70,30 @@ export const SysKnowledgeSyncState = ObjectSchema.create({
   systemFields: { tenant: false },
   requiredPermissions: ['manage_platform_settings'],
   description:
-    'One row per knowledge source: its last build and its record syncs that failed and were not yet repaired. ' +
-    'Written by the knowledge service only.',
+    'Whether each knowledge source is indexed and its records are in sync. ' +
+    'Written by the system, view only. AI answers can miss what did not sync.',
   // [ADR-0079] canonical primary-title pointer: the source by the label its
   // author gave it. Its machine name stays on the record page (`source`).
   nameField: 'source_label',
   highlightFields: ['source_label', 'build_status', 'build_finished_at', 'failure_count', 'last_failed_at'],
+
+  // [objectstack#47492] Declared so that the page can say when it is needed. The
+  // columns are the ones the list drew before, from `highlightFields`.
+  listViews: {
+    all_sources: {
+      type: 'grid',
+      name: 'all_sources',
+      label: 'All',
+      data: { provider: 'object', object: 'sys_knowledge_sync_state' },
+      columns: ['source_label', 'build_status', 'build_finished_at', 'failure_count', 'last_failed_at'],
+      emptyState: {
+        title: 'No knowledge source indexed yet',
+        message:
+          'A row appears when the system first indexes a knowledge source. ' +
+          'Come here when AI answers miss content that just changed.',
+      },
+    },
+  },
 
   fields: {
     id: Field.text({

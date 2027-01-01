@@ -51,7 +51,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { DatasetSchema } from '@objectstack/spec/ui';
-import { translateObject, type TranslationBundle } from '@objectstack/spec/system';
+import { objectTranslateOptions, translateObject, type TranslationBundle } from '@objectstack/spec/system';
 import type { AnalyticsService } from '../analytics-service.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -351,6 +351,63 @@ describe('[#22178] a picklist-bound select dimension renders its labels in the r
         // Any OWNED object answers here, so this half also pins that the owner is passed.
         await withI18n({ ...EN_SOURCE, getSourceLocale: () => undefined, getPackageSourceLocale: () => 'zh-CN' }, async () => {
           expect(await labelsOf(face, 'type', 'en')).toEqual(EXPECTED['zh-CN'].type);
+        });
+      });
+
+      // [#47374] The console relabels a grouped row by the option label the
+      // metadata read serves, so the row has to carry that same label. The
+      // read serves an object whose package declares no `i18n` (the platform's
+      // own) in the reader's platform language whether or not the project
+      // declares it, and any other object in the declared languages.
+      describe('#47374: a language the project does not declare', () => {
+        const HELD: Record<string, Record<string, unknown>> = {
+          en: {},
+          'zh-Hans': TRANSLATIONS['zh-CN'],
+          'zh-Hant': {
+            picklists: { [PICKLIST]: { label: '產業', options: { education: '教育機構', energy: '能源事業', logistics: '物流業' } } },
+            objects: { [OBJECT]: { fields: { type: { options: { customer: '正式客戶', partner: '合作夥伴' } } } } },
+          },
+        };
+        const HANT = {
+          industry: { 教育機構: 2, 能源事業: 1, 物流業: 1 },
+          type: { 正式客戶: 3, 合作夥伴: 1 },
+        };
+        const holding = (declared: string[], packageSource: string | undefined) => ({
+          getLocales: () => declared,
+          getTranslations: (locale: string) => HELD[locale] ?? {},
+          getPackageSourceLocale: () => packageSource,
+        });
+        /** The label the metadata read serves each option under: `translateObject` over the languages it reads. */
+        const metaLabels = (dimension: 'industry' | 'type', locale: string, languages: string[]) => {
+          const served = engine.getObject(OBJECT)!;
+          const bundle = Object.fromEntries(languages.map((l) => [l, HELD[l]])) as unknown as TranslationBundle;
+          const doc = translateObject(served as never, bundle, objectTranslateOptions(i18n as never, locale, engine.registry, OBJECT, served)) as {
+            fields: Record<string, { options: Array<{ label: string }> }>;
+          };
+          return doc.fields[dimension].options.map((o) => o.label).sort();
+        };
+        const agree = async (locale: string, languages: string[], expected: typeof AUTHORED | typeof HANT | (typeof EXPECTED)[string]) => {
+          for (const dimension of ['industry', 'type'] as const) {
+            const rows = await labelsOf(face, dimension, locale);
+            expect(rows, dimension).toEqual(expected[dimension]);
+            expect(Object.keys(rows).sort(), dimension).toEqual(metaLabels(dimension, locale, languages));
+          }
+        };
+
+        it('a platform object, the language not declared: its labels in the reader\'s language', async () => {
+          await withI18n(holding(['en'], undefined), () => agree('zh-Hans', ['en', 'zh-Hans'], EXPECTED['zh-CN']));
+        });
+
+        it('CONTROL: a platform object, the language declared: the same labels', async () => {
+          await withI18n(holding(['en', 'zh-Hans'], undefined), () => agree('zh-Hans', ['en', 'zh-Hans'], EXPECTED['zh-CN']));
+        });
+
+        it('CONTROL: an object of a package that declares `i18n`, the language not declared: as authored', async () => {
+          await withI18n(holding(['en'], 'en'), () => agree('zh-Hans', ['en'], AUTHORED));
+        });
+
+        it('a platform object read in Traditional Chinese where only Simplified is declared: Traditional labels', async () => {
+          await withI18n(holding(['en', 'zh-Hans'], undefined), () => agree('zh-Hant', ['en', 'zh-Hans', 'zh-Hant'], HANT));
         });
       });
 

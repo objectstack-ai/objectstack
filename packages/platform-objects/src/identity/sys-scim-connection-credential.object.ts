@@ -52,7 +52,9 @@ export const SysScimConnectionCredential = ObjectSchema.create({
     reason: 'ObjectStack-owned SCIM credential store — see ADR-0134.',
     docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
   },
-  description: 'Bearer credentials (one-way digests) that authenticate SCIM provisioning connections',
+  description:
+    'Credentials an identity provider uses to create and deactivate accounts here automatically. ' +
+    'The secret is shown once, when it is issued.',
   displayNameField: 'connection_id',
   nameField: 'connection_id', // [ADR-0079] canonical primary-title pointer
   highlightFields: ['connection_id', 'label', 'active', 'expires_at'],
@@ -199,6 +201,12 @@ export const SysScimConnectionCredential = ObjectSchema.create({
       columns: ['connection_id', 'label', 'token_hint', 'organization_id', 'active', 'expires_at', 'last_used_at', 'created_at'],
       sort: [{ field: 'connection_id', order: 'asc' }],
       pagination: { pageSize: 50 },
+      emptyState: {
+        title: 'No SCIM credentials yet',
+        message:
+          'Needed only when an identity provider should manage accounts here. ' +
+          'Use Mint Credential, then enter the secret at the identity provider.',
+      },
     },
   },
 

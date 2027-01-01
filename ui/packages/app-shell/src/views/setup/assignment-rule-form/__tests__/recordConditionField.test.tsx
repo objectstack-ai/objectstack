@@ -118,6 +118,13 @@ async function choose(control: HTMLElement, option: RegExp): Promise<void> {
   await act(async () => { fireEvent.keyDown(row, { key: 'Enter' }); });
 }
 
+/** The field list is searched by typing: it opens by a click, and a click picks. */
+async function chooseField(control: HTMLElement, option: RegExp): Promise<void> {
+  await act(async () => { fireEvent.click(control); });
+  const row = await screen.findByRole('option', { name: option });
+  await act(async () => { fireEvent.click(row); });
+}
+
 async function changeObject(name: string): Promise<void> {
   const input = document.querySelector('[data-field="object_name"] input') as HTMLInputElement;
   await act(async () => { fireEvent.change(input, { target: { value: name } }); });
@@ -133,7 +140,7 @@ describe("Setup's assignment-rule form: the condition", () => {
   it('is built from the fields of the rule’s object and stored as an expression', async () => {
     const source = open({ object_name: 'crm_case' });
     fireEvent.click(await within(await condition()).findByRole('button', { name: /Add condition/ }));
-    await choose((await rows())[0], /Priority/);
+    await chooseField((await rows())[0], /Priority/);
     await choose(await within(await condition()).findByTestId('condition-option-value'), /High/);
     await save();
     await waitFor(() => expect(source.update).toHaveBeenCalled());

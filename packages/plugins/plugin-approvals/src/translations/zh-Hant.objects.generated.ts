@@ -18,7 +18,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "核准請求",
     pluralLabel: "核准請求",
-    description: "依每次提交追蹤的進行中核准實例",
+    description: "提交過的核准：誰提交的、走到哪一步、在等誰。由核准流程自動產生。",
     fields: {
       id: {
         label: "請求 ID"
@@ -145,7 +145,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "還沒有核准請求",
+          message: "有人提交需要核准的記錄後，這裡會自動出現。核准卡住、想知道在等誰時，來這裡查。"
+        }
       },
       my_pending: {
         label: "待我核准",
@@ -421,7 +425,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "生效中",
         emptyState: {
           title: "沒有委派",
-          message: "設定一則外出委派，你不在時核准就會轉給代理人。"
+          message: "每個人在外出前自己設定，管理員不能代為設定。想知道誰的核准轉給了誰，來這裡看。"
         }
       },
       mine: {

@@ -2914,7 +2914,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "Identifiant de connexion SCIM",
     pluralLabel: "Identifiants de connexion SCIM",
-    description: "Identifiants de type bearer (empreintes à sens unique) qui authentifient les connexions de provisionnement SCIM",
+    description: "Identifiants qu’un fournisseur d’identité utilise pour créer et désactiver des comptes ici automatiquement. Le secret n’est affiché qu’une fois, lors de sa génération.",
     fields: {
       id: {
         label: "ID"
@@ -2968,7 +2968,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "Tous"
+        label: "Tous",
+        emptyState: {
+          title: "Aucun identifiant SCIM pour le moment",
+          message: "Nécessaire uniquement si un fournisseur d’identité doit gérer les comptes ici. Utilisez « Générer un identifiant », puis saisissez le secret chez le fournisseur d’identité."
+        }
       }
     },
     _actions: {
@@ -3451,7 +3455,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "Événement de notification",
     pluralLabel: "Événements de notification",
-    description: "Toutes les notifications envoyées par la plateforme, une ligne par événement.",
+    description: "Toutes les notifications envoyées par le système, une ligne par événement. Le Journal des envois indique à qui chacune a été envoyée et si l’envoi a réussi.",
     fields: {
       id: {
         label: "ID de la notification"
@@ -3502,7 +3506,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Récents",
         emptyState: {
           title: "Aucun événement",
-          message: "Aucun événement de notification n’a été émis."
+          message: "Chaque notification envoyée par le système ajoute une ligne ici. Pour prévenir tout le monde, par exemple d’une interruption planifiée, utilisez « Envoyer un message dans l’application »."
         }
       },
       by_topic: {
@@ -5121,7 +5125,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "Taux de change",
     pluralLabel: "Taux de change",
-    description: "Taux de change de la devise de référence de l’organisation vers une devise étrangère, par date d’effet — les taux avec lesquels les montants en devise étrangère sont convertis dans la devise de référence.",
+    description: "Taux qui convertissent les montants en devise étrangère dans la devise de référence de votre organisation, une ligne par date d’effet. Une modification s’applique aux montants enregistrés ensuite.",
     fields: {
       id: {
         label: "ID"
@@ -5154,7 +5158,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "1 unité de la devise de référence de l’organisation (Configuration → Paramètres de l’entreprise → Langue et région → Devise par défaut) = Taux unités de cette devise. Exemple : devise de référence USD, devise EUR, taux 0,92 signifie 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Aucun taux de change pour le moment",
-          message: "Ajoutez une ligne par devise pour chaque date à laquelle son taux change, par exemple une ligne par devise au début de chaque mois."
+          message: "Nécessaire uniquement si vous utilisez des devises étrangères. Ajoutez une ligne par devise pour chaque date à laquelle son taux change, par exemple au début de chaque mois."
         }
       }
     }
@@ -5162,7 +5166,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Unité de mesure",
     pluralLabel: "Unités de mesure",
-    description: "Les unités de mesure propres à l’organisation, en plus des unités standard dont dispose chaque organisation — une ligne par unité, désignée par un code dans l’espace de noms de l’organisation.",
+    description: "Les unités de mesure propres à votre organisation, en plus des unités standard comme le kilogramme et la pièce. Toute l’organisation peut les utiliser.",
     fields: {
       id: {
         label: "ID"
@@ -5235,7 +5239,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "Décimales des unités standard",
     pluralLabel: "Décimales des unités standard",
-    description: "Nombre de décimales affichées dans cette organisation pour une quantité dans une unité de mesure standard (KGM, H87, …) — une ligne par unité standard que l’organisation a paramétrée.",
+    description: "Nombre de décimales affichées par défaut dans cette organisation pour les unités standard comme le kilogramme, une ligne par unité. Affichage seulement : les valeurs enregistrées ne changent pas.",
     fields: {
       id: {
         label: "ID"
@@ -5271,7 +5275,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "Calendrier de travail",
     pluralLabel: "Calendriers de travail",
-    description: "Calendriers de travail : les horaires hebdomadaires, le fuseau horaire dans lequel ils s’appliquent et jusqu’à quand les jours fériés sont tenus à jour. Les échéances comptées en temps ouvré les lisent.",
+    description: "Les horaires hebdomadaires, leur fuseau horaire et jusqu’à quand les jours fériés sont saisis. Les échéances comptées en temps ouvré, comme les délais d’approbation, les suivent.",
     fields: {
       code: {
         label: "Code",
@@ -5333,7 +5337,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Tous",
         emptyState: {
           title: "Aucun calendrier de travail pour le moment",
-          message: "Ajoutez un calendrier avec ses horaires hebdomadaires et marquez-en un comme calendrier par défaut, puis saisissez ses jours fériés et ses jours de récupération."
+          message: "Ajoutez-en un lorsque des échéances, comme les délais d’approbation, ne doivent compter que le temps ouvré. Saisissez ses horaires hebdomadaires, marquez-en un comme calendrier par défaut, puis saisissez ses jours fériés et ses jours de récupération."
         }
       },
       needs_maintenance: {
@@ -5353,7 +5357,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "Jour férié ou jour ouvré déplacé",
     pluralLabel: "Jours fériés et jours ouvrés déplacés",
-    description: "Dérogations datées à un calendrier de travail : jours fériés, jours de récupération et fermetures. Un jour travaillé porte ses plages de travail complètes.",
+    description: "Jours qui diffèrent des horaires hebdomadaires : jours fériés, jours de récupération et fermetures. Ils agissent sur les échéances comptées avec leur calendrier de travail.",
     fields: {
       id: {
         label: "ID"
@@ -5394,7 +5398,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "État de synchronisation des connaissances",
     pluralLabel: "États de synchronisation des connaissances",
-    description: "Une ligne par source de connaissances : sa dernière construction et ses synchronisations d'enregistrements en échec, pas encore réparées. Écrite uniquement par le service de connaissances.",
+    description: "Indique si chaque source de connaissances est indexée et si ses enregistrements sont synchronisés. Écrit par le système, en lecture seule. Ce qui n’est pas synchronisé peut manquer dans les réponses de l’IA.",
     fields: {
       id: {
         label: "Clé de la source",
@@ -5510,12 +5514,21 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Mis à jour le"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "Toutes",
+        emptyState: {
+          title: "Aucune source de connaissances indexée pour le moment",
+          message: "Une ligne apparaît dès que le système indexe une source de connaissances pour la première fois. Consultez cette page lorsque les réponses de l’IA ignorent un contenu qui vient de changer."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "Terme de recherche",
     pluralLabel: "Termes de recherche",
-    description: "Mots qu’un administrateur ajoute à la recherche : des mots personnalisés conservés entiers lors du découpage d’une question, et des mots vides qui en sont retirés. Un seul ensemble pour tout le déploiement, superposé aux mots de la plateforme.",
+    description: "Vos propres termes pour la recherche de connaissances : mots à garder entiers et mots à ignorer. Une seule liste pour tout le système ; elle agit sur la recherche et les réponses de l’IA de tous.",
     fields: {
       id: {
         label: "ID"
@@ -5556,6 +5569,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Note",
         help: "Pourquoi le terme a été ajouté, pour le prochain administrateur."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "Tous",
+        emptyState: {
+          title: "Aucun terme de recherche pour le moment",
+          message: "La plupart des organisations n’en ont pas besoin. Ajoutez-en un lorsque la recherche de connaissances découpe l’un de vos termes et ne trouve pas ce qu’elle devrait trouver."
+        }
       }
     },
     _actions: {

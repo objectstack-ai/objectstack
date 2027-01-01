@@ -2914,7 +2914,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "Credencial de conexión SCIM",
     pluralLabel: "Credenciales de conexión SCIM",
-    description: "Credenciales de portador (resúmenes unidireccionales) que autentican las conexiones de aprovisionamiento SCIM.",
+    description: "Credenciales con las que un proveedor de identidad crea y desactiva cuentas aquí automáticamente. El secreto se muestra una sola vez, al emitirlo.",
     fields: {
       id: {
         label: "ID"
@@ -2968,7 +2968,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "Todas"
+        label: "Todas",
+        emptyState: {
+          title: "Aún no hay credenciales SCIM",
+          message: "Solo hacen falta si un proveedor de identidad debe gestionar las cuentas aquí. Usa «Emitir credencial» y luego introduce el secreto en el proveedor de identidad."
+        }
       }
     },
     _actions: {
@@ -3451,7 +3455,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "Evento de notificación",
     pluralLabel: "Eventos de notificación",
-    description: "Todas las notificaciones que envió la plataforma, una fila por evento.",
+    description: "Todas las notificaciones que envió el sistema, una fila por evento. En Registro de envíos se ve a quién se envió cada una y si el envío se completó.",
     fields: {
       id: {
         label: "ID de notificación"
@@ -3502,7 +3506,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Recientes",
         emptyState: {
           title: "No hay eventos",
-          message: "No se ha emitido ningún evento de notificación."
+          message: "Cada notificación que envía el sistema añade una fila aquí. Para avisar a todos de algo, como una parada programada, usa «Enviar mensaje en la aplicación»."
         }
       },
       by_topic: {
@@ -5121,7 +5125,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "Tipo de cambio",
     pluralLabel: "Tipos de cambio",
-    description: "Tipos de cambio de la moneda local de la organización a una moneda extranjera, por fecha de entrada en vigor: los tipos con los que los importes en moneda extranjera se convierten a la moneda local.",
+    description: "Tipos que convierten los importes en moneda extranjera a la moneda local de tu organización, una fila por fecha de entrada en vigor. Un cambio se aplica a los importes que se guarden después.",
     fields: {
       id: {
         label: "ID"
@@ -5154,7 +5158,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "1 unidad de la moneda local de la organización (Configuración → Configuración de la empresa → Idioma y región → Moneda predeterminada) = Tipo unidades de esta moneda. Ejemplo: moneda local USD, moneda EUR, tipo 0,92 significa 1 USD = 0,92 EUR.",
         emptyState: {
           title: "Aún no hay tipos de cambio",
-          message: "Añade una fila por moneda para cada fecha en que cambie su tipo, por ejemplo una fila por moneda al inicio de cada mes."
+          message: "Solo hacen falta si usas monedas extranjeras. Añade una fila por moneda para cada fecha en que cambie su tipo, por ejemplo al inicio de cada mes."
         }
       }
     }
@@ -5162,7 +5166,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Unidad de medida",
     pluralLabel: "Unidades de medida",
-    description: "Las unidades de medida propias de la organización, junto a las unidades estándar que tiene toda organización: una fila por unidad, identificada por un código en el espacio de nombres de la organización.",
+    description: "Las unidades de medida propias de tu organización, junto a las estándar, como el kilogramo y la pieza. Toda la organización puede usarlas.",
     fields: {
       id: {
         label: "ID"
@@ -5235,7 +5239,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "Decimales de unidades estándar",
     pluralLabel: "Decimales de unidades estándar",
-    description: "Con cuántos decimales se muestra en esta organización una cantidad en una unidad de medida estándar (KGM, H87, …): una fila por cada unidad estándar que la organización ha ajustado.",
+    description: "Con cuántos decimales se muestran por defecto en esta organización las unidades estándar, como el kilogramo, una fila por unidad. Solo afecta a la presentación: los valores guardados no cambian.",
     fields: {
       id: {
         label: "ID"
@@ -5271,7 +5275,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "Calendario laboral",
     pluralLabel: "Calendarios laborales",
-    description: "Calendarios laborales: el horario semanal, la zona horaria en la que se aplica y hasta cuándo están mantenidos los festivos. Las fechas de vencimiento contadas en tiempo laborable los leen.",
+    description: "El horario semanal, su zona horaria y hasta cuándo están registrados los festivos. Los vencimientos contados en tiempo laborable, como los plazos de aprobación, se rigen por ellos.",
     fields: {
       code: {
         label: "Código",
@@ -5333,7 +5337,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Todos",
         emptyState: {
           title: "Aún no hay calendarios laborales",
-          message: "Añade un calendario con su horario semanal y marca uno como predeterminado; después registra sus festivos y días laborables de recuperación."
+          message: "Añade uno cuando los vencimientos, como los plazos de aprobación, deban contar solo el tiempo laborable. Indica su horario semanal y marca uno como predeterminado; después registra sus festivos y días laborables de recuperación."
         }
       },
       needs_maintenance: {
@@ -5353,7 +5357,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "Festivo o día laborable trasladado",
     pluralLabel: "Festivos y días laborables trasladados",
-    description: "Excepciones fechadas a un calendario laboral: festivos, días laborables de recuperación y cierres. Un día laborable lleva sus franjas de trabajo completas.",
+    description: "Días que difieren del horario semanal: festivos, días laborables de recuperación y cierres. Afectan a los vencimientos contados con su calendario laboral.",
     fields: {
       id: {
         label: "ID"
@@ -5394,7 +5398,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "Estado de sincronización de conocimiento",
     pluralLabel: "Estados de sincronización de conocimiento",
-    description: "Una fila por fuente de conocimiento: su última compilación y sus sincronizaciones de registros fallidas y aún no reparadas. Solo la escribe el servicio de conocimiento.",
+    description: "Si cada fuente de conocimiento está indexada y sus registros sincronizados. Lo escribe el sistema; solo lectura. Lo que no se sincronizó puede faltar en las respuestas de la IA.",
     fields: {
       id: {
         label: "Clave de la fuente",
@@ -5510,12 +5514,21 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Actualizado el"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "Todas",
+        emptyState: {
+          title: "Aún no hay ninguna fuente de conocimiento indexada",
+          message: "Aparece una fila cuando el sistema indexa por primera vez una fuente de conocimiento. Ven aquí cuando en las respuestas de la IA falte contenido que acaba de cambiar."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "Término de búsqueda",
     pluralLabel: "Términos de búsqueda",
-    description: "Palabras que un administrador añade a la búsqueda: palabras personalizadas que se conservan enteras al dividir una pregunta y palabras vacías que se eliminan de ella. Un único conjunto para toda la implementación, superpuesto a las palabras de la plataforma.",
+    description: "Términos propios para la búsqueda de conocimiento: palabras que se conservan enteras y palabras que se ignoran. Una sola lista para todo el sistema; afecta a la búsqueda y a las respuestas de la IA de todos.",
     fields: {
       id: {
         label: "ID"
@@ -5556,6 +5569,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Nota",
         help: "Por qué se añadió el término, para el próximo administrador."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "Todos",
+        emptyState: {
+          title: "Aún no hay términos de búsqueda",
+          message: "La mayoría de las organizaciones no necesita ninguno. Añade uno cuando la búsqueda de conocimiento divida un término vuestro y no encuentre lo que debería."
+        }
       }
     },
     _actions: {

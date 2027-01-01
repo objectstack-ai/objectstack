@@ -267,3 +267,98 @@ describe('a package written in a third language, in a Chinese deployment that fa
         expect(await everyRead(rest({ en: EN }, { i18n: { sourceLocale: 'zh-CN' } }), 'zh-CN')).toEqual(AS_WRITTEN);
     });
 });
+
+/**
+ * [#47374] The languages a project declares (`i18n.supportedLocales`) are the
+ * languages of its OWN content. The platform's apps and objects declare no
+ * `i18n` and ship their own translations, so a reader of a platform language
+ * the project left out still reads them in it.
+ */
+describe('a project that declares zh-Hans and en, read in a platform language it does not declare', () => {
+    const PLATFORM = 'com.objectstack.account';
+    const PROJECT = 'com.example.fangke';
+    const pack = (account: string, profile: string, user: string) => ({
+        apps: { account: { label: account, navigation: { nav_profile: { label: profile } } } },
+        objects: { sys_user: { label: user } },
+        metadataForms: { view: { label: `${account} / view` } },
+    });
+    const PLATFORM_BUNDLES = {
+        en: pack('Account', 'Profile', 'User'),
+        'zh-CN': pack('账户', '个人资料', '用户'),
+        'zh-Hant': pack('帳戶', '個人資料', '使用者'),
+        'ja-JP': pack('アカウント', 'プロフィール', 'ユーザー'),
+        ar: pack('الحساب', 'الملف الشخصي', 'المستخدم'),
+        fr: pack('Compte', 'Profil', 'Utilisateur'),
+    };
+    const ACCOUNT = {
+        name: 'account', label: 'Account', _packageId: PLATFORM,
+        navigation: [{ id: 'nav_profile', type: 'page', label: 'Profile' }],
+    };
+    const VISITOR = {
+        name: 'fk_visitor', label: '访客', pluralLabel: '访客', _packageId: PROJECT,
+        fields: {
+            phone: { name: 'phone', type: 'text', label: '手机' },
+            owner_id: { name: 'owner_id', type: 'lookup', label: 'Owner' },
+        },
+    };
+    const VISITOR_APP = {
+        name: 'fk_app', label: '访客登记', _packageId: PROJECT,
+        navigation: [{ id: 'nav_visitor', type: 'object', objectName: 'fk_visitor', label: '访客' }],
+    };
+
+    /** The project's own bundles arrive before the platform's, as they do at boot. */
+    const project = (own: Record<string, unknown> = {}) => {
+        const i18n = createMemoryI18n();
+        i18n.setDefaultLocale('zh-Hans');
+        i18n.setFallbackLocale('en');
+        i18n.setSupportedLocales(['zh-Hans', 'en']);
+        recordPackageSourceLocales(i18n, { i18n: { defaultLocale: 'zh-Hans' } }, PROJECT);
+        i18n.replacePackageTranslations(PROJECT, own as any);
+        for (const [locale, data] of Object.entries(PLATFORM_BUNDLES)) i18n.loadTranslations(locale, data);
+        return Object.assign(i18n, { getFallbackLocale: () => 'en' });
+    };
+    const platform = (i18n: unknown = project()) => makeRest(i18n, { app: ACCOUNT, object: { name: 'sys_user', label: 'User', fields: {}, _packageId: PLATFORM } });
+    const own = (i18n: unknown = project()) => makeRest(i18n, { app: VISITOR_APP, object: VISITOR });
+
+    it.each([
+        ['ar', 'الحساب', 'الملف الشخصي', 'المستخدم'],
+        ['ja-JP', 'アカウント', 'プロフィール', 'ユーザー'],
+        ['ja', 'アカウント', 'プロフィール', 'ユーザー'],
+        ['fr-CA', 'Compte', 'Profil', 'Utilisateur'],
+        // A related language the project does declare is not the reader's own.
+        ['zh-Hant', '帳戶', '個人資料', '使用者'],
+        ['zh-TW', '帳戶', '個人資料', '使用者'],
+        // CONTROL: the declared ones, as before.
+        ['zh-CN', '账户', '个人资料', '用户'],
+        ['en', 'Account', 'Profile', 'User'],
+    ])('a %s reader reads the platform\'s app and object in that language, on the item and the list read', async (locale, app, nav, user) => {
+        const rest = platform();
+        expect(appLabels(await item(rest, 'app', 'account', locale))).toEqual([app, nav]);
+        expect(appLabels((await list(rest, 'app', locale))[0])).toEqual([app, nav]);
+        expect((await item(rest, 'object', 'sys_user', locale)).label).toBe(user);
+        expect((await list(rest, 'object', locale))[0].label).toBe(user);
+    });
+
+    it('the project\'s own app and object keep the project\'s text; the column the platform adds reads the reader\'s language', async () => {
+        const rest = own();
+        for (const [locale, owner] of [['ar', 'المالك'], ['ja', '所有者'], ['zh-Hant', '負責人'], ['zh-CN', '负责人']]) {
+            expect(appLabels(await item(rest, 'app', 'fk_app', locale)), locale).toEqual(['访客登记', '访客']);
+            const visitor = await item(rest, 'object', 'fk_visitor', locale);
+            expect([visitor.label, visitor.fields.phone.label, visitor.fields.owner_id.label], locale).toEqual(['访客', '手机', owner]);
+        }
+    });
+
+    it('a translation the project ships in a language it does not declare stays unserved for its own items', async () => {
+        const rest = own(project({ ar: { objects: { fk_visitor: { label: 'زائر' } } } }));
+        expect((await item(rest, 'object', 'fk_visitor', 'ar')).label).toBe('访客');
+        expect((await list(rest, 'object', 'ar'))[0].label).toBe('访客');
+    });
+
+    it('a language the platform has no translation for reads the platform\'s text as written', async () => {
+        expect(appLabels(await item(platform(), 'app', 'account', 'th'))).toEqual(['Account', 'Profile']);
+    });
+
+    it('`getLocales()` still answers what the project declared', () => {
+        expect(project().getLocales()).toEqual(['zh-Hans', 'en']);
+    });
+});

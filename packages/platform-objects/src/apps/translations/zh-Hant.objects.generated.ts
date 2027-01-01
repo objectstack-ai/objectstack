@@ -2914,7 +2914,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "SCIM 連線憑證",
     pluralLabel: "SCIM 連線憑證",
-    description: "用於驗證 SCIM 佈建連線的 Bearer 憑證（單向摘要）",
+    description: "身分提供者自動建立和停用本系統帳號時使用的憑證。金鑰只在簽發時顯示一次。",
     fields: {
       id: {
         label: "ID"
@@ -2968,7 +2968,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "還沒有 SCIM 憑證",
+          message: "只有要讓身分提供者自動管理本系統帳號時才需要。點「簽發憑證」，再把金鑰填到身分提供者裡。"
+        }
       }
     },
     _actions: {
@@ -3451,7 +3455,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "通知事件",
     pluralLabel: "通知事件",
-    description: "平台發出的每一條通知，每個事件一列。",
+    description: "系統發出的每一條通知，每個事件一列。傳送給誰、有沒有成功，看「傳送記錄」。",
     fields: {
       id: {
         label: "通知 ID"
@@ -3502,7 +3506,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "尚無事件",
-          message: "尚未發出任何通知事件。"
+          message: "系統每發出一條通知，這裡就多一列。要告訴大家停機維護這類事，可以用「傳送站內訊息」。"
         }
       },
       by_topic: {
@@ -5121,7 +5125,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "匯率",
     pluralLabel: "匯率",
-    description: "從組織本位幣到外幣的匯率，依生效日期記錄——外幣金額折算為本位幣時所用的匯率。",
+    description: "外幣金額折算成本位幣時用的匯率，每個生效日期一列。變更只影響本組織之後儲存的金額。",
     fields: {
       id: {
         label: "ID"
@@ -5154,7 +5158,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "1 單位組織本位幣（系統設定 → 公司設定 → 語言與地區 → 預設貨幣）= 匯率 單位的該幣別。示例：本位幣 USD、幣別 EUR、匯率 0.92，表示 1 USD = 0.92 EUR。",
         emptyState: {
           title: "還沒有匯率",
-          message: "每個幣別在匯率變動的每個日期各錄一列，例如每月初為每個幣別錄一列。"
+          message: "只有用到外幣時才需要。每個幣別在匯率變動的每個日期各錄一列，例如每月初錄一次。"
         }
       }
     }
@@ -5162,7 +5166,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "計量單位",
     pluralLabel: "計量單位",
-    description: "組織自訂的計量單位，與所有組織共有的標準單位並列——每個單位一列，以組織命名空間中的代碼識別。",
+    description: "組織自己的計量單位，補充公斤、件等標準單位。新增後，本組織所有人都能使用。",
     fields: {
       id: {
         label: "ID"
@@ -5235,7 +5239,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "標準單位小數位數",
     pluralLabel: "標準單位小數位數",
-    description: "本組織中以標準計量單位（KGM、H87 等）表示的數量顯示幾位小數，組織設定過的每個標準單位一列。",
+    description: "公斤、件等標準單位在本組織預設顯示幾位小數，每個單位一列。只影響顯示，不改已存的數值。",
     fields: {
       id: {
         label: "ID"
@@ -5271,7 +5275,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "工作日曆",
     pluralLabel: "工作日曆",
-    description: "工作日曆：每週的工作時段、時段所在的時區，以及假日維護到哪一天。依工作時間計算的到期日會讀取它們。",
+    description: "每週的工作時段、時區，以及假日登錄到哪一天。核准時限等依工作時間計算的到期日以它為準。",
     fields: {
       code: {
         label: "代碼",
@@ -5333,7 +5337,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         emptyState: {
           title: "還沒有工作日曆",
-          message: "新增一個日曆並填寫每週工作時段，將其中一個設為預設，然後登錄它的假日與補班日。"
+          message: "核准時限等到期日需要只算工作時間時再新增。填寫每週工作時段，將其中一個設為預設，然後登錄它的假日與補班日。"
         }
       },
       needs_maintenance: {
@@ -5353,7 +5357,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "節假日與補班",
     pluralLabel: "節假日與補班",
-    description: "工作日曆的依日期覆寫：國定假日、補班日與停工日。工作日須帶上當天完整的工作時段。",
+    description: "與每週工作時段不同的日子：國定假日、補班日與停工日。影響依所屬工作日曆計算的到期日。",
     fields: {
       id: {
         label: "ID"
@@ -5394,7 +5398,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "知識庫同步狀態",
     pluralLabel: "知識庫同步狀態",
-    description: "每個知識來源一列:最近一次建置,以及同步失敗且尚未修復的記錄。僅由知識服務寫入。",
+    description: "每個知識來源的索引是否建好，有沒有記錄沒同步上。由系統自動寫入，只能檢視。沒同步上的內容，AI 問答可能找不到。",
     fields: {
       id: {
         label: "知識來源鍵",
@@ -5510,12 +5514,21 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新時間"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "全部",
+        emptyState: {
+          title: "還沒有建好索引的知識來源",
+          message: "系統第一次為知識來源建索引時，這裡會自動出現一列。AI 問答找不到剛改過的內容時，來這裡看原因。"
+        }
+      }
     }
   },
   sys_search_term: {
     label: "檢索詞條",
     pluralLabel: "檢索詞條",
-    description: "管理員為檢索新增的詞：提問切詞時保持完整的自訂詞，以及從提問中去掉的停用詞。整個部署共用一份，疊加在平台詞之上。",
+    description: "讓知識庫檢索認得你們的專有詞，或忽略沒有意義的詞。整個系統共用一份，影響所有人的知識庫檢索和 AI 問答。",
     fields: {
       id: {
         label: "ID"
@@ -5556,6 +5569,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "備註",
         help: "新增該詞條的原因，留給下一位管理員。"
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "全部",
+        emptyState: {
+          title: "還沒有檢索詞條",
+          message: "大多數組織不需要改這裡。當知識庫檢索把你們的專有詞拆開、找不到該找的內容時，再來新增一條。"
+        }
       }
     },
     _actions: {
