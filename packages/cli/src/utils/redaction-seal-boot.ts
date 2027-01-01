@@ -27,11 +27,32 @@ export function sealedRewriteBoot(apply: boolean): Omit<Parameters<typeof bootSc
     leaveOutUncomposable: true,
     // As `os serve` connects them: a ledger table or an archive may live in one.
     composeDeclaredDatasources: true,
+    // A remote libSQL connection cannot hold schema changes back, so a run there
+    // boots with the schema sync skipped. [#47324] ⛔ Never one mode alone: a dry
+    // run that is refused where --apply runs leaves a write nobody could preview.
     deferSchemaDdl: true,
-    // A dry run creates no file. A remote libSQL connection cannot hold schema
-    // changes back, so an --apply run there boots with the schema sync skipped.
-    ...(apply ? { deferredDdlUnsupported: 'skip-schema-sync' as const } : { readOnlyProbe: true }),
+    deferredDdlUnsupported: 'skip-schema-sync',
+    // A dry run creates no file.
+    ...(apply ? {} : { readOnlyProbe: true }),
   };
+}
+
+/**
+ * [#47324] What a run booted by {@link sealedRewriteBoot} says when its boot
+ * skipped the schema sync (the Turso REMOTE transport), or `null` when it did
+ * not. Such a boot has no list of missing tables, and an `--apply` run brings
+ * the tables it writes up to date itself ({@link syncRewrittenTables}), which
+ * on that transport also rewrites a datetime stored in an older spelling: no
+ * dry run can count that, so it says so.
+ */
+export function skippedSyncOfSealedRewrite(stack: { schemaSync?: string }, apply: boolean, objects?: readonly string[]): string | null {
+  if (stack.schemaSync !== 'skipped') return null;
+  const tables = objects ? `the tables of ${objects.join(', ')} and of the amendments` : 'the tables it rewrites and the one of the amendments';
+  const work = 'creates a table or column that is missing and rewrites a date and time stored in an older spelling to the same instant';
+  return 'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back. '
+    + (apply
+      ? `Before its first rewrite this run brings ${tables} up to date: it ${work}. The counts leave that out.`
+      : `This dry run writes nothing. --apply first brings ${tables} up to date: it ${work}. The counts leave that out.`);
 }
 
 interface SyncingEngine {
@@ -41,7 +62,9 @@ interface SyncingEngine {
 
 /**
  * Bring the tables an `--apply` run writes up to date: `objects`, which it
- * rewrites, and the amendments. The boot held every schema change back, and
+ * rewrites, and the amendments. ⛔ Called by `underAuditSealLock` alone, once it
+ * holds the lock: this can rewrite a stored datetime, and a run the lock
+ * refuses says that nothing was changed. The boot held every schema change back, and
  * these are the platform's (or the app's, which the command synced before). A
  * rotation-managed one (`sys_activity`) also takes writes only once it is synced.
  */
