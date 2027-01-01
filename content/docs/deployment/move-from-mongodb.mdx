@@ -1,0 +1,233 @@
+---
+title: Move from MongoDB to PostgreSQL
+navTitle: Move from MongoDB
+description: ObjectStack 19.2 does not run on MongoDB. The steps that move the records of your apps to PostgreSQL before you upgrade, and what has to be set up again.
+---
+
+MongoDB is removed in ObjectStack 19.2. Version 19.1 is the last one that runs on
+it: from 19.2 on, a server whose database is MongoDB does not start. Use
+PostgreSQL or MySQL instead.
+
+**Move the data before you upgrade**, while your deployment still runs on 19.1 or
+earlier. You can then compare the two deployments side by side, and go back to
+the old one if something is missing.
+
+There is no command that moves a whole deployment. The steps below move the
+**records of your own objects**, with their ids, by exporting them from MongoDB
+and importing them through the API. They were run from MongoDB 8 to
+PostgreSQL 16; the same steps on MySQL were not run. Everything the platform itself stores is set up again in the new
+database.
+
+## What moves and what does not
+
+| | |
+|:---|:---|
+| Records of your objects, their ids and the links between them | Move |
+| Record numbers (`autonumber`), and where the numbering goes on | Move, with the [build for the move](#build-the-app-for-the-move) |
+| The owner of a record, and other fields that name a user | Move, once that user exists in the new database under the same email |
+| Uploaded files | Upload again, then the records point at the new files |
+| When a record was created and changed, and by whom | Do **not** move: each record is created at the moment of the import, by the account that imports it |
+| Users, passwords, sign-in accounts, API keys | Do **not** move: create the users again; each sets a new password |
+| Positions, permission sets made in Setup, business units, sharing | Do **not** move |
+| Secret fields, connector sign-ins, settings made in Setup | Do **not** move: enter them again |
+| What was changed in Studio or Setup and is stored in the database: views, flows, objects | Does **not** move: bring it into your app's source first |
+| History, comments, attachments, approvals in progress, notifications, audit log | Do **not** move |
+
+If a row of the lower half must be kept, keep the MongoDB database as a
+read-only archive.
+
+## Before you start
+
+- Rehearse on a copy, and time it. The import runs every rule of your objects,
+  so it takes longer than a database restore.
+- You need `mongoexport` (from the MongoDB Database Tools), `jq` and `curl`.
+- Finish or cancel the approvals that are in progress.
+- Use the version you run today on both sides, and upgrade after the move.
+- If you have upgraded already, the export still works: `mongoexport` reads
+  MongoDB itself and needs no ObjectStack server.
+
+<Steps>
+
+### Stop the server and back up
+
+Stop the server that runs on MongoDB, so that nothing is written during the
+export. Take a `mongodump`, and keep the folder or bucket that holds the
+uploaded files.
+
+### Export your objects
+
+List your objects with parents before children: an object comes after every
+object its lookup and master-detail fields point to.
+
+```bash
+export MONGO_URL='mongodb://user:password@host:27017/myapp'
+OBJECTS='crm_account crm_order crm_order_line'   # parents first
+
+for o in $OBJECTS; do
+  mongoexport --uri="$MONGO_URL" --collection="$o" --sort='{"_id":1}' --jsonArray --out="$o.raw.json"
+done
+mongoexport --uri="$MONGO_URL" --collection=sys_user --fields=id,email --jsonArray --out=users.raw.json
+mongoexport --uri="$MONGO_URL" --collection=sys_file --query='{"status":"committed"}' --jsonArray --out=files.raw.json
+```
+
+Each run prints how many records it exported. Keep these numbers.
+
+Export as JSON, not CSV: a CSV file holds a field with several values in a form
+the import refuses. The sort puts older records first, so a record that points
+to another one of the same object normally comes after it.
+
+### Build the app for the move
+
+Some rules protect daily work and get in the way of old records. Make a copy of
+your app's source, and in the copy only:
+
+| In the copy | Otherwise |
+|:---|:---|
+| Change each `autonumber` field to a `text` field | The old number is dropped and a new one is given |
+| Remove `readonly` from your fields | The old value is dropped |
+| Remove the `state_machine` rules | A record that is past the first state is refused (`invalid_initial_state`) |
+| Remove the flows and hooks | They run for every record: notices are sent again, approvals start again |
+
+Then build the copy with `os build`.
+
+### Start the copy on an empty PostgreSQL database
+
+```bash
+createdb myapp
+export OS_DATABASE_URL='postgres://user:password@host:5432/myapp'
+os start
+```
+
+An empty PostgreSQL database needs no migration command: the start creates the
+tables. Install the other apps the deployment uses, sign up the first
+administrator, and create the users who own records, with the email addresses
+they had before. A record whose owner does not exist is refused. To give such
+records to the account that imports, remove `owner_id` from them.
+
+The next steps send requests as the administrator. They use the token of a
+sign-in, because the upload of files does not take an API key:
+
+```bash
+export NEW=http://localhost:3000
+export TOKEN=$(curl -sS -H "Origin: $NEW" -H 'content-type: application/json' \
+  -d '{"email": "admin@example.com", "password": "..."}' \
+  "$NEW/api/v1/auth/sign-in/email" | jq -r .token)
+```
+
+### Upload the files again
+
+Skip this step if no record holds a file. `FILES` is the folder of the old
+deployment's uploads, by default `.objectstack/data/uploads`. The loop writes
+`files.json`, which maps each old file id to the new one. It was run with local
+file storage on both sides, not with S3.
+
+```bash
+FILES=./.objectstack/data/uploads
+api() { curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" "$@"; }
+
+echo '{}' > files.json
+jq -c '.[]' files.raw.json | while read -r f; do
+  up=$(jq -c '{filename: .name, mimeType: .mime_type, size, scope}' <<<"$f" |
+    api -H 'content-type: application/json' -d @- "$NEW/api/v1/storage/upload/presigned" | jq -c .data)
+  url=$(jq -r .uploadUrl <<<"$up"); case "$url" in /*) url="$NEW$url";; esac
+  api -X PUT -H "content-type: $(jq -r .mime_type <<<"$f")" \
+    --data-binary @"$FILES/$(jq -r .key <<<"$f")" "$url" > /dev/null
+  jq -c '{fileId}' <<<"$up" |
+    api -H 'content-type: application/json' -d @- "$NEW/api/v1/storage/upload/complete" > /dev/null
+  jq --arg old "$(jq -r .id <<<"$f")" --arg new "$(jq -r .fileId <<<"$up")" \
+    '.[$old] = $new' files.json > files.tmp && mv files.tmp files.json
+done
+```
+
+### Prepare the rows
+
+This turns MongoDB's dates into text, removes the columns the platform fills
+itself, and replaces user ids by email addresses and old file ids by new ones.
+
+```bash
+USER_FIELDS='["owner_id"]'      # add your own fields that point to a user
+FILE_FIELDS='["contract"]'      # your file and image fields
+
+jq 'map({key: .id, value: .email}) | from_entries' users.raw.json > users.json
+
+for o in $OBJECTS; do
+  jq --slurpfile users users.json --slurpfile files files.json \
+     --argjson userFields "$USER_FIELDS" --argjson fileFields "$FILE_FIELDS" '
+    def swap($fields; $map): reduce $fields[] as $k (.;
+      if .[$k] == null then .
+      elif (.[$k] | type) == "array" then .[$k] |= map($map[.] // .)
+      else .[$k] |= ($map[.] // .) end);
+    walk(if type == "object" and has("$date") then .["$date"] else . end)
+    | map(del(._id, .created_at, .updated_at, .created_by, .updated_by,
+              .organization_id, .owning_company_id)
+          | swap($userFields; $users[0]) | swap($fileFields; $files[0]))
+  ' "$o.raw.json" > "$o.json"
+done
+```
+
+### Import, parents before children
+
+One request takes up to 5,000 rows and 10 MB. This sends 1,000 rows at a time
+and prints, for each request, the rows sent, created and refused.
+
+```bash
+for o in $OBJECTS; do
+  for ((i = 0; i < $(jq length "$o.json"); i += 1000)); do
+    jq --argjson i $i '{format: "json", rows: .[$i:$i + 1000]}' "$o.json" |
+      curl -sS -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+        -d @- "$NEW/api/v1/data/$o/import" > "result-$o-$i.json"
+    jq -c '{object, total, created, errors, code}' "result-$o-$i.json"
+  done
+done
+```
+
+The result files name the refused rows, and the fields whose values were dropped:
+
+```bash
+jq -c '.results[]? | select(.ok | not) | {row, field, code, error}' result-*.json
+jq -c '.results[]?.droppedFields[]? | [.object, .fields[]]' result-*.json | sort | uniq -c
+```
+
+A roll-up (`summary`) field is always among the dropped ones: its total is
+counted again as the child records come in. Any other field listed there has
+lost its value: see the table [above](#build-the-app-for-the-move).
+
+Correct the cause and send those rows again before you go on to the next
+object. A row refused with `reference_not_found` points to a record that is not
+there yet, or to one that was deleted in MongoDB. Do not send a whole file a
+second time.
+
+### Compare the counts
+
+```bash
+for o in $OBJECTS; do
+  new=$(curl -sS -H "Authorization: Bearer $TOKEN" "$NEW/api/v1/data/$o?limit=1" | jq .total)
+  echo "$o: MongoDB $(jq length "$o.raw.json"), PostgreSQL $new"
+done
+```
+
+The two numbers must be equal for every object. Then open some records and
+check their links, files, totals and owners.
+
+### Start your real app
+
+Stop the server, and start your real app, not the copy, on the same PostgreSQL
+database. The `autonumber` fields go on after the highest number that was
+imported. Create one record of each numbered object and check its number.
+
+Set up what does not move, and only then let your users in. Keep the MongoDB
+backup.
+
+</Steps>
+
+## A second datasource on MongoDB
+
+A datasource that an app declares, or that was added in Setup, cannot use MongoDB
+from 19.2 on either. The steps above were run for a main database, not for a
+second one: rehearse on a copy before you rely on them there.
+
+## Related
+
+- [Database drivers](/docs/data-modeling/drivers)
+- [Backup and restore](/docs/deployment/backup-restore)
+- [Self-hosted deployment](/docs/deployment/self-hosting)
