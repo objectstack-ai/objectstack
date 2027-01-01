@@ -47,7 +47,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { applyInstantGrainEquality, applyInstantGrainOrdering, isInstantGrainOperator, isInstantGrainOrderingOperator } from './sql-driver-instant-grain.js';
-import { answersRecords, findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
+import { answersRecords, besideAnotherArm, findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
 import { presentBitText, presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
 import { filterHelpersHost } from './sql-driver-facet-hosts.js';
 import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
@@ -888,8 +888,9 @@ export class FilterHelpersFacet {
           // gates OR one branch per registered parent object, and a flat chain
           // of them passed SQLite's expression-depth limit on hosted libSQL
           // (sql-driver-balanced-group.ts).
+          const armOptions = branches.length > 1 ? besideAnotherArm(options) : options;
           emitBalancedGroup(qb, branches, 'orWhere', (subQb: any, sub) => {
-            this.withWithheldFilterLog(root, () => this.applyFilterCondition(subQb, sub, 'and', table, root, options));
+            this.withWithheldFilterLog(root, () => this.applyFilterCondition(subQb, sub, 'and', table, root, armOptions));
           });
         });
       } else if (key === '$not') {

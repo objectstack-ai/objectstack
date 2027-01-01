@@ -1408,6 +1408,22 @@ describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no serve
     }
   });
 
+  it('mysql: beside another arm of an $or a count reads the grants as they stand; an $or that comes to the leaf alone reads each id once (#46765)', () => {
+    const probe = new CompileProbe(COMPILE_CONFIGS.mysql);
+    const leaf = { id: { $in: SharedRecordIds.read(DOC, 'u1') } };
+    const unit = { id: { $in: UnitSharedRecordIds.read(unitInputs) } };
+    const compile = (where: unknown, options?: ReturnType<typeof forRecords>) => probe.compileWhere(where as FilterCondition, options);
+    const scope = { $or: [{ owner: 'u1' }, leaf, unit] };
+    for (const where of [scope, { $and: [{ id: 'd1' }, scope] }, { $or: [{ owner: 'u1' }, { $and: [leaf, { name: 'x' }] }] }, { $or: [leaf, unit] }]) {
+      const counted = compile(where);
+      expect(counted.sql).not.toContain('select distinct');
+      expect(counted).toEqual(compile(where, forRecords(undefined)));
+    }
+    for (const where of [{ $or: [leaf] }, { $or: [{ $or: [] }, leaf] }, { $and: [scope, leaf] }]) {
+      expect(compile(where).sql.split('select distinct'), JSON.stringify(where)).toHaveLength(2);
+    }
+  });
+
   it('pg: a leaf compared with a table the catalog has not answered for is refused (INTERNAL_ERROR / 500), never compiled uncast', () => {
     const probe = new CompileProbe(COMPILE_CONFIGS.pg);
     let caught: unknown;
