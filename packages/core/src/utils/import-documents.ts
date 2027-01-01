@@ -52,7 +52,6 @@
  * the app's hooks send is not taken back.
  */
 
-import { randomUUID } from 'node:crypto';
 import { FieldErrorCode, type DeleteDataRequest, type ValidateDataIssue, type ValidateDataResponse } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { renderValidationMessage } from '@objectstack/spec/system';
@@ -69,6 +68,7 @@ import { companiesAsFarAsKnown, companiesOfRows, findExistingIn, loadMatchTarget
 import { CompanyReferences, companyOfRecord, type OpenRow, type RowCompany } from './company-reference.js';
 import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
 import { reportedCellError } from './reported-cell-error.js';
+import { newRowIds } from './import-new-ids.js';
 
 /**
  * The most lines one import writes for one document. One transaction holds them
@@ -760,7 +760,10 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   documents.total = found.length;
   // A document gets its id before it is written, so an import that is cut off can still name what it may have created.
   const databaseMakesKey = !dryRun && await p.databaseMakesKey?.({ object: objectName, ...(context ? { context } : {}), ...environment }).catch(() => false) === true;
-  if (!dryRun && !databaseMakesKey && !await importRowOwesId(p, objectName)) for (const doc of found) doc.newId = randomUUID();
+  if (!dryRun && !databaseMakesKey && !await importRowOwesId(p, objectName)) {
+    const ids = await newRowIds(p, { object: objectName, count: found.length, ...(context ? { context } : {}), ...environment });
+    found.forEach((doc, i) => { doc.newId = ids[i]!; });
+  }
 
   let reported = processed;
   for (let n = 0; n < found.length; n++) {

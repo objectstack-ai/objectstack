@@ -33,6 +33,7 @@ import {
   assertExactKeyText,
   assertExactKeys,
   databaseMakesKey,
+  makeKeys,
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
@@ -1169,6 +1170,8 @@ export const REMOTE_FACE_ANSWERS = {
   issueAutonumbers: 'inherited',
   // [#44981] Who makes a new row's key, read from the remote catalog.
   databaseMakesKey: 'remote',
+  // [#47314] The keys of new rows, from the same reading.
+  makeKeys: 'remote',
   // Knex-only reads.
   findWithWindowFunctions: 'refused',
   analyzeQuery: 'refused',
@@ -2598,6 +2601,17 @@ export class TursoDriver extends SqlDriver {
     const transport = this.transportFor(options, 'databaseMakesKey');
     try {
       return await databaseMakesKey(this.remoteKeyTextHost(transport), object);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+  }
+
+  /** [#47314] The keys of new rows of `object`, on the remote arm from the reading {@link databaseMakesKey} makes. */
+  override async makeKeys(object: string, count: number, options?: DriverOptions): Promise<string[] | undefined> {
+    if (!this.isRemote) return super.makeKeys(object, count, options);
+    const transport = this.transportFor(options, 'makeKeys');
+    try {
+      return await makeKeys(this.remoteKeyTextHost(transport), object, count);
     } catch (error) {
       throw this.backendStatementFault(object, error);
     }
