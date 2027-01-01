@@ -18,7 +18,7 @@
  */
 
 import * as React from 'react';
-import type { MetadataClient, MetadataDiagnosticsSummary } from '@object-ui/data-objectstack';
+import type { MetadataClient, MetadataDiagnosticsEntry, MetadataDiagnosticsSummary } from '@object-ui/data-objectstack';
 import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { useGlobalDiagnostics } from '../metadata-admin/useMetadata.js';
 import { diagnosticsTallies, type DiagnosticsTallies } from '../metadata-admin/diagnosticsTallies.js';
@@ -95,6 +95,12 @@ export interface PackageDiagnostics extends DiagnosticsTallies {
   /** The pair, or the package list that names it, could not be read: the numbers are the package's own. */
   pairError: string | null;
   summary: MetadataDiagnosticsSummary;
+  /**
+   * The pair's id for a finding of `summary` that only the pair's sweep named,
+   * else `null`. The item opens with that id, as its row in the list does:
+   * read as the base's it is not found.
+   */
+  pairOfEntry: (entry: MetadataDiagnosticsEntry) => string | null;
   /** Reads both sweeps again. */
   reload: () => void;
 }
@@ -172,6 +178,7 @@ export function usePackageDiagnostics(
     packagesByType: own.packagesByType,
     allPackages: own.allPackages,
   };
+  const pairEntries = React.useMemo(() => new Set(pairSweep?.entries), [pairSweep]);
   const reloadOwn = own.reload;
   return {
     ...tallies,
@@ -180,6 +187,7 @@ export function usePackageDiagnostics(
     pairLoading: key !== null && pair === null,
     pairError: pair?.error ?? null,
     summary,
+    pairOfEntry: (entry) => (pairEntries.has(entry) ? pairId : null),
     reload: () => {
       reloadOwn();
       setTick((n) => n + 1);

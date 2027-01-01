@@ -129,17 +129,11 @@ describe('[#47802] the sweep over the real list read leaves an extended object o
         { name: 'crm_account', label: 'Account', fields: { name: { type: 'text', label: 'Name' } }, _packageId: BASE },
         { name: 'sys_user', label: 'User', fields: { name: { type: 'text', label: 'Name' } }, _packageId: AUTH },
     ];
-    const engine = () => ({
-        registry: {
-            ...emptyRegistry(),
-            listItems: (type: string) => (type === 'object' ? objects : []),
-        },
+    /** The double above, holding those two objects and no stored row. */
+    const engine = () => Object.assign(engineWithOneOfEach(), {
+        registry: { ...emptyRegistry(), listItems: (type: string) => (type === 'object' ? objects : []) },
         find: vi.fn(async () => []),
-        findOne: vi.fn(async (object: string, query?: EngineFindOneQueryInput) => {
-            assertEngineFindOnePredicate(object, query);
-            return null;
-        }),
-    }) as any;
+    });
 
     it('the list answers both, the sweep visits both and counts the owned one', async () => {
         const p = new ObjectStackProtocolImplementation(engine());

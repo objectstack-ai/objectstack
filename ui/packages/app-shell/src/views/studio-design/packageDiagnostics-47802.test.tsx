@@ -9,14 +9,17 @@
  *  2. a package with no pair, and the pair that adds nothing, count their own;
  *  3. a package that only extends counts nothing and lists no object type;
  *  4. the pair's findings are on the base's Issues page, an override's once;
+ *     Each opens in the package that holds it, as its row in the list does;
  *  5. the Issues page says nothing of the package before the pair is read, and
  *     never "all clear" when it could not be;
- *  6. CONTROL: with no package every number is the server's, unchanged.
+ *  6. All types draws no number before both sweeps have answered;
+ *  7. CONTROL: with no package every number is the server's, unchanged.
  */
 
 import '@testing-library/jest-dom/vitest';
 // Reached on demand by the source under test; the first load is paid here (`pnpm check:test-source-alias`).
 import '@objectstack/spec/kernel';
+import type * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -82,6 +85,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => ({
 
 import { useGlobalDiagnostics } from '../metadata-admin/useMetadata';
 import { MetadataDiagnosticsPage } from '../metadata-admin/DiagnosticsPage';
+import { MetadataDirectoryPage } from '../metadata-admin/DirectoryPage';
 import { MetadataAreaHostContext, type MetadataAreaHost } from '../metadata-admin/metadataAreaHost';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { usePackageDiagnostics } from './packageDiagnostics';
@@ -118,13 +122,14 @@ function Tiles({ packageId }: { packageId: string | null }) {
   const d = usePackageDiagnostics(client, 'warning', packageId);
   return <output data-testid="tiles">{d.loading || d.pairLoading ? 'reading' : show({ counts: d.countsByType, locked: d.lockedByType })}</output>;
 }
-const issues = (packageId: string | null) => (
+const inArea = (packageId: string | null, page: React.ReactNode) => (
   <MemoryRouter>
     <MetadataAreaHostContext.Provider value={{ packageId, readOnly: true, basePath: `/studio/${packageId ?? '~all'}/metadata` } satisfies MetadataAreaHost}>
-      <MetadataDiagnosticsPage />
+      {page}
     </MetadataAreaHostContext.Provider>
   </MemoryRouter>
 );
+const issues = (packageId: string | null) => inArea(packageId, <MetadataDiagnosticsPage />);
 const read = (id: string) => screen.getByTestId(id).textContent ?? '';
 const badge = () => screen.queryByTestId('diagnostics-summary-badge')?.textContent ?? '';
 
@@ -161,6 +166,13 @@ describe('the Issues page of a base with a pair', () => {
     expect(screen.getAllByText('crm_account')).toHaveLength(1);
   });
 
+  it("opens the pair's item in the pair, and the base's in the base's area, an override included", async () => {
+    render(issues(PKG));
+    const added = await screen.findByRole('link', { name: 'crm_visit' });
+    expect(added.getAttribute('href')).toMatch(new RegExp(`/object/crm_visit\\?package=${PAIR.replaceAll('.', '\\.')}$`));
+    expect(screen.getByRole('link', { name: 'crm_account' }).getAttribute('href')).toMatch(/\/object\/crm_account$/);
+  });
+
   it('says nothing of the package before the pair is read', async () => {
     let open = () => {};
     doubles.server.pairGate = new Promise<void>((resolve) => { open = resolve; });
@@ -176,6 +188,20 @@ describe('the Issues page of a base with a pair', () => {
     render(issues(PKG));
     await waitFor(() => expect(screen.getByText(/store down/)).toBeInTheDocument());
     expect(badge()).toBe('');
+  });
+});
+
+describe('All types of a base with a pair', () => {
+  it('draws no tile before both sweeps have answered, then the whole number', async () => {
+    let open = () => {};
+    doubles.server.pairGate = new Promise<void>((resolve) => { open = resolve; });
+    render(inArea(PKG, <MetadataDirectoryPage />));
+    await waitFor(() => expect(doubles.server.pairAsked).toBe(1));
+    // The base's own answer has landed: the page waits for the pair's alone.
+    await act(async () => {});
+    expect(screen.queryByTestId('directory-tile-object')).toBeNull();
+    await act(async () => open());
+    await waitFor(() => expect(screen.getByTestId('directory-tile-object')).toHaveTextContent('25'));
   });
 });
 

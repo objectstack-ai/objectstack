@@ -74,7 +74,7 @@ export function MetadataDiagnosticsPage() {
   const host = useMetadataAreaHost();
   const packageId = host?.packageId ?? null;
   const sweep = usePackageDiagnostics(client, severity, packageId);
-  const { summary, reload } = sweep;
+  const { summary, reload, pairOfEntry } = sweep;
   // objectstack#47802 — a package's findings include its `.custom` pair's, so
   // the page reports nothing, least of all "all clear", before both are read.
   const loading = sweep.loading || sweep.pairLoading;
@@ -246,12 +246,13 @@ export function MetadataDiagnosticsPage() {
                     const errs = row.diagnostics.errors ?? [];
                     const warns = row.diagnostics.warnings ?? [];
                     const head = (severity === 'warning' && errs.length === 0 ? warns : errs).slice(0, 3);
+                    const pair = pairOfEntry(row);
                     const rest = Math.max(0, (errs.length || warns.length) - head.length);
                     return (
                       <tr key={row.name} className="hover:bg-accent/50 align-top">
                         <td className="px-3 py-2 align-top">
                           <Link
-                            to={`../${encodeURIComponent(type)}/${encodeURIComponent(row.name)}`}
+                            to={`../${encodeURIComponent(type)}/${encodeURIComponent(row.name)}${pair ? `?package=${encodeURIComponent(pair)}` : ''}`}
                             className="text-primary hover:underline font-mono"
                           >
                             {row.name}
