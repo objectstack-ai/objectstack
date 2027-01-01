@@ -287,17 +287,16 @@ describe("identity write guard — the engine's own clear of a listed lookup", (
     expect(ctx.input.data).toEqual({ id: 'inv_1', business_unit_id: null, updated_at: 'now' });
   });
 
-  it('refuses the same patch without the mark, and with the mark anywhere but on the hook context', async () => {
-    await expect(run(clear({ referentialFieldClear: undefined }))).rejects.toMatchObject(REFUSED);
-    await expect(run(clear({
-      referentialFieldClear: undefined,
+  it.each([
+    ['nowhere', {}],
+    ['in the body', { input: { id: 'inv_1', data: { business_unit_id: null, referentialFieldClear: true }, options: {} } }],
+    ['in an option', { input: { id: 'inv_1', data: { business_unit_id: null }, options: { referentialFieldClear: true } } }],
+    ["in the caller's context", {
       session: { ...USER_SESSION, referentialFieldClear: true, __referentialFieldClear: true },
-      input: {
-        id: 'inv_1',
-        data: { business_unit_id: null },
-        options: { referentialFieldClear: true, context: { __referentialFieldClear: true } },
-      },
-    }))).rejects.toMatchObject(REFUSED);
+      input: { id: 'inv_1', data: { business_unit_id: null }, options: { context: { __referentialFieldClear: true } } },
+    }],
+  ])('refuses the same clear when the mark is %s, not on the hook context', async (_where, over) => {
+    await expect(run(clear({ referentialFieldClear: undefined, ...over }))).rejects.toMatchObject(REFUSED);
   });
 
   it.each([
@@ -309,11 +308,12 @@ describe("identity write guard — the engine's own clear of a listed lookup", (
     await expect(run(clear({ input: { id: 'inv_1', data, options: {} } }))).rejects.toMatchObject(REFUSED);
   });
 
-  it("keeps refusing the clear of a person's primary unit", async () => {
-    await expect(run(clear({
-      object: 'sys_user',
-      input: { id: 'usr_2', data: { primary_business_unit_id: null }, options: {} },
-    }))).rejects.toMatchObject(REFUSED);
+  it.each([
+    ['sys_user', { primary_business_unit_id: null }],
+    ['sys_member', { business_unit_id: null }],
+    ['sys_session', { active_team_id: null }],
+  ])('refuses a marked clear on another identity table: %s', async (object, data) => {
+    await expect(run(clear({ object, input: { id: 'row_1', data, options: {} } }))).rejects.toMatchObject(REFUSED);
   });
 });
 
