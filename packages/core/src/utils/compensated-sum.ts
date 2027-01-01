@@ -85,8 +85,10 @@ const roundWhole = (n: number): number => (Math.abs(n) < WHOLE_FROM ? Math.sign(
  *
  * `sum()` and `average()` may be read after any number of `add`s. The average of
  * nothing is NaN: what an empty group answers stays each caller's own rule.
+ * `average(over)` divides by `over` instead of the count of `add`s, for a total
+ * that starts from a sum somebody else added.
  */
-export function decimalTotal(nums: readonly number[] = []): { add(n: number): void; sum(): number; average(): number } {
+export function decimalTotal(nums: readonly number[] = []): { add(n: number): void; sum(): number; average(over?: number): number } {
   const sum = compensated();
   let step = 0;
   let count = 0;
@@ -102,9 +104,9 @@ export function decimalTotal(nums: readonly number[] = []): { add(n: number): vo
       const value = sum.value();
       return Math.abs(value) < WHOLE_FROM ? Number(value.toFixed(DECIMAL_STEPS[step]?.places ?? MAX_DECIMAL_PLACES)) : value;
     },
-    average() {
+    average(over = count) {
       const scale = DECIMAL_STEPS[step]?.scale ?? BINARY_SCALE;
-      return roundWhole(sum.value() * scale) / (scale * count);
+      return roundWhole(sum.value() * scale) / (scale * over);
     },
   };
 }

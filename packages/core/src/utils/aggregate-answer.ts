@@ -174,7 +174,7 @@ export function presentAsNumber(value: unknown): unknown {
  * - `decimalTotal` (`compensated-sum.ts`) is that same rule for what is added
  *   in JavaScript.
  *
- * Where the values need more digits than a double holds (about 16), the last
+ * Where the values need more digits than a double holds (about 15), the last
  * of them may still differ between SQLite and the other two.
  *
  * `avg` has an arm of its own over INTEGER columns too: MySQL rounds a

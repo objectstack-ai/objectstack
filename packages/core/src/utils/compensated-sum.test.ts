@@ -92,6 +92,7 @@ describe('[#47904] decimalTotal — the sum of the numbers, not of their doubles
     expect(t.sum()).toBe(0.3);
     t.add(0.3);
     expect([t.sum(), t.average()]).toEqual([0.6, 0.2]);
+    expect(t.average(6)).toBe(0.1);
   });
 
   it('leaves what is no fraction to the compensated sum, and averages nothing as NaN', () => {

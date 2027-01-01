@@ -1,6 +1,7 @@
 ---
 '@objectstack/core': patch
 '@objectstack/driver-sql': patch
+'@objectstack/driver-turso': patch
 '@objectstack/objectql': patch
 '@objectstack/service-analytics': patch
 ---
@@ -18,8 +19,12 @@ MySQL, through a dataset, `POST /api/v1/data/:object/query`, `engine.aggregate` 
 - PostgreSQL and MySQL add the decimals they store.
 - SQLite stores binary fractions. Its sum is rounded to the most decimal places any of the amounts has, so
   an amount with more places than its currency keeps them.
-- Where the amounts need more digits than a number holds (about 16), the last of them may still differ
+- Where the amounts need more digits than a number holds (about 15), the last of them may still differ
   between SQLite and the other two.
+
+A remote Turso database answers as SQLite does. A rule that reads a parent's total while many lines are saved
+at once reads the exact total too. A dataset measure computed from other measures (`difference`, `sum`,
+`product`) is still computed in binary fractions and can carry such digits.
 
 What you may notice: `having: { total: { $eq: 0.3 } }` now keeps the group of 0.1 and 0.2. A roll-up stored
 before keeps its digits until one of its lines changes; that save then stores the exact total once, as any
