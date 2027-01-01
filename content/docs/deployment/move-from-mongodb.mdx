@@ -25,12 +25,14 @@ itself stores is set up again in the new database.
 | Records of your objects, their ids and the links between them | Move |
 | Record numbers (`autonumber`), and where the numbering goes on | Move, with the [build for the move](#build-the-app-for-the-move) |
 | The owner of a record, and other fields that name a user | Move, once that user exists in the new database under the same email |
+| The company a record belongs to (`owning_company_id`) | Moves, once a company with the same name exists in the new database |
 | Uploaded files | Upload again, then the records point at the new files |
 | When a record was created and changed, and by whom | Do **not** move: each record is created at the moment of the import, by the account that imports it |
 | Users, passwords, sign-in accounts, API keys | Do **not** move: create the users again; each sets a new password |
 | Positions, permission sets made in Setup, business units, sharing | Do **not** move |
 | Secret fields, connector sign-ins, settings made in Setup | Do **not** move: enter them again |
 | What was changed in Studio or Setup and is stored in the database: views, flows, objects | Does **not** move: bring it into your app's source first |
+| Deleted records in the recycle bin | Do **not** move: restore the ones you still need before the export |
 | History, comments, attachments, approvals in progress, notifications, audit log | Do **not** move |
 
 If a row of the lower half must be kept, keep the MongoDB database as a
@@ -67,6 +69,7 @@ for o in $OBJECTS; do
   mongoexport --uri="$MONGO_URL" --collection="$o" --sort='{"_id":1}' --jsonArray --out="$o.raw.json"
 done
 mongoexport --uri="$MONGO_URL" --collection=sys_user --fields=id,email --jsonArray --out=users.raw.json
+mongoexport --uri="$MONGO_URL" --collection=sys_business_unit --query='{"kind":"company"}' --fields=id,name --jsonArray --out=companies.raw.json
 mongoexport --uri="$MONGO_URL" --collection=sys_file --query='{"status":"committed"}' --jsonArray --out=files.raw.json
 ```
 
@@ -103,6 +106,16 @@ tables. Install the other apps the deployment uses, sign up the first
 administrator, and create the users who own records, with the email addresses
 they had before. A record whose owner does not exist is refused. To give such
 records to the account that imports, remove `owner_id` from them.
+
+If your organization has business units of kind **Company**, create those units
+now, with the names they had before, and fill in **Organization** on each: without
+it, the import refuses the company (the second company needs the
+[Enterprise licence](/docs/permissions/group-of-companies#9-which-edition) here
+too). Two companies with one name cannot be told apart, so give each its own name.
+A record whose company does not exist is refused. Do not remove
+`owning_company_id` to get past that: the platform then picks a company itself,
+or none. It also does so for a record that had no company, so give people their
+primary unit after the import.
 
 The next steps send requests as the administrator. They use the token of a
 sign-in, because the upload of files does not take an API key:
@@ -142,16 +155,19 @@ done
 ### Prepare the rows
 
 This turns MongoDB's dates into text, removes the columns the platform fills
-itself, and replaces user ids by email addresses and old file ids by new ones.
+itself, and replaces user ids by email addresses, company ids by names and old
+file ids by new ones.
 
 ```bash
 USER_FIELDS='["owner_id"]'      # add your own fields that point to a user
 FILE_FIELDS='["contract"]'      # your file and image fields
 
 jq 'map({key: .id, value: .email}) | from_entries' users.raw.json > users.json
+jq 'map({key: .id, value: .name}) | from_entries' companies.raw.json > companies.json
 
 for o in $OBJECTS; do
   jq --slurpfile users users.json --slurpfile files files.json \
+     --slurpfile companies companies.json \
      --argjson userFields "$USER_FIELDS" --argjson fileFields "$FILE_FIELDS" '
     def swap($fields; $map): reduce $fields[] as $k (.;
       if .[$k] == null then .
@@ -159,8 +175,9 @@ for o in $OBJECTS; do
       else .[$k] |= ($map[.] // .) end);
     walk(if type == "object" and has("$date") then .["$date"] else . end)
     | map(del(._id, .created_at, .updated_at, .created_by, .updated_by,
-              .organization_id, .owning_company_id)
-          | swap($userFields; $users[0]) | swap($fileFields; $files[0]))
+              .organization_id)
+          | swap($userFields; $users[0]) | swap($fileFields; $files[0])
+          | swap(["owning_company_id"]; $companies[0]))
   ' "$o.raw.json" > "$o.json"
 done
 ```
@@ -207,7 +224,7 @@ done
 ```
 
 The two numbers must be equal for every object. Then open some records and
-check their links, files, totals and owners.
+check their links, files, totals, owners and companies.
 
 ### Start your real app
 
