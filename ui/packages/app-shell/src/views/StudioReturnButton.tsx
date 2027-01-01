@@ -69,8 +69,9 @@ export function StudioReturnButton({ to, dirty = false, variant = 'close' }: { t
         confirmUnsavedLeave(() => navigate(to));
       }}
     >
-      <Icon className="h-4 w-4 sm:me-1.5" aria-hidden="true" />
-      <span className="hidden sm:inline">{word}</span>
+      <Icon className={variant === 'back' ? 'h-4 w-4 me-1.5' : 'h-4 w-4 sm:me-1.5'} aria-hidden="true" />
+      {/* A close reads as its glyph on a phone; a way back says where to. */}
+      <span className={variant === 'back' ? undefined : 'hidden sm:inline'}>{word}</span>
     </Button>
   );
 }
