@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { uniqueViolationIndex } from '@objectstack/types';
 import { SqlDriver } from './index.js';
 import { enforcedIndexKey, type ManagedDriftEntry, type PhysicalIndex } from './schema-drift.js';
 import { asPre18TenantColumn } from './pre-18-tenant-column.testkit.js';
@@ -113,6 +114,9 @@ for (const cell of DIALECT_CELLS) {
             expect(await drift(d)).toEqual([]);
             expect(complaints()).toEqual([]);
             expect(await indexNames(d)).toEqual([COMPANY_KEY]);
+            // The refusal names that index: what the engine finds the field by.
+            const refusal = await d.create(TABLE, row('bu_north', 'INV-001'), { bypassTenantAudit: true } as any).catch((e) => e);
+            expect(uniqueViolationIndex(refusal)).toBe(COMPANY_KEY);
           }, 60_000);
 
           it('a declared index enforces and names the same key', async () => {
