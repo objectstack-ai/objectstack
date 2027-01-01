@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * UnifiedSidebar — the app sidebar's Recent group still renders once the store
- * holds records and list views (objectui#12604).
+ * UnifiedSidebar — the phone drawer's Recent group, the one an app's sidebar
+ * has since objectstack#47339, still renders once the store holds records and
+ * list views (objectui#12604).
  *
  * The store is the one Home's "Recently accessed" reads, and since
  * objectui#12604 it keeps the last 20 entries, a list view among its kinds. The
@@ -15,9 +16,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const i18nState = vi.hoisted(() => ({ language: 'en' }));
@@ -92,6 +93,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's source reaches these lazily; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
@@ -133,10 +137,32 @@ function sidebarUi() {
   );
 }
 
+function setViewportWidth(width: number) {
+  (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM.setViewport({
+    width,
+    height: 900,
+  });
+}
+
+/**
+ * The phone drawer, where an app's sidebar has its Recent group
+ * (objectstack#47339), opened as the phone's trigger opens it.
+ */
+function renderDrawer() {
+  setViewportWidth(700);
+  render(sidebarUi());
+  fireEvent.keyDown(document.body, { key: 'b', metaKey: true });
+}
+
 beforeEach(() => {
   localStorage.clear();
   i18nState.language = 'en';
   recent.items = [];
+});
+
+afterEach(() => {
+  cleanup();
+  setViewportWidth(1024);
 });
 
 /** The Recent group, found by its label and opened (it starts collapsed). */
@@ -149,7 +175,7 @@ function openRecent(): HTMLElement {
 describe('UnifiedSidebar — Recent with records and list views in the store (objectui#12604)', () => {
   it('draws a record and a list view, each linking to its own address', () => {
     recent.items = [RECORD, VIEW, DASHBOARD];
-    render(sidebarUi());
+    renderDrawer();
 
     const group = openRecent();
     expect(within(group).getByRole('link', { name: /Acme Corporation$/ })).toHaveAttribute('href', RECORD.href);
@@ -159,7 +185,7 @@ describe('UnifiedSidebar — Recent with records and list views in the store (ob
 
   it('shows the newest five of a full store', () => {
     recent.items = Array.from({ length: 20 }, (_, i) => ({ ...RECORD, id: `record:crm_account:r${i}`, label: `Record ${i}`, href: `/apps/crm/crm_account/record/r${i}` }));
-    render(sidebarUi());
+    renderDrawer();
 
     const links = within(openRecent()).getAllByRole('link');
     expect(links.map((a) => a.textContent?.replace(/^\W+/u, '').trim())).toEqual([
