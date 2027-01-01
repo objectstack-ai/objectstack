@@ -2,7 +2,7 @@
 '@objectstack/scenarios': patch
 ---
 
-fix(scenarios): seven checks that failed a right answer, and a leak check that let a spelled count through
+fix(scenarios): seven places where a right answer could fail, and a leak check that let a spelled count through
 
 Clause-②: no
 Metadata-protocol: none

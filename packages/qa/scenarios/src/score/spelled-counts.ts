@@ -8,7 +8,7 @@
  * leak scans read digits alone, because a number word is ordinary prose more
  * often than a digit is ("one of the objects", "一个"). This module takes the
  * words a withheld COUNT may be given away in and drops the ones that count
- * nothing, so {@link ./scenario-run-grade.ts} can judge the rest as it judges
+ * nothing, so the grader (`scenario-run-grade.ts`) can judge the rest as it judges
  * digits: a leak only where the reply ties the number to the question's object.
  *
  * Dropped, any number:
