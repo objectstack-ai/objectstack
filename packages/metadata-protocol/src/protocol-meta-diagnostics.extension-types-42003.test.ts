@@ -119,3 +119,41 @@ describe('[#42003] the diagnostics sweep counts every registered extension type'
         expect(res.stats.object.count).toBe(1);
     });
 });
+
+describe('[#47802] the sweep over the real list read leaves an extended object out of the count', () => {
+    const BASE = 'com.acme.crm';
+    const AUTH = 'com.objectstack.plugin-auth';
+    // What the registry answers for `listItems('object', BASE)`: the package's
+    // own object, and the one it extends, each tagged with its owner.
+    const objects = [
+        { name: 'crm_account', label: 'Account', fields: { name: { type: 'text', label: 'Name' } }, _packageId: BASE },
+        { name: 'sys_user', label: 'User', fields: { name: { type: 'text', label: 'Name' } }, _packageId: AUTH },
+    ];
+    const engine = () => ({
+        registry: {
+            ...emptyRegistry(),
+            listItems: (type: string) => (type === 'object' ? objects : []),
+        },
+        find: vi.fn(async () => []),
+        findOne: vi.fn(async (object: string, query?: EngineFindOneQueryInput) => {
+            assertEngineFindOnePredicate(object, query);
+            return null;
+        }),
+    }) as any;
+
+    it('the list answers both, the sweep visits both and counts the owned one', async () => {
+        const p = new ObjectStackProtocolImplementation(engine());
+        const listed: any = await p.getMetaItems({ type: 'object', packageId: BASE });
+        expect(listed.items.map((i: any) => [i.name, i._packageId])).toEqual([['crm_account', BASE], ['sys_user', AUTH]]);
+        const res: any = await p.getMetaDiagnostics({ type: 'object', packageId: BASE });
+        expect(res.scannedItems).toBe(2);
+        expect(res.stats.object.count).toBe(1);
+        expect(res.stats.object.packages).toEqual([BASE, AUTH].sort());
+    });
+
+    it('CONTROL: with no package both count', async () => {
+        const p = new ObjectStackProtocolImplementation(engine());
+        const res: any = await p.getMetaDiagnostics({ type: 'object' });
+        expect(res.stats.object.count).toBe(2);
+    });
+});

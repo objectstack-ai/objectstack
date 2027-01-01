@@ -3276,7 +3276,11 @@ export const GetMetaDiagnosticsResponseSchema = lazySchema(() => z.object({
       + 'overrides is not counted.',
     ),
     locked: z.number().describe('The items in `count` that are currently lock-protected.'),
-    packages: z.array(z.string()).describe('Packages contributing items of this type.'),
+    packages: z.array(z.string()).describe(
+      'Packages contributing items of this type. In a sweep scoped to one '
+      + 'package this also names the owner of each item that package extends or '
+      + 'overrides, although `count` leaves those items out.',
+    ),
   })).describe(
     'Per-type aggregate stats, keyed by metadata type — computed in the same '
     + 'sweep so a directory page renders tile counts and a package filter in '

@@ -55,7 +55,7 @@
 | :--- | :--- | :--- | :--- |
 | **count** | `number` | ✅ | Items of this type present. In a sweep scoped to one package, only the items that package owns: an item of another package it extends or overrides is not counted. |
 | **locked** | `number` | ✅ | The items in `count` that are currently lock-protected. |
-| **packages** | `string[]` | ✅ | Packages contributing items of this type. |
+| **packages** | `string[]` | ✅ | Packages contributing items of this type. In a sweep scoped to one package this also names the owner of each item that package extends or overrides, although `count` leaves those items out. |
 
 
 ---
