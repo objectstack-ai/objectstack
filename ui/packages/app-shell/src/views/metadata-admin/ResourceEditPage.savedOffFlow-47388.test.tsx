@@ -24,6 +24,7 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
+import '@object-ui/plugin-detail';
 import '../studio-design/skeletons';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -200,7 +201,7 @@ describe('the save message of a switched-off flow on the generic item page (obje
     );
     fireEvent.change(await screen.findByRole('textbox', { name: /label/i }, { timeout: 8000 }), { target: { value: 'Visitor pass' } });
     fireEvent.click(screen.getByTestId('resource-save'));
-    expect(await screen.findByTestId('where', {}, { timeout: 8000 })).toHaveTextContent('/metadata/flow/visitor_pass');
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/metadata/flow/visitor_pass'), { timeout: 8000 });
     expect(server.active.get('flow/visitor_pass')?.body).toMatchObject({ status: 'obsolete' });
     expect(successes()).toEqual([savedOff('Visitor pass')]);
   });
