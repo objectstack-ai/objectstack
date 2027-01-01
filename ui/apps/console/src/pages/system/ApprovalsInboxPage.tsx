@@ -2031,13 +2031,6 @@ function ApprovalsQueue() {
                   <Clock className="h-3 w-3" />{formatRelative(submittedAt(r))}
                 </span>
               </div>
-              {mayOnlyHandOn(r) && (
-                <div className="pt-1" onClick={(e) => e.stopPropagation()}>
-                  <Button size="lg" variant="outline" className="w-full px-3" onClick={() => openRequest(r)}>
-                    <UserPlus className="h-3.5 w-3.5 me-1" />{tr('reassignBtn', 'Reassign')}
-                  </Button>
-                </div>
-              )}
               {isActionable(r) && (
                 // #2829: outputs-declaring requests decide only via the
                 // request page's dialog — quick buttons disable with the hint.
@@ -2059,6 +2052,13 @@ function ApprovalsQueue() {
                     disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openReject(r)}
                   >
                     <XCircle className="h-3.5 w-3.5 me-1" />{tr('reject', 'Reject')}
+                  </Button>
+                </div>
+              )}
+              {mayOnlyHandOn(r) && (
+                <div className="pt-1" onClick={(e) => e.stopPropagation()}>
+                  <Button size="lg" variant="outline" className="w-full px-3" onClick={() => openRequest(r)}>
+                    <UserPlus className="h-3.5 w-3.5 me-1" />{tr('reassignBtn', 'Reassign')}
                   </Button>
                 </div>
               )}
