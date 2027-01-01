@@ -1568,7 +1568,7 @@ const ko = {
     related: "관련",
     relatedRecords: "{{count}}개 레코드",
     relatedRecordOne: "{{count}}개 레코드",
-    noRelatedRecords: "관련 레코드를 찾을 수 없습니다",
+    noRelatedRecords: "볼 수 있는 레코드가 없습니다",
     loading: "로딩 중…",
     copyToClipboard: "클립보드에 복사",
     copied: "복사됨!",
@@ -4504,7 +4504,7 @@ const ko = {
     yourApps: "내 앱",
     showMoreApps: "더 보기",
     showLess: "간략히",
-    continueEmpty: "열어본 항목이 여기에 표시됩니다.",
+    continueEmpty: "열어본 레코드가 여기에 표시됩니다.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {

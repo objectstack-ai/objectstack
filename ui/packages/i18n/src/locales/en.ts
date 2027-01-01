@@ -2024,7 +2024,7 @@ const en = {
     related: 'Related',
     relatedRecords: '{{count}} records',
     relatedRecordOne: '{{count}} record',
-    noRelatedRecords: 'No related records found',
+    noRelatedRecords: 'No records you can see',
     loading: 'Loading…',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
@@ -5277,7 +5277,7 @@ const en = {
     yourApps: 'Your apps',
     showMoreApps: 'More',
     showLess: 'Show less',
-    continueEmpty: 'Items you open will show up here.',
+    continueEmpty: 'Records you open will show up here.',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
