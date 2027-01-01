@@ -131,8 +131,8 @@ import {
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
 import { nestRelationshipPaths } from './strategies/cross-object-where.js';
-import type { GroupCountRequest } from './dataset-group-count.js';
-import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
+import { groupCountRequestOf, withGroupCountRequest, type GroupCountRequest } from './dataset-group-count.js';
+import { noteRowRestriction, type RelatedReach, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
@@ -2544,8 +2544,13 @@ export class AnalyticsService implements IAnalyticsService {
     // provider may be async (the production `security.getReadFilter` bridge).
     // The strategy then reads each object's filter synchronously from the map.
     const scopes = await this.resolveReadScopes(objects, context);
+    // [#47765] Where only the read can tell, the strategy answers it, and
+    // `queryIn` records the verdict.
+    let relatedReach: RelatedReach | undefined;
     if (scope.rowRestriction) {
-      noteRowRestriction(scope.rowRestriction, await this.rowRestrictionApplies(query, scope, scopes, context));
+      const applies = await this.rowRestrictionApplies(query, scope, scopes, context);
+      if (typeof applies === 'boolean') noteRowRestriction(scope.rowRestriction, applies);
+      else relatedReach = { dimensions: applies };
     }
     return {
       ...this.baseCtx,
@@ -2556,6 +2561,7 @@ export class AnalyticsService implements IAnalyticsService {
       // [#20933] …and the set itself, for the strategy that looks at the scopes
       // before it compiles (`NativeSQLStrategy`'s cross-field decline).
       readScopedObjects: [...objects],
+      relatedReach,
     };
   }
 
@@ -2686,20 +2692,30 @@ export class AnalyticsService implements IAnalyticsService {
    * host cannot say that of: a read gate there narrows inside the engine
    * (`sys_audit_log`'s, in `@objectstack/plugin-audit`) and no read scope
    * names it. Whether it narrowed for this caller is not known here.
+   *
+   * [#47765] Answers the grouped dimensions to ask the read about, instead of
+   * yes, when a restricted object supplies nothing but their values. Such a rule
+   * leaves every record of the base object in the figures, and can only merge
+   * groups. An object that a filter, a measure or a date window reads too can
+   * leave records out, and is answered yes here.
    */
   private async rowRestrictionApplies(
     query: AnalyticsQuery,
     scope: CubeScope,
     scopes: ReadonlyMap<string, FilterCondition>,
     context: ExecutionContext | undefined,
-  ): Promise<boolean> {
+  ): Promise<boolean | ReadonlySet<string>> {
     const cube = query.cube ? scope.getCube(query.cube) : undefined;
     if (!cube) return scopes.size > 0;
     const datasetScope = this.cubeReads(scope).getDatasetScope(query.cube!);
-    const read = this.namedObjects(query, cube, datasetScope);
-    if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
     const mayNarrow = (object: string) => this.baseCtx.hasObjectMiddleware?.(object) !== false;
-    if ([...read].some((object) => scopes.has(object) || mayNarrow(object))) return true;
+    const restricted = (object: string) => scopes.has(object) || mayNarrow(object);
+    const grouped = new Set(query.dimensions ?? []);
+    // An order key that names a grouped dimension reads nothing the group does not.
+    const order = Object.fromEntries(Object.entries(query.order ?? {}).filter(([key]) => !grouped.has(key)));
+    const read = this.namedObjects({ ...query, dimensions: [], order }, cube, datasetScope);
+    if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
+    if ([...read].some(restricted)) return true;
     for (const target of this.relationTargets(query, cube, datasetScope)) {
       if (mayNarrow(target)) return true;
       try {
@@ -2708,7 +2724,10 @@ export class AnalyticsService implements IAnalyticsService {
         return true;
       }
     }
-    return false;
+    const labelled = [...grouped].filter((dimension) => (
+      [...this.namedObjects({ cube: query.cube, measures: [], dimensions: [dimension] }, cube, undefined)].some(restricted)
+    ));
+    return labelled.length > 0 && new Set(labelled);
   }
 
   /**
@@ -3452,6 +3471,9 @@ export class AnalyticsService implements IAnalyticsService {
     assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
     assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
+    // [#47765] The strategy answers over every group, which a windowed statement
+    // has only as a count.
+    const asked = ctx.relatedReach && !groupCountRequestOf(query) ? withGroupCountRequest(query, {}) : query;
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
       const strategy = this.resolveStrategy(query, ctx, skip);
@@ -3475,7 +3497,8 @@ export class AnalyticsService implements IAnalyticsService {
         // [#21044] …and with the `type` the dataset door's one rule gives a
         // `min` / `max` over a temporal column (`time`), read off the cube
         // measure and the column's declaration, never off the rows.
-        const result = await strategy.execute(query, ctx);
+        const result = await strategy.execute(asked, ctx);
+        if (ctx.relatedReach && scope.rowRestriction) noteRowRestriction(scope.rowRestriction, ctx.relatedReach.every !== true);
         const cube = scope.getCube(query.cube!);
         return this.applySqlEchoPolicy(
           withMeasureResultTypes(
@@ -3494,6 +3517,8 @@ export class AnalyticsService implements IAnalyticsService {
           (skip ??= new Set()).add(strategy);
           continue;
         }
+        // No read answered, so nothing was shown to be complete.
+        if (ctx.relatedReach && scope.rowRestriction) noteRowRestriction(scope.rowRestriction, true);
         throw e;
       }
     }
