@@ -263,7 +263,7 @@ function EditFieldForm({
                         data-testid="edit-field-name"
                     />
                 </Row>
-                {base.translatedTo && renamed && (
+                {base.translatedTo && !base.source && renamed && (
                     <p role="status" className="text-xs text-muted-foreground" data-testid="edit-field-translated">
                         {t('list.editField.translated', { language: languageName(base.translatedTo, language) })}
                     </p>
