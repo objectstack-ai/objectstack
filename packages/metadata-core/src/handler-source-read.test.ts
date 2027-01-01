@@ -45,6 +45,17 @@ describe('[#46075] an action without the source of its handler', () => {
         }
     });
 
+    it('[#47065] drops `handlerReads` with the source, and where there is no source beside it', () => {
+        const handlerReads = { total: 'The answer is a yes or no.' };
+        expect(withoutActionHandlerSource({ ...SETTLE, handlerReads })).toEqual(withoutActionHandlerSource(SETTLE));
+        expect(withoutActionHandlerSource({ ...NAMED, handlerReads })).toEqual(NAMED);
+        // Named as withheld, so a cached read never answers the two bodies with one `ETag`.
+        const marked = { ...NAMED, handlerReads };
+        expect(withheldHandlerSources('action', marked, withoutActionHandlerSource(marked))).toEqual(['handler-source:named']);
+        const object = { name: 'invoice', actions: [marked] };
+        expect(withoutObjectHandlerSources(object)).toEqual({ name: 'invoice', actions: [NAMED] });
+    });
+
     it('drops a source that is present and empty: the key is what is served', () => {
         const blank = { name: 'blank', type: 'script', body: { language: 'js', source: '' } };
         expect(withoutActionHandlerSource(blank)).toEqual({ name: 'blank', type: 'script', body: { language: 'js' } });

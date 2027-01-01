@@ -17,6 +17,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeSecurityPluginComposition, describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
@@ -271,8 +272,9 @@ export default class MigrateSecurityCatalogOverlays extends Command {
         composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
         hydrateMetadata: false,
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...previewedBoot(apply),
       });
+      await settleMissingSchema(stack, { write: apply, json: flags.json === true });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); return; }
       printError(error.message || String(error));

@@ -219,6 +219,15 @@ export interface MarketplacePackageVersion {
   permissions?: PluginPermissions | null;
   /** Compatibility ranges ({ platform, protocol }). */
   engines?: { platform?: string; protocol?: string } | null;
+  /**
+   * This server's verdict on that range, on the rows of the catalog list only:
+   * what its install door would answer, with the refusal's code. Absent when it
+   * did not judge the version (no range, or a server that serves no verdict),
+   * which is never "fits". Of the range alone: the install door's dry run also
+   * judges the content. `packages/cloud-connection/src/marketplace-row-verdict.ts`
+   * makes it.
+   */
+  protocol_check?: { compatible: true } | { compatible: false; code: string };
   /** Whether the artifact carries a verified publisher signature. */
   signed?: boolean;
   /** Whether the marketplace counter-signed (reviewed + approved) this version. */

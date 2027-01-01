@@ -92,12 +92,7 @@ export class ApproverHolders {
    * were expanded. Whoever decides on a request is a member of its
    * organization, and the rows a group is read from (a position assignment, a
    * team or business-unit membership, a queue's member list) are not that
-   * membership, so every expansion here answers through this screen. An
-   * expansion's `memberOf` is the organization asked: the directory it reads,
-   * unless the slate is built for ANOTHER organization's request (ADR-0105 D9),
-   * where the resolver passes `null` and screens the people it gets back
-   * against the request's own (`filterApproversWhoCanRead`): a group's officer
-   * is a member of the plant whose request they decide.
+   * membership, so every expansion here answers through this screen.
    * `group` names what was expanded, for the one warning the drop is logged at.
    * {@link peopleOutsideOrganization} says who is dropped and when nobody is.
    */
@@ -152,7 +147,6 @@ export class ApproverHolders {
   async expandTeamUsers(
     teamId: string,
     organizationId?: string | null,
-    memberOf: string | null | undefined = organizationId,
   ): Promise<string[]> {
     if (!teamId) return [];
     if (await this.teamIsProvablyOutsideOrg(teamId, organizationId)) return [];
@@ -164,7 +158,7 @@ export class ApproverHolders {
     );
     // #10547: the TEAM proved its tenancy above; its members have not proved
     // theirs, and `sys_team_member` holds no fact that could. One read.
-    return this.currentMembersAmong(users, memberOf, `team '${teamId}'`);
+    return this.currentMembersAmong(users, organizationId, `team '${teamId}'`);
   }
 
   /**
@@ -317,8 +311,8 @@ export class ApproverHolders {
    *
    * Two tenant screens, both strict: the UNIT rows (seed check and descent)
    * go through {@link ApproverHolders.businessUnitOrgScope}; the MEMBER read goes through
-   * {@link ApproverHolders.businessUnitMemberScope}. `organizationId` is the DIRECTORY
-   * organization the approver resolves in (ADR-0105 D9), for both.
+   * {@link ApproverHolders.businessUnitMemberScope}. `organizationId` is the request's
+   * organization, for both.
    *
    * A membership counts within its dates at `nowMs`: one that ended or has not
    * begun is not asked, as if its row were deleted. An opened request keeps the
@@ -327,7 +321,6 @@ export class ApproverHolders {
   async expandBusinessUnitUsers(
     businessUnitId: string,
     organizationId?: string | null,
-    memberOf: string | null | undefined = organizationId,
     nowMs = Date.now(),
   ): Promise<string[]> {
     if (!businessUnitId) return [];
@@ -385,7 +378,7 @@ export class ApproverHolders {
     const users = [...new Set(
       (rows ?? []).filter((row) => isUnitMembershipActive(row, nowMs)).map((row) => String(row?.user_id ?? '')).filter(Boolean),
     )];
-    return this.currentMembersAmong(users, memberOf, `business unit '${businessUnitId}'`);
+    return this.currentMembersAmong(users, organizationId, `business unit '${businessUnitId}'`);
   }
 
   /**
@@ -445,7 +438,6 @@ export class ApproverHolders {
     queueName: string,
     organizationId?: string | null,
     callerPackageId?: string | null,
-    memberOf: string | null | undefined = organizationId,
   ): Promise<string[]> {
     if (!queueName) return [];
     const queues = this.queueSource();
@@ -453,7 +445,7 @@ export class ApproverHolders {
     const users = await queues.expandMembers(queueName, organizationId ?? null, {
       purpose: 'addressing', onFailedRead: 'refuse', ...(callerPackageId ? { callerPackageId } : {}),
     });
-    return this.currentMembersAmong(users, memberOf, `queue '${queueName}'`);
+    return this.currentMembersAmong(users, organizationId, `queue '${queueName}'`);
   }
 
   /**
@@ -515,21 +507,18 @@ export class ApproverHolders {
    * not close the ones above it, and no holder is dropped for a date. With
    * fewer, the answer is every holder, for one read of the companies, which the
    * other positions of the same slate share. Every
-   * caller that asks about one record names it. A slate looked up in ANOTHER
-   * organization's directory (ADR-0105 D9) names none: the record's company is no
-   * unit of that directory.
+   * caller that asks about one record names it.
    */
   async expandPositionUsers(
     positionName: string,
     organizationId?: string | null,
-    memberOf: string | null | undefined = organizationId,
     subject?: ApprovalSubject,
   ): Promise<string[]> {
     if (!positionName) return [];
     const levels = subject ? await (subject.levels ??= this.companyLevels(organizationId)) : undefined;
     if (levels && subject) {
       subject.byCompany = true;
-      return this.nearestPositionUsers(levels, positionName, String(organizationId), memberOf, await this.companyOfRecord(subject));
+      return this.nearestPositionUsers(levels, positionName, String(organizationId), await this.companyOfRecord(subject));
     }
     const filter: Record<string, unknown> = { position: positionName };
     if (organizationId) filter.organization_id = organizationId;
@@ -543,7 +532,7 @@ export class ApproverHolders {
     );
     // An assignment is not a membership and may outlive one. The tier limb
     // below needs no screen: its rows ARE memberships of this organization.
-    const users = new Set<string>(await this.currentMembersAmong(assigned, memberOf, `position '${positionName}'`));
+    const users = new Set<string>(await this.currentMembersAmong(assigned, organizationId, `position '${positionName}'`));
     // ADR-0057 D4 transition source: pre-migration stacks still carry the
     // position name in better-auth's `sys_member.role` column, so the same
     // lookup serves a position name here and a membership tier for
@@ -573,7 +562,7 @@ export class ApproverHolders {
 
   /** {@link expandPositionUsers} in an organization with several companies, for a record of `company`. */
   private async nearestPositionUsers(
-    levels: ApproverCompanyLevels, positionName: string, organizationId: string, memberOf: string | null | undefined, company: string | null,
+    levels: ApproverCompanyLevels, positionName: string, organizationId: string, company: string | null,
   ): Promise<string[]> {
     const assignments = await this.readRowsToCompletion(
       'sys_user_position', { position: positionName, organization_id: organizationId },
@@ -594,7 +583,7 @@ export class ApproverHolders {
       else withoutUnit.set(user, current || withoutUnit.get(user) === true);
     }
     // Who is no member of the organization fills no level.
-    const users = new Set(await this.currentMembersAmong([...assigned], memberOf, `position '${positionName}'`));
+    const users = new Set(await this.currentMembersAmong([...assigned], organizationId, `position '${positionName}'`));
     const tier = await this.expandMembershipTierUsers(positionName, organizationId);
     for (const user of tier) { users.add(user); withoutUnit.set(user, true); }
     places.push(...await levels.memberPlaces(new Map([...withoutUnit].filter(([user]) => users.has(user)))));
@@ -632,7 +621,7 @@ export class ApproverHolders {
         const alike = groupedBy(ofObject, ({ request, position }) => JSON.stringify([position, companies.get(String(request.record_id)) ?? null]));
         for (const [key, same] of alike) {
           const [position, company] = JSON.parse(key) as [string, string | null];
-          const users = await this.nearestPositionUsers(levels, position, organizationId, organizationId, company);
+          const users = await this.nearestPositionUsers(levels, position, organizationId, company);
           if (users.includes(userId)) open.push(...same);
         }
       }
@@ -768,11 +757,10 @@ export class ApproverHolders {
    * `manager_id` pointing at a person in another organization routed that
    * person an approval over a record they are not a tenant of.
    *
-   * ⚠️ The screen reads `sys_member`, which LOOKS like the D2 read-visibility
-   * filter next to it (`filterApproversWhoCanRead`). It is not, and this
-   * comment exists so the next reader does not conclude that #7497 (does
-   * approver routing imply record read visibility?) was settled here. It was
-   * not. Two facts make this the SIBLING treatment rather than a
+   * ⚠️ The screen reads `sys_member`, which LOOKS like a read-visibility
+   * filter. It is not, and this comment exists so the next reader does not
+   * conclude that #7497 (does approver routing imply record read visibility?)
+   * was settled here. It was not. Two facts make this the SIBLING treatment rather than a
    * read-visibility ruling:
    *
    *   1. Two of the three org-scoped expansions already screen on exactly this
@@ -820,8 +808,7 @@ export class ApproverHolders {
    * stays the one `plugin-sharing` reads `sys_user.manager_id` by.
    *
    * The fail-open half is not timidity, it is this file's ruled posture on
-   * addressing paths, stated twice already: `filterApproversWhoCanRead`
-   * refuses to empty a live slate on an infrastructure hiccup, and
+   * addressing paths, stated already:
    * {@link ApproverHolders.expandPositionUsers} carries "a step routing to nobody is worse than
    * one routing to a lapsed holder". It is also load-bearing in practice — a
    * stack that stamps an organization on its requests but does not materialize
@@ -904,7 +891,7 @@ export class ApproverHolders {
     }
     const position = addressedPosition(to);
     if (position !== undefined) {
-      if ((await this.expandPositionUsers(position, organizationId, organizationId, subject)).length) return undefined;
+      if ((await this.expandPositionUsers(position, organizationId, subject)).length) return undefined;
       return subject?.byCompany
         ? `no one holds position '${position}' in the company of this request's record or above it.`
         : `no one holds position '${position}' in this request's organization.`;

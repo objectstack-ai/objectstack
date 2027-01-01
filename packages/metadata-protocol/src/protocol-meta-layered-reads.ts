@@ -21,6 +21,7 @@
  * not move.
  */
 
+import { lockedObjectOf } from './action-lock-object.js';
 import { judgeAmbiguousDraftHolders } from './protocol-draft-holders.js';
 import {
     itemDiscriminator,
@@ -699,6 +700,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             type: request.type,
             name: request.name,
             packageId: request.packageId,
+            object: undefined,
         }, { otherSpelling: true });
         // ADR-0160 D7: a row the stored seam yields no item of (an action row
         // of the retired type) is no overlay: the read answers as with no row.
@@ -1061,6 +1063,8 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             type: request.type,
             name: request.name,
             packageId: request.packageId,
+            // [#44622] …the action served, of two one package ships under the name.
+            object: lockedObjectOf(request.type, effectiveBase),
         }),
         overlay: overlayLockLayer,
     });

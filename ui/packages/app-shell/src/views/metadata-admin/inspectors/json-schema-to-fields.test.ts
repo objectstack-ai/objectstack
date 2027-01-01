@@ -104,6 +104,28 @@ describe('jsonSchemaToFlowFields', () => {
     ]);
   });
 
+  it('marks a retired item key (`{ not: {} }`) as retired, and leaves its siblings alone', () => {
+    const fields = jsonSchemaToFlowFields({
+      type: 'object',
+      properties: {
+        rows: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              value: { type: 'string' },
+              organization: { description: '[REMOVED] `organization` was removed.', not: {} },
+              group: { type: 'string', not: { enum: ['x'] } },
+            },
+          },
+        },
+      },
+    })!;
+    expect(fields.find((f) => f.id === 'rows')!.columns!.map((c) => [c.key, c.kind, c.retired])).toEqual([
+      ['value', 'text', undefined], ['organization', 'text', true], ['group', 'text', undefined],
+    ]);
+  });
+
   it('maps an array-of-object into an objectList with columns', () => {
     const fields = jsonSchemaToFlowFields(APPROVAL_CONFIG_SCHEMA)!;
     const approvers = fields.find((f) => f.id === 'approvers')!;

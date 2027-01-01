@@ -83,11 +83,18 @@ import { multiValueFieldsOf, type CelFieldDef } from './clientValidation.js';
 
 import { LINT_DEBOUNCE_MS } from './celLintDebounce.js';
 
-const KIND_TAG: Record<CelSuggestionKind, string> = {
-  field: 'field',
-  root: 'scope',
-  function: 'fn',
+const KIND_TAG: Record<CelSuggestionKind, { key: string; text: string }> = {
+  field: { key: 'perm.cel.kind.field', text: 'field' },
+  root: { key: 'perm.cel.kind.root', text: 'scope' },
+  function: { key: 'perm.cel.kind.function', text: 'fn' },
 };
+
+/** A suggestion's tag: the host's word where its `t` has one, and as written in Studio, which has none. */
+function kindTag(kind: CelSuggestionKind, t: (k: string) => string): string {
+  const { key, text } = KIND_TAG[kind];
+  const row = t(key);
+  return row === key ? text : row;
+}
 
 /**
  * Roots whose member shape IS the target object's field catalog, so typing
@@ -636,7 +643,7 @@ export function CelPredicateField({
                 )}
               >
                 <span className="font-mono">{s.label}</span>
-                <span className="text-[10px] uppercase text-muted-foreground">{KIND_TAG[s.kind]}</span>
+                <span className="text-[10px] uppercase text-muted-foreground">{kindTag(s.kind, t)}</span>
               </li>
             ))}
           </ul>

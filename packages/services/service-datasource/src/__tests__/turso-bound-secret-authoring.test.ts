@@ -68,6 +68,7 @@ import { describe, it, expect } from 'vitest';
 // Pay the driver's first load at collection, not inside a clocked `it()`
 // (`check:test-source-alias`).
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { validateDriverConfig } from '@objectstack/spec/data';
 import {
   DatasourceAdminService,

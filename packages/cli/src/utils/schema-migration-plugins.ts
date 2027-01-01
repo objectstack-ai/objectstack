@@ -2105,6 +2105,34 @@ async function materializeHostPlugins(
 }
 
 /**
+ * [#47541] Does the host config load, asked before a boot that creates files?
+ *
+ * {@link buildSchemaMigrationPlugins} finds out inside the boot, where a SQLite
+ * file that was missing exists already. This takes the steps that can fail there,
+ * without its warning: the boot that follows says it. The boot's own answer is
+ * the one that counts, so a caller reads {@link describeUnloadableHostConfig}
+ * afterwards all the same. `true` where the project has no config.
+ */
+export async function hostConfigLoads(cwd: string = process.cwd()): Promise<boolean> {
+  const hostConfigPath = findHostConfig(cwd);
+  if (hostConfigPath === null) return true;
+  try {
+    const { loadConfig } = await import('./config.js');
+    const { config } = await loadConfig(hostConfigPath);
+    await materializeHostPlugins(stackBootPlugins(config, false), {
+      hostRoot: path.dirname(hostConfigPath), lifecycle: createDeclarationBootLifecycle(), skipSeedData: true,
+    });
+    if (stackDeclaresMetadata(config)) {
+      const { AppPlugin } = await import('@objectstack/runtime');
+      new AppPlugin(config, undefined, { skipSeedData: true, skipOnEnable: true });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * [#22506] What `os serve` composes AROUND a stack, for `os migrate plan` and
  * `os migrate apply` — read through the rules `serve` itself reads, and each
  * piece composed for its declarations only.

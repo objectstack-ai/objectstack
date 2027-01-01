@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectStackDefinitionSchema } from '@objectstack/spec';
 import {
+    APPROVER_ORGANIZATION_RULE_ID,
     BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
     FLOW_CONCURRENT_PAUSE_RULE_ID,
     FLOW_SEQUENTIAL_PAUSE_RULE_ID,
@@ -177,4 +178,27 @@ describe('a book `include` pattern holding `?` at the metadata artifact door', (
         await expect(started).resolves.toBeUndefined();
         expect(findings()).toEqual([]);
     });
+});
+
+it('a flow whose approver carries the retired `organization` loads, and warns once naming the rule and the path', async () => {
+    const flow = {
+        name: 'claim_approval', label: 'Claim approval', type: 'autolaunched',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'position', value: 'cfo', organization: '$root' }] } },
+            { id: 'done', type: 'end', label: 'Done' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'review' },
+            { id: 'e2', source: 'review', target: 'done', label: 'approve' },
+            { id: 'e3', source: 'review', target: 'done', label: 'reject' },
+        ],
+    };
+    expect(ObjectStackDefinitionSchema.safeParse(packagesArtifact(flow)).success).toBe(false);
+    const { plugin, started, findings } = await boot(packagesArtifact(flow));
+    await expect(started).resolves.toBeUndefined();
+    expect(await plugin.manager.get('flow', 'claim_approval')).toBeTruthy();
+    expect(findings()).toHaveLength(1);
+    expect(findings()[0]).toContain(APPROVER_ORGANIZATION_RULE_ID);
+    expect(findings()[0]).toContain('packages.1.manifest.flows.0.nodes.1.config.approvers.0.organization');
 });

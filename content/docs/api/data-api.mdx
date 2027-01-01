@@ -594,7 +594,8 @@ design — it duplicates the record's own fields, not its child records.
 
 A field the source left empty is not part of the copy, so it takes its
 `defaultValue` if it declares one, as on a create that leaves the field out. An
-empty string `""` in a text field is a value, not an empty field.
+empty string `""` in a text field is a value, copied as it is, for a caller who
+may edit that field. For a caller who may not, it counts as empty.
 
 A field that holds a value is part of the copy. A caller who may read that field
 but not edit it is refused `403 PERMISSION_DENIED`, naming the field, and nothing

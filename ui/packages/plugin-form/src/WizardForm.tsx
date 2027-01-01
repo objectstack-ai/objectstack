@@ -29,6 +29,7 @@ import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
 import { FormSectionContainer } from './FormSection';
 import { SchemaRenderer, useSafeFieldLabel, usePredicateScope } from '@object-ui/react';
 import { buildSectionFields as buildSectionFieldsShared } from './sectionFields';
+import { readableSectionTest } from './readableSections';
 import { seedCreateValues, isCreateFormMode } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
@@ -430,7 +431,7 @@ export interface WizardFormSchema {
   onCancel?: () => void;
   
   /**
-   * Called when step changes
+   * Called when step changes, with the step's index in `sections`
    */
   onStepChange?: (step: number) => void;
   
@@ -529,7 +530,10 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const [loadFailures, setLoadFailures] = useState<LoadFailures>(NO_LOAD_FAILURES);
   const loadRunSeqRef = React.useRef<LoadRunSeq>({ schema: 0, record: 0 });
   const error = shownLoadFailure(loadFailures);
-  const [currentStep, setCurrentStep] = useState(0);
+  // A step is its index in `schema.sections`, here and in the two sets below. A
+  // section this reader has no step for keeps its index, so nothing held by
+  // index moves when the reader's permissions arrive (see `steps`).
+  const [pickedStep, setCurrentStep] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   // Steps the final submit found an outstanding required field on, so their
@@ -626,9 +630,22 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     reportUnsavedInput();
   }, [nextEntryStarted, reportUnsavedInput]);
 
-  const totalSteps = schema.sections.length;
-  const isFirstStep = currentStep === 0;
-  const isLastStep = currentStep === totalSteps - 1;
+  // The steps this reader has, in order (`readableSections.ts`). Where the
+  // picked one is not theirs, the next one stands in, else the last.
+  const steps = useMemo(() => {
+    const isReadable = readableSectionTest({
+      objectName: schema.objectName,
+      objectSchema,
+      perms,
+      customFields: schema.customFields,
+    });
+    return schema.sections.flatMap((section, index) => (isReadable(section) ? [index] : []));
+  }, [schema.sections, schema.objectName, schema.customFields, objectSchema, perms]);
+  const totalSteps = steps.length;
+  const currentStep = steps.find((step) => step >= pickedStep) ?? steps[totalSteps - 1] ?? -1;
+  const stepPosition = steps.indexOf(currentStep);
+  const isFirstStep = stepPosition <= 0;
+  const isLastStep = stepPosition === totalSteps - 1;
   /** The company of a new record is asked on the last step, when the records it may come from are chosen. */
   const lastStepFields = (fields: FormField[]): FormField[] => (isLastStep ? withCompany(fields) : fields);
 
@@ -865,11 +882,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
 
   // Current section fields
   const currentSectionFields = useMemo(() => {
-    if (currentStep >= 0 && currentStep < totalSteps) {
-      return buildSectionFields(schema.sections[currentStep]);
-    }
-    return [];
-  }, [currentStep, totalSteps, schema.sections, buildSectionFields]);
+    const section = schema.sections[currentStep];
+    return section ? buildSectionFields(section) : [];
+  }, [currentStep, schema.sections, buildSectionFields]);
 
   /**
    * What the form renderer reads each untouched field of another step as, told
@@ -1373,9 +1388,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       }
     } else {
       // Move to next step
-      goToStep(currentStep + 1);
+      goToStep(steps[stepPosition + 1]);
     }
-  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, loadStoredRecord, startNextEntry, pageCreate, recordCreated]);
+  }, [closedAffordance, formData, currentStep, steps, stepPosition, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, loadStoredRecord, startNextEntry, pageCreate, recordCreated]);
 
   // On a page's create wizard, one write per entry however often the button is
   // pressed (`usePageCreate`). Next writes nothing and is never held.
@@ -1388,18 +1403,18 @@ export const WizardForm: React.FC<WizardFormProps> = ({
 
   // Navigation
   const goToStep = useCallback((step: number) => {
-    if (step >= 0 && step < totalSteps) {
+    if (steps.includes(step)) {
       stepLeft();
       setCurrentStep(step);
       if (schema.onStepChange) {
         schema.onStepChange(step);
       }
     }
-  }, [totalSteps, schema, stepLeft]);
+  }, [steps, schema, stepLeft]);
 
   const handlePrev = useCallback(() => {
-    goToStep(currentStep - 1);
-  }, [currentStep, goToStep]);
+    goToStep(steps[stepPosition - 1]);
+  }, [steps, stepPosition, goToStep]);
 
   const handleCancel = useCallback(() => {
     if (schema.onCancel) {
@@ -1541,19 +1556,23 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     <UploadGateProvider gate={uploadGate}>
     <div className={cn('w-full @container', className, schema.className)} {...(pageCreate ? userActs : undefined)}>
       {/* Step Indicator */}
-      {schema.showStepIndicator !== false && (
+      {schema.showStepIndicator !== false && totalSteps > 0 && (
         <nav aria-label={t('wizard.progressLabel')} className="mb-8">
           <ol className="flex items-center sm:flex-wrap sm:gap-y-3">
-            {schema.sections.map((section, index) => {
-              const isActive = index === currentStep;
-              const isCompleted = completedSteps.has(index);
-              const isClickable = canOpenStep(index);
+            {schema.sections.map((section, step) => {
+              // `step` is the authored index the form's state holds, `index` the
+              // place among the steps this reader has.
+              const index = steps.indexOf(step);
+              if (index === -1) return null;
+              const isActive = step === currentStep;
+              const isCompleted = completedSteps.has(step);
+              const isClickable = canOpenStep(step);
               // The last submit found a required field outstanding on this step.
-              const hasError = invalidSteps.has(index);
+              const hasError = invalidSteps.has(step);
 
               return (
                 <li
-                  key={index}
+                  key={step}
                   className={cn(
                     'relative flex-1 sm:flex sm:items-center',
                     index !== totalSteps - 1 && 'pe-8 sm:pe-0'
@@ -1565,9 +1584,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                       'group relative flex items-center',
                       isClickable ? 'cursor-pointer' : 'cursor-not-allowed'
                     )}
-                    onClick={() => handleStepClick(index)}
+                    onClick={() => handleStepClick(step)}
                     disabled={!isClickable}
-                    data-testid={`wizard-step:${section.name || index}`}
+                    data-testid={`wizard-step:${section.name || step}`}
                     data-error={hasError || undefined}
                   >
                     {/* Step circle - smaller on mobile */}
@@ -1680,6 +1699,17 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             )}
           </FormSectionContainer>
         )}
+        {/* No step is left for this reader: the buttons only, as the sectioned
+            simple form shows them, and the form the submit button names. */}
+        {totalSteps === 0 && (
+          <form
+            id={stepFormId}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitStep({});
+            }}
+          />
+        )}
       </div>
 
       {/* On a phone the step counter takes a line of its own above the buttons, and
@@ -1702,8 +1732,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         
         <div className="flex items-center gap-2 max-sm:contents">
           {/* Step counter */}
-          <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full">
-            {t('form.stepOf', { current: currentStep + 1, total: totalSteps })}
+          <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full" hidden={totalSteps === 0}>
+            {totalSteps > 0 && t('form.stepOf', { current: stepPosition + 1, total: totalSteps })}
           </span>
           <FormErrorCount count={errorCount} className="me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full" />
 

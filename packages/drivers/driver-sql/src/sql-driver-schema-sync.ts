@@ -179,6 +179,7 @@ import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, UNIQUE_PROBE_GROUP_LIMIT, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, lockWaitBoundMs, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
+import { indexesBeingBuilt, readInvalidIndexes } from './pg-invalid-index.js';
 import { IndexBuildClock, watchIndexBuild } from './pg-index-build-watch.js';
 import { ManagedDriftFacet } from './sql-driver-managed-drift.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
@@ -1417,8 +1418,7 @@ async function buildIndexConcurrently(
         let outcome: 'built' | 'not-built' = 'not-built';
         try {
           if (!spec.unique || (await holdsNoDuplicates.call(this, spec, what, run))) {
-            await buildOnSession.call(this, spec, run);
-            outcome = 'built';
+            outcome = await buildOnSession.call(this, spec, run);
           }
           return outcome;
         } finally {
@@ -1483,26 +1483,40 @@ async function holdsNoDuplicates(
 
 /** Drop what a failed build left under the name, build the index, and attach a plain UNIQUE as the constraint. */
 async function buildOnSession(
-  this: Pick<SchemaSyncHost, 'knex' | 'logger'>,
+  this: Pick<SchemaSyncHost, 'knex' | 'logDurabilityFailure' | 'logger'>,
   spec: ConcurrentIndexSpec,
   run: (sql: string, bindings?: readonly unknown[]) => Promise<unknown>,
-): Promise<void> {
+): Promise<'built' | 'not-built'> {
   if ((await invalidIndexNames(run, spec.table)).has(spec.name)) {
-    if (!isManagedIndexName(spec.table, { name: spec.name, columns: [...spec.columns], unique: spec.unique })) {
-      // Not a name this driver gives, so not this driver's to drop.
-      // `IF NOT EXISTS` below then skips it, and it stays INVALID.
+    if ((await indexesBeingBuilt(run, spec.table)).has(spec.name)) {
+      // #47036: a second replica, or an operator. The drop below would wait for
+      // that build to finish and then remove what it built.
       this.logger.warn(
-        `[sql-driver] index '${spec.name}' on "${spec.table}" exists but is INVALID, and its name is not one ` +
-          `this driver manages, so it is left in place. Drop it ("DROP INDEX CONCURRENTLY") for the next sync ` +
-          `to build it.`,
+        `[sql-driver] index '${spec.name}' on "${spec.table}" is being built by another session right now, so ` +
+          `this sync leaves it to that build.` +
+          (spec.unique ? ' The uniqueness it declares is NOT enforced until that build is done.' : '') +
+          ` Should it fail, the next sync or "os migrate apply" builds the index again.`,
       );
-    } else {
-      this.logger.warn(
-        `[sql-driver] dropping INVALID index '${spec.name}' on "${spec.table}", left by a concurrent build that ` +
-          `did not finish, and building it again.`,
-      );
-      await run(dropInvalidIndexSql(this.knex, spec.name));
+      return 'not-built';
     }
+    if (!isManagedIndexName(spec.table, { name: spec.name, columns: [...spec.columns], unique: spec.unique })) {
+      // Not a name this driver gives, so not this driver's to drop. It stays
+      // INVALID: `IF NOT EXISTS` would skip it, and a UNIQUE one cannot be made
+      // the constraint below. The sync goes on, so this is the durability channel.
+      this.logDurabilityFailure(
+        `[sql-driver] index '${spec.name}' on "${spec.table}" exists but is INVALID, and its name is not one ` +
+          `this driver manages, so it is left in place.` +
+          (spec.unique ? ' The uniqueness it declares is NOT enforced, and the object keeps working as if it were.' : '') +
+          ` Drop it ("DROP INDEX CONCURRENTLY") for the next sync to build it.`,
+        { tableName: spec.table, index: spec.name, unique: spec.unique },
+      );
+      return 'not-built';
+    }
+    this.logger.warn(
+      `[sql-driver] dropping INVALID index '${spec.name}' on "${spec.table}", left by a concurrent build that ` +
+        `did not finish, and building it again.`,
+    );
+    await run(dropInvalidIndexSql(this.knex, spec.name));
   }
   await run(concurrentIndexSql(this.knex, spec));
   if (spec.unique && spec.nullSafe.size === 0) {
@@ -1512,6 +1526,7 @@ async function buildOnSession(
     );
     if (!res?.rows?.length) await run(attachUniqueConstraintSql(this.knex, spec.table, spec.name));
   }
+  return 'built';
 }
 
 /** The body of `SqlDriver#createNullSafeUniqueIndex`; the method's docblock there is its contract. */
@@ -1631,27 +1646,35 @@ export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIn
 }
 
 /** The body of `SqlDriver#detectTableIndexDrift`; the method's docblock there is its contract. */
-export async function detectTableIndexDrift(this: Pick<SchemaSyncHost, 'applyNullSafeUniquePreflight' | 'introspectIndexes' | 'isTenantKeyCertified' | 'resolveTenantField' | 'runtimeCreatedIndexes'>, tableName: string, fields: Record<string, any>, declaredIndexes: any[] | undefined, physicalColumns: Set<string>, tenantColumnNotNull = false): Promise<ManagedDriftEntry[]> {
+export async function detectTableIndexDrift(this: Pick<SchemaSyncHost, 'applyNullSafeUniquePreflight' | 'introspectIndexes' | 'isTenantKeyCertified' | 'logger' | 'resolveTenantField' | 'runtimeCreatedIndexes'>, tableName: string, fields: Record<string, any>, declaredIndexes: any[] | undefined, physicalColumns: Set<string>, tenantColumnNotNull = false): Promise<ManagedDriftEntry[]> {
   const tenantField = this.resolveTenantField(tableName);
-  const physical = await this.introspectIndexes(tableName);
+  const expected = expectedIndexes({ table: tableName, fields, tenantField, declaredIndexes, physicalColumns });
+  const runtimeCreated = this.runtimeCreatedIndexes.get(tableName);
+  // #47036: on PostgreSQL an INVALID index a stopped build left is a missing
+  // one, and one another session is building is nobody's to create or drop.
+  const invalid = readInvalidIndexes(
+    tableName, await this.introspectIndexes(tableName), new Set(expected.map((i) => i.name)),
+    { created: runtimeCreated, tenantField }, this.logger,
+  );
+  const physical = invalid.physical;
   const tenantKeyCertified =
     tenantColumnNotNull ||
     (carriesNullSafeTenantKeyPart(physical, tenantField) && (await this.isTenantKeyCertified()));
-  const entries = diffManagedIndexes({
+  const entries = invalid.settle(diffManagedIndexes({
     table: tableName,
-    expected: expectedIndexes({ table: tableName, fields, tenantField, declaredIndexes, physicalColumns }),
+    expected,
     // `declaredIndexes` goes to BOTH: it is what the table should have, and
     // therefore also what must never be mistaken for legacy debt (#3955).
     legacy: legacyUniqueReplacements({ table: tableName, fields, tenantField, physicalColumns, declaredIndexes, physical }),
     physical,
     // Indexes the framework built through raw DDL on this boot are its own to
     // manage — never this differ's to propose dropping (#4884).
-    runtimeCreated: this.runtimeCreatedIndexes.get(tableName),
+    runtimeCreated,
     // Lets the differ recognise the NULL-safe organization key part as the
     // sync's own vocabulary (ADR-0120 D3).
     tenantField,
     tenantKeyCertified,
-  });
+  }));
   // ADR-0120 D4: the duplicate pre-flight probe decides each NULL-safe
   // unique op's fate — clean data upgrades the pure tightening to `safe`
   // (dev autoMigrate may apply it); duplicates block the op with a row

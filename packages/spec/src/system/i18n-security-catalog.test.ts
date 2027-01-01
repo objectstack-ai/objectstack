@@ -21,6 +21,7 @@ import {
   translatePosition,
   translatePermissionSet,
   translateQueue,
+  translateCapability,
   translateKnowledgeSource,
   TRANSLATABLE_METADATA_TYPES,
 } from './i18n-resolver';
@@ -181,6 +182,41 @@ describe('queues', () => {
     const doc = queue();
     expect(translateQueue(doc, bundle, { locale: 'zh-CN' })).toBe(doc);
     expect(translateQueue(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
+  });
+});
+
+describe('capabilities', () => {
+  const capability = () => ({ name: 'billing.refund', label: 'Refund Payments', description: 'Send money back', scope: 'org' });
+  const data = { capabilities: { 'billing.refund': { label: '退款', description: '把钱退回给客户' } } };
+  const zh: TranslationBundle = { 'zh-CN': data };
+
+  it('opens at all three doors — bundle entry, platform bundle and registered item', () => {
+    expect(TranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(PlatformTranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(TranslationItemSchema.safeParse({ locale: 'zh-CN', ...data }).success).toBe(true);
+  });
+
+  it('closes the face at `label` and `description`', () => {
+    const result = TranslationDataSchema.safeParse({ capabilities: { x: { scope: 'org' } } });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => i.code)).toContain('unrecognized_keys');
+  });
+
+  it('renames the singular group and the `title` spelling', () => {
+    expect(() => TranslationDataSchema.parse({ capability: { c: { label: 'x' } } })).toThrow(/capabilities/);
+    expect(() => TranslationDataSchema.parse({ capabilities: { c: { title: 'x' } } })).toThrow(/label/);
+  });
+
+  it('is registered in the dispatch table, and a dotted name is one key', () => {
+    expect(TRANSLATABLE_METADATA_TYPES.has('capability')).toBe(true);
+    const out = translateMetadataDocument('capability', capability(), zh, { locale: 'zh-Hans' });
+    expect(out).toEqual({ ...capability(), label: '退款', description: '把钱退回给客户' });
+  });
+
+  it('returns the same document when its own group has nothing for it', () => {
+    const doc = capability();
+    expect(translateCapability(doc, { en: { permissions: { 'billing.refund': { label: 'A set' } } } }, { locale: 'en' })).toBe(doc);
+    expect(translateCapability(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
   });
 });
 

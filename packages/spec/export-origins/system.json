@@ -934,6 +934,7 @@
     "translateAction": "src/system/i18n-resolver.ts#translateAction (function)",
     "translateApp": "src/system/i18n-resolver.ts#translateApp (function)",
     "translateBook": "src/system/i18n-resolver.ts#translateBook (function)",
+    "translateCapability": "src/system/i18n-resolver.ts#translateCapability (function)",
     "translateDashboard": "src/system/i18n-resolver.ts#translateDashboard (function)",
     "translateDataset": "src/system/i18n-resolver.ts#translateDataset (function)",
     "translateFlow": "src/system/i18n-resolver.ts#translateFlow (function)",

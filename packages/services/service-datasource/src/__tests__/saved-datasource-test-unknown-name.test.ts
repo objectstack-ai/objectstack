@@ -37,6 +37,7 @@ import { registerDatasourceAdminRoutes } from '../admin-routes.js';
 import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } from './entitled-caller.fixture.js';
 // Loaded here, not inside a timed case: the source under test imports them lazily.
 import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 
 const teardowns: Array<() => Promise<void>> = [];
 afterEach(async () => {

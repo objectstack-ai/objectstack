@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { type TouchedActionsReader } from './action-lock-object.js';
 import { formTypeWriteRefusal } from './protocol-form-writes.js';
 import { readInFormRequest, readUnreadableFormBodies } from './protocol-form-reads.js';
 import type {
@@ -7455,6 +7456,14 @@ export class ObjectStackProtocolImplementation implements
      * when a shipping package's own artifact declares no lock, or none ships
      * the name ({@link resolveItemLockLazily}).
      *
+     * ## [#44622] Of two actions one package ships under a name, the touched one
+     *
+     * `touched` answers which actions the write touches
+     * (`action-lock-object.ts`), and the artifact limb then reads their locks
+     * alone. It is asked only when the actions of the name are locked
+     * differently; without it, or when it can name no action, the lock of any
+     * of them binds, as before.
+     *
      * `'none'` is a VERDICT, not a default: both callers turn it into
      * "allow". So it is returned only when the absence of a lock was
      * actually established. When the overlay row cannot be read this
@@ -7525,6 +7534,7 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         name: string,
         packageId?: string,
+        touched?: TouchedActionsReader,
     ): Promise<{
         lock: MetadataLock;
         lockReason: string | undefined;
@@ -7534,8 +7544,9 @@ export class ObjectStackProtocolImplementation implements
         const host: ThisParameterType<typeof getEffectiveLock> = {
             artifactLockLayerAt: (...a) => this.artifactLockLayerAt(...a),
             readLockGateOverlayLayer: (...a) => this.readLockGateOverlayLayer(...a),
+            rethrowUnlessMetadataStoreUnprovisioned: (...a) => this.rethrowUnlessMetadataStoreUnprovisioned(...a),
         };
-        return getEffectiveLock.call(host, type, name, packageId);
+        return getEffectiveLock.call(host, type, name, packageId, touched);
     }
 
     /**
@@ -7648,21 +7659,7 @@ export class ObjectStackProtocolImplementation implements
      * is each caller's ordering, and it is the same on every topology: see the
      * `saveMetaItem` and `deleteMetaItem` call sites.
      */
-    private lockWriteRefusal(args: {
-        type: string;
-        name: string;
-        /**
-         * [#21761] The package the write names (ADR-0048 `?package=`), part of
-         * the item's address the gate selects the rows in scope from. It never
-         * narrows those rows; it picks whose prose a refusal carries when
-         * several rows declare the strictest lock, as it does on the reads.
-         */
-        packageId?: string;
-        operation: 'save' | 'publish' | 'rollback';
-        actor?: string;
-        source?: string;
-        requestId?: string;
-    }): Promise<{ err: Error; audit: MetadataAuditEntry } | null> {
+    private lockWriteRefusal(args: Parameters<typeof lockWriteRefusal>[0]): Promise<{ err: Error; audit: MetadataAuditEntry } | null> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof lockWriteRefusal> = {
             getEffectiveLock: (...a) => this.getEffectiveLock(...a),
@@ -7682,16 +7679,7 @@ export class ObjectStackProtocolImplementation implements
      * {@link lockWriteRefusal} and hand the row to the caller that owns the
      * transaction (see `promoteDraftForPublish`).
      */
-    private assertLockAllowsWrite(args: {
-        type: string;
-        name: string;
-        /** [#21761] See {@link lockWriteRefusal}. */
-        packageId?: string;
-        operation: 'save' | 'publish' | 'rollback';
-        actor?: string;
-        source?: string;
-        requestId?: string;
-    }): Promise<Error | null> {
+    private assertLockAllowsWrite(args: Parameters<typeof assertLockAllowsWrite>[0]): Promise<Error | null> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof assertLockAllowsWrite> = {
             lockWriteRefusal: (...a) => this.lockWriteRefusal(...a),
@@ -7704,22 +7692,7 @@ export class ObjectStackProtocolImplementation implements
      * Counterpart of {@link assertLockAllowsWrite} for delete. [#21694]
      * Topology-independent for the same reason — see {@link lockWriteRefusal}.
      */
-    private assertLockAllowsDelete(args: {
-        type: string;
-        name: string;
-        /**
-         * [#23297] The package the delete names (ADR-0048 `?package=`), handed
-         * to the gate as the save's is ({@link lockWriteRefusal}): part of the
-         * item's address. It never narrows the rows or the shipping packages
-         * the lock is resolved over (#21761, #21803: the strictest of them
-         * binds, so a delete naming a package is refused whenever the save
-         * naming it is); it picks whose prose the refusal carries.
-         */
-        packageId?: string;
-        actor?: string;
-        source?: string;
-        requestId?: string;
-    }): Promise<Error | null> {
+    private assertLockAllowsDelete(args: Parameters<typeof assertLockAllowsDelete>[0]): Promise<Error | null> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof assertLockAllowsDelete> = {
             getEffectiveLock: (...a) => this.getEffectiveLock(...a),

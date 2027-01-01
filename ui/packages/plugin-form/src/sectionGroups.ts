@@ -122,6 +122,26 @@ function declaredGroupSections(objectDef: any): ObjectFormSection[] | null {
   );
 }
 
+/**
+ * The key a tabbed form's section carries when its `group` resolved to nothing
+ * (objectstack#46938). A group whose every field is withheld from the reader is
+ * such a group, and without the key its section reads as one the author left
+ * empty. Runtime-only hand-off from `ObjectForm` to `TabbedForm`, never authored
+ * and not on the published section type.
+ */
+export interface UnresolvedGroupHandoff {
+  unresolvedGroup?: string;
+}
+
+/** The sections {@link resolveSectionGroupReferences} emptied, with the key each one named. */
+const unresolvedGroups = new WeakMap<object, string>();
+
+/** The {@link UnresolvedGroupHandoff} of a resolved section: `{}` unless its group resolved to nothing. */
+export function unresolvedGroupHandoff(section: object): UnresolvedGroupHandoff {
+  const unresolvedGroup = unresolvedGroups.get(section);
+  return unresolvedGroup === undefined ? {} : { unresolvedGroup };
+}
+
 export interface ResolveSectionGroupsOptions {
   /** Object name — diagnostics say WHICH object is missing the group. */
   objectName: string;
@@ -225,7 +245,9 @@ export function resolveSectionGroupReferences(
           ),
         );
       }
-      return withoutGroup(section, []);
+      const emptied = withoutGroup(section, []);
+      unresolvedGroups.set(emptied, group);
+      return emptied;
     }
 
     // The spread order IS the spec's precedence. The authored half can only

@@ -78,7 +78,7 @@ import { RestServer } from './rest-server';
 // The server reaches `@objectstack/objectql` only through a dynamic import inside a
 // handler; paid here at module scope so the first load lands during collection,
 // not inside a clocked window (`pnpm check:test-source-alias`).
-import '@objectstack/objectql';
+import { DatasourceUnavailableError } from '@objectstack/objectql';
 
 // [#17865] This file observes the REST fault log, so it declares the level it
 // asserts against instead of inheriting the suite's quiet one. 'info' is the
@@ -374,5 +374,14 @@ describe('[#16019] at the door: a declaration wins over the heuristic, and the h
     expect(res.statusCode).toBe(500);
     expect(res.body.code).toBe('ANALYTICS_QUERY_FAILED');
     expect(res.body.error).toBe(BARE);
+  });
+});
+
+describe('[#47409] a datasource that is not connected is the 503 `/data` answers, not a 500', () => {
+  it('the engine\'s own refusal keeps its status and code; its sentence stays in the log', async () => {
+    const route = buildRoute(async () => throwingAnalytics(new DatasourceUnavailableError('warehouse', 'crm_account', 'failed')));
+    const res = await post(route, { dataset, selection: { measures: ['account_count'], dimensions: [] } });
+    expect({ status: res.statusCode, code: res.body.code }).toEqual({ status: 503, code: 'ERR_DATASOURCE_UNAVAILABLE' });
+    expect(JSON.stringify(res.body)).not.toContain('warehouse');
   });
 });

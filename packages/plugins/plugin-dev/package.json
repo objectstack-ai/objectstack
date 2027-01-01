@@ -28,7 +28,6 @@
   "dependencies": {
     "@objectstack/account": "workspace:*",
     "@objectstack/core": "workspace:*",
-    "@objectstack/driver-memory": "workspace:*",
     "@objectstack/objectql": "workspace:*",
     "@objectstack/plugin-auth": "workspace:*",
     "@objectstack/plugin-hono-server": "workspace:*",

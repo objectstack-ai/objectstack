@@ -149,7 +149,7 @@ import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.j
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from './dataset-date-bucket-door.js';
 // [#25778] The one lookup of a dataset duration measure by name.
 import { durationMeasureIn } from './duration-measure-sql.js';
-import { assertBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { assertBalanceApplied, assertBalancePeriodInOrder, type BalanceReadRequest } from './balance-measure.js';
 import { assertReverseSignApplied } from './reverse-sign-measure.js';
 import { scopedMeasureFilter, scopedMeasureKey } from './scoped-measure-key.js';
 // [#5918] The measure mint refuses a dotted member through the SAME constructor
@@ -4020,6 +4020,13 @@ export class AnalyticsService implements IAnalyticsService {
     // method serves. See {@link assertSelectionMembersDeclared}.
     await this.assertSelectionMembersDeclared(dataset, compiled, selection, context);
     this.logger.debug(`[Analytics] queryDataset "${dataset.name}" (object=${dataset.object}, include=${(dataset.include ?? []).join(',') || '—'})`);
+
+    // [#47078] The period of a balance, while its macros are still written.
+    if (compiled.balances) {
+      const balances = [...expandSelectedMeasures(selection.measures ?? [], compiled.derived).base].flatMap((m) => compiled.balances?.[m] ?? []);
+      const asked = bindDatasetFiltersToObjectFields(compiled, selection, this.getObjectFieldNames?.(dataset.object));
+      if (balances.length > 0) assertBalancePeriodInOrder(asked.compiled.cube, balances, asked.selection.runtimeFilter);
+    }
 
     // [#30526] Tokens resolved ONCE, here, for every reader of the filters: the
     // executor, which computes the numbers (its own resolution is then the

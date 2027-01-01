@@ -9,10 +9,11 @@
  *
  * A door that hands out a promise to write a field later (the upload link
  * `create_upload_link` mints) needs the update's verdict on that field before
- * the write happens. The update preview (`validate`) names `readonlyWhen` as a
- * limit it does not run (`ValidateDataResponse`), and the field-access read
- * (`getRecordFieldAccess`) leaves conditional read-only out. So the door could
- * only learn the lock by attempting the write. This answers it without one.
+ * the write happens. The update preview (`validate`) judges these locks for a
+ * payload of values ([#46967]), and this door has no value yet. The
+ * field-access read (`getRecordFieldAccess`) leaves conditional read-only out.
+ * So the door could only learn the lock by attempting the write. This answers
+ * it without one.
  *
  * ## The same evaluation, not a second one
  *
