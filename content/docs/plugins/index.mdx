@@ -223,10 +223,10 @@ Security features including field-level and row-level security.
 - Permission enforcement
 - Middleware-based security
 
-### `@objectstack/driver-memory`
-In-memory (mingo) data driver for testing and embedding.
-- Not a boot store: `OS_DATABASE_DRIVER=memory`, `--database-driver memory` and a `memory://` URL are refused at boot, because the driver refuses every tenant-scoped read. For a throwaway dev database use `os dev --fresh`; for SQLite's own in-memory database use `OS_DATABASE_URL=:memory:`
-- Still built for a declared `driver: 'memory'` datasource and by direct construction (`new InMemoryDriver()`)
+### `@objectstack/driver-sql`
+The database driver for PostgreSQL, MySQL and SQLite.
+- SQLite is the default of `os dev`. For a throwaway dev database use `os dev --fresh`, or `OS_DATABASE_URL=:memory:` for SQLite's own in-memory database
+- See [Database Drivers](/docs/data-modeling/drivers)
 
 ---
 

@@ -281,7 +281,7 @@ framework surface you install:
 | Package | What it does |
 |:---|:---|
 | `@objectstack/spec` | The protocol: `defineStack`, `ObjectSchema`, `Field.*` builders, all Zod schemas. Your metadata imports only this. |
-| `@objectstack/runtime` | The kernel that interprets metadata at runtime. Brings the database drivers with it — SQLite and MongoDB work as installed and PostgreSQL's client comes with the CLI; MySQL also needs its client package (below). |
+| `@objectstack/runtime` | The kernel that interprets metadata at runtime. Brings the database drivers with it — SQLite works as installed and PostgreSQL's client comes with the CLI; MySQL also needs its client package (below). |
 | `@objectstack/plugin-hono-server` | The HTTP server that mounts the generated REST API. |
 | `@objectstack/cli` *(dev)* | The `os` / `objectstack` CLI: `dev`, `validate`, `build`, `start`. |
 | `@objectstack/skills` *(dev)* | The published AI skills catalog, at your `@objectstack/spec`'s version — the package the skills bundle in step 3 is copied from. |
@@ -289,17 +289,16 @@ framework surface you install:
 
 No connector executor is pinned: add one when the app needs it (above).
 
-No driver package is listed because none is installed directly: `@objectstack/runtime`
-depends on `driver-sql`, `driver-sqlite-wasm` and `driver-memory` and installs
-`driver-mongodb` as an optional dependency, and the CLI carries them too.
-`objectstack dev` resolves **SQLite** by default, which needs nothing more. For
-production, MongoDB needs only `OS_DATABASE_URL` pointed at it, and so does
-PostgreSQL: its client `pg` is an optional peer of `driver-sql`, and the CLI brings
-it — `@objectstack/cli` depends on `@objectstack/knowledge-pgvector`, the knowledge
-store for a PostgreSQL database, which depends on `pg`. MySQL needs one install
-first: its client (`npm install mysql2`) is an optional peer of `driver-sql` that
-your project adds itself, and without it the boot is refused. No code changes
-either way — see [Drivers](/docs/data-modeling/drivers).
+No driver package is listed because none is installed directly:
+`@objectstack/runtime` depends on `driver-sql` and `driver-sqlite-wasm`, and the CLI
+carries them too. `objectstack dev` resolves **SQLite** by default, which needs
+nothing more. For production, PostgreSQL needs only `OS_DATABASE_URL` pointed at it:
+its client `pg` is an optional peer of `driver-sql`, and the CLI brings it —
+`@objectstack/cli` depends on `@objectstack/knowledge-pgvector`, the knowledge store
+for a PostgreSQL database, which depends on `pg`. MySQL needs one install first: its
+client (`npm install mysql2`) is an optional peer of `driver-sql` that your project
+adds itself, and without it the boot is refused. No code changes either way — see
+[Drivers](/docs/data-modeling/drivers).
 
 ## 3. Run it
 
