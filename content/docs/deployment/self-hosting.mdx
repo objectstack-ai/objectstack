@@ -288,14 +288,14 @@ The converter must be **Gotenberg 9.x**; the example pins `9.16.0-libreoffice`.
 Gotenberg 8 ignores the page cap the app sends, so every page of a long file
 would be laid out.
 
-Add the converter to the stack from [Docker Compose with
-Postgres](#docker-compose-with-postgres). It sits on a network of its own that
+Add the converter to your Compose stack ([Compose with PostgreSQL](https://docs.objectos.ai/docs/deploy/docker#compose-with-postgresql)
+in the ObjectOS docs). It sits on a network of its own that
 has no route out: the app reaches it, it reaches nothing.
 
 ```yaml title="docker-compose.yml (additions)"
 services:
   app:
-    # …everything from the stack above, plus:
+    # …what your app service already has, plus:
     environment:
       OS_STORAGE_PREVIEW_CONVERTER_URL: http://converter:3000
       OS_STORAGE_PREVIEW_CONVERTER_USERNAME: objectstack
@@ -608,7 +608,7 @@ scripts: it should say `h2` (or `h3`), not `http/1.1`.
 
 ## Scaling beyond one node
 
-See [Docker → Multi-node](https://docs.objectos.ai/docs/deploy/docker#multi-node) in the ObjectOS docs for what several replicas need: a license, Redis, and a database, secrets and uploads they share.
+See [Docker → Several replicas](https://docs.objectos.ai/docs/deploy/docker#several-replicas-preview) in the ObjectOS docs for what several replicas need: a license, Redis, and a database, secrets and uploads they share.
 
 A libSQL database over a `file:` URL is local to one replica, so several
 replicas are refused on it as they are on SQLite. A libSQL server URL
