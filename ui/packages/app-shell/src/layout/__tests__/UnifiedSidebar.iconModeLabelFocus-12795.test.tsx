@@ -140,10 +140,10 @@ afterEach(() => {
 });
 
 const RECENT = {
-  id: 'metadata:object:account',
-  type: 'metadata',
+  id: 'record:account:a1',
+  type: 'record',
   label: 'account',
-  href: '/apps/crm/metadata/object/account',
+  href: '/apps/workbench/account/record/a1',
   visitedAt: '2026-10-16T09:00:00.000Z',
 };
 
@@ -153,11 +153,13 @@ const obj = (id: string, label: string) => ({ id, type: 'object', objectName: id
 
 /**
  * Two areas (so the Area label draws), each area's navigation a row then an
- * open group, and the Recent group below the navigation.
+ * open group, and the Recent group below the navigation. It is the workbench:
+ * from 768 px up no other app's sidebar has a Recent (objectstack#47339).
  */
 const APP = {
-  name: 'crm',
-  label: 'CRM',
+  name: 'workbench',
+  label: 'Workbench',
+  _packageId: 'com.objectstack.workbench',
   active: true,
   areas: [
     {
@@ -178,9 +180,9 @@ const labelsIn = (root: ParentNode) =>
 function sidebarUi(open: boolean) {
   metadataState = { apps: [APP], objects: [] };
   const view = render(
-    <MemoryRouter initialEntries={['/apps/crm']}>
+    <MemoryRouter initialEntries={['/apps/workbench']}>
       <SidebarProvider defaultOpen={open}>
-        <UnifiedSidebar activeAppName="crm" />
+        <UnifiedSidebar activeAppName="workbench" />
       </SidebarProvider>
     </MemoryRouter>,
   );
