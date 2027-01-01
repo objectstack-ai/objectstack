@@ -333,6 +333,9 @@ function securityPluginRefusal(what: string, err: unknown): Error {
   );
 }
 
+/** `DefaultDatasourcePlugin`'s name: this stack's own, or the one a host mounts. */
+const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
+
 /**
  * Development Assembly Plugin for ObjectStack
  *
@@ -474,9 +477,6 @@ function securityPluginRefusal(what: string, err: unknown): Error {
  * running the dev assembly under a production `NODE_ENV` cannot look like an
  * ordinary production start.
  */
-/** `DefaultDatasourcePlugin`'s name: this stack's own, or the one a host mounts. */
-const DEFAULT_DATASOURCE_PLUGIN = 'com.objectstack.runtime.default-datasource';
-
 export class DevPlugin implements Plugin {
   name = 'com.objectstack.plugin.dev';
   type = 'standard' as const;
