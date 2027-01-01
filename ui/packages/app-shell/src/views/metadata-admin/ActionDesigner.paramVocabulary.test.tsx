@@ -40,6 +40,10 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The panel imports these on demand: loaded here, so no case pays for it on its clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
