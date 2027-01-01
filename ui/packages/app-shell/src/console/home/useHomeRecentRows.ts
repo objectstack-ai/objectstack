@@ -4,8 +4,9 @@
  * The home's "Recently accessed" rows (objectui#12604): the recent-items
  * store's object, view, dashboard, page and record entries, newest first, at
  * most six, each with the label and the trail the row prints. Read by the
- * phone/no-apps home (`HomePage`) and by the workbench home, so both list the
- * same rows the same way.
+ * no-apps home (`HomePage`), the workbench's sidebar and the workbench home, so
+ * all print a row the same way. The workbench home leaves the objects and their
+ * list views out (`menuTargets: false`, objectstack#47340).
  *
  * @module
  */
@@ -32,12 +33,24 @@ export interface HomeRecentRows {
   describe: (item: RecentItem) => RecentItemContext;
 }
 
+export interface HomeRecentRowsOptions {
+  /**
+   * Whether the rows an app's menu opens in one click, an object and its list
+   * views, are listed (default `true`). `false` leaves them out before the six
+   * are taken, so they hold no place (objectstack#47340).
+   */
+  menuTargets?: boolean;
+}
+
 /**
  * @param activeApps The active apps a row's app segment is resolved against —
  *   the full list, not the launcher's: a hidden app still opens, so a label
  *   for it is still true.
  */
-export function useHomeRecentRows(activeApps: readonly any[]): HomeRecentRows {
+export function useHomeRecentRows(
+  activeApps: readonly any[],
+  { menuTargets = true }: HomeRecentRowsOptions = {},
+): HomeRecentRows {
   const { t } = useObjectTranslation();
   const metadata = useMetadata();
   const { recentItems } = useRecentItems();
@@ -56,8 +69,7 @@ export function useHomeRecentRows(activeApps: readonly any[]): HomeRecentRows {
   const { appLabel } = useServedAppLabel();
 
   const recentCandidates = recentItems.filter(item =>
-    item.type === 'object' ||
-    item.type === 'view' ||
+    (menuTargets && (item.type === 'object' || item.type === 'view')) ||
     item.type === 'dashboard' ||
     item.type === 'page' ||
     item.type === 'record');
