@@ -421,6 +421,7 @@ describe('the record of landed seed rows: a row a person removed is not inserted
     fields: {
       object_name: { type: 'text' },
       seed_key: { type: 'textarea' },
+      record_id: { type: 'text' },
       organization_id: { type: 'lookup', reference: 'sys_organization' },
     },
   };
@@ -488,6 +489,48 @@ describe('the record of landed seed rows: a row a person removed is not inserted
     // A replay of the same seed records nothing twice.
     await loadInto(engine, ledgerMetadata(), seeds());
     expect(store[LEDGER]).toHaveLength(4);
+  });
+
+  // [#47862] What tells the seed's row from one a person entered under its key.
+  describe('the id of the row a load created', () => {
+    const recordIds = (store: Record<string, any[]>) =>
+      Object.fromEntries((store[LEDGER] ?? []).filter((r) => r.object_name === 'lk_account').map((r) => [JSON.parse(r.seed_key)[0][1], r.record_id]));
+    const idOf = (store: Record<string, any[]>, name: string) => store.lk_account.find((r) => r.name === name)?.id;
+
+    it('is recorded for a created row, and not for one that was already there', async () => {
+      const { engine, store } = createFaithfulEngine();
+      store.lk_account = [{ id: 'mine', name: 'Globex', organization_id: ORG }];
+      await loadInto(engine, ledgerMetadata(), seeds());
+      expect(recordIds(store)).toEqual({ Acme: idOf(store, 'Acme'), Globex: undefined });
+
+      // A replay, and a load again that finds both rows, claim neither.
+      await loadInto(engine, ledgerMetadata(), seeds());
+      await loadInto(engine, ledgerMetadata(), seeds(), { landedKeys: 'reseed' });
+      expect(recordIds(store)).toEqual({ Acme: idOf(store, 'Acme'), Globex: undefined });
+    });
+
+    it('follows the row a load again creates, on the key\'s one row', async () => {
+      const { engine, store } = createFaithfulEngine();
+      await loadInto(engine, ledgerMetadata(), seeds());
+      const first = idOf(store, 'Acme');
+      removeRow(store, 'lk_account', (r) => r.name === 'Acme');
+      await loadInto(engine, ledgerMetadata(), seeds(), { landedKeys: 'reseed' });
+      expect(idOf(store, 'Acme')).not.toBe(first);
+      expect(recordIds(store)).toEqual({ Acme: idOf(store, 'Acme'), Globex: idOf(store, 'Globex') });
+      expect(store[LEDGER]).toHaveLength(4);
+    });
+
+    it('a failed write of it is an error, and the rows still load', async () => {
+      const { engine, store } = createFaithfulEngine();
+      await loadInto(engine, ledgerMetadata(), seeds());
+      removeRow(store, 'lk_account', () => true);
+      (engine.update as any).mockImplementation(async (object: string) => { throw new Error(`${object} is locked`); });
+      const logger = createLogger();
+      const result = await loadInto(engine, ledgerMetadata(), seeds(), { landedKeys: 'reseed', logger });
+      expect(result.success).toBe(true);
+      expect(names(store.lk_account)).toEqual(['Acme', 'Globex']);
+      expect(logger.error.mock.calls.map((c: any[]) => String(c[0])).filter((m) => m.includes('Recording the new ids of lk_account'))).toHaveLength(1);
+    });
   });
 
   it('a deleted seed row is not inserted again by a reboot, nor by an upgrade that changes the seed union — whose new row still lands', async () => {
