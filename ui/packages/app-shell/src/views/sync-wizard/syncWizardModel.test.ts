@@ -455,7 +455,7 @@ describe('the items for the tables the dogfood run pulls', () => {
     const { draft, items } = SHAPES[shape];
     const { over, leftOut } = MADE[shape];
     const external: RemoteBinding = draft.external;
-    const c = choices(draftColumns(draft.fields, external.columnMap, draft), draft.primaryKey, {
+    const c = choices(draftColumns(draft.fields, external.columnMap, 'digits' in draft ? draft : {}), draft.primaryKey, {
       external, label: external.remoteName, sourceLabel: `${external.remoteName} (ERP)`, name: `syncwiz_${shape}`, timezone: 'UTC', ...over,
     });
     const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });
