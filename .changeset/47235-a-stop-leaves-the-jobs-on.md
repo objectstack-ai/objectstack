@@ -8,7 +8,7 @@
 
 fix(service-job): a server that stops leaves the platform's jobs active for the other servers
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Several servers on one database share the list of background jobs (`sys_job`). When one of them stopped in the ordinary way, five jobs that the others still ran were shown as switched off: the approval deadline check, the two checks of sharing rules, the knowledge reconcile and the mailbox sync. *Run Again* was refused for them until a server started.
