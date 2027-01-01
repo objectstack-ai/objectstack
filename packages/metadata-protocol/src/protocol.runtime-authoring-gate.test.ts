@@ -1877,6 +1877,23 @@ describe('runtime authoring gate on OBJECT writes — the validation-rule verdic
         });
     }
 
+    it('[#46878] REFUSES an operator on a nullable field read with `.orValue()`, and saves the repair it names', async () => {
+        const save = async (condition: string) => {
+            const { protocol, rows } = makeProtocol();
+            const answer = await protocol
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_rule', item: fxRule(condition) })
+                .catch((e: any) => e);
+            return { answer, stored: ruleRows(rows).length };
+        };
+        const { answer, stored } = await save('record.?amount.orValue(0) > 1');
+        expect(answer).toMatchObject({ status: 422, code: 'INVALID_METADATA' });
+        expect(answer.issues).toEqual([expect.objectContaining({
+            rule: EXPRESSION_INVALID, severity: 'error', path: PATH, message: expect.stringContaining('`record.?amount.orValue(0)`'),
+        })]);
+        expect(stored).toBe(0);
+        expect(await save('coalesce(record.amount, 0) > 1')).toMatchObject({ answer: { success: true }, stored: 1 });
+    });
+
     it("(a) REFUSES the same body on a draft's PROMOTION — the draft door is not a bypass", async () => {
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
