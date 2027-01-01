@@ -167,9 +167,13 @@ export class SyncServer {
 
   /**
    * The newest entry of the server's metadata history, or undefined where there
-   * is none or this key may not read it. Each saved change adds an entry and
-   * none is changed or taken away, so the server that holds an entry has the
-   * database it was read from, in a state no older than it had then.
+   * is none or this key may not read it. Each saved change adds an entry, so a
+   * server that holds an entry has the database it was read from, in a state no
+   * older than it had then. That a server without it has another one relies on
+   * nothing pruning the history, as today: `HistoryCleanupManager`
+   * (`packages/metadata`) would, and nothing starts it. Were it turned on, the
+   * entry of a package that was quiet for long could be gone, and both commands
+   * would stop as on another database. Nothing is lost that way.
    */
   async newestEntry(): Promise<string | undefined> {
     const id = (await this.entries('sort=-event_seq&limit=1'))?.[0]?.id;
