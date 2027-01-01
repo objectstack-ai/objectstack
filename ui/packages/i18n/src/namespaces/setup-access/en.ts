@@ -625,7 +625,8 @@ const en = {
       notAllowed: "Opening the access overview needs the {{capability}} capability.",
       explain: {
         title: "Check if someone can access",
-        person: "Choose a person…", object: "Choose an object…", operation: "Operation", record: "Record (optional)",
+        person: "Choose a person…", object: "Choose an object…", operation: "Operation", record: "Record ID (optional)",
+        pickRecord: "Choose a record", recordId: "Record ID", enterRecord: "Press Enter to check this record.", clearRecord: "Clear the record",
         op: { read: "View", create: "Create", update: "Edit", delete: "Delete", export: "Export" },
         verb: { read: "view", create: "create", update: "edit", delete: "delete", export: "export" },
         pick: "Choose a person and an object to see whether they can.",

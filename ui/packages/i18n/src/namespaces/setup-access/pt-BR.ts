@@ -641,7 +641,8 @@ const pt = {
       notAllowed: "Para abrir a visão geral de acesso é necessária a permissão {{capability}}.",
       explain: {
         title: "Verificar se alguém tem acesso",
-        person: "Escolha uma pessoa…", object: "Escolha um objeto…", operation: "Operação", record: "Registro (opcional)",
+        person: "Escolha uma pessoa…", object: "Escolha um objeto…", operation: "Operação", record: "ID do registro (opcional)",
+        pickRecord: "Escolher um registro", recordId: "ID do registro", enterRecord: "Pressione Enter para verificar este registro.", clearRecord: "Limpar o registro",
         op: { read: "Ver", create: "Criar", update: "Editar", delete: "Excluir", export: "Exportar" },
         verb: { read: "ver", create: "criar", update: "editar", delete: "excluir", export: "exportar" },
         pick: "Escolha uma pessoa e um objeto para saber se ela tem acesso.",

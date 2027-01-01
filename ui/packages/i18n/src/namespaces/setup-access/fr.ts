@@ -641,7 +641,8 @@ const fr = {
       notAllowed: "L’ouverture de la vue d’ensemble des accès nécessite l’autorisation {{capability}}.",
       explain: {
         title: "Vérifier si une personne a accès",
-        person: "Choisir une personne…", object: "Choisir un objet…", operation: "Opération", record: "Enregistrement (facultatif)",
+        person: "Choisir une personne…", object: "Choisir un objet…", operation: "Opération", record: "ID de l’enregistrement (facultatif)",
+        pickRecord: "Choisir un enregistrement", recordId: "ID de l’enregistrement", enterRecord: "Appuyez sur Entrée pour vérifier cet enregistrement.", clearRecord: "Effacer l’enregistrement",
         op: { read: "Consulter", create: "Créer", update: "Modifier", delete: "Supprimer", export: "Exporter" },
         verb: { read: "consulter", create: "créer", update: "modifier", delete: "supprimer", export: "exporter" },
         pick: "Choisissez une personne et un objet pour savoir si elle y a accès.",

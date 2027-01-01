@@ -624,7 +624,8 @@ const ko = {
       notAllowed: "액세스 개요를 열려면 {{capability}} 권한이 필요합니다.",
       explain: {
         title: "액세스 가능 여부 확인",
-        person: "사람 선택…", object: "개체 선택…", operation: "작업", record: "레코드(선택 사항)",
+        person: "사람 선택…", object: "개체 선택…", operation: "작업", record: "레코드 ID(선택 사항)",
+        pickRecord: "레코드 선택", recordId: "레코드 ID", enterRecord: "Enter 키를 누르면 이 레코드를 확인합니다.", clearRecord: "레코드 지우기",
         op: { read: "보기", create: "만들기", update: "편집", delete: "삭제", export: "내보내기" },
         verb: { read: "볼", create: "만들", update: "편집할", delete: "삭제할", export: "내보낼" },
         pick: "사람과 개체를 선택하면 액세스할 수 있는지 확인할 수 있습니다.",

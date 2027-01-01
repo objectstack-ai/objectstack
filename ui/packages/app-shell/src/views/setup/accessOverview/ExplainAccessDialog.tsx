@@ -25,9 +25,16 @@
  *
  * (objectstack#44101) About one record, the report also names the record's
  * company and the reason (`companies`), and one sentence says both.
+ *
+ * (objectstack#47959) The record is picked by its title among the records the
+ * administrator can read, or its id is pasted. Whether the chosen PERSON
+ * reaches it is the answer's to say, never the list's. A record belongs to one
+ * object, so another object drops it; and no answer stands beside an id that
+ * has not been asked about.
  */
 
 import * as React from 'react';
+import { ChevronsUpDown, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, cn } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
 import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
@@ -36,6 +43,8 @@ import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { defaultVisibilityReach, isCompanySharingModel, isCustomSharingModel } from '@objectstack/spec/data';
 import { BUILTIN_IDENTITY_ORG_EXTERNAL } from '@objectstack/spec/identity';
 import type { ExplainDecision } from '@objectstack/spec/security';
+import { TitledRecordPicker, type TitledRecordPickerProps } from '../../metadata-admin/TitledRecordPicker.js';
+import { DisabledControlReason } from '../../metadata-admin/inspectors/_shared.js';
 import { membershipOrganization } from '../../metadata-admin/organization-members.js';
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
 import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
@@ -452,6 +461,14 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   const [operation, setOperation] = React.useState<ExplainDialogOperation>('update');
   const [recordDraft, setRecordDraft] = React.useState('');
   const [recordId, setRecordId] = React.useState('');
+  // What the box shows for a picked record; `null` while an id is typed.
+  const [pickedTitle, setPickedTitle] = React.useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = React.useState(false);
+  const takeRecord = (id: string, title: string | null) => {
+    setRecordDraft(id);
+    setRecordId(id);
+    setPickedTitle(title);
+  };
   const [answer, setAnswer] = React.useState<AnswerRead>({ state: 'idle' });
 
   React.useEffect(() => {
@@ -514,6 +531,8 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   let result: React.ReactNode;
   if (!asking || answer.state === 'idle') {
     result = <p className="text-sm text-muted-foreground" data-testid="explain-access-pick">{c('explain.pick')}</p>;
+  } else if (recordDraft.trim() !== recordId) {
+    result = <p className="text-sm text-muted-foreground" data-testid="explain-access-enter-record">{c('explain.enterRecord')}</p>;
   } else if (answer.state === 'checking') {
     result = <p className="text-sm text-muted-foreground" data-testid="explain-access-checking">{c('explain.checking')}</p>;
   } else if (answer.state === 'failed' || answer.state === 'forbidden') {
@@ -583,7 +602,10 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
           <select
             className={cn(SELECT, 'max-w-[14rem]')}
             value={objectName}
-            onChange={(e) => setObjectName(e.target.value)}
+            onChange={(e) => {
+              setObjectName(e.target.value);
+              takeRecord('', null);
+            }}
             aria-label={c('explain.object')}
             data-testid="explain-access-object"
           >
@@ -611,19 +633,66 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
               </option>
             ))}
           </select>
-          <input
-            type="text"
-            className="h-8 min-w-[8.5rem] flex-1 basis-32 rounded-md border bg-background px-2 text-sm"
-            value={recordDraft}
-            onChange={(e) => setRecordDraft(e.target.value)}
-            onBlur={() => setRecordId(recordDraft.trim())}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') setRecordId(recordDraft.trim());
-            }}
-            placeholder={c('explain.record')}
-            aria-label={c('explain.record')}
-            data-testid="explain-access-record"
-          />
+          <div className="flex min-w-0 flex-1 basis-full gap-1.5">
+            {pickedTitle === null ? (
+              <input
+                type="text"
+                className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+                value={recordDraft}
+                onChange={(e) => {
+                  setRecordDraft(e.target.value);
+                  // An emptied box is the question about the object again, with nothing left to confirm.
+                  if (!e.target.value.trim()) setRecordId('');
+                }}
+                onBlur={() => setRecordId(recordDraft.trim())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setRecordId(recordDraft.trim());
+                }}
+                placeholder={c('explain.record')}
+                aria-label={c('explain.record')}
+                data-testid="explain-access-record"
+              />
+            ) : (
+              <div className="flex h-8 min-w-0 flex-1 items-center rounded-md border bg-background ps-2 text-sm">
+                <span className="min-w-0 flex-1 truncate" title={pickedTitle} data-testid="explain-access-record-picked">
+                  {pickedTitle}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-7 shrink-0 p-0 text-muted-foreground"
+                  onClick={() => takeRecord('', null)}
+                  aria-label={c('explain.clearRecord')}
+                  title={c('explain.clearRecord')}
+                  data-testid="explain-access-record-clear"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+            <DisabledControlReason
+              reason={objectName ? undefined : c('explain.object')}
+              testId="explain-access-pick-record-reason"
+              className="shrink-0"
+            >
+              {(describedBy) => (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1"
+                  disabled={!objectName || !adapter}
+                  onClick={() => setPickerOpen(true)}
+                  aria-describedby={describedBy}
+                  data-testid="explain-access-pick-record"
+                >
+                  <ChevronsUpDown className="h-3 w-3" />
+                  {c('explain.pickRecord')}
+                </Button>
+              )}
+            </DisabledControlReason>
+          </div>
         </div>
         {people.state === 'failed' ? (
           <p className="text-sm text-destructive" data-testid="explain-access-people-failed">
@@ -636,6 +705,16 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
             {c('explain.close')}
           </Button>
         </DialogFooter>
+        {adapter && objectName && pickerOpen ? (
+          <TitledRecordPicker
+            dataSource={adapter as TitledRecordPickerProps['dataSource']}
+            objectName={objectName}
+            title={c('explain.pickRecord')}
+            words={{ loading: t('common.loading', { defaultValue: 'Loading…' }), recordId: c('explain.recordId') }}
+            onClose={() => setPickerOpen(false)}
+            onPick={(record) => takeRecord(String(record.id), record.title ?? String(record.id))}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
