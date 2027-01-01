@@ -59,13 +59,18 @@ export default class DbClean extends Command {
     }
     const primary = raw.replace(/^file:/i, '').replace(/^sqlite:/i, '');
 
+    // What the messages below call it. A connection string may carry credentials,
+    // so one is named by its kind; a file is named by its path.
+    const kind = /^[a-z][a-z0-9+.-]+:/i.exec(primary)?.[0];
+    const shown = kind ? `a ${kind} address` : primary;
+
     if (!primary || primary === ':memory:' || primary.startsWith(':')) {
       printError('No file-backed SQLite database to clean (in-memory databases reclaim nothing).');
       this.exit(1);
       return;
     }
     if (!/\.(db|sqlite3|sqlite)$/i.test(primary) && !existsSync(primary)) {
-      printError(`Not a SQLite database path: ${primary}`);
+      printError(`Not a SQLite database path: ${shown}`);
       this.exit(1);
       return;
     }
@@ -79,7 +84,7 @@ export default class DbClean extends Command {
       (p): p is string => !!p && existsSync(p),
     );
     if (targets.length === 0) {
-      printError(`Database file not found: ${primary}`);
+      printError(`Database file not found: ${shown}`);
       this.exit(1);
       return;
     }

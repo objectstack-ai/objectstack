@@ -2,7 +2,8 @@
 
 /**
  * [#47614] `os db clean` refuses the URL of a retired engine in the words every
- * boot uses, and prints no part of it but the scheme.
+ * boot uses, and its messages name any other database that is not a file by its
+ * kind.
  */
 
 import '@objectstack/service-datasource';
@@ -23,6 +24,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+async function clean(argv: string[]): Promise<string> {
+  const lines: string[] = [];
+  for (const method of ['log', 'error', 'warn'] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { lines.push(args.join(' ')); });
+  }
+  await expect(DbClean.run(argv, config)).rejects.toMatchObject({ oclif: { exit: 1 } });
+  return lines.join('\n');
+}
+
 describe('os db clean on a retired engine', () => {
   it.each([
     ['mongodb://', 'mongodb://svc:s3cret@docs.internal/app', retiredMongodbDriverMessage],
@@ -30,15 +40,24 @@ describe('os db clean on a retired engine', () => {
     ['memory://', 'memory://app', retiredMemoryEngineMessage],
   ])('%s, from --database or OS_DATABASE_URL', async (scheme, url, message) => {
     for (const fromEnv of [false, true]) {
-      const lines: string[] = [];
-      for (const method of ['log', 'error', 'warn'] as const) {
-        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { lines.push(args.join(' ')); });
-      }
       vi.stubEnv('OS_DATABASE_URL', fromEnv ? url : undefined);
-      await expect(DbClean.run(fromEnv ? [] : ['--database', url], config)).rejects.toMatchObject({ oclif: { exit: 1 } });
-      const out = lines.join('\n');
+      const out = await clean(fromEnv ? [] : ['--database', url]);
       expect(out).toContain(message(`A database URL with the "${scheme}" scheme`));
       expect(out).not.toMatch(/s3cret|docs\.internal/);
     }
+  });
+});
+
+describe('os db clean names the database without its credentials', () => {
+  it.each([
+    ['postgres://svc:s3cret@db.internal/app', 'Not a SQLite database path: a postgres: address'],
+    ['mysql://svc:s3/cr@et@db.internal/app.db', 'Database file not found: a mysql: address'],
+    ['libsql://db.internal/app?authToken=s3cret', 'Not a SQLite database path: a libsql: address'],
+    ['./absent-47614.db', 'Database file not found: ./absent-47614.db'],
+  ])('%s', async (url, line) => {
+    vi.stubEnv('OS_DATABASE_URL', undefined);
+    const out = await clean(['--database', url]);
+    expect(out).toContain(line);
+    expect(out).not.toMatch(/s3|svc|db\.internal/);
   });
 });
