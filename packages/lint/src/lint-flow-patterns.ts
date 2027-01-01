@@ -385,8 +385,10 @@ export const FLOW_TRY_CATCH_WITHOUT_CATCH = 'flow-try-catch-without-catch';
  * An `approval` node without one out-edge labelled `approve` and one labelled
  * `reject`. `error`: a decision goes on along the out-edge that carries its
  * label, matched exactly. Where the out-edges carry other labels the decision
- * is refused; where they carry none, either decision takes them all. The way out
- * of a revise window is judged with it: it carries the label `resubmit`, or no
+ * is refused; where they carry none, either decision takes them all. A step that
+ * approves with no approver (`onEmptyApprovers: 'auto_approve'`) makes no
+ * request, so nothing is refused there: with no `approve` edge it takes every
+ * out-edge. The way out of a revise window is judged with it: it carries the label `resubmit`, or no
  * out-edge of the window carries a label.
  * See {@link scanApprovalDecisionEdges}.
  */
@@ -1890,8 +1892,14 @@ function scanBulkUpdatesMovingStoredInputs(
  * decision without an edge is refused before anything is recorded and the
  * request stays pending (`branchesNotNaming`, the engine's rule and the
  * approvals service's). Where no out-edge carries a label there are no branches
- * to choose from, and an approval and a rejection both take every out-edge. An
- * approval with no out-edge at all ends the flow on either decision and is not
+ * to choose from, and an approval and a rejection both take every out-edge.
+ *
+ * A step with `onEmptyApprovers: 'auto_approve'` and no approver makes no
+ * request: it completes naming the branch `approve`, and with no out-edge
+ * labelled so `traverseNext` takes every out-edge, whatever their labels, the
+ * rejecting one included.
+ *
+ * An approval with no out-edge at all ends the flow on either decision and is not
  * reported; a `fault` edge routes failures, not decisions, and is not counted.
  *
  * The revise window an approval sends a request back to is the same reading one
@@ -1923,7 +1931,8 @@ function scanApprovalDecisionEdges(
         `approval '${node.id}' has no out-edge labelled ${missing.map((d) => `'${d}'`).join(' or ')} ` +
         `(its out-edge labels: ${written}). A decision goes on along the out-edge that carries its exact label: ` +
         'where the out-edges carry other labels it is refused, and where they carry none an approval and a ' +
-        'rejection both take every out-edge.',
+        "rejection both take every out-edge. A step with `onEmptyApprovers: 'auto_approve'` and no approver makes " +
+        'no request and goes on as approved: with no `approve` edge it takes every out-edge, the rejecting one too.',
       hint:
         "Label the out-edge the approved request takes `label: 'approve'` and the rejected one " +
         "`label: 'reject'`, exactly as written.",

@@ -44,7 +44,9 @@ export const FLOW_APPROVAL_DECISION_UNROUTED_EXPLANATION: RuleExplanation = {
     'An approval step has one out-edge labelled `approve` and one labelled `reject`, and a decision goes on along ' +
       'the edge that carries its label. Where the out-edges carry other labels, the decision is refused before ' +
       'anything is recorded and the request stays pending. Where no out-edge carries a label, there are no ' +
-      'branches to choose from, so an approval and a rejection both take every out-edge.',
+      'branches to choose from, so an approval and a rejection both take every out-edge. A step that sets ' +
+      '`onEmptyApprovers: \'auto_approve\'` and has no approver makes no request and goes on as approved: with no ' +
+      '`approve` edge it takes every out-edge, the rejecting one too, whatever their labels.',
     'The labels are matched exactly: `Approve`, `approved` or a translated label is another label. An approval with ' +
       'no out-edge at all simply ends the flow and is not reported, and a `fault` edge routes failures rather ' +
       'than decisions, so it is not counted. A `revise` edge (send back for revision) is checked by ' +
