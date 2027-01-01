@@ -150,7 +150,7 @@ async function tailwindFor(candidates: string[]): Promise<string> {
   const css = compiler.build(candidates);
   // A stylesheet missing the rules under test would measure an unstyled tree
   // and could pass for the wrong reason.
-  for (const needle of ['print\\:col-span-full', '--color-card']) {
+  for (const needle of ['print\\:overflow-visible', '--color-card']) {
     if (!css.includes(needle)) throw new Error(`Tailwind emitted nothing for ${needle}; the page would be unstyled.`);
   }
   return css;
