@@ -9,7 +9,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { IDataEngine, IMetadataService } from '@objectstack/spec/contracts';
-import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { SEED_LANDED_KEY_OBJECT, SeedLoaderService } from './seed-loader.js';
 
 type Row = Record<string, any>;
@@ -50,6 +50,7 @@ const engine = {
       .slice(0, query?.limit);
   },
   async findOne(object: string, query?: any) {
+    assertEngineFindOnePredicate(object, query);
     return (await engine.find(object, { ...query, limit: 1 }))[0] ?? null;
   },
   async insert(object: string, data: any) {
