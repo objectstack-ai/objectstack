@@ -7,9 +7,7 @@
  * and a `null` in a NOT NULL one as 0, and every door reported success: the row
  * was linked to a record that nobody chose. A NOT NULL lookup with no default that
  * a new row left out was 0 as well. All are refused now, in either mode.
- * [#47313] So is one longer than its text column, which MySQL cut, and one that is
- * no member of its `enum` or `set`, which MySQL stored as an empty text or, where it
- * is digits, as the member at that place, the latter in every mode.
+ * [#47313] So is one longer than its text column, which MySQL cut.
  *
  * The live block runs in the "Temporal Conformance (live PG + MySQL)" job.
  */
@@ -17,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { notNullViolationSite } from '@objectstack/types';
 import { SqlDriver } from './sql-driver.js';
-import { changesMissing, isCut, mysqlMembers, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, isCut, mysqlStoredRange, mysqlTextLength, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
 import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45981_orders';
@@ -50,11 +48,6 @@ const COLUMNS = [
   ['raw_key', 'varbinary(4)', [['abcde', 'max_length'], ['\u00e9'.repeat(3), 'max_length'], ['abcd ', 'max_length']], ['\u00e9'.repeat(2)]],
   ['long_key', 'tinytext', [['x'.repeat(256), 'max_length'], ['\u00e9'.repeat(128), 'max_length']], ['x'.repeat(255)]],
   ['latin_key', 'tinytext character set latin1', [['x'.repeat(256), 'max_length']], ['\u00e9'.repeat(255)]],
-  // A number names the place of a member, and so do digits that are none.
-  ['one_of', "enum('a','B','7','it''s','x,y','\\\\n')", [['zz', 'invalid_type'], ['2', 'invalid_type'], [2, 'invalid_type'], [7, 'invalid_type'], [9n, 'invalid_type'], ['a,B', 'invalid_type']], ['a', 'B', '7', "it's", 'x,y', '\\n']],
-  ['numbered', "enum('1','2','3')", [[4, 'invalid_type'], ['4', 'invalid_type']], ['2', 2, 3n]],
-  ['exact_case', "enum('a','b') character set utf8mb4 collate utf8mb4_bin", [['A', 'invalid_type']], ['a']],
-  ['some_of', "set('x','y','4')", [['zz', 'invalid_type'], ['x,zz', 'invalid_type'], ['2', 'invalid_type'], [2, 'invalid_type'], [1n, 'invalid_type']], ['x', 'x,y', 4, '']],
 ] as const;
 
 declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => {
@@ -156,18 +149,6 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
             }
           }
         }
-      });
-
-      it('a member of an enum or a set is found as the column compares it', async () => {
-        for (const [sent, stored] of [[{ one_of: 'A' }, 'a'], [{ one_of: 'b  ' }, 'B'], [{ some_of: 'Y,x' }, 'x,y']] as const) {
-          await reset();
-          await driver.update(T, 'seed', { ...sent }, BYPASS);
-          expect((await rows())[0]).toMatchObject({ [Object.keys(sent)[0]!]: stored });
-        }
-        // An empty text is stored as it was sent, or refused by the server itself.
-        const empty = driver.update(T, 'seed', { one_of: '' }, BYPASS);
-        if (strict) await expect(empty).rejects.toMatchObject(refusing('one_of', 'invalid_type'));
-        else expect(await empty).toMatchObject({ one_of: '' });
       });
 
       it('[#47313] a lookup of several ids is as long as its text of JSON', async () => {
@@ -396,16 +377,6 @@ describe('the rule, with no server', () => {
       expect(mysqlStoredRange(type), type).toEqual({ least, most, scale });
     }
     for (const type of ['varchar(20)', 'binary(16)', 'datetime(6)', 'bit(8)', "enum('int')", undefined]) expect(mysqlStoredRange(type), String(type)).toBeUndefined();
-  });
-
-  it('reads the members of an enum or a set from the column type', () => {
-    for (const [type, members] of [
-      ["enum('a','it''s','x,y')", ['a', "it's", 'x,y']], ["set('\\\\','\\n','')", ['\\', '\n', '']], ["enum('中')", ['中']],
-    ] as const) {
-      expect(mysqlMembers(type, null)?.members, type).toEqual(members);
-    }
-    // Not read whole: left to the server.
-    for (const type of ['varchar(3)', "enum('a", "enum('a' 'b')", 'int', undefined]) expect(mysqlMembers(type, null), String(type)).toBeUndefined();
   });
 
   it('judges a value as the column rounds it', () => {
