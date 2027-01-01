@@ -6464,7 +6464,7 @@ describe('runtime authoring gate — an option label in four more positions (#41
     const form = (word: string) => page({ type: 'object-form', properties: {
         objectName: 'fx_order', sections: [{ label: 'Main', visibleWhen: `record.status == '${word}'`, fields: ['name'] }],
     } });
-    const AT = 'pages.fx_page.regions[0].components[0].properties';
+    const AT = 'pages[0].regions[0].components[0].properties';
 
     it.each<[string, string, (word: string) => { name: string }, string, string]>([
         ['an object\'s own list view', 'object', order, 'conditional-formatting-option-label', 'objects.fx_order.listViews.all.conditionalFormatting[0].condition'],

@@ -458,7 +458,6 @@ const FIELD = [
   'field-rule-option-label-refused',
   'display-rule-option-label-refused',
   'object-display-positions-option-label-refused',
-  'option-label-four-more-positions-refused',
   'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',
@@ -528,12 +527,12 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[].listViews',
     stack: { objects: [{ name: 'site_thing', listViews: { all: { label: 'All' } } }] },
-    entries: LIST_VIEW,
+    entries: [...LIST_VIEW, 'option-label-four-more-positions-refused'],
   },
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'object-ownership-business-unit-retired', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
+    entries: [...FIELD, ...ARRANGEMENT, 'option-label-four-more-positions-refused', 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'object-ownership-business-unit-retired', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
   },
   {
     site: 'objects[].validations',
