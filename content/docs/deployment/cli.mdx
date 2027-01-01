@@ -1575,9 +1575,9 @@ occupancy on its own.
 
 | Category | Examples | Applied by |
 |----------|----------|------------|
-| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), convert a MySQL `TEXT` column to `LONGTEXT` where the declared length needs it (`widen_text_to_longtext`; MySQL rewrites the table and holds back writes to it until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite | `os migrate apply` (and dev auto-reconcile) |
+| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), convert a MySQL `TEXT` column to `LONGTEXT` where the declared length needs it (`widen_text_to_longtext`; MySQL rewrites the table and holds back writes to it until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite, drop a generated lookup index that a platform release itself retired (`drop_index`, expected after that upgrade) | `os migrate apply` (and dev auto-reconcile) |
 | `needs_confirm` | relax `NOT NULL` → nullable (`relax_not_null`), non-narrowing type change, rebuild a non-unique index whose columns changed | `os migrate apply` — except `manual_column_type_change` (only `os migrate multi-value-columns --apply` runs it), and `manual_widen_varchar_to_text` and `unbuildable_index`, which nothing applies. Never dev auto-reconcile |
-| `destructive` | drop an orphaned column or index, tighten `NOT NULL`, narrow a type, rebuild an index as `UNIQUE`, create a `UNIQUE` index existing rows already violate | `os migrate apply --allow-destructive` |
+| `destructive` | drop an orphaned column, drop an orphaned index that the platform did not retire itself, tighten `NOT NULL`, narrow a type, rebuild an index as `UNIQUE`, create a `UNIQUE` index existing rows already violate | `os migrate apply --allow-destructive` |
 
 Publishing an object (a save in publish mode, a publish, or a package's publish-drafts) also applies
 its column changes to the existing table: every `safe` column change, and a `relax_not_null` whose
@@ -1618,7 +1618,7 @@ created, applied or dropped, the run's other changes included. A run without
 | `create_index` | Metadata declares an index the database does not have. A `UNIQUE` one runs the same duplicate pre-flight probe `recreate_index` does: rows that already violate it **block** the op with a report naming the conflicting key groups and their row counts, instead of failing a boot on the database's own error, and the declared constraint stays unenforced until they are resolved |
 | `replace_unique_index` | A field's `unique` used to be enforced installation-wide, but metadata now scopes it per organization — the legacy single-column index is swapped for the NULL-safe `(COALESCE(organization_id, '__global__'), field)` composite. The same step carries a wider scope to `unique: 'company'`. A pure relaxation: it creates before it drops, and cannot fail |
 | `recreate_index` | An index exists under the declared name but with different columns/uniqueness. The additive sync skips it by name, so it must be dropped and rebuilt. This is also how a per-organization unique becomes NULL-safe: a **tightening**, so it runs a duplicate pre-flight probe first — rows the old NULL-distinct index wrongly admitted **block** the op with a report instead of failing a boot, and the old index stays in place until they are resolved |
-| `drop_index` | An index carrying ObjectStack's generated naming (`uniq_…` / `idx_…`) that metadata no longer declares |
+| `drop_index` | An index carrying ObjectStack's generated naming (`uniq_…` / `idx_…`) that metadata no longer declares. Category `destructive`, with one exception: a plain lookup index that a platform release itself stopped declaring is `safe`. It enforces no constraint, so dropping it loses no data, and a plain `os migrate apply` drops it. Its line in the plan names the release and the reason. A `UNIQUE` index is never one of these |
 | `unbuildable_index` | Metadata declares an index whose key column can never exist: the name is not a field of the object (a misspelling), or it is a virtual `formula` field. Report-only, category `needs_confirm`: severity `error` for a `UNIQUE` index (the declared uniqueness is not enforced), `warning` for a plain one. `os migrate apply` never performs it — it reports the entry `skipped`. Fix the metadata: make every column in the index's `fields` a stored field, or remove the index. A column that is merely not added yet is pending `add_columns` work and is not reported |
 
 Orphan detection is deliberately limited to indexes ObjectStack itself
@@ -1775,14 +1775,21 @@ Each entry of `formsOfUnreadPackages` has `form`, `package`, `version` and `file
 record, and is `null` where there is none to name; a record without a `package` is
 the one that cannot be read.
 
+When an `--apply` switched, its `--json` answer holds `runAgainOnceLoaded`: one entry
+per installed app it could not read, with `package`, `version` and `file`. `package`
+and `version` are `null` where the install record itself cannot be read. Run the
+command again once these apps load. The list is `[]` when there is no such app, and
+the switch is then finished.
+
 A stored form that the switch leaves as it is does not hold it. Once the app loads,
 run `os migrate protocol --to 19 --apply` again: that run moves what the app adds.
 Two things to know before you switch without the app:
 
 - The second run can be refused, by a stored row that would have stopped the first
-  one had the app been read. It then writes nothing and the server keeps starting,
-  but the deployment has already switched, and the action it prints is written for
-  the release before the upgrade.
+  one had the app been read. It then writes nothing and the server keeps starting:
+  the deployment has already switched, and it stays switched. The refusal lists each
+  row that holds the run, with an action. Take each action on the release you are
+  running now, then run `os migrate protocol --to 19 --apply --yes` again.
 - Until the second run succeeds, a form left in the shape before protocol 19 is not
   served. Once the app loads, the app's own form of that name is not served either.
 
