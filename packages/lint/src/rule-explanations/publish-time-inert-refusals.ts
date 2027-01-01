@@ -45,9 +45,9 @@ export const FLOW_APPROVAL_DECISION_UNROUTED_EXPLANATION: RuleExplanation = {
       'the edge that carries its label. Where the out-edges carry other labels, the decision is refused before ' +
       'anything is recorded and the request stays pending. Where no out-edge carries a label, there are no ' +
       'branches to choose from, so an approval and a rejection both take every out-edge.',
-    'The labels are matched exactly: `Approve`, `approved` or a translated label is another label. An approval with no out-edge at all simply ends the flow and is not reported, and a ' +
-      '`fault` edge routes failures rather than decisions, so it is not counted. A `revise` edge (send back ' +
-      'for revision) is checked by the `flow-approval-revise-*` rules.',
+    'The labels are matched exactly: `Approve`, `approved` or a translated label is another label. An approval with ' +
+      'no out-edge at all simply ends the flow and is not reported, and a `fault` edge routes failures rather ' +
+      'than decisions, so it is not counted. A `revise` edge (send back for revision) is checked by the `flow-approval-revise-*` rules.',
     'The way out of a revise window (`approval_revise`) is read the same way: a resubmit continues down the ' +
       'out-edge labelled `resubmit`. When the window\'s out-edges carry other labels and not that one, the ' +
       'resubmit is refused and the returned request cannot be submitted again. A window whose out-edges carry ' +
