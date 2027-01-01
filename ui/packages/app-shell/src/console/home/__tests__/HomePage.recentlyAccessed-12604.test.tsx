@@ -239,6 +239,12 @@ describe('Home "Recently accessed" (objectui#12604)', () => {
     expect(rows().map((row) => row.getAttribute('data-recent-type'))).toEqual(['record', 'view', 'dashboard', 'object']);
   });
 
+  it('with nothing opened yet it says what will show up there (objectstack#47340)', () => {
+    state.recentItems = [];
+    renderPage();
+    expect(screen.getByTestId('home-recent')).toHaveTextContent('«home.continueEmpty»');
+  });
+
   it('a record, view or object row draws its object’s icon; every other row its kind’s (objectstack#36141)', () => {
     renderPage();
     const icons = rows().map((row) => within(row).getByTestId('home-recent-icon').getAttribute('data-icon'));

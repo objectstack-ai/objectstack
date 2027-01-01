@@ -4505,7 +4505,7 @@ const de = {
     yourApps: "Ihre Apps",
     showMoreApps: "Mehr",
     showLess: "Weniger anzeigen",
-    continueEmpty: "Elemente, die Sie öffnen, erscheinen hier.",
+    continueEmpty: "Datensätze, die Sie öffnen, erscheinen hier.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
