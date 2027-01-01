@@ -1928,15 +1928,8 @@ function spellingsOf(read: CelAstNode, servedHop: boolean): OptionalReadSpelling
   };
 }
 
-/** The functions that answer for null, by what they are for: an optional read handed to one is best given a null default. */
-const ANSWERS_FOR_NULL: ReadonlySet<string> = new Set(['isBlank()', 'isEmpty()', 'coalesce()', 'joinNonEmpty()']);
-
-/** `call` with each of `reads` in it replaced by what `spell` answers for it. */
-function withReads(call: unknown, reads: readonly CelAstNode[], spell: (read: CelAstNode) => unknown): unknown {
-  if (Array.isArray(call)) return call.map((child) => withReads(child, reads, spell));
-  if (!isAstNode(call)) return call;
-  return reads.includes(call) ? spell(call) : { ...(call as object), args: withReads(call.args, reads, spell) };
-}
+/** The functions that take null, by what they are for: an optional read handed to one is best given a null default. */
+const TAKES_NULL: ReadonlySet<string> = new Set(['isBlank()', 'isEmpty()', 'coalesce()', 'joinNonEmpty()']);
 
 /** An operator node's own symbol and operands, or a function's name and what it reads (#48015); `null` for any other node. */
 function operatorOf(node: CelAstNode): { symbol: string; operands: readonly unknown[] } | null {
@@ -1995,7 +1988,7 @@ function optionalReadHint(
   // A call that takes the plain reads no better is at fault for more than the optional: it keeps its own words.
   const call = functionCallOf(node);
   if (call && !compileCel(printCelAst(plainReads(node)) ?? '').result.ok) return null;
-  const answersForNull = ANSWERS_FOR_NULL.has(symbol) && !(symbol === 'joinNonEmpty()' && call?.args.some((arg) => reads.includes(arg as CelAstNode)));
+  const takesNull = TAKES_NULL.has(symbol) && !(symbol === 'joinNonEmpty()' && call?.args.some((arg) => reads.includes(arg as CelAstNode)));
   const nullTest = /^[=!]=$/.test(symbol) && operands.some((o) => isAstNode(o) && o.op === 'value' && (o as { args: unknown }).args === null);
   const seen = new Set<string>();
   const sentences: string[] = [];
@@ -2035,13 +2028,12 @@ function optionalReadHint(
           ? `Test the plain read, \`${test}\`.`
           : `Write the plain read \`${plain}\` behind its guard: \`${guarded}\`, with the condition in the parentheses.`));
       if (!lowers) break;
-    } else if (answersForNull) {
-      const defaulted = printCelAst(withReads(node, reads, (one) => parseCelToAst(`${spellingsOf(one, served)?.optional}.orValue(null)`)) as CelAstNode);
-      if (!defaulted) return null;
-      spellings.push({ reference: written, nullTest: defaulted });
+    } else if (takesNull) {
+      const nullDefault = `${optional}.orValue(null)`;
+      spellings.push({ reference: written, nullTest: nullDefault });
       sentences.push(sentences.length > 0
-        ? `The same holds for \`${written}\`.`
-        : `${lead}Give it a null default, \`${defaulted}\`: \`${symbol}\` answers for null as for an empty value.`);
+        ? `The same holds for \`${written}\`: \`${nullDefault}\`.`
+        : `${lead}Give it a null default, \`${nullDefault}\`: \`${symbol}\` takes null itself.`);
     } else if (nullTest) {
       const test = guard && unset ? `(${symbol === '==' ? unset : guard})` : `${optional}.orValue(null) ${symbol} null`;
       spellings.push({ reference: written, nullTest: test });
@@ -2774,11 +2766,10 @@ export function validateExpression(
     const detail = compiled.error.message;
     const lead = `invalid CEL ${role}: ${detail}`;
     const bounds = compiled.error.kind === 'bounds' ? boundsHint(source) : null;
-    const method = !bounds && compiled.error.kind === 'type' ? receiverCallHint(detail, source) : null;
-    const unknownFn = !bounds && !method && compiled.error.kind === 'type' ? unknownFunctionHint(detail) : null;
-    const optionalRead = !bounds && !method && !unknownFn && compiled.error.kind === 'type'
-      ? optionalReadHint(ast(), compiled.error.pos, celRole, schema)
-      : null;
+    // Asked first: it speaks only for a call that stands with the plain read, `can()` too, which the name arm does not know.
+    const optionalRead = !bounds && compiled.error.kind === 'type' ? optionalReadHint(ast(), compiled.error.pos, celRole, schema) : null;
+    const method = !bounds && !optionalRead && compiled.error.kind === 'type' ? receiverCallHint(detail, source) : null;
+    const unknownFn = !bounds && !optionalRead && !method && compiled.error.kind === 'type' ? unknownFunctionHint(detail) : null;
     const braces = !bounds && !method && !unknownFn && !optionalRead ? bracesHint(source) : null;
     if (bounds) {
       const { text, ...budget } = bounds;

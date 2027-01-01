@@ -110,7 +110,7 @@ export interface OptionalReadSpelling {
   readonly guarded?: string;
   /** The read with a default, `record.?a.orValue(<default>)`, which a stored null passes through. */
   readonly defaulted?: string;
-  /** What replaces the author's whole null test (`== null`), or whole call of a function that answers for null (`isBlank()`). */
+  /** What replaces the author's whole null test (`== null`), or the read handed to a function that takes null (`isBlank()`): `record.?a.orValue(null)`. */
   readonly nullTest?: string;
 }
 

@@ -36,16 +36,16 @@ type Registration = Pick<Environment, 'registerFunction'>;
 /** `env`, with every function registered through it refusing an optional argument when it is called. */
 export function refusingOptionals(env: Environment): Environment {
   const registration: Registration = {
-    registerFunction: ((signature: string, handler: (...args: unknown[]) => unknown) => {
+    registerFunction: ((signature: string, handler: (...args: unknown[]) => unknown, ...options: unknown[]) => {
       const name = /(\w+)\(/.exec(signature)?.[1] ?? signature;
-      env.registerFunction(signature, (...args: unknown[]) => {
+      (env.registerFunction as (...args: unknown[]) => unknown).call(env, signature, (...args: unknown[]) => {
         for (const arg of args) {
           if (arg instanceof Optional || (name === READS_ITEMS && Array.isArray(arg) && arg.some((item) => item instanceof Optional))) {
             throw new Error(`${name}() was given an optional value: ${WAY_OUT}.`);
           }
         }
         return handler(...args);
-      });
+      }, ...options);
       return registration;
     }) as unknown as Environment['registerFunction'],
   };

@@ -47,7 +47,7 @@ describe('no function of the standard library takes an optional value (#48015)',
 
   it.each([
     'upper(record.addr.?city)', 'upper(record.?addr.city)', "upper(record.addr[?'city'])", 'upper(record.l[?0])',
-    "upper(optional.of('x'))", 'upper(true ? record.?a : record.?b)', 'cel.bind(v, record.?a, upper(v))',
+    "upper(optional.of('x'))", 'upper(true ? record.?a : record.?b)', 'has(record.a) ? upper(record.?a) : null', 'cel.bind(v, record.?a, upper(v))',
     'record.l.map(x, upper(record.?a))', "'city: ' + upper(record.?a)", "joinNonEmpty([record.?a, record.?b], ' ')",
     "joinNonEmpty(record.l.map(x, record.?a), ' ')",
   ])('`%s` is refused by the check and by the call, with the way out', (source) => {
@@ -93,16 +93,35 @@ describe('the refusal names the read and a spelling that works (#48015)', () => 
   });
 
   it.each([
-    ['isBlank(record.addr.?city)', 'isBlank(record.?addr.?city.orValue(null))', [true, true, false]],
-    ['isEmpty(record.?a)', 'isEmpty(record.?a.orValue(null))', [true, true, false]],
-    ['coalesce(record.?a, record.?b)', 'coalesce(record.?a.orValue(null), record.?b.orValue(null))', [null, null, 'Berlin']],
-    ["joinNonEmpty([record.?a, record.?b], ' ')", 'joinNonEmpty([record.?a.orValue(null), record.?b.orValue(null)], " ")', ['', '', 'Berlin 2026-01-01']],
-  ])('a function that answers for null: `%s` is given a null default, and answers on every row', (source, spelled, answers) => {
+    ['isBlank(record.addr.?city)', 'record.?addr.?city.orValue(null)', 'isBlank(record.?addr.?city.orValue(null))', [true, true, false]],
+    ['isEmpty(record.?a)', 'record.?a.orValue(null)', 'isEmpty(record.?a.orValue(null))', [true, true, false]],
+    ['coalesce(record.?a, record.?b)', 'record.?a.orValue(null)', 'coalesce(record.?a.orValue(null), record.?b.orValue(null))', [null, null, 'Berlin']],
+    ["joinNonEmpty([record.?a, record.?b], ' ')", 'record.?a.orValue(null)', 'joinNonEmpty([record.?a.orValue(null), record.?b.orValue(null)], " ")', ['', '', 'Berlin 2026-01-01']],
+  ])('a function that takes null: `%s` is given the null default `%s`, and `%s` answers on every row', (source, named, spelled, answers) => {
     const [error] = refusal(source);
     expect(error!.code).toBe('cel-optional-read');
-    expect(error!.message).toContain(`Give it a null default, \`${spelled}\``);
+    expect(error!.message).toContain(`Give it a null default, \`${named}\``);
     expect(refusal(spelled)).toEqual([]);
     expect([{}, { a: null, b: null, addr: null }, FILLED].map((row) => evaluate(spelled, row))).toEqual(answers.map((value) => ({ ok: true, value })));
+  });
+
+  it('a second optional read in the call is named with its own default', () => {
+    expect(refusal('coalesce(record.?a, record.?b)')[0]).toMatchObject({
+      params: { reads: [{ reference: 'record.?a', nullTest: 'record.?a.orValue(null)' }, { reference: 'record.?b', nullTest: 'record.?b.orValue(null)' }] },
+    });
+  });
+
+  it.each([
+    ["current_user.can(record.?a, 'read')", 'can()'], ["current_user.can('task', record.?a)", 'can()'], ['current_user.hasCapability(record.?a)', 'hasCapability()'],
+  ])('a method: `%s` is refused by the check, in the same words, and by the call', (source, operator) => {
+    expect(validateExpression('predicate', source).errors[0]).toMatchObject({ code: 'cel-optional-read', params: { operator, reads: [{ reference: 'record.?a' }] } });
+    const answer = celEngine.evaluate({ dialect: 'cel', source }, { record: FILLED, user: { id: 'u' } } as never);
+    expect(answer).toMatchObject({ ok: false, error: { message: expect.stringContaining('optional') } });
+  });
+
+  it('`dyn()` hides the optional from the check, and the call refuses it', () => {
+    expect(refusal('upper(dyn(record.?a))')).toEqual([]);
+    expect(evaluate('upper(dyn(record.?a))')).toMatchObject({ ok: false, error: { message: expect.stringContaining('upper() was given an optional value') } });
   });
 
   it('a call that is at fault for more than the optional keeps its own words', () => {
