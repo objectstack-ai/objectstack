@@ -332,7 +332,10 @@ export interface ConnectorPullOptions {
      * (`./sync-pull-start.ts`).
      */
     onReading?: (runId: string | undefined) => void;
-    /** Automation context handed to the connector action, as a flow node would hand it. */
+    /**
+     * Automation context handed to the connector action, as a flow node would
+     * hand it. Its `tenantId` is the run's organization, whenever the run has one.
+     */
     automation?: AutomationContext;
 }
 
@@ -1331,6 +1334,12 @@ async function pullOnce(
             }
         });
     };
+    // [ADR-0143 D4] A connector holds one connection per organization and never
+    // chooses one itself: it is told the organization the run is recorded under.
+    const automation: AutomationContext = {
+        ...opts.automation,
+        ...(run.scope.organizationId ? { tenantId: run.scope.organizationId } : {}),
+    };
     const readPages = () => readConnectorPages({
         mapping: mappingName,
         at: `${connector}.${action}`,
@@ -1342,7 +1351,7 @@ async function pullOnce(
         matchFields,
         refuse,
         unwritten: () => held.length > 0 || !keepsPages,
-        call: (input) => handler(input, { variables: new Map(), automation: opts.automation ?? {}, logger }),
+        call: (input) => handler(input, { variables: new Map(), automation, logger }),
         project: (records, number) => {
             // [ADR-0153 D6] A record with no watermark value: the source
             // stopped sending the field, and a position committed past the

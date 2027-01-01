@@ -92,9 +92,9 @@ describe('list-equality — refused on an inherently multi-value type', () => {
     }
   }
 
-  it('the optional spellings (`.?f`, `[?\'f\']`) do not compile against a scalar: invalid-cel alone, no second refusal', () => {
+  it('the optional spellings (`.?f`, `[?\'f\']`) do not compile against a scalar: cel-optional-read alone, no second refusal', () => {
     for (const source of ["record.?f == 'a'", "previous[?'f'] != 'a'"]) {
-      expect(refusalsOf(source, hintFor('tags')).map((e) => e.code)).toEqual(['invalid-cel']);
+      expect(refusalsOf(source, hintFor('tags')).map((e) => e.code)).toEqual(['cel-optional-read']);
     }
   });
 
