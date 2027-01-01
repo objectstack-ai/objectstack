@@ -210,6 +210,23 @@ describe('os package export', () => {
     expect(at(NOT_PART_OF_A_PACKAGE), 'the last word').toBeGreaterThan(pairAt);
   });
 
+  it('says that a package is not complete when its file holds items only in part, and names them', async () => {
+    const base = { ...BASE, leftOut: [
+      { type: 'dashboard', count: 1, reason: 'not_readable' },
+      { type: 'action', count: 2, names: ['rate', 'close'], reason: 'served_in_part' },
+      { type: 'navigationContributions', count: 1, reason: 'served_in_part' },
+    ] };
+    stub.client = clientAnswering(200, { success: true, data: { packages: [base, EXT] } });
+    const r = await run(PackageExport, ['--out', join(root, 'ontology')]);
+    expect(r.exit).toBeUndefined();
+    const lines = r.out.split('\n').map((l) => l.trim());
+    const at = lines.findIndex((l) => l.endsWith('The export of com.acme.crm is not complete. Left out of com.acme.crm:'));
+    expect(at, r.out).toBeGreaterThan(-1);
+    const inPart = 'in the file, but without the parts your account may not read. Export again with an account that also holds `manage_metadata`.';
+    expect(lines.slice(at + 2, at + 4)).toEqual([`2 actions ('rate', 'close'): ${inPart}`, `1 \`navigationContributions\`: ${inPart}`]);
+    expect(r.out.match(/is not complete/g)).toHaveLength(1);
+  });
+
   it('says what is not part of a package even when nothing was left out', async () => {
     stub.client = clientAnswering(200, { success: true, data: { packages: [BASE] } });
     const r = await run(PackageExport, ['--out', join(root, 'ontology')]);
