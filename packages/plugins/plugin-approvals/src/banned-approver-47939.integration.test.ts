@@ -240,7 +240,7 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     await engine.update('sys_approval_request', { id: row.id, created_at: '2026-10-01T00:00:00.000Z' }, { context: SYSTEM } as any);
     await svc.runEscalations();
     expect((await svc.getRequest(row.id, OWNER))?.pending_approvers).toEqual(['u_boss']);
-    const acts: any[] = await engine.find('sys_approval_action', { where: { request_id: row.id, action: 'escalate' }, context: SYSTEM } as any);
+    const acts: any[] = await engine.find('sys_approval_action', { where: { request_id: row.id, action: 'escalate' }, context: SYSTEM });
     expect(acts).toHaveLength(1);
   });
 
