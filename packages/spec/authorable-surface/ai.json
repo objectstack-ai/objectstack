@@ -402,6 +402,7 @@
     "ai/ModelSelectionCriteria:tags",
     "ai/NotAnOption:field",
     "ai/NotAnOption:options",
+    "ai/NotAnOption:reference",
     "ai/NotAnOption:truncated",
     "ai/NotAnOption:values",
     "ai/ObjectKnowledgeSource:affinity",
