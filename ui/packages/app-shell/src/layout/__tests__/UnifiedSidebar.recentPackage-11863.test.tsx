@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * UnifiedSidebar — a recent Studio PACKAGE entry is left out of the app
- * sidebar's Recent group (objectui#11863).
+ * UnifiedSidebar — a recent Studio PACKAGE entry is left out of the phone
+ * drawer's Recent group (objectui#11863), the one an app's sidebar has since
+ * objectstack#47339.
  *
  * A package entry stores the package's identity only, and its label comes from
  * the package list (`useRecentItemLabel`'s `packages`). This sidebar loads no
@@ -18,9 +19,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const i18nState = vi.hoisted(() => ({ language: 'en' }));
@@ -113,10 +114,32 @@ function sidebarUi() {
   );
 }
 
+function setViewportWidth(width: number) {
+  (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM.setViewport({
+    width,
+    height: 900,
+  });
+}
+
+/**
+ * The phone drawer, where an app's sidebar has its Recent group
+ * (objectstack#47339), opened as the phone's trigger opens it.
+ */
+function renderDrawer() {
+  setViewportWidth(700);
+  render(sidebarUi());
+  fireEvent.keyDown(document.body, { key: 'b', metaKey: true });
+}
+
 beforeEach(() => {
   localStorage.clear();
   i18nState.language = 'en';
   recent.items = [];
+});
+
+afterEach(() => {
+  cleanup();
+  setViewportWidth(1024);
 });
 
 /** The Recent group, found by its label and opened (it starts collapsed). */
@@ -129,7 +152,7 @@ function openRecent(): HTMLElement {
 describe('UnifiedSidebar — a recent package is not drawn without a package list (objectui#11863)', () => {
   it('lists the other kinds and leaves the package entry out', () => {
     recent.items = [PACKAGE, METADATA];
-    render(sidebarUi());
+    renderDrawer();
 
     const group = openRecent();
     expect(within(group).getByRole('link', { name: /\baccount$/ })).toHaveAttribute('href', METADATA.href);
@@ -139,7 +162,7 @@ describe('UnifiedSidebar — a recent package is not drawn without a package lis
 
   it('with only package entries there is no Recent group at all', () => {
     recent.items = [PACKAGE];
-    render(sidebarUi());
+    renderDrawer();
 
     expect(screen.queryByText('Recent')).not.toBeInTheDocument();
     expect(screen.queryByText('com.acme.crm')).not.toBeInTheDocument();
@@ -147,7 +170,7 @@ describe('UnifiedSidebar — a recent package is not drawn without a package lis
 
   it('control: a store with no package entry draws its Recent group as before', () => {
     recent.items = [METADATA];
-    render(sidebarUi());
+    renderDrawer();
 
     expect(within(openRecent()).getByRole('link', { name: /\baccount$/ })).toBeInTheDocument();
   });
