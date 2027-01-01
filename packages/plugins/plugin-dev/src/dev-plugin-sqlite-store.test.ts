@@ -220,7 +220,7 @@ describe('DevPlugin stores records in an in-memory SQLite', () => {
       await kernel!.shutdown().catch(() => {});
 
       vi.stubEnv('OS_ALLOW_DRIVER_CONNECT_FAILURE', '1');
-      const engine = await compositions[name]().catch(() => undefined) ?? kernel!.getService<any>('data');
+      const engine = await compositions[name]().catch(() => undefined) ?? await kernel!.getServiceAsync('objectql');
       expect(engine.getDefaultDriverName()).toBeUndefined();
     }, 60_000);
 
