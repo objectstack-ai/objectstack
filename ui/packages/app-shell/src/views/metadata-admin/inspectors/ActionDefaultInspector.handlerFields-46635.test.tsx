@@ -27,7 +27,7 @@ import { ActionDefaultInspector } from './ActionDefaultInspector';
 
 afterEach(cleanup);
 
-const HANDLER_KEYS = ['handler', 'capabilities', 'timeoutMs', 'memoryMb', 'handlerReads'];
+const HANDLER_KEYS = ['handler', 'capabilities', 'timeoutMs', 'memoryMb'];
 const SCHEMA = {
   type: 'object',
   properties: {
@@ -36,7 +36,7 @@ const SCHEMA = {
     capabilities: { type: 'array', items: { type: 'string' }, description: 'help of capabilities' },
     timeoutMs: { type: 'number', description: 'help of timeoutMs' },
     memoryMb: { type: 'number', description: 'help of memoryMb' },
-    handlerReads: { type: 'array', items: { type: 'string' }, description: 'help of handlerReads' },
+    handlerReads: { type: 'object', additionalProperties: { type: 'string' }, description: 'help of handlerReads' },
   },
 };
 const STORED = {
@@ -70,7 +70,7 @@ function mount(held: Record<string, unknown> = {}) {
 describe('ActionDefaultInspector — keys of a handler function (objectstack#46635)', () => {
   it('the spec refuses each of them on an action with no handler function', () => {
     expect(ActionSchema.safeParse(STORED).success).toBe(true);
-    for (const held of [{ capabilities: ['api.read'] }, { timeoutMs: 500 }, { memoryMb: 32 }, { handlerReads: ['invoice'] }]) {
+    for (const held of [{ capabilities: ['api.read'] }, { timeoutMs: 500 }, { memoryMb: 32 }]) {
       expect(ActionSchema.safeParse({ ...STORED, ...held }).success, Object.keys(held)[0]).toBe(false);
     }
   });
@@ -79,6 +79,13 @@ describe('ActionDefaultInspector — keys of a handler function (objectstack#466
     mount();
     expect(screen.getByText('help of order')).toBeInTheDocument();
     for (const key of HANDLER_KEYS) expect(screen.queryByText(`help of ${key}`), key).toBeNull();
+  });
+
+  it('keeps handlerReads, which a hand-written body may declare', () => {
+    const declared = { handlerReads: { last_count: 'answers yes or no only' } };
+    expect(ActionSchema.safeParse({ ...STORED, ...declared }).success).toBe(true);
+    mount();
+    expect(screen.getByText('help of handlerReads')).toBeInTheDocument();
   });
 
   it('draws the one an action holds, and keeps its row while the box is empty', () => {

@@ -54,7 +54,6 @@
  */
 
 import * as React from 'react';
-import { resolveViewId } from '@object-ui/core';
 import { resolveHref } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
 import { ObjectNavItemSchema, type I18nLabel } from '@objectstack/spec/ui';
@@ -387,9 +386,9 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   const viewOptions = React.useMemo(() => {
     if (!objectName) return viewOptionsRaw.options;
     const items = viewOptionsRaw.options.filter((o) => o.value.startsWith(`${objectName}.`) || !o.value.includes('.'));
-    const named = items.map((o) => o.value);
-    // A view both reads name is offered once, by its item.
-    return [...items, ...ownViewOptions.filter((o) => resolveViewId(o.value, named, objectName) === undefined)];
+    // One name is offered once. The object's `open` and a view item `<object>.open`
+    // are two views, each opened by its own name.
+    return [...items, ...ownViewOptions.filter((o) => !items.some((item) => item.value === o.value))];
   }, [viewOptionsRaw.options, ownViewOptions, objectName]);
 
   if (!hops || !node) {

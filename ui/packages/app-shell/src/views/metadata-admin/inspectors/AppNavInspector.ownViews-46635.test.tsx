@@ -25,6 +25,7 @@ const OBJECTS: Record<string, unknown> = {
       overdue: { label: 'Overdue tasks', type: 'grid' },
       bare: { type: 'grid' },
       open: { label: 'Open, as the object says', type: 'grid' },
+      'crm_task.open': { label: 'The same name again', type: 'grid' },
     },
   },
   crm_lead: { name: 'crm_lead', label: 'Lead' },
@@ -108,14 +109,15 @@ async function chooseNamedView() {
 const offered = () => screen.queryAllByRole('option').map((o) => o.textContent ?? '');
 
 describe('AppNavInspector — the views an object declares itself (objectstack#46635)', () => {
-  it('are offered beside the view items, each view once, and a pick stores the name the entry opens', async () => {
+  it('are offered beside the view items, each name once, and a pick stores the name the entry opens', async () => {
     const live = edit({ id: 'nav_tasks', type: 'object', label: 'Tasks', objectName: 'crm_task' });
     await chooseNamedView();
     await waitFor(() => expect(offered().some((o) => o.includes('Overdue tasks (overdue)'))).toBe(true));
     expect(offered().some((o) => o.includes('bare'))).toBe(true);
     expect(offered().some((o) => o.includes('Open tasks'))).toBe(true);
-    // `crm_task.open` is a view item: the object's own row of it is not repeated.
-    expect(offered().some((o) => o.includes('as the object says'))).toBe(false);
+    // The object's `open` is another view than the item `crm_task.open`; the same name is not repeated.
+    expect(offered().some((o) => o.includes('as the object says'))).toBe(true);
+    expect(offered().some((o) => o.includes('The same name again'))).toBe(false);
 
     await userEvent.setup().click(screen.getByRole('option', { name: /Overdue tasks/ }));
     expect(live.entry).toMatchObject({ objectName: 'crm_task', viewName: 'overdue' });

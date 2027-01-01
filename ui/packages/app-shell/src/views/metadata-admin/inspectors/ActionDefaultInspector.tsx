@@ -554,8 +554,9 @@ const PLATFORM_WRITTEN_FIELDS: readonly string[] = OVERRIDE_DECLARATION_FIELD_KE
  * the server refuses each of them without one (422), so "More fields" draws
  * one only on an action that holds it, where it can be read and cleared. A
  * script body has its own capabilities control, beside the body.
+ * `handlerReads` is not one of them: a hand-written body may declare it too.
  */
-const HANDLER_FUNCTION_FIELDS: readonly string[] = ['handler', 'capabilities', 'timeoutMs', 'memoryMb', 'handlerReads'];
+const HANDLER_FUNCTION_FIELDS: readonly string[] = ['handler', 'capabilities', 'timeoutMs', 'memoryMb'];
 
 /**
  * Keys this inspector draws from their SERVED form row (objectstack#35650),
