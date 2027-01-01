@@ -34,7 +34,7 @@ const line = (fk: Bag = { inlineAmountField: 'net' }, over: Bag = {}): Bag => ({
 /** The entry's pass over the definition root of an app: frozen, so copy-on-write or it throws. */
 function runApp(...bodies: Bag[]) {
   const notices: ConversionApplication[] = [];
-  const stack = freeze(structuredClone({ packages: bodies.map((body, i) => ({ manifest: { id: `p${i}`, ...body } })) }));
+  const stack: Bag = freeze(structuredClone({ packages: bodies.map((body, i) => ({ manifest: { id: `p${i}`, ...body } })) }));
   const convert = (input: Bag, emit: (n: ConversionApplication) => void): Bag =>
     conversion().apply(input, emit, { atRest: true, reportTodo: () => { throw new Error("a TODO is the body's own pass to report"); } });
   const out = convert(stack, (n) => notices.push(n));
