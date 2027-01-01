@@ -475,6 +475,14 @@ describe('QuickJSScriptRunner — L2 action script', () => {
     expect(r.value).toEqual({ ids: [3, 3, 3], first: { n: 1 }, second: { n: 1 } });
   });
 
+  it('runs a source that ends in a line comment, as a hook and as an action', async () => {
+    const source = 'return ctx.input.a + 1;\n// done';
+    for (const kind of ['hook', 'action'] as const) {
+      const r = await runner.runScript({ language: 'js', source, capabilities: [] }, { input: { a: 1 } }, { origin: { kind, name: 'x' } });
+      expect(r.value).toBe(2);
+    }
+  });
+
   it('passes input as the first argument and returns a value', async () => {
     const r = await runner.runScript(
       {
