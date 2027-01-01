@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import type { Plugin } from '@objectstack/core';
 // Pays the first load of what the stack imports dynamically at module load, not inside a case (`check:test-source-alias`).
 import '@objectstack/metadata';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { Runtime } from './runtime.js';
@@ -157,6 +158,14 @@ describe('the drift report of a start, over fields added in Studio (#46638)', ()
         };
       },
     }));
+  }, 60_000);
+
+  it('the one saved row that adds the fields is damaged: no drop is advised', async () => {
+    const path = database();
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: path }, useNullAsDefault: true });
+    await driver.execute("UPDATE sys_metadata SET metadata = '{broken' WHERE type = 'object_extension'");
+    await driver.disconnect();
+    expectAllKept(await boot(path));
   }, 60_000);
 
   it('a run told not to read them advises no drop either', async () => {

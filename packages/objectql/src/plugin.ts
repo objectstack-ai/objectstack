@@ -1957,6 +1957,9 @@ export class ObjectQLPlugin implements Plugin {
       let savedChanges: SavedChangesReading = 'read';
       if (this.environmentId === undefined || this.hydrateMetadataFromDb) {
           savedChanges = await this.restoreMetadataFromDb(ctx);
+          // A `.custom` row whose body does not parse is served closed and not
+          // counted as an error, and the fields it adds are missing all the same.
+          if (savedChanges === 'read' && this.holdsUnreadableExtension()) savedChanges = 'failed';
       } else {
           if (this.hydrationDeclined) savedChanges = 'not-asked';
           ctx.logger.info('Project kernel — skipping sys_metadata hydration (metadata sourced from artifact)');
@@ -3617,6 +3620,17 @@ export class ObjectQLPlugin implements Plugin {
       });
       return 'failed';
     }
+  }
+
+  /**
+   * [#46638] Whether an object carries an extension whose stored body could not
+   * be read: `serveUnreadableStoredObjectExtension` (`@objectstack/metadata-protocol`)
+   * registers it marked `_unreadableBody`, with none of its fields.
+   */
+  private holdsUnreadableExtension(): boolean {
+    const registry = this.ql?.registry;
+    return registry?.getAllObjects().some((object) => registry.getObjectContributors(object.name)
+      .some(({ definition }) => (definition as { _unreadableBody?: unknown })._unreadableBody === true)) ?? false;
   }
 
   /**
