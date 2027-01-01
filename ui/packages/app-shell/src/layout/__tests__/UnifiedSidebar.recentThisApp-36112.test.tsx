@@ -1,13 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * UnifiedSidebar — from 768 px up the sidebar's Recent group lists only what
- * was opened in the current app (objectstack#36112 item 5,
- * 「这个应用里的最近使用」). The store is the one Home's "Recently accessed"
- * reads and holds every app's entries; an entry belongs to the app its
- * address names (`/apps/APP/…`), resolved as the router resolves a segment.
- * An entry opened in another app, or outside every app (a Studio item), is
- * left out. The phone drawer is unchanged: it still lists every app's.
+ * UnifiedSidebar — from 768 px up an app's sidebar has no Recent group, in any
+ * app but the workbench (objectstack#47339): the workbench lists what was
+ * opened in every app, so the group this file pinned to the current app's
+ * items (objectstack#36112 item 5) is gone. The phone drawer is unchanged: it
+ * lists every app's.
  *
  * Harness: `UnifiedSidebar.recentRecordsAndViews-12604.test.tsx`'s, with two
  * apps and the store's list swapped per test.
@@ -91,6 +89,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's source reaches these lazily; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
@@ -103,7 +104,6 @@ const record = (app: string, id: string, label: string) => ({
   visitedAt: at,
 });
 const CRM_RECORD = record('crm', 'a1', 'Acme Corporation');
-const CRM_RECORD_2 = record('crm', 'a2', 'Globex');
 const HR_RECORD = record('hr', 'e1', 'Jane Doe');
 const SETUP_ITEM = { id: 'object:sys_user', type: 'object', name: 'sys_user', href: '/apps/setup/sys_user', visitedAt: at };
 const STUDIO_ITEM = {
@@ -121,7 +121,7 @@ function setViewportWidth(width: number) {
   });
 }
 
-function renderSidebar(width: number) {
+function renderSidebar(width: number, app = 'crm') {
   setViewportWidth(width);
   metadataState = {
     apps: [
@@ -132,9 +132,9 @@ function renderSidebar(width: number) {
     objects: [],
   };
   return render(
-    <MemoryRouter initialEntries={['/apps/crm']}>
+    <MemoryRouter initialEntries={[`/apps/${app}`]}>
       <SidebarProvider>
-        <UnifiedSidebar activeAppName="crm" />
+        <UnifiedSidebar activeAppName={app} />
       </SidebarProvider>
     </MemoryRouter>,
   );
@@ -161,26 +161,19 @@ afterEach(() => {
   setViewportWidth(1024);
 });
 
-describe('the sidebar’s Recent lists this app’s items (objectstack#36112)', () => {
-  it('from 768 px up, only what was opened in the current app, newest first', () => {
-    recent.items = [HR_RECORD, CRM_RECORD, SETUP_ITEM, STUDIO_ITEM, CRM_RECORD_2];
-    renderSidebar(1024);
-    expect(recentEntries()).toEqual(['Acme Corporation', 'Globex']);
-  });
-
-  it('the five it shows are this app’s newest five, not the store’s', () => {
-    recent.items = [
-      ...Array.from({ length: 5 }, (_, i) => record('hr', `e${i}`, `HR ${i}`)),
-      ...Array.from({ length: 6 }, (_, i) => record('crm', `a${i}`, `CRM ${i}`)),
-    ];
-    renderSidebar(1440);
-    expect(recentEntries()).toEqual(['CRM 0', 'CRM 1', 'CRM 2', 'CRM 3', 'CRM 4']);
-  });
-
-  it('with nothing opened in this app there is no Recent group', () => {
-    recent.items = [HR_RECORD, SETUP_ITEM];
-    renderSidebar(1024);
+describe('an app’s sidebar has no Recent from 768 px up (objectstack#47339)', () => {
+  it.each([
+    ['crm', 768],
+    ['crm', 1024],
+    ['hr', 1440],
+    ['setup', 1024],
+  ])('%s at %i px: no Recent group, whatever was opened in it', (app, width) => {
+    recent.items = [HR_RECORD, CRM_RECORD, SETUP_ITEM, STUDIO_ITEM];
+    renderSidebar(width, app);
+    // CONTROL — the sidebar itself is drawn.
+    expect(document.querySelector('[data-sidebar="sidebar"]')).not.toBeNull();
     expect(screen.queryByText('Recent')).toBeNull();
+    expect(screen.queryByTestId('sidebar-recent')).toBeNull();
   });
 
   it('the phone drawer is unchanged: it lists every app’s entries', () => {

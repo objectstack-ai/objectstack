@@ -11,7 +11,9 @@
  * request). The label now carries a pointer-events-none variant, and the pins
  * DERIVE that variant from the primitive's own `…:opacity-0` token, so it is
  * checked to be the condition the primitive hides the label under. The test
- * DOM computes no Tailwind, so the pins read the class list.
+ * DOM computes no Tailwind, so the pins read the class list. They read the
+ * workbench's sidebar: from 768 px up no other app's has a Recent
+ * (objectstack#47339).
  *
  * Harness: the provider / chrome mocks of
  * `UnifiedSidebar.recentPackage-11863.test.tsx`; `@object-ui/layout` and
@@ -96,14 +98,17 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's source reaches these lazily; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
-const METADATA = {
-  id: 'metadata:object:account',
-  type: 'metadata',
+const RECORD = {
+  id: 'record:account:a1',
+  type: 'record',
   label: 'account',
-  href: '/apps/crm/metadata/object/account',
+  href: '/apps/workbench/account/record/a1',
   visitedAt: '2026-10-16T09:00:00.000Z',
 };
 
@@ -112,8 +117,9 @@ function sidebarUi(open: boolean) {
   metadataState = {
     apps: [
       {
-        name: 'crm',
-        label: 'CRM',
+        name: 'workbench',
+        label: 'Workbench',
+        _packageId: 'com.objectstack.workbench',
         active: true,
         navigation: [{ id: 'nav_accounts', type: 'object', objectName: 'account', label: 'Accounts' }],
       },
@@ -121,9 +127,9 @@ function sidebarUi(open: boolean) {
     objects: [],
   };
   return (
-    <MemoryRouter initialEntries={['/apps/crm']}>
+    <MemoryRouter initialEntries={['/apps/workbench']}>
       <SidebarProvider defaultOpen={open}>
-        <UnifiedSidebar activeAppName="crm" />
+        <UnifiedSidebar activeAppName="workbench" />
       </SidebarProvider>
     </MemoryRouter>
   );
@@ -143,7 +149,7 @@ const recentLabel = () =>
 
 beforeEach(() => {
   localStorage.clear();
-  recent.items = [METADATA];
+  recent.items = [RECORD];
 });
 
 describe('UnifiedSidebar — the hidden Recent label takes no pointer events in icon mode (objectui#12744)', () => {
@@ -170,7 +176,7 @@ describe('UnifiedSidebar — the hidden Recent label takes no pointer events in 
     const group = label.closest('[data-sidebar="group"]') as HTMLElement;
     expect(within(group).queryByRole('link', { name: /\baccount$/ })).not.toBeInTheDocument();
     await user.click(label);
-    expect(within(group).getByRole('link', { name: /\baccount$/ })).toHaveAttribute('href', METADATA.href);
+    expect(within(group).getByRole('link', { name: /\baccount$/ })).toHaveAttribute('href', RECORD.href);
     await user.click(label);
     expect(within(group).queryByRole('link', { name: /\baccount$/ })).not.toBeInTheDocument();
   });
