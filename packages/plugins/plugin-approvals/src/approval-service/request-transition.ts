@@ -58,10 +58,11 @@ export interface TransitionClaim {
 
 /** What a claim on `raw` expects the row to read still. */
 function expectationOf(raw: any): Record<string, unknown> {
-  // A returned request keeps its status through a resubmit, so its stamp is
-  // what tells the second of two calls apart; every claim moves the stamp.
+  // A returned request keeps its status through a resubmit, so its stamp and
+  // the resubmit's mark (`resubmit-mark.ts`) tell the second of two calls
+  // apart; every claim moves the stamp.
   return raw.status === 'returned'
-    ? { status: 'returned', updated_at: raw.updated_at ?? null }
+    ? { status: 'returned', updated_at: raw.updated_at ?? null, resubmitted_at: raw.resubmitted_at ?? null }
     : { status: raw.status, pending_approvers: raw.pending_approvers ?? null };
 }
 
@@ -105,7 +106,7 @@ export async function recordClaimedAction(
     const { request, patch } = claim;
     const before: Record<string, unknown> = {};
     for (const column of Object.keys(patch)) before[column] = request[column] ?? null;
-    // A resubmit's claim moves only the stamp: there is nothing to take back.
+    // A resubmit's claim moves only the stamp and its mark, which its door takes off (`underResubmitMark`).
     if (patch.status === undefined && patch.pending_approvers === undefined) throw err;
     try {
       await host.engine.update('sys_approval_request', { id: request.id, ...before }, {

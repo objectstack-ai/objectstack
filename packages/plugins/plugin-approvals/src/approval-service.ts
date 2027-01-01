@@ -266,7 +266,7 @@ import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { noteRequestOfActionRow } from './approval-activity-feed.js';
-import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import { ApprovalNotifier, flowTellsOutcome } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
 import { handedOnSnapshot, holdersStillAsked, openGroupsOf, settleHandedSlots, type SlotSnapshot } from './approval-service/approver-groups.js';
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
@@ -293,6 +293,7 @@ import {
   CLAIM_ATTEMPTS, LostTransitionClaim, REQUEST_ID_PREFIX, claimTransition, recordClaimedAction, retriedDoor,
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
+import { refuseResubmitted, underResubmitMark } from './approval-service/resubmit-mark.js';
 import {
   attachCanRecallAsEditor, recordEditorQuestion, requestRowAlone, requestsSeenAsRecordEditor, type RecordEditorQuestion,
 } from './approval-service/record-editor-recall.js';
@@ -5783,6 +5784,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A returned request is only recallable while it is still the run's live
     // frontier — a resubmitted (or later-node) request supersedes it.
     if (inReviseWindow) await this.assertLatestForRun(raw);
+    // [#43129] …and while no resubmit has taken it: the run is on its way to the next round.
+    refuseResubmitted(raw, this.clock.now());
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
@@ -6359,7 +6362,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // [ADR-0162 Execution item 8] The auto-rejection is a decision: the door judges the approval.
       // An abandoned approval has told its submitter already, on its own topic.
       const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) }, { by: context });
-      if (raw.submitter_id && judged !== 'abandoned') {
+      // [#45894] Nor is one told whose step leaves a rejection to its flow (`outcomeNotice`).
+      if (raw.submitter_id && judged !== 'abandoned' && !flowTellsOutcome(raw.node_config_json, 'reject')) {
         await this.notifier.notify({
           topic: 'approval.returned',
           organizationId: raw.organization_id,
@@ -6451,6 +6455,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * request and resumes the run from the revise-window node; traversal walks
    * the declared back-edge into the approval node, whose executor opens the
    * round-N+1 request — fresh approver slate, record re-locks.
+   *
+   * [#43129] From its claim on, the request carries the resubmit's mark, which
+   * refuses a second resubmit and a recall (`approval-service/resubmit-mark.ts`).
    */
   async resubmit(
     requestId: string,
@@ -6472,6 +6479,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error('FORBIDDEN: only the submitter may resubmit');
     }
     await this.assertLatestForRun(raw);
+    refuseResubmitted(raw, this.clock.now());
     await this.assertNoNewerApprovalDecided(raw, context);
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
@@ -6508,43 +6516,43 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const noBranch = await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.resubmit, this.display.readerLabels(context)?.sentence);
     if (noBranch) throw noBranch;
 
-    // [#42744] A resubmit leaves the request `returned`, so its claim moves the
-    // stamp: a second resubmit, or a recall, that read the same row is refused.
-    const claim = await claimTransition(this.transitions, raw, { updated_at: now });
-    await recordClaimedAction(this.transitions, claim, { kind: 'resubmit', actorId: recordedActor(context) }, async () =>
-      this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-        id: uid('aact'), request_id: requestId, organization_id: org,
-        step_name: nodeId, step_index: 0, action: 'resubmit',
-        actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
-      }), { context: SYSTEM_CTX }));
-    // [ADR-0019 R8 ▲9, #40399] The revise window closes: the held set grows by
-    // the fields first changed inside it, written on the returned request
-    // BEFORE the resume, so the next round's request carries the grown set.
-    const resubmitConfig = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any);
-    const windowHeld = await heldReadingsAtWindowClose(
-      this.engine, raw, resubmitConfig.approvalStatusField ?? null, this.logger,
-    );
-    // A failure to write the readings never blocks a transition: the
-    // `resubmit` action row is already written, so a throw here would leave
-    // the run parked and a retry would record a second resubmit.
-    if (windowHeld !== undefined) {
-      try {
-        await this.engine.update('sys_approval_request', {
-          id: requestId, prior_values_json: windowHeld, updated_at: now,
-        }, { context: SYSTEM_CTX });
-      } catch (err: any) {
-        this.logger?.warn?.('[approvals] the resubmit went ahead without growing the prior values: they could not be written', {
-          request: requestId, error: err?.message ?? String(err),
-        });
+    // [#42744, #43129] A resubmit leaves the request `returned`, so its claim
+    // moves the stamp and writes the mark: a second resubmit, or a recall, is
+    // refused whether it read the row before this claim or after it. The mark
+    // comes off again unless the run goes on.
+    const claim = await claimTransition(this.transitions, raw, { resubmitted_at: now, updated_at: now });
+    const { resumed, resumeError } = await underResubmitMark(this.transitions, requestId, now, async (): Promise<{ resumed: boolean; resumeError?: string }> => {
+      await recordClaimedAction(this.transitions, claim, { kind: 'resubmit', actorId: recordedActor(context) }, async () =>
+        this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+          id: uid('aact'), request_id: requestId, organization_id: org,
+          step_name: nodeId, step_index: 0, action: 'resubmit',
+          actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
+        }), { context: SYSTEM_CTX }));
+      // [ADR-0019 R8 ▲9, #40399] The revise window closes: the held set grows by
+      // the fields first changed inside it, written on the returned request
+      // BEFORE the resume, so the next round's request carries the grown set.
+      const resubmitConfig = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any);
+      const windowHeld = await heldReadingsAtWindowClose(
+        this.engine, raw, resubmitConfig.approvalStatusField ?? null, this.logger,
+      );
+      // A failure to write the readings never blocks a transition: the
+      // `resubmit` action row is already written, so a throw here would leave
+      // the run parked and a retry would record a second resubmit.
+      if (windowHeld !== undefined) {
+        try {
+          await this.engine.update('sys_approval_request', {
+            id: requestId, prior_values_json: windowHeld, updated_at: now,
+          }, { context: SYSTEM_CTX });
+        } catch (err: any) {
+          this.logger?.warn?.('[approvals] the resubmit went ahead without growing the prior values: they could not be written', {
+            request: requestId, error: err?.message ?? String(err),
+          });
+        }
       }
-    }
 
-    let resumed = false;
-    let resumeError: string | undefined;
-    if (runId) {
-      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
+      if (!runId) return { resumed: false };
       try {
-        outcome = await this.runs.resumeRecordedOutcome(
+        return await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the resubmit',
           {
             branchLabel: APPROVAL_BRANCH_LABELS.resubmit,
@@ -6557,9 +6565,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         await this.judgeApprovalAfterDoor(raw, 'the resubmission', undefined, { by: context });
         throw err;
       }
-      resumed = outcome.resumed;
-      resumeError = outcome.resumeError;
-    }
+    });
     // [ADR-0162 Execution item 8] The door judges the approval after the resubmission.
     await this.judgeApprovalAfterDoor(raw, 'the resubmission', undefined, { by: context });
 
@@ -8191,6 +8197,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // next round. Same guard `recall`-in-revise-window and `resubmit` already
     // use, for the same reason.
     await this.assertLatestForRun(raw);
+    // [#43129] A resubmit that is still on its way continues the run itself.
+    refuseResubmitted(raw, this.clock.now());
     await this.refuseAbandonedContinuation(raw, requestId);
 
     // The signal, before the store is asked anything — a request this verb

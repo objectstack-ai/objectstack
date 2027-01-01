@@ -34,11 +34,16 @@
  *  7. [#43127] a hand-over that lists its approvers late leaves the index as a
  *     hand-over in between made it; the dead-run sweep and the engine's own close
  *     do not count a request another call moved first; and a request another
- *     call moved and that is then deleted answers `REQUEST_NOT_FOUND`.
+ *     call moved and that is then deleted answers `REQUEST_NOT_FOUND`;
+ *  8. [#43129] two calls of the submitter on a returned request: one takes
+ *     effect and the other gets 409, also where it arrives after a resubmit took
+ *     the request and before the next round opens. A resubmit that did not go on
+ *     leaves the request open to both again, at once where it failed, after ten
+ *     minutes where its process ended.
  *
  * ## The dialect axis
  *
- * Pins 1 to 5 and 7 run on SQLite. Pin 6 also runs on PostgreSQL where
+ * Pins 1 to 5 and 7 run on SQLite. Pins 6 and 8 also run on PostgreSQL where
  * `OS_TEST_POSTGRES_URL` is set, in a schema of its own, and is a named skip
  * otherwise. CI sets it.
  */
@@ -788,5 +793,126 @@ for (const { dialect, config } of CELLS) {
       expect(await ql.find('sys_approval_approver', { where: { request_id: 'areq_gone' }, context: SYS })).toEqual([]);
       expect((await told(at)).index).toEqual(['ann', 'ben']);
     });
+  });
+}
+
+/**
+ * Two calls of the submitter on a request that was sent back, on SQLite and,
+ * where `OS_TEST_POSTGRES_URL` is set, on PostgreSQL in a schema of its own.
+ *
+ * Held at its claim, the held call read the same row as the other: the stamp
+ * settles them. Held after its claim, the held resubmit has taken the request
+ * and has not opened the next round yet: the other call reads a row that
+ * still says `returned`, and it is the one that has to get 409.
+ */
+const RETURNED_SCHEMA = `returned_43129_${process.pid}_${Date.now().toString(36)}`;
+const RETURNED_CELLS: Array<{ dialect: string; config: () => DriverConfig }> = [
+  { dialect: 'sqlite', config: () => ({ client: 'better-sqlite3', connection: { filename: join(dir, 'returned.sqlite') }, useNullAsDefault: true }) },
+  { dialect: 'postgres', config: () => ({ client: 'pg', connection: PG_URL ?? '', searchPath: [RETURNED_SCHEMA] }) },
+];
+
+for (const { dialect, config } of RETURNED_CELLS) {
+  describe.skipIf(dialect === 'postgres' && !PG_URL)(`[#43129] two calls on a returned request · ${dialect}`, () => {
+    const schema = async (statement: string) => {
+      const admin = new SqlDriver({ client: 'pg', connection: PG_URL! });
+      await admin.connect();
+      try { await admin.execute(statement); } finally { await admin.disconnect(); }
+    };
+    let saved: { kernel: ObjectKernel; ql: ObjectQL; automation: AutomationEngine; svc: ApprovalService; gate: ReturnType<typeof gatedEngine> };
+    beforeAll(async () => {
+      saved = { kernel, ql, automation, svc, gate };
+      if (dialect === 'postgres') await schema(`CREATE SCHEMA "${RETURNED_SCHEMA}"`);
+      await boot(config());
+    }, 60_000);
+    afterAll(async () => {
+      await kernel.shutdown();
+      ({ kernel, ql, automation, svc, gate } = saved);
+      if (dialect === 'postgres') await schema(`DROP SCHEMA "${RETURNED_SCHEMA}" CASCADE`);
+    });
+    beforeEach(() => { gate.reset(); errors.length = 0; });
+
+    async function returned() {
+      const at = await opened('first_response');
+      await DOORS['ben sends back'](at.request);
+      return at;
+    }
+    const rounds = async (memo: string) =>
+      ((await ql.find('sys_approval_request', { where: { record_id: memo }, context: SYS })) as any[]).map((r) => r.status).sort();
+    const RESUBMITTED = { request: 'returned', run: 'paused', field: 'pending', timeline: ['resubmit', 'revise'] };
+    const RECALLED = { request: 'recalled', run: 'cancelled', field: 'recalled', timeline: ['recall', 'revise'] };
+    /** The resubmit's claim has landed; it is held at the next approval row it writes. */
+    const afterTheClaim = (w: Write) => w.op === 'insert' && w.object === 'sys_approval_action';
+
+    for (const [first, held, at, outcome, open] of [
+      ['the submitter resubmits', 'the submitter resubmits', undefined, RESUBMITTED, ['pending', 'returned']],
+      ['the submitter resubmits', 'the submitter recalls', undefined, RESUBMITTED, ['pending', 'returned']],
+      ['the submitter recalls', 'the submitter resubmits', undefined, RECALLED, ['recalled']],
+      ['the submitter resubmits', 'the submitter resubmits', afterTheClaim, RESUBMITTED, ['pending', 'returned']],
+      ['the submitter recalls', 'the submitter resubmits', afterTheClaim, RESUBMITTED, ['pending', 'returned']],
+    ] as const) {
+      const heldAt = at ? 'after its claim' : 'at its claim';
+      it(`${held} held ${heldAt}, ${first} meanwhile: one takes effect, the other gets 409`, async () => {
+        const req = await returned();
+        // Held after its claim: the held call is the one that took the request.
+        const answers = at
+          ? await meet(() => DOORS[held](req.request), () => DOORS[first](req.request), at)
+          : await meet(() => DOORS[held](req.request), () => DOORS[first](req.request));
+        const [winner, loser] = at ? [answers.held, answers.first] : [answers.first, answers.held];
+        expect({ winner: winner.ok, loser }).toEqual({
+          winner: true, loser: { ok: false, message: expect.stringMatching(/^INVALID_STATE: /) },
+        });
+        expect(await told(req)).toMatchObject(outcome);
+        expect(await rounds(req.memo)).toEqual([...open].sort());
+        expect(errors).toEqual([]);
+      });
+    }
+
+    it('a resubmit whose action cannot be recorded leaves the request open to the next one', async () => {
+      const req = await returned();
+      gate.refuse(afterTheClaim);
+      expect(await answered(DOORS['the submitter resubmits'](req.request))).toEqual({
+        ok: false, message: expect.stringContaining('the store refused'),
+      });
+      expect(await told(req)).toMatchObject({ request: 'returned', run: 'paused', timeline: ['revise'] });
+      gate.reset();
+      expect(await answered(DOORS['the submitter resubmits'](req.request))).toMatchObject({ ok: true, value: { resumed: true } });
+      expect(await told(req)).toMatchObject(RESUBMITTED);
+    });
+
+    /** The same service in a process whose clock reads `minutes` later. */
+    const later = (minutes: number) => {
+      const other = new ApprovalService({
+        engine: gate.engine, clock: { now: () => new Date(Date.now() + minutes * 60_000) },
+      });
+      other.attachAutomation(automation as any);
+      return other;
+    };
+    const markOf = async (id: string) =>
+      new Date(((await ql.find('sys_approval_request', { where: { id }, context: SYS })) as any[])[0].resubmitted_at).getTime();
+
+    for (const door of ['resubmit', 'recall'] as const) {
+      it(`a resubmit cut off after its claim: a ${door} gets 409 for ten minutes, then takes effect`, async () => {
+        const req = await returned();
+        // Held for good after its claim, as a process that ended there leaves it.
+        const stop = gate.hold(afterTheClaim);
+        const cutOff = answered(DOORS['the submitter resubmits'](req.request));
+        await Promise.race([stop.at, cutOff]);
+        const call = (minutes: number) => answered(later(minutes)[door](req.request, { actorId: 'owner' }, as('owner')));
+
+        expect(await call(9)).toEqual({ ok: false, message: expect.stringMatching(/^INVALID_STATE: /) });
+        expect(await told(req)).toMatchObject({ request: 'returned', run: 'paused', timeline: ['revise'] });
+
+        expect(await call(11)).toMatchObject({ ok: true });
+        expect(await told(req)).toMatchObject(door === 'resubmit' ? RESUBMITTED : RECALLED);
+        expect(await rounds(req.memo)).toEqual(door === 'resubmit' ? ['pending', 'returned'] : ['recalled']);
+
+        // A process that was only slow does not take the later call's mark off.
+        const mark = await markOf(req.request);
+        stop.release();
+        expect(await cutOff).toMatchObject({ ok: false });
+        expect(await markOf(req.request)).toBe(mark);
+        expect(await rounds(req.memo)).toEqual(door === 'resubmit' ? ['pending', 'returned'] : ['recalled']);
+      });
+    }
   });
 }
