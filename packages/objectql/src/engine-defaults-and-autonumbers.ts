@@ -729,17 +729,11 @@ export class DefaultsAndAutonumbersFacet {
    * So the retry protects the TWO fallback backends — and it protected only one
    * of them until commit 56c093c4d, because `driver-memory` enforced no uniqueness at all
    * and had nothing to reject with. Which driver ISSUES the number is a
-   * separate question and is unmoved by that: it is the reading the repo
-   * already ruled and gates, in
-   * `scripts/driver-memory-census.ledger.json`'s disposition for
+   * separate question and is unmoved by that: a driver that declares no
+   * `supports.autonumber` leaves it to the ENGINE's seeding, and `SqlDriver`
+   * declares the capability, so its own sequence bootstrap answers instead.
    * `packages/runtime/src/autonumber-seed-cross-side-parity.integration.test.ts`
-   * (axis `ruled-permanent`, «#6664 A, maintainer 2026-08-08 — inherits #5704
-   * Q2 = B»), which states it as: "InMemoryDriver declares `supports = {}`, so
-   * the ENGINE's autonumber seeding owns the counter. No SQL backend can stand
-   * in — SqlDriver advertises the capability and its own sequence bootstrap
-   * answers instead". This comment cites that ruling rather than restating it:
-   * a second answer to "who owns the autonumber counter" is the same
-   * one-contract-two-numbers defect this lane keeps closing (#6832).
+   * holds the two to one answer.
    *
    * ⚠️ **This paragraph used to record a live defect; commit 56c093c4d closed it, and the
    * ⛔ below is why the closure went where it did.** `InMemoryDriver.create` was
