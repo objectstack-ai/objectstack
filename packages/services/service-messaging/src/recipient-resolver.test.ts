@@ -687,18 +687,26 @@ describe('queue: and queue_of: — the members of an ownership queue (ADR-0142)'
         'ledger:l1': { id: 'l1', organization_id: 'org_a', queue: 'lead_intake' },
     };
 
-    /** A resolver over a directory where `u_out` is a user outside org_a, and every other id is its member. */
+    /** `u_out` is a user, and no member of org_a. */
+    const DIRECTORY: Record<string, Array<Record<string, unknown>>> = {
+        sys_user: [{ id: 'u_a' }, { id: 'u_b' }, { id: 'u_out' }],
+        sys_member: [{ user_id: 'u_a' }, { user_id: 'u_b' }],
+    };
+
+    /** A resolver over that directory. */
     function build(members: Record<string, string[] | Error> | null, opts: { failRecord?: boolean } = {}) {
         const warns: string[] = [];
         const reads: any[] = [];
         const engine = {
             getSchema: (object: string) => SCHEMAS[object],
             async find(object: string, query: any) {
-                const asked: string[] = query?.where?.user_id?.$in ?? query?.where?.id?.$in ?? [];
-                if (object === 'sys_member') return asked.filter((id) => id !== 'u_out').map((user_id) => ({ user_id }));
-                return object === 'sys_user' ? asked.map((id) => ({ id })) : [];
+                const where = Object.entries(query?.where ?? {}).filter(([key]) => key !== 'organization_id');
+                const rows = (DIRECTORY[object] ?? []).filter((row) => where.every(([key, want]: [string, any]) =>
+                    want?.$in ? want.$in.includes(row[key]) : row[key] === want));
+                return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
             },
             async findOne(object: string, query: any) {
+                assertEngineFindOnePredicate(object, query);
                 reads.push({ object, fields: query.fields });
                 if (opts.failRecord) throw new Error('locked');
                 return RECORDS[`${object}:${query.where.id}`] ?? null;
