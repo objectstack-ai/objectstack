@@ -21,7 +21,6 @@ const stored = (row: Record<string, unknown>, body: Record<string, unknown>) => 
 async function bootLine(row: Record<string, unknown>): Promise<string> {
     const engine = {
         find: async (table: string) => (table === 'sys_metadata' ? [row] : []),
-        findOne: async () => null,
         count: async () => 0,
         registry: { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined, listItems: () => [] },
     };
