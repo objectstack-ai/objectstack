@@ -5950,14 +5950,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               code: 'RESUME_FAILED', runId, status: 'stranded', repairable: true,
               ...ApprovalRuns.resumeRefusalOf(err),
             };
+            // A replay answers nobody: it names no language.
+            const { locale: _answered, ...replayed } = delegated;
             await this.journalStrandedContinuation(requestId, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'recall', requestId },
               decision: 'recall', what: 'the recall',
               // [ADR-0090 D10] The requester's delegation, so a replay bounds the segment as the recall did.
-              ...delegated,
-              // A replay answers nobody: it names no language.
-              locale: undefined,
+              ...replayed,
             });
           }
         }

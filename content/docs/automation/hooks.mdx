@@ -1070,10 +1070,9 @@ A value an `afterFind` hook adds can be kept without the hook writing it. A
 flow's `record` holds it, so a step that copies the field stores it, and an
 approval request keeps it in its snapshot of the record; both are in the language
 of the person whose request ran that step, or the organization's when nobody's
-did. The
-knowledge index reads rows as the system, so it holds the organization's. A list
-export carries the value in the language of the person who exports. The read audit
-keeps no values.
+did. The knowledge index reads rows as the system, so it holds the
+organization's. A list export carries the value in the language of the person who
+exports. The read audit keeps no values.
 
 `locale` takes `'caller'` and nothing else: leave it out for the organization's
 language, and translate through the entry's key rather than naming a language.
