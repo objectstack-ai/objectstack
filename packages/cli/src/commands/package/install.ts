@@ -194,7 +194,9 @@ function printOpenAddresses(openAddresses: unknown): void {
 }
 
 /**
- * The managed install answer's `advisories`: each stored computed field whose
+ * The install answer's `advisories`, whichever kind of install answered: each
+ * unique rule stored rows keep out of force (`unique-rule-not-in-force`,
+ * `warning`), and, for a managed install, each stored computed field whose
  * existing rows the install or upgrade filled (`stored-expression-filled`,
  * `info`) or did not finish filling (`stored-expression-fill-incomplete`,
  * `warning`) — the metadata doors' advisory shape. One line per element, its
@@ -613,6 +615,7 @@ export default class PackageInstall extends Command {
           printKV('  Sample data', `not loaded — ${data.seeded.reason}`);
         }
         printWithheldMaps(data.withheldMaps);
+        printInstallAdvisories(data.advisories);
         console.log('');
         return;
       }
@@ -634,6 +637,7 @@ export default class PackageInstall extends Command {
         if (data.seeded?.mode === 'skipped' && typeof data.seeded.reason === 'string') {
           printKV('  Sample data', `not loaded — ${data.seeded.reason}`);
         }
+        printInstallAdvisories(data.advisories);
         console.log('');
         return;
       }
@@ -700,6 +704,7 @@ export default class PackageInstall extends Command {
           printKV('  Sample data', `not loaded — ${data.seeded.reason}`);
         }
         printWithheldMaps(data.withheldMaps);
+        printInstallAdvisories(data.advisories);
         console.log('');
         return;
       }

@@ -19,9 +19,7 @@ BREAKING for a save that used to be accepted: a field newly set to `unique`, or 
 Not asked, so saved as before:
 
 - a rule that is already declared; an object on an external, memory or MongoDB datasource; a table without rows;
-- a write that carries a stored or packaged body over: installing a package or a customization package, copying a package or moving items into one, `os migrate meta --stored`, and changing an object's default visibility while an extension draft is pending. A rule that such a write leaves off is reported as before, by the `[schema-drift] … BLOCKED` log line once it is live and by `os migrate plan`;
-- publishing a draft that was saved before the duplicates arrived;
-- a new unique field with a constant `defaultValue`, which the database writes into every stored row, and a new unique field with `renamedFrom`, which takes over the old column's rows. In both cases the index is not built if the values repeat, and the same log line says so.
+- a write that carries a stored or packaged body over: installing a package or a customization package, copying a package or moving items into one, `os migrate meta --stored`, and changing an object's default visibility while an extension draft is pending. A rule that such a write leaves off is reported as before, by the `[schema-drift] … BLOCKED` log line once it is live and by `os migrate plan`.
 
 Studio tells this in its own words and offers no "Force save" for it. `os meta register` and `os push` no longer suggest `--force` or `--allow-data-loss` for it, and the `force` option of the SDK's `saveItem` documents it.
 

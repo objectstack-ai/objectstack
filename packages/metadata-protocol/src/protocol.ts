@@ -9830,7 +9830,7 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /** Docblock and body: {@link ProtocolHistoryAndPublishFacet.promoteDraftForPublish} in `protocol-history-and-publish.ts` [#29985 codemod]. */
-    private async promoteDraftForPublish(request: {
+    private async promoteDraftForPublish(request: import('./protocol-publish-unique-rules.js').PromotionUniqueFindings & {
         type: string; name: string; actor?: string; message?: string;
         /**
          * [#8907] ADR-0048 — the package binding of the draft being promoted,

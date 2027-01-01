@@ -126,7 +126,7 @@ const fieldsOf = (def: unknown): Record<string, unknown> => {
     const fields = (def as { fields?: unknown } | null | undefined)?.fields;
     return isRecord(fields) ? fields : {};
 };
-const extensionTarget = (ext: Record<string, unknown>): string | undefined => {
+export const extensionTarget = (ext: Record<string, unknown>): string | undefined => {
     for (const key of ['extend', 'object', 'objectName', 'target', 'name', 'extends']) {
         if (typeof ext[key] === 'string' && ext[key] !== '') return ext[key] as string;
     }

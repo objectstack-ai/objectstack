@@ -64,6 +64,8 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import { heldNameCreateRefusal } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { draftsNamedByItems, publishPinsOf, readPublishItemsRequest, type PublishItem } from './protocol-publish-items.js';
+import { newUniqueFindingsOfDraft, newUniqueFindingsOfDrafts, type UniqueFindings } from './protocol-publish-unique-rules.js';
+import { destructiveRefusalError } from './protocol-write-face.js';
 import { withWrittenVersions } from './protocol-commit-changed-since.js';
 import type { SeedAppliedLandedParsed } from '@objectstack/spec/api';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
@@ -759,7 +761,7 @@ export class ProtocolHistoryAndPublishFacet {
      * `recordPendingDenialAudit`, rethrow. Skip it and the refusal is silent
      * again — the pre-#7748 state, not merely a worse one.
      */
-    static async promoteDraftForPublish(host: Pick<ProtocolHost, 'authoringChannel' | 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'expandStoredViewContainers' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'restoreArtifactRegistryView' | 'storedOverlayEntries' | 'assertRuntimeAuthoringRules' | 'classifyObjectContribution' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'engine' | 'ensureOverlayIndex' | 'expandRuntimeViewContainer' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isSealedManagedItem' | 'isWritablePackage' | 'lockWriteRefusal' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'optimisticConflictAuditEntry' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'resolveSduiManifest' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storedParentForToken' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'facade' | 'overlayLockLayerAt' | 'findEnvironmentRows'>, request: {
+    static async promoteDraftForPublish(host: Pick<ProtocolHost, 'authoringChannel' | 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'expandStoredViewContainers' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'restoreArtifactRegistryView' | 'storedOverlayEntries' | 'assertRuntimeAuthoringRules' | 'classifyObjectContribution' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'engine' | 'ensureOverlayIndex' | 'expandRuntimeViewContainer' | 'externalBindingSaveRefusal' | 'foldObjectExtendersFromRegistry' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isSealedManagedItem' | 'isWritablePackage' | 'lockWriteRefusal' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'optimisticConflictAuditEntry' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'resolveSduiManifest' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storedParentForToken' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'facade' | 'overlayLockLayerAt' | 'findEnvironmentRows'>, request: {
             type: string; name: string; actor?: string; message?: string;
             /**
              * [#8907] ADR-0048 — the package binding of the draft being promoted,
@@ -847,6 +849,13 @@ export class ProtocolHistoryAndPublishFacet {
              * rather than after the drafts before it are already live.
              */
             judgeOnly?: boolean;
+            /**
+             * What the draft's new unique rules break, when the caller asked
+             * already: a package publish asks for its whole batch before its
+             * transaction opens (`protocol-publish-unique-rules.ts` says why).
+             * Absent, this promotion asks.
+             */
+            uniqueFindings?: UniqueFindings;
         }): Promise<{
             singularType: string;
             /**
@@ -1725,6 +1734,14 @@ export class ProtocolHistoryAndPublishFacet {
         // [ADR-0146 D2] The override write gate's refusal, the last before the store.
         if (overrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(overrideVerdict);
         if (hiddenPairRefusal) throw hiddenPairRefusal;
+        // …and, last as at the save door, a unique rule the draft newly declares
+        // that the stored rows break by now. See {@link newUniqueFindingsOfDraft}.
+        if (draftForGate) {
+            const brokenUnique = request.uniqueFindings ?? await newUniqueFindingsOfDraft(host, {
+                type: singularType, name: request.name, body: draftForGate.body, packageId: promoteInto,
+            });
+            if (brokenUnique.length > 0) throw destructiveRefusalError(brokenUnique, { type: singularType, name: request.name }, 'publish');
+        }
         // [#32396] Every refusal above has had its turn; a judge-only call stops
         // here, before the one write this method makes.
         if (request.judgeOnly) {
@@ -1999,7 +2016,7 @@ export class ProtocolHistoryAndPublishFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#publishPackageDrafts`; the method's docblock there is its contract. */
-    static async publishPackageDrafts(this: Pick<ProtocolHost, 'applyPublishBackfill' | 'applyRegistryWriteThrough' | 'applySeedBodies' | 'classifyObjectContribution' | 'collectBatchPendingDeclarations' | 'engine' | 'ensureOverlayIndex' | 'expandStoredViewContainers' | 'facade' | 'findEnvironmentRow' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'planPublishBackfill' | 'promoteDraftForPublish' | 'readActiveOverlayRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPackageCommit' | 'recordPendingDenialAudit' | 'restoreArtifactRegistryView' | 'runPublishSideEffects' | 'storedOverlayEntries'>, request: {
+    static async publishPackageDrafts(this: Pick<ProtocolHost, 'applyPublishBackfill' | 'applyRegistryWriteThrough' | 'applySeedBodies' | 'classifyObjectContribution' | 'collectBatchPendingDeclarations' | 'engine' | 'ensureOverlayIndex' | 'expandStoredViewContainers' | 'facade' | 'findEnvironmentRow' | 'foldObjectExtendersFromRegistry' | 'getOverlayRepo' | 'getServicesRegistry' | 'isArtifactBacked' | 'isSealedManagedItem' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'planPublishBackfill' | 'promoteDraftForPublish' | 'readActiveOverlayRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'recordPackageCommit' | 'recordPendingDenialAudit' | 'restoreArtifactRegistryView' | 'runPublishSideEffects' | 'storedOverlayEntries'>, request: {
         packageId: string;
         actor?: string;
         /**
@@ -2609,8 +2626,12 @@ export class ProtocolHistoryAndPublishFacet {
             : undefined;
         const inTxn: <T>(cb: () => Promise<T>) => Promise<T> =
             engineTx ? (cb) => retireOverlayCacheOnRollback(this.engine, () => engineTx(() => cb())) : (cb) => cb();
+        // What each draft's new unique rules break, read before the
+        // transaction opens: see `protocol-publish-unique-rules.ts`.
+        let uniqueFindings: ReadonlyMap<(typeof ordered)[number], UniqueFindings> = new Map();
         /** The promotion request for one draft: Phase 0 judges it, Phase 1 writes it. */
         const promotionRequest = (d: (typeof ordered)[number]) => ({
+            uniqueFindings: uniqueFindings.get(d) ?? [],
             registryQuestion: PROMOTION_REGISTRY_QUESTION['package-publish'],
             // [#8908] The stored spelling, FOLDED — this route's
             // boundary, the analogue of `canonicalizeMetaRequestType`
@@ -2690,6 +2711,7 @@ export class ProtocolHistoryAndPublishFacet {
             return err;
         };
         try {
+            uniqueFindings = await newUniqueFindingsOfDrafts(this, ordered, tagCausal);
             // ═══ [#32396] Phase 0 — judge the whole batch, write nothing ═══
             if (!canRollBack) {
                 const judgedObjects: BatchObjectRow[] = [];

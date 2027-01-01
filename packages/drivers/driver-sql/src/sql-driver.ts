@@ -157,21 +157,13 @@ import {
   rollback,
   rollbackTransaction,
 } from './sql-driver-transactions.js';
-// [#25521 cut 6] The two in-place drift reconcilers of schema sync
-// (`applyDriftOpInPlace` and the SQLite table rebuild `rebuildSqliteTablePatched`);
-// the methods of the same names below hand each body the members it reads
-// (`SchemaSyncHost`). [#25521 cut 8] The index drift op and its failed-tighten
-// restore (`applyIndexDriftOp`, `restoreBareIndexAfterFailedTighten`) beside them.
-// [#25521 cut 9] The unique pre-flight and the declared-index sync too
-// (`applyNullSafeUniquePreflight`, `syncDeclaredIndexes`, `createNullSafeUniqueIndex`).
-// [#25521 cut 10] And the drift pipeline that drives them (`detectTableDrift`, `detectTableIndexDrift`,
-// `detectManagedDrift`, `planMediaColumnMove`, `reconcileAndWarnDrift`, `applyMigrationEntries`).
-// [#25521 cut 12] And the canonical-encoding convergence at init (the SQLite backfills, the MySQL widening).
-// [#25521 cut 17] And the data-lifecycle rotation's shard path, the builtin-column collision warning
-// (`warnBuiltinColumnCollisions`) and the DDL-free federated registration `registerExternalObject`.
-// [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
-// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
+// [#25521 cuts 6, 8-10, 12, 17-19] Schema sync: the in-place drift reconcilers, the index drift op and its
+// failed-tighten restore, the unique pre-flight, the declared-index sync and the drift pipeline that drives them; the
+// canonical-encoding convergence at init; the rotation's shard path, the builtin-column collision warning and the
+// DDL-free federated registration; the deferred-DDL previews; the declared column DEFAULT emission. The methods of
+// the same names below hand each body the members it reads (`SchemaSyncHost`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
+import { upcomingUniqueConflicts, type UpcomingObject, type UpcomingUniqueConflict } from './upcoming-unique-conflicts.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
@@ -5644,6 +5636,14 @@ export class SqlDriver implements IDataDriver {
       get managedObjectIndexes() { return readManagedObjectIndexes(); },
     };
     return detectManagedDrift.call(host, objects);
+  }
+
+  /**
+   * The unique indexes of `rule` over a column the table does not have yet, and that the stored rows will break once
+   * the schema is synced to `object`. {@link detectManagedDrift} reads the table as it is and says nothing of them.
+   */
+  upcomingUniqueConflicts(rule: UpcomingObject & { name: string }, object: UpcomingObject): Promise<UpcomingUniqueConflict[]> {
+    return upcomingUniqueConflicts(this, rule, object);
   }
 
   /**

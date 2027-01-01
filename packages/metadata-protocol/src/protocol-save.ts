@@ -1424,7 +1424,7 @@ export class ProtocolSaveFacet {
                 // that question is asked of the served object as it is and as
                 // this save would leave it.
                 const extended = singularType === OBJECT_EXTENSION_TYPE
-                    ? extendedObjectChange(host.engine?.registry, request.name, request.item)
+                    ? extendedObjectChange(host.engine?.registry, request.name, request.item, extensionPackage)
                     : undefined;
                 const prev = extensionLoss?.prev ?? extended?.prev ?? (existing as any)?.item;
                 if (prev) {
