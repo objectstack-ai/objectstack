@@ -785,7 +785,19 @@ export class AuditPlugin implements Plugin {
         getDefaultOrganizationId,
         getConsoleUrl,
         admitMentionRecipients: (input) =>
-          admitMentionRecipients({ engine: engine as any, getTenancyPosture, logger: ctx.logger as any }, input),
+          admitMentionRecipients({
+            engine: engine as any,
+            getTenancyPosture,
+            // Asked per notice: the security plugin may register after this one.
+            getSecurity: () => {
+              try {
+                return ctx.getService<FieldVisibilitySource>('security');
+              } catch {
+                return undefined;
+              }
+            },
+            logger: ctx.logger as any,
+          }, input),
       });
       this.actorSnapshotOf = auditWriters?.resolveActorSnapshot;
       ctx.logger.info('AuditPlugin: audit + activity writers installed');

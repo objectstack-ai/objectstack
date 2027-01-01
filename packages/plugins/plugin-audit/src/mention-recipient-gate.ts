@@ -46,6 +46,14 @@
  * a legitimate one. The decision belongs at the write, where the record and
  * the comment are known.
  *
+ * It also names the record, for the recipients it admits (ruling 8278629547):
+ * the notice carries the record's title as THAT recipient may see it, decided
+ * here and once, like everything else the notice discloses. The title is
+ * picked by the one rule every notice names a record by
+ * (`recordTitleAsServed`, `@objectstack/core`), over the envelope already
+ * built for the verdict. Naming never changes the verdict: a recipient with no
+ * readable title is notified all the same, and the notice names no record.
+ *
  * Fail-closed throughout: a mention that names no user, a comment with no
  * record behind it, a comment with no id to read it by, a record that cannot
  * be found, a grant resolution that fails, and a recipient whose own read of
@@ -56,13 +64,16 @@
 
 import {
   normalizePlatformAdminEmail,
+  recordTitleAsServed,
   resolveReadableParentIds,
   resolveUserAuthzGrants,
   vetOrganizationClaim,
 } from '@objectstack/core';
+import { referenceTargetOf } from '@objectstack/spec/data';
 import type { TenancyPosture } from '@objectstack/spec/security';
 
 import { COMMENT_OBJECT, parseCommentThreadId } from './comment-access-hooks.js';
+import { resolveServedFields, type FieldVisibilitySource } from './served-fields.js';
 
 /** The engine reads this gate makes — system-context lookups and the caller-scoped probe. */
 export interface MentionRecipientGateEngine {
@@ -79,6 +90,8 @@ export interface MentionRecipientGateDeps {
    * host, so the claim is vetted here exactly as it would be there.
    */
   getTenancyPosture?(): TenancyPosture | undefined;
+  /** The security service's field answers, asked per call; `undefined` while none is installed. */
+  getSecurity?(): FieldVisibilitySource | undefined;
   logger?: { warn?: (message: string, meta?: Record<string, unknown>) => void };
 }
 
@@ -127,6 +140,24 @@ export interface MentionGateInput {
    * The verdict does not depend on it. Absent → `mention`.
    */
   notice?: 'mention' | 'reply';
+  /**
+   * The record the notice opens, and who to tell its title: `onName` is called
+   * for each admitted recipient who may see one, never for the others. It is
+   * the thread's record, except for a comment on an attachment, whose notice
+   * opens the record the file is on; the recipient's own read of THAT record is
+   * then asked too. Absent → nothing is named.
+   *
+   * `titleField` is the field the writer's activity row titles that record by,
+   * never a credential or an internal column; absent → nothing is named. No
+   * other field stands in for it: a recipient who may not see it, and a record
+   * that leaves it empty, get no name.
+   */
+  named?: {
+    readonly object: string;
+    readonly recordId: string;
+    readonly titleField?: string;
+    readonly onName: (userId: string, title: string) => void;
+  };
 }
 
 const SYSTEM_CONTEXT = { isSystem: true } as const;
@@ -215,13 +246,17 @@ export async function admitMentionRecipients(
   const claimedOrganization = recordOrganization ?? (input.organizationId || undefined);
   const posture = deps.getTenancyPosture?.();
   const admitted: string[] = [];
+  const envelopes = new Map<string, Record<string, unknown>>();
   for (const uid of candidates) {
     let verdict: 'admitted' | MentionWithheldReason;
     try {
       const context = await contextForMentionedUser(deps.engine, uid, claimedOrganization, posture);
       if (!(await readableIn(deps.engine, context, target.object, target.recordId))) verdict = 'cannot_read_source';
       else if (!(await readableIn(deps.engine, context, COMMENT_OBJECT, commentId))) verdict = 'cannot_read_thread';
-      else verdict = 'admitted';
+      else {
+        verdict = 'admitted';
+        envelopes.set(uid, context);
+      }
     } catch {
       withhold('grants_unavailable', uid);
       continue;
@@ -229,7 +264,63 @@ export async function admitMentionRecipients(
     if (verdict === 'admitted') admitted.push(uid);
     else withhold(verdict, uid);
   }
+  if (input.named) await nameRecord(deps, input.named, target, envelopes);
   return admitted;
+}
+
+/**
+ * Tell `named.onName` the record's title for each recipient in `envelopes` who
+ * may see it. One read of the record for all of them, under the system context
+ * and of its title field alone, and one field answer per recipient. A title
+ * field that is a reference holds another record's id, and a structured value
+ * has no text: neither names anything here.
+ *
+ * Every failure leaves the recipient without a name, at `warn`: their notice
+ * then reads as one about a record with no title.
+ */
+async function nameRecord(
+  deps: MentionRecipientGateDeps,
+  named: NonNullable<MentionGateInput['named']>,
+  judged: { object: string; recordId: string },
+  envelopes: ReadonlyMap<string, Record<string, unknown>>,
+): Promise<void> {
+  const { object, recordId, titleField } = named;
+  if (envelopes.size === 0 || !titleField) return;
+  const warn = (err: unknown, userId?: string): void => {
+    try {
+      deps.logger?.warn?.('[audit] the record a comment notice names could not be resolved; the notice names none', {
+        object,
+        ...(userId ? { userId } : {}),
+        error: (err as Error)?.message ?? String(err),
+      });
+    } catch {
+      /* logging must never fail the comment write */
+    }
+  };
+  let record: Record<string, unknown> | undefined;
+  try {
+    const field = deps.engine.getSchema?.(object)?.fields?.[titleField];
+    if (!field || referenceTargetOf(field as never)) return;
+    const rows = await deps.engine.find(object, { where: { id: recordId }, fields: ['id', titleField], limit: 1, context: SYSTEM_CONTEXT });
+    record = Array.isArray(rows) ? rows[0] : undefined;
+  } catch (err) {
+    warn(err);
+    return;
+  }
+  if (typeof record?.[titleField] === 'object' || recordTitleAsServed(record, titleField, { kind: 'unnarrowed' }) === undefined) return;
+  const alreadyRead = object === judged.object && recordId === judged.recordId;
+  for (const [userId, context] of envelopes) {
+    try {
+      if (!alreadyRead && !(await readableIn(deps.engine, context, object, recordId))) continue;
+      const answer = await resolveServedFields(
+        deps.getSecurity?.(), object, context, { warn: (msg, meta) => deps.logger?.warn?.(msg, meta as Record<string, unknown>) }, 'comment notice title',
+      );
+      const title = recordTitleAsServed(record, titleField, answer);
+      if (title !== undefined) named.onName(userId, title);
+    } catch (err) {
+      warn(err, userId);
+    }
+  }
 }
 
 /**

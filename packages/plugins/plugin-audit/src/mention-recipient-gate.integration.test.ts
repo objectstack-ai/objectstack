@@ -16,7 +16,7 @@
  * its author, so the comment write gates run and the mention writer fires from
  * the real `afterInsert`.
  *
- * ## The three stand-ins
+ * ## The four stand-ins
  *
  * - plugin-security's read enforcement on the record object, played by ONE
  *   engine middleware: the ADR-0093 tenant wall (`isolated`: the caller's
@@ -33,6 +33,8 @@
  *   position distributes grants read on comments". ALICE, CAROL and BOB hold
  *   the position, each in their own organization; DAVE, a member of ORG_A like
  *   CAROL, does not — so he reads the open record and not its comments.
+ * - plugin-security's field answers (`getReadableFields`, `getQueryableFields`),
+ *   played by a table a test fills per user; empty, every field is served.
  * - the `messaging` service, played by a recorder of `emit()` calls (the
  *   inbox materialisation is service-messaging's to pin).
  *
@@ -59,7 +61,7 @@
  * is an outage, not a denial) and the gate withholds every notification.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { ObjectKernel, resolveUserAuthzGrants, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
@@ -122,6 +124,31 @@ function assertReadsComments(context: any): void {
 
 const emits: Array<Record<string, any>> = [];
 
+/**
+ * plugin-security's field answers, by user: `[readable, queryable]`. A user with
+ * no entry is served every field whole. A readable field that is not queryable
+ * is one the user is served masked; `'fail'` is an answer that throws.
+ */
+const fieldAnswers = new Map<string, [string[], string[]] | 'fail'>();
+/**
+ * Objects titled by a field (`titled_by`) whose value is no name to send: the
+ * field's declaration, and what a record stores in it. Each also has a `name`,
+ * and the field answers serve both to everyone.
+ */
+const TITLED: Record<string, { field: Record<string, unknown>; value: unknown }> = {
+  mrg_by_reference: { field: { type: 'lookup', reference: 'sys_user' }, value: 'u_bob' },
+  mrg_by_structure: { field: { type: 'json' }, value: { first: 'Ann' } },
+  mrg_by_credential: { field: { type: 'password' }, value: 'hunter2' },
+  mrg_by_internal: { field: { type: 'text', internal: true }, value: 'internal note' },
+};
+const TASK_FIELDS = ['id', 'name', 'organization_id', 'owner_id', 'confidential'];
+async function fieldAnswer(object: string, context: any, which: 0 | 1): Promise<string[]> {
+  if (object in TITLED) return ['id', 'name', 'titled_by'];
+  const answer = fieldAnswers.get(String(context?.userId ?? ''));
+  if (answer === 'fail') throw new Error('stand-in: no field answer');
+  return answer ? answer[which] : TASK_FIELDS;
+}
+
 function standIns(): Plugin {
   return {
     name: 'test.mention-gate-stand-ins',
@@ -133,6 +160,10 @@ function standIns(): Plugin {
           return tenancy.posture;
         },
         defaultOrgId: async () => ORG_A,
+      });
+      ctx.registerService('security', {
+        getReadableFields: (object: string, context?: unknown) => fieldAnswer(object, context, 0),
+        getQueryableFields: (object: string, context?: unknown) => fieldAnswer(object, context, 1),
       });
       ctx.registerService('messaging', {
         emit: async (event: Record<string, any>) => {
@@ -230,6 +261,7 @@ describe('@mention notifications reach only mentioned users who can read the com
       {
         name: TASK,
         label: 'Task',
+        enable: { files: true },
         fields: {
           name: { name: 'name', label: 'Name', type: 'text' },
           organization_id: { name: 'organization_id', label: 'Organization', type: 'text' },
@@ -239,6 +271,35 @@ describe('@mention notifications reach only mentioned users who can read the com
       } as any,
       HARNESS_PACKAGE,
     );
+    // A file of a record. Nothing here narrows who reads it, so what withholds
+    // the name of its record is the recipient's own read of that record.
+    engine.registry.registerObject(
+      {
+        name: 'sys_attachment',
+        label: 'Attachment',
+        fields: {
+          parent_object: { name: 'parent_object', label: 'Parent object', type: 'text' },
+          parent_id: { name: 'parent_id', label: 'Parent', type: 'text' },
+          file_name: { name: 'file_name', label: 'File name', type: 'text' },
+        },
+      } as any,
+      HARNESS_PACKAGE,
+    );
+    for (const [name, { field }] of Object.entries(TITLED)) {
+      engine.registry.registerObject(
+        {
+          name,
+          label: name,
+          nameField: 'titled_by',
+          fields: {
+            name: { name: 'name', label: 'Name', type: 'text' },
+            titled_by: { name: 'titled_by', label: 'Titled by', ...field },
+            organization_id: { name: 'organization_id', label: 'Organization', type: 'text' },
+          },
+        } as any,
+        HARNESS_PACKAGE,
+      );
+    }
     await engine.syncSchemas();
 
     engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
@@ -278,6 +339,7 @@ describe('@mention notifications reach only mentioned users who can read the com
 
   beforeEach(() => {
     tenancy.posture = 'isolated';
+    fieldAnswers.clear();
   });
 
   describe('isolated', () => {
@@ -464,6 +526,118 @@ describe('@mention notifications reach only mentioned users who can read the com
       );
       expect(admitted).toEqual([CAROL.id]);
       expect(warned.map((w) => w.message)).toEqual(['[audit] reply notification withheld']);
+    });
+  });
+
+  // Ruling 8278629547: the notice's title names the record, as its recipient may see it.
+  describe('the record a notice names', () => {
+    const HIDDEN = TASK_FIELDS.filter((f) => f !== 'name');
+    const MENTIONED = 'u_alice mentioned you';
+    const REPLIED = 'u_alice replied to your comment';
+    /** ERIN reads what CAROL reads: a second recipient of one notice. */
+    const ERIN = { id: 'u_erin', email: 'erin@a.test' };
+
+    beforeAll(async () => {
+      await engine.insert('sys_user', { id: ERIN.id, name: ERIN.id, email: ERIN.email }, { context: SYS });
+      await engine.insert('sys_member', { user_id: ERIN.id, organization_id: ORG_A, role: 'member' }, { context: SYS });
+      await engine.insert('sys_user_position', { user_id: ERIN.id, organization_id: ORG_A, position: COMMENT_READER_POSITION }, { context: SYS });
+    });
+
+    const taskNamed = async (name: string | null, extra: Record<string, unknown> = {}): Promise<string> =>
+      (await engine.insert(TASK, { name, organization_id: ORG_A, owner_id: ALICE.id, confidential: false, ...extra }, { context: SYS })).id;
+    /** The titles `user` was sent under `topic`, inbox first, then e-mail. */
+    const titles = (topic: string, user: { id: string }) =>
+      emits.filter((e) => e.topic === topic && e.audience.includes(user.id)).map((e) => [e.channels?.[0] ?? 'inbox', e.payload.title]);
+    const both = (title: string) => [['inbox', title], ['email', title]];
+    /** ALICE mentions `users` in a comment on `threadId`. */
+    const mention = async (threadId: string, ...users: Array<{ id: string }>) => {
+      emits.length = 0;
+      await engine.insert('sys_comment', { thread_id: threadId, body: 'x', mentions: JSON.stringify(users.map((u) => u.id)) }, { context: authorContext() });
+    };
+    /** CAROL starts a thread on `taskId`; ALICE replies in it. */
+    const reply = async (taskId: string) => {
+      const thread_id = `${TASK}:${taskId}`;
+      const root = await engine.insert('sys_comment', { thread_id, body: 'x', author_id: CAROL.id, organization_id: ORG_A }, { context: SYS });
+      emits.length = 0;
+      await engine.insert('sys_comment', { thread_id, body: 'y', parent_id: root.id }, { context: authorContext() });
+    };
+
+    /** What a mention and a reply on `taskId` are titled for CAROL. */
+    const expectBoth = async (taskId: string, suffix: string) => {
+      await mention(`${TASK}:${taskId}`, CAROL);
+      expect(titles('collab.mention', CAROL)).toEqual(both(`${MENTIONED}${suffix}`));
+      await reply(taskId);
+      expect(titles('collab.reply', CAROL)).toEqual(both(`${REPLIED}${suffix}`));
+    };
+
+    it('a mention and a reply name the record, in the inbox notice and the e-mail alike', async () => {
+      await expectBoth(await taskNamed('Acme renewal'), ': Acme renewal');
+    });
+
+    it('a recipient who may not read the title field reads the notice without a name', async () => {
+      fieldAnswers.set(CAROL.id, [HIDDEN, HIDDEN]);
+      await expectBoth(await taskNamed('Acme renewal'), '');
+    });
+
+    it('so does one who is served the title masked', async () => {
+      fieldAnswers.set(CAROL.id, [TASK_FIELDS, HIDDEN]);
+      await expectBoth(await taskNamed('Acme renewal'), '');
+    });
+
+    it('a record with an empty title is not named, and never by its id', async () => {
+      await expectBoth(await taskNamed('  '), '');
+      await expectBoth(await taskNamed(null), '');
+    });
+
+    it.each(Object.keys(TITLED))('a title field that holds no name is not sent, and no other field stands in: %s', async (object) => {
+      const { id } = await engine.insert(object, { name: 'Other field', titled_by: TITLED[object].value, organization_id: ORG_A }, { context: SYS });
+      await mention(`${object}:${id}`, CAROL);
+      expect(titles('collab.mention', CAROL)).toEqual(both(MENTIONED));
+    });
+
+    it('a field answer that fails names nothing, and the notice still goes out', async () => {
+      fieldAnswers.set(CAROL.id, 'fail');
+      await expectBoth(await taskNamed('Acme renewal'), '');
+    });
+
+    it('two recipients of one comment each read what they may see', async () => {
+      fieldAnswers.set(CAROL.id, [HIDDEN, HIDDEN]);
+      await mention(`${TASK}:${await taskNamed('Acme renewal')}`, CAROL, ERIN);
+      expect(titles('collab.mention', CAROL)).toEqual(both(MENTIONED));
+      expect(titles('collab.mention', ERIN)).toEqual(both(`${MENTIONED}: Acme renewal`));
+    });
+
+    it('naming the record costs one read of it per comment, however many are mentioned', async () => {
+      const thread = `${TASK}:${await taskNamed('Acme renewal')}`;
+      const reads = async (...users: Array<{ id: string }>) => {
+        const spy = vi.spyOn(engine, 'find');
+        try {
+          await mention(thread, ...users);
+          return spy.mock.calls.filter(([object, q]: any[]) => object === TASK && q?.fields?.includes('name')).length;
+        } finally {
+          spy.mockRestore();
+        }
+      };
+      expect(await reads(CAROL)).toBe(1);
+      expect(await reads(CAROL, ERIN)).toBe(1);
+    });
+
+    describe('a comment on a file of the record', () => {
+      const attach = async (taskId: string): Promise<string> =>
+        (await engine.insert('sys_attachment', { parent_object: TASK, parent_id: taskId, file_name: 'plan.pdf', organization_id: ORG_A }, { context: SYS })).id;
+
+      it('names the record the file is on, which is the one the notice opens', async () => {
+        const task = await taskNamed('Acme renewal');
+        await mention(`sys_attachment:${await attach(task)}`, CAROL);
+        expect(titles('collab.mention', CAROL)).toEqual(both(`${MENTIONED}: Acme renewal`));
+        expect(emits[0].payload.url).toMatch(new RegExp(`^/${TASK}/${task}\\?attachment=`));
+      });
+
+      it('names nothing for a recipient who cannot read that record', async () => {
+        const task = await taskNamed('Secret deal', { confidential: true });
+        await mention(`sys_attachment:${await attach(task)}`, CAROL);
+        expect(titles('collab.mention', CAROL)).toEqual(both(MENTIONED));
+      });
     });
   });
 
