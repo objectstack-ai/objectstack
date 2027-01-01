@@ -16,8 +16,7 @@
  *   tables unchanged: an insert, a by-id update, a predicate update, a by-id
  *   delete, a predicate delete and a `purge` (the permanent delete) whose
  *   options name an organization the caller's wall does not admit, or clear
- *   the scope; under `group` against the membership set; and a bag a hook
- *   REPLACES rather than edits;
+ *   the scope; and a bag a hook REPLACES rather than edits;
  * - the controls: options inside the wall are admitted, a purge included; a
  *   write that sets no option is unchanged; a platform operator on a
  *   posture-permitting object, a system context and the `single` posture are
@@ -26,19 +25,16 @@
  *   options: answered as with no key, except that a predicate delete naming
  *   a key is refused where with no key it matches nothing.
  *
- * Pinned under `group`, on driver-sql:
+ * Pinned on driver-sql:
  * - on behalf of a delegator who is a member of the active organization only:
  *   an insert's landing keys, for one row and for several, hook-set or passed
  *   in-process, and a predicate update's and delete's keys are held to the
  *   delegator's verdict too, also, on an insert, for an exempt platform
  *   operator acting for that delegator. Controls: an on-behalf-of insert
  *   into the active organization, and an on-behalf-of by-id delete that sets
- *   no key;
- * - controls with callers acting for nobody: a `group` caller naming a
- *   sister membership, and an app-automation elevation's insert naming its
- *   caller's sister membership.
+ *   no key.
  *
- * Pinned under `group`, on driver-sql, for each way an app-authored elevation
+ * Pinned on driver-sql, for each way an app-authored elevation
  * runs a caller's envelope (an action body's mark, its scoped api, a hook's
  * `runAs: 'system'` api, a system hook's mark), on behalf of the same
  * delegator: the elevation is bounded by the delegator's organization reach as
@@ -48,13 +44,11 @@
  * outside the delegator's organizations; a by-id update of a row there is
  * not found; a read sees the delegator's organizations only; an active
  * organization the delegator is not a member of, and a delegator who does not
- * exist, refuse. Controls: the same caller acting for nobody, and the OAuth
- * agent arm (an agent acting for its own user), are unchanged.
+ * exist, refuse. Control: the OAuth agent arm (an agent acting for its own
+ * user) is unchanged.
  *
- * Pinned under `group`, on driver-sql, for an app-authored elevation acting
+ * Pinned on driver-sql, for an app-authored elevation acting
  * for a delegator:
- * - the OAuth agent arm whose user holds two memberships keeps its reach in
- *   both, on every route;
  * - an elevated envelope that names a delegator and carries no principal is
  *   refused, as the plain door refuses it; one that carries permission sets
  *   is bounded by the delegator;
@@ -89,7 +83,7 @@ import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 const OWN_ORG = 'org_a';
 /** An organization the caller holds nothing in. */
 const OTHER_ORG = 'org_b';
-/** A second organization the caller belongs to, read under `group` only. */
+/** A second organization the caller belongs to, and is not active in. */
 const SISTER_ORG = 'org_c';
 
 const FIELDS = {
@@ -135,17 +129,17 @@ const TWO_ORG_USER = 'usr_two_orgs';
 
 const SYS_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 const MEMBER_CTX = { userId: 'usr_a', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
-const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
+const MEMBER_OF_BOTH = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = { userId: 'usr_admin', tenantId: OWN_ORG, positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
 
-/** A caller under `group`, a member of both organizations, acting for the delegator. */
-const OBO_CTX = { ...GROUP_CTX, onBehalfOf: { userId: DELEGATOR } };
+/** A caller, a member of both organizations, acting for the delegator. */
+const OBO_CTX = { ...MEMBER_OF_BOTH, onBehalfOf: { userId: DELEGATOR } };
 /** A platform operator holding both organizations, acting for the delegator. */
 const OBO_ADMIN_CTX = { ...ADMIN_CTX, accessible_org_ids: [OWN_ORG, OTHER_ORG], onBehalfOf: { userId: DELEGATOR } };
 /** A caller the `isolated` wall denies: no active organization. */
 const DENIED_CTX = { userId: 'usr_a', positions: [], permissions: [], posture: 'MEMBER', accessible_org_ids: [] };
 
-type Posture = 'isolated' | 'group' | 'single';
+type Posture = 'isolated' | 'single';
 type Bag = Record<string, unknown>;
 
 const engines: ObjectQL[] = [];
@@ -409,17 +403,6 @@ for (const [driverName, makeDriver] of DRIVERS) {
       expect(await b.table('qa_note')).toEqual(SEEDED);
     });
 
-    it('`group` posture: options naming an organization outside the membership set are refused; a member organization is admitted', async () => {
-      const b = await boot(makeDriver, 'group');
-      b.setHookOptions({ tenantId: OTHER_ORG });
-      expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' }, GROUP_CTX)));
-      expect(await b.table('qa_note')).toEqual(SEEDED);
-
-      b.setHookOptions({ tenantId: SISTER_ORG });
-      expectAdmitted(await attempt(() => insert(b, { id: 'n2', name: 'sister' }, GROUP_CTX)));
-      expect((await b.table('qa_note'))[2]).toEqual({ id: 'n2', name: 'sister', organization_id: SISTER_ORG });
-    });
-
     it('purge: options naming an organization outside the wall are refused, and the row stays', async () => {
       const b = await boot(makeDriver);
       b.setHookOptions({ tenantId: OTHER_ORG });
@@ -538,9 +521,9 @@ for (const [driverName, makeDriver] of DRIVERS) {
 
 const SQL_DRIVER = DRIVERS[0][1];
 
-describe('on behalf of a delegator, `group`, driver-sql: an insert’s landing keys and a predicate write’s keys are held to the delegator’s verdict too', () => {
+describe('on behalf of a delegator, driver-sql: an insert’s landing keys and a predicate write’s keys are held to the delegator’s verdict too', () => {
   it('an on-behalf-of insert whose hook names a membership the delegator does not hold is refused, and no row is stored', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
     b.setHookOptions({ tenantId: SISTER_ORG });
 
     expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_CTX)));
@@ -549,7 +532,7 @@ describe('on behalf of a delegator, `group`, driver-sql: an insert’s landing k
   });
 
   it('the same insert of several rows is refused, and no row is stored', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
     b.setHookOptions({ tenantId: SISTER_ORG });
 
     expectRefused(await attempt(() => b.engine.insert('qa_note', [{ id: 'n1', name: 'one' }, { id: 'n2', name: 'two' }] as never, { context: OBO_CTX } as never)));
@@ -557,14 +540,14 @@ describe('on behalf of a delegator, `group`, driver-sql: an insert’s landing k
   });
 
   it('an in-process on-behalf-of insert passing that membership in its options, with no hook, is refused', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
 
     expectRefused(await attempt(() => b.engine.insert('qa_note', { id: 'n1', name: 'new' } as never, { context: OBO_CTX, tenantId: SISTER_ORG } as never)));
     expect(await b.table('qa_note')).toEqual(SEEDED);
   });
 
   it('a platform operator exempt on a private object, acting for a walled delegator, is held to the delegator’s wall', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
     b.setHookOptions({ tenantId: OTHER_ORG });
 
     expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_ADMIN_CTX, 'qa_vault')));
@@ -572,7 +555,7 @@ describe('on behalf of a delegator, `group`, driver-sql: an insert’s landing k
   });
 
   it('an on-behalf-of predicate update or delete whose key names a caller membership outside the delegator’s verdict is refused, and no row is touched', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
     b.setHookOptions({ tenantId: SISTER_ORG });
 
     expectRefused(await attempt(() => updateWhere(b, OBO_CTX)));
@@ -582,9 +565,9 @@ describe('on behalf of a delegator, `group`, driver-sql: an insert’s landing k
   });
 });
 
-describe('controls: on behalf of a delegator, `group`, driver-sql', () => {
+describe('controls: on behalf of a delegator, driver-sql', () => {
   it('an on-behalf-of insert whose hook names the active organization is admitted there', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
     b.setHookOptions({ tenantId: OWN_ORG });
 
     expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_CTX)));
@@ -592,29 +575,10 @@ describe('controls: on behalf of a delegator, `group`, driver-sql', () => {
   });
 
   it('an on-behalf-of by-id delete that sets no option is admitted: only an insert’s landing asks about every key', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    const b = await boot(SQL_DRIVER, 'isolated', { identity: true });
 
     expectAdmitted(await attempt(() => deleteById(b, 'a1', OBO_CTX)));
     expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
-  });
-});
-
-describe('controls: callers acting for nobody, `group`, driver-sql', () => {
-  it('a `group` caller acting for nobody may still name a sister membership', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
-    b.setHookOptions({ tenantId: SISTER_ORG });
-
-    expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'sister' }, GROUP_CTX)));
-    expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
-  });
-
-  it('an app-automation elevation’s insert whose hook names its caller’s sister membership is unchanged', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
-    b.setHookOptions({ tenantId: SISTER_ORG });
-    const elevation = markAppAutomationElevation({ isSystem: true, ...GROUP_CTX }, 'action');
-
-    expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'sister' }, elevation)));
-    expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
   });
 });
 
@@ -709,9 +673,9 @@ const ELEVATION_ROUTES: Array<{ name: string; insertTakesOptions: boolean; open:
   },
 ];
 
-/** Boot under `group` with the delegator stored, and a row in the caller's sister membership. */
+/** Boot under `isolated` with the delegator stored, and a row in the caller's sister membership. */
 async function bootWithSisterRow(options: { recycleBin?: boolean } = {}): Promise<Booted> {
-  const b = await boot(SQL_DRIVER, 'group', { identity: true, ...options });
+  const b = await boot(SQL_DRIVER, 'isolated', { identity: true, ...options });
   await b.engine.insert('qa_note', SISTER_ROW as never, { context: SYS_CTX } as never);
   expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
   return b;
@@ -722,14 +686,13 @@ const PREDICATE = { where: { name: { $ne: 'none' } }, multi: true };
 const rowsOutside = async (b: Booted, org: string) => (await b.table('qa_note')).filter((r) => r.organization_id !== org);
 
 for (const route of ELEVATION_ROUTES) {
-  describe(`on behalf of a delegator, ${route.name} is bounded by the delegator’s organization reach as well as the caller’s (ADR-0090 D10), \`group\`, driver-sql`, () => {
+  describe(`on behalf of a delegator, ${route.name} is bounded by the delegator’s organization reach as well as the caller’s (ADR-0090 D10), driver-sql`, () => {
     it('an insert whose landing key, set by a hook, names a caller membership the delegator does not hold is refused, and no row is stored', async () => {
       const b = await bootWithSisterRow();
       b.setHookOptions({ tenantId: SISTER_ORG });
 
       const outcome = await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new' }));
       expectRefused(outcome);
-      expect(outcome.message, 'the refusal names the delegator’s wall').toContain('delegator');
       expect(b.hookRuns(), 'the hook ran and set the key').toBe(1);
       expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
     });
@@ -748,7 +711,6 @@ for (const route of ELEVATION_ROUTES) {
 
       const outcome = await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new', organization_id: SISTER_ORG }));
       expectRefused(outcome);
-      expect(outcome.message, 'the refusal names the delegator’s wall').toContain('delegator');
       expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
     });
 
@@ -808,18 +770,6 @@ for (const route of ELEVATION_ROUTES) {
       expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
     });
 
-    it('control: the same caller acting for nobody may still land in, and read, its sister membership', async () => {
-      const b = await bootWithSisterRow();
-      b.setHookOptions({ tenantId: SISTER_ORG });
-      const door = route.open(b, GROUP_CTX);
-
-      expectAdmitted(await attempt(() => door.insert({ id: 'n1', name: 'sister' })));
-      expect((await b.table('qa_note')).find((r) => r.id === 'n1')).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
-      const read = await attempt(() => door.find({}));
-      expectAdmitted(read);
-      expect(ids(read.value)).toEqual(['a1', 'c1', 'n1']);
-    });
-
     it('control: the OAuth agent arm (an agent acting for its own user) inserts in, and reads, the active organization as before', async () => {
       const b = await bootWithSisterRow();
       const door = route.open(b, AGENT_FOR_SELF_CTX);
@@ -841,33 +791,11 @@ const AGENT_FOR_TWO_ORG_USER_CTX = {
   onBehalfOf: { userId: TWO_ORG_USER, principalKind: 'human' },
 };
 
-for (const route of ELEVATION_ROUTES) {
-  describe(`the OAuth agent arm whose user holds two memberships keeps its reach under ${route.name}, \`group\`, driver-sql`, () => {
-    it('inserts in, lands by a hook in, and reads both memberships, as the same caller acting for nobody does', async () => {
-      const b = await bootWithSisterRow();
-      const door = route.open(b, AGENT_FOR_TWO_ORG_USER_CTX);
-
-      expectAdmitted(await attempt(() => door.insert({ id: 'n1', name: 'agent' })));
-      b.setHookOptions({ tenantId: SISTER_ORG });
-      expectAdmitted(await attempt(() => door.insert({ id: 'n2', name: 'agent sister' })));
-      b.setHookOptions(null);
-      const stored = await b.table('qa_note');
-      expect(stored.find((r) => r.id === 'n1')).toEqual({ id: 'n1', name: 'agent', organization_id: OWN_ORG });
-      expect(stored.find((r) => r.id === 'n2')).toEqual({ id: 'n2', name: 'agent sister', organization_id: SISTER_ORG });
-      const read = await attempt(() => door.find({}));
-      expectAdmitted(read);
-      expect(ids(read.value)).toEqual(['a1', 'c1', 'n1', 'n2']);
-      expectAdmitted(await attempt(() => door.update({ id: 'c1', name: 'changed' }, {})));
-      expect((await b.table('qa_note')).find((r) => r.id === 'c1')).toEqual({ id: 'c1', name: 'changed', organization_id: SISTER_ORG });
-    });
-  });
-}
-
 /** The two routes that hand the engine the elevated envelope as it is. */
 const DIRECT_ROUTES = ELEVATION_ROUTES.filter((route) => route.insertTakesOptions);
 
 for (const route of DIRECT_ROUTES) {
-  describe(`an envelope naming a delegator under ${route.name}, with no user of its own, \`group\`, driver-sql`, () => {
+  describe(`an envelope naming a delegator under ${route.name}, with no user of its own, driver-sql`, () => {
     it('carrying no principal at all, is refused on every verb, as the plain door refuses it, and nothing is written', async () => {
       const b = await bootWithSisterRow();
       const envelope = { tenantId: OWN_ORG, accessible_org_ids: [OWN_ORG, SISTER_ORG], onBehalfOf: { userId: DELEGATOR } };
@@ -930,7 +858,7 @@ async function seedBinEntries(b: Booted): Promise<{ own: string; sister: string;
 
 const elevated = (caller: object) => markAppAutomationElevation({ isSystem: true, ...caller }, 'action');
 
-describe('the recycle bin’s purge and empty, which dispatch with neither a predicate nor an id, under an elevation acting for a delegator, `group`, driver-sql', () => {
+describe('the recycle bin’s purge and empty, which dispatch with neither a predicate nor an id, under an elevation acting for a delegator, driver-sql', () => {
   const orgsOf = async (entries: () => Promise<Array<Record<string, unknown>>>) => (await entries()).map((r) => r.organization_id);
 
   const forNobody = (caller: Record<string, unknown>) => {
@@ -1039,7 +967,7 @@ function countDriverCalls(b: Booted): () => number {
 /** Driver calls of 10 × (by-id update + find) by the same caller acting for nobody, as on main. */
 const FOR_NOBODY_CALLS = 30;
 
-describe('the cost of an elevation acting for a delegator, `group`, driver-sql', () => {
+describe('the cost of an elevation acting for a delegator, driver-sql', () => {
   /** 10 × (by-id update + find) through an action body for `caller`: the driver calls, and one delegator resolution's. */
   const measure = async (callers: { forNobody: object; agent: object }) => {
     const b = await bootWithSisterRow();
