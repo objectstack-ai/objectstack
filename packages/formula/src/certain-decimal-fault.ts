@@ -18,13 +18,20 @@
  */
 
 import type { Environment } from '@marcbachmann/cel-js';
-import { UNSOUND_OVERLOAD_RE, type CelAstNode } from './cel-engine';
+import type { CelAstNode } from './cel-engine';
 
 type CheckedNode = CelAstNode & { readonly checkedType?: { readonly name: string } };
 const isNode = (v: unknown): v is CheckedNode => v !== null && typeof v === 'object' && 'op' in v;
 
 const ARITHMETIC: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%']);
-const NUMBERS: ReadonlySet<string> = new Set(['int', 'uint', 'double', 'dyn']);
+
+/**
+ * An overload fault of an arithmetic or an ordering, with both operand types whole. In
+ * `list<double> + list<int>` neither side is a decimal, and the evaluation joins the lists.
+ */
+const OVERLOAD_FAULT = /^no such overload: (\S.*?) (?:<=|>=|[-+*/%<>]) (\S.*)$/m;
+/** A type that holds a number, or can: `dyn` has no type, and `dyn<…>` is one the check only expects. */
+const canBeNumber = (type: string): boolean => /^(?:int|uint|double|dyn(?:<.*>)?)$/.test(type);
 
 /** True when a checked source has a whole number written first with a decimal. Without one there is nothing to ask. */
 export function holdsWholeThenDecimal(ast: unknown): boolean {
@@ -76,9 +83,9 @@ export function certainDecimalFault(env: Environment, source: string): (Error & 
   const result = program.check?.() as { valid?: boolean; error?: Error & { node?: unknown } } | undefined;
   const fault = result?.valid === false ? result.error : undefined;
   if (!fault) return null;
-  const overload = UNSOUND_OVERLOAD_RE.exec(fault.message);
+  const overload = OVERLOAD_FAULT.exec(fault.message);
   const certain = overload
-    ? (overload[1] === 'double' && !NUMBERS.has(overload[3])) || (overload[3] === 'double' && !NUMBERS.has(overload[1]))
+    ? (overload[1] === 'double' && !canBeNumber(overload[2])) || (overload[2] === 'double' && !canBeNumber(overload[1]))
     : /^no such overload: !double\b|^Ternary condition must be bool, got 'double'/.test(fault.message);
   return certain && everyRowComputes(program.ast, fault.node) ? fault : null;
 }

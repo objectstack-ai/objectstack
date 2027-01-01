@@ -305,6 +305,22 @@ describe('a whole number written first with a decimal, where no number fits (#47
     }
   });
 
+  it('accepts a list of such numbers joined to another list, which answers', () => {
+    for (const [source, value] of [
+      ['[1 * 1.5] + [2]', [1.5, 2n]],
+      ["[3 * 1.5] + ['a']", [4.5, 'a']],
+      ['size([1 * 1.5] + [2]) == 2', true],
+      ['([3 * 1.5] + [1, 2]).exists(x, x > 4)', true],
+    ] as const) {
+      expect(compiles(source), source).toBe(true);
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { record: {} }), source).toMatchObject({ ok: true });
+      expect(JSON.stringify(answer(source), (_, v) => (typeof v === 'bigint' ? Number(v) : v)), source)
+        .toBe(JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? Number(v) : v)));
+    }
+    // A decimal beside a whole list is no join.
+    expect(compiles('3 * 1.5 + [2]')).toBe(false);
+  });
+
   it('PIN: a list with such a number looked up in it is accepted and has no answer', () => {
     // A refusal here would have to prove that a number stored as text does not save the row.
     for (const source of ['(2 % (0.5)) in [abs(6), (0.5) % (record.n)]', '(2 * 0.5) in [abs(6), 0.5 * record.n]']) {

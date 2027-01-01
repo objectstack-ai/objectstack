@@ -79,15 +79,30 @@ function kindOf(node: unknown, names: Names, dateText: string): Kind | undefined
     }
     case '+':
     case '-': {
+      // Never the type the check gives the operator: it types `duration("1h") + today()` a length of
+      // time, which is a moment, and beside an operand it has no type for it takes the first overload.
       const [left, right] = [of(args[0]), of(args[1])];
-      if ((node.op as string) === '-' && isDate(left) && isDate(right)) return 'span';
+      const minus = (node.op as string) === '-';
       if (left === 'span' && right === 'span') return 'span';
-      // Beside an operand it has no type for, the check only guesses what the operator makes.
-      if (args.some((side) => (side as CheckedNode).checkedType?.hasDynType !== false)) return undefined;
-      break;
+      if (isDate(left) && isDate(right)) return minus ? 'span' : undefined;
+      if ((isDate(left) && right === 'span') || (left === 'span' && isDate(right) && !minus)) return 'date';
+      return undefined;
     }
   }
-  return kindOfType(node.checkedType, dateText);
+  return holdsGuess(node, names) ? undefined : kindOfType(node.checkedType, dateText);
+}
+
+/**
+ * Whether the type of `node` rests on an arithmetic, at any depth, or on a name that stands for a value
+ * of no known kind. Then the check can be wrong, see above. A function has the type it declares,
+ * whatever it is handed.
+ */
+function holdsGuess(node: unknown, names: Names): boolean {
+  if (Array.isArray(node)) return node.some((child) => holdsGuess(child, names));
+  if (!isNode(node) || (node.op as string) === 'call') return false;
+  const name = node.args as unknown as string;
+  if ((node.op as string) === 'id') return names.has(name) && names.get(name) === undefined;
+  return ['+', '-'].includes(node.op as string) || holdsGuess(node.args, names);
 }
 
 /** The kind of a type the check is sure of. */
@@ -112,6 +127,10 @@ function subtractsTexts(node: unknown, names: Names, dateText: string): boolean 
   if ((node.op as string) === 'rcall' && args[0] === 'bind') {
     const [variable, value, body] = args[2] as [CheckedNode, unknown, unknown];
     return subtractsTexts(body, new Map([...names, [variable.args as unknown as string, kindOf(value, names, dateText)]]), dateText);
+  }
+  // `dyn(…)` is what `rewriteNullableTernary` puts around a value beside `null`.
+  if ((node.op as string) === 'call' && (args[0] === 'dyn' || args[0] === 'coalesce')) {
+    return (args[1] as unknown[]).some((arg) => subtractsTexts(arg, names, dateText));
   }
   return (node.op as string) === '-' && args.every((arg) => kindOf(arg, names, dateText) === 'text');
 }

@@ -22,17 +22,18 @@ export const entry: SemanticMigration = {
     + 'record.start))).getHours()',
   reason:
     'No field holds a length of time. A date minus a date gives one, which a field reads as {} or as empty, and the '
-    + 'runtime holds a date field as its text, so two of them fault. So the field was empty on every record, and only '
-    + 'the server log said why. The same subtraction of a plain field was refused already; the check had no type for '
+    + 'runtime holds a date field as its text, so two of them fault. So the field had no value on any record: null, '
+    + 'with the reason in the server log, or {}, with nothing in the log. The same subtraction of a plain field was refused already; the check had no type for '
     + 'a date that the formula computes and accepted it. It is refused now under the same codes, date-duration-value '
-    + 'and date-text-arithmetic. A stored row of this shape still loads and is served, and its field stays empty. '
+    + 'and date-text-arithmetic. A stored formula field of this shape still loads and reads what it read. A stored computed field of '
+    + 'this shape still refuses the save of a record where it makes a length of time. '
     + 'ADR-0032 / ADR-0087.',
   acceptanceCriteria:
     'os validate and os build report no date-duration-value or date-text-arithmetic finding; POST '
     + '/api/v1/packages/PKG/publish-drafts publishes the object; the rewritten field reads a number on GET '
     + '/api/v1/data/OBJECT/ID where it read empty. To find the formulas already stored, read the records and then '
-    + 'the server log: no line "formula field \'FIELD\' on \'OBJECT\' could not be evaluated" says that the whole value '
-    + 'is a length of time. For a stored computed field, run os migrate stored-expressions '
+    + 'the server log: no formula field reads {}, and no line "formula field \'FIELD\' on \'OBJECT\' could not be evaluated" names '
+    + 'such a subtraction. A field that reads {} leaves no line, so the log alone does not show it. For a stored computed field, run os migrate stored-expressions '
     + '--changed --apply to fill the records that exist.',
   relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

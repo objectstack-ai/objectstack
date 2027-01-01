@@ -203,6 +203,10 @@ describe('a computed date in a subtraction that is the whole formula (#47562)', 
     [`record.title == "t1" ? today() - ${DUE} : today() - record.start_date`, 'date-duration-value'],
     ['record.start_date == null ? null : today() - record.start_date', 'date-duration-value'],
     [`(today() - ${DUE}) + duration("1h")`, 'date-duration-value'],
+    [`today() - (${DUE} - duration("1h"))`, 'date-duration-value'],
+    // Two computed texts keep their own code beside a `null`, which the engine rewrites with `dyn(…)`.
+    [`record.title == "t1" ? ${DUE} - ${START} : null`, 'date-text-arithmetic'],
+    [`record.end_date == null ? null : ${DUE} - ${START}`, 'date-text-arithmetic'],
   ];
   for (const [source, code] of REFUSED) {
     it(`refuses \`${source}\` as a formula, and no row gives it a value`, () => {
@@ -240,6 +244,23 @@ describe('a computed date in a subtraction that is the whole formula (#47562)', 
         fieldTypes: { ...RECORD_SCOPE.fieldTypes, amount_or_code: 'select' },
       });
       expect(r.errors, source).toEqual([]);
+    }
+  });
+
+  it('accepts arithmetic that gives a moment on some row, at any depth and beside a `null`', () => {
+    const fieldTypes = { ...RECORD_SCOPE.fieldTypes, grace: 'select' } as typeof RECORD_SCOPE.fieldTypes;
+    const scope = { ...RECORD_SCOPE, fields: [...RECORD_SCOPE.fields!, 'grace'], fieldTypes };
+    for (const source of [
+      // The check types the inner subtraction a length of time; it is a moment where `grace` is a length of time.
+      'record.start_date == null ? null : (record.start_date - coalesce(record.grace, duration("24h"))) + duration("1h")',
+      'record.start_date == null ? null : cel.bind(d, record.start_date - coalesce(record.grace, duration("24h")), d + duration("1h"))',
+      // It types a length of time plus a date a length of time too.
+      'record.start_date == null ? null : (today() - record.start_date) + today()',
+    ]) {
+      const rows = ROWS.map((row) => ({ ...row, grace: null }));
+      const answers = rows.map((record) => celEngine.evaluate({ dialect: 'cel', source }, { record, now: new Date('2026-11-09T08:00:00Z') }));
+      expect(answers.some((r) => r.ok && r.value instanceof Date), source).toBe(true);
+      expect(validateExpression('value', source, scope).errors, source).toEqual([]);
     }
   });
 
