@@ -618,8 +618,10 @@ describe('a platform object extended in the organization customization package (
 describe('an unfinished field added to a read-only base object is held, not sent (objectstack#47151)', () => {
   const heldLine = (key: 'engine.studio.held.needsTarget' | 'engine.studio.held.needsOptions', field: string) =>
     tFormat('engine.studio.held.lineExplicit', 'en', { clause: tFormat(key, 'en', { field }) });
-  // The related-object picker reads the package list; torn down only after the last case's own cleanup.
+  // The related-object picker reads the package list and, once picked, the target's fields; the fetch
+  // double is torn down only after the last case's own cleanup.
   beforeAll(() => {
+    Object.assign(mockClient, { withPreviewDrafts: () => mockClient });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{"packages":[]}}', { status: 200 })));
   });
   afterAll(() => {
