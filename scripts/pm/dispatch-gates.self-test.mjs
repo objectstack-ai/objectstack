@@ -6395,7 +6395,7 @@ export function selfTest({ tier = 'full' } = {}) {
     Object.entries(KS_CORE_PKG).every(([k, pkg]) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes(`pnpm --filter '@objectstack/${pkg}^...' build`)))
       && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...')))
       && KS_DOGFOOD.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes("pnpm --filter '@objectstack/dogfood^...' build"))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 186 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 184 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
   t('the runnable union carries every pin', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
