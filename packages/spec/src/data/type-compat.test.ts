@@ -390,6 +390,27 @@ describe('the oracle dialect (ADR-0015 §4.6)', () => {
     expect(suggestFieldTypeForSqlType('NUMBER(1)', 'oracle')).toBe('number');
   });
 
+  it('[#45994] reads a bit column of several bits as a text of them, and one of one bit as a yes/no', () => {
+    for (const dialect of ['postgres', 'mysql', undefined] as const) {
+      for (const one of ['bit', 'BIT', 'bit(1)']) {
+        expect(suggestFieldTypeForSqlType(one, dialect), one).toBe('boolean');
+        expect(isCompatible(one, 'boolean', dialect), one).toBe(true);
+        expect(isCompatible(one, 'text', dialect), one).toBe(false);
+      }
+      for (const several of ['bit(2)', 'BIT(8)', 'bit ( 64 )', 'bit varying', 'bit varying(1)', 'varbit']) {
+        expect(suggestFieldTypeForSqlType(several, dialect), several).toBe('text');
+        expect(isCompatible(several, 'text', dialect), several).toBe(true);
+        // An earlier import drafted the yes/no: a warning, never an error.
+        expect(isCompatible(several, 'boolean', dialect), several).toBe('lossy');
+        expect(isCompatible(several, 'toggle', dialect), several).toBe('lossy');
+        expect(isCompatible(several, 'json', dialect), several).toBe('lossy');
+        expect(isCompatible(several, 'number', dialect), several).toBe(false);
+      }
+    }
+    expect(suggestFieldTypeForSqlType('bit', 'mssql')).toBe('boolean');
+    expect(suggestFieldTypeForSqlType('bit(8)', 'sqlite')).toBe('boolean');
+  });
+
   it('[#43516] reads a MySQL BINARY(16) as a UUID kept as bytes, and other bytes as binary', () => {
     for (const spelled of ['binary(16)', 'BINARY(16)', 'binary (16)', '\tbinary(16)\n']) {
       expect(canonicalizeSqlType(spelled, 'mysql'), spelled).toBe('uuid');

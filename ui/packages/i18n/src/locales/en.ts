@@ -2024,7 +2024,7 @@ const en = {
     related: 'Related',
     relatedRecords: '{{count}} records',
     relatedRecordOne: '{{count}} record',
-    noRelatedRecords: 'No related records found',
+    noRelatedRecords: 'No records you can see',
     loading: 'Loading…',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
@@ -5277,7 +5277,7 @@ const en = {
     yourApps: 'Your apps',
     showMoreApps: 'More',
     showLess: 'Show less',
-    continueEmpty: 'Items you open will show up here.',
+    continueEmpty: 'Records you open will show up here.',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -7270,7 +7270,7 @@ const en = {
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
     // Beside the run's own toast: a step that creates a list of records was
     // refused some of them (objectstack#46716), then why.
-    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    recordsNotCreated: 'Records not created ({{object}}): {{refused}} of {{total}}',
     firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.

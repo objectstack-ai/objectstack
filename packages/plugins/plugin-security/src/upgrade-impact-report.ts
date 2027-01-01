@@ -38,7 +38,10 @@
  *    door always switches the name on again.
  * 4. **Shadowed stored flows** — an active `sys_metadata` flow row whose name
  *    a package ships. The packaged flow is armed and the stored one never runs
- *    (ADR-0126 §2, `service-automation`'s `flow-precedence.ts`).
+ *    (ADR-0126 §2, `service-automation`'s `flow-precedence.ts`). Two kinds of
+ *    row run and are no finding (#45525): a package's own flow of the name,
+ *    beside the shipping one's (ADR-0150 D2), and the declared override in the
+ *    shipping package's `.custom` package (ADR-0146 D2).
  * 5. **Withheld declared webhooks** — a `sys_webhook` row holding the name of
  *    a webhook a package declares. The row answers and the declaration is
  *    withheld for the whole deployment (`plugin-webhooks`' `declared-webhooks.ts`).
@@ -109,7 +112,10 @@
  * ## What it does not do
  *
  * It writes nothing and refuses nothing at boot. It never reads a setting's
- * value or a stored row's body: a finding names the row, never its content.
+ * value. Of the stored rows it reads one kind of body: that of a flow row
+ * bound to a package, under a name a package ships, because only the body says
+ * whether the row is a declared override. A finding names the row, never its
+ * content.
  *
  * ## A read that did not happen is not "resolves nowhere"
  *
@@ -138,7 +144,10 @@
 
 import { createHash } from 'node:crypto';
 import { METADATA_ACTIVATION_TABLE, resolvePackageScopedHolders } from '@objectstack/core';
-import { isCodeArtifactBody, isTenantAuthored, packageResolutionClosure } from '@objectstack/metadata-core';
+import {
+  installedManifestsOf, isCodeArtifactBody, isTenantAuthored, packageResolutionClosure, type InstalledPackageSource,
+} from '@objectstack/metadata-core';
+import { isOwnPackageItem, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import {
   deliverUpgradeReport,
@@ -493,6 +502,36 @@ function shippingPackage(registry: UpgradeImpactRegistry, type: string, name: st
   return isCodeArtifactBody(artifact) ? String((artifact as { _packageId: unknown })._packageId) : undefined;
 }
 
+/**
+ * [#45525] The ids of the stored flow rows among `bound`, rows bound to a
+ * package under a name another package ships, that run all the same: the
+ * package's own flow of the name, or the declared override of a package that
+ * ships it. Asked of the predicates the reads and the automation engine ask.
+ * The bodies are read for these rows alone, in chunks of one page.
+ */
+async function runningBoundFlowRows(
+  engine: UpgradeImpactEngine,
+  registry: UpgradeImpactRegistry,
+  bound: readonly ShadowedStoredFlow[],
+): Promise<Set<string>> {
+  const running = new Set<string>();
+  const installed = installedManifestsOf(registry as unknown as InstalledPackageSource);
+  for (let at = 0; at < bound.length; at += SCAN_PAGE_SIZE) {
+    const chunk = bound.slice(at, at + SCAN_PAGE_SIZE);
+    const bodies = new Map((await scanAll(engine, STORED_METADATA_OBJECT, ['id', 'metadata'], { id: { $in: chunk.map((f) => f.rowId) } }))
+      .map((row) => [String(row.id), row.metadata]));
+    for (const { name, rowId, rowPackageId, packageId } of chunk) {
+      const row = { type: 'flow', package_id: rowPackageId, metadata: bodies.get(rowId) };
+      const shippers = new Set([
+        packageId, ...(registry.packageScopedHoldersOf?.('flow', name, null, { includeDisabledPackages: true }) ?? []),
+      ]);
+      if (isOwnPackageItem(engine, 'flow', name, rowPackageId ?? undefined, row.metadata ?? {})
+        || [...shippers].some((shipper) => isServedOverrideRowOf(row, shipper, installed))) running.add(rowId);
+    }
+  }
+  return running;
+}
+
 /** Does package `packageId` itself ship `(type, name)` as a code artifact? (#31699: by `(package, name)`.) */
 function shipsAt(registry: UpgradeImpactRegistry, type: string, name: string, packageId: string): boolean {
   const artifact = registry.getArtifactItem(type, name, packageId);
@@ -786,6 +825,7 @@ export async function collectUpgradeImpactFindings(
       }
 
       // ── C: 4. shadowed stored flows; O: 6. overlay orphans; E: 8. refused object rows.
+      const flowsOfAShippedName: ShadowedStoredFlow[] = [];
       for (const row of storedRows) {
         const type = storedTypeOf(row);
         const name = nameOf(row.name);
@@ -794,7 +834,7 @@ export async function collectUpgradeImpactFindings(
         const binding = bindingOf(row.package_id);
         if (type === 'flow') {
           const packageId = shippingPackage(registry, 'flow', name);
-          if (packageId !== undefined) report.shadowedFlows.push({ name, rowId, rowPackageId: binding, packageId });
+          if (packageId !== undefined) flowsOfAShippedName.push({ name, rowId, rowPackageId: binding, packageId });
         } else if (type === 'object') {
           const owner = bindingOf(registry.getPackagedObjectOwner(name)?.packageId);
           if (binding !== null && owner !== null && binding !== owner) {
@@ -811,6 +851,8 @@ export async function collectUpgradeImpactFindings(
           });
         }
       }
+      const running = await runningBoundFlowRows(engine, registry, flowsOfAShippedName.filter((f) => f.rowPackageId !== null));
+      report.shadowedFlows.push(...flowsOfAShippedName.filter((f) => !running.has(f.rowId)));
 
       // ── C: 5. withheld declared webhooks.
       // A row withholds every holder's declaration of its name (#31699).

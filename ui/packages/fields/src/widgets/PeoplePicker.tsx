@@ -36,6 +36,7 @@ import { useRecordQuery } from './useRecordQuery.js';
 // declared filter on the same field (#5195).
 import { mergeFilterNodes, toFilterNodeSafely, type FilterNodeResult } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
+import { useSafeFieldLabel } from '@object-ui/i18n';
 import { lookupFiltersToRecord } from './RecordPickerDialog.js';
 import { getPersonId, getPersonName, getPersonNameFields } from './personDisplay.js';
 import { PersonRow } from './PersonRow.js';
@@ -138,8 +139,8 @@ export interface PeoplePickerProps {
    * like any typed search.
    */
   initialSearch?: string;
-  /** `objectName`'s definition: it names the codes an Enter may match whole, such as the email. */
-  targetSchema?: SoleFitTarget | null;
+  /** `objectName`'s definition: its label, and the codes an Enter may match whole, such as the email. */
+  targetSchema?: (SoleFitTarget & { label?: string }) | null;
   /** That definition is still being read: an Enter on a typed text waits for it. */
   targetSchemaPending?: boolean;
   /** The field takes no value now: an Enter on a typed text chooses nobody. */
@@ -148,6 +149,8 @@ export interface PeoplePickerProps {
 
 const DEFAULT_PAGE_SIZE = 25;
 const SKELETON_ROWS = 6;
+/** Where the tray reads the name of a held person who has no record. */
+const UNREAD_NAME = '$unread';
 
 export function PeoplePicker({
   open,
@@ -178,6 +181,7 @@ export function PeoplePicker({
   disabled = false,
 }: PeoplePickerProps) {
   const { t } = useFieldTranslation();
+  const { objectLabel } = useSafeFieldLabel();
   const isMobile = useIsMobile();
 
   const baseFilter = useMemo<Record<string, any> | undefined>(() => {
@@ -352,7 +356,7 @@ export function PeoplePicker({
     expand: effectiveExpand,
   });
 
-  // Tray hydration reads the value leg only — a recents hit must never stand in
+  // What a held person is drawn from: the value leg only — a recents hit must never stand in
   // for a value the value query did not return.
   const recordsById = useMemo(() => {
     const m = new Map<string, any>();
@@ -360,63 +364,65 @@ export function PeoplePicker({
     return m;
   }, [valueQuery.records, idField]);
 
-  // --- selection state (full records so the tray can show avatar + name) ---
-  const [selectedRecords, setSelectedRecords] = useState<any[]>([]);
+  // --- selection state ---
+  // The ids are the selection, taken from the value as it was given. A record
+  // is looked up for what is drawn and never decides what is held: a person who
+  // was deleted, or whom this user may not read, has none, and neither has
+  // anyone while the read is out or after it failed. Each of them stays in the
+  // value until they are taken out (objectstack#47733).
+  const [selectedKeys, setSelectedKeys] = useState<any[]>([]);
+  const [pickedById, setPickedById] = useState<ReadonlyMap<string, any>>(() => new Map());
   const [seeded, setSeeded] = useState(false);
-  // On open, valueQuery.loading is still false for one render (its fetch is
-  // kicked off in an effect that runs after this one), so an eager seed would
-  // read an empty recordsById, seed nothing, and lock — wiping an existing
-  // selection on confirm. Only seed after we've observed the fetch start.
-  const sawSeedLoadingRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
       setSeeded(false);
-      sawSeedLoadingRef.current = false;
-      setSelectedRecords([]);
+      setSelectedKeys([]);
+      setPickedById(new Map());
     }
   }, [open]);
 
-  // Seed the tray from the current value once its records resolve (once per open).
+  // Once per open.
   useEffect(() => {
     if (!open || seeded) return;
-    if (valueIds.length === 0) {
-      setSeeded(true);
-      return;
-    }
-    if (valueQuery.loading) {
-      sawSeedLoadingRef.current = true;
-      return;
-    }
-    // The seed fetch hasn't started yet this open — wait for it before locking.
-    if (!sawSeedLoadingRef.current) return;
-    const held = valueIds.map(id => recordsById.get(String(id))).filter(Boolean);
-    setSelectedRecords(held);
+    setSelectedKeys(valueIds.filter(id => id != null && id !== ''));
     setSeeded(true);
-  }, [open, seeded, valueIds, valueQuery.loading, recordsById]);
+  }, [open, seeded, valueIds]);
 
-  const selectedIds = useMemo(
-    () => new Set(selectedRecords.map(r => String(getPersonId(r, idField)))),
-    [selectedRecords, idField],
+  const recordOf = useCallback(
+    (id: any) => recordsById.get(String(id)) ?? pickedById.get(String(id)),
+    [recordsById, pickedById],
   );
+
+  const selectedIds = useMemo(() => new Set(selectedKeys.map(String)), [selectedKeys]);
 
   const commit = useCallback(
     (ids: any[], records: any[]) => {
       onSelect(multiple ? ids : (ids[0] ?? null));
       onSelectRecords?.(records);
-      ids.forEach(id => pushRecentLookupId(objectName, id, perms.userId));
+      records.forEach(r => pushRecentLookupId(objectName, getPersonId(r, idField), perms.userId));
       onOpenChange(false);
     },
-    [multiple, objectName, onSelect, onSelectRecords, onOpenChange, perms.userId],
+    [multiple, objectName, idField, onSelect, onSelectRecords, onOpenChange, perms.userId],
   );
 
   // Inline mode has no confirm step — push the value out on every change.
   const commitLive = useCallback(
-    (records: any[]) => {
-      onSelect(records.map(r => getPersonId(r, idField)));
+    (ids: any[], records: any[]) => {
+      onSelect(ids);
       onSelectRecords?.(records);
     },
-    [onSelect, onSelectRecords, idField],
+    [onSelect, onSelectRecords],
+  );
+
+  const handleRemove = useCallback(
+    (id: any) => {
+      const key = String(id);
+      const next = selectedKeys.filter(k => String(k) !== key);
+      setSelectedKeys(next);
+      if (inline) commitLive(next, next.map(recordOf).filter(Boolean));
+    },
+    [selectedKeys, inline, commitLive, recordOf],
   );
 
   const handleRowSelect = useCallback(
@@ -427,34 +433,37 @@ export function PeoplePicker({
         return;
       }
       const key = String(id);
-      const exists = selectedRecords.some(r => String(getPersonId(r, idField)) === key);
-      const next = exists
-        ? selectedRecords.filter(r => String(getPersonId(r, idField)) !== key)
-        : [...selectedRecords, record];
-      setSelectedRecords(next);
+      if (selectedIds.has(key)) {
+        handleRemove(id);
+        return;
+      }
+      const next = [...selectedKeys, id];
+      setSelectedKeys(next);
+      setPickedById(prev => new Map(prev).set(key, record));
       // Inline: commit live (chips live in the field), stay open for more.
       // Modal: stage in the tray until Confirm.
       if (inline) {
-        if (!exists) pushRecentLookupId(objectName, id, perms.userId);
-        commitLive(next);
+        pushRecentLookupId(objectName, id, perms.userId);
+        commitLive(next, [...selectedKeys.map(recordOf).filter(Boolean), record]);
       }
     },
-    [multiple, idField, commit, selectedRecords, inline, objectName, commitLive, perms.userId],
-  );
-
-  const handleRemove = useCallback(
-    (id: any) => {
-      const key = String(id);
-      const next = selectedRecords.filter(r => String(getPersonId(r, idField)) !== key);
-      setSelectedRecords(next);
-      if (inline) commitLive(next);
-    },
-    [idField, selectedRecords, inline, commitLive],
+    [multiple, idField, commit, selectedIds, selectedKeys, handleRemove, recordOf, inline, objectName, commitLive, perms.userId],
   );
 
   const handleConfirm = useCallback(() => {
-    commit(selectedRecords.map(r => getPersonId(r, idField)), selectedRecords);
-  }, [commit, selectedRecords, idField]);
+    commit(selectedKeys, selectedKeys.map(recordOf).filter(Boolean));
+  }, [commit, selectedKeys, recordOf]);
+
+  // A held person with no record, in the lookup field's words for one
+  // (objectstack#42936) and never by the id: an answered read says what the
+  // list cell says; a failed one claims nothing about access.
+  const unreadLabel = valueQuery.loading
+    ? t('lookup.loading')
+    : valueQuery.error
+      ? t('grid.recordUnavailable', {
+          object: targetSchema?.label || objectLabel({ name: objectName, label: objectName }),
+        })
+      : t('detail.restrictedLookupReference');
 
   const hasSearch = query.search.trim().length > 0;
 
@@ -536,8 +545,9 @@ export function PeoplePicker({
       enteredText.current = null;
       return;
     }
-    // A pick adds to the selection, so it also waits until the held people are in it.
-    if (multiple && !seeded) return;
+    // A pick hands the host the records of everyone selected, so it also waits
+    // until the held people are read.
+    if (multiple && (!seeded || valueQuery.loading)) return;
     if (query.loading || query.answeredSearch !== query.search || targetSchemaPending) return;
     enteredText.current = null;
     const fit = soleFit(
@@ -583,9 +593,9 @@ export function PeoplePicker({
       e.key === 'Backspace' &&
       query.search.length === 0 &&
       multiple &&
-      selectedRecords.length > 0
+      selectedKeys.length > 0
     ) {
-      handleRemove(getPersonId(selectedRecords[selectedRecords.length - 1], idField));
+      handleRemove(selectedKeys[selectedKeys.length - 1]);
     }
   };
 
@@ -729,15 +739,15 @@ export function PeoplePicker({
       {multiple && !inline && (
         <>
           <SelectionTray
-            records={selectedRecords}
+            records={selectedKeys.map(id => recordOf(id) ?? { [idField]: id, [UNREAD_NAME]: unreadLabel })}
             onRemove={handleRemove}
-            onClear={() => setSelectedRecords([])}
+            onClear={() => setSelectedKeys([])}
             clearLabel={t('lookup.clear')}
             displayField={displayField}
-            nameFields={readableNameFields}
+            nameFields={[UNREAD_NAME, ...readableNameFields]}
             avatarField={readableAvatarField}
             idField={idField}
-            label={t('table.selected', { count: selectedRecords.length })}
+            label={t('table.selected', { count: selectedKeys.length })}
             className={cn('border-t pt-3')}
           />
           <div className="flex justify-end gap-2">

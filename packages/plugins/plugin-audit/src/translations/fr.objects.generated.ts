@@ -149,7 +149,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "Type",
-        help: "Type d’activité. Les options déclarées sont l’ensemble INTÉGRÉ de la plateforme d’un vocabulaire ouvert, pas une énumération fermée : les auteurs de métadonnées peuvent ajouter leurs propres valeurs (canal prévu : `activityMilestones[].type`, ADR-0052 §5b.2), et une valeur non déclarée est stockée telle quelle au lieu d’être rejetée. Les consommateurs doivent afficher une valeur inconnue au lieu de supposer cette liste exhaustive : le vocabulaire est ouvert par décision, ce n’est pas une lacune en attente de contrôle.",
+        help: "Le type d’activité. Les options sont les types intégrés ; les applications peuvent ajouter les leurs, enregistrés tels quels.",
         options: {
           created: "créé",
           updated: "modifié",
@@ -219,7 +219,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "Clé de jalon",
-        help: "Pour un jalon d’activité déclenché, une clé unique, triée et jointe par des virgules, de chaque champ que la déclaration activityMilestones de l’objet surveillait au déclenchement ; NULL pour toute autre ligne. Apposée par la plateforme à l’écriture et jamais servie : la règle de lecture la compare à la déclaration actuelle."
+        help: "Seulement pour une activité de jalon : les champs que le jalon surveillait au déclenchement, en une seule liste triée. Vide pour toutes les autres activités. La plateforme le remplit pour décider qui peut lire l’activité et ne le renvoie jamais."
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "Commentaire",
     pluralLabel: "Commentaires",
-    description: "Commentaires en fil rattachés aux enregistrements via thread_id",
+    description: "Commentaires sur les enregistrements, regroupés en fils de discussion.",
     fields: {
       id: {
         label: "ID du commentaire"
@@ -320,7 +320,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "Commentaire",
-        help: "L’identifiant du sys_comment visé par cette réaction. La réaction est lisible exactement quand ce commentaire l’est."
+        help: "Le commentaire visé par cette réaction. Seules les personnes qui peuvent lire ce commentaire peuvent lire la réaction."
       },
       emoji: {
         label: "Emoji",

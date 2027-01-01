@@ -40,6 +40,9 @@
  *    the object's served definition and with its packaged base
  *    (`packagedBase`, {@link ReaderObjectSource}), so a renamed packaged
  *    object reads its rename, never the bundle's translation of its old label;
+ *  - [#46600] its fields' by the same call, over the served fields and with what
+ *    each package wrote of them (`ReaderTranslation.forObject`), so a request's
+ *    `payload_labels` name a field as the record page does;
  *  - the position's by `translatePosition`, as `GET /meta/position` serves it;
  *  - the flow's by `translateFlow`, the translator the flow runner names a
  *    flow by. `/meta` serves a flow document untranslated (`translateFlow` is
@@ -174,6 +177,11 @@ export interface ReaderLabels {
   /** An approver group's name, for the group as the flow writes it. */
   groupLabel(flowName: string, nodeId: string, group: string): string | undefined;
   objectLabel(objectName: string): string | undefined;
+  /**
+   * [#46600] Field key → label of an object's fields, as `GET /meta/object`
+   * serves them: translated where a pack does, as authored where none does.
+   */
+  fieldLabels(objectName: string): Readonly<Record<string, string>> | undefined;
   /** [#35418] A position's label, `positions.<name>.label`. */
   positionLabel(positionName: string): string | undefined;
   /**
@@ -394,11 +402,38 @@ export function readerLabelsFor(
           ...(packagedBase !== undefined ? { packagedBase } : {}),
         }).label;
       }));
+  const fieldLabelsOf = new Map<string, Readonly<Record<string, string>> | undefined>();
+  const fieldLabels = (objectName: string): Readonly<Record<string, string>> | undefined => {
+    if (!fieldLabelsOf.has(objectName)) fieldLabelsOf.set(objectName, readFieldLabels(objectName));
+    return fieldLabelsOf.get(objectName);
+  };
+  /** The object's served fields, translated with what each package wrote of them (`forObject`). */
+  const readFieldLabels = (objectName: string): Readonly<Record<string, string>> | undefined => {
+    const def = servedObjectDef(objects, objectName);
+    const fields = def?.fields;
+    if (!fields || typeof fields !== 'object') return undefined;
+    try {
+      translation ??= { value: readerTranslation(service, locale) };
+      if (!translation.value) return undefined;
+      const { bundle, options } = translation.value.forObject(objects?.registry, objectName, def);
+      const doc: ObjectLike = { name: objectName, fields: fields as ObjectLike['fields'] };
+      const out: Record<string, string> = {};
+      for (const [key, field] of Object.entries(translateObject(doc, bundle, options).fields ?? {})) {
+        const label = labelText((field as { label?: unknown } | null)?.label);
+        if (label !== undefined) out[key] = label;
+      }
+      return out;
+    } catch {
+      // A misbehaving i18n service must not fail the read: the authored labels stand.
+      return undefined;
+    }
+  };
   return {
     flowLabel,
     stepLabel,
     groupLabel,
     objectLabel,
+    fieldLabels,
     positionLabel,
     queueLabel,
     sentence: (key, params) => render(key, params),

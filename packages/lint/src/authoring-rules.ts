@@ -4241,6 +4241,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // snapshot carries `objects` as context (`validateFormLayout` above reads it
   // the same way), and a position whose single bound object it does not carry
   // is not judged.
+  //
+  // [#41514] The same two ids also read an object's own `uiReadonlyWhen` as
+  // `parent.F`, an `object-form` block's `sections[]` predicates, a grid's own
+  // `data.object` binding, and an object's own `listViews`. No new door.
   {
     name: 'validateValidationRuleOptionLabels',
     tier: 'gating',

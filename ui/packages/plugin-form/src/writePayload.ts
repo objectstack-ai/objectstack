@@ -21,6 +21,7 @@ import { withClearedPointerObjects } from './recordPointerPair';
 import { withRequiredRecordId } from './requiredRecordId';
 import { isCreateFormMode, omitServerResolvedDefaults } from './schemaDefaults';
 import type { FieldWriteGate } from './fieldWriteGate';
+import { formFilesAsStored } from './formFiles';
 
 /** The column that names the company of a record (`SystemFieldName.OWNING_COMPANY_ID`). */
 export const OWNING_COMPANY_FIELD = 'owning_company_id';
@@ -87,6 +88,9 @@ export interface FormWritePayloads {
  * The ONE outbound sequence of a record form: what a save writes, built from
  * the values the form collected (objectui#10563).
  *
+ * 0. `formFilesAsStored` turns the files the form read back into the ids the
+ *    server stores, in the values and in the record they are diffed against
+ *    (objectstack#47744).
  * 1. `sanitizeFormData` drops what a form never writes — server-owned columns
  *    (objectui#10108), computed / formula / read-only columns, keys the object
  *    does not declare, and every field the caller's field-level security
@@ -122,10 +126,11 @@ export interface FormWritePayloads {
  * field-level verdict still apply, because neither needs a definition.
  */
 export function formWritePayload(
-  values: Record<string, unknown>,
+  formValues: Record<string, unknown>,
   form: FormWriteTarget,
-  { objectSchema, canEdit, snapshot, createBaseline }: FormWriteSources,
+  { objectSchema, canEdit, snapshot: readSnapshot, createBaseline }: FormWriteSources,
 ): FormWritePayloads {
+  const { values, snapshot } = formFilesAsStored(formValues, readSnapshot, objectSchema?.fields, form.customFields);
   const hasInlineMembers = Array.isArray(form.customFields) && form.customFields.length > 0;
   const definition = hasInlineMembers ? null : objectSchema;
   let payload: Record<string, unknown> = sanitizeFormData(values, definition, { canEdit });

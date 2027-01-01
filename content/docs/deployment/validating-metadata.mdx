@@ -240,7 +240,7 @@ it is published.
 | `object-master-detail-form` | `details[].relationshipField`, when the form edits a record (`mode: 'edit'` with a `recordId`) | every other field, and `details[].relationshipField` when the form creates |
 | `object-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
 | `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
-| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
+| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` with `userFilters.element: 'tabs'` | `userFilters.fields`, a column's `summary.field` and `prefix.field`, and a tab filter with any other `userFilters.element`, or none, because no tabs are drawn |
 | An app page's `record` | `filter` | none |
 
 A `sort` and a `dataSource.filter` are checked too:
@@ -661,6 +661,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 |---|---|---|---|---|
 | Protocol schema (Zod) | ✓ | ✓ | — | ✓ |
 | CEL / predicate validation | ✓ | ✓ | ✓ | ✓ᶠᵃᶜʰᵒˣᵒᵛᵖ |
+| Option labels in conditions — a condition that compares a choice field with an option's label, where the record holds the option's value: in a validation rule (`validation-condition-option-label`), a field rule (`field-rule-option-label`), a rule that draws the screen (`display-rule-option-label`) or a list's row formatting (`conditional-formatting-option-label`). A `form` write is judged too | ✓ | ✓ | ✓ | ✓ᵒᵒˣᵛᵖ |
 | List-view navigation modes | ✓ | ✓ | ✓ | — |
 | Zod-valid but functionally inert declarations — a `summary` with no operations, a managed object advertising an API method its affordances refuse | ✓ | ✓ | ✓ | ✓ᵒ |
 | Retired object title template — an object that declares `titleFormat`, retired for `nameField` (`title-format-retired`) | ✓ | ✓ | ✓ | ✓ᵒ |
