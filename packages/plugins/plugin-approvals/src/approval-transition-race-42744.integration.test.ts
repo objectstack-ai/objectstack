@@ -916,6 +916,28 @@ for (const { dialect, config } of RETURNED_CELLS) {
       });
     }
 
+    it('while a resubmit is carried out, the operator\'s continue gets 409 and writes nothing; after ten minutes it reads the request as before', async () => {
+      const req = await returned();
+      const stop = gate.hold(afterTheClaim);
+      const resubmit = answered(DOORS['the submitter resubmits'](req.request));
+      await Promise.race([stop.at, resubmit]);
+      const row = async () => ((await ql.find('sys_approval_request', { where: { id: req.request }, context: SYS })) as any[])[0];
+      const marked = await row();
+      const goOn = (minutes: number) => answered(later(minutes).continueRestoredRun(req.request, { requestedBy: 'operator' }));
+
+      expect(await goOn(9)).toEqual({ ok: false, message: expect.stringMatching(/^INVALID_STATE: this request is already being resubmitted/) });
+      // No action on the request yet, so past the mark there is no outcome to continue with.
+      const past = await goOn(11);
+      expect(past).toEqual({ ok: false, message: expect.not.stringContaining('already being resubmitted') });
+      expect(await row()).toEqual(marked);
+      expect(await told(req)).toMatchObject({ request: 'returned', run: 'paused', timeline: ['revise'] });
+
+      // The resubmit it met still takes effect.
+      stop.release();
+      expect(await resubmit).toMatchObject({ ok: true, value: { resumed: true } });
+      expect(await told(req)).toMatchObject(RESUBMITTED);
+    });
+
     it('a resubmit takes off its own mark, and never a later one', async () => {
       const req = await returned();
       const host = { engine: gate.engine, systemContext: SYS };

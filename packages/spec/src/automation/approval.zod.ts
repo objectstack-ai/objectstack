@@ -1133,7 +1133,8 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    * - **Not {@link ApprovalEscalation.notifySubmitter}**, which is about a
    *   missed deadline and also covers the escalation's own automatic decision.
    *
-   * Read by `plugin-approvals` (`ApprovalNotifier.notifyDecisionOutcome`).
+   * Read by `plugin-approvals`: `ApprovalNotifier.notifyDecisionOutcome`, and
+   * `ApprovalService.sendBack` for the rejection past `maxRevisions`.
    */
   outcomeNotice: z.enum(['platform', 'flow', 'flow_on_approve', 'flow_on_reject']).default('platform').describe(
     'Who tells the person who submitted the request how it ended. By default the platform tells them, in their '

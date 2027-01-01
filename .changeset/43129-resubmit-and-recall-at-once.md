@@ -1,5 +1,6 @@
 ---
 '@objectstack/plugin-approvals': patch
+'@objectstack/spec': patch
 ---
 
 fix(approvals)!: a resubmit holds the request it sends back into review, and the rejection at the revision limit follows `outcomeNotice`
@@ -13,5 +14,6 @@ Skills-docs: none — no published skill describes two calls at once, the revisi
 - `sys_approval_request` has a new nullable column, `resubmitting_since`, which the schema sync adds. It is set while a resubmit is being carried out and is empty otherwise.
 - If the server stops in the middle of a resubmit, the request takes a resubmit or a recall again ten minutes later.
 - An approval step with `outcomeNotice: 'flow'` or `'flow_on_reject'` no longer sends the platform's "Approval auto-rejected" notice when a request is rejected because it was sent back too often (`maxRevisions`). The flow's own notice is the only one. With the default, the platform's notice goes out as before.
+- `@objectstack/spec`: the comments on `outcomeNotice`, `resubmit` and `recall` say so. No schema changes.
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a call that arrives while another call is carrying out a resubmit of the same request -->

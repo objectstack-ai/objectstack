@@ -1149,7 +1149,6 @@ What to know before you set it:
   edge the flow run fails and the approver's answer says so (`RESUME_FAILED`);
   the decision stands. With a fault edge the flow goes on, so put a second
   `notify` node on that edge if the notice matters.
-
 - **A rejection because the request was sent back too often** (`maxRevisions`)
   counts as a rejection: with `flow` or `flow_on_reject` the platform's "Approval
   auto-rejected" notice is not sent.
