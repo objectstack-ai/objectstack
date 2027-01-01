@@ -10,8 +10,8 @@
  * left them out. A page component `visibleWhen` calling a function the CEL
  * environment does not register (`totallyBogusFn(1)`) was refused by
  * `os validate`, `os build` and `os lint`, and saved clean through Studio,
- * REST `/meta/page` and MCP. At render the predicate faults, the visibility
- * fallback is `true`, and the component renders unconditionally.
+ * REST `/meta/page` and MCP. At render the predicate faults and the console
+ * hides the component from every viewer.
  *
  * ## The crossing
  *

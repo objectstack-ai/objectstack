@@ -208,7 +208,7 @@ describe('#28726 — an app nav `visible` over the CEL parse budget is refused a
     expect(f!.hint).not.toContain('record.');
   });
 
-  it('a page `visibleWhen` of the same size keeps its own finding, unchanged (falls open, record-rooted remedy)', () => {
+  it('a page `visibleWhen` of the same size keeps its own finding (the component is hidden, record-rooted remedy)', () => {
     const page = {
       name: 'qa_page',
       label: 'QA',
@@ -217,7 +217,7 @@ describe('#28726 — an app nav `visible` over the CEL parse budget is refused a
     };
     const errs = overBudget(runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: [] } }).errors);
     expect(errs).toHaveLength(1);
-    expect(errs[0]!.message).toContain('always renders');
+    expect(errs[0]!.message).toContain('the component is hidden from every viewer');
     expect(errs[0]!.hint).toContain('record.f in');
   });
 });

@@ -133,6 +133,9 @@
  * #5149 reason the whole family is about: eval faults, `evalFieldPredicate`
  * returns its fallback, the visibility fallback is `true`, and the element
  * renders unconditionally, pixel-identical to one carrying no predicate.
+ * (Still so on a form section or field. A page component with a faulting
+ * predicate is HIDDEN from every viewer since objectui#13299; measured in the
+ * console for #46879.)
  *
  * Maintainer ruling (#6253, 2026-08-07): **blocking error**, at the same
  * severity every other predicate surface already applies to a syntax fault. No
@@ -348,7 +351,7 @@
  * lowers; every `dyn` predicate; `type(record.x) == string`; the #16118 mask, which stays load-bearing so a
  * refused `has(status)` yields ONE finding (this one) and `has(status) &&
  * status == 'x'` keeps its bare-identifier finding on the unwrapped occurrence;
- * the render-side fail-open (ADR-0137 D3).
+ * what the console draws on a fault.
  *
  * ## Type faults — point 2 of §Function existence, revised (#46879)
  *
@@ -373,7 +376,7 @@
  *
  * `visibility-bare-identifier` exists because #5149 Repro 1 measured a predicate
  * written with bare field names (`status == 'active'`) passing **every** gate the
- * platform has and then failing OPEN in the console: the identifier resolves to
+ * platform has and then failing OPEN on a form in the console: the identifier resolves to
  * nothing, `evalFieldPredicate` returns its `fallback`, and for visibility that
  * fallback is `true` — so a predicate that never works is pixel-identical to no
  * predicate at all. The maintainer's 2026-08-06 ruling on #5149 kept fail-open
@@ -565,8 +568,8 @@
  * (`usePageVariableBinding`, by a declaration's `source`) and the dashboard
  * filter bar (its own declared filters) — write declared names. So a member
  * of `page` that no `variables[].name` declares is never present: the read
- * faults and the element renders unconditionally, exactly the fail-open the
- * other gating ids here exist to refuse. `visibility-page-variable-undeclared`
+ * faults and the component is hidden from every viewer, with nothing said to its
+ * author. `visibility-page-variable-undeclared`
  * refuses it, located at the component, naming the first such read.
  *
  * Judged from the same AST the `has()` check reads (no second parse), on page
@@ -864,17 +867,19 @@ function quoteSource(source: string): string {
 }
 
 /**
- * [#22161] What a predicate that can never evaluate does on a view/page surface,
- * as the one clause each verdict below ends with. Why the console falls OPEN —
- * and that failing open is its settled behaviour — is each rule id's
- * `os explain` entry (`rule-explanations.ts`).
+ * [#22161] What a predicate that can never evaluate does, as the one clause each
+ * verdict below ends with. The console falls OPEN on a form section or field and
+ * CLOSED on a page component (#46879, measured in the console); each rule id's
+ * `os explain` entry (`rule-explanations.ts`) says so.
  */
 const NEVER_EVALUATES = 'so it never evaluates and the element always renders';
+const NEVER_EVALUATES_ON_PAGE = 'so it never evaluates and the component is hidden from every viewer';
 
 /**
  * [#28663] What a syntax verdict says depends on the surface it is read on, in
  * exactly two places: what a faulting predicate DOES there, and the example the
- * remedy line spells. A view/page element falls open (it renders); an app
+ * remedy line spells. A form element falls open (it renders); a page component
+ * falls closed, and so does an app
  * navigation entry falls closed — the console's nav gate hides the entry from
  * every viewer — and binds no `record`, so a `record.`-rooted example would
  * prescribe a read that resolves to nothing there.
@@ -904,6 +909,9 @@ const ELEMENT_SURFACE: SyntaxSurface = {
     `Make the predicate smaller: collapse an \`||\` chain into \`${root}.f in ['a', 'b', …]\`, or precompute ` +
     'the heavy part into a formula/rollup field on the object and test that one field',
 };
+
+/** The same remedies on a page component, which the console hides on a fault. */
+const PAGE_SURFACE: SyntaxSurface = { ...ELEMENT_SURFACE, consequence: NEVER_EVALUATES_ON_PAGE };
 
 const NAV_SURFACE: SyntaxSurface = {
   consequence: 'so it never evaluates and the entry is hidden from every viewer',
@@ -1483,13 +1491,13 @@ const CANONICAL_ROOT_BY_LAYER: Record<VisibilityLayer, string> = {
  */
 const MISLAYER_BY_LAYER: Record<
   VisibilityLayer,
-  { forbiddenRoot: string; message: string; hint: string }
+  { forbiddenRoot: string; message: (outcome: string) => string; hint: string }
 > = {
   runtime: {
     forbiddenRoot: 'data',
-    message:
+    message: (outcome) =>
       'visibility predicate is rooted at `data.`, the root a metadata-editing form binds, so on ' +
-      'this runtime view/page surface it never matches and the element always renders',
+      `this runtime view/page surface it never matches and ${outcome}`,
     hint:
       'Runtime record surfaces bind `record` + `current_user` (pages also ' +
       "expose `page.<var>`, and `data` on and inside an element with an `api` data source). " +
@@ -1497,9 +1505,9 @@ const MISLAYER_BY_LAYER: Record<
   },
   metadata: {
     forbiddenRoot: 'record',
-    message:
+    message: (outcome) =>
       'visibility predicate is rooted at `record.`, the root a runtime view/page surface binds, so ' +
-      'on this metadata-editing form it never matches and the element always renders',
+      `on this metadata-editing form it never matches and ${outcome}`,
     hint:
       'Metadata-editing forms bind `data` (the row under edit). Use e.g. ' +
       "`data.type == 'grid'` instead of `record.type == 'grid'`.",
@@ -1578,6 +1586,9 @@ function checkElement(
   const refusal = source ? celRefusal(source) : null;
   const ast = source && !refusal ? parseCelToAst(source) : null;
   const rule = MISLAYER_BY_LAYER[layer];
+  const onPage = subject.surface === 'page';
+  const outcome = onPage ? 'the component is hidden from every viewer' : 'the element always renders';
+  const surface = onPage ? PAGE_SURFACE : ELEMENT_SURFACE;
   // [#45680] `data` is bound here when an `api` data source binds it — see the
   // module note, §`data` under an `api` data source.
   const bound = bindsApiData && rule.forbiddenRoot === 'data';
@@ -1587,7 +1598,7 @@ function checkElement(
       rule: VISIBILITY_ROOT_MISLAYERED,
       where,
       path,
-      message: rule.message,
+      message: rule.message(outcome),
       hint: rule.hint,
       // `root` selects the sentence: `data` on a runtime surface, `record` on
       // a metadata-editing form.
@@ -1598,17 +1609,17 @@ function checkElement(
   // (2) #6253 — the canonical CEL front end refuses the source outright. GATES,
   // at the severity every other predicate surface already applies to a syntax
   // fault (ADR-0032 via `validateExpression`); this surface is the one that had
-  // no such gate, so a `===` shipped clean and then failed OPEN in the console.
+  // no such gate, so a `===` shipped clean and then never evaluated in the console.
   //
   // #7217 splits the refusal in two — same verdict, two different edits. A
   // predicate that is flawless CEL and merely over a `DEFAULT_LIMITS` bound gets
   // a SIZE finding under its own id; only a genuine dialect/syntax fault keeps
   // the wording (and the id) #6253 shipped.
   if (source && refusal?.kind === 'bounds') {
-    findings.push(overBudgetFinding(refusal, where, path, ELEMENT_SURFACE, CANONICAL_ROOT_BY_LAYER[layer]));
+    findings.push(overBudgetFinding(refusal, where, path, surface, CANONICAL_ROOT_BY_LAYER[layer]));
   }
   if (source && refusal?.kind === 'syntax') {
-    findings.push(syntaxFinding(source, refusal, where, path, ELEMENT_SURFACE));
+    findings.push(syntaxFinding(source, refusal, where, path, surface));
   }
 
   // (3) #13594 — the predicate calls a function the CEL environment does not
@@ -1651,11 +1662,11 @@ function checkElement(
       // are in the comment above and in the module note, where the reader who
       // CAN resolve them is.
       // [#22161] One verdict sentence: the name, the engine's own wording, and
-      // both surfaces' outcome. Why a view/page fails open and an action fails
-      // closed is this id's `os explain` entry.
+      // this surface's outcome. What the other surfaces do is this id's
+      // `os explain` entry.
       message:
         `visibility predicate calls unregistered \`${unknownCall.name}\` (${unknownCall.detail}), ` +
-        `so view/page elements always render and actions hide for everyone`,
+        surface.consequence,
       // [#22161] One remedy line that still names the NAME fault (the
       // dialect prescription cannot succeed here); why re-spelling will not
       // fix it is `os explain visibility-predicate-unknown-function`.
@@ -1668,7 +1679,7 @@ function checkElement(
   // (3b) #25281 — a `has()` whose argument is not a `.` field selection. GATES,
   // by ruling 6351260886, quoted in the module note's §`has()` argument shape:
   // the engine refuses the call (`has() invalid argument`) whatever the data,
-  // so the predicate never evaluates and the console falls open. Reached only
+  // so the predicate never evaluates. Reached only
   // when the front end ACCEPTED the source, like (3).
   //
   // Independent of (3) and (4), for the reason (3) gives: a different token,
@@ -1689,7 +1700,7 @@ function checkElement(
       // The engine's own wording, quoted; no tracker id (`check:doc-authoring`).
       message:
         `visibility predicate passes \`${quoteSource(refusedHas.argument)}\` to \`has()\`, which takes only a ` +
-        `field selection (has() invalid argument), ${NEVER_EVALUATES}`,
+        `field selection (has() invalid argument), ${surface.consequence}`,
       // One remedy line, the spelling the CEL definition admits; why the
       // engine refuses the shape is `os explain visibility-predicate-has-argument`.
       hint: hasArgumentHint(refusedHas, CANONICAL_ROOT_BY_LAYER[layer]),
@@ -1698,8 +1709,7 @@ function checkElement(
 
   // (3d) #46879 — the engine refuses the source for its types on every
   // evaluation. GATES, by ruling 8281038699 (module note §Type faults). Only the
-  // `type` kind: (3) and (3b) own the other two, with their own remedies. A
-  // faulting page component is withheld; a faulting form predicate falls open.
+  // `type` kind: (3) and (3b) own the other two, with their own remedies.
   const engineSays = source && !refusal ? engineRefusal(source) : null;
   if (engineSays?.kind === 'type') {
     const root = CANONICAL_ROOT_BY_LAYER[layer];
@@ -1707,7 +1717,7 @@ function checkElement(
       engineSays,
       where,
       path,
-      subject.surface === 'page' ? 'so it never evaluates and the component is hidden from every viewer' : NEVER_EVALUATES,
+      surface.consequence,
       `${root}.status == 'open'`,
       root,
     ));
@@ -1715,7 +1725,7 @@ function checkElement(
 
   // (3c) #28725 — a page component reading a `page.NAME` the page does not
   // declare. GATES: `page` binds the declared variables and nothing else, so
-  // the read faults and the element renders (module note §A `page.NAME` the
+  // the read faults and the component is hidden (module note §A `page.NAME` the
   // page does not declare). Only on a page component — the one caller that
   // passes the page's declared names — and only on a source the front end
   // accepted, from the AST (3b) already holds.
@@ -1728,7 +1738,7 @@ function checkElement(
       path,
       message:
         `visibility predicate reads \`page.${undeclaredRead}\`, but this page declares no variable ` +
-        `\`${undeclaredRead}\`, so the read never resolves and the element always renders`,
+        `\`${undeclaredRead}\`, so the read never resolves and ${outcome}`,
       hint:
         `Declare it in the page's \`variables\` (\`{ name: '${undeclaredRead}', type: … }\`), or read a ` +
         'variable the page declares',
@@ -1762,8 +1772,7 @@ function checkElement(
     if (unbound?.rooted) {
       // [#22212] The same failure through a namespace: `foo.x` resolves to
       // nothing exactly as bare `x` does, because nothing on any layer binds
-      // `foo` — the engine answers `Unknown variable: foo` and the console falls
-      // open. Same id, same gate; only the sentence and the fix differ, since
+      // `foo` — the engine answers `Unknown variable: foo`. Same id, same gate; only the sentence and the fix differ, since
       // the author DID write a namespace, just not one that exists.
       const root = CANONICAL_ROOT_BY_LAYER[layer];
       findings.push({
@@ -1773,7 +1782,7 @@ function checkElement(
         path,
         message:
           `visibility predicate reads through \`${unbound.name}.\`, a namespace this surface does not ` +
-          `bind, ${NEVER_EVALUATES}`,
+          `bind, ${surface.consequence}`,
         // [#22161] One remedy line; which namespaces each surface binds is
         // `os explain visibility-bare-identifier`.
         hint:
@@ -1790,7 +1799,7 @@ function checkElement(
         path,
         message:
           `visibility predicate references \`${bare}\` as a bare identifier, which resolves to ` +
-          `nothing on this surface, ${NEVER_EVALUATES}`,
+          `nothing on this surface, ${surface.consequence}`,
         // [#22161] One remedy line; which namespaces each surface binds is
         // `os explain visibility-bare-identifier`.
         hint: `Write \`${root}.${bare}\` instead of \`${bare}\``,

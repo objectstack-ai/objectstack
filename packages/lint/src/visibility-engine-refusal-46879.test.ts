@@ -138,6 +138,22 @@ describe('#46879 — so is a `visibleWhen` on a page component, a form section o
     },
   );
 
+  // What the console draws on a fault, measured in a browser: the page component
+  // is hidden, the form section and field are shown. Every verdict says so.
+  const VERDICTS = ['1 === 1', '1 + "x" > 2', 'nope(1) > 2', 'has(status)', "status == 'a'", "foo.x == 'a'", "data.x == 'a'"];
+  it.each(BODIES.flatMap(([site, type, body, , says]) => VERDICTS.map((source) => [source, site, type, body, says] as const)))(
+    'every finding for %s on %s says what the console does there',
+    (source, _site, type, body, says) => {
+      const { errors, advisories } = runRuntimeAuthoringRules({ type, item: body(source), context: { objects: [] } });
+      const messages = visibility([...errors, ...advisories]).map((f) => f.message);
+      expect(messages.length).toBeGreaterThan(0);
+      for (const message of messages) {
+        expect(message).toContain(says);
+        expect(message).not.toContain(says === HIDDEN ? SHOWN : HIDDEN);
+      }
+    },
+  );
+
   it('a metadata-editing form is told to read `data`, the root it binds', () => {
     const schema = { provider: 'schema', schemaId: 'field' };
     const [found] = door('form', form({ fields: [{ field: 'name', visibleWhen: 'data.?max > 1' }] }, schema));
