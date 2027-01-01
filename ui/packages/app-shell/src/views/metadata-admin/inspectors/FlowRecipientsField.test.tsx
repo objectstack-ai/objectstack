@@ -7,7 +7,7 @@
  * What is pinned:
  *   1. the stored spellings are the ones the platform reads — a CEL value
  *      envelope over `record.FIELD`, a bare user id, `team:ID`, an address, a
- *      CEL expression — and every value the picker writes passes the installed
+ *      CEL expression, `queue:NAME` — and every value the picker writes passes the installed
  *      spec's `NotifyConfigSchema` (objectui#11824: `recipients` is a value
  *      slot, so the Record field row no longer writes `{record.FIELD}`);
  *   2. reading a stored value and writing it back never rewrites it, including
@@ -31,7 +31,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NotifyConfigSchema } from '@objectstack/spec/automation';
 
@@ -142,10 +142,12 @@ describe('objectui#11788 — the stored spellings', () => {
   const CASES: Array<[string, string, string]> = [
     ['usr_ada', 'user', 'usr_ada'],
     ['team:team_ops', 'team', 'team_ops'],
+    ['queue:lead_intake', 'queue', 'lead_intake'],
     ['ops@example.com', 'email', 'ops@example.com'],
     // "Other": kept as typed.
     ['role:admin', 'custom', 'role:admin'],
     ['owner_of:ticket:t1', 'custom', 'owner_of:ticket:t1'],
+    ['queue_of:ticket:t1', 'custom', 'queue_of:ticket:t1'],
     ['user:usr_ada', 'custom', 'user:usr_ada'],
   ];
 
@@ -231,6 +233,32 @@ describe('objectui#11788 — the picker', () => {
     expect(lookup.dataset.valueField).toBe('id');
     fireEvent.click(lookup);
     expect(last()).toEqual([cel('record.owner'), 'team:team_ops']);
+  });
+
+  it('a Work queue row offers the declared queues and the organization\'s own, and commits the pick as queue:NAME (objectstack#44899)', async () => {
+    state.adapter = { find: async (object: string) => (object === 'sys_queue' ? [{ name: 'vip_desk', label: 'VIP desk' }] : []) };
+    state.metadataClient.list = async () => [{ name: 'lead_intake', label: 'Lead intake' }];
+    try {
+      const { last } = mount(['usr_ada']);
+      await userEvent.click(within(row(0)).getByRole('combobox', { name: 'Recipient type' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Work queue' }));
+      const pick = await within(row(0)).findByTestId('two-source-pick');
+      await waitFor(() => expect(within(row(0)).getByTestId('two-source-pick').dataset.mode).toBe('select'));
+      expect(row(0).textContent).toContain('Pick a work queue');
+      // The shared picker's own hint is about approvers.
+      expect(row(0).textContent).not.toMatch(/approver/);
+      expect(pick.dataset.object).toBe('sys_queue');
+      await userEvent.click(within(within(row(0)).getByTestId('two-source-pick')).getByRole('combobox'));
+      expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+        expect.stringContaining('Lead intake'),
+        expect.stringContaining('VIP desk'),
+      ]);
+      await userEvent.click(screen.getByRole('option', { name: /VIP desk/ }));
+      expect(last()).toEqual(['queue:vip_desk']);
+      expect(notifyAccepts(last())).toBe(true);
+    } finally {
+      state.metadataClient.list = async () => [];
+    }
   });
 
   it('a User row commits the picked sys_user row as its bare id', async () => {
