@@ -13,7 +13,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { withServedLabelTargets, type DimensionLabelDeps, type NotAnOptionRequest } from '../dimension-labels.js';
 import { answerReferenceValues, createReferenceValueReader, REFERENCE_VALUES_MAX } from '../filter-reference-values.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
-import type { AnalyticsService } from '../analytics-service.js';
+import { AnalyticsService } from '../analytics-service.js';
 
 const FIELDS: Record<string, Record<string, Record<string, unknown>>> = {
   expense: {
@@ -177,6 +177,59 @@ describe('[#47764] createReferenceValueReader: the name is an offer, never the j
     const answer = await read(aggregate, 'legacy', ['7', 'Seven', '8']);
     expect(aggregate.mock.calls[0][1].filter).toEqual({ id: { $in: ['7', '8'] } });
     expect(answer.idByName).toEqual(new Map([['Seven', '7']]));
+  });
+});
+
+describe('[#47764] the target\'s declared exposure is asked before it is read', () => {
+  const ask = async (enable: Record<string, unknown> | (() => never) | undefined) => {
+    const aggregate = engineOver(DEPARTMENTS);
+    const names = async (object: string) => Object.keys(FIELDS[object]);
+    const service = new AnalyticsService({
+      queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }),
+      executeAggregate: async () => [{ n: 0 }],
+      getReadableFields: names,
+      getQueryableFields: names,
+      getObjectDeclaration: (name) => {
+        if (name !== 'department') return { fields: FIELDS[name] };
+        return { enable: typeof enable === 'function' ? enable() : enable, fields: FIELDS[name] };
+      },
+      labelResolver: {
+        getObjectFields: (name) => FIELDS[name] as never,
+        fetchRecordLabels: async () => new Map(),
+        readReferenceValues: readerOver(aggregate),
+      },
+    });
+    const dataset = { name: 'expenses', label: 'Expenses', object: 'expense', dimensions: [{ name: 'unit', field: 'unit' }], measures: [{ name: 'n', aggregate: 'count' }] };
+    const runtimeFilter = { unit: { $in: ['d1', 'Sales', 'x'] } };
+    const notAnOption: NotAnOptionRequest = { filter: runtimeFilter, locale: 'en' };
+    await service.queryDataset(dataset as never, { measures: ['n'], runtimeFilter } as never, undefined, { notAnOption });
+    return { entries: notAnOption.entries, readBy: aggregate.mock.calls.map(([, { groupBy }]) => groupBy.join()) };
+  };
+
+  it.each([
+    ['apiEnabled: false, whatever the whitelist', { apiEnabled: false, apiMethods: ['get', 'list'] }],
+    ['the deny-all whitelist', { apiMethods: [] }],
+    ['a whitelist that grants list but not get', { apiMethods: ['list'] }],
+    ['a declaration that cannot be read', () => { throw new Error('store unavailable'); }],
+  ])('%s: the target is never read, no id is offered, and it is not named', async (_label, enable) => {
+    expect(await ask(enable)).toEqual({
+      entries: [{ field: 'unit', values: [{ value: 'd1' }, { value: 'Sales' }, { value: 'x' }] }],
+      readBy: [],
+    });
+  });
+
+  it('a whitelist that grants get but not list: the ids are judged, and no record is looked for by name', async () => {
+    expect(await ask({ apiMethods: ['get'] })).toEqual({
+      entries: [{ field: 'unit', values: [{ value: 'Sales' }, { value: 'x' }], reference: 'department' }],
+      readBy: ['id'],
+    });
+  });
+
+  it.each([['no enable block', undefined], ['get and list', { apiMethods: ['get', 'list'] }]])('CONTROL %s: the name offers the id', async (_label, enable) => {
+    expect(await ask(enable)).toEqual({
+      entries: [{ field: 'unit', values: [{ value: 'Sales', storedValue: 'd1' }, { value: 'x' }], reference: 'department' }],
+      readBy: ['id', 'name', 'id,name'],
+    });
   });
 });
 

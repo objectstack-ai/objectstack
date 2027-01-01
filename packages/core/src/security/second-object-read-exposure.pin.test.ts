@@ -159,6 +159,17 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'servesLabelTarget(' },
     pin: 'packages/services/service-analytics/src/__tests__/dimension-label-exposure.test.ts',
   },
+  // [#47764] The values a dataset filter compares a reference field with, read through the label face.
+  'packages/services/service-analytics/src/filter-reference-values.ts': {
+    kind: 'decided',
+    read:
+      "the dataset door's note on a filter value that is no record's id (`answerReferenceValues`: which values are ids of " +
+      'the target; then, only when the target serves `list` too, the id of the one record a value names)',
+    operation: 'get',
+    decision: { file: 'packages/services/service-analytics/src/api-exposure-door.ts', fn: 'servesLabelTarget' },
+    wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'servesLabelTarget(target, declarations, this.logger, operation)' },
+    pin: 'packages/services/service-analytics/src/__tests__/filter-reference-values.test.ts',
+  },
   'packages/core/src/utils/import-field-meta.ts': {
     kind: 'decided',
     read: "the import door's reference resolution (`resolveRef` matches a cell against the target; the export and template doors read the same map, the export's expansion decided in protocol.ts)",
@@ -841,6 +852,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
         'refuseUnservedRelationTarget',
         'relatedReadOf',
         'servesExpansionTarget',
+        'servesLabelTarget',
         'servesLabelTarget',
         'servesPayloadDisplayTarget',
         'servesReferenceTarget',

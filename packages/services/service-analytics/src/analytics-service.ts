@@ -2127,8 +2127,8 @@ export class AnalyticsService implements IAnalyticsService {
     this.labelResolver = config.labelResolver && (declarations || packageDisabled)
       ? withServedLabelTargets(
         config.labelResolver,
-        (target) => packageDisabled?.(target) !== true
-          && (!declarations || servesLabelTarget(target, declarations, this.logger)),
+        (target, operation) => packageDisabled?.(target) !== true
+          && (!declarations || servesLabelTarget(target, declarations, this.logger, operation)),
       )
       : config.labelResolver;
     this.getObjectDatasource = config.getObjectDatasource;

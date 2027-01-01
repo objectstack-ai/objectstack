@@ -637,7 +637,7 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
  */
 export function withServedLabelTargets(
   deps: DimensionLabelDeps,
-  serves: (targetObject: string) => boolean,
+  serves: (targetObject: string, operation?: 'get' | 'list') => boolean,
 ): DimensionLabelDeps {
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
@@ -652,10 +652,11 @@ export function withServedLabelTargets(
           ? deps.fetchOrganizationUnitLabels!(scope, context)
           : new Map())
       : undefined,
-    // [#47764] No record of a target this door does not serve is one the caller can read here.
+    // [#47764] No record of a target this door does not serve is one the caller can read here,
+    // and a target that serves no `list` is not searched by name.
     readReferenceValues: deps.readReferenceValues
       ? async (targetObject, values, scope, context) => (serves(targetObject)
-          ? deps.readReferenceValues!(targetObject, values, scope, context)
+          ? deps.readReferenceValues!(targetObject, values, scope, context, serves(targetObject, 'list'))
           : { refused: true, ids: new Set(), idByName: new Map() })
       : undefined,
     translateStandardUnit: deps.translateStandardUnit

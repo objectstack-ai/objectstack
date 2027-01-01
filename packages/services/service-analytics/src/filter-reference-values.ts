@@ -48,12 +48,16 @@ export interface ReferenceValueReading {
   idByName: ReadonlyMap<string, string>;
 }
 
-/** Reads `values` against the records of `targetObject`; `scope` and `context` are its two belts. */
+/**
+ * Reads `values` against the records of `targetObject`; `scope` and `context`
+ * are its two belts. `byName: false` reads no record by its name.
+ */
 export type ReferenceValueReader = (
   targetObject: string,
   values: readonly string[],
   scope: Record<string, unknown> | undefined,
   context: ExecutionContext | undefined,
+  byName?: boolean,
 ) => Promise<ReferenceValueReading>;
 
 interface Logger { warn?(message: string): void }
@@ -170,7 +174,7 @@ export interface ReferenceValueReaderHost {
  * object titled by a `formula`, which no read can filter by.
  */
 export function createReferenceValueReader(host: ReferenceValueReaderHost): ReferenceValueReader {
-  return async (target, values, scope, context) => {
+  return async (target, values, scope, context, byName = true) => {
     host.assertScopeRunnable(scope, target, context);
     const rowsBy = (groupBy: string[], condition: Record<string, unknown>) => host.aggregate(target, {
       groupBy,
@@ -198,7 +202,7 @@ export function createReferenceValueReader(host: ReferenceValueReaderHost): Refe
     const idByName = new Map<string, string>();
     const names = values.filter((value) => !ids.has(value));
     const title = pickDisplayField(fields, object?.nameField);
-    if (names.length === 0 || !title || isVirtualSearchField(fields?.[title])) return { ids, idByName };
+    if (!byName || names.length === 0 || !title || isVirtualSearchField(fields?.[title])) return { ids, idByName };
     try {
       const once = (await rowsBy([title], { [title]: { $in: names } }))
         .filter((row) => Number(row._c) === 1)
