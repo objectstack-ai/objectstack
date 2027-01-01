@@ -661,8 +661,8 @@ export const MoveIntoPackageResponseSchema = lazySchema(() => z.object({
 ));
 
 /**
- * One thing a copy changed in an item it did copy, because the copy stands
- * in a deployment beside other items: the element of both
+ * One thing a copy changed in an item it did copy, or one that does not hold
+ * in it, because the copy stands in a deployment beside other items: the element of both
  * `DuplicatePackageResponseSchema.notes` and `ImportUnmanagedPackageResponseSchema.notes`,
  * declared once so the two answers name a change the same way.
  */
@@ -672,8 +672,10 @@ const PackageCopyNoteSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off']).describe(
-      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
+    code: z.enum([
+      'form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off', 'unique_rule_not_in_force',
+    ]).describe(
+      'What the copy changed, or what does not hold in it. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
       + 'author gives it one. A duplicate removes it from every copied form, and the source form keeps its address; '
       + 'an unmanaged install removes it only where another form of the deployment, or an earlier form of the same '
@@ -686,7 +688,11 @@ const PackageCopyNoteSchema = lazySchema(() => z.object({
       + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
       + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. '
       + '`job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with '
-      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
+      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged. '
+      + '`unique_rule_not_in_force`: the copied object or object extension declares a unique rule, and the records '
+      + 'already in its table repeat a value, so the database does not keep the rule and takes further repeats. The '
+      + 'item is copied as it is; correct the repeated records, then save the item again. Answered by a duplicate; '
+      + 'an install says it in its `advisories`, as `unique-rule-not-in-force`.',
     ),
     publicLink: z.string().optional().describe(
       'For `form_public_link_removed`: the link the source form names, which the copied form does not carry.',
@@ -699,6 +705,15 @@ const PackageCopyNoteSchema = lazySchema(() => z.object({
       + 'copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other '
       + 'records, or none.',
     ),
+    uniqueRule: z.object({
+      field: z.string().optional().describe(
+        'Name of the field the rule is on, or the one field of a declared index. Absent for an index over several.',
+      ),
+      label: I18nLabelSchema.optional().describe('The field\'s own label as authored. Absent when it has none.'),
+      message: z.string().describe(
+        'One sentence: the rule, and how many records repeat it. It gives counts, never a value.',
+      ),
+    }).optional().describe('For `unique_rule_not_in_force`: the rule. One note per rule.'),
   }));
 
 /**
@@ -730,7 +745,7 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
   })).describe('Every item the clone could not copy.'),
   notes: z.array(PackageCopyNoteSchema).optional().describe(
     'What the copy changed in an item it did copy, one entry per item and change, in the order the items were '
-    + 'written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there '
+    + 'written, and last each unique rule of the copy that is not in force. Every item named here is in `copied`, and a note never makes `success` false. Absent when there '
     + 'is nothing to say.',
   ),
 }));

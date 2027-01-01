@@ -103,6 +103,7 @@ const FLOW_FILES = [
   'utils/auth-flows.ts',
   'utils/install-target.ts',
   'utils/open-browser.ts',
+  'utils/prompt-password.ts',
 ] as const;
 
 /** The sanitiser. */
@@ -123,10 +124,7 @@ const LINE_SAFE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     line: '`claudeMcpAddLine(name, mcpUrl)`: a constant word list and the two values above.',
     'target.message': '`resolveInstallTarget`\'s refusal: its `message:` templates in utils/install-target.ts are held to this rule here.',
   },
-  'commands/login.ts': {
-    promptText: '`promptPassword(promptText)`: every caller passes a string literal.',
-  },
-  'commands/cloud/login.ts': {
+  'utils/prompt-password.ts': {
     promptText: '`promptPassword(promptText)`: every caller passes a string literal.',
   },
 };

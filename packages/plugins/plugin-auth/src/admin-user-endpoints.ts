@@ -1046,9 +1046,14 @@ export async function runAdminCreateUser(
   const atomic = unitOfWork !== undefined;
   if (unitOfWork) {
     try {
-      // A creation that fails answers without throwing: nothing landed, so
-      // there is nothing to roll back.
-      account = await unitOfWork.runAtomically(createAccount);
+      // A creation that fails answers without throwing, so the answer is thrown
+      // here: the unit must end in a rollback. PostgreSQL has aborted it at the
+      // refused insert, and a commit would fail over the answer.
+      account = await unitOfWork.runAtomically(async () => {
+        const made = await createAccount();
+        if ('status' in made) throw new CreationRefused(made);
+        return made;
+      });
     } catch (error) {
       if (error instanceof CreationRefused) return error.result;
       throw error;

@@ -251,6 +251,10 @@ export {
   useGridColumnDescription,
 } from './context/gridHeaderMenu';
 
+// The long-text columns a host's table draws on what the others leave
+// (objectstack#47644): the related list names them. Not an author's setting.
+export { GridLongTextProvider } from './context/gridLongText';
+
 // Export raw Shadcn UI components
 export * from './ui';
 export * from './custom';

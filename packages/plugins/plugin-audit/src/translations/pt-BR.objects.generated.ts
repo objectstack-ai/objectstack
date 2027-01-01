@@ -149,7 +149,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "Tipo",
-        help: "Tipo de atividade. As opções declaradas são o conjunto NATIVO da plataforma de um vocabulário aberto, não um enum fechado: autores de metadados podem contribuir com valores próprios (canal oficial: `activityMilestones[].type`, ADR-0052 §5b.2), e um valor não declarado é armazenado literalmente em vez de rejeitado. Os consumidores devem exibir um valor desconhecido em vez de supor que esta lista é exaustiva: o vocabulário é aberto por decisão, não uma lacuna aguardando validação.",
+        help: "O tipo de atividade. As opções são os tipos nativos; os aplicativos podem adicionar os seus, que são guardados como estão.",
         options: {
           created: "criado",
           updated: "atualizado",
@@ -219,7 +219,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "Chave do marco",
-        help: "Para um marco de atividade disparado, uma chave ordenada e unida por vírgulas de todos os campos que a declaração activityMilestones do objeto observava quando disparou; NULL para as demais linhas. Gravada pela plataforma no momento da escrita e nunca servida: a regra de leitura a compara com a declaração atual."
+        help: "Somente em uma atividade de marco: os campos que o marco observava quando disparou, em uma única lista ordenada. Vazio em todas as outras atividades. A plataforma o preenche para decidir quem pode ler a atividade e nunca o retorna."
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "Comentário",
     pluralLabel: "Comentários",
-    description: "Comentários em conversa anexados a registros por thread_id",
+    description: "Comentários em registros, agrupados em conversas.",
     fields: {
       id: {
         label: "ID do comentário"
@@ -320,7 +320,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "Comentário",
-        help: "O ID do sys_comment desta reação. A reação pode ser lida exatamente quando esse comentário pode."
+        help: "O comentário a que esta reação pertence. Só quem pode ler esse comentário pode ler a reação."
       },
       emoji: {
         label: "Emoji",

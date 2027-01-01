@@ -1052,7 +1052,8 @@ export const HookSchema = lazySchema(() => strictObject(
         'gate then judges the user the hook acts for), and change invitations and memberships through the ' +
         'organization endpoints. ' +
         "Nor does it reach a ledger: a system hook body's update, transfer, delete, purge or restore of an object " +
-        "declared managedBy: 'append-only' is refused with PERMISSION_DENIED; an insert is not judged by this rule. " +
+        "declared managedBy: 'append-only' is refused with PERMISSION_DENIED, and so is its insert into one unless the " +
+        "app that owns the hook owns the object. " +
         "Nor does it lift the organization wall: a system hook has its reads and writes judged by the organization " +
         "wall of the user whose write fired it. A write whose own data names an organization outside it, or empties " +
         "a record's organization, is refused with PERMISSION_DENIED. " +

@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { CONVENTIONAL_ARTIFACT_RELATIVE_PATH } from './artifact-precedence.js';
-import { reportedDatabase } from './declared-default-database.js';
+import { readDeclaredDefaultOfBundle, reportedDatabase, type DeclaredDefault } from './declared-default-database.js';
 import { CommandRefusal, type RefusalDocument } from './format.js';
 import { reserveStdoutForJson } from './json-stdout.js';
 import { findHostConfig } from './schema-migration-plugins.js';
@@ -43,6 +43,8 @@ export interface UnbuiltProject {
   composeHostStack: boolean;
   /** The host config that says so, or `null` where the project has none. */
   hostConfig: string | null;
+  /** [#47541] The default datasource that config declares, beside the default local file. */
+  declaredDefault?: DeclaredDefault;
 }
 
 /** A refusal, in the shape the `os migrate` commands answer under `--json`. */
@@ -77,10 +79,10 @@ export async function readUnbuiltProject(
   if (existsSync(project.artifactPath)) return null;
 
   const { resolveArtifactCollections, resolveStandaloneDatabase } = await import('@objectstack/runtime');
-  const { source } = resolveStandaloneDatabase({
+  const resolved = resolveStandaloneDatabase({
     projectRoot: cwd, ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}),
   });
-  if (source === 'explicit' || source === 'env') return null;
+  if (resolved.source === 'explicit' || resolved.source === 'env') return null;
   const hostConfig = findHostConfig(cwd);
   if (hostConfig === null) return project;
   project.hostConfig = hostConfig;
@@ -90,10 +92,12 @@ export async function readUnbuiltProject(
   try {
     const { loadConfig } = await import('./config.js');
     const { config } = await loadConfig(hostConfig);
-    const rules = (resolveArtifactCollections(config) as { datasourceMapping?: unknown }).datasourceMapping;
+    const collections = resolveArtifactCollections(config) as { datasourceMapping?: unknown };
+    const rules = collections.datasourceMapping;
     project.composeHostStack = Array.isArray(rules)
       && rules.some((rule) => typeof rule?.datasource === 'string' && rule.datasource !== 'default');
-    return project;
+    const declaredDefault = readDeclaredDefaultOfBundle(resolved, collections);
+    return declaredDefault ? { ...project, declaredDefault } : project;
   } catch (error) {
     return {
       error: 'host_config_unloadable',

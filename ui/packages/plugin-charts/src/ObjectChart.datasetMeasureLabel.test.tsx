@@ -23,6 +23,7 @@ vi.mock('recharts', async () => {
   };
 });
 
+import { SchemaRendererProvider } from '@object-ui/react';
 import { ObjectChart } from './ObjectChart';
 
 /**
@@ -130,6 +131,24 @@ describe('ObjectChart — the host\'s package as the reader\'s package on a data
       { callerPackage: 'com.acme.alpha' },
       { callerPackage: 'com.acme.beta' },
     ]);
+  });
+
+  it.each([
+    ['the page\'s package when its host passes none', 'com.acme.page', undefined, [{ callerPackage: 'com.acme.page' }]],
+    ['its own package before the page\'s', 'com.acme.page', 'com.acme.own', [{ callerPackage: 'com.acme.own' }]],
+    ['no caller on a page with no package', null, undefined, []],
+  ])('sends %s', async (_label, page, own, caller) => {
+    const ds = makeDS();
+    render(
+      <SchemaRendererProvider dataSource={null} packageId={page}>
+        <ObjectChart schema={schema} dataSource={ds} packageId={own} />
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(ds.queryDataset).toHaveBeenCalledTimes(1));
+    expect(ds.queryDataset.mock.calls[0].slice(2)).toEqual(caller);
+    // The definition read names the same reader.
+    await waitFor(() => expect(metaCalls).toHaveLength(1));
+    expect(metaCalls[0].split('?')[1]).toBe(caller[0] && `callerPackage=${caller[0].callerPackage}`);
   });
 
   it('CONTROL: a host with no package sends no caller and no package', async () => {

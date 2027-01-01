@@ -59,7 +59,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "시스템 파일",
     pluralLabel: "시스템 파일",
-    description: "스토리지 서비스 파일 메타데이터(fileId ↔ key 매핑)",
+    description: "스토리지 서비스가 보관하는 파일입니다. 파일마다 정보와 내용이 저장된 위치를 기록합니다.",
     fields: {
       id: {
         label: "파일 ID"

@@ -152,7 +152,7 @@ describe('AddressField shows no US example placeholders (objectui#4028)', () => 
     it(`renders no placeholder at all under a ${language} provider`, () => {
       const { container } = renderIn(language, editable());
       const boxes = Array.from(container.querySelectorAll('input'));
-      expect(boxes).toHaveLength(5);
+      expect(boxes).toHaveLength(4); // the country is a picker
       for (const box of boxes) {
         expect(box.getAttribute('placeholder')).toBeNull();
       }

@@ -123,9 +123,9 @@ import { declaredHttpStatus, readerText, readerTranslation } from '@objectstack/
 import type { SecurityPlugin } from './security-plugin.js';
 import { isGuestEnvelope, readUnlessRefused, requiredCapsForOperation } from './security-plugin.js';
 import {
+  assertAppAutomationAppendOnlyInsertAllowed,
   assertAppAutomationAppendOnlyWriteAllowed,
   assertFlowSystemIdentityWriteAllowed,
-  warnAppAutomationAppendOnlyInsert,
 } from './flow-system-identity-write-refusal.js';
 import { operationGrantsMemo, resolveDelegatorForEnforcement } from './app-automation-wall-delegator.js';
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
@@ -184,6 +184,7 @@ import {
   predicateWriteFloorDropIds,
 } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsReadingThroughReferences } from './field-masker.js';
+import { isMalformedId } from './security-plugin-addressed-writes.js';
 import { composeByIdWrite, type ByIdWriteQuestion } from './by-id-write-composition.js';
 
 /**
@@ -863,15 +864,14 @@ export function registerAuthzMiddleware(
     assertAppAutomationAppendOnlyWriteAllowed(opCtx, (object) =>
       typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined,
     );
-    // The same elevation's insert into an append-only object is told, once,
-    // that it is deprecated, naming the two doors that replace it — unless the
-    // body that inserts is of the app that owns the object
-    // (`own-ledger-insert.ts`).
-    warnAppAutomationAppendOnlyInsert(
+    // [Ruling record 8013726162] The same elevation's insert into an
+    // append-only object is refused too, unless the body that inserts is of
+    // the app that owns the object (`own-ledger-insert.ts`, the one rule).
+    assertAppAutomationAppendOnlyInsertAllowed(
       opCtx,
       (object) => (typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined),
-      (line) => ctx.logger.warn(line),
       ql?.registry,
+      (line) => ctx.logger.warn(line),
     );
     // [ADR-0095 D1 · ADR-0123 D2] The same elevation, judged by the same
     // predicate, is judged by the organization wall of the caller it runs
@@ -2033,10 +2033,15 @@ export function registerAuthzMiddleware(
           // of the re-read (a policy predicate the driver will not compile, a
           // refusal of the re-read alone) keeps the record-level 403 below,
           // one answer for every id, as before.
+          // [#47118] But for an id that no record of the object can have: it is
+          // answered the read door's 400.
           if (!visible && addressedId !== undefined) {
             if (reRead.refused) {
               const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
-              if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
+              if (asked.refused) {
+                if (declaredHttpStatus(asked.error) === 403) throw asked.error;
+                if (await isMalformedId.call(this, opCtx, addressedId, asked.error)) throw asked.error;
+              }
             } else if (await this.callerCannotReadAddressedRow(opCtx, addressedId)) {
               throw await this.refusalOfUnreadableRow(opCtx, addressedId, recordAccessDenied(targetId));
             }
@@ -2055,7 +2060,8 @@ export function registerAuthzMiddleware(
           // the same refusal ([#39225]).
           //
           // [#40773] Any other refusal of the read (a select policy the driver
-          // will not compile, `INVALID_FILTER` / 400) is answered the
+          // will not compile, `INVALID_FILTER` / 400), but for a malformed id's
+          // ([#47118], answered the read's 400, as above), is answered the
           // record-level 403, as the branch above answers it. Which branch a
           // row takes follows its sharing verdict, so rethrowing the read's 400
           // here told the caller's own row apart from another user's row and
@@ -2063,6 +2069,7 @@ export function registerAuthzMiddleware(
           const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
           if (asked.refused) {
             if (declaredHttpStatus(asked.error) === 403) throw asked.error;
+            if (await isMalformedId.call(this, opCtx, addressedId, asked.error)) throw asked.error;
             throw recordAccessDenied(targetId);
           }
           if (asked.value == null) {

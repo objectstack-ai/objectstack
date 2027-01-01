@@ -679,8 +679,14 @@ export function HomeContinue({
   return (
     <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recent' })} testId="home-recent" action={paired ? null : undefined}>
       {items.length === 0 ? (
-        <p className="flex h-10 items-center rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground">
-          {t('home.continueEmpty', { defaultValue: 'Items you open will show up here.' })}
+        // Beside the feed it is the feed card's height, its line level with the feed's own empty line.
+        <p
+          className={cn(
+            'rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground',
+            paired ? 'flex-1 py-2' : 'flex h-10 items-center',
+          )}
+        >
+          {t('home.continueEmpty', { defaultValue: 'Records you open will show up here.' })}
         </p>
       ) : (
         <ul className={cn('overflow-hidden rounded-lg border border-border bg-card', paired && 'flex-1')}>

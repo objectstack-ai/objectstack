@@ -69,7 +69,7 @@ describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
       triggerParams: {},
       objects: over.objects ?? [],
       language: 'zh-CN',
-      droppedFields: { t: instance.t as never, fieldLabel: (_o, _f, fallback) => fallback, dataSource: null },
+      droppedFields: { t: instance.t as never, fieldLabel: (_o, _f, fallback) => fallback, objectLabel: (def: { label: string }) => def.label, dataSource: null },
     });
   }
   const DECLARED = [{ name: 'crm_contract', actions: [{ name: 'start_renewal', type: 'flow', target: FLOW }] }];

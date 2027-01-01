@@ -61,7 +61,7 @@ import {
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
 import { sharedObjectOfCopiedJob } from './protocol-shared-sync-notice.js';
-import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, labelledAsSaved, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
 import type { FormReadHost } from './protocol-form-reads.js';
 import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
@@ -96,6 +96,7 @@ import {
 } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
+import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { compareAuditInstants, isoFromValidDate } from './protocol-version-tokens.js';
 import {
@@ -768,7 +769,7 @@ export class ProtocolPackageCommitsFacet {
             // a flow that starts by itself switched off. Off the SOURCE body, before
             // the rename: the rename follows an object's name into any text, so a
             // link spelled with it would be noted as an address the source form does
-            // not hold.
+            // not hold. Only the note's label is read after it (`labelledAsSaved`).
             const changed = besideOriginal({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects
@@ -915,9 +916,12 @@ export class ProtocolPackageCommitsFacet {
                     });
                 }
                 copied.push({ type: row.type, name: newName });
-                if (changed) notes.push(changed.note);
-                if (changed?.note.code === 'job_switched_off') {
-                    switchedOffJobs.push({ note: changed.note, original: { name: row.name, body: item }, body: rewritten });
+                if (changed) {
+                    const note = labelledAsSaved(changed.note, rewritten);
+                    notes.push(note);
+                    if (note.code === 'job_switched_off') {
+                        switchedOffJobs.push({ note, original: { name: row.name, body: item }, body: rewritten });
+                    }
                 }
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.
@@ -1649,6 +1653,8 @@ export class ProtocolPackageCommitsFacet {
         const storedExpressions = new Map<string, StoredExpressionFillCapture>();
         const storageRefusedObjects = new Set<string>();
         const advisories: RuntimeAuthoringIssue[] = [];
+        // [#44414] Which of the commit's flows answer at their bare address, as served before the revert.
+        const flowAddresses = captureFlowBareAddresses(host.engine, items.flatMap((it) => (singularPlanType(it) === 'flow' ? [it.name] : [])));
 
         // Reverse apply order so artifacts that depend on others (e.g. a view on
         // a new object) are removed before the thing they reference; every
@@ -2521,6 +2527,7 @@ export class ProtocolPackageCommitsFacet {
         for (const capture of storedExpressions.values()) {
             advisories.push(...await fillStoredExpressionChange(capture, { storageRefused: storageRefusedObjects.has(capture.object) }));
         }
+        advisories.push(...flowAddresses.ended([]).map(({ issue }) => issue));
 
         return {
             // [ADR-0067 D3] A revert that kept every item changed since, with nothing else to revert, did what was asked.
@@ -3075,6 +3082,8 @@ export class ProtocolPackageCommitsFacet {
             // restored body goes live: what the fill below diffs against, as
             // the save door captures before its own write-through.
             const storedExpressions = captureStoredExpressionChange(host.engine, singularType, request.name);
+            // [#44414] Whether the flow answers at its bare address, as served before the restore.
+            const flowAddress = captureFlowBareAddresses(host.engine, singularType === 'flow' ? [request.name] : []);
             await host.applyRegistryWriteThrough({
                 type: singularType,
                 name: request.name,
@@ -3152,6 +3161,7 @@ export class ProtocolPackageCommitsFacet {
             // reported per field on the same omitted-when-empty `advisories`.
             // After the event, before the answer, as the save door orders it.
             advisories.push(...await fillStoredExpressionChange(storedExpressions, { storageRefused: storageRefused !== undefined }));
+            advisories.push(...flowAddress.ended([]).map(({ issue }) => issue));
             return {
                 success: true,
                 // [#21207] Keyed, never the stored content hash (`receiptVersion`).
