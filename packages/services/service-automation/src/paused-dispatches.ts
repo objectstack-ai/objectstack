@@ -72,14 +72,22 @@ export function pausedRunChange(claim: ClaimState, state: PausedRunState, runId:
     return null;
 }
 
+/** Where a run stands: `lost` when nothing knows it any more, `unsure` when that may not be so. */
+type RunState = PausedRunState | 'lost' | 'unsure';
+
 /** What a claim becomes once nothing is owed to the run it names: its failure was named, or it is gone. */
 export function releasedClaim(claim: ClaimState, runId: string): ClaimState | null {
     if (claim.runId !== runId) return null;
     return { outcome: claim.outcome === 'waiting' ? null : claim.outcome, runId: null };
 }
 
-/** How old a `waiting` claim is before a run nothing knows is taken for lost: the claim is written before the pause is. */
-const PARKING_GRACE_MS = 60_000;
+/**
+ * How long nothing must know a run, at the first reading and again at a later
+ * one, before it is taken for lost. Between two of its pauses a run has no
+ * stored row, and where the servers share no cluster driver only the one that
+ * goes on with it knows it; and a claim is written before its pause is.
+ */
+const LOST_AFTER_MS = 60_000;
 
 /** How often every waiting claim is checked against its run, for the ends whose write was lost. */
 const REVIEW_EVERY_MS = 3_600_000;
@@ -92,8 +100,8 @@ export interface PausedDispatchesHost {
     settlePausedRun(key: string, state: PausedRunState, runId: string): Promise<void>;
     releasePausedRun(key: string, runId: string): Promise<void>;
     readClaim(key: string): Promise<FlowDispatchClaim | null>;
-    /** The claims that name a run: the waiting ones, or the others. Throws when they cannot be read. */
-    readPausedClaims(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]>;
+    /** The claims that name a run, the waiting ones or the others, of `keyPrefixes` or of every key. Throws when they cannot be read. */
+    readPausedClaims(which: 'waiting' | 'ended', keyPrefixes?: readonly string[]): Promise<FlowDispatchClaim[]>;
     /** Which of `runIds` are parked. Throws when that cannot be read. */
     parkedRuns(runIds: readonly string[]): Promise<ReadonlySet<string>>;
     /** The run's status, or `undefined` when nothing knows the run. Throws when it cannot be read. */
@@ -109,6 +117,8 @@ export class PausedDispatches {
     private readonly keysByRun = new Map<string, readonly string[]>();
     /** The last write for each run, so that two of one process land in order. */
     private readonly writes = new Map<string, Promise<void>>();
+    /** The runs that nothing knew when they were last looked for, and since when. */
+    private readonly unknownSince = new Map<string, number>();
     /** When every waiting claim was last checked against its run. */
     private reviewedAt = -Infinity;
 
@@ -163,13 +173,13 @@ export class PausedDispatches {
      * The claims as their runs are now. A claim that names a run which still
      * waits, or is going on after its pause, reads `waiting`; one whose run has
      * ended is settled; one whose run nothing knows any more has no outcome,
-     * as after a run that was cut off. Where the runs cannot be read, a claim
-     * reads as it is stored.
+     * as after a run that was cut off. Where the runs cannot be read, or it is
+     * not sure yet that one is lost, a claim reads as it is stored.
      */
     async resolve(claims: readonly FlowDispatchClaim[]): Promise<FlowDispatchClaim[]> {
         const open = claims.filter((claim) => claim.runId && claim.outcome !== 'failed');
         if (open.length === 0) return [...claims];
-        let states: Map<string, PausedRunState | 'lost'>;
+        let states: Map<string, RunState>;
         try {
             states = await this.statesOf([...new Set(open.map((claim) => claim.runId!))]);
         } catch (err) {
@@ -185,46 +195,60 @@ export class PausedDispatches {
         return answered;
     }
 
-    private async resolveOne(claim: FlowDispatchClaim, runId: string, state: PausedRunState | 'lost'): Promise<ClaimState> {
+    private async resolveOne(claim: FlowDispatchClaim, runId: string, state: RunState): Promise<ClaimState> {
+        // Kept in this process alone, which knows its own runs.
+        if (state === 'unsure' || (state === 'lost' && !claim.settledAt)) return claim;
         if (state === 'waiting') return { outcome: 'waiting', runId };
         if (state !== 'lost') {
             await this.host.settlePausedRun(claim.key, state, runId);
             return pausedRunChange(claim, state, runId) ?? claim;
         }
-        // Just written, or kept in this process alone, which knows its own runs.
-        if (!claim.settledAt || Math.abs(Date.now() - Date.parse(claim.settledAt)) < PARKING_GRACE_MS) return claim;
         await this.host.releasePausedRun(claim.key, runId);
         return releasedClaim(claim, runId) ?? claim;
     }
 
-    private async statesOf(runIds: readonly string[]): Promise<Map<string, PausedRunState | 'lost'>> {
+    private async statesOf(runIds: readonly string[]): Promise<Map<string, RunState>> {
         const parked = await this.host.parkedRuns(runIds);
-        const states = new Map<string, PausedRunState | 'lost'>();
+        const states = new Map<string, RunState>();
         for (const runId of runIds) {
-            if (parked.has(runId)) { states.set(runId, 'waiting'); continue; }
-            const status = await this.host.runStatus(runId);
-            states.set(runId, status === 'running' ? 'waiting' : outcomeOf(status) ?? 'lost');
+            const status = parked.has(runId) ? undefined : await this.host.runStatus(runId);
+            let state: RunState | undefined = parked.has(runId) || status === 'running' ? 'waiting' : outcomeOf(status);
+            // It may have been between two pauses at the first look, and wait again.
+            if (!state && (await this.host.parkedRuns([runId])).has(runId)) state = 'waiting';
+            if (state) this.unknownSince.delete(runId);
+            // `paused` with no pause is this process's own old record: another one goes on with the run.
+            states.set(runId, state ?? (status === undefined && this.isLost(runId) ? 'lost' : 'unsure'));
         }
         return states;
+    }
+
+    /** Nothing knows `runId` at this reading: whether that was so at an earlier one too, {@link LOST_AFTER_MS} ago or longer. */
+    private isLost(runId: string): boolean {
+        const since = this.unknownSince.get(runId);
+        if (since === undefined) this.unknownSince.set(runId, Date.now());
+        if (since === undefined || Date.now() - since < LOST_AFTER_MS) return false;
+        this.unknownSince.delete(runId);
+        return true;
     }
 
     /**
      * The runs that failed after a pause, whose claim key `isOwn` accepts, and
      * that no job run has named yet. Each is answered once: its claim names it
      * no longer. Empty when they cannot be read; the next call finds them.
+     * `keyPrefixes` are what such a key can begin with: only those are read.
      */
-    async takeFailures(isOwn: (key: string) => boolean): Promise<PausedDispatchFailure[]> {
+    async takeFailures(isOwn: (key: string) => boolean, keyPrefixes: readonly string[]): Promise<PausedDispatchFailure[]> {
         const failures = new Map<string, PausedDispatchFailure>();
         try {
             if (Date.now() - this.reviewedAt >= REVIEW_EVERY_MS) {
                 await this.resolve(await this.host.readPausedClaims('waiting'));
                 this.reviewedAt = Date.now();
             }
-            for (const claim of await this.host.readPausedClaims('ended')) {
+            for (const claim of await this.host.readPausedClaims('ended', keyPrefixes)) {
                 if (!isOwn(claim.key) || !claim.runId) continue;
                 // A delivered claim names a run that a forced replay started: it may still wait.
                 const state = claim.outcome === 'failed' ? 'failed' : (await this.statesOf([claim.runId])).get(claim.runId);
-                if (state === 'waiting') continue;
+                if (state === 'waiting' || state === 'unsure') continue;
                 await this.host.releasePausedRun(claim.key, claim.runId);
                 if (state === 'failed') failures.set(claim.runId, { key: claim.key, runId: claim.runId });
             }

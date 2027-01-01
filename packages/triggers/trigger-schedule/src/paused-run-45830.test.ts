@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import type { JobHandler } from '@objectstack/spec/contracts';
 import { AutomationEngine, InMemoryFlowDispatchStore, InMemorySuspendedRunStore } from '@objectstack/service-automation';
-import { dispatchKeyRest, pausedRunFailureNote } from './paused-run-failures.js';
+import { dispatchKeyPrefixes, dispatchKeyRest, pausedRunFailureNote } from './paused-run-failures.js';
 import { ScheduleTrigger, type JobServiceSurface, type ReplayGuard, type ScheduleDispatchLedger } from './schedule-trigger.js';
 import { TimeRelativeTrigger, type TimeRelativeDataEngine } from './time-relative-trigger.js';
 import { withScheduledWorkOn } from './deployment-switch.test-support.js';
@@ -32,8 +32,13 @@ function deployment(kind: Kind, options: { packaged?: boolean } = {}) {
     const pauses = new InMemorySuspendedRunStore();
     const clock = { now: TODAY };
     /** The step before the pause and the one after it: what they answer. */
-    const step = { first: 'pause' as 'pause' | 'fail' | 'done', afterFails: false };
+    const step = { first: 'pause' as 'pause' | 'fail' | 'done', afterFails: false,
+        /** What happens once while the run of `record` is in its first step. */
+        during: undefined as { record: string; act: (engine: AutomationEngine) => Promise<void> } | undefined,
+    };
     const started: string[] = [];
+    /** What the date window holds. */
+    const records = ['c:1'];
 
     const boot = async () => {
         const engine = new AutomationEngine(logger, pauses);
@@ -42,8 +47,9 @@ function deployment(kind: Kind, options: { packaged?: boolean } = {}) {
         engine.registerNodeExecutor({
             type: 'hold',
             descriptor: { type: 'hold', version: '1.0.0', name: 'Hold', supportsPause: true, resumeAuthority: 'any' },
-            async execute(_node: unknown, _variables: unknown, _ctx: unknown) {
+            async execute(_node: unknown, _variables: unknown, ctx: { record?: { id?: string } }) {
                 started.push('run');
+                if (step.during && step.during.record === ctx?.record?.id) await step.during.act(engine);
                 if (step.first === 'fail') return { success: false, error: 'first step down' };
                 return step.first === 'pause' ? { success: true, suspend: true, correlation: 'held' } : { success: true };
             },
@@ -80,7 +86,7 @@ function deployment(kind: Kind, options: { packaged?: boolean } = {}) {
             async cancel() {},
             setReplayGuard(_name, given) { guard = given; },
         };
-        const data: TimeRelativeDataEngine = { find: async () => [{ id: 'c:1' }], getObject: () => ({ name: 'contract' }) };
+        const data: TimeRelativeDataEngine = { find: async () => records.map((id) => ({ id })), getObject: () => ({ name: 'contract' }) };
         engine.registerTrigger(kind === 'cron'
             ? new ScheduleTrigger(() => jobs, logger, () => engine as unknown as ScheduleDispatchLedger, () => clock.now)
             : new TimeRelativeTrigger(() => jobs, () => data, logger, () => clock.now, () => engine));
@@ -99,7 +105,7 @@ function deployment(kind: Kind, options: { packaged?: boolean } = {}) {
         };
     };
     return {
-        boot, clock, step, started, claims, pauses,
+        boot, clock, step, records, started, claims, pauses,
         waiting: async () => (await pauses.list()).map((run) => run.runId),
         outcomes: () => [...(claims as unknown as { claims: Map<string, { outcome: string | null }> }).claims.values()].map((c) => c.outcome),
     };
@@ -217,9 +223,52 @@ describe.each<Kind>(['cron', 'date-based'])('a %s flow whose run pauses', (kind)
     });
 });
 
+describe('a date-based sweep whose record pauses and fails before the sweep ends', () => {
+    /** Two records; while the second one's run is in its first step, `meanwhile` happens to the first. */
+    function twoRecords() {
+        const d = deployment('date-based');
+        d.records.push('late');
+        return d;
+    }
+    const failFirst = (d: ReturnType<typeof deployment>) => async (engine: AutomationEngine) => {
+        d.step.during = undefined;
+        d.step.afterFails = true;
+        const [runId] = await d.waiting();
+        await engine.resume(runId!);
+        await flush();
+        d.step.afterFails = false;
+        d.step.first = 'done';
+    };
+
+    it('started by this very sweep: this job run names it', async () => {
+        const d = twoRecords();
+        const p = await d.boot();
+        d.step.during = { record: 'late', act: failFirst(d) };
+        const named = await p.tick();
+        expect(d.outcomes()).toEqual(['failed', 'succeeded']);
+        expect(named).toMatchObject({ status: 'degraded', error: expect.stringContaining("record 'c:1'") });
+        expect(named.error).toContain('runs again, if it is pressed today');
+        d.clock.now = TOMORROW;
+        expect(await p.tick(), 'named once').toEqual({ status: 'success' });
+    });
+
+    it('read as waiting when the sweep began: this job run names it', async () => {
+        const d = deployment('date-based');
+        const p = await d.boot();
+        await p.tick();
+        d.records.push('late');
+        d.clock.now = LATER_TODAY;
+        d.step.during = { record: 'late', act: failFirst(d) };
+        expect(await p.tick()).toMatchObject({ status: 'degraded', error: expect.stringContaining("record 'c:1'") });
+        d.clock.now = TOMORROW;
+        expect(await p.tick(), 'named once').toEqual({ status: 'success' });
+    });
+});
+
 describe('the note for runs that failed after a pause', () => {
     it('tells the keys of a flow from those of another one, under both shapes', () => {
-        const restOf = (key: string, packageId: string | null = PACKAGE) => dispatchKeyRest('time-relative', 'chase', packageId, key);
+        const restOf = (key: string, packageId: string | null = PACKAGE) =>
+            dispatchKeyRest(dispatchKeyPrefixes('time-relative', 'chase', packageId), key);
         expect(restOf(`time-relative:${PACKAGE}:chase:2026-09-07:within30:c:1`)).toBe('2026-09-07:within30:c:1');
         expect(restOf('time-relative:chase:2026-09-07:within30:c1')).toBe('2026-09-07:within30:c1');
         expect(restOf('time-relative:chase_more:2026-09-07:within30:c1')).toBeUndefined();
@@ -231,13 +280,13 @@ describe('the note for runs that failed after a pause', () => {
 
     it('names the first five and counts the rest, and is silent without any', async () => {
         const failures = (n: number) => ({
-            takePausedRunFailures: async () => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, runId: `run_${i}` })),
+            takePausedRunFailures: async () => Array.from({ length: n }, (_, i) => ({ key: `k:${i}`, runId: `run_${i}` })),
         });
-        const note = (n: number) => pausedRunFailureNote(failures(n), (key) => key, (rest) => rest);
+        const note = (n: number) => pausedRunFailureNote(failures(n), ['k:'], (rest) => `k${rest}`);
         expect(await note(7)).toContain("7 runs that were started earlier and had paused failed afterwards: k0 (run 'run_0')");
         expect(await note(7)).toContain("k4 (run 'run_4') and 2 more");
         expect(await note(0)).toBeUndefined();
-        expect(await pausedRunFailureNote(null, (key) => key, (rest) => rest)).toBeUndefined();
-        expect(await pausedRunFailureNote({}, (key) => key, (rest) => rest)).toBeUndefined();
+        expect(await pausedRunFailureNote(null, ['k:'], (rest) => rest)).toBeUndefined();
+        expect(await pausedRunFailureNote({}, ['k:'], (rest) => rest)).toBeUndefined();
     });
 });

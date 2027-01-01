@@ -607,7 +607,7 @@ export class AutomationEngine implements IAutomationService {
     readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
         return this.dispatch.readDispatches(keys);
     }
-    /** The runs that failed after a pause and that no job run has named yet, each answered once: see `DispatchModule#takePausedRunFailures`. */ takePausedRunFailures(isOwn: (key: string) => boolean) { return this.dispatch.takePausedRunFailures(isOwn); }
+    /** The runs that failed after a pause and that no job run has named yet, each answered once: see `DispatchModule#takePausedRunFailures`. */ takePausedRunFailures(isOwn: (key: string) => boolean, keyPrefixes: readonly string[]) { return this.dispatch.takePausedRunFailures(isOwn, keyPrefixes); }
 
     /**
      * [#25235] How many missed due times one detection may record for one

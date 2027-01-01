@@ -40,7 +40,7 @@ import type {
     TriggerLogger,
 } from './schedule-trigger.js';
 import { SweepClaims, leftBehindNote, nothingRunNote, type LeftBehind, type LocalClaim, type RecordKeys, type RecordOutcomes } from './time-relative-claims.js';
-import { dispatchKeyRest, pausedRunFailureNote, type PausedRunFailureSource } from './paused-run-failures.js';
+import { dispatchKeyPrefixes, pausedRunFailureNote, type PausedRunFailureSource } from './paused-run-failures.js';
 
 /**
  * The slice of the ObjectQL data engine this trigger needs: run a filtered
@@ -312,6 +312,12 @@ function organizationScopeIsInertFor(schema: unknown): string | null {
     return null;
 }
 
+/** The claim keys of the records a sweep matched, and of those its own note names as failed. */
+interface SweptKeys {
+    readonly matched: ReadonlySet<string | null>;
+    readonly named: ReadonlySet<string | null>;
+}
+
 function errMessage(err: unknown): string {
     return (err as Error)?.message ?? String(err);
 }
@@ -554,9 +560,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
             const replay = this.claims.keepsOutcomes() ? pass : undefined;
             let failure: Error | undefined;
             let undone: string | undefined;
-            let swept: ReadonlySet<string> | undefined;
+            let swept: SweptKeys | undefined;
             try {
-                const { failed, degraded, keys } = await this.sweep(
+                const { failed, degraded, swept: keys } = await this.sweep(
                     binding.flowName,
                     desc,
                     maxRecords,
@@ -672,7 +678,6 @@ export class TimeRelativeTrigger implements FlowTrigger {
      * `failed` says how many records failed and why the first one did, when any
      * did. `degraded` says what was not done though nothing failed: records an
      * earlier run today left behind, or a replay that found nothing to run.
-     * `keys` are the claim keys of the records it matched.
      */
     private async sweep(
         flowName: string,
@@ -719,7 +724,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         callback: FlowTriggerCallback,
         /** Set on a `replay()`: which claimed records run again is `time-relative-claims.ts`'s table. */
         replay?: { readonly force: boolean },
-    ): Promise<{ failed?: string; degraded?: string; keys?: ReadonlySet<string> }> {
+    ): Promise<{ failed?: string; degraded?: string; swept?: SweptKeys }> {
         const engine = this.getDataEngine();
         if (!engine || typeof engine.find !== 'function') {
             this.logger.warn(
@@ -827,6 +832,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         let firstFailure = '';
         let deduped = 0;
         const left: LeftBehind = { failed: [], waiting: [], unsettled: [], unread: [], unrecorded: [], unchecked: [] };
+        const named = new Set<string | null>();
         const delivered: Array<RecordKeys & { recordName: string; paused: boolean }> = [];
         const ended = await this.claims.read(
             flowName,
@@ -889,6 +895,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     this.inFlight.delete(claimKey);
                     deduped++;
                     if (admitted !== 'delivered') left[admitted].push(recordName);
+                    if (admitted === 'failed') for (const key of [claimKey, legacyKey]) named.add(key);
                     continue;
                 }
             }
@@ -983,12 +990,12 @@ export class TimeRelativeTrigger implements FlowTrigger {
             (kept ? left.unrecorded : left.unchecked).push(...unproven);
         }
         const note = leftBehindNote(left);
-        const keys = new Set(matched.flatMap(({ claimKey, legacyKey }) => [claimKey, legacyKey].filter((key) => key !== null)));
+        const swept: SweptKeys = { matched: new Set(matched.flatMap(({ claimKey, legacyKey }) => [claimKey, legacyKey])), named };
         if (failed > 0) {
             const failure = `${failed} of ${launched + failed} records failed; the first was ${firstFailure}`;
-            return { failed: note ? `${failure}. ${note}` : failure, keys };
+            return { failed: note ? `${failure}. ${note}` : failure, swept };
         }
-        return { degraded: note ?? (replay && launched === 0 ? nothingRunNote(matched.length) : undefined), keys };
+        return { degraded: note ?? (replay && launched === 0 ? nothingRunNote(matched.length) : undefined), swept };
     }
 
     /**
@@ -1031,22 +1038,25 @@ export class TimeRelativeTrigger implements FlowTrigger {
 
     /**
      * The note for the runs of this flow that failed after a pause and that no
-     * job run has named ({@link pausedRunFailureNote}). `swept` holds the keys
-     * of this sweep's records, which `leftBehindNote` and the failure of the
-     * sweep name already; `undefined` when the sweep did not get that far.
+     * job run has named ({@link pausedRunFailureNote}), but for those that
+     * `leftBehindNote` names on this one. A run that this sweep started, or
+     * found waiting, can fail before the sweep ends: nothing else names it.
+     * `swept` is `undefined` when the sweep did not get that far.
      */
-    private pausedRunFailures(flowName: string, swept: ReadonlySet<string> | undefined): Promise<string | undefined> {
+    private pausedRunFailures(flowName: string, swept: SweptKeys | undefined): Promise<string | undefined> {
         const { packageId, name } = this.dispatchHolder(flowName);
         return pausedRunFailureNote(
             this.getClaimSurface(),
-            (key) => dispatchKeyRest('time-relative', name ?? flowName, packageId, key),
+            dispatchKeyPrefixes('time-relative', name ?? flowName, packageId),
             (rest, key) => {
-                if (swept?.has(key)) return undefined;
+                if (swept?.named.has(key)) return undefined;
                 // `DAY:RULE:RECORD_ID`: see `WindowClaimScope.scope`.
                 const [day, , ...id] = rest.split(':');
                 return (
                     `record '${id.join(':')}' of the window of ${day}` +
-                    (swept ? ', which Run Again on this job run does not reach' : '')
+                    (!swept ? '' : swept.matched.has(key)
+                        ? ', which Run Again on this job run runs again, if it is pressed today'
+                        : ', which Run Again on this job run does not reach')
                 );
             },
         );

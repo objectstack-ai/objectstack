@@ -119,7 +119,7 @@ export class DispatchModule {
             settlePausedRun: (...a) => this.settlePausedRun(...a),
             releasePausedRun: (...a) => this.releasePausedRun(...a),
             readClaim: (key) => this.readClaim(key),
-            readPausedClaims: (which) => this.readPausedClaims(which),
+            readPausedClaims: (...a) => this.readPausedClaims(...a),
             parkedRuns: (runIds) => this.parkedRuns(runIds),
             runStatus: async (runId) => (await this.runs().getRun(runId, { strict: true }))?.status,
             reportUnread: (err) => this.logger().warn(
@@ -263,17 +263,17 @@ export class DispatchModule {
         if (change) this.inProcessDispatchClaims.set(key, { ...existing, ...change });
     }
 
-    private async readPausedClaims(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]> {
-        const kept = await this.flowDispatchStore?.readPausedClaims?.(which) ?? [];
+    private async readPausedClaims(which: 'waiting' | 'ended', keyPrefixes?: readonly string[]): Promise<FlowDispatchClaim[]> {
+        const kept = await this.flowDispatchStore?.readPausedClaims?.(which, keyPrefixes) ?? [];
         const held = [...this.inProcessDispatchClaims]
             .filter(([, rec]) => rec.runId && (rec.outcome === 'waiting') === (which === 'waiting'))
             .map(([key, rec]) => inProcessClaim(key, rec));
         return [...kept, ...held];
     }
 
-    /** Which runs are parked: one read of the store where it can, and a read of each run it does not hold. */
+    /** Which runs are parked: one read of ids where the store can, and a read of each run it does not hold. */
     private async parkedRuns(runIds: readonly string[]): Promise<ReadonlySet<string>> {
-        const parked = new Set((await this.suspension().readStore()?.loadMany?.(runIds) ?? []).map((run) => run.runId));
+        const parked = new Set(await this.suspension().readStore()?.parkedIds?.(runIds) ?? []);
         for (const runId of runIds) if (!parked.has(runId) && await this.suspension().hasSuspendedRun(runId)) parked.add(runId);
         return parked;
     }
@@ -349,12 +349,13 @@ export class DispatchModule {
     /**
      * The body of `AutomationEngine#takePausedRunFailures`: the runs that
      * failed after a pause and that no job run has named yet, among the
-     * dispatches whose claim key `isOwn` accepts. A run that fails at once
+     * dispatches whose claim key `isOwn` accepts; `keyPrefixes` are what such a
+     * key can begin with, and only those claims are read. A run that fails at once
      * fails the job run that started it; one that fails later has none, so the
      * next job run of its flow asks here and names it. Each is answered once.
      */
-    takePausedRunFailures(isOwn: (key: string) => boolean): Promise<PausedDispatchFailure[]> {
-        return this.paused.takeFailures(isOwn);
+    takePausedRunFailures(isOwn: (key: string) => boolean, keyPrefixes: readonly string[]): Promise<PausedDispatchFailure[]> {
+        return this.paused.takeFailures(isOwn, keyPrefixes);
     }
 
     /** `AutomationEngine#missedRunLimit`; the method's docblock there is its contract. */

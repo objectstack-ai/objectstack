@@ -1,6 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { keysetWalk } from '@objectstack/types';
 import type { FlowDispatchStore, FlowDispatchOutcome, FlowDispatchClaim } from './engine.js';
 import type { PausedRunState } from './engine-dispatch-store.js';
 import { pausedRunChange, releasedClaim } from './paused-dispatches.js';
@@ -139,8 +138,10 @@ export class InMemoryFlowDispatchStore implements FlowDispatchStore {
     if (change) this.claims.set(key, { ...existing, ...change, settledAt: change.outcome ? existing.settledAt : null });
   }
 
-  async readPausedClaims(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]> {
-    return [...this.claims.values()].filter((claim) => claim.runId && (claim.outcome === 'waiting') === (which === 'waiting'));
+  async readPausedClaims(which: 'waiting' | 'ended', keyPrefixes?: readonly string[]): Promise<FlowDispatchClaim[]> {
+    return [...this.claims.values()].filter((claim) => claim.runId
+      && (claim.outcome === 'waiting') === (which === 'waiting')
+      && (!keyPrefixes || keyPrefixes.some((prefix) => claim.key.startsWith(prefix))));
   }
 }
 
@@ -277,18 +278,34 @@ export class ObjectStoreFlowDispatchStore implements FlowDispatchStore {
     );
   }
 
-  async readPausedClaims(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]> {
+  /**
+   * Read in the order of `paused_run_id`, on its index. In the order of `id`,
+   * SQLite without statistics walked the whole ledger by its primary key
+   * (EXPLAIN QUERY PLAN over 300,000 rows). A run is named by two rows where a
+   * flow's key has both shapes, so a page begins with the last run of the one
+   * before, and a row read twice counts once.
+   */
+  async readPausedClaims(which: 'waiting' | 'ended', keyPrefixes?: readonly string[]): Promise<FlowDispatchClaim[]> {
     await this.held;
-    const claims: FlowDispatchClaim[] = [];
-    const walk = keysetWalk<Record<string, unknown>>(
-      (query) => this.engine.find(TABLE, { ...query, context: SYSTEM_CTX }),
-      {
-        where: { paused_run_id: { $null: false }, outcome: which === 'waiting' ? 'waiting' : { $in: ['failed', 'succeeded'] } },
-        pageSize: READ_MANY_KEYS,
-      },
-    );
-    for await (const page of walk.pages()) claims.push(...page.map(toClaim));
-    return claims;
+    if (keyPrefixes?.length === 0) return [];
+    const claims = new Map<string, FlowDispatchClaim>();
+    const prefixes = (keyPrefixes ?? []).map((prefix) => ({ id: { $startsWith: prefix } }));
+    for (let from: Record<string, unknown> = { $gt: '' }; ;) {
+      const rows = await this.engine.find(TABLE, {
+        where: {
+          paused_run_id: from,
+          outcome: which === 'waiting' ? 'waiting' : { $in: ['failed', 'succeeded'] },
+          ...(prefixes.length > 1 ? { $or: prefixes } : prefixes[0]),
+        },
+        orderBy: [{ field: 'paused_run_id', order: 'asc' }],
+        limit: READ_MANY_KEYS,
+        context: SYSTEM_CTX,
+      });
+      const before = claims.size;
+      for (const claim of rows.map(toClaim)) claims.set(claim.key, claim);
+      if (rows.length < READ_MANY_KEYS || claims.size === before) return [...claims.values()];
+      from = { $gte: rows[rows.length - 1].paused_run_id };
+    }
   }
 
   /** The claim row for `key`, or `null` when the key was never claimed. */

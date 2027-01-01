@@ -142,7 +142,25 @@ Limits:
 - A flow with a `once` schedule has no next job run. Look in the runs of the flow.
 - A result that could not be written is made up for when the claim is next read.
   The job runs of these flows also look through all waiting claims, once an hour.
-  A claim whose run is gone from the database stops waiting and has no result.
+- A claim stops waiting, and then has no result, when nothing knew its run at two
+  looks a minute or more apart.
+- Several servers on one database need a
+  [shared cluster driver](https://objectstack.ai/docs/automation/jobs#several-servers).
+  Without one, a server sees a waiting run, but not that another server is going on
+  with it. If it looks twice, a minute or more apart, and finds nothing both times,
+  it takes the run for gone, and a replay can start a second one. The same holds for
+  a pause that its server could keep only in memory.
+- Two job runs of a flow at the same moment (a tick beside a `replay()`, or servers
+  without a shared cluster driver) can both name the same failure.
+- When a replay starts a second run while the first is still going, and the second
+  one pauses, the end of the first also ends what the claim says of the second. Its
+  later failure is not named.
+- A claim is kept for 30 days. When a flow runs less often (each month or year) and
+  its run waits longer than that, a replay finds no claim and starts a second run. A
+  failure of the first is still named.
+- Where two packages hold a flow of one name, a failure from before the claims
+  named the package is named on a job run of either flow: the claim does not say
+  whose it is. The note names the run.
 - A server of a release that does not know `waiting` starts no second run by a
   timer. A plain `replay()` of a cron flow there does, as it does beside any run
   that is still going. Update every server before you replay a run that waits.

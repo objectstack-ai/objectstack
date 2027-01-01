@@ -2092,6 +2092,12 @@ known when it ends:
 A flow with a `once` schedule has no next job run, so look in the runs of the
 flow.
 
+Several servers on one database need a
+[shared cluster driver](/docs/automation/jobs#several-servers) for this. Without
+one, a server does not see that another is going on with a run after its pause.
+When it looks twice, a minute or more apart, and finds no trace of the run, it
+takes the run for gone, and a replay can start a second one.
+
 ### A `screen` resume is checked against the declared fields
 
 A screen node's `config.fields` is a **contract**, not just a rendering hint:

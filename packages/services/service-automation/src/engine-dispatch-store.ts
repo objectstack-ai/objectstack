@@ -116,16 +116,34 @@ export interface FlowDispatchStore {
     /** {@link read} for many keys at once; a key never claimed is left out. Without it each key is read alone. */
     readMany?(keys: readonly string[]): Promise<FlowDispatchClaim[]>;
     /**
-     * Record where the paused run `runId` stands on a claimed key
-     * (`pausedRunChange` in ./paused-dispatches.ts is the rule). Optional with
-     * the two below: a ledger without all three cannot say that a run waits,
-     * and a run that pauses then counts as `succeeded`, whatever becomes of it.
+     * Record where the paused run `runId` stands on a claimed key. Optional
+     * with the two below: a ledger needs all three and {@link read} to say that
+     * a run waits. Without them a run that pauses counts as `succeeded`,
+     * whatever becomes of it. The rule, in this order:
+     *
+     * - `waiting`: the claim reads `waiting` and names `runId`, whatever it
+     *   named before. One that is `succeeded` stays so and only names the run.
+     * - Any other state changes nothing where the claim names another run.
+     * - `succeeded`: the claim is `succeeded` and names no run.
+     * - `failed`: a claim that is `waiting` or has no outcome is `failed` and
+     *   names `runId`. Any other stays as it is.
+     *
+     * {@link settle} ends what the claim said of a paused run as well: it must
+     * clear {@link FlowDispatchClaim.runId}. {@link read} and {@link readMany}
+     * answer `runId` and `waiting` as they are stored.
      */
     settlePausedRun?(key: string, state: PausedRunState, runId: string): Promise<void>;
-    /** The claim on `key` stands for the run `runId` no longer (`releasedClaim`, same file). */
+    /**
+     * The claim on `key` stands for the run `runId` no longer: where it names
+     * that run it names none, and one that is `waiting` has no outcome then.
+     */
     releasePausedRun?(key: string, runId: string): Promise<void>;
-    /** Every claim that stands for a paused run: those that wait, or the others. */
-    readPausedClaims?(which: 'waiting' | 'ended'): Promise<FlowDispatchClaim[]>;
+    /**
+     * Every claim that names a run: those that are `waiting`, or the others.
+     * With `keyPrefixes`, only those whose key begins with one of them, letter
+     * for letter; one more does no harm, the caller looks at the key again.
+     */
+    readPausedClaims?(which: 'waiting' | 'ended', keyPrefixes?: readonly string[]): Promise<FlowDispatchClaim[]>;
 }
 
 /**

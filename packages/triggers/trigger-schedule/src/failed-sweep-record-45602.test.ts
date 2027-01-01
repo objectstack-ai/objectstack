@@ -23,14 +23,22 @@ const TOMORROW = new Date('2026-09-08T08:00:00Z');
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise<void>((r) => setTimeout(r, 0)); };
 
-/** What outlives a process: the ledger's table. `$in`, `$null` and equality on `find`, `limit` honoured, statements counted. */
+/** What outlives a process: the ledger's table. the operators the ledger uses on `find`, `limit` honoured, statements counted. */
 function database() {
     const tables: Record<string, any[]> = { sys_flow_dispatch: [] };
     const statements: string[] = [];
     /** What the ledger refuses while it is set. */
     const refuses = { bulkRead: false, update: false };
     const matches = (value: unknown, wanted: any) =>
-        wanted === null || typeof wanted !== 'object' ? value === wanted : '$null' in wanted ? (value == null) === wanted.$null : wanted.$in.includes(value);
+        wanted === null || typeof wanted !== 'object' ? value === wanted
+            : '$in' in wanted ? wanted.$in.includes(value)
+                : '$startsWith' in wanted ? String(value).startsWith(wanted.$startsWith)
+                    : '$gt' in wanted && value != null && (value as string) > wanted.$gt;
+    const holds = (row: Record<string, unknown>, where: Record<string, any>): boolean => Object.entries(where).every(([k, v]) => {
+        if (k === '$or') return v.some((branch: Record<string, any>) => holds(row, branch));
+        if (k.startsWith('$')) throw new Error(`this double does not implement ${k}`);
+        return matches(row[k], v);
+    });
     return {
         tables,
         statements,
@@ -38,7 +46,7 @@ function database() {
         async find(table: string, opts: any = {}) {
             statements.push(`read ${table}`);
             if (refuses.bulkRead && typeof opts.where?.id === 'object') throw new Error('read refused');
-            const rows = tables[table].filter((r) => Object.entries(opts.where ?? {}).every(([k, v]) => matches(r[k], v)));
+            const rows = tables[table].filter((r) => holds(r, opts.where ?? {}));
             return (typeof opts.limit === 'number' ? rows.slice(0, opts.limit) : rows).map((r) => ({ ...r }));
         },
         async insert(table: string, data: any) {

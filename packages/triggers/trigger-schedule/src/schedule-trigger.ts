@@ -15,7 +15,7 @@ import {
     type ScheduledWorkPolicySource,
 } from '@objectstack/types';
 import { dueTimesInSilence } from './missed-due-times.js';
-import { dispatchKeyRest, pausedRunFailureNote, type PausedRunFailureSource } from './paused-run-failures.js';
+import { dispatchKeyPrefixes, pausedRunFailureNote, type PausedRunFailureSource } from './paused-run-failures.js';
 
 /**
  * Structural mirror of the automation engine's `FlowTriggerBinding`
@@ -1433,7 +1433,7 @@ export class ScheduleTrigger implements FlowTrigger {
         const current = computeTickWindow(schedule, this.now())?.startedAt;
         return pausedRunFailureNote(
             this.getLedger(),
-            (key) => dispatchKeyRest('schedule', name ?? flowName, packageId, key),
+            dispatchKeyPrefixes('schedule', name ?? flowName, packageId),
             (startedAt) => startedAt === current
                 ? `the one due at ${startedAt}, which Run Again on this job run starts again, until the next one is due`
                 : `the one due at ${startedAt}, whose time has passed, so Run Again does not start it again`,
