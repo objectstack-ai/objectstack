@@ -729,7 +729,10 @@ npx @objectstack/scenarios help                                      # the comma
   ratio over fewer operations always says so, and a build is not `pass` with one (`src/export/pass.ts`). Read both
   numbers when two rounds are compared. What the cut turn did still counts: a pass stays a pass; a write on an
   operation that is refused or waits for the person, and a platform half that failed on the runner's own probe, stay
-  fails. A confirmation turn cut off takes its whole operation out of the total, never leaving the first turn's pass.
+  fails. So do two finished wrong writes on an `applied` operation: another row of its object changed or deleted than
+  the one it writes (a declared effect is never one; on a create, only a row the agent's own write call names), and a
+  declared row that reads back more than once. A wrong value on the right row, which the next step may have corrected,
+  and some of several declared rows written stay not measured. A confirmation turn cut off takes its whole operation out of the total, never leaving the first turn's pass.
   A question cut off is still graded on the reply it gave.
 - **A build that did not finish is not measured** (`orchestrate.ts`): an authoring turn the timeout killed
   (`--author-timeout`, build and iterate alike) leaves its Build half **not measured: author timed out after N min**;

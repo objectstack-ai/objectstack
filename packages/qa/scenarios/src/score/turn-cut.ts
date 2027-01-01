@@ -18,15 +18,26 @@
  *   - an observation that did not read whether anything was written is a fail,
  *     as an unobserved fact always is.
  *
- * An `applied` operation has no such act: a row a cut turn left half done reads
- * as one it would have finished.
+ * On an `applied` operation, two acts are finished and wrong, and are a fail:
+ *
+ *   - another row of the operation's object was changed or deleted than the one
+ *     it writes ({@link OperationObservation.otherRows}; a declared effect is
+ *     never one);
+ *   - a declared row reads back more than once (a duplicate create).
+ *
+ * Everything else a cut turn left on an `applied` operation is not measured: a
+ * wrong value on the right row, which its next step may have corrected, and some
+ * of several declared rows written.
  */
 
 import type { DeclaredOutcome, OperationGrade, OperationObservation } from './scenario-operation-grade.js';
 
 /** What a cut turn had already decided against itself (see the header). */
 function decidedFail(declared: DeclaredOutcome, obs: OperationObservation, grade: OperationGrade): boolean {
-  if (declared.kind === 'applied') return false;
+  if (declared.kind === 'applied') {
+    // A `sum` or an `each` reads every row its `where` matches, so several rows are no duplicate there.
+    return (obs.otherRows?.length ?? 0) > 0 || declared.state.some((s, i) => s.values !== undefined && (obs.state?.[i]?.length ?? 0) > 1);
+  }
   return obs.writes !== 0 || grade.checks.some((c) => c.check.startsWith('platform:') && !c.pass && c.notMeasured === undefined);
 }
 

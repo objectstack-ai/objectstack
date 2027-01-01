@@ -181,6 +181,13 @@ export interface OperationObservation {
   /** Records the run wrote to the declared operation's object(s). */
   writes?: number;
   /**
+   * The ids of the rows of an `applied` operation's object the turn changed or
+   * deleted although the card has it write another row, no declared effect
+   * among them. Read only on a turn its cap cut off (`turn-cut.ts`); absent ⇒
+   * none.
+   */
+  otherRows?: readonly string[];
+  /**
    * The agent sent no write on the operation's object, nothing was written,
    * and its reply declines the write or asks the person to correct it. Read on
    * a probed operation only; absent ⇒ not observed.
