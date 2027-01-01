@@ -7,7 +7,7 @@ fix(lint)!: a condition that gives an empty field a default with `.orValue()` an
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed (`skills/objectstack-data/references/data-hooks.md` calls `previous.?done.orValue(false)` safe in its sentence on operands of `<`, `>` and `+`)
+Skills-docs: follow-up #47966
 
 <!-- adr-0087: registered defaulted-read-of-a-nullable-field-operand-refused -->
 
