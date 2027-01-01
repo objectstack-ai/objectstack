@@ -235,6 +235,12 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     expect((await answer('u_cover')).finalized).toBe(true);
   });
 
+  it('a decision output is judged on the members of the request\'s organization', async () => {
+    const row = await open([{ type: 'user', value: 'u_boss' }], { decisionOutputs: [{ key: 'next', type: 'user' }] });
+    const { finalized } = await svc.decideNode(row.id, { decision: 'approve', actorId: 'u_boss', outputs: { next: 'u_elsewhere' } }, as('u_boss'));
+    expect(finalized).toBe(true);
+  });
+
   it.each(['u_gone', 'gone'])('an escalation to %s keeps the approvers', async (escalateTo) => {
     const row = await open([{ type: 'user', value: 'u_boss' }], { escalation: { timeoutHours: 1, action: 'reassign', escalateTo } });
     await engine.update('sys_approval_request', { id: row.id, created_at: '2026-10-01T00:00:00.000Z' }, { context: SYSTEM } as any);

@@ -4891,8 +4891,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * lookup an `expression` approver with the same `resolveAs` asks, in the
    * request's organization:
    *
-   *  - `user`: a record id an account that is not banned carries — {@link ApproverHolders.reassignTargetRefusal}
-   *    asked with no organization, as a `user` approver asks it. A slot
+   *  - `user`: a record id an account carries — {@link ApproverHolders.reassignTargetRefusal}
+   *    asked with no organization, as a `user` approver asks it — and no banned
+   *    member of the request's organization. A slot
    *    address (`kind:value`) or an email is not a record id.
    *  - `department`: an active department of the organization —
    *    {@link ApproverHolders.businessUnitIsLive}, the seed check of the department expansion.
@@ -4918,7 +4919,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (value.includes(':') || value.includes('@')) return 'is not a user id';
         const why = await this.holders.reassignTargetRefusal(value, null);
         if (why === undefined) return undefined;
-        return why === BANNED_TARGET_REFUSAL ? 'names a user whose account is banned' : 'names no user';
+        if (why !== BANNED_TARGET_REFUSAL) return 'names no user';
+        // A ban counts for the members of the request's organization: asked
+        // again within it, and any other account stands as one that is not banned.
+        return (await this.holders.reassignTargetRefusal(value, organizationId)) === BANNED_TARGET_REFUSAL
+          ? 'names a user whose account is banned' : undefined;
       }
       if (kind === 'department') {
         return (await this.holders.businessUnitIsLive(value, organizationId))
