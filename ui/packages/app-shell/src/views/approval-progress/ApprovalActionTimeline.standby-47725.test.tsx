@@ -7,7 +7,7 @@
  */
 import * as React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 import { ApprovalActionTimeline } from './ApprovalActionTimeline';
@@ -42,6 +42,6 @@ describe('ApprovalActionTimeline: a stand-by decision (objectstack#47725)', () =
 
   it('says so in the reader\'s language', async () => {
     show('zh-CN');
-    expect((await screen.findByTestId('via-standby-chip')).textContent).toBe('后备审批人');
+    await waitFor(() => expect(screen.getByTestId('via-standby-chip').textContent).toBe('后备审批人'));
   });
 });
