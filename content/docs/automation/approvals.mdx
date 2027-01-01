@@ -1130,9 +1130,13 @@ In Studio, select the approval step and set **Outcome Notice**.
 
 What to know before you set it:
 
-- **The platform does not check that the flow sends anything.** An edge without
-  a `notify` node, or one that a condition skips, leaves the submitter with no
-  notice.
+- **When a run ends, the platform does not check that the flow sent anything.** An
+  edge without a `notify` node, or one that a condition skips, leaves the
+  submitter with no notice. `os validate` and saving the flow warn about the
+  first (`flow-approval-outcome-untold`) and name the step and the outcome: they
+  report an edge from which no `notify` node can be reached. A node that may tell
+  people in another way (a script, an HTTP request, a connector, a flow that
+  cannot be read) gives no warning.
 - **A recall takes the `reject` edge.** Without the condition above, a submitter
   who withdraws their own request is told that it was rejected. When an
   administrator or [a colleague](#recall-by) recalls it, the submitter is told

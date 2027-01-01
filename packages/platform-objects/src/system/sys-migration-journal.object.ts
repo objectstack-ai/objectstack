@@ -139,14 +139,13 @@ export const SysMigrationJournal = ObjectSchema.create({
       readonly: true,
       maxLength: 128,
       description:
-        'On run_started: hash of the plan shape. A resume whose plan hash differs REFUSES — resuming a ' +
-        'changed plan against an old journal would apply chunk boundaries the journal never described.',
+        'Recorded when a run starts: a fingerprint of its plan. A run is not resumed when its plan no longer has the same fingerprint, because the chunks would not match this journal.',
     }),
 
     chunk_index: Field.number({
       label: 'Chunk Index',
       readonly: true,
-      description: 'On chunk_started / chunk_done / compensated: the run-global chunk index.',
+      description: 'For an entry about one chunk (started, done or compensated): the number of that chunk within the run.',
     }),
 
     attempt: Field.number({
@@ -160,7 +159,7 @@ export const SysMigrationJournal = ObjectSchema.create({
     detail: Field.text({
       label: 'Detail (JSON)',
       readonly: true,
-      description: 'JSON payload — the chunk plan on run_started, the error on run_failed or a failed compensation.',
+      description: 'Details as JSON: the chunk plan when a run starts, or the error when a run or a compensation fails.',
     }),
 
     created_at: Field.datetime({

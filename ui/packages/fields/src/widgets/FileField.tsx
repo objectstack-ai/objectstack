@@ -27,6 +27,9 @@ import { pickNativeImage, useNativeImagePickOffered } from './nativeImagePick.js
 // (objectui#9161) — shared with `FileCellRenderer` rather than copied.
 import { FileValueAffordance, useRestrictedFileText } from './file-affordance.js';
 
+/** What a save sends for the values this control edits. */
+export { withStoredFiles } from './storedFiles.js';
+
 /**
  * Shared upload pipeline for the file widgets: validates type and size,
  * uploads through the configured UploadProvider adapter (with progress), and merges results

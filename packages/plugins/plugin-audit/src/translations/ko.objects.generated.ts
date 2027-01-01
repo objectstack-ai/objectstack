@@ -149,7 +149,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "유형",
-        help: "활동 종류입니다. 선언된 옵션은 닫힌 열거형이 아니라 열린 어휘 중 플랫폼에 기본 제공되는 집합입니다. 메타데이터 작성자는 자신의 값을 추가할 수 있으며(공인 경로: `activityMilestones[].type`, ADR-0052 §5b.2), 선언되지 않은 값도 거부되지 않고 그대로 저장됩니다. 소비자는 이 목록이 전부라고 가정하지 말고 알 수 없는 값도 표시해야 합니다. 어휘가 열려 있는 것은 의도된 결정이며, 강제를 기다리는 빈틈이 아닙니다.",
+        help: "활동의 종류입니다. 옵션은 플랫폼에 기본으로 있는 종류입니다. 앱은 자신의 종류를 추가할 수 있으며 그대로 저장됩니다.",
         options: {
           created: "생성됨",
           updated: "수정됨",
@@ -219,7 +219,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "마일스톤 키",
-        help: "실행된 활동 마일스톤의 경우, 실행 당시 개체의 activityMilestones 선언이 감시하던 모든 필드를 정렬해 쉼표로 이은 하나의 키이며, 그 밖의 행은 NULL입니다. 쓰기 시점에 플랫폼이 기록하고 제공하지 않습니다. 읽기 규칙이 이를 현재 선언과 비교합니다."
+        help: "마일스톤 활동에만 있습니다. 마일스톤이 발생할 때 지켜보던 필드를 정렬해 하나로 이은 목록입니다. 다른 활동에서는 비어 있습니다. 누가 이 활동을 볼 수 있는지 판단하려고 플랫폼이 채우며, 외부로 반환하지 않습니다."
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "댓글",
     pluralLabel: "댓글",
-    description: "thread_id로 레코드에 연결된 스레드형 댓글",
+    description: "레코드에 단 댓글이며 스레드별로 묶입니다.",
     fields: {
       id: {
         label: "댓글 ID"
@@ -320,7 +320,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "댓글",
-        help: "이 반응이 달린 sys_comment의 ID입니다. 해당 댓글을 읽을 수 있을 때만 이 반응도 읽을 수 있습니다."
+        help: "이 반응이 달린 댓글입니다. 그 댓글을 볼 수 있는 사람만 반응을 볼 수 있습니다."
       },
       emoji: {
         label: "이모지",

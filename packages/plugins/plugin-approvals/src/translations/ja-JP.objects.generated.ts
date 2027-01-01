@@ -33,7 +33,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "ソース",
-        help: "リクエストの発生元 — ノード駆動の承認では `flow:<flowName|nodeId>`"
+        help: "リクエストの発生元。`flow:` に続けてフローの名前が入ります。フローの名前がわからない場合はノードの ID です。"
       },
       process_package: {
         label: "提供元アプリ",

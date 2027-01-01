@@ -861,8 +861,8 @@ function declarePgKeyTypePins(driverOf: () => SqlDriver, knexOf: () => Knex): vo
         await fresh.find(EXT(intCase), { where });
         await fresh.count(EXT(intCase), { where });
         expect(catalogReads).toHaveLength(1);
-        // A statement with no leaf reads nothing.
-        await fresh.find(EXT(intCase), { where: { label: 'x' } as any });
+        // A statement with no leaf reads nothing. (One that compares a text reads the columns' types, [#45994].)
+        await fresh.find(EXT(intCase), { where: { label: null } as any });
         expect(catalogReads).toHaveLength(1);
       } finally {
         knex.removeListener('query', onQuery);
@@ -1405,6 +1405,22 @@ describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no serve
       expect(counted.sql.split(once)).toHaveLength(2);
       expect(listed.sql).toBe(counted.sql.split(once).join('from').split(') as `granted`)').join(')'));
       expect(listed.bindings).toEqual(counted.bindings);
+    }
+  });
+
+  it('mysql: beside another arm of an $or a count reads the grants as they stand; an $or that comes to the leaf alone reads each id once (#46765)', () => {
+    const probe = new CompileProbe(COMPILE_CONFIGS.mysql);
+    const leaf = { id: { $in: SharedRecordIds.read(DOC, 'u1') } };
+    const unit = { id: { $in: UnitSharedRecordIds.read(unitInputs) } };
+    const compile = (where: unknown, options?: ReturnType<typeof forRecords>) => probe.compileWhere(where as FilterCondition, options);
+    const scope = { $or: [{ owner: 'u1' }, leaf, unit] };
+    for (const where of [scope, { $and: [{ id: 'd1' }, scope] }, { $or: [{ owner: 'u1' }, { $and: [leaf, { name: 'x' }] }] }, { $or: [leaf, unit] }]) {
+      const counted = compile(where);
+      expect(counted.sql).not.toContain('select distinct');
+      expect(counted).toEqual(compile(where, forRecords(undefined)));
+    }
+    for (const where of [{ $or: [leaf] }, { $or: [{ $or: [] }, leaf] }, { $and: [scope, leaf] }]) {
+      expect(compile(where).sql.split('select distinct'), JSON.stringify(where)).toHaveLength(2);
     }
   });
 

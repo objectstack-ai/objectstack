@@ -1697,7 +1697,7 @@ const ar = {
     related: "ذات صلة",
     relatedRecords: "{{count}} سجلات",
     relatedRecordOne: "{{count}} سجل",
-    noRelatedRecords: "لا توجد سجلات ذات صلة",
+    noRelatedRecords: "لا توجد سجلات يمكنك رؤيتها",
     loading: "جارٍ التحميل…",
     copyToClipboard: "نسخ إلى الحافظة",
     copied: "تم النسخ!",
@@ -4916,7 +4916,7 @@ const ar = {
     yourApps: "تطبيقاتك",
     showMoreApps: "المزيد",
     showLess: "عرض أقل",
-    continueEmpty: "ستظهر هنا العناصر التي تفتحها.",
+    continueEmpty: "ستظهر هنا السجلات التي تفتحها.",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -5222,6 +5222,7 @@ const ar = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "حذف هذا السجل؟",
     restoredNamed: 'تمت استعادة {{label}} "{{name}}"',
+    restoredEmptied: "أُزيلت الروابط إلى سجلات محذوفة من: {{fields}}.",
     restoreSuccess: "تمت استعادة {{label}} بنجاح",
     restoreFailed: "تعذرت استعادة {{label}}",
     deleteConfirmTitle: "حذف {{label}} \"{{name}}\"؟",
@@ -6047,42 +6048,6 @@ const ar = {
       productionLimitTitle: "لدى مؤسستك نظام بالفعل",
       productionLimitBody: "لكل مؤسسة نظام واحد فقط. أنشئ مؤسسة منفصلة للحصول على نظام آخر، أو تواصل معنا بشأن ترتيبات الخطة المؤسسية.",
       contactSalesCta: "تواصل مع المبيعات",
-    },
-  },
-  cloudConnection: {
-    checking: "جارٍ التحقق من الاتصال…",
-    retry: "إعادة المحاولة",
-    errors: {
-      expired: "انتهت صلاحية الطلب قبل الموافقة عليه. ابدأ من جديد.",
-      accessDenied: "تم رفض طلب الاتصال. ابدأ من جديد.",
-      bindFailed: "فشل الربط.",
-      deviceCodeFailed: "فشل طلب رمز الجهاز.",
-    },
-    waiting: {
-      popupOpened: "وافق على الاتصال في النافذة التي فُتحت للتو — سيتم تحديث هذه الصفحة تلقائيًا.",
-      polling: "في انتظار الموافقة في وحدة التحكم السحابية…",
-      openApproval: "فتح صفحة الموافقة",
-      copy: "نسخ",
-      copied: "تم النسخ",
-      codePrefilled: "الرمز مُعبَّأ مسبقًا في صفحة الموافقة.",
-      openItHere: "لم تظهر النافذة؟ افتحها من هنا",
-      cancel: "إلغاء",
-    },
-    bound: {
-      title: "متصل بـ ObjectOS Cloud",
-      runtime: "بيئة التشغيل",
-      organization: "المؤسسة",
-      approvedBy: "تمت الموافقة بواسطة",
-      runtimeId: "معرّف بيئة التشغيل",
-      environment: "النظام",
-      since: "متصل منذ",
-      privatePackages: "تظهر الآن الحزم الخاصة بمؤسستك في السوق ضمن «مؤسستك».",
-      disconnect: "قطع الاتصال",
-    },
-    unbound: {
-      title: "غير متصل",
-      body: "بيئة التشغيل هذه غير متصلة بأي مستوى تحكم. يفتح «اتصال» حسابك السحابي في نافذة جديدة، حيث تتم الموافقة على الربط بنقرة واحدة — دون إدخال أي معرّفات أو بيانات اعتماد في هذه الصفحة.",
-      connect: "اتصال",
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
@@ -7110,7 +7075,7 @@ const ar = {
     alreadySubmitted: 'تم إرسال الخطوة السابقة بنجاح. انتقل التدفق إلى هذه الخطوة.',
     noLongerWaiting: 'ربما تمت معالجة هذه الخطوة بالفعل. أغلق مربع الحوار وتحقق من السجل قبل المحاولة مرة أخرى.',
     answerNotUsed: 'تابع التدفق عمله، لكن ما أدخلته هنا لم يُستخدم.',
-    recordsNotCreated: 'السجلات التي لم تُنشأ: {{refused}} من {{total}}',
+    recordsNotCreated: 'السجلات التي لم تُنشأ ({{object}}): {{refused}} من {{total}}',
     firstRefusedRecord: 'الأول: {{reason}}',
     savedRecordHidden: 'تم حفظ السجل، لكن ليس لديك حق الوصول إليه، لذلك لا يمكن متابعة التدفق. تواصل مع المسؤول.',
     invalidScreenInput: 'لم تُقبل بعض القيم في هذه الخطوة. راجعها ثم حاول مرة أخرى.',

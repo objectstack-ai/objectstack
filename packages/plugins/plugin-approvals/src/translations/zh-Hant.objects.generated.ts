@@ -33,7 +33,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "來源",
-        help: "請求的來源——由節點驅動的核准為 `flow:<flowName|nodeId>`"
+        help: "請求從哪裡來：`flow:` 後面是流程的名稱；不知道流程名稱時，是節點的 ID。"
       },
       process_package: {
         label: "來源套件",

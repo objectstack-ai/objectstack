@@ -1194,7 +1194,7 @@ export interface LocalManagedInstallResult {
   protocolCheckSkipped?: ProtocolCheckSkipped;
   /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
   openAddresses?: OpenAddress[] | null;
-  /** What the door warns of about an install that succeeded; read by rule (`closedSetsOf`, `./closedSets.ts`). */
+  /** What the door warns of about an install that succeeded; read by rule (`closedSetsOf`, `./closedSets.ts`; `FlowAddressesNote`). */
   advisories?: Array<{ rule: string; severity: 'info' | 'warning'; message: string; [key: string]: unknown }>;
   /** The install's sample-data report ({@link LocalInstallSeeded}). */
   seeded?: LocalInstallSeeded;
@@ -1698,14 +1698,17 @@ export async function uninstallLocal(manifestId: string): Promise<void> {
 }
 
 /**
- * The sample rows a purge leaves in place, because deleting them would delete a
- * record the seed did not create or because a record that stays requires them
- * (objectstack#43160). `count` is `holdingRecords + needed`.
+ * The rows a purge leaves in place, because deleting them would delete a record
+ * the seed did not create or because a record that stays requires them
+ * (objectstack#43160), or because nothing shows whether they are sample data at
+ * all (`unclear`, objectstack#47862). `count` is their sum.
  */
 export interface KeptSampleRows {
   count: number;
   holdingRecords: number;
   needed: number;
+  /** Absent when there is none, and from a runtime that does not tell. */
+  unclear?: number;
 }
 
 export interface LocalSampleDataResult {

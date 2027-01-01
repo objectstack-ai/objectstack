@@ -27,7 +27,7 @@
 
 import { APPROVAL_NODE_TYPE } from '@objectstack/spec/automation';
 import type { RuntimeAuthoringIssue } from '@objectstack/spec/api';
-import { permissionSetsInForce, positionsInForce, type AdjustmentRegistry } from './adjusted-access-definitions.js';
+import { permissionSetsInForce, positionsInForce, withListing, type AdjustmentRegistry } from './adjusted-access-definitions.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { foldStoredCollection } from './protocol-stored-collection-fold.js';
 import { issueOf } from './runtime-authoring-gate.js';
@@ -67,10 +67,7 @@ function warnUnjudged(written: AdjustmentWritten, error: unknown): void {
 
 /** `registry` with its items of `type` replaced by `items`. */
 function listingInstead(registry: AdjustmentRegistry, type: string, items: readonly unknown[]): AdjustmentRegistry {
-    return {
-        listItems: (asked) => (asked === type ? items : registry.listItems(asked)),
-        getPackage: (id) => registry.getPackage?.(id),
-    };
+    return withListing(registry, (asked) => (asked === type ? items : registry.listItems(asked)));
 }
 
 /** Whether a flow can hold a step this rule judges, at any depth: cheap, and never `false` for one that does. */

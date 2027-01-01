@@ -33,7 +33,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       process_name: {
         label: "来源",
-        help: "请求来源 —— 节点驱动的审批为 `flow:<flowName|nodeId>`"
+        help: "请求从哪里来：`flow:` 后面是流程的名称；不知道流程名称时，是节点的 ID。"
       },
       process_package: {
         label: "来源软件包",

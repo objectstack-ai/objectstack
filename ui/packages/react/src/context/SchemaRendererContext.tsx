@@ -41,6 +41,17 @@ interface SchemaRendererContextType {
   debug?: boolean;
   debugFlags?: DebugFlags;
   apiFetch?: ApiFetch;
+  /**
+   * The package of the served item this tree renders (`servedPackageId`), which
+   * a name written inside that item is resolved from (ADR-0150 D3). The page
+   * renderer supplies it; a dataset-bound chart sends it as `callerPackage`
+   * when its host passes it no `packageId` of its own.
+   *
+   * `null` says the item belongs to no package, so a page made in the
+   * environment stays caller-less inside one that a package ships. Absent says
+   * nobody named one.
+   */
+  packageId?: string | null;
 }
 
 const SchemaRendererContext = createContext<SchemaRendererContextType | null>(null);
@@ -53,6 +64,7 @@ export const SchemaRendererProvider = ({
   debug,
   debugFlags,
   apiFetch,
+  packageId,
 }: {
   children: React.ReactNode;
   /** The host's adapter — see {@link SchemaRendererContextType.dataSource}. */
@@ -60,15 +72,20 @@ export const SchemaRendererProvider = ({
   debug?: boolean;
   debugFlags?: DebugFlags;
   apiFetch?: ApiFetch;
+  /** Inherited when left out; `null` names no package. See {@link SchemaRendererContextType.packageId}. */
+  packageId?: string | null;
 }) => {
   // Nested providers (react-page, studio preview surfaces) re-wrap with their
   // own dataSource but rarely know about the host's authenticated fetch —
   // inherit it from the parent context so the host's auth survives nesting.
   const parent = useContext(SchemaRendererContext);
   const effectiveApiFetch = apiFetch ?? parent?.apiFetch;
+  // The item's package survives the same nesting. `undefined` alone inherits:
+  // `null` is a provider saying its item has none.
+  const effectivePackageId = packageId === undefined ? parent?.packageId : packageId;
   const value = useMemo(
-    () => ({ dataSource, debug, debugFlags, apiFetch: effectiveApiFetch }),
-    [dataSource, debug, debugFlags, effectiveApiFetch],
+    () => ({ dataSource, debug, debugFlags, apiFetch: effectiveApiFetch, packageId: effectivePackageId }),
+    [dataSource, debug, debugFlags, effectiveApiFetch, effectivePackageId],
   );
   return (
     <SchemaRendererContext.Provider value={value}>

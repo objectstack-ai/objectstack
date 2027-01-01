@@ -1670,7 +1670,7 @@ const zhHant = {
     related: '相關',
     relatedRecords: '{{count}} 條記錄',
     relatedRecordOne: '{{count}} 條記錄',
-    noRelatedRecords: '暫無相關記錄',
+    noRelatedRecords: '沒有你可檢視的記錄',
     loading: '載入中…',
     copyToClipboard: '複製到剪貼簿',
     copied: '已複製！',
@@ -4593,7 +4593,7 @@ const zhHant = {
     yourApps: '我的應用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你開啟過的內容會顯示在這裡。',
+    continueEmpty: '你開啟過的記錄會顯示在這裡。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -5177,6 +5177,7 @@ const zhHant = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: '確定要刪除此記錄嗎？',
     restoredNamed: '{{label}}“{{name}}”已恢復',
+    restoredEmptied: '以下欄位中指向已刪除記錄的關聯已清除：{{fields}}。',
     restoreSuccess: '{{label}}已恢復',
     restoreFailed: '恢復{{label}}失敗',
     deleteConfirmTitle: '刪除{{label}}“{{name}}”？',
@@ -5841,42 +5842,6 @@ const zhHant = {
       contactSalesCta: '聯絡銷售',
     },
   },
-  cloudConnection: {
-    checking: '正在檢查連線…',
-    retry: '重試',
-    errors: {
-      expired: '請求在獲批前已過期，請重新開始。',
-      accessDenied: '連線請求已被拒絕，請重新開始。',
-      bindFailed: '繫結失敗。',
-      deviceCodeFailed: '裝置碼請求失敗。',
-    },
-    waiting: {
-      popupOpened: '請在剛開啟的視窗中批准此連線——本頁面會自動更新。',
-      polling: '正在等待雲端控制台批准…',
-      openApproval: '開啟批准頁面',
-      copy: '複製',
-      copied: '已複製',
-      codePrefilled: '批准頁面已自動填入該程式碼。',
-      openItHere: '視窗沒有出現？點此開啟',
-      cancel: '取消',
-    },
-    bound: {
-      title: '已連線到 ObjectOS Cloud',
-      runtime: '執行環境',
-      organization: '組織',
-      approvedBy: '批准人',
-      runtimeId: '執行環境 ID',
-      environment: '系統',
-      since: '連線於',
-      privatePackages: '組織的私有包現已顯示在應用市場的「你的組織」分類下。',
-      disconnect: '斷開連線',
-    },
-    unbound: {
-      title: '未連線',
-      body: '此執行環境尚未連線到控制平面。點選「連線」會在新視窗中開啟你的雲賬戶，只需點選一次即可批准連線——無需在本頁面輸入任何 ID 或憑據。',
-      connect: '連線',
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/zh-Hans.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:
@@ -6409,7 +6374,7 @@ const zhHant = {
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     answerNotUsed: '流程已繼續，但您在這裡填寫的內容沒有被使用。',
-    recordsNotCreated: '有記錄未能建立：{{total}} 條中的 {{refused}} 條',
+    recordsNotCreated: '有記錄未能建立（{{object}}）：{{total}} 條中的 {{refused}} 條',
     firstRefusedRecord: '第一條的原因：{{reason}}',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',
     invalidScreenInput: '這一步有些值未被接受。請檢查後重試。',

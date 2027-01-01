@@ -901,7 +901,7 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     const findings = validatePageFieldBindings({
       ...baseStack(),
       pages: [
-        { name: 'p', interfaceConfig: { source: 'crm_lead', columns: [G], filterBy: RULES, userFilters: { fields: [{ field: G }], tabs: [{ filter: RULES }] } } },
+        { name: 'p', interfaceConfig: { source: 'crm_lead', columns: [G], filterBy: RULES, userFilters: { element: 'tabs', fields: [{ field: G }], tabs: [{ filter: RULES }] } } },
         { name: 'q', type: 'app', record: { object: 'crm_lead', filter: RULES } },
       ],
     });

@@ -108,7 +108,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Unité commerciale",
-        help: "Ancre d’UC au niveau de l’attribution : là où s’applique cette attribution de poste. Ancre de profondeur pour readScope/writeScope, limite de l’administration déléguée et fait d’audit. Null = aucune unité : la profondeur s’applique dans les unités commerciales auxquelles la personne appartient ; les administrateurs délégués DOIVENT ancrer les attributions dans leur sous-arbre."
+        help: "L’unité commerciale dans laquelle ce poste s’applique. Si les autorisations du poste limitent la lecture ou la modification aux enregistrements d’une unité commerciale, il s’agit de celle-ci ; si le champ est vide, il s’agit des unités auxquelles la personne appartient. Les administrateurs délégués doivent choisir une unité qu’ils gèrent. Une unité encore utilisée par une attribution ne peut être supprimée qu’une fois l’attribution déplacée vers une autre unité ou retirée."
       },
       organization_id: {
         label: "Organisation",

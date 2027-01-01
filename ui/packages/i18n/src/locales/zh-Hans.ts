@@ -1670,7 +1670,7 @@ const zh = {
     related: '相关',
     relatedRecords: '{{count}} 条记录',
     relatedRecordOne: '{{count}} 条记录',
-    noRelatedRecords: '暂无相关记录',
+    noRelatedRecords: '没有你可查看的记录',
     loading: '加载中…',
     copyToClipboard: '复制到剪贴板',
     copied: '已复制！',
@@ -4593,7 +4593,7 @@ const zh = {
     yourApps: '我的应用',
     showMoreApps: '更多',
     showLess: '收起',
-    continueEmpty: '你打开过的内容会显示在这里。',
+    continueEmpty: '你打开过的记录会显示在这里。',
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -5177,6 +5177,7 @@ const zh = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: '确定要删除此记录吗？',
     restoredNamed: '{{label}}“{{name}}”已恢复',
+    restoredEmptied: '以下字段中指向已删除记录的关联已清除：{{fields}}。',
     restoreSuccess: '{{label}}已恢复',
     restoreFailed: '恢复{{label}}失败',
     deleteConfirmTitle: '删除{{label}}“{{name}}”？',
@@ -5841,42 +5842,6 @@ const zh = {
       contactSalesCta: '联系销售',
     },
   },
-  cloudConnection: {
-    checking: '正在检查连接…',
-    retry: '重试',
-    errors: {
-      expired: '请求在获批前已过期，请重新开始。',
-      accessDenied: '连接请求已被拒绝，请重新开始。',
-      bindFailed: '绑定失败。',
-      deviceCodeFailed: '设备码请求失败。',
-    },
-    waiting: {
-      popupOpened: '请在刚打开的窗口中批准此连接——本页面会自动更新。',
-      polling: '正在等待云端控制台批准…',
-      openApproval: '打开批准页面',
-      copy: '复制',
-      copied: '已复制',
-      codePrefilled: '批准页面已自动填入该代码。',
-      openItHere: '窗口没有出现？点此打开',
-      cancel: '取消',
-    },
-    bound: {
-      title: '已连接到 ObjectOS Cloud',
-      runtime: '运行时',
-      organization: '组织',
-      approvedBy: '批准人',
-      runtimeId: '运行时 ID',
-      environment: '系统',
-      since: '连接于',
-      privatePackages: '组织的私有包现已显示在应用市场的「你的组织」分类下。',
-      disconnect: '断开连接',
-    },
-    unbound: {
-      title: '未连接',
-      body: '此运行时尚未连接到控制平面。点击「连接」会在新窗口中打开你的云账户，只需点击一次即可批准连接——无需在本页面输入任何 ID 或凭据。',
-      connect: '连接',
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/zh-Hans.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:
@@ -6409,7 +6374,7 @@ const zh = {
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     answerNotUsed: '流程已继续，但您在这里填写的内容没有被使用。',
-    recordsNotCreated: '有记录未能创建：{{total}} 条中的 {{refused}} 条',
+    recordsNotCreated: '有记录未能创建（{{object}}）：{{total}} 条中的 {{refused}} 条',
     firstRefusedRecord: '第一条的原因：{{reason}}',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',
     invalidScreenInput: '这一步有些值未被接受。请检查后重试。',

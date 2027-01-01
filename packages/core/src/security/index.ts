@@ -1120,3 +1120,8 @@ export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-conte
 // nothing. Here because its readers (`@objectstack/plugin-security` and
 // `@objectstack/plugin-sharing`) cannot import each other.
 export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';
+
+// Which title names a record to one reader, in a text written for that reader.
+// Here because its callers (`@objectstack/plugin-approvals` and
+// `@objectstack/plugin-audit`) cannot import each other.
+export { recordTitleAsServed } from './record-title-as-served.js';

@@ -99,6 +99,7 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { SaveMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
+import { captureFlowBareAddresses } from './protocol-flow-address-advisory.js';
 import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
@@ -2554,6 +2555,17 @@ export class ProtocolSaveFacet {
         // rows), read off the same head read the parent comes from; the
         // receipt names it, as the direct save's names its package (#23165).
         let inheritedDraftPackageId: string | null = null;
+        // [#44363] The package of the row this save writes, as its audit rows
+        // (allowed and conflict) record it: the named package; an active row
+        // naming none is the package-less row (`null`); a draft naming none, the
+        // package its head read resolved. Unread (a caller-held parent skips
+        // that read), or named by an empty string, it is not known.
+        const auditedPackage = (): string | null | undefined => {
+            if (request.packageId === '') return undefined;
+            if (request.packageId != null) return request.packageId;
+            if (mode !== 'draft') return null;
+            return request.storedParentVersion === undefined ? inheritedDraftPackageId : undefined;
+        };
         if (request.storedParentVersion !== undefined) {
             // [#21207] An in-process caller that read the stored hash itself.
             parentVersion = request.storedParentVersion;
@@ -2618,7 +2630,7 @@ export class ProtocolSaveFacet {
                     const matched = await host.storedParentForToken(ref, request.parentVersion, comparedStored);
                     parentVersion = firstDraft ? null : matched;
                 } catch (err: unknown) {
-                    if (err instanceof ConflictError) throw await host.saveConflict(err, request, writeSource);
+                    if (err instanceof ConflictError) throw await host.saveConflict(err, { ...request, packageId: auditedPackage() }, writeSource);
                     throw err;
                 }
             }
@@ -2798,6 +2810,8 @@ export class ProtocolSaveFacet {
                 : undefined;
             // [ADR-0153 D3] Which pull jobs write the same records, as served before this save.
             const sharedSyncs = mode === 'publish' ? captureSharedSyncs(host.engine, singularTypeForRepo) : undefined;
+            // [#44414] Whether the flow answers at its bare address, as served before this save.
+            const flowAddress = captureFlowBareAddresses(host.engine, mode === 'publish' && singularTypeForRepo === 'flow' ? [request.name] : []);
             let storageSyncRefused = false;
             if (mode === 'publish') {
                 const registryRefusal = await host.applyRegistryWriteThrough({
@@ -2825,15 +2839,8 @@ export class ProtocolSaveFacet {
                 type: request.type,
                 name: request.name,
                 organizationId: null,
-                // [#44363] The binding the put wrote under: the named package;
-                // an active row naming none is the package-less row; a draft
-                // naming none, the package its head read resolved. Unread (a
-                // caller-held parent skips that read), not known.
-                ...(typeof request.packageId === 'string' && request.packageId !== '' ? { packageId: request.packageId }
-                    : request.packageId === '' ? {}
-                    : mode !== 'draft' ? { packageId: null }
-                    : request.storedParentVersion === undefined ? { packageId: inheritedDraftPackageId }
-                    : {}),
+                // [#44363] The binding the put wrote under.
+                packageId: auditedPackage(),
                 operation: 'save',
                 outcome: 'allowed',
                 code: 'ok',
@@ -2922,6 +2929,7 @@ export class ProtocolSaveFacet {
             // [ADR-0153 D3] A job this save switched on beside another that
             // writes the same records, or off, is told so.
             for (const { issue } of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) saveNotices.push(issue);
+            for (const { issue } of flowAddress.ended(request.userTextLocales ?? [])) saveNotices.push(issue);
             const receiptPackageId = typeof request.packageId === 'string' && request.packageId !== ''
                 ? request.packageId
                 : inheritedDraftPackageId;
@@ -3013,7 +3021,7 @@ export class ProtocolSaveFacet {
                         packageId: request.packageId ?? inheritedDraftPackageId,
                     }, writeSource);
                 }
-                throw await host.saveConflict(err, request, writeSource);
+                throw await host.saveConflict(err, { ...request, packageId: auditedPackage() }, writeSource);
             }
             throw err;
         }

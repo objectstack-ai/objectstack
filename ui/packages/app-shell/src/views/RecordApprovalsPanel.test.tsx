@@ -27,7 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import type { ApprovalRequestLite } from '../hooks/useRecordApprovals';
 import { builtInLocales } from '@object-ui/i18n/locales';
-import { RelatedRecordActionsProvider, SchemaRendererProvider } from '@object-ui/react';
+import { AdapterCtx, RelatedRecordActionsProvider, SchemaRendererProvider } from '@object-ui/react';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -51,6 +51,7 @@ import {
   mergeActionTimelines,
   waitsOnAdministratorsOnly,
 } from './RecordApprovalsPanel';
+import { resetApproverDirectoryCache } from '../hooks/useApproverDirectory';
 
 /** Level-1 request — finalized; its thread carries the level-1 decision. */
 const REQ_L1: ApprovalRequestLite = {
@@ -429,16 +430,91 @@ describe('pending person approvers as user references (objectstack#39438)', () =
     expect(chip.querySelector('[data-slot="unresolved-reference"]')).toBeNull();
   });
 
-  it('names one user per chip: two people collapsed under one name lose the link', () => {
+  it('names one user per chip: two people of one name are two chips, each a link', () => {
     const chips = approverChips(personRequest({
       pending_approvers: ['u_x', 'u_y', 'position:qa', 'ann@example.com'],
       pending_approver_names: { u_x: 'Ann', u_y: 'Ann', 'ann@example.com': 'Ann E' },
     }));
-    expect(chips.map((c) => [c.label, c.person])).toEqual([
-      ['Ann', undefined],
-      ['Qa', undefined],
-      ['Ann E', undefined],
+    expect(chips.map((c) => [c.label, c.person?.id, c.count])).toEqual([
+      ['Ann', 'u_x', 1],
+      ['Ann', 'u_y', 1],
+      ['Qa', undefined, 1],
+      ['Ann E', undefined, 1],
     ]);
+  });
+});
+
+describe('two approvers of one name (objectstack#47141)', () => {
+  const NAMES = { u_admin: 'Dev Admin', u_q1: 'QA Contributor', u_q2: 'QA Contributor' };
+  const USERS = [
+    { id: 'u_q1', name: 'QA Contributor', email: 'qa.one@example.com' },
+    { id: 'u_q2', name: 'QA Contributor', email: 'qa.two@example.com' },
+  ];
+  const slate = (pending: string[]): ApprovalRequestLite => ({
+    ...REQ_L2,
+    id: 'req_same_name',
+    pending_approvers: pending,
+    pending_approver_names: NAMES,
+    pending_approver_groups: null,
+    decision_progress: undefined,
+  });
+
+  function renderSlate(pending: string[], find: (...args: any[]) => Promise<unknown> = async () => ({ data: USERS })) {
+    resetApproverDirectoryCache();
+    const spy = vi.fn(find);
+    const request = slate(pending);
+    render(
+      <AdapterCtx.Provider value={{ find: spy } as never}>
+        <RecordApprovalsPanel
+          approvals={{ available: true, requests: [request], pendingRequest: request }}
+          currentUserId="u_viewer"
+        />
+      </AdapterCtx.Provider>,
+    );
+    return spy;
+  }
+  const chipTexts = () => screen.getAllByTestId('approver-chip').map((c) => c.textContent);
+
+  afterEach(() => { delete ACTIONS_BY_REQUEST.req_same_name; });
+
+  it('draws two people, told apart by their email', async () => {
+    renderSlate(['u_admin', 'u_q1', 'u_q2']);
+    await waitFor(() => expect(chipTexts()).toEqual([
+      'Dev Admin',
+      'QA Contributor· qa.one@example.com',
+      'QA Contributor· qa.two@example.com',
+    ]));
+  });
+
+  it('draws one person who fills several slots once, with the count, and reads no email', async () => {
+    const find = renderSlate(['u_q1', 'u_q1']);
+    await waitFor(() => expect(actionGets).toEqual(['req_same_name']));
+    expect(chipTexts()).toEqual(['QA Contributor· holds 2 approver slot(s)']);
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it('says which of the two approved and which is still waited on', async () => {
+    ACTIONS_BY_REQUEST.req_same_name = [
+      { id: 'n1', request_id: 'req_same_name', action: 'approve', actor_id: 'u_q1', actor_name: 'QA Contributor', created_at: '2026-08-02T09:00:00Z' },
+    ];
+    renderSlate(['u_admin', 'u_q2']);
+    await waitFor(() => expect(chipTexts()).toEqual(['Dev Admin', 'QA Contributor· qa.two@example.com']));
+    expect(screen.getByTestId('approval-action-actor-email').textContent).toBe('· qa.one@example.com');
+  });
+
+  it('still draws two people when the reader may not read their emails', async () => {
+    const find = renderSlate(['u_q1', 'u_q2'], async () => { throw new Error('denied'); });
+    await waitFor(() => expect(find).toHaveBeenCalled());
+    expect(chipTexts()).toEqual(['QA Contributor', 'QA Contributor']);
+  });
+
+  it('keeps an id slot and an email slot of one person as one chip, once the email is known', () => {
+    const request = {
+      ...slate(['u_q1', 'QA.One@example.com']),
+      pending_approver_names: { u_q1: 'QA Contributor', 'QA.One@example.com': 'QA Contributor' },
+    };
+    const chips = approverChips(request, { emails: { u_q1: 'qa.one@example.com', 'QA.One@example.com': 'QA.One@example.com' } });
+    expect(chips.map((c) => [c.label, c.email, c.count])).toEqual([['QA Contributor', 'qa.one@example.com', 2]]);
   });
 });
 

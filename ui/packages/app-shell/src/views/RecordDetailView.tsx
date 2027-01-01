@@ -98,6 +98,7 @@ import { withElementApiRereadOnSuccess } from '../utils/elementApiRereadAfterAct
 import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
+import { actionContextUser } from '../utils/actionContextUser.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
 import { matchAppBySegment, resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
@@ -205,8 +206,6 @@ interface RecordDetailViewProps {
   embedded?: boolean;
 }
 
-const FALLBACK_USER = { id: 'current-user', name: 'Demo User' };
-
 /**
  * The horizontal inset an authored record page gives its body: the `page`
  * renderer's `p-3 md:p-4 lg:p-6` (`@object-ui/components`
@@ -268,13 +267,11 @@ const RECORD_PAGE_COLUMNS_BAR_INSET = 'mx-3';
  * strictly, unchanged.
  */
 export function resolveActionUser(
-  user: { id: string; name: string; image?: string } | null | undefined,
+  user: Parameters<typeof actionContextUser>[0],
   permissionsLoaded: boolean,
   systemPermissions: string[] | undefined,
-): { id: string; name: string; avatar?: string; systemPermissions?: string[] } {
-  const identity = user
-    ? { id: user.id, name: user.name, avatar: user.image }
-    : FALLBACK_USER;
+): ReturnType<typeof actionContextUser> & { systemPermissions?: string[] } {
+  const identity = actionContextUser(user);
   return permissionsLoaded
     ? { ...identity, systemPermissions }
     : identity;
@@ -2407,9 +2404,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         triggerParams: flowParams,
         objects,
         language,
-        // The run's `droppedFields` warning (objectstack#33009): labels read
+        // The run's `droppedFields` and `refusedWrites` warnings: labels read
         // through this page's data source, the console's adapter.
-        droppedFields: { t: t as TranslateFn, fieldLabel, dataSource },
+        droppedFields: { t: t as TranslateFn, fieldLabel, objectLabel, dataSource },
       });
       const judged = launch.judged;
       // Paused at a `screen` node: FlowRunner renders the form + resumes, and
@@ -2440,7 +2437,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }
-  }, [authFetch, pureRecordId, objectName, objects, language, t, fieldLabel, dataSource, enqueueScreenFlow]);
+  }, [authFetch, pureRecordId, objectName, objects, language, t, fieldLabel, objectLabel, dataSource, enqueueScreenFlow]);
 
   // Server-side action handler — POST /api/v1/actions/{object}/{action},
   // built from @object-ui/core's `createServerActionHandler` via the shared
@@ -3716,7 +3713,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // see `resolveActionUser` for why that matters (framework#3923).
   const currentUser = useMemo(
     () => resolveActionUser(user, permissionsLoaded, systemPermissions),
-    [user?.id, user?.name, user?.image, permissionsLoaded, systemPermissions],
+    [user?.id, user?.name, user?.email, user?.image, permissionsLoaded, systemPermissions],
   );
 
   // ── Feed loading signal (objectui#3209) ──────────────────────────────────
@@ -6113,6 +6110,10 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
             // which is what the platform action route writes.
             ...(Array.isArray(objectDef?.actions) ? { objectActions: objectDef.actions } : {}),
             user: currentUser,
+            // The server's origin, as the shell runtime passes it: without it
+            // a link to the server opens on the Console's origin when the two
+            // differ (objectstack#46231).
+            apiBase: import.meta.env.VITE_SERVER_URL || '',
             org: actionContextOrg(activeOrganization),
           }}
           onConfirm={confirmHandler}

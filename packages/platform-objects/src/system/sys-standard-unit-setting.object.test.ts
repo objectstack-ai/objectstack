@@ -145,9 +145,8 @@ describe('sys_standard_unit_setting — declaration (ADR-0158 U6, Open item 10)'
   });
 
   describe('Setup', () => {
-    // Currency & Units since Setup was regrouped (epic #39050, #39057).
-    const currencyUnits = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_currency_units');
-    const items = (currencyUnits?.items ?? []) as any[];
+    // In Company Settings, which took Currency & Units in (#47926).
+    const items = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_company').flatMap((c) => c.items) as any[];
 
     it('lists the settings directly under the units of measure, opening the all-settings view', () => {
       const at = items.findIndex((i) => i.id === 'nav_standard_unit_settings');

@@ -101,10 +101,14 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
  * 39,817 bytes before it, 40,109 with it), and to 40,200 when `query_dataset`'s
  * `compareTo.kind` stated the whole-month rule of `previousPeriod` (#45811;
  * 40,109 bytes before it, 40,190 with it), and to 40,390 when `resume_run`
- * gained `screenVisitId` (#45783; 40,190 bytes before it, 40,380 with it). It leaves no room for another tool:
+ * gained `screenVisitId` (#45783; 40,190 bytes before it, 40,380 with it), and
+ * to 41,310 when `query_dataset`, `query_records` and `aggregate_records` said
+ * that a "my" question needs a filter with the caller (#47771) and
+ * `describe_object` that what is missing may be hidden (#47686; 40,380 bytes
+ * before them, 41,301 with them). It leaves no room for another tool:
  * a PR that needs more raises it beside its own before/after table.
  */
-const TOOLS_LIST_BYTE_CEILING = 40_390;
+const TOOLS_LIST_BYTE_CEILING = 41_310;
 
 describe('[#34689] the open door tools/list weight', () => {
   it('prints the per-tool table and stays under the ceiling', async () => {
