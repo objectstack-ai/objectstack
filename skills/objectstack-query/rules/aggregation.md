@@ -14,8 +14,8 @@ Answering a user's question over MCP (`aggregate_records`), not writing a query 
 | `count_distinct` | `COUNT(DISTINCT field)` | Count unique values | Yes |
 
 > ✅ **All six are portable.** `count_distinct` lowers to `COUNT(DISTINCT x)`
-> on `driver-sql` and turso's remote transport, and `driver-mongodb` /
-> `driver-memory` compute it too, so the declared-but-uncompiled set is empty.
+> on `driver-sql` and turso's remote transport, so the declared-but-uncompiled
+> set is empty.
 > `distinct: true`, `array_agg` and `string_agg` are removed keys — see the
 > removal table in `SKILL.md`.
 
