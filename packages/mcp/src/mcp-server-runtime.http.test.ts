@@ -403,3 +403,30 @@ describe('aggregate_records (GROUP BY aggregation tool)', () => {
     expect(json.result.content[0].text).toContain('Field read denied');
   });
 });
+
+describe('a tool answer is JSON with no indentation: a client pays for each character of it', () => {
+  const answerOf = async (name: string, args: Record<string, unknown>) => {
+    const runtime = new MCPServerRuntime({ name: 'objectstack-test', version: '9.9.9' });
+    const { json } = await call(runtime, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } }, makeBridge());
+    return json.result as { isError?: boolean; content: Array<{ text: string }> };
+  };
+
+  it.each([
+    ['list_objects', {}, { objects: [{ name: 'task', label: 'Task', fieldCount: 4 }] }],
+    ['query_records', { objectName: 'task' }, { records: [{ id: '1', title: 'a' }], total: 1 }],
+  ])('%s', async (name, args, value) => {
+    const { isError, content } = await answerOf(name, args);
+    expect(isError).toBeUndefined();
+    const answer = JSON.parse(content[0].text);
+    expect(answer).toMatchObject(value);
+    expect(content[0].text).toBe(JSON.stringify(answer));
+  });
+
+  it('a coded refusal', async () => {
+    const { isError, content } = await answerOf('get_record', { objectName: 'sys_user', recordId: '1' });
+    expect(isError).toBe(true);
+    const answer = JSON.parse(content[0].text);
+    expect(answer.error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(content[0].text).toBe(JSON.stringify(answer));
+  });
+});
