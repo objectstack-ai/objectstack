@@ -48,8 +48,9 @@
  * both, or an invitation, which is never moved) keeps the refusal, and so does
  * a commit revert, which announces nothing.
  *
- * A stored datasource is judged at the same removals, and by its own owner: what
- * holds it is objects, not assignments (`protocol-datasource-removal.ts`).
+ * A stored datasource is judged at the same removals, and by its own owner, who
+ * also says whether code defines the name: what holds it is objects, not
+ * assignments (`protocol-datasource-removal.ts`).
  *
  * ## Who counts the rows
  *

@@ -32,6 +32,7 @@ const SQLITE = { driver: 'sqlite', config: { filename: ':memory:' } };
 const UNREACHABLE = { driver: 'mysql', config: { host: '127.0.0.1', port: 1, database: 'x', username: 'u' } };
 
 interface EngineView {
+  registry: { installPackage(manifest: unknown, source: string): unknown; getObject(name: string): unknown };
   getDriverByName(name: string): unknown;
   find(object: string, options: unknown): Promise<Array<{ title?: string }>>;
   insert(object: string, row: unknown, options: unknown): Promise<unknown>;
@@ -140,7 +141,7 @@ describe('[#47568] a start of an app whose package names its own default datasou
       const { main, ql, admin, protocol } = await boot(undefined, {}, file);
       if (declared) {
         const id = 'com.example.declares';
-        (ql.registry as any).installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: 'declares', datasources: [{ name: 'ledger', driver: 'sqlite', config: {} }] }, 'authored');
+        ql.registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: 'declares', datasources: [{ name: 'ledger', driver: 'sqlite', config: {} }] }, 'authored');
       }
       const thrown = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
       const answer = ({ code, status, message, details }: any) => ({ code, status, message, details });
