@@ -220,3 +220,15 @@ export type { AuthConfig, AuthPluginConfig } from '@objectstack/spec/system';
 // i18n parity test) addresses the page from its carrier, as it does the
 // Connect page from `@objectstack/mcp`, instead of a copy.
 export { AUTHORIZED_ASSISTANTS_PAGE, AUTHORIZED_ASSISTANTS_UI_BUNDLE } from './authorized-assistants-ui.js';
+// [ADR-0166 D8] The door a directory sync writes identities through, for a
+// vendor's package in this process: `authManager.directoryDoor()`, or the
+// `auth` service's. Only its types are published; nothing else builds one.
+export type {
+  BoundDirectoryPerson,
+  DirectoryActor,
+  DirectoryDoor,
+  DirectoryGoneKind,
+  DirectoryRefusal,
+  DirectoryRefused,
+} from './directory-door.js';
+export type { CreatingSource } from './directory-creating-sources.js';

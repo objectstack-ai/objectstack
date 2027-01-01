@@ -146,7 +146,9 @@ import type { TenancyService } from './tenancy-service.js';
 import { OtpSendGuard, assertOtpCooldownSeconds } from './otp-send-guard.js';
 import { assertPasswordResetEndsSessions } from './password-reset-ends-sessions.js';
 import { warnRetiredProvidersArray } from './retired-providers-notice.js';
-import { assertIdentityLinkConfig, type IdentityLinkConfig } from './identity-link.js';
+import { createDirectoryDoor, type DirectoryDoor } from './directory-door.js';
+import type { EnvironmentUserHostAccessor } from './environment-user-host.js';
+import { assertIdentityLinkConfig, linkByIdentityProviderIds, type IdentityLinkConfig } from './identity-link.js';
 import { assertNoHostSessionCache } from './host-session-cache-retired.js';
 import type { CounterStore } from './rate-limit-storage.js';
 import { SSO_PROVIDER_DELETE_PATH, type SsoProviderDeleteRefusal } from './sign-in-method-floor.js';
@@ -8418,6 +8420,39 @@ export class AuthManager {
   public async isAdminPluginMounted(): Promise<boolean> {
     const api = (await this.getApi()) as { banUser?: unknown } | undefined;
     return typeof api?.banUser === 'function';
+  }
+
+  /** The providers that only sign in people they are already linked to (ADR-0166 D1, `identity-link.ts`). */
+  public bindOnlyProviderIds(): ReadonlySet<string> {
+    return linkByIdentityProviderIds(this.config);
+  }
+
+  private directoryDoorInstance?: DirectoryDoor;
+  private environmentUserHost?: EnvironmentUserHostAccessor;
+
+  /** The plugin's `environmentUserHost`: the directory door refuses where a hosting organisation manages the people. */
+  public setEnvironmentUserHost(host: EnvironmentUserHostAccessor | undefined): void {
+    this.environmentUserHost = host;
+  }
+
+  /**
+   * [ADR-0166 D8] The one door a directory sync writes identities through, for
+   * code in this process only: it is on no HTTP route. See `directory-door.ts`.
+   */
+  public directoryDoor(): DirectoryDoor {
+    this.directoryDoorInstance ??= createDirectoryDoor({
+      getDataEngine: () => this.getDataEngine(),
+      getAuthContext: () => this.getAuthContext(),
+      config: () => this.config,
+      audience: () => resolveAudience(this.config.audience),
+      isScimWired: () => this.isScimWired(),
+      isSsoEnabled: () => this.isSsoWired(),
+      isSsoDomainVerificationEnabled: () => this.isSsoDomainVerificationEnabled(),
+      host: () => this.environmentUserHost?.(),
+      getAuditSink: () => this.config.getAuditSink?.() as never,
+      ...(this.config.logger ? { logger: this.config.logger as never } : {}),
+    });
+    return this.directoryDoorInstance;
   }
 
   /**

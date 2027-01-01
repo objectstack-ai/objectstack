@@ -46,18 +46,31 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_cause: {
         label: "Ban Cause",
-        help: "Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the user. Empty for a ban an administrator placed, whose reason is the ban reason.",
+        help: "Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the user. Disabled by the directory sync: the sync of a connected organization directory found that the person has left. Empty for a ban an administrator placed, whose reason is the ban reason.",
         options: {
           service_account_suspended: "AI service account suspended",
           owner_left: "Accountable owner left the organization",
           owner_deactivated: "Accountable owner deactivated by the directory",
           owner_banned: "Accountable owner banned by an administrator",
-          scim_deactivated: "Deactivated by the directory"
+          scim_deactivated: "Deactivated by the directory",
+          directory_sync_disabled: "Disabled by the directory sync"
         }
       },
       ban_expires: {
         label: "Ban Expires",
         help: "When set, the ban auto-clears at this time."
+      },
+      ban_ended_at: {
+        label: "Last Ban Ended",
+        help: "When the last ban on this user ended, or when the current one runs out. Bans placed by the directory sync are not counted."
+      },
+      ban_lifted_at: {
+        label: "Ban Lifted By Hand",
+        help: "When someone lifted the last ban by hand. Empty when that ban ran out by itself, and cleared by the next ban."
+      },
+      directory_disable_lifted_at: {
+        label: "Directory Disable Lifted",
+        help: "When someone lifted by hand a ban the directory sync had placed. Cleared by the next ban that is not the sync's."
       },
       failed_login_count: {
         label: "Failed Login Count",
@@ -713,6 +726,22 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       previous_password_hashes: {
         label: "Previous Password Hashes",
         help: "Hashes of earlier passwords, as JSON. They only serve to stop a password from being reused; the setting “Password history (no reuse)” limits how many are kept. Maintained by the system."
+      },
+      held_at: {
+        label: "Sign-in Held Since",
+        help: "Since when this sign-in method signs nobody in, because the organization directory may no longer hold the person. Empty: not held."
+      },
+      held_by: {
+        label: "Sign-in Held By",
+        help: "The id of the platform administrator who held this sign-in method. Empty for a hold the directory sync placed by itself."
+      },
+      hold_notice_at: {
+        label: "Hold Notice Sent",
+        help: "When the directory sync last told the platform administrators about this hold."
+      },
+      hold_return_from: {
+        label: "Return Counted From",
+        help: "The day the 30 days for an automatic return are counted from, once the directory sync has disabled the account during this hold."
       }
     },
     _views: {

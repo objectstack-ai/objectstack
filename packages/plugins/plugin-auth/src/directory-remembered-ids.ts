@@ -1,0 +1,185 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The vendor ids whose binding was removed here (ADR-0166 D8 rules 5 and 11).
+ *
+ * A directory sync creates an account for every vendor id bound to no one. A
+ * binding that was unlinked, ended by a password reset or deleted with its
+ * person leaves exactly that, and the next run would undo the act. So every
+ * removal of a binding of a bind-only provider leaves the vendor's id behind,
+ * and the directory door creates nobody for it.
+ *
+ * ## One seam
+ *
+ * A `beforeDelete` hook on `sys_account`: the person's unlink, an
+ * administrator's, both password resets, the vendor's user deletion (which
+ * deletes the bindings before the person) and a cascade all delete the row
+ * through the engine, so none of them can forget it. The record is written
+ * before the row goes, in whatever unit of work the deletion runs in: a record
+ * that cannot be written refuses the deletion, and a deletion that is rolled
+ * back takes its record with it. Where no unit of work is open and the delete
+ * then fails, the record stands beside a binding that is still there; the door
+ * asks for the binding first, so that is inert.
+ *
+ * ## What is kept
+ *
+ * One `sys_verification` row per id, as the unlink record is kept
+ * (`implicit-account-linking.ts`): the provider, a keyed digest of the vendor's
+ * id and the time. The vendor's administrators choose these ids, and one may be
+ * a name or a staff number, so the id itself is never stored, and nothing says
+ * whose it was. The digest's key is the platform's secret-store key
+ * (`ICryptoProvider.keyedDigest`), which does not change with the deployment's
+ * auth secret.
+ *
+ * ## What ends it
+ *
+ * The id bound again: the person's own explicit link, or a creation a platform
+ * administrator allowed. A platform administrator may also drop every record of
+ * one provider. Nothing else does, a provider entry that is missing included.
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { SystemObjectName } from '@objectstack/spec/system';
+
+const ACCOUNT = SystemObjectName.ACCOUNT;
+const VERIFICATION = SystemObjectName.VERIFICATION;
+const SYSTEM = { context: { isSystem: true, positions: [], permissions: [] } } as const;
+
+/** The `sys_verification.identifier` namespace of these records. */
+const PREFIX = 'directory-id-removed';
+
+/** As the unlink record's: the vendor library's sweep deletes by expiry, so it has to be finite. */
+const TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+
+/** The engine surface this module uses. */
+export interface RememberedIdEngine {
+  find(object: string, query?: unknown, options?: unknown): Promise<unknown>;
+  insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+  delete(object: string, options?: unknown): Promise<unknown>;
+  getKeyedDigest?(): ((plain: string) => Promise<string>) | undefined;
+}
+
+const providerPrefix = (providerId: string): string => `${PREFIX}:${encodeURIComponent(providerId)}:`;
+
+/** The record's identifier. Throws when the deployment has no key to digest the id with. */
+async function identifierFor(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<string> {
+  const digest = engine.getKeyedDigest?.();
+  if (!digest) {
+    throw new Error(
+      '[auth] the id of a removed sign-in method cannot be recorded: no crypto provider is wired on the data engine '
+        + '(engine.setCryptoProvider), so there is no key to digest it with',
+    );
+  }
+  return providerPrefix(providerId) + (await digest(JSON.stringify([PREFIX, providerId, accountId])));
+}
+
+const rows = (found: unknown): Array<Record<string, unknown>> =>
+  Array.isArray(found) ? (found as Array<Record<string, unknown>>) : [];
+
+/** When the binding of this id was removed here, or `null` when no record stands. Throws when it cannot be read. */
+export async function readRememberedId(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<Date | null> {
+  const identifier = await identifierFor(engine, providerId, accountId);
+  const [row] = rows(await engine.find(VERIFICATION, { where: { identifier }, fields: ['id', 'created_at'], limit: 1 }, SYSTEM));
+  return row ? new Date(row.created_at as string | number | Date) : null;
+}
+
+/** Record the id, unless it is recorded already. Throws when it cannot. */
+export async function rememberId(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<void> {
+  const identifier = await identifierFor(engine, providerId, accountId);
+  const standing = rows(await engine.find(VERIFICATION, { where: { identifier }, fields: ['id'], limit: 1 }, SYSTEM));
+  if (standing.length > 0) return;
+  const now = new Date();
+  await engine.insert(
+    VERIFICATION,
+    {
+      identifier,
+      value: JSON.stringify({ providerId, removedAt: now.toISOString() }),
+      expires_at: new Date(now.getTime() + TTL_MS),
+      created_at: now,
+      updated_at: now,
+    },
+    SYSTEM,
+  );
+}
+
+/** Drop the record of one id. */
+export async function forgetId(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<void> {
+  const identifier = await identifierFor(engine, providerId, accountId);
+  await engine.delete(VERIFICATION, { where: { identifier }, multi: true, ...SYSTEM });
+}
+
+/** Drop every record of one provider. */
+export async function forgetProvidersIds(engine: RememberedIdEngine, providerId: string): Promise<void> {
+  await engine.delete(VERIFICATION, { where: { identifier: { $startsWith: providerPrefix(providerId) } }, multi: true, ...SYSTEM });
+}
+
+const silent = new AsyncLocalStorage<true>();
+
+/**
+ * Run `fn` with its removed bindings left unrecorded: the one removal that says
+ * the id is someone else's now (ADR-0166 D8 rule 10, the answer "no").
+ */
+export function withoutRememberingIds<T>(fn: () => Promise<T>): Promise<T> {
+  return silent.run(true, fn);
+}
+
+interface HookContext {
+  object?: string;
+  previous?: unknown;
+  result?: unknown;
+}
+
+export interface RememberedIdHookOptions {
+  packageId: string;
+  /** The bind-only providers as they stand now; an id of any other provider is never recorded. */
+  bindOnlyProviderIds(): ReadonlySet<string>;
+  logger?: { warn(message: string, meta?: Record<string, unknown>): void };
+}
+
+/** Register the record and its end on an ObjectQL engine. */
+export function registerRememberedIds(
+  engine: RememberedIdEngine & {
+    registerHook(event: string, handler: (ctx: unknown) => Promise<void>, options?: { object?: string; packageId?: string }): void;
+  },
+  opts: RememberedIdHookOptions,
+): void {
+  const bindingOf = (row: unknown): { providerId: string; accountId: string } | undefined => {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const providerId = r.provider_id;
+    const accountId = r.account_id;
+    if (typeof providerId !== 'string' || typeof accountId !== 'string' || !accountId) return undefined;
+    return opts.bindOnlyProviderIds().has(providerId) ? { providerId, accountId } : undefined;
+  };
+  const options = { object: ACCOUNT, packageId: opts.packageId };
+
+  engine.registerHook(
+    'beforeDelete',
+    async (raw) => {
+      const ctx = raw as HookContext;
+      if (ctx.object !== ACCOUNT || silent.getStore()) return;
+      const binding = bindingOf(ctx.previous);
+      if (binding) await rememberId(engine, binding.providerId, binding.accountId);
+    },
+    options,
+  );
+
+  engine.registerHook(
+    'afterInsert',
+    async (raw) => {
+      const ctx = raw as HookContext;
+      if (ctx.object !== ACCOUNT) return;
+      const binding = bindingOf(ctx.result);
+      if (!binding) return;
+      try {
+        await forgetId(engine, binding.providerId, binding.accountId);
+      } catch (error) {
+        // Inert while the binding stands, and written anew when it goes.
+        opts.logger?.warn('[auth] could not clear the record of a removed sign-in method after it was linked again', {
+          providerId: binding.providerId,
+          error: (error as Error)?.message,
+        });
+      }
+    },
+    options,
+  );
+}

@@ -3638,6 +3638,7 @@ const es = {
         ssoAccountNotLinked: "Ya existe aquí una cuenta con tu correo, pero no está conectada al inicio de sesión único. Inicia sesión de otra forma o pide a tu administrador que la conecte.",
         ssoResponseRejected: "El servicio de inicio de sesión de tu organización envió una respuesta que este sistema no pudo aceptar. Pide a tu administrador que revise la configuración del inicio de sesión único.",
         ssoEmailDomainNotAllowed: "No se creó ninguna cuenta: tu dirección de correo no pertenece a un dominio del que este sistema acepte cuentas nuevas. Usa el correo de tu organización o consulta a tu administrador.",
+        signInMethodHeld: "El inicio de sesión por este medio está en pausa para tu cuenta porque no se te encontró en el directorio de tu organización. Consulta a un administrador de este sistema.",
         ssoEmailNotAnAddress: "No se creó ninguna cuenta: el servicio de inicio de sesión de tu organización no envió una dirección de correo utilizable para ti. Pide a tu administrador que revise la configuración del inicio de sesión único.",
         ssoStartFromLoginPage: "El inicio de sesión debe empezar en la página de acceso de este sistema. Introduce aquí tu correo de trabajo y elige «Iniciar sesión con SSO».",
         ssoTechnicalDetails: "Detalles técnicos",

@@ -113,6 +113,13 @@ const ACCOUNT_DISABLED: RefusalCopy = {
   defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
 };
 
+/** The sign-in method is on hold (framework ADR-0166 D8 rule 10). */
+const SIGN_IN_METHOD_HELD: RefusalCopy = {
+  key: 'auth.login.errors.signInMethodHeld',
+  defaultValue:
+    "Signing in this way is on hold for your account, because your organization's directory did not find you. Ask an administrator of this system.",
+};
+
 /** For a refused address only ({@link isRefusedAddress}), on the sign-in service's own login page. */
 const ADDRESS_REFUSED: RefusalCopy = {
   key: 'auth.login.errors.ssoAddressRefused',
@@ -183,6 +190,10 @@ const GENERIC: RefusalCopy = {
  *    sentence names the administrator. The redirect does not say whether an
  *    administrator or the organization's directory disabled the account, and
  *    the sentence is true of both;
+ *  - `SIGN_IN_METHOD_HELD`: the directory sync of this sign-in method no longer
+ *    finds the person, so their link is on hold (plugin-auth
+ *    `directory-hold.ts`). A retry is refused the same way, so the sentence
+ *    names the administrator;
  *
  * A code missing here keeps the generic sentence, unless the arrival is a
  * refused address, which the code alone does not say ({@link isRefusedAddress}).
@@ -202,6 +213,7 @@ const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   INVALID_EMAIL: EMAIL_NOT_AN_ADDRESS,
   [SIGNUP_DISABLED]: SIGNUP_DISABLED_COPY,
   BANNED_USER: ACCOUNT_DISABLED,
+  SIGN_IN_METHOD_HELD,
 };
 
 /**
