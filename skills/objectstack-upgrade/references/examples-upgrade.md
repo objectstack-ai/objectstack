@@ -127,7 +127,9 @@ Edit a row in Studio (a row rule: the permission set's Record Scope Rules)
 or with a `PUT /api/v1/meta/{type}/{name}`; for a row listed as `draft`,
 add `?mode=draft`, for one listed with `package=ID`, `?package=ID`: without
 it an override of an installed package's item is refused. A row over such
-a package's permission set cannot be saved: delete it.
+a package's permission set cannot be saved. Deleting it puts the package's
+own set in force, without the row's grants and rules: make the rule the owner
+chooses again in an adjustment or in a copy of the set.
 
 ## 2 · Semantic residue
 
@@ -207,8 +209,7 @@ The prescription names one live target; the rest is a business decision:
 | multi-source, multi-stage transformation | **nothing** — the L2 ETL layer retired at 17, unexecuted. Do it where it runs: warehouse ELT, a `flow`, a job. |
 | nothing — the value was already correct | delete the key and record that the transformation never ran. |
 
-That third row is frequently the truth: no connector sync ever ran, so no value
-ever passed through this mapping. Where the data really comes from, and whether
+That third row is frequently the truth: no connector sync ever ran. Where the data really comes from, and whether
 it is right, only the owner can answer.
 
 ### 2.4 Decide alone, or ask the owner
@@ -245,7 +246,7 @@ grep -rho '\[REMOVED\] `[^`]*`' node_modules/@objectstack/spec/json-schema/ \
 ```
 
 Then sweep the project's `*.md` (READMEs, ADRs), comments, seed fixtures, and
-its AI conventions file, which the next agent loads before it writes anything.
+its AI conventions file.
 
 ## 3 · Acceptance
 
@@ -260,7 +261,7 @@ evidence that no retired key survives in typed sources.
 The same tombstone rejects at parse time, and the rejection carries the
 prescription rather than a generic "unrecognized key". This is the channel that
 catches metadata `tsc` cannot see: JSON files, database rows, anything built at
-runtime. You do not have to do anything to enable it — but you **do** have to
+runtime. You **do** have to
 prove it is live for this project, because a schema that silently strips is
 indistinguishable from one that accepts. See
 [the reverse check](#reverse-check).
