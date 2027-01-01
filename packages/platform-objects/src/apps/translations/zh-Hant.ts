@@ -313,4 +313,11 @@ export const zhHant: TranslationData = {
     sys_organization_detail: { label: '組織' },
     workbench_home: { label: '首頁' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: '任務負責人',
+      description: '將每個任務共享給其負責人，負責人可以檢視和編輯該任務。',
+    },
+  },
 };

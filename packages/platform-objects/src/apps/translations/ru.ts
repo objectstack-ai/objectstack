@@ -315,4 +315,11 @@ export const ru: TranslationData = {
     sys_organization_detail: { label: 'Организация' },
     workbench_home: { label: 'Главная' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Исполнитель задачи',
+      description: 'Открывает доступ к каждой задаче её исполнителю: он может читать и изменять её.',
+    },
+  },
 };

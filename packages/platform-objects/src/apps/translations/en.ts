@@ -424,4 +424,12 @@ export const en: TranslationData = {
     sys_organization_detail: { label: 'Organization' },
     workbench_home: { label: 'Home' },
   },
+
+  // The sharing rule `../../work/sharing-rules.ts` declares; the English mirrors it.
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Task assignee',
+      description: 'Shares each task with its assignee, who can read and edit it.',
+    },
+  },
 };

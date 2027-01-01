@@ -309,4 +309,11 @@ export const zhCN: TranslationData = {
     sys_organization_detail: { label: '组织' },
     workbench_home: { label: '首页' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: '任务负责人',
+      description: '把每个任务共享给它的负责人，负责人可以查看和编辑该任务。',
+    },
+  },
 };

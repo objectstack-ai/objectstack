@@ -107,6 +107,9 @@ const SPEC_TRANSLATION_GROUPS = [
   // objectstack #47663 serves `capabilities` (a capability's label and description
   // are translatable), copied through onto `app` the same way.
   'capabilities',
+  // objectstack #47968 serves `sharingRules` (a declared sharing rule's label and
+  // description are translatable), copied through onto `app` the same way.
+  'sharingRules',
   // objectstack #44750 serves `queues` (a declared ownership queue's label and
   // description are translatable), copied through onto `app` the same way.
   'queues',
