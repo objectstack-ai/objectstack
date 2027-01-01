@@ -34,6 +34,9 @@
  * is the caller's answer for every id; this file pins that the no-write-filter
  * branch adopts no other refusal either.
  *
+ * [#47118] An id no record can have is not such an id: it gets the 400 that a
+ * read of it gets, with and without the broken policy.
+ *
  * One real stack: an `ObjectKernel` with `ObjectQLPlugin` over better-sqlite3,
  * the real `SecurityPlugin` and the real `SharingServicePlugin`.
  */
@@ -97,6 +100,22 @@ const outcomeOf = (p: Promise<unknown>): Promise<Outcome> =>
 const withoutId = (o: Outcome, id: string): Outcome =>
   o.kind === 'refused' && o.message ? { ...o, message: o.message.split(id).join('ID') } : o;
 
+/** [#47118] An id no record can have: the driver below refuses it as one over a uuid key does. */
+const MALFORMED = 'bp1 no key';
+/** Set to fail the one read that asks that id by itself, as the platform. */
+let store: 'up' | 'down' = 'up';
+
+class UuidKeyedDriver extends SqlDriver {
+  override async findOne(...[object, query, options]: Parameters<SqlDriver['findOne']>): ReturnType<SqlDriver['findOne']> {
+    const where = JSON.stringify(query.where ?? null);
+    if (where.includes(JSON.stringify(MALFORMED))) {
+      if (store === 'down' && where === JSON.stringify({ id: MALFORMED })) throw new Error('the store is down');
+      throw Object.assign(new Error('"id" is compared with a value that is not a uuid.'), { code: 'INVALID_FILTER', status: 400 });
+    }
+    return super.findOne(object, query, options);
+  }
+}
+
 function sqliteDriverPlugin(): Plugin {
   return {
     name: 'test.driver.sqlite',
@@ -105,7 +124,7 @@ function sqliteDriverPlugin(): Plugin {
     async init(ctx: PluginContext) {
       ctx.registerService(
         'driver.default',
-        new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
+        new UuidKeyedDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
       );
     },
   };
@@ -209,6 +228,25 @@ describe('[#40773] a by-id write under a select policy that does not compile get
         expect((await stored(object, others))?.name).toBe(others);
       });
     }
+
+    it(`[#47118] ${owd}: an id no record can have is answered the read door's 400, and a fault while asking is no answer about it`, async () => {
+      for (const set of [PLAIN_SET, WRITER_SET]) {
+        for (const verb of ['update', 'delete'] as const) {
+          const writer = member(WRITER, set.name);
+          expect(await write(verb, object, MALFORMED, writer), `${set.name} ${verb}`).toEqual({
+            kind: 'refused', code: 'INVALID_FILTER', status: 400, message: '"id" is compared with a value that is not a uuid.',
+          });
+          store = 'down';
+          try {
+            const got = await write(verb, object, MALFORMED, writer);
+            expect(got.kind, `${set.name} ${verb}`).toBe('refused');
+            expect(got.kind === 'refused' && (got.status ?? 500), `${set.name} ${verb}: ${JSON.stringify(got)}`).toBeGreaterThanOrEqual(500);
+          } finally {
+            store = 'up';
+          }
+        }
+      }
+    });
 
     it(`${owd}: control — the same writer without the broken policy still updates its own row`, async () => {
       const own = await seed(object, WRITER);

@@ -443,6 +443,19 @@ describe('[#30237] POST {data}/:object/recycle-bin/:entryId/restore', () => {
     expect(JSON.stringify(res.body)).not.toContain('123-45-6789');
   });
 
+  it('[#47088] names the references that came back empty, and only their object, id and field', async () => {
+    const engine = mockEngine();
+    const report = { entryId: 'e1', object: 'account', recordId: 'a1', relinked: 0, rows: [{ object: 'account', id: 'a1' }] };
+    const { restore } = buildServer(engine);
+    engine.restore.mockResolvedValueOnce({ ...report, emptied: [{ object: 'account', id: 'a1', field: 'parent', value: 'gone_1' }] } as any);
+    const named = await call(restore, { params: { object: 'account', entryId: 'e1' } });
+    expect(named.body.data).toEqual({ ...report, emptied: [{ object: 'account', id: 'a1', field: 'parent' }] });
+
+    engine.restore.mockResolvedValueOnce({ ...report, emptied: [] } as any);
+    const none = await call(restore, { params: { object: 'account', entryId: 'e1' } });
+    expect(none.body.data).toEqual(report);
+  });
+
   it('answers 404 when no entry of that object is visible to the caller', async () => {
     const engine = mockEngine();
     engine.restore.mockResolvedValueOnce(null as any);

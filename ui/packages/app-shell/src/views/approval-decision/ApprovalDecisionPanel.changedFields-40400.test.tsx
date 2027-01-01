@@ -301,3 +301,48 @@ describe('a quantity on the request page shows its unit (objectstack#44732)', ()
     }
   });
 });
+
+/* objectstack#46047 — an empty amount reads the word its field declares, in every place the page draws one. */
+describe('a null with a word of its own on the request page (objectstack#46047)', () => {
+  const ACCOUNT = {
+    name: 'account',
+    label: 'Account',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      credit_limit: { type: 'currency', label: 'Credit limit', nullLabel: 'Unlimited' },
+      discount: { type: 'percent', label: 'Discount', nullLabel: 'Not agreed' },
+      seats: { type: 'number', label: 'Seats' },
+    },
+  };
+  const submitted = { id: 'a_1', name: 'Acme', credit_limit: null, discount: 0.1, seats: null };
+
+  it('the submitted, the current and the changed value each read it', async () => {
+    const dataSource = {
+      getObjectSchema: vi.fn(async () => ACCOUNT),
+      findOne: vi.fn(async () => ({ ...submitted, discount: null })),
+      find: vi.fn(async () => ({ data: [] })),
+    };
+    const metadata = { objects: [ACCOUNT], getItem: async () => ACCOUNT };
+    const request = {
+      ...BASE, object_name: 'account', record_id: 'a_1', payload: submitted, opening_reading: submitted,
+      prior_values: { credit_limit: 500, discount: null },
+    };
+    render(
+      <MetadataCtx.Provider value={metadata as never}>
+        <AdapterCtx.Provider value={dataSource as never}>
+          <RecordContextProvider objectName="sys_approval_request" recordId="areq_1" data={request}>
+            <ApprovalDecisionRenderer />
+          </RecordContextProvider>
+        </AdapterCtx.Provider>
+      </MetadataCtx.Provider>,
+    );
+    const card = await screen.findByTestId('changed-fields');
+    expect(rowOf(card, 'credit_limit').querySelector('[data-changed-requested]')?.textContent).toContain('Unlimited');
+    expect(rowOf(card, 'discount').querySelector('[data-changed-before]')?.textContent).toContain('Not agreed');
+    const record = screen.getByTestId('submitted-record');
+    expect(within(record).getByText('Unlimited')).toBeTruthy();
+    await waitFor(() => expect(record.querySelector('[data-submitted-current]')?.textContent).toContain('Not agreed'));
+    // The field with no word keeps the dash.
+    expect(record.querySelectorAll('[data-slot="empty-value"]:not([data-null-label])')).toHaveLength(1);
+  });
+});

@@ -108,7 +108,7 @@ three say anything in the log.
 | `no-driver` | No raw-SQL-capable driver — a memory engine or a test double. | silent |
 | `absent` | No `_objectstack_sequences` table: nothing has ever allocated a number. | silent |
 | `no-split` | No object holds a `__global__` counter. **The healthy case.** | silent |
-| `skipped-multi-tenant` | The tenancy posture is `group` or `isolated`. | **warn** |
+| `skipped-multi-tenant` | The tenancy posture is `isolated`. | **warn** |
 | `skipped-ambiguous-organization` | Posture is `single`, but `sys_organization` does not hold exactly one row. | **warn** |
 | `applied` | Everything above passed. Rows were rewritten. | **info** |
 
@@ -324,7 +324,7 @@ duplicates` is not.
 
 ## Multi-organization installs: the manual remedy
 
-A deployment under the `group` or `isolated` posture — or any deployment whose
+A deployment under the `isolated` posture — or any deployment whose
 `sys_organization` table does not hold exactly one row — is **skipped**. The
 defect is not repaired, and until it is resolved those objects run two autonumber
 counters and can mint the same "unique" identifier twice.

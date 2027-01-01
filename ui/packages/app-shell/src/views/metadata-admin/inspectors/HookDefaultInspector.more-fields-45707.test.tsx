@@ -25,6 +25,7 @@ vi.mock('../useMetadata', () => ({
 
 import { t } from '../i18n';
 import { HookDefaultInspector } from './HookDefaultInspector';
+import { SchemaForm } from '../SchemaForm';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
 
@@ -124,5 +125,45 @@ describe('HookDefaultInspector — More fields (objectstack#45707)', () => {
   it('CONTROL — with no served form the schema is drawn, as before', () => {
     renderMoreFields(undefined);
     expect(screen.getByText('Error handling strategy')).toBeTruthy();
+  });
+});
+
+describe('HookDefaultInspector — More fields, a row as wide as its served section (objectstack#46635)', () => {
+  // The served section has two columns and Description spans both. The inspector
+  // draws the rows in one column: a span of two made the grid grow a second,
+  // content-wide one, which left about 30 px for every other row.
+  it('spans no more columns than the grid it is drawn in has', () => {
+    renderMoreFields({
+      ...SERVED_FORM,
+      sections: [
+        SERVED_FORM.sections[0],
+        {
+          ...SERVED_FORM.sections[1],
+          columns: 2,
+          fields: [{ field: 'description', label: '描述', colSpan: 2 }, { field: 'onError', label: '错误处理' }],
+        },
+      ],
+    });
+    const cell = screen.getByText('描述').closest<HTMLElement>('[style*="grid-column"]')!;
+    expect(cell.parentElement!.style.gridTemplateColumns).toContain('repeat(1,');
+    expect(cell.style.gridColumn).toBe('span 1');
+  });
+
+  it('keeps the span of a row in the two-column section itself', () => {
+    render(
+      <SchemaForm
+        schema={SCHEMA}
+        form={{
+          type: 'simple',
+          sections: [{ columns: 2, fields: [{ field: 'description', label: '描述', colSpan: 2 }, { field: 'onError', label: '错误处理' }] }],
+        } as never}
+        value={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    const cellOf = (label: string) => screen.getByText(label).closest<HTMLElement>('[style*="grid-column"]')!;
+    expect(cellOf('描述').parentElement!.style.gridTemplateColumns).toContain('repeat(2,');
+    expect(cellOf('描述').style.gridColumn).toBe('span 2');
+    expect(cellOf('错误处理').style.gridColumn).toBe('span 1');
   });
 });
