@@ -52,6 +52,12 @@
  * has read what the open package is, none of the three reads or runs: a base
  * is never read or exported in the moment before its pair is known.
  *
+ * **What an exported file lacks** (objectstack#47741). The export answers what
+ * the package holds and the file does not: a datasource's
+ * connection details and code stay out of every export. The page lists each,
+ * with the reason, in a card above the open tab. It is no error, and it stays
+ * until it is closed, the next export starts or another package opens.
+ *
  * **Read-only, said to everyone** (objectstack#37687). Where nothing can be
  * published here, the Pending tab says why in words on the page, and the tab
  * carries the same sentence as its accessible description; the greyed revert
@@ -95,7 +101,7 @@ import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { formatChangedAt } from '../metadata-admin/listChangedAt.js';
-import { exportPackageFile, revertPackage } from '../metadata-admin/packageActions.js';
+import { exportPackageFile, packageExportGapLines, revertPackage, type PackageExportGaps } from '../metadata-admin/packageActions.js';
 import { StudioItemHeader, StudioTab } from './StudioItemHeader.js';
 import { PackageEnvironmentNote } from '../../preview/savedToCustomization.js';
 import { isCodeProjectRuntime } from '../../runtime-config.js';
@@ -302,6 +308,14 @@ export function StudioPackageOverviewPage({
   const historyActorNames = useHistoryActorNames(historyActorIds);
   const [busy, setBusy] = React.useState<Busy>(null);
   const [revertOpen, setRevertOpen] = React.useState(false);
+  // objectstack#47741 — what the last exported file lacks, with the package it is a file of.
+  const [lacks, setLacks] = React.useState<{ target: string; gaps: PackageExportGaps } | null>(null);
+  const shownLacks = lacks !== null && lacks.target === actionTarget ? packageExportGapLines(lacks.gaps, locale) : null;
+  // The card opens above what may be scrolled, and Export loses the focus while it runs: the card takes it.
+  const lacksTitleRef = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => {
+    if (lacks !== null) lacksTitleRef.current?.focus();
+  }, [lacks]);
   const ids = React.useId();
   // `formatChangedAt` reads the display zone, and the history may be on screen
   // before the workspace's has arrived (objectstack#43098).
@@ -352,8 +366,11 @@ export function StudioPackageOverviewPage({
       title={exportLabel}
       onClick={() =>
         void run('export', async () => {
-          await exportPackageFile(actionTarget);
-          return t('engine.packages.detail.exported', locale);
+          setLacks(null);
+          const gaps = await exportPackageFile(actionTarget);
+          if (packageExportGapLines(gaps, locale).length === 0) return t('engine.packages.detail.exported', locale);
+          setLacks({ target: actionTarget, gaps });
+          return t('engine.packages.leftOut.exported', locale);
         })
       }
       className={OVERVIEW_BUTTON}
@@ -500,6 +517,40 @@ export function StudioPackageOverviewPage({
         </>
       )}
     </section>
+  );
+
+  const lacksTitleId = `${ids}-lacks-title`;
+  const lacksCard = shownLacks && (
+    <div className="px-6 pt-5">
+      <section
+        data-testid="studio-overview-export-lacks"
+        aria-labelledby={lacksTitleId}
+        className="max-w-3xl rounded-lg border bg-card px-5 py-4"
+      >
+        <div className="flex items-start gap-4 pb-3">
+          <div className="min-w-0 flex-1">
+            <h2 id={lacksTitleId} ref={lacksTitleRef} tabIndex={-1} className="text-sm font-semibold outline-none">
+              {t('engine.packages.leftOut.title', locale)}
+            </h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{t('engine.packages.leftOut.intro', locale)}</p>
+          </div>
+          <button type="button" data-testid="studio-overview-export-lacks-close" onClick={() => setLacks(null)} className={OVERVIEW_BUTTON}>
+            {t('engine.close', locale)}
+          </button>
+        </div>
+        <ul>
+          {shownLacks.map(({ what, names, why }, index) => (
+            <li key={index} data-testid="studio-overview-export-lacks-entry" className="border-t py-2.5 text-sm">
+              <p className="break-words">
+                <span className="font-medium">{what}</span>
+                {names && <span className="ms-2">{names}</span>}
+              </p>
+              <p className="mt-0.5 break-words text-muted-foreground">{why}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
   );
 
   const historyTitleId = `${ids}-history-title`;
@@ -676,6 +727,7 @@ export function StudioPackageOverviewPage({
         </span>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {lacksCard}
         {tab === 'info' ? (
           <div className="px-6 py-5">{info}</div>
         ) : tab === 'history' ? (
