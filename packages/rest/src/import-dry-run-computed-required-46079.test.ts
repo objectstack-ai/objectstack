@@ -45,6 +45,16 @@ const OBJECTS = [
     },
   },
   {
+    name: 'cr_dues', label: 'Dues', tenancy: { enabled: false },
+    fields: {
+      id,
+      name: { name: 'name', type: 'text', label: 'Name' },
+      closed: { name: 'closed', type: 'boolean', label: 'Closed' },
+      base: { name: 'base', type: 'number', label: 'Base', readonlyWhen: 'record.closed == true' },
+      total: { name: 'total', type: 'number', label: 'Total', max: 50, expression: 'record.base' },
+    },
+  },
+  {
     name: 'cr_case', label: 'Case', tenancy: { enabled: false },
     fields: {
       id,
@@ -141,6 +151,15 @@ describe('[#46079] the dry run and the import agree on a required field the serv
       { name: '1', q: 5, d: 1 }, { name: '2', q: 5 }, { name: '3', d: 1 }, { name: '4', q: 5, a: 999 }, { name: '5', d: 1, a: 999 },
     ])).toEqual(['created', 'created', 'a:required', 'created', 'a:required']);
     expect((await stored('cr_line')).map((r) => [r.name, r.a])).toEqual([['1', 9], ['2', 10], ['4', 10]]);
+  });
+
+  it('[#46967] an input a readonlyWhen lock takes out of the row it updates', async () => {
+    const { engine, bothWays, stored } = await boot();
+    await engine.insert('cr_dues', [{ name: '1', closed: true, base: 10 }, { name: '2', closed: false, base: 10 }, { name: '3', closed: false, base: 10 }] as never, SYS);
+    // Total may be 50 at most. Row 1 keeps its base, so its total is not over.
+    expect(await bothWays('cr_dues', [{ name: '1', base: 90 }, { name: '2', base: 90 }, { name: '3', base: 40 }], { writeMode: 'update', matchFields: ['name'] }))
+      .toEqual(['updated', 'total:max_value', 'updated']);
+    expect((await stored('cr_dues')).map((r) => r.total)).toEqual([10, 10, 40]);
   });
 
   it('a file longer than one batch', async () => {
