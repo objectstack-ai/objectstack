@@ -19,6 +19,7 @@ import { cn, toast, ComputedDefaultsContext } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { SchemaRenderer, useSafeFieldLabel } from '@object-ui/react';
 import { buildSectionFields as buildSectionFieldsShared } from './sectionFields';
+import { readableSectionTest } from './readableSections';
 import { seedCreateValues } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
@@ -346,11 +347,21 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   const [loadFailures, setLoadFailures] = useState<LoadFailures>(NO_LOAD_FAILURES);
   const loadRunSeqRef = useRef<LoadRunSeq>({ schema: 0, record: 0 });
   const error = shownLoadFailure(loadFailures);
+  // The sections this reader has a tab for (`readableSections.ts`).
+  const readableSections = useMemo(
+    () => schema.sections.filter(readableSectionTest({
+      objectName: schema.objectName,
+      objectSchema,
+      perms,
+      customFields: schema.customFields,
+    })),
+    [schema.sections, schema.objectName, schema.customFields, objectSchema, perms],
+  );
   // Which tab opens first. The live tab state belongs to the form renderer from
   // here on — it owns the panels, so only it can jump to the tab holding a
   // rejected field on a failed submit (#2959).
   const initialTab =
-    schema.defaultTab || schema.sections[0]?.name || schema.sections[0]?.label || 'tab-0';
+    schema.defaultTab || readableSections[0]?.name || readableSections[0]?.label || 'tab-0';
 
   // Fetch object schema
   React.useEffect(() => {
@@ -735,8 +746,11 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   let slotTab: { at: number; group: TabGroup } | null = null;
   slotPlacement.sequence.forEach((item) => {
     if ('section' in item) {
+      // The slots were placed among ALL the sections, so leaving one out here
+      // moves no collection.
+      const index = readableSections.indexOf(item.section);
+      if (index === -1) return;
       slotTab = null;
-      const index = schema.sections.indexOf(item.section);
       tabGroups.push(sectionTabGroup(item.section, index));
       return;
     }
