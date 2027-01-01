@@ -22,7 +22,7 @@ import { functionsOf, storedForm, storedScript } from './logic.js';
 import { mergeValues } from './merge-values.js';
 import { checkDocuments, describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
-import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
+import { SYNCED_MANIFEST_KEYS, noCommonSync, syncedManifest, type SyncState } from './state.js';
 import { SYNCED_TYPES, rowOf, type SyncedFolder } from './synced-types.js';
 import { newPackageFolder, placeDocuments, withBarrelLine, writeTargets } from './write-source.js';
 
@@ -33,6 +33,8 @@ export interface PullInput {
   folder: FolderFiles | null;
   /** The record of the last sync, or null. */
   state: SyncState | null;
+  /** Set when there is a record of a sync and the server is not the one it was made with. */
+  elsewhere?: boolean;
   served: { manifest: Record<string, unknown>; items: StoredItems };
   /** Make the folder equal to the environment, whatever it holds. */
   replace: boolean;
@@ -93,10 +95,10 @@ export interface Unpushed {
   differences: string[];
 }
 
-/** Both sides hold the package, no sync is recorded here, and they differ: which side counts is a person's to say. */
+/** Both sides hold the package, no sync of the two is recorded, and they differ: which side counts is a person's to say. */
 export class NoCommonSync extends Error {
-  constructor(readonly differences: string[]) {
-    super('The files and the server both hold this package, they differ, and no earlier sync is recorded here.');
+  constructor(readonly differences: string[], elsewhere = false) {
+    super(`${noCommonSync(elsewhere)}.`);
   }
 }
 
@@ -133,7 +135,7 @@ export async function computePull(input: PullInput): Promise<PullResult> {
       ...[...changed.keys(), ...held].map((key) => `${nameOf(key)}: ${was.has(key) ? 'not the same on both sides' : 'on the server only'}`),
       ...[...gone].map((key) => `${nameOf(key)}: in the files only`),
       ...(manifestChanged ? ['the manifest: not the same on both sides'] : []),
-    ]);
+    ], input.elsewhere);
   }
 
   const unpulled: Unpulled[] = now.refused.map(({ item, reason }) => ({ what: `${item.type} '${item.name}'`, reason }));

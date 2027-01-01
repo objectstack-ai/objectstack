@@ -20,6 +20,11 @@ export class SyncRequestError extends Error {
   constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = [], readonly unforceable = false) {
     super(message);
   }
+
+  /** Whether the server said no. After any other error it may have done what was asked. */
+  get saidNo(): boolean {
+    return this.status >= 400 && this.status < 500;
+  }
 }
 
 export interface ServerDraft {
@@ -35,6 +40,8 @@ export interface ServedPackage {
   others: string[];
   /** What the package holds and the server does not show to the caller, in words. */
   hidden: string[];
+  /** The newest entry of the server's metadata history when this was read, see {@link SyncServer.newestEntry}. */
+  entry?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -159,6 +166,34 @@ export class SyncServer {
   }
 
   /**
+   * The newest entry of the server's metadata history, or undefined where there
+   * is none or this key may not read it. Each saved change adds an entry and
+   * none is changed or taken away, so the server that holds an entry has the
+   * database it was read from, in a state no older than it had then.
+   */
+  async newestEntry(): Promise<string | undefined> {
+    const id = (await this.entries('sort=-event_seq&limit=1'))?.[0]?.id;
+    return typeof id === 'string' ? id : undefined;
+  }
+
+  /** Whether the metadata history holds an entry; undefined where that cannot be told. */
+  async holdsEntry(id: string): Promise<boolean | undefined> {
+    const found = await this.entries(`filter=${encodeURIComponent(JSON.stringify(['id', '=', id]))}&limit=1`);
+    return found && found.length > 0;
+  }
+
+  /** Entries of the metadata history, or undefined where the server does not let this key read them. */
+  private async entries(query: string): Promise<Array<Record<string, unknown>> | undefined> {
+    try {
+      const { records } = await this.request('GET', `/data/sys_metadata_history?select=id&${query}`);
+      return Array.isArray(records) ? records.filter(isRecord) : undefined;
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.saidNo) return undefined;
+      throw error;
+    }
+  }
+
+  /**
    * Whether the server lets this key change no metadata. To such a caller it
    * serves a menu without the entries they may not open, which would read as
    * entries somebody deleted.
@@ -184,6 +219,7 @@ export class SyncServer {
    * the package's export is the door that tells the two apart.
    */
   async read(id: string, manifest: Record<string, unknown>): Promise<ServedPackage> {
+    const entry = await this.newestEntry();
     const items = await this.items(id);
     const drafts = await this.drafts(id);
     const content = await this.request('GET', `/packages/${encodeURIComponent(id)}/export`);
@@ -206,7 +242,7 @@ export class SyncServer {
       if (left.reason === 'not_readable') hidden.push(what);
       else others.push(what);
     }
-    return { manifest, items, drafts, others, hidden };
+    return { manifest, items, drafts, others, hidden, entry };
   }
 }
 

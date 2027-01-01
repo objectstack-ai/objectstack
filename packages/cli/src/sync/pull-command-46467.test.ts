@@ -16,10 +16,10 @@ import type { StoredItems } from './documents.js';
 import { ID, folderWith, saved, storedFrom, swap } from './sync-46467.fixture.js';
 import { readSyncState, syncStateFile } from './state.js';
 
-const terminal = vi.hoisted(() => ({ present: false, answer: false, asked: [] as string[] }));
+const terminal = vi.hoisted(() => ({ present: false, answer: false, asked: [] as string[], meanwhile: () => undefined as void }));
 vi.mock('../utils/terminal-confirm.js', () => ({
   canAskOnTerminal: () => terminal.present,
-  askYesNo: async (question: string) => { terminal.asked.push(question); return terminal.answer; },
+  askYesNo: async (question: string) => { terminal.asked.push(question); terminal.meanwhile(); return terminal.answer; },
 }));
 const { default: Pull } = await import('../commands/pull.js');
 const { isExitSignal } = await import('../utils/format.js');
@@ -35,6 +35,10 @@ const MANIFEST = { id: ID, namespace: 'leave', version: '1.0.0', type: 'app', na
 let project: string;
 let held: { manifest: Record<string, unknown>; writable: boolean; items: StoredItems } | null;
 let writes: Array<{ request: string; body: unknown }>;
+/** The ids of the server's metadata history, or null when this key may not read it. */
+let history: string[] | null;
+/** Runs when the server is asked for a path. */
+let onRead: (path: string) => void;
 let made = 0;
 
 beforeEach(() => {
@@ -42,7 +46,9 @@ beforeEach(() => {
   mkdirSync(project);
   held = { manifest: { ...MANIFEST }, writable: true, items: storedFrom(folderWith()) };
   writes = [];
-  Object.assign(terminal, { present: false, answer: false, asked: [] });
+  history = ['first'];
+  onRead = () => undefined;
+  Object.assign(terminal, { present: false, answer: false, asked: [], meanwhile: () => undefined });
   vi.spyOn(process, 'cwd').mockReturnValue(project);
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = decodeURIComponent(new URL(url).pathname.replace('/api/v1', ''));
@@ -51,6 +57,12 @@ beforeEach(() => {
       writes.push({ request: `${init.method} ${path}`, body: JSON.parse(String(init.body)) });
       Object.assign(held!.manifest, JSON.parse(String(init.body)));
       return answer(200, {});
+    }
+    onRead(path);
+    if (path === '/data/sys_metadata_history') {
+      if (!history) return answer(403, { code: 'PERMISSION_DENIED', error: 'no' });
+      const filter = new URL(url).searchParams.get('filter');
+      return answer(200, { records: (filter ? history.filter((id) => id === JSON.parse(filter)[2]) : history.slice(-1)).map((id) => ({ id })) });
     }
     if (path === `/packages/${ID}`) return held ? answer(200, { data: { manifest: held.manifest, writable: held.writable } }) : answer(404, { code: 'RESOURCE_NOT_FOUND', error: 'none' });
     if (path === '/security/package-access-census') return answer(200, { data: {} });
@@ -164,6 +176,30 @@ describe('what it writes', () => {
   });
 });
 
+describe('a file saved while it runs', () => {
+  const edited = swap("name: Field.text({ label: 'Name', required: true }),", "name: Field.text({ label: 'Title', required: true }),");
+
+  it('is read again: both changes are in the file', async () => {
+    put(folderWith());
+    await pull();
+    held!.items = saved(held!.items, 'object/leave_type', (b) => { b.label = 'Kind'; });
+    onRead = (path) => { if (path.endsWith('/export')) put(folderWith({ 'objects/leave_type.object.ts': edited })); };
+    const { exit, said } = await pull();
+    expect(exit, said).toBe(0);
+    expect(readFileSync(inPackage('objects/leave_type.object.ts'), 'utf8')).toBe(swap('Leave type', 'Kind')(edited(folderWith().get('objects/leave_type.object.ts')!)));
+  });
+
+  it('again and again: gives up after three readings and writes nothing', async () => {
+    put(folderWith({ 'objects/leave_type.object.ts': swap('Leave type', 'Sort') }));
+    let saves = 0;
+    Object.assign(terminal, { present: true, answer: true, meanwhile: () => put(folderWith({ 'objects/leave_type.object.ts': swap('Leave type', `Sort ${saves += 1}`) })) });
+    expect(await pull('--replace')).toMatchObject({ exit: 1, said: expect.stringContaining('keep changing while this runs') });
+    expect(saves).toBe(3);
+    expectFolder(folderWith({ 'objects/leave_type.object.ts': swap('Leave type', 'Sort 3') }));
+    expect(existsSync(syncStateFile(project, LOCAL, ID))).toBe(false);
+  });
+});
+
 describe('stops, and changes no file', () => {
   const stops = async (said: string, ...argv: string[]): Promise<void> => {
     const run = await pull(...argv);
@@ -210,6 +246,26 @@ describe('stops, and changes no file', () => {
     mkdirSync(dirname(record), { recursive: true });
     writeFileSync(record, text);
     await stops(said);
+    expectFolder(folderWith());
+  });
+
+  it('when another database answers at the address, or an older copy of it: what it holds is no change', async () => {
+    put(folderWith());
+    await pull();
+    const newer = folderWith({ 'objects/leave_type.object.ts': swap('Leave type', 'Kind') });
+    put(newer);
+    held!.items = storedFrom(newer);
+    history!.push('second');
+    await pull();
+
+    history = ['first'];
+    held!.items = storedFrom(folderWith());
+    await stops('the server is not the one of the last sync');
+    expectFolder(newer);
+
+    // With a key that may not read the history nobody can tell, and the record counts as it did.
+    history = null;
+    expect((await pull()).exit).toBe(0);
     expectFolder(folderWith());
   });
 
