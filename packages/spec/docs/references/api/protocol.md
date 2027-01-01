@@ -377,6 +377,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **type** | `string` | ✅ | Metadata type name |
 | **name** | `string` | ✅ | Item name |
 | **limit** | `number` | optional | Maximum events to return, newest first. The implementation clamps to [1, 500] and defaults to 100 — out-of-range values are clamped, never refused. |
+| **packageId** | `string` | optional | Optional package ID (`?package=` on the REST door): for a type the history door addresses by package, the holder whose rows to return, chosen as `HistoryMetaItemRequest.packageId` chooses it (the package's own rows, and those of the `.custom` pair whose declared override a read naming it serves). `limit` counts these rows. Rows that name no package are returned while one holder has the name, otherwise left out and counted in `omittedWithoutPackage`. Absent, every row of the name is returned. |
 
 
 ---
@@ -388,6 +389,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **events** | `{ id: any; occurredAt: string; actor: string; source: string \| null; … }[]` | ✅ | Recent protection-audit events for the item, newest first. See the schema-level note for what an empty array means — and what it never means. |
+| **omittedWithoutPackage** | `integer` | optional | Present when the request named a package: how many rows of the name were left out because they name no package and more than one package, or none, holds the name, so nothing says whose they are. `0` when none was left out. |
 
 ### Nested Shape: `AuditMetaItemResponse.events[number]`
 

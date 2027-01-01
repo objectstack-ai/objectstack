@@ -114,11 +114,17 @@ export const SysMetadataAuditObject = ObjectSchema.create({
      * [#44363, ruling A 8095983439] The package of the item the decision
      * concerned, as `sys_metadata_history.package_id` names it: the package,
      * or the environment's mark (`sys_metadata`) for the package-less row.
-     * NULL means "not known", never the environment: every row written
-     * before a writer recorded this column (not back-filled, ruling
-     * 7517889498), and a refusal raised before the item's package was
-     * resolved by a write that named none. A NULL row is never attributed
-     * to a package by guessing.
+     * NULL means "not known", never the environment:
+     *  - every row written before a writer recorded this column (not
+     *    back-filled, ruling 7517889498);
+     *  - a refusal of a write that named no package, recorded before the
+     *    item's package was resolved: the refusal door's rows and the lock
+     *    gate's `item_locked` rows, and a delete's conflict found that early;
+     *  - a draft save that named no package while its caller read the parent
+     *    version itself (an in-process caller): the read that resolves the
+     *    package is skipped, on the allowed row and on the conflict row;
+     *  - a write that named the empty string, which is no package id.
+     * A NULL row is never attributed to one of two packages by guessing.
      */
     package_id: Field.text({
       label: 'Package ID',

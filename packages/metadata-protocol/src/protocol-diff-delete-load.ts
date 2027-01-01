@@ -1327,8 +1327,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     type: request.type,
                     name: request.name,
                     organizationId: null,
-                    // [#44363] The package of the row this delete removed.
-                    packageId,
+                    // [#44363] The package of the row this delete removed; an
+                    // empty string names none, so it is not known.
+                    ...(packageId !== '' ? { packageId } : {}),
                     operation: 'delete',
                     outcome: 'allowed',
                     code: 'ok',
@@ -1458,7 +1459,7 @@ export class ProtocolDiffDeleteLoadFacet {
                             expectedParent: err.expectedParent,
                             actualHead: err.actualHead,
                         }),
-                        ...(resolvedPackageId !== undefined ? { packageId: resolvedPackageId } : {}),
+                        ...(resolvedPackageId !== undefined && resolvedPackageId !== '' ? { packageId: resolvedPackageId } : {}),
                     });
                     throw conflict;
                 }

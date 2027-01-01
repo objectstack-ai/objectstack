@@ -4454,11 +4454,22 @@ export class ObjectStackProtocolImplementation implements
      * [ADR-0131 D6/D7] The environment's rows only: the trail table declares no
      * organization column, and a legacy organization's rows are left out off
      * the physical column ({@link findEnvironmentRows}).
+     *
+     * [#44363, ADR-0150 D3/D4] `packageId` names whose rows to read, for the
+     * types and by the rule of {@link historyMetaItem}: the rows of the
+     * package and of the slot a read naming it serves (its `.custom` pair's
+     * declared override). A row that names no package is the item's while one
+     * holder has the name; otherwise it is left out and counted in
+     * `omittedWithoutPackage`, which is present whenever a package is named. A
+     * package that neither holds nor ships a held name is refused `409`
+     * (`not-held-by-qualifier`), and a type not addressed by package `400`.
      */
     async auditMetaItem(request: {
         type: string;
         name: string;
         limit?: number;
+        /** [#44363, ADR-0150 D3/D4] The package whose rows to read; omitted, every row of the name. */
+        packageId?: string;
     }): Promise<{
         events: Array<{
             id: unknown;
@@ -4473,6 +4484,8 @@ export class ObjectStackProtocolImplementation implements
             requestId: string | null;
             note: string | null;
         }>;
+        /** [#44363] With a package named: how many rows that name no package were left out. */
+        omittedWithoutPackage?: number;
     }> {
         // [#25467 E1] The body moved to `protocol-meta-audit-ui-view.ts`; it reaches this class through `protocol-host.ts`.
         return auditMetaItem(protocolHost(this), request);
@@ -7731,6 +7744,7 @@ export class ObjectStackProtocolImplementation implements
     private async recordOptimisticConflictAudit(args: {
         type: string;
         name: string;
+        packageId?: string | null;
         operation: 'save' | 'publish' | 'rollback' | 'delete';
         actor?: string;
         source: string;
@@ -8153,6 +8167,7 @@ export class ObjectStackProtocolImplementation implements
     private static optimisticConflictAuditEntry(args: {
         type: string;
         name: string;
+        packageId?: string | null;
         operation: 'save' | 'publish' | 'rollback' | 'delete';
         actor?: string;
         source: string;
@@ -9497,10 +9512,13 @@ export class ObjectStackProtocolImplementation implements
      * [#23406] A caller that sent the first-write pin (`parentVersion: null`)
      * asserted that the lifecycle it writes had no row, and is told that, not
      * that the item changed since it loaded it.
+     * [#44363] `packageId` is the package the save writes into, as the save
+     * resolved it (`null`: the package-less row; `undefined`: not known); the
+     * audit row records it.
      */
     private async saveConflict(
         err: ConflictError,
-        request: { type: string; name: string; actor?: string; parentVersion?: string | null; mode?: 'draft' | 'publish' },
+        request: { type: string; name: string; packageId: string | null | undefined; actor?: string; parentVersion?: string | null; mode?: 'draft' | 'publish' },
         writeSource: string,
     ): Promise<Error> {
         // [#25467 cut 24] The body moved to `protocol-save-conflict.ts` (see `SaveConflictHost`).

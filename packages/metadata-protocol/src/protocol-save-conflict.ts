@@ -52,7 +52,7 @@ export interface SaveConflictHost {
 export async function saveConflict(
     this: Pick<SaveConflictHost, 'metadataConflictRefusal' | 'recordOptimisticConflictAudit'>,
     err: ConflictError,
-    request: { type: string; name: string; actor?: string; parentVersion?: string | null; mode?: 'draft' | 'publish' },
+    request: { type: string; name: string; packageId: string | null | undefined; actor?: string; parentVersion?: string | null; mode?: 'draft' | 'publish' },
     writeSource: string,
 ): Promise<Error> {
     const conflict = await this.metadataConflictRefusal(
@@ -64,6 +64,7 @@ export async function saveConflict(
     await this.recordOptimisticConflictAudit({
         type: request.type,
         name: request.name,
+        packageId: request.packageId,
         operation: 'save',
         ...(request.actor ? { actor: request.actor } : {}),
         source: writeSource,
@@ -155,7 +156,8 @@ export async function createOnlyConflict(
 ): Promise<Error> {
     const conflict = await host.saveConflict(
         err,
-        { ...request, parentVersion: null, mode: holder.lifecycle === 'draft' ? 'draft' : 'publish' },
+        // [#44363] The audit row names the package whose row holds the name.
+        { ...request, packageId: holder.packageId, parentVersion: null, mode: holder.lifecycle === 'draft' ? 'draft' : 'publish' },
         writeSource,
     ) as Error & { currentVersion?: string | null };
     const where = holder.packageId ? `in package "${holder.packageId}"` : 'in this environment (no package)';

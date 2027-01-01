@@ -121,6 +121,19 @@ describe('#9638 auditMetaItem: a failed audit read is a fault, not an empty trai
         expect(error.status).toBeLessThan(600);
     });
 
+    it('[#44363] a failed count of the rows that name no package is the same 503, never a `0`', async () => {
+        // Nobody holds the name, so its package-less rows are counted; that read alone fails.
+        const find = vi.fn(async (table: string, query: any) => {
+            if (table === 'sys_metadata_audit' && query.fields !== undefined) throw new Error('query timeout after 30000ms');
+            return [];
+        });
+        const engine = { registry: { getObject: () => undefined }, find, findOne: vi.fn(async () => null) };
+        const p = new ObjectStackProtocolImplementation(engine as any);
+
+        const error = await rejectionOf(p.auditMetaItem({ type: 'dashboard', name: 'shared_board', packageId: 'com.acme.alpha' }));
+        expect([error.code, error.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    });
+
     // ── The benign half — both causes the old comment named ─────────────────
 
     it.each([

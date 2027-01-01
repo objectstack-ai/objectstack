@@ -39,9 +39,12 @@ export interface MetadataAuditEntry {
      * [#44363, ruling A 8095983439] The package of the item the decision
      * concerned, stored as `sys_metadata_audit.package_id`: a package id, or
      * `null` for the environment's package-less row (stored as the
-     * environment mark). Absent when the writer does not know it — a refusal
-     * raised before a write naming no package resolved its item — and stored
-     * as NULL, never guessed.
+     * environment mark). Absent or `undefined` when the writer does not know
+     * it, and stored as NULL, never guessed: a refusal (the lock gate's
+     * included) recorded before a write naming no package resolved its item,
+     * a draft save naming none whose caller read the parent version itself,
+     * and a write naming the empty string. The column's docblock
+     * (`sys-metadata-audit.object.ts`) lists the same cases.
      */
     packageId?: string | null;
     operation: 'save' | 'publish' | 'rollback' | 'delete' | 'reset';

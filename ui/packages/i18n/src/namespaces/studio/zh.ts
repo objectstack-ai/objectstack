@@ -1268,6 +1268,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.auditCount': '条记录',
   'engine.edit.auditEmptyTitle': '暂无审计记录',
   'engine.edit.auditEmptyDescription': '该元数据尚未发生任何保存、发布、回滚、删除或重置操作。一旦有人尝试修改（无论允许或拒绝），都会在此显示。',
+  'engine.edit.auditPackageEmptyTitle': '没有写明属于这个包的记录',
+  'engine.edit.auditPackageEmptyDescription': '没有列出的记录可能与这一项有关，但记录里没有写明，无法确定。',
+  'engine.edit.auditOmittedOne': '另有 {count} 条记录没有列出：它没有写明属于哪个包。',
+  'engine.edit.auditOmittedOther': '另有 {count} 条记录没有列出：它们没有写明属于哪个包。',
   // The zh half of the audit failure state (objectui#5169). Same rule as the en
   // table above: the empty copy is a positive claim about the record, so this
   // copy must state only that the read did not complete.

@@ -194,6 +194,12 @@ describe('ItemToolTabPanel — the panels the sheets held, as tab bodies', () =>
     await waitFor(() => expect(mockClient.audit).toHaveBeenCalled());
   });
 
+  it('the audit log is read for the package the item is opened under (objectstack#44363)', async () => {
+    render(<Panel tab="history" packageId="crm" />);
+    fireEvent.click(screen.getByTestId('item-tab-view-audit'));
+    await waitFor(() => expect(mockClient.audit).toHaveBeenLastCalledWith('hook', 'h', { limit: 100, packageId: 'crm' }));
+  });
+
   it('Source shows the host buffer read-only without onChange, and the layered view to the same caller', async () => {
     render(<Panel tab="source" source={{ value: { name: 'h', label: 'Mine' } }} layered={null} />);
     expect(screen.getByTestId('item-tab-source-readonly')).toBeInTheDocument();

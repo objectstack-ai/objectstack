@@ -20,13 +20,61 @@
 
 import type { MetadataLock } from '@objectstack/spec/kernel';
 import type { ProtocolHost } from './protocol-host.js';
+import { ENVIRONMENT_HISTORY_MARK } from '@objectstack/metadata';
+import { shippingPackageIds } from './protocol-environment-rows.js';
+import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 
+/** What {@link auditMetaItem} reads from the host. */
+type AuditReadHost = Parameters<typeof historySlotOf>[0] & Pick<ProtocolHost, 'findEnvironmentRows'>;
+
+/** The audit rows that name no package: written before the column was (NULL), or for the package-less row. */
+const WITHOUT_PACKAGE = { $or: [{ package_id: null }, { package_id: { $in: [ENVIRONMENT_HISTORY_MARK, ''] } }] };
+
+/**
+ * [#44363, ADR-0150 D3/D4] Whose audit rows a read naming `packageId` answers,
+ * by the rule the history door keeps ({@link historySlotOf}, which refuses a
+ * package that neither holds nor ships a held name `409`):
+ *
+ *  - `packages`: the package named, and the slot a read naming it serves. A
+ *    shipped item is customized in its package's `.custom` pair alone, so a
+ *    save refused for naming the package and the customizations saved beside
+ *    it are one item's trail;
+ *  - `sole`: whether a row that names no package is that item's too. Only
+ *    while one holder has the name: with two nothing says whose it is, so it
+ *    is never guessed (ruling 7517889498).
+ *
+ * `sole` asks more than the history's own (`HistoryVersionOwner.sole`, which
+ * counts stored rows). An audit row is also written for a REFUSED save, of an
+ * item nobody has saved yet, so two packages that ship the name in code with
+ * no stored row between them are two holders here. And a name no holder is
+ * left of has no holder to give the row to.
+ */
+async function auditOwnerOf(
+    host: AuditReadHost, type: string, name: string, packageId: string,
+): Promise<{ packages: string[]; sole: boolean }> {
+    const slot = await historySlotOf(host, { type, name, packageId });
+    const owner = slot?.owner;
+    const packages = [...new Set([packageId, owner?.packageId, owner?.overrides])]
+        .filter((id): id is string => typeof id === 'string');
+    if (owner?.sole !== true) return { packages, sole: false };
+    const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name));
+    if (slot?.held !== true && !shippers.has(packageId)) return { packages, sole: false };
+    for (const shipper of shippers) {
+        if (packages.includes(shipper)) continue;
+        // A base package whose item the addressed `.custom` row overrides is the same item's, not a second holder.
+        const other = owner.packageId === null ? undefined : await historySlotOf(host, { type, name, packageId: shipper });
+        if (other === undefined || other.owner.packageId !== owner.packageId) return { packages, sole: false };
+    }
+    return { packages, sole: true };
+}
+
 /** The body of `ObjectStackProtocolImplementation#auditMetaItem`; the method's docblock there is its contract. */
-export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnvironmentRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>, request: {
+export async function auditMetaItem(host: AuditReadHost, request: {
         type: string;
         name: string;
         limit?: number;
+        packageId?: string;
     }): Promise<{
         events: Array<{
             id: unknown;
@@ -41,6 +89,7 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
             requestId: string | null;
             note: string | null;
         }>;
+        omittedWithoutPackage?: number;
     }> {
     // [#9157] #4432 / #7894 — CANONICAL TYPE KEY, and the first of the three
     // READ verbs to get it. See {@link canonicalMetaType}.
@@ -87,6 +136,9 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
     // because the read below consumes it as "the key the row is stored
     // under", the shape {@link diffMetaItem} keeps.
     const singular = request.type;
+    // [#44363] Before the `find` probe and the `try`, as the fold above: a
+    // caller error is never answered as an empty trail.
+    refusePackageSelectorOutsideSlottedTypes(singular, request.packageId);
     const limit = Math.min(
         Math.max(1, request.limit ?? 100),
         500,
@@ -122,8 +174,11 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
             `[Protocol] auditMetaItem: host engine exposes no \`find\`; `
             + `reporting no audit entries for ${request.type}/${request.name}`,
         );
-        return { events: [] };
+        return { events: [], ...(request.packageId !== undefined ? { omittedWithoutPackage: 0 } : {}) };
     }
+    const owner = request.packageId !== undefined
+        ? await auditOwnerOf(host, singular, request.name, request.packageId)
+        : undefined;
     try {
         // Every row is the environment's (ADR-0131 D6; no organization
         // column since C7b).
@@ -131,6 +186,17 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
             type: singular,
             name: request.name,
         };
+        // [#44363] Before the limit, so a page of the named package is a page
+        // of its rows. The package-less rows are its own, or left out and
+        // counted; a count that fails is the read failing, never a `0`.
+        let omittedWithoutPackage = 0;
+        if (owner && !owner.sole) {
+            const withoutPackage = await host.findEnvironmentRows('sys_metadata_audit', {
+                where: { ...where, ...WITHOUT_PACKAGE }, fields: ['id', 'package_id'], context: { isSystem: true },
+            });
+            // A request may name the mark itself (`?package=sys_metadata`): those rows are then answered.
+            omittedWithoutPackage = withoutPackage.filter((row) => !owner.packages.includes(row.package_id)).length;
+        }
         // `order`, NOT `direction`: the QueryAST sort shape is
         // `SortNodeSchema` = `{ field, order }`, and both drivers normalize
         // off `.order` with no fallback. `direction` is another contract's
@@ -145,7 +211,10 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
         // caller to read; the protocol builds the `where` itself.
         // Principal-less, the engine refuses it and this door answered 503.
         const rows = await host.findEnvironmentRows('sys_metadata_audit', {
-            where,
+            where: owner === undefined ? where : {
+                ...where,
+                $or: [{ package_id: { $in: owner.packages } }, ...(owner.sole ? WITHOUT_PACKAGE.$or : [])],
+            },
             orderBy: [{ field: 'occurred_at', order: 'desc' }],
             limit,
             context: { isSystem: true },
@@ -188,7 +257,7 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
             requestId: r.request_id ?? null,
             note: r.note ?? null,
         }));
-        return { events };
+        return { events, ...(owner !== undefined ? { omittedWithoutPackage } : {}) };
     } catch (err: any) {
         // [#9638] Benign (the table has not been provisioned in this legacy
         // env) falls through to the empty answer; everything else is a read
@@ -218,7 +287,7 @@ export async function auditMetaItem(host: Pick<ProtocolHost, 'engine' | 'findEnv
         console.warn(
             `[Protocol] auditMetaItem read failed for ${request.type}/${request.name}: ${err?.message ?? err}`,
         );
-        return { events: [] };
+        return { events: [], ...(owner !== undefined ? { omittedWithoutPackage: 0 } : {}) };
     }
 }
 
