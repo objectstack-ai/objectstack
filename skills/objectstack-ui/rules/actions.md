@@ -49,7 +49,7 @@ name draws nothing.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
 - `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
 - `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
-- `confirmText` — set for any destructive or irreversible operation; the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
+- `confirmText` — set for a destructive or irreversible operation (cancel, close, void, send); the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
 - `submitText` — the verb on the param dialog's submit button ("Send", "Log Call") in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params`.
 - `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
@@ -60,6 +60,7 @@ name draws nothing.
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an Undo in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
+- A same-origin `api` `target` names its record `${ctx.recordId}` or `{id}`, never `{recordId}`.
 - An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
 
 <!-- os:check -->
@@ -69,7 +70,7 @@ import { P } from '@objectstack/spec';
 
 export const ReassignLeadAction = defineAction({
   name: 'crm_reassign_lead', label: 'Reassign Lead', objectName: 'lead', locations: ['record'],
-  type: 'api', target: 'lead',
+  operation: 'update',
   disabled: P`record.status == "converted"`,
   disabledReason: 'A converted lead is reassigned from its opportunity.',
   params: [{ field: 'owner_id', required: true }],
@@ -148,7 +149,7 @@ the same actions declare it under `texts` and ask for it by key,
 `await ctx.text('email_subject', { subject: input.subject })`, as a hook does (objectstack-data →
 Lifecycle Hooks → Declared texts), translated at the same node's `texts.<key>.message`.
 
-## Opening in a New Tab
+## New Tab
 
 A static `target` on a `type: 'url'` action: `openIn: 'self'` navigates
 in place, `'new-tab'` a new tab (`{ target: '/print/a3?id=${ctx.recordId}', openIn: 'new-tab' }`);
@@ -164,12 +165,10 @@ path starting with `/` (an external URL is refused, use
 auth (the tab carries no in-app session):
 `{ type: 'script', target: 'crm_open_invoice_pdf', opensInNewTab: true, newTabUrl: '/api/v1/invoice/{recordId}/pdf' }`.
 
-> A printable document is a page declaring `print`: [Print pages](./pages.md#print-pages).
-
 > `params` are user input, never tab behavior:
 > `{ name: 'newTab', type: 'checkbox' }` draws a checkbox.
 
-## Action Parameter Patterns
+## Parameter Patterns
 
 Prefer field-backed params: label (i18n), type, validation, options,
 placeholder and widget come from the field
