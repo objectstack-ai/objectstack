@@ -1434,6 +1434,30 @@ read once, when a cell first needs it.
 `sys_job_run.job_name` and `sys_job.name` declare it. The face only reads. The field stays a text
 field, and a filter or a search still takes the stored name.
 
+### Naming a notification's topic and channel (`notification-topic`, `notification-channel`)
+
+A `text` field that stores the topic of a notification, or the channel it went out on, can declare
+`widget: 'notification-topic'` or `widget: 'notification-channel'`. A list cell and the record page
+then draw the name in the reader's language, with the stored value beside it in the tooltip:
+
+- A topic reads by the name that the feature that sends it gives it: "Approval request" where the row
+  stores `approval.requested`. A topic that no feature names draws as stored, muted.
+- A channel that the platform ships reads by its name: "In-app" where the row stores `inbox`. A
+  channel that a plugin adds draws as its stored id.
+
+`sys_notification.topic`, and `topic` and `channel` of `sys_notification_delivery`, declare them. On a
+form, the same two widgets are the pickers of a notification preference and a notification template.
+A filter or a search takes the stored value.
+
+### Naming the people in an approval note (`approval-note`)
+
+`sys_approval_action.comment` declares `widget: 'approval-note'`. The approvals service stores an
+out-of-office hand-over as two user ids, and an SLA escalation as the action and its target, because
+the row is an audit trail. The face reads the row's `action` and draws those two notes as a sentence
+with the names as they are today. A person who was deleted, or whose name the reader may not read, is
+"an unknown person", and the stored note is then in the tooltip. Every other note is what a person
+wrote, and draws as written.
+
 ### A widget's face on the record heading
 
 A `text` field that declares `widget: 'recipient-picker'` or `widget: 'object-ref'` is drawn
