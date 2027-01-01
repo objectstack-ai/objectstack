@@ -293,8 +293,13 @@ export async function readDeclaredDefaultOfArtifact(
   };
 }
 
-/** A driver as the ready banner names it: `client` is a class for the wasm driver, never printed. */
+/**
+ * A driver as the ready banner names it: `client` is a class for the wasm driver, never printed.
+ * The Turso driver extends the SQL one and inherits its SQLite `client`, which a remote database
+ * never uses: it is named as `resolveStorageDefinition` names it.
+ */
 export function describeDriverLabel(driver: any): string {
+  if (driver?.name === 'com.objectstack.driver.turso') return 'TursoDriver(libsql)';
   const client: unknown = driver?.config?.client;
   return typeof client === 'string' ? `SqlDriver(${client})` : (driver?.constructor?.name ?? driver?.name ?? 'Driver');
 }
