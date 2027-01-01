@@ -347,9 +347,10 @@ requests it covers:
   not among these reads. Where one enabled package holds the name and a disabled
   package stored an item of it too, they answer with the enabled package's
   versions alone; versions recorded without a package are left out, because
-  nothing says whose they are. With two enabled holders beside the disabled one,
-  or a row stored under no package beside an enabled package's own, both answer
-  `409` until you name a package. A disabled package's versions still show where
+  nothing says whose they are. With two enabled holders beside the disabled one
+  where two or more items are stored, or a row stored under no package beside an
+  enabled package's own, both answer `409` until you name a package. So they can
+  where the enabled package's customization package stores a declared override. A disabled package's versions still show where
   the enabled package only ships the item in code and the disabled package's is
   the only one stored; where the disabled package stores only a draft, or its
   item was deleted; and, in the diff, where only a disabled package holds the

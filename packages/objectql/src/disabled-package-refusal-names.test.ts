@@ -524,6 +524,13 @@ describe('[#46255] the history and the diff naming no package answer for the one
         expect(listed(await doors.history())).toEqual([1, 3]);
     });
 
+    it.each(['doc', 'view'])('%s: where the disabled package ships the item too, beside that override both stay refused, never another row than the read\'s', async (type) => {
+        const override: Seed = ['onPair', 'active', ON_PAIR, { overrides: { package: ON, basedOn: '1.0.0' } }];
+        const arrangement: Arrangement = { type, ships: [ON, OFF], seeds: [liveOff, liveOn, override], versions: [[1, ON], [2, OFF], [3, ON_PAIR]] };
+        expect(JSON.stringify(await (await arrange(arrangement, true)).read())).toContain('onPair');
+        for (const door of ['history', 'diff']) await hides(arrangement, door, 409, 'RESOURCE_CONFLICT', [ON, ON_PAIR]);
+    });
+
     it('email_template: beside a dependent\'s row of it, both stay refused, as the by-name read is', async () => {
         const arrangement: Arrangement = { type: 'email_template', seeds: [liveOff, liveOn, liveAddon], versions: [[1, ON], [2, OFF], [3, ADDON]] };
         for (const door of ['read', 'history', 'diff']) await hides(arrangement, door, 409, 'RESOURCE_CONFLICT', [ON, ADDON]);

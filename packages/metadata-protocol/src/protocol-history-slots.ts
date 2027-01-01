@@ -89,8 +89,9 @@
  * stored, so a version attributed to no package is not guessed onto the
  * enabled holder. Enabled holders are counted, the by-name read is not copied:
  * a `view`'s serves one of two. With two of them, or an enabled one's row
- * beside the package-less row, the refusal stands, and the rollback never
- * asks this. ⛔ Nothing answered before is answered differently: where a
+ * beside the package-less row, the refusal stands, as it does beside a
+ * `.custom` pair's declared override unless that is found served; and the
+ * rollback never asks this. ⛔ Nothing answered before is answered differently: where a
  * disabled package's row is the ONE slot of a name that enabled packages only
  * ship, both doors still answer that row's versions, and where a disabled
  * package stores no published row (a draft alone, or a row deleted since), a
@@ -451,8 +452,8 @@ async function slotBesideHiddenRows(
     if (remaining.length === 0) return addressed(holders[0]!, false);
     if (remaining.length === 1) return addressed(remaining[0] ?? null, true);
     const item = await overriddenItemOf(counted, type, name, member, remaining);
-    return item === undefined ? undefined
-        : addressed(item.served, true, item.served === item.pair ? item.base : undefined);
+    // `served` still counts the disabled package: another slot than the override's may not be the one the read serves.
+    return item !== undefined && item.served === item.pair ? addressed(item.pair, true, item.base) : undefined;
 }
 
 /**
