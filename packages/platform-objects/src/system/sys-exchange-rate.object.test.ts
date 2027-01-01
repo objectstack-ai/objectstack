@@ -145,13 +145,13 @@ describe('sys_exchange_rate — declaration (multi-currency M1-1)', () => {
   });
 
   describe('Setup', () => {
-    // Currency & Units since Setup was regrouped (epic #39050, #39057).
-    const currencyUnits = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_currency_units');
-    const items = (currencyUnits?.items ?? []) as any[];
+    // In Company Settings, which took Currency & Units in (#47926).
+    const items = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_company').flatMap((c) => c.items) as any[];
 
-    it('lists the rates first in Currency & Units, opening the all-rates view', () => {
+    it('lists the rates in Company Settings right after the calendars, opening the all-rates view', () => {
       const at = items.findIndex((i) => i.id === 'nav_exchange_rates');
-      expect(at).toBe(0);
+      expect(at).toBeGreaterThan(0);
+      expect(items[at - 1].id).toBe('nav_work_calendar_exceptions');
       expect(items[at]).toMatchObject({
         type: 'object',
         objectName: 'sys_exchange_rate',

@@ -1,8 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { MEMBERSHIP_PAGE_SIZE, RecipientResolver } from './recipient-resolver.js';
-import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { MEMBERSHIP_PAGE_SIZE, RecipientResolver, type QueueMemberSource } from './recipient-resolver.js';
+import { assertEngineFindOnePredicate, PackageScopedNameRefusedError } from '@objectstack/metadata-core';
 
 function silentLogger() {
     return { warn: () => {}, info: () => {} };
@@ -656,5 +656,179 @@ describe('[#41102] a read that returns no result set is a failed read, never "no
             expect(await r.resolve(['team:team_a'], { organizationId: 'org_a' })).toEqual([]);
             expect(log.warns.filter((l) => l.includes(`the '${object}' read returned no result set`))).toHaveLength(1);
         }
+    });
+});
+
+describe('queue: and queue_of: — the members of an ownership queue (ADR-0142)', () => {
+    /** The `ownership-queue` service as the resolver reads it: members by queue name, each call recorded. */
+    function queueService(members: Record<string, string[] | Error>) {
+        const calls: unknown[][] = [];
+        const service: QueueMemberSource = {
+            async expandMembers(...args) {
+                calls.push(args);
+                const answer = members[args[0]] ?? [];
+                if (answer instanceof Error) throw answer;
+                return answer;
+            },
+        };
+        return { calls, service };
+    }
+
+    /** `lead` carries the platform's queue column; `ledger` is kept by the organization and declares its own `queue` field. */
+    const SCHEMAS: Record<string, unknown> = {
+        lead: { name: 'lead', fields: { name: { type: 'text' } } },
+        ledger: { name: 'ledger', ownership: 'org', fields: { queue: { type: 'text', label: 'Line' } } },
+    };
+    const RECORDS: Record<string, Record<string, unknown>> = {
+        'lead:parked': { id: 'parked', organization_id: 'org_a', owner_id: null, queue: 'lead_intake' },
+        'lead:owned': { id: 'owned', organization_id: 'org_a', owner_id: 'u_rep', queue: null },
+        'lead:claimed': { id: 'claimed', organization_id: 'org_a', owner_id: 'u_rep', queue: 'lead_intake' },
+        'lead:elsewhere': { id: 'elsewhere', organization_id: 'org_b', owner_id: null, queue: 'lead_intake' },
+        'ledger:l1': { id: 'l1', organization_id: 'org_a', queue: 'lead_intake' },
+    };
+
+    /** `u_out` is a user, and no member of org_a. */
+    const DIRECTORY: Record<string, Array<Record<string, unknown>>> = {
+        sys_user: [{ id: 'u_a' }, { id: 'u_b' }, { id: 'u_out' }],
+        sys_member: [{ user_id: 'u_a' }, { user_id: 'u_b' }],
+    };
+
+    /** A resolver over that directory. */
+    function build(members: Record<string, string[] | Error> | null, opts: { failRecord?: boolean; memberships?: 'no rows' | 'no object' | 'fails' } = {}) {
+        const warns: string[] = [];
+        const reads: any[] = [];
+        const engine = {
+            getSchema: (object: string) => SCHEMAS[object],
+            async find(object: string, query: any) {
+                if (object === 'sys_member' && opts.memberships === 'fails') throw new Error('locked');
+                if (object === 'sys_member' && opts.memberships === 'no object') throw new Error('no such table: sys_member');
+                const where = Object.entries(query?.where ?? {}).filter(([key]) => key !== 'organization_id');
+                const table = object === 'sys_member' && opts.memberships === 'no rows' ? [] : DIRECTORY[object] ?? [];
+                const rows = table.filter((row) => where.every(([key, want]: [string, any]) =>
+                    want?.$in ? want.$in.includes(row[key]) : row[key] === want));
+                return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
+            },
+            async findOne(object: string, query: any) {
+                assertEngineFindOnePredicate(object, query);
+                reads.push({ object, fields: query.fields });
+                if (opts.failRecord) throw new Error('locked');
+                return RECORDS[`${object}:${query.where.id}`] ?? null;
+            },
+        } as any;
+        const queues = members && queueService(members);
+        const resolver = new RecipientResolver({
+            getData: () => engine,
+            ...(queues ? { getOwnershipQueues: () => queues.service } : {}),
+            logger: { warn: (m: unknown) => { warns.push(String(m)); } },
+        });
+        return { resolver, warns, reads, calls: queues?.calls ?? [] };
+    }
+    const IN_A = { organizationId: 'org_a' };
+
+    it('queue: names the members the service answers, read as an approver slate reads them, and no one outside the organization', async () => {
+        const { resolver, warns, calls } = build({ lead_intake: ['u_a', 'u_b', 'u_out'] });
+        expect(await resolver.resolve(['queue:lead_intake', 'u_a'], IN_A)).toEqual(['u_a', 'u_b']);
+        expect(calls).toEqual([['lead_intake', 'org_a', { purpose: 'addressing', onFailedRead: 'refuse' }]]);
+        expect(warns).toHaveLength(1);
+        expect(warns[0]).toContain("'u_out'");
+    });
+
+    it('queue: a member row that names no person, by an address or an unknown id, is no recipient and is logged', async () => {
+        const { resolver, warns } = build({ lead_intake: ['u_a', 'desk@example.com', 'u_deleted'], text_only: ['desk@example.com'] });
+        expect(await resolver.resolve('queue:lead_intake', IN_A)).toEqual(['u_a']);
+        expect(warns).toHaveLength(1);
+        expect(warns[0]).toContain("('desk@example.com', 'u_deleted')");
+        // A position, team or unit row can name the person too, so a user row is one cause of several.
+        expect(warns[0]).toContain('any kind of member row');
+        expect(await resolver.resolve('queue:text_only', IN_A)).toEqual([]);
+        expect(warns).toHaveLength(2);
+    });
+
+    it('queue: a deployment that keeps no memberships still reaches the users in a queue, and only them', async () => {
+        for (const keeps of ['no rows', 'no object'] as const) {
+            const { resolver, warns } = build({ lead_intake: ['u_a', 'u_b', 'desk@example.com', 'u_deleted'] }, { memberships: keeps });
+            expect(await resolver.resolve('queue:lead_intake', IN_A), keeps).toEqual(['u_a', 'u_b']);
+            expect(warns).toHaveLength(1);
+        }
+    });
+
+    it('queue: a membership read that fails confirms nobody, and is not logged as "no members"', async () => {
+        const { resolver, warns } = build({ lead_intake: ['u_a'] }, { memberships: 'fails' });
+        expect(await resolver.resolve('queue:lead_intake', IN_A)).toEqual([]);
+        expect(warns).toHaveLength(1);
+        expect(warns[0]).toContain('could not be read');
+    });
+
+    it('queue: is read from the package the audience was written in; the queue of a record is not', async () => {
+        const { resolver, calls } = build({ lead_intake: ['u_a'] });
+        await resolver.resolve(['queue:lead_intake', 'queue_of:lead:parked'], { ...IN_A, callerPackageId: 'com.acme.crm' });
+        expect(calls.map((c) => (c[2] as { callerPackageId?: string }).callerPackageId)).toEqual(['com.acme.crm', undefined]);
+    });
+
+    it('an empty queue is 0 recipients, and a failed membership read is said as one, not as an empty queue', async () => {
+        const { resolver, warns } = build({ quiet: [], broken: new Error('sys_queue_member is locked') });
+        expect(await resolver.resolve(['queue:quiet'], IN_A)).toEqual([]);
+        expect(await resolver.resolve(['queue:broken'], IN_A)).toEqual([]);
+        expect(warns).toHaveLength(2);
+        expect(warns[0]).toContain("queue 'quiet' has no members");
+        expect(warns[1]).toContain("'broken' could not be read (sys_queue_member is locked)");
+        expect(warns[1]).not.toContain('no members');
+    });
+
+    it('a name that is no one queue is said as that, not as a failed read', async () => {
+        const refused = (reason: 'ambiguous-in-environment' | 'outside-closure') => new PackageScopedNameRefusedError({
+            status: 'refused', reason, type: 'queue', name: 'desk', callerPackageId: null, candidates: [], message: 'held by a and b',
+        });
+        const { resolver, warns } = build({ both: refused('ambiguous-in-environment'), far: refused('outside-closure') });
+        expect(await resolver.resolve(['queue:both', 'queue:far'], IN_A)).toEqual([]);
+        expect(warns).toEqual([
+            expect.stringContaining("the queue name 'both' is ambiguous"),
+            expect.stringContaining("queue 'far' is out of reach"),
+        ]);
+        expect(warns.join()).not.toContain('could not be read');
+    });
+
+    it('with no ownership-queue service, or no emitting organization, a queue names nobody and never reads as a user id', async () => {
+        const without = build(null);
+        expect(await without.resolver.resolve(['queue:lead_intake', 'queue_of:lead:parked'], IN_A)).toEqual([]);
+        expect(without.warns.filter((w) => w.includes('no ownership-queue service is registered'))).toHaveLength(2);
+
+        const { resolver, warns, calls } = build({ lead_intake: ['u_a'] });
+        expect(await resolver.resolve(['queue:lead_intake', 'queue_of:lead:parked'])).toEqual([]);
+        expect(calls).toEqual([]);
+        expect(warns.filter((w) => w.includes('names no organization'))).toHaveLength(2);
+    });
+
+    it('queue_of: names the members of the queue a parked record sits in, reading its owner, its queue and its organization only', async () => {
+        const { resolver, reads, warns } = build({ lead_intake: ['u_a', 'u_b'] });
+        expect(await resolver.resolve(['queue_of:lead:parked'], IN_A)).toEqual(['u_a', 'u_b']);
+        expect(reads).toEqual([{ object: 'lead', fields: ['id', 'owner_id', 'queue'] }]);
+        expect(warns).toEqual([]);
+    });
+
+    it('queue_of: a record with an owner, whatever home queue it keeps, a missing one, and one with no queue are an empty answer', async () => {
+        const { resolver, calls } = build({ lead_intake: ['u_a'] });
+        for (const id of ['owned', 'claimed', 'no_such_record']) {
+            expect(await resolver.resolve([`queue_of:lead:${id}`], IN_A), id).toEqual([]);
+        }
+        expect(calls).toEqual([]);
+    });
+
+    it('queue_of: an object without the platform queue column is said, and a field an author named queue is not read as one', async () => {
+        const { resolver, warns, reads, calls } = build({ lead_intake: ['u_a'] });
+        expect(await resolver.resolve(['queue_of:ledger:l1'], IN_A)).toEqual([]);
+        expect(warns).toEqual([expect.stringContaining("a record of 'ledger' sits in no ownership queue")]);
+        expect([...reads, ...calls]).toEqual([]);
+    });
+
+    it('queue_of: a failed record read is said as one; a selector that names nothing is skipped', async () => {
+        const failing = build({ lead_intake: ['u_a'] }, { failRecord: true });
+        expect(await failing.resolver.resolve(['queue_of:lead:parked'], IN_A)).toEqual([]);
+        expect(failing.warns).toEqual([expect.stringContaining("queue_of 'lead:parked' lookup failed (locked)")]);
+
+        const { resolver, warns, calls } = build({});
+        expect(await resolver.resolve(['queue:', 'queue_of:noseparator'], IN_A)).toEqual([]);
+        expect(warns).toHaveLength(2);
+        expect(calls).toEqual([]);
     });
 });

@@ -515,7 +515,7 @@ describe('every tool: a coded sandboxed refusal answers the body\'s sentence, ne
       expect(await callTool(query, thrown), thrown.message).toEqual({
         content: [{
           type: 'text',
-          text: JSON.stringify({ error: { code: 'RECORD_LOCKED', message: thrown.message, status: 409 } }, null, 2),
+          text: JSON.stringify({ error: { code: 'RECORD_LOCKED', message: thrown.message, status: 409 } }),
         }],
         isError: true,
       });

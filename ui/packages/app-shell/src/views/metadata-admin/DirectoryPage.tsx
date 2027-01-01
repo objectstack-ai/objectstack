@@ -50,7 +50,6 @@ import { Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 import {
   useMetadataClient,
   useMetadataTypes,
-  useGlobalDiagnostics,
   type RichMetadataTypeEntry,
 } from './useMetadata.js';
 import { MetadataQuickFind } from './QuickFind.js';
@@ -72,6 +71,7 @@ import { usePackageCustomizations } from '../studio-design/CustomizationMark.js'
 import { customizationCountsByType, customizationTotal } from '../studio-design/customizationMarks.js';
 import { STUDIO_MENU_GROUPS } from '../studio-design/studioMenuModel.js';
 import { isStudioSetupWrittenType } from '../studio-design/studioMenuData.js';
+import { usePackageDiagnostics } from '../studio-design/packageDiagnostics.js';
 import { StudioTitleRowEnd } from '../studio-design/studioTitleRow.js';
 
 /**
@@ -202,9 +202,15 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
     countsByType,
     lockedByType,
     packagesByType,
-    loading: diagLoading,
-    error: diagError,
-  } = useGlobalDiagnostics(client, 'warning', activePackage ?? undefined);
+    loading: ownDiagLoading,
+    error: ownDiagError,
+    pairLoading,
+    pairError,
+  } = usePackageDiagnostics(client, 'warning', activePackage, !!host);
+  // objectstack#47802 — under the area a tile counts the `.custom` pair's
+  // additions, as the menu and the list do, so the tiles wait for both reads.
+  const diagLoading = ownDiagLoading || pairLoading;
+  const diagError = ownDiagError ?? pairError;
   const diagTone = diagnosticsHeaderTone(diagSummary.entries);
 
   // objectstack ADR-0146 D3 (#28568) — under the area, a base's directory

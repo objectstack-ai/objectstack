@@ -20,6 +20,10 @@
  * do not carry installs no buffer and sends nothing.
  */
 
+// Loaded by the code under test with `import()`: paid here, never inside a test's own clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -103,6 +107,12 @@ const mockClient = vi.hoisted(() => ({
 vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../metadata-admin/useMetadata')>();
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ entries: [] }) };
+});
+
+// objectstack#47973 — the pillar asks which language a name is typed in.
+vi.mock('../../layout/designModeMenuSave', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../layout/designModeMenuSave')>();
+  return { ...mod, fetchDeploymentLocales: vi.fn(async () => null) };
 });
 
 vi.mock('./packages-io', async (importOriginal) => {

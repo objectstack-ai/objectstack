@@ -153,6 +153,7 @@ import {
   resolveColSpan,
   resolveSectionGroupReferences,
   sectionedGridLayout,
+  unresolvedGroupHandoff,
   useOccSave,
 } from '@object-ui/plugin-form/core';
 // ADR-0059's published door for a host that renders field widgets OUTSIDE the
@@ -711,12 +712,8 @@ interface RenderableSection {
    */
   visibleWhenFault?: ObjectFormSection['visibleWhenFault'];
   fields: RenderableField[];
-  /**
-   * Every field the section names was left out by {@link withoutUnservedFields}.
-   * A stacked page then draws no card for it. A section its author wrote with
-   * no fields does not carry this, and draws as it always did.
-   */
-  emptied?: boolean;
+  /** The field group the section names, when it resolved to nothing: see {@link withoutUnservedFields}. */
+  unresolvedGroup?: string;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
@@ -1032,6 +1029,7 @@ export function buildSections(
       visibleWhen: sec.visibleWhen,
       visibleWhenFault: sec.visibleWhenFault,
       fields,
+      ...unresolvedGroupHandoff(sec),
     };
   });
 }
@@ -2626,16 +2624,23 @@ function focusRow(form: HTMLFormElement | null, { name, control }: FocusAsk): vo
  * shows itself. An entry's own `label` or `type` does not make a field exist.
  * An entry that names no field is not judged.
  *
- * Sections keep their place, an emptied one included: a tab and a wizard step
- * are drawn per section.
+ * A section left with no field goes too, and with it its tab, step or card
+ * (objectstack#47752). So does one whose field group came to nothing for a
+ * reader of a trimmed definition. Both as the record forms decide it
+ * (`readableSections.ts` in `@object-ui/plugin-form`): a section its author
+ * left empty stays, and so does a mistyped group for an author.
  */
 function withoutUnservedFields(
   sections: RenderableSection[],
   isServed: (name: string) => boolean,
 ): RenderableSection[] {
-  return sections.map((sec) => {
+  // No object declares a field without a name, so this asks who reads.
+  const isTrimmed = !isServed('');
+  return sections.flatMap((sec) => {
+    if (sec.unresolvedGroup !== undefined) return isTrimmed ? [] : [sec];
     const fields = sec.fields.filter((f) => typeof f.name !== 'string' || isServed(f.name));
-    return fields.length === sec.fields.length ? sec : { ...sec, fields, emptied: fields.length === 0 };
+    if (fields.length === sec.fields.length) return [sec];
+    return fields.length === 0 ? [] : [{ ...sec, fields }];
   });
 }
 
@@ -4183,7 +4188,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // would renumber every later section the moment one hid, remounting
           // their inputs and taking the caret with them. `null` keeps each
           // surviving section on the key it already had.
-          if (sec.emptied || !isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
+          if (!isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
           return (
           <section key={i} className="rounded-md border bg-card p-4 sm:p-5">
             {sec.label && (

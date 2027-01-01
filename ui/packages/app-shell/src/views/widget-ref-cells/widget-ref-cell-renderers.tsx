@@ -11,7 +11,8 @@
  * reference keys, `object-ref`, `recipient-picker` (objectui#12613) and
  * `recipient-kind` (a sharing rule's recipient type),
  * `queue-ref` and `sharing-rule-ref` (objectstack#39706), `setting-ref`
- * (objectstack#41947) and `job-ref` (objectstack#45905), the
+ * (objectstack#41947), `job-ref` (objectstack#45905), and the columns of
+ * Setup's logs, `notification-topic`, `notification-channel` and `approval-note`, the
  * way `record-pointer-card-renderer.tsx` registers the pointer card:
  * `@object-ui/fields` owns the rule and the keys and keeps the stored text as
  * their default face, and this package, imported for its side effect from the
@@ -26,6 +27,7 @@
 
 import * as React from 'react';
 import { FIELD_RECIPIENT_TYPE, SelectCellRenderer, TextCellRenderer, registerFieldRenderer, type CellRendererProps } from '@object-ui/fields';
+import { LongTextCell } from './LongTextCell.js';
 
 const loadFaces = () => import('./WidgetRefCellFaces.js');
 const LazyObjectRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.ObjectRefCellFace })));
@@ -35,6 +37,10 @@ const LazyQueueRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.
 const LazySharingRuleRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.SharingRuleRefCellFace })));
 const LazySettingRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.SettingRefCellFace })));
 const LazyJobRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.JobRefCellFace })));
+const loadLogFaces = () => import('./SetupLogCellFaces.js');
+const LazyNotificationTopicFace = React.lazy(() => loadLogFaces().then((m) => ({ default: m.NotificationTopicCellFace })));
+const LazyNotificationChannelFace = React.lazy(() => loadLogFaces().then((m) => ({ default: m.NotificationChannelCellFace })));
+const LazyApprovalNoteFace = React.lazy(() => loadLogFaces().then((m) => ({ default: m.ApprovalNoteCellFace })));
 
 /** The `object-ref` key's face: the lazily loaded label face, text until it lands. */
 export function ObjectRefCell(props: CellRendererProps) {
@@ -116,3 +122,36 @@ export function JobRefCell(props: CellRendererProps) {
 }
 
 registerFieldRenderer('job-ref', JobRefCell);
+
+/** The `notification-topic` key's face: the lazily loaded face, text until it lands. */
+export function NotificationTopicCell(props: CellRendererProps) {
+  return (
+    <React.Suspense fallback={<TextCellRenderer {...props} />}>
+      <LazyNotificationTopicFace {...props} />
+    </React.Suspense>
+  );
+}
+
+registerFieldRenderer('notification-topic', NotificationTopicCell);
+
+/** The `notification-channel` key's face: the lazily loaded face, text until it lands. */
+export function NotificationChannelCell(props: CellRendererProps) {
+  return (
+    <React.Suspense fallback={<TextCellRenderer {...props} />}>
+      <LazyNotificationChannelFace {...props} />
+    </React.Suspense>
+  );
+}
+
+registerFieldRenderer('notification-channel', NotificationChannelCell);
+
+/** The `approval-note` key's face: the lazily loaded face, the stored note until it lands. */
+export function ApprovalNoteCell(props: CellRendererProps) {
+  return (
+    <React.Suspense fallback={<LongTextCell {...props} />}>
+      <LazyApprovalNoteFace {...props} />
+    </React.Suspense>
+  );
+}
+
+registerFieldRenderer('approval-note', ApprovalNoteCell);

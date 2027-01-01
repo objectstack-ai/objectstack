@@ -56,6 +56,8 @@ const ENTRIES = [
   entry('email_template', 'system'),
   entry('dashboard', 'ui'),
   entry('report', 'ui'),
+  // No runtime write channel: made in an app's source alone.
+  { ...entry('sharing_rule', 'security'), allowRuntimeCreate: false },
 ];
 
 /** The package summary the page takes its scope from (objectstack#43259). */
@@ -256,6 +258,30 @@ describe("a dashboard list's 「新建」 in the area opens an app's design mode
     expect(newButton()).not.toBeNull();
     expect(reason()).toBeNull();
     expect(APPS.reads).toEqual([]);
+  });
+});
+
+describe("an empty list that offers no New says why, in the reader's words (objectstack#47693)", () => {
+  const sentence = (key: string) => t(key, 'en-US');
+
+  it('a type nothing can be made of here comes with apps', async () => {
+    EMPTY_TYPES.add('sharing_rule');
+    mount(NO_PAIR_CREATE, 'sharing_rule');
+    await waitFor(() => expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(sentence('engine.list.comesWithAppsHint')));
+  });
+
+  it('a type that can be made elsewhere is only not made here', async () => {
+    EMPTY_TYPES.add('report');
+    mount(NO_PAIR_CREATE, 'report');
+    await waitFor(() => expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(sentence('engine.list.readOnlyHint')));
+  });
+
+  it('neither sentence speaks of types, instances or code', () => {
+    for (const locale of ['en-US', 'zh-CN']) {
+      for (const key of ['engine.list.comesWithAppsHint', 'engine.list.readOnlyHint']) {
+        expect(t(key, locale)).not.toMatch(/\btype\b|instance|artifact|类型|实例|工件/);
+      }
+    }
   });
 });
 

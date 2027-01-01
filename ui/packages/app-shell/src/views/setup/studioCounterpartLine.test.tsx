@@ -54,5 +54,8 @@ describe('the line while its words load', () => {
   it('draws the way back to Studio without waiting for them', () => {
     mount('loading', '/apps/setup/sys_approval_request?studio=%2Fstudio%2F~all%2Fmetadata%2Fflow');
     expect(screen.getByTestId('studio-return')).toHaveAttribute('data-target', '/studio/~all/metadata/flow');
+    // An arrow back, named for where it goes: this page was not opened over Studio's.
+    expect(screen.getByTestId('studio-return').querySelector('.lucide-arrow-left')).not.toBeNull();
+    expect(screen.getByTestId('studio-return')).toHaveAccessibleName('Back to App Studio');
   });
 });

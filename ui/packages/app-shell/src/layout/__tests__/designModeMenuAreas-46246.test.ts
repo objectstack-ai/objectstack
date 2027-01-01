@@ -97,6 +97,7 @@ function doors(stored: Record<string, unknown>, { writable = true, locales }: { 
       writable: true,
     }),
     client: {
+      list: async () => [],
       layered: async (type) => {
         if (type === 'translation') return { code: null, overlay: null, overlayScope: null, effective: null };
         const code = { name: 'erp', label: 'ERP', ...stored };

@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { F } from '@objectstack/spec';
 
 /**
  * sys_notification — Notification Event (ADR-0030 Layer 2)
@@ -47,7 +48,7 @@ export const SysNotification = ObjectSchema.create({
     'See Delivery Log for who each one went to and whether sending succeeded.',
   displayNameField: 'topic',
   nameField: 'topic', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-  highlightFields: ['topic', 'severity', 'source_object', 'created_at'],
+  highlightFields: ['title', 'topic', 'severity', 'source_object', 'created_at'],
 
   listViews: {
     recent: {
@@ -55,7 +56,7 @@ export const SysNotification = ObjectSchema.create({
       name: 'recent',
       label: 'Recent',
       data: { provider: 'object', object: 'sys_notification' },
-      columns: ['topic', 'severity', 'actor_id', 'source_object', 'created_at'],
+      columns: ['title', 'topic', 'severity', 'actor_id', 'source_object', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 50 },
       emptyState: {
@@ -70,7 +71,7 @@ export const SysNotification = ObjectSchema.create({
       name: 'by_topic',
       label: 'By Topic',
       data: { provider: 'object', object: 'sys_notification' },
-      columns: ['topic', 'severity', 'source_object', 'source_id', 'created_at'],
+      columns: ['title', 'topic', 'severity', 'source_object', 'source_id', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 100 },
       grouping: { fields: [{ field: 'topic', order: 'asc', collapsed: false }] },
@@ -167,6 +168,22 @@ export const SysNotification = ObjectSchema.create({
       maxLength: 200,
       searchable: true,
       description: 'Notification topic, e.g. task.assigned, collab.mention',
+      group: 'Event',
+      // Drawn as the topic's name in the reader's language; the stored topic
+      // stays what a filter and a search take.
+      widget: 'notification-topic',
+    }),
+
+    // What tells one event from another where several share a topic (every
+    // flow step that names none sends under `notify`). `payload.title` read as
+    // `MessagingService.emit` reads it: as text, and the topic when it is blank.
+    // Computed on read, so a row stored before this field shows it too, and
+    // field-level security withholds it wherever it withholds `payload`.
+    title: Field.formula({
+      label: 'Title',
+      returnType: 'text',
+      expression: F`record.payload != null && has(record.payload.title) && record.payload.title != null && string(record.payload.title) != '' ? string(record.payload.title) : record.topic`,
+      description: 'The title the notification was sent with, or its topic when it was sent without one.',
       group: 'Event',
     }),
 

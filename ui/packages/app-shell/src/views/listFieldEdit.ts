@@ -11,6 +11,10 @@
  * seeing the translation. One name translated decides it for the field and all
  * its options. So is one typed for an installed app's field in a language the
  * deployment does not write in. Any other is the field's own.
+ *
+ * In the source language the field's own name and its translation are one text
+ * (objectstack#47973): a name typed there over a translation changes both, and
+ * one that has none is the field's own alone.
  */
 
 import { isOptionWithdrawn } from '@object-ui/core';
@@ -80,6 +84,8 @@ export interface StoredOption {
     readonly shown: string;
     readonly stored: string;
     readonly color: string;
+    /** Readers see a translation of its name. */
+    readonly translated: boolean;
     /** Removed earlier (`isOptionWithdrawn`): the form does not show it. */
     readonly withdrawn: boolean;
 }
@@ -98,6 +104,10 @@ export interface FieldBaseline {
     readonly defaultValue: string | number | boolean | null;
     /** The language names are typed for, when they are not the field's own text. */
     readonly translatedTo: string | null;
+    /** That language is the one the field's own text is in: a name typed over a translation is the field's own too. */
+    readonly source: boolean;
+    /** Readers see a translation of the field's name. */
+    readonly translated: boolean;
 }
 
 /** The names on screen, a translation first, else the fallback. */
@@ -119,9 +129,10 @@ export function fieldBaseline(
     const options = listed.map((option) => {
         const value = String(option.value);
         const stored = typeof option.label === 'string' && option.label ? option.label : value;
-        return { value, stored, shown: shown.option(value, stored), color: typeof option.color === 'string' ? option.color : '', withdrawn: isOptionWithdrawn(option) };
+        return { value, stored, shown: shown.option(value, stored), color: typeof option.color === 'string' ? option.color : '', translated: shown.option(value, '') !== '', withdrawn: isOptionWithdrawn(option) };
     });
-    const translated = shown.field('') !== '' || options.some(({ value }) => shown.option(value, '') !== '');
+    const translated = shown.field('') !== '';
+    const anyTranslated = translated || options.some((option) => option.translated);
     const control = own && def.multiple !== true && !sharedOptions ? DEFAULT_CONTROLS[type] ?? null : null;
     const literal = def.defaultValue ?? listed.find((option) => option.default === true)?.value ?? null;
     // Any other default (a computed one, an option the list lacks) is left to the object's settings.
@@ -136,7 +147,9 @@ export function fieldBaseline(
         sharedOptions,
         defaultControl: settable ? control : null,
         defaultValue: settable ? (literal as FieldBaseline['defaultValue']) : null,
-        translatedTo: language && ((!own && !language.source) || translated) ? language.locale : null,
+        translatedTo: language && ((!own && !language.source) || anyTranslated) ? language.locale : null,
+        source: own && !!language?.source,
+        translated,
     };
 }
 
@@ -185,6 +198,8 @@ export function openFieldForm(base: FieldBaseline, staged: ObjectFieldEdit | und
 export function fieldEdit(base: FieldBaseline, form: FieldForm, unsaved = false): ObjectFieldEdit | null {
     const label = form.label.trim();
     const description = form.description.trim();
+    const isOwn = !base.translatedTo || base.source;
+    const isTranslation = (translated: boolean) => !!base.translatedTo && (!base.source || translated);
     const stored = new Map((base.options ?? []).map((option) => [option.value, option]));
     const translatedOptions: Record<string, string> = {};
     const options = form.options.map(({ value, label: typed, color }): ObjectFieldOptionEdit => {
@@ -192,10 +207,10 @@ export function fieldEdit(base: FieldBaseline, form: FieldForm, unsaved = false)
         const was = stored.get(value);
         if (!was) return { value, label: name, color };
         const renamed = name !== was.shown;
-        if (renamed && base.translatedTo) translatedOptions[value] = name;
+        if (renamed && isTranslation(was.translated)) translatedOptions[value] = name;
         return {
             value,
-            ...(renamed && !base.translatedTo ? { label: name } : {}),
+            ...(renamed && isOwn ? { label: name } : {}),
             ...(color !== was.color ? { color } : {}),
         };
     });
@@ -206,17 +221,18 @@ export function fieldEdit(base: FieldBaseline, form: FieldForm, unsaved = false)
         .filter((option) => !form.options.some(({ value }) => value === option.value) && !unsaved)
         .map(({ value }): ObjectFieldOptionEdit => ({ value, withdrawn: true }));
     const renamed = label !== base.shown;
-    const translation = base.translatedTo && (renamed || Object.keys(translatedOptions).length > 0)
+    const nameTranslated = renamed && isTranslation(base.translated);
+    const translation = base.translatedTo && (nameTranslated || Object.keys(translatedOptions).length > 0)
         ? {
             locale: base.translatedTo,
-            ...(renamed ? { label } : {}),
+            ...(nameTranslated ? { label } : {}),
             ...(Object.keys(translatedOptions).length > 0 ? { options: translatedOptions } : {}),
         }
         : undefined;
     const edit: ObjectFieldEdit = {
         shown: label,
         own: base.own,
-        ...(renamed && !base.translatedTo ? { label } : {}),
+        ...(renamed && isOwn ? { label } : {}),
         ...(description !== base.description.trim() ? { description: description || null } : {}),
         ...(listChanged ? { options: base.own ? [...options, ...withdrawn] : options.filter((option) => option.label !== undefined) } : {}),
         ...(base.defaultControl && form.defaultValue !== base.defaultValue ? { defaultValue: form.defaultValue } : {}),

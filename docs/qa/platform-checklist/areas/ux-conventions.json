@@ -9,7 +9,7 @@
       "title": "Every user-initiated write answers visibly — success names what changed, a refusal says why, and a no-op claims nothing",
       "since": "v17.7",
       "status": "active",
-      "revision": 21,
+      "revision": 22,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -33,7 +33,7 @@
       "variants": [
         "record create — New form save on showcase_task",
         "record inline edit — on any task list (since #35684 a list is editable in place wherever its reader may edit and its view declares no userActions.editInline: false; there is no 'Edit inline' toggle), double-click a Priority cell (a single click only selects it), change it and commit it (Enter, Tab or a click elsewhere): since #35685 the cell saves at once, as one update — a spinner on the cell while it runs, then a check mark and the '1 row saved' toast; there is no Save row and no Save All",
-        "bulk delete — select two rows → Delete in the selection bar → confirm",
+        "bulk delete — select two rows → Delete in the selection bar, under its 'More' menu where the bar does not draw it as a button → confirm",
         "kanban move — drag a card Backlog → To Do (direct manipulation: the card in its new column IS the success feedback; a move the transition rule blocks never leaves the client — its lane is dimmed, data-kanban-drop-blocked, and the drop sends nothing, #25933)",
         "declared record action — Mark Done on a task record (declared successMessage `{{ record.title | default:'Task' }} marked done.`, which names the task, examples/app-showcase/src/ui/actions/index.ts#MarkDoneAction). The action patches only done and progress, so the record's Status still reads its old value (e.g. 'To Do') beside the toast: that is the declaration, not a failed write (QA run #33861)",
         "param action dialog — Setup → Users → Invite User → Confirm (declared outcomeMessages: link_only on a deployment that sends no mail, sent where it does; successMessage `Invitation sent to {{ result.email }}` is the fallback, knownGaps[0])",
@@ -226,6 +226,12 @@
           "date": "2026-12-24",
           "change": "variants[8]: the caret of a field's column header in Studio's Records grid is named 'Sort, filter and hide', because its menu has Filter by this column as well (#43834). Read from source, not re-run. No clause changed",
           "ref": "#45093"
+        },
+        {
+          "revision": 22,
+          "date": "2027-01-01",
+          "change": "variants[2]: the bulk Delete can sit under the selection bar's 'More'. Read in ui/packages/plugin-grid/src/components/SelectionBar.tsx. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -234,7 +240,7 @@
       "title": "Every disabled control explains itself — the reason shows on hover and on keyboard focus, and is exposed as an accessible description",
       "since": "v17.7",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -255,7 +261,7 @@
       "variants": [
         "declared action disabled by its `disabled` predicate — Archive on a not-done task, in its record header placement (its only declared location)",
         "Studio Publish on a read-only package — no longer drawn: the top bar's Publish retired with #36902, and a read-only package's Overview → Pending tab draws no publish button, enabled or disabled, while nothing is pending. Record it not offered unless the run finds a publish control drawn disabled",
-        "Studio controls on a read-only package — field inspector inputs, validation editor selects, and the default inspector of the All metadata item page (/_console/studio/~all/metadata/TYPE/NAME, #29897). An object item page's Preview draws sample inputs disabled: they picture the form and are not controls, so they owe no reason. Not the automation Enabled switch: it is the deployment's ledger switch and stays enabled on a read-only package (FlowLedgerSwitch.tsx draws it disabled only on a walled boot)",
+        "Studio controls on a read-only package — field inspector inputs, validation editor selects, the object designer's Settings and Actions tabs, and the default inspector of the All metadata item page (/_console/studio/~all/metadata/TYPE/NAME, #29897). An object item page's Preview draws sample inputs disabled: they picture the form and are not controls, so they owe no reason. Not the automation Enabled switch: it is the deployment's ledger switch and stays enabled on a read-only package (FlowLedgerSwitch.tsx draws it disabled only on a walled boot)",
         "import wizard — the step's continue/import button while a required field is unmapped",
         "a form submit button, where the surface disables it instead of validating on submit (QA run #29890 found no stock instance: record it not offered unless the run finds one)",
         "toolbar or bulk buttons rendered disabled — the stock instance is the task list's 'Reassign…' with no row selected, drawn disabled with its reason for the admin (QA run #31486 (owed:weekly, at 0647dabb); QA run #29890 had found none). A plain showcase_member_default member's task list offers row selection and 'Reassign…' too (QA record #42801; QA run #33861 had found it not rendered), so score the member leg on it"
@@ -358,6 +364,12 @@
           "date": "2026-12-22",
           "change": "variants[2], variants[5]: a member's task list draws row selection and 'Reassign…', so the member leg is scored there; the drawn sample inputs of an object item page's Preview are a picture of the form, not controls. QA record #42801 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-01",
+          "change": "variants[2]: names the object designer's Settings and Actions tabs, whose controls are disabled on a read-only package too. From the QA record of 2026-12-31 (#46627). Not re-run.",
+          "ref": "#46637"
         }
       ]
     },
@@ -366,7 +378,7 @@
       "title": "Where a label exists users see the label — machine names, raw ids and spec paths appear only as secondary text",
       "since": "v17.7",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -387,7 +399,7 @@
         ]
       },
       "variants": [
-        "Setup → Access Overview → 'Check if someone can access' → its result (the principal line)",
+        "Setup → Access Overview (/_console/apps/setup/component/security/access-overview) → 'Check if someone can access' → its result (the principal line)",
         "Studio → Access → permission-set list (scratch package)",
         "the running app's design-mode menu editor items (scratch package; this variant read Studio → Interfaces → nav editor items until that pillar retired with #36502)",
         "Studio → a package's Overview → Pending tab (pending items; the former Changes panel)",
@@ -475,7 +487,13 @@
           "ref": "#33328"
         },
         { "revision":  6, "date":  "2026-11-24", "change":  "variants[2] reads the running app's design-mode menu editor, and knownGaps[0](b) marks Studio Interfaces' list-view Columns rows as retired with that pillar (#36502). No clause changed", "ref":  "#36502" },
-        { "revision": 7, "date": "2026-12-22", "change": "variants[0], variants[3], fixtures.knownGaps[0]: the access explanation opens from Setup → Access Overview, 'Check if someone can access' (ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx, #41583), and the pending items are the package Overview's Pending tab. QA record #42801 read it. Not re-run", "ref": "#42853" }
+        { "revision": 7, "date": "2026-12-22", "change": "variants[0], variants[3], fixtures.knownGaps[0]: the access explanation opens from Setup → Access Overview, 'Check if someone can access' (ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx, #41583), and the pending items are the package Overview's Pending tab. QA record #42801 read it. Not re-run", "ref": "#42853" },
+        {
+          "revision": 8,
+          "date": "2027-01-01",
+          "change": "variants[0]: gives the page's address. Read in ui/packages/app-shell/src/views/setup/accessDirectoryRef.ts#ACCESS_OVERVIEW_REF. Not re-run.",
+          "ref": "#46637"
+        }
       ]
     },
     {
@@ -524,7 +542,7 @@
       "title": "The main operations work on a phone: at 390×844 with touch an end user signs in, opens an app's menu, finds a record in a list, opens it, edits and saves it and creates one — nothing pushes the page sideways, every control is a 44px target, and Back closes the drawer before it leaves the page",
       "since": "v18",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -538,7 +556,7 @@
         ]
       },
       "steps": [
-        "sign in through the form on the phone context",
+        "sign in through the form on the phone context, with the form's own submit button: on a dev boot the page also draws 'Sign in as dev admin' (data-testid dev-admin-signin), which signs in the admin, not the persona",
         "open the showcase app; open its menu drawer (swipe in from the left edge, or the app bar's control); press Back once with the drawer open",
         "open the task list; search for a task; open it",
         "edit one field on the record and save; re-read the record over REST",
@@ -591,6 +609,12 @@
           "date": "2026-11-25",
           "change": "initial — maps North Star core feature ux 4 to an item; read from source at 49c8e0f0, no live run made",
           "ref": "#35212"
+        },
+        {
+          "revision": 2,
+          "date": "2027-01-01",
+          "change": "steps[0]: a dev boot's login page has a second sign-in button that signs in the admin. Read in ui/apps/console/src/pages/auth/LoginPage.tsx. Not re-run.",
+          "ref": "#46637"
         }
       ]
     },

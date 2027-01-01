@@ -42,6 +42,8 @@ import {
   type StdioDataBridgeDeps,
   type StdioDatasetToolsService,
 } from './stdio-data-bridge.js';
+import { VISIBLE_ONLY_SENTENCE } from './mcp-http-tools.js';
+import { composeObjectQuerySource, servedLabelsOf } from './object-query-source.js';
 
 const PRINCIPAL = { userId: 'u_key', tenantId: 'org_1' };
 
@@ -175,7 +177,7 @@ describe('[ADR-0149 D2] stdio dataset tools when the i18n service resolves but i
    * that declares `crm_opportunity`, so a dataset the load hands over IS
    * listed (the control case below), and an empty catalogue is the load's doing.
    */
-  async function wiredAnalytics(): Promise<AnalyticsService> {
+  async function wiredAnalytics(readFilter?: Record<string, unknown>): Promise<AnalyticsService> {
     const fields = { id: { type: 'text' }, stage: { type: 'text' }, amount: { type: 'number' } };
     const engine = {
       execute: async () => ({ rows: [{ stage: 'won', total_amount: 100 }] }),
@@ -184,7 +186,7 @@ describe('[ADR-0149 D2] stdio dataset tools when the i18n service resolves but i
       resolveEffectiveDatasource: () => undefined,
     };
     const security = {
-      getReadFilter: async () => undefined,
+      getReadFilter: async () => readFilter,
       canReadObject: () => true,
       getReadableFields: async () => Object.keys(fields),
       getQueryableFields: async () => Object.keys(fields),
@@ -217,13 +219,13 @@ describe('[ADR-0149 D2] stdio dataset tools when the i18n service resolves but i
     };
   }
 
-  async function bridgeOverRealExecutor(i18n: () => unknown, principal: object = PRINCIPAL) {
+  async function bridgeOverRealExecutor(i18n: () => unknown, principal: object = PRINCIPAL, readFilter?: Record<string, unknown>) {
     return createStdioDataBridge({
       engine: {} as any,
       metadataService: { list: async () => [] } as any,
       protocol: () => ({ getMetaItems: async () => ({ items: [METRICS] }) }) as any,
       resolvePrincipal: async () => principal as any,
-      datasetTools: await wiredAnalytics(),
+      datasetTools: await wiredAnalytics(readFilter),
       i18n,
     });
   }
@@ -275,6 +277,30 @@ describe('[ADR-0149 D2] stdio dataset tools when the i18n service resolves but i
     const [listed] = (await view.listObjects()) as Array<typeof deal>;
     expect([listed.label, listed.fields.stage.label]).toEqual(['Opportunity', 'Stage']);
     expect(((await view.getObject('crm_opportunity')) as typeof deal).label).toBe('Opportunity');
+  });
+
+  /**
+   * [#47771, #47686] Two texts are written once per package: what a restricted
+   * figure covers (`sourceLine` here, the object tools' `source.line`), and the
+   * fixed sentence on what is missing. They say the same thing to one caller.
+   */
+  it.each([
+    ['en', 'other people\'s'], ['zh-CN', '他人'], ['zh-TW', '他人'], ['ja-JP', '他の人'],
+  ])('[#47771] %s: sourceLine and an object query\'s line close with the same words, which name other people\'s records', async (locale, others) => {
+    const bridge = await bridgeOverRealExecutor(() => i18nService('fr-FR'), { ...PRINCIPAL, locale }, { stage: 'won' });
+    const answer = await bridge.queryDataset!({ datasetName: 'opp_metrics', selection: { measures: ['total_amount'] } }, { maxRows: 10 });
+    expect(answer.provenance.scope).toBe('visible_to_you');
+    const ofObject = composeObjectQuerySource({ object: 'crm_opportunity' }, servedLabelsOf(undefined), [locale])!.line;
+    const caveat = ofObject.slice(ofObject.indexOf('crm_opportunity') + 'crm_opportunity'.length + 1).replace(/[.。]$/, '').trim();
+    expect(caveat).toContain(others);
+    expect(answer.sourceLine!.endsWith(caveat)).toBe(true);
+  });
+
+  it('[#47686] a no_measure note closes with the sentence describe_object and initialize carry', async () => {
+    const bridge = await bridgeOverRealExecutor(() => i18nService('en'), { ...PRINCIPAL, locale: 'en' });
+    const { nextStep } = await bridge.listDatasets!({ terms: ['gross margin'] });
+    expect(nextStep!.decision).toBe('no_measure');
+    expect(nextStep!.note.endsWith(VISIBLE_ONLY_SENTENCE)).toBe(true);
   });
 
   /**
