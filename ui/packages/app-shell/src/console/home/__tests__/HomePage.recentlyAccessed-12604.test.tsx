@@ -235,7 +235,7 @@ describe('Home "Recently accessed" (objectui#12604)', () => {
   it('lists the store newest first, records and list views among them', () => {
     renderPage();
     const titles = rows().map((row) => row.querySelector('span.truncate')?.textContent);
-    expect(titles).toEqual(['Acme Corporation', 'All Accounts', 'executive', 'Accounts']);
+    expect(titles).toEqual(['Acme Corporation', 'Accounts · All Accounts', 'executive', 'Accounts']);
     expect(rows().map((row) => row.getAttribute('data-recent-type'))).toEqual(['record', 'view', 'dashboard', 'object']);
   });
 

@@ -170,14 +170,85 @@ describe('useRecentItemLabel — a list view (objectui#12604)', () => {
     visitedAt: at,
   });
 
-  it('is labelled with the view’s label from its object’s cached list views, on the render', () => {
+  it('is labelled with its page and the view’s label from its object’s cached list views, on the render', () => {
     const { result } = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('en') });
-    expect(result.current(view('showcase_task.open_tasks'))).toBe('Open tasks');
+    expect(result.current(view('showcase_task.open_tasks'))).toBe('Tasks · Open tasks');
   });
 
   it('a view the cache does not hold (one a user saved) is drawn as the list it opens: the object’s', () => {
     const { result } = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('en') });
     expect(result.current(view('my_saved_view'))).toBe('Tasks');
+  });
+});
+
+/**
+ * objectstack#47927 — "All" and "Recent" say nothing about the page they are
+ * on: an entry for a list view that is not its page's default names the page
+ * first, both names in the reader's language.
+ */
+describe('useRecentItemLabel — a list view names the page it is on (objectstack#47927)', () => {
+  const VIEWS = {
+    en: { sessions: 'Sessions', all: 'All', events: 'Notification Events', recent: 'Recent' },
+    'zh-CN': { sessions: '会话', all: '全部', events: '通知事件', recent: '最近' },
+    ar: { sessions: 'الجلسات', all: 'الكل', events: 'أحداث الإشعارات', recent: 'الأخيرة' },
+  } as const;
+  /** The two Setup objects as the console composes them: served, translated, views embedded, none the default. */
+  const setup = (language: keyof typeof VIEWS): Served => {
+    const w = VIEWS[language];
+    const objects = [
+      { name: 'sys_session', label: 'x', pluralLabel: w.sessions, listViews: { all_sessions: { name: 'all_sessions', label: w.all } } },
+      { name: 'sys_notification', label: 'x', pluralLabel: w.events, listViews: { recent: { name: 'recent', label: w.recent } } },
+    ];
+    return { objects, byType: { view: [], object: objects } };
+  };
+  const visit = (object: string, name: string): RecentItem => ({
+    id: recentViewId(object, name),
+    type: 'view',
+    object,
+    name,
+    href: `/apps/setup/${object}/view/${name}`,
+    visitedAt: at,
+  });
+  const labelOf = (served: Served, item: RecentItem, language = 'en') =>
+    renderHook(() => useRecentItemLabel(), { wrapper: wrapper(language, served) }).result.current(item);
+
+  it.each([
+    ['en', 'Sessions · All', 'Notification Events · Recent'],
+    ['zh-CN', '会话 · 全部', '通知事件 · 最近'],
+    ['ar', 'الجلسات · الكل', 'أحداث الإشعارات · الأخيرة'],
+  ] as const)('%s: one stored entry reads as its page, then its view', (language, sessions, events) => {
+    expect(labelOf(setup(language), visit('sys_session', 'all_sessions'), language)).toBe(sessions);
+    expect(labelOf(setup(language), visit('sys_notification', 'recent'), language)).toBe(events);
+  });
+
+  const LISTS = {
+    'crm_lead.default': { name: 'crm_lead.default', label: 'All leads' },
+    'crm_lead.mine': { name: 'crm_lead.mine', label: 'Mine' },
+  };
+  const lead = (extra: Record<string, unknown>): Served => ({ objects: [{ name: 'crm_lead', label: 'Lead', pluralLabel: 'Leads', ...extra }] });
+
+  it.each([
+    ['the object’s primary list', lead({ list: LISTS['crm_lead.default'], listViews: LISTS })],
+    ['a primary list declared without a name', lead({ list: { type: 'grid', label: 'All leads' }, listViews: LISTS })],
+    ['the view marked as the default', lead({ listViews: { ...LISTS, 'crm_lead.default': { ...LISTS['crm_lead.default'], isDefault: true } } })],
+  ])('the page’s default view keeps the page’s name alone: %s', (_case, served) => {
+    expect(labelOf(served, visit('crm_lead', 'crm_lead.default'))).toBe('Leads');
+    // The address may name the view by its short name, as a menu entry does.
+    expect(labelOf(served, visit('crm_lead', 'default'))).toBe('Leads');
+    expect(labelOf(served, visit('crm_lead', 'mine'))).toBe('Leads · Mine');
+  });
+
+  it('a view called what its page is called is not written twice, and one with no label is its page', () => {
+    const served = lead({ listViews: { same: { name: 'same', label: 'Leads' }, bare: { name: 'bare' } } });
+    expect(labelOf(served, visit('crm_lead', 'same'))).toBe('Leads');
+    expect(labelOf(served, visit('crm_lead', 'bare'))).toBe('Leads');
+  });
+
+  it('by name, the default is read from the names-only scope', () => {
+    const objects = lead({ list: LISTS['crm_lead.default'], listViews: LISTS }).objects!;
+    const scoped: Served = { objects: [], scope: { objects, served: [], views: [] } };
+    expect(labelOf(scoped, visit('crm_lead', 'default'))).toBe('Leads');
+    expect(labelOf(scoped, visit('crm_lead', 'mine'))).toBe('Leads · Mine');
   });
 });
 
@@ -285,7 +356,7 @@ describe('useRecentItemLabel / useNavTargetLabel — a served object or list vie
 
   it('zh-CN: a renamed served view shows the served label in the recent list and an unlabelled sidebar entry', () => {
     const recent = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('zh-CN', RENAMED) });
-    expect(recent.result.current(viewEntry)).toBe('Still to do (renamed-30311)');
+    expect(recent.result.current(viewEntry)).toBe('Work items (renamed-30311) · Still to do (renamed-30311)');
     const nav = renderHook(() => useNavTargetLabel({ byName: true }), { wrapper: wrapper('zh-CN', RENAMED) });
     expect(nav.result.current({ kind: 'view', objectName: 'showcase_task', viewName: 'open_tasks' })).toBe('Still to do (renamed-30311)');
   });
@@ -317,7 +388,7 @@ describe('useRecentItemLabel / useNavTargetLabel — a served object or list vie
       byType: { view: [], object: [servedObject()] },
     };
     const { result } = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('zh-CN', derived) });
-    expect(result.current(viewEntry)).toBe('未完成任务');
+    expect(result.current(viewEntry)).toBe('Work items (renamed-30311) · 未完成任务');
   });
 
   it('zh-CN: control — an object the cache does not hold is named by the bundle', () => {
@@ -343,10 +414,10 @@ describe('useRecentItemLabel / useNavTargetLabel — a served object or list vie
   it('en: unchanged — the served object and view labels', () => {
     const recent = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('en', RENAMED) });
     expect(recent.result.current(objectEntry)).toBe('Work items (renamed-30311)');
-    expect(recent.result.current(viewEntry)).toBe('Still to do (renamed-30311)');
+    expect(recent.result.current(viewEntry)).toBe('Work items (renamed-30311) · Still to do (renamed-30311)');
     const plain = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('en') });
     expect(plain.result.current(objectEntry)).toBe('Tasks');
-    expect(plain.result.current(viewEntry)).toBe('Open tasks');
+    expect(plain.result.current(viewEntry)).toBe('Tasks · Open tasks');
   });
 });
 

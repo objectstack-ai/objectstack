@@ -259,7 +259,7 @@ describe('Home’s recent rows read the objects they name, by name (objectstack#
     ];
     const calls = renderPage();
     await waitFor(() =>
-      expect(rows().map((row) => row.querySelector('span.truncate')?.textContent)).toEqual(['Accounts', 'Open Leads']),
+      expect(rows().map((row) => row.querySelector('span.truncate')?.textContent)).toEqual(['Accounts', 'Leads · Open Leads']),
     );
     await settle();
     // Served by the presence read, each object is not read again by name (objectstack#35306).
