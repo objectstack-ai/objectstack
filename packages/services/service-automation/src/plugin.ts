@@ -337,6 +337,17 @@ export interface AutomationServicePluginOptions {
      */
     connectorOAuthRedirectUri?: string;
     /**
+     * The `fetch` every connector authorization request is sent with: the
+     * token request of an `oauth2` instance (client credentials, code exchange
+     * and refresh), the exchange of an `app-credential` instance, and the
+     * discovery and client registration requests of an `mcp` instance
+     * (ADR-0143 D2, D4). Absent, the global `fetch`. A rejection it throws is
+     * answered as any failed request is: the authorization server could not
+     * be reached. The calls of a connector's own actions are sent by its
+     * provider, never with this.
+     */
+    connectorAuthFetch?: typeof fetch;
+    /**
      * Root directory of the stack/package whose metadata this kernel serves —
      * the base that relative file refs in declarative connector entries resolve
      * against (#3016, e.g. `providerConfig.spec: './billing-openapi.json'` for
@@ -989,6 +1000,18 @@ function credentialHandleNotAppliedReason(name: string, provider: string, kind: 
     return `connector instance '${name}' declares auth type '${kind}', but provider '${provider}' does not yet ask the `
         + 'per-dispatch credential handle a grant-bearing instance is served through (ADR-0143 D4), so its calls would go '
         + 'out without the token. The instance is not served and is never called without its credential.';
+}
+
+/**
+ * ADR-0097 — why an instance cannot be materialized or connected: no installed
+ * plugin registered a factory for its provider. One text for the bring-up and
+ * the connection door.
+ */
+function providerNotRegisteredReason(name: string, provider: string, installed: readonly string[]): string {
+    return `connector instance '${name}' declares provider '${provider}', but no provider factory is registered. `
+        + 'Install the connector plugin that supplies it (openapi → @objectstack/connector-openapi, mcp → @objectstack/connector-mcp, '
+        + "rest → @objectstack/connector-rest) in the stack's plugins: array. Installed providers: "
+        + `[${installed.join(', ') || 'none'}] (ADR-0097).`;
 }
 
 /**
@@ -4089,12 +4112,8 @@ export class AutomationServicePlugin implements Plugin {
 
             const factory = engine.getConnectorProvider(provider);
             if (!factory) {
-                const installed = engine.getRegisteredConnectorProviders();
                 fail(
-                    `[Automation] connector instance '${name}' declares provider '${provider}', but no provider factory is registered. ` +
-                        `Install the connector plugin that supplies it (openapi → @objectstack/connector-openapi, mcp → @objectstack/connector-mcp, ` +
-                        `rest → @objectstack/connector-rest) in the stack's plugins: array. Installed providers: ` +
-                        `[${installed.join(', ') || 'none'}] (ADR-0097).`,
+                    `[Automation] ${providerNotRegisteredReason(name, provider, engine.getRegisteredConnectorProviders())}`,
                     undefined,
                     stored,
                 );
@@ -4274,6 +4293,7 @@ export class AutomationServicePlugin implements Plugin {
                     appId: entry.auth.appId,
                     appSecret: credential?.value ?? '',
                     ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
+                    ...this.connectorAuthTransport(),
                 }), resolvedForms));
             } else {
                 auth = resolveInstanceAuth(entry.auth, credential?.value);
@@ -4790,6 +4810,12 @@ export class AutomationServicePlugin implements Plugin {
         }
     }
 
+    /** The host's `connectorAuthFetch`, as the authorization requests take it; empty when it gave none. */
+    private connectorAuthTransport(): { fetch?: typeof fetch } {
+        const transport = this.options.connectorAuthFetch;
+        return transport === undefined ? {} : { fetch: transport };
+    }
+
     /**
      * ADR-0143 D4 — the credential handle a materializing `oauth2` instance's
      * provider is handed. Its refreshes run under the cluster lock when there
@@ -4833,6 +4859,7 @@ export class AutomationServicePlugin implements Plugin {
                 void this.materializeDeclaredConnectors(ctx, { fatal: false }).catch(() => { /* logged by the reconcile */ });
             },
             ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
+            ...this.connectorAuthTransport(),
         });
     }
 
@@ -5061,6 +5088,7 @@ export class AutomationServicePlugin implements Plugin {
                 redirectUri,
                 ...(auth.scopes === undefined ? {} : { scopes: auth.scopes }),
                 ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
+                ...this.connectorAuthTransport(),
             });
             ctx.logger.info(
                 `[Automation] connector instance '${name}'${inPackage(packageId)}: the MCP authorization flow found its authorization server`
@@ -5082,8 +5110,8 @@ export class AutomationServicePlugin implements Plugin {
      * ADR-0143 D5 — the declared `authorization_code` instance a connection
      * door call names, and the caller's organization and user. An instance
      * whose declaration cannot be served is refused here on every leg. One
-     * held only because its provider does not ask the credential handle is
-     * answered with that reason in `providerRefusal`, for the leg to judge: a
+     * held only because its provider is not registered, or does not ask the
+     * credential handle, is answered with that reason in `providerRefusal`, for the leg to judge: a
      * connect cannot help it, but a connection stored for it can still be read
      * and revoked.
      */
@@ -5104,7 +5132,7 @@ export class AutomationServicePlugin implements Plugin {
         auth: Extract<OAuth2InstanceAuth, { grant: 'authorization_code' }>;
         organizationId: string;
         userId?: string;
-        /** The bring-up's reason when the registered provider does not ask the credential handle (ADR-0143 D4). */
+        /** The bring-up's reason when the provider is not registered (ADR-0097), or does not ask the credential handle (ADR-0143 D4). */
         providerRefusal?: string;
     }> {
         const name = request?.connector;
@@ -5135,13 +5163,15 @@ export class AutomationServicePlugin implements Plugin {
                 400,
             );
         }
-        // Asked of the engine as the bring-up asks it. A provider no factory is
-        // registered for is another fault, which the bring-up names itself.
+        // Asked of the engine as the bring-up asks it, in its order: a provider
+        // no factory is registered for, then one that asks no credential handle.
         const provider = entry.provider;
         const engine = this.engine;
-        const providerRefusal = engine?.getConnectorProvider(provider) !== undefined && !engine.providerAppliesCredentialHandle(provider)
-            ? credentialHandleNotAppliedReason(name, provider, 'oauth2')
-            : undefined;
+        const providerRefusal = engine?.getConnectorProvider(provider) === undefined
+            ? providerNotRegisteredReason(name, provider, engine?.getRegisteredConnectorProviders() ?? [])
+            : engine.providerAppliesCredentialHandle(provider)
+                ? undefined
+                : credentialHandleNotAppliedReason(name, provider, 'oauth2');
         const notServable = oauth2NotServableReason(name, { ...entry, provider }, auth, true);
         // The reason ends its own sentence: the door answers it as it is.
         if (notServable !== undefined) throw credentialDoorRefusal(providerRefusal ?? notServable, 'VALIDATION_ERROR', 400);
@@ -5503,6 +5533,7 @@ export class AutomationServicePlugin implements Plugin {
                     ...(clientSecret === undefined ? {} : { clientSecret }),
                 },
                 params,
+                ...this.connectorAuthTransport(),
             });
         } catch (err) {
             if (isConnectorUpstreamUnavailable(err)) {
