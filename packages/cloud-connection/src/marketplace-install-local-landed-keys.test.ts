@@ -461,16 +461,29 @@ describe.each(BUNDLES)('$kind bundle: install-local keeps and honours the record
         await rt.install(body('1.0.0'));
         await rt.purge(id);
         store[LEDGER] = store[LEDGER].filter((row) => row.object_name !== LEDGER);
+        const source = new LocalManifestSource(dir);
+        const entry = source.read(id).entry!;
+        delete entry.samplePurgeRecorded;
+        source.write(entry);
 
         await rt.install(body('2.0.0'));
         expect(names('lk_account')).toEqual([]);
         expect(purges()).toEqual([id]);
+
+        // Loaded again by the host's own re-seed, which the install record does
+        // not learn of: that purge is not recorded a second time.
+        await rt.replayer()(ORG, { reseed: true });
+        removeRow('lk_account', 'Initech');
+        store[LEDGER] = store[LEDGER].filter((row) => !String(row.seed_key).includes('Initech'));
+        await rt.install(body('2.0.0'));
+        expect(names('lk_account')).toEqual(['Acme', 'Globex', 'Initech']);
+        expect(purges()).toEqual([]);
     });
 
     it('a purge that cannot be recorded deletes nothing', async () => {
         const rt = await boot();
         await rt.install(body('1.0.0'));
-        const engine = rt.ctx.getService('objectql') as any;
+        const engine = rt.ctx.getService('objectql');
         const insert = engine.insert;
         engine.insert = async (object: string, ...rest: unknown[]) => {
             if (object === LEDGER) throw new Error('disk full');
@@ -531,7 +544,7 @@ describe('an unmanaged copy\'s sample data: the install honours the record, the 
         // so over a purge it loads them all, and the purge has ended.
         const { SeedLoaderService } = await import('@objectstack/runtime');
         store.lk_account = [];
-        await new SeedLoaderService(rt.ctx.getService('objectql') as any, rt.ctx.getService('metadata') as any, rt.logger as any)
+        await new SeedLoaderService(rt.ctx.getService('objectql'), rt.ctx.getService('metadata'), rt.logger as any)
             .recordSamplePurge('com.example.lkflat-copy');
         expect(await seed('install')).toMatchObject({ mode: 'inline', inserted: 2, errors: 0 });
         expect(purges()).toEqual([]);

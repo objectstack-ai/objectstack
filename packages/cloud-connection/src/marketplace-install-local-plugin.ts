@@ -4812,7 +4812,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ...(holdOnEarlierRows ? { holdOnEarlierRows } : {}),
             // [#47863] A purge from before the record kept one: this entry's
             // flag is the one trace of it, and the new entry replaces it.
-            ...(previousEntry?.sampleDataPurged === true ? { purgedBefore: true } : {}),
+            ...(previousEntry?.sampleDataPurged === true && !previousEntry.samplePurgeRecorded ? { purgedBefore: true } : {}),
         });
         const heldOver = seededSummary.seeded.earlierSampleData;
         if (heldOver) {
@@ -4840,7 +4840,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             } catch { /* non-fatal — entry already on disk */ }
         } else if (previousEntry?.sampleDataPurged === true) {
             // [#47863] Still purged: the next boot offers no load of it either.
+            // Recorded by this install at the latest ({@link applySideEffects}),
+            // where there is one organization.
             entry.sampleDataPurged = true;
+            if (previousEntry.samplePurgeRecorded || seededSummary.seeded.mode === 'inline') entry.samplePurgeRecorded = true;
             try {
                 this.ledger.write(entry);
             } catch { /* non-fatal — entry already on disk */ }
@@ -8642,8 +8645,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#47863] Recorded before the first row goes: a purge that deleted the
         // samples and could not be recorded would bring them back with the next
         // version, after this answer said they were gone.
+        let purgeRecorded = false;
         try {
-            await recordSamplePurge(loader, manifestId, organizationId);
+            purgeRecorded = await recordSamplePurge(loader, manifestId, organizationId);
         } catch (err: any) {
             ctx.logger?.error?.(`[MarketplaceInstallLocal] ${manifestId}: the purge of its sample data could not be recorded, so nothing was deleted: ${err?.message ?? err}`);
             return c.json({
@@ -8671,6 +8675,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             try {
                 entry.withSampleData = withSampleData;
                 entry.sampleDataPurged = true;
+                if (purgeRecorded) entry.samplePurgeRecorded = true;
+                else delete entry.samplePurgeRecorded;
                 delete entry.sampleDataNotLoaded; // [#39798] emptied on purpose, nothing held
                 this.ledger.write(entry);
             } catch { /* non-fatal */ }

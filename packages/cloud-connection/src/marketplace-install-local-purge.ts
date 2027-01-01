@@ -400,11 +400,12 @@ function withUnclear(kept: KeptSampleRows | undefined, match: SeedRowMatch): Kep
  * [#47863] Record that this organization purged `packageId`'s samples, through
  * the loader that keeps the record of landed rows: no later load adds a row of
  * that package until somebody loads its samples again. An older runtime's
- * loader keeps no such record. Throws when it could not be written.
+ * loader keeps no such record, nor does a database without an organization:
+ * `false`. Throws when it could not be written.
  */
-export async function recordSamplePurge(loader: unknown, packageId: string, organizationId?: string): Promise<void> {
+export async function recordSamplePurge(loader: unknown, packageId: string, organizationId?: string): Promise<boolean> {
     const keeper = loader as { recordSamplePurge?: (id: string, organization?: string) => Promise<boolean> };
-    if (typeof keeper.recordSamplePurge === 'function') await keeper.recordSamplePurge(packageId, organizationId);
+    return typeof keeper.recordSamplePurge === 'function' && await keeper.recordSamplePurge(packageId, organizationId);
 }
 
 /** What {@link countSeedRows} answers: the purge's own reading, before it deletes. */
