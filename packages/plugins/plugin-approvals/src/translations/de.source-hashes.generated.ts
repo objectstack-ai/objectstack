@@ -18,7 +18,5 @@
  */
 
 export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "objects.sys_approval_action.fields.via_standby.help": "d775e85b42e774c2",
-  "objects.sys_approval_action.fields.via_standby.label": "7a46ac97faad2d71",
   "objects.sys_approval_request.fields.status.label": "64a420165247654b",
 };
