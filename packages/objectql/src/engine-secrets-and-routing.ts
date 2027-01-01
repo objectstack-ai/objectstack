@@ -37,8 +37,8 @@
 
 import type { EngineQueryOptions, ServiceObject } from '@objectstack/spec/data';
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, ICryptoProvider } from '@objectstack/spec/contracts';
-import { DriverConnectError, emitDegradedBootBanner } from './driver-connect-errors.js';
-import type { DriverConnectFailure } from './driver-connect-errors.js';
+import { DEFAULT_DRIVER_DEGRADED_BOOT, DriverConnectError, emitDegradedBootBanner, includesDefaultDriver } from './driver-connect-errors.js';
+import type { BootDriverFailure } from './driver-connect-errors.js';
 import { resolveAllowDriverConnectFailure } from '@objectstack/types';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { objectNotFoundError } from '@objectstack/core';
@@ -315,19 +315,19 @@ export class SecretsAndRoutingFacet {
   }
 
   /** The body of `ObjectQL#init`; the method's docblock there is its contract. */
-  static async init(this: Pick<SecretsAndRoutingHost, 'drivers' | 'logger'>): Promise<void> {
+  static async init(this: Pick<SecretsAndRoutingHost, 'defaultDriver' | 'drivers' | 'logger'>): Promise<void> {
     this.logger.info('Initializing ObjectQL engine', {
       driverCount: this.drivers.size,
       drivers: Array.from(this.drivers.keys())
     });
 
-    const failures: DriverConnectFailure[] = [];
+    const failures: BootDriverFailure[] = [];
     for (const [name, driver] of this.drivers) {
       try {
         await driver.connect();
         this.logger.info('Driver connected successfully', { driverName: name });
       } catch (e) {
-        failures.push({ driverName: name, error: e });
+        failures.push({ driverName: name, error: e, isDefault: name === this.defaultDriver });
         this.logger.error('Failed to connect driver', e as Error, { driverName: name });
       }
     }
@@ -339,7 +339,8 @@ export class SecretsAndRoutingFacet {
       const failedDrivers = failures.map(f => f.driverName);
       const banner =
         `⚠️ DEGRADED BOOT: ${failures.length} of ${this.drivers.size} driver(s) failed to connect ` +
-        `(${failedDrivers.join(', ')}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — starting anyway. ` +
+        `(${failedDrivers.join(', ')}), but OS_ALLOW_DRIVER_CONNECT_FAILURE is set — ` +
+        (includesDefaultDriver(failures) ? DEFAULT_DRIVER_DEGRADED_BOOT : 'starting anyway. ') +
         `Every query routed to them fails until the datasource becomes reachable, and the boot-time ` +
         `schema sync is SKIPPED FOR GOOD — the client will reconnect on its own, but nothing re-runs ` +
         `the DDL, so those objects may have no tables even after the database comes back. Unset ` +

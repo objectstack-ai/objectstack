@@ -121,28 +121,42 @@ export function UnheldPositionsNotice({ packageId, appLabel }: UnheldPositionsNo
   // Set during the render that draws the next page, so the line is above that page in its first frame.
   if (answer !== null && answer.over !== null && answer.over !== page) setAnswer({ ...answer, over: null });
 
+  const scope: PutAwayScope = { userId: userId ?? '', organizationId, packageId };
+  const shown =
+    userId !== null &&
+    answer !== null &&
+    answer.key === key &&
+    putAwayHere !== key &&
+    (open || showsNotice(answer.unheld, readPutAway(putAwayStorage(), scope)));
+
   const line = React.useRef<HTMLDivElement>(null);
-  const lies = answer !== null && answer.over !== null && !answer.aside && !open;
+  const lies = shown && answer.over !== null && !answer.aside && !open;
   React.useEffect(() => {
     if (!lies) return undefined;
+    // Heard on the way down, so no field can keep the event from the line, and
+    // answered in a task of its own. ⛔ Never set state inside the listener, nor
+    // in a microtask, which runs before React's own listener too: the browser
+    // lets React render between two listeners of one event, before React has
+    // read what was typed. A field with an update waiting is then
+    // written back to its old value, and the letter is gone.
+    let turn: ReturnType<typeof setTimeout> | undefined;
     const stepAside = (event: Event) => {
-      if (event.target instanceof Node && !line.current?.contains(event.target)) {
-        setAnswer((prev) => prev && { ...prev, aside: true });
+      if (turn === undefined && event.target instanceof Node && !line.current?.contains(event.target)) {
+        turn = setTimeout(() => setAnswer((prev) => prev && { ...prev, aside: true }));
       }
     };
     document.addEventListener('pointerdown', stepAside, true);
     document.addEventListener('input', stepAside, true);
     return () => {
+      clearTimeout(turn);
       document.removeEventListener('pointerdown', stepAside, true);
       document.removeEventListener('input', stepAside, true);
     };
   }, [lies]);
 
-  if (!userId || answer === null || answer.key !== key || putAwayHere === key) return null;
-  const scope: PutAwayScope = { userId, organizationId, packageId };
+  if (!shown) return null;
   const { unheld, report, over, aside } = answer;
   if (over !== null && aside) return null;
-  if (!open && !showsNotice(unheld, readPutAway(putAwayStorage(), scope))) return null;
 
   return (
     <>

@@ -86,6 +86,7 @@ export const REMOTE_UNIT_ANSWERS = {
   supportsRotation: 'sends-nothing',
   registerExternalObject: 'sends-nothing',
   registerObjectMetadata: 'sends-nothing',
+  adoptRotationShards: 'sends-nothing',
   schemaDdlDeferred: 'sends-nothing',
   deferredSchemaObjectCount: 'sends-nothing',
   previewDeferredSchemaWork: 'sends-nothing',

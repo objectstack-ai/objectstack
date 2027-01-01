@@ -197,6 +197,12 @@ describe('a create owes the key where nobody else makes a right one', () => {
     expect(drafted.fields.id!.required).toBeUndefined();
   });
 
+  it('nor is one the caller names as the key of a table that declares none', async () => {
+    const drafted = await over([col('order_no'), col('title')], 'postgres', 'none').read({ primaryKey: ['order_no'] });
+    expect(drafted.columnMap).toEqual({ order_no: 'id' });
+    expect(drafted.fields.id!.required).toBeUndefined();
+  });
+
   it('an object imported earlier is not made to ask for it, and keeps what was set on it', async () => {
     const { saved, import: run } = over([key('order_no'), col('title')], 'postgres', 'none');
     await run();

@@ -139,11 +139,12 @@ describe('DefaultDatasourcePlugin — the default datasource as a declaration (#
     );
     expect(err.message).toMatch(/default/);
     expect(err.message).toMatch(/boot-critical/);
-    expect(err.message).toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
+    // Not offered for the main database: `os start` does not start without it (#47558).
+    expect(err.message).not.toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
     try { await (kernel as any)?.stop?.(); } catch { /* noop */ }
   }, BOOT_TIMEOUT);
 
-  it('boots degraded under OS_ALLOW_DRIVER_CONNECT_FAILURE — same escape hatch as the engine guard', async () => {
+  it('the setting still lets a host with no plugin that reads the database start without it', async () => {
     process.env[ENV] = '1';
     const kernel = await assemble({ driver: 'not-a-real-driver' });
     try {
@@ -233,7 +234,8 @@ describe('DefaultDatasourcePlugin — the default datasource as a declaration (#
       (e: unknown) => e as Error,
     );
     expect(err.message).toMatch(/boot-critical/);
-    expect(err.message).toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
+    // Not offered for the main database: `os start` does not start without it (#47558).
+    expect(err.message).not.toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
     try { await (kernel as any)?.stop?.(); } catch { /* noop */ }
   }, BOOT_TIMEOUT);
 

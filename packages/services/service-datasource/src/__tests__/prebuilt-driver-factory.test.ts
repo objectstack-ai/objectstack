@@ -9,6 +9,8 @@
 // verdict — as a factory-built one.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The source under test imports this lazily; its first load is paid here, during collection.
+import '@objectstack/driver-sql';
 import { createPrebuiltDriverFactory } from '../prebuilt-driver-factory.js';
 import { DatasourceConnectionService } from '../datasource-connection-service.js';
 import type { IDataDriver } from '@objectstack/spec/contracts';
@@ -205,6 +207,7 @@ describe('createPrebuiltDriverFactory — through DatasourceConnectionService (t
         (e: unknown) => e as Error,
       );
     expect(err.message).toMatch(/boot-critical/);
-    expect(err.message).toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
+    // The main database: no setting is offered (#47558).
+    expect(err.message).not.toContain('OS_ALLOW_DRIVER_CONNECT_FAILURE');
   });
 });

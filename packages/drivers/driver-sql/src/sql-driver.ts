@@ -274,6 +274,7 @@ import { QueryPlanFacet } from './sql-driver-query-plan.js';
 import { SchemaSyncSectionFacet } from './sql-driver-schema-sync-section.js';
 // [#29520 codemod] Data-lifecycle rotation (ADR-0057 P2): the methods of the same names below hand the bodies what they read (`RotationHost`).
 import { RotationFacet } from './sql-driver-rotation.js';
+import { adoptRotationShards, type RotationDeclaringObject } from './sql-driver-rotation-adopt.js';
 import type { DeclaredValueShape } from './sql-driver-value-refusal.js';
 // [#29520 codemod] Deferred schema DDL (#3917): the methods of the same names below hand the bodies what they read (`DeferredDdlHost`).
 import { DeferredDdlFacet } from './sql-driver-deferred-ddl.js';
@@ -4308,8 +4309,8 @@ export class SqlDriver implements IDataDriver {
    * {@link ensureRotation} at boot with `dropExpired` false: a boot syncs its
    * schema before it is judged (the organization-ownership guard refuses after
    * the engine's sync), so a sync that dropped took a restored shard with the
-   * boot that refused to serve it. An expired shard stays in the read view
-   * until the first sweep of a served boot drops it here.
+   * boot that refused to serve it. An expired shard stays in the read view until the first sweep of a served boot drops
+   * it here, after moving what this boot wrote to it (`carryRowsOfExpiredWriteShard`).
    */
   rotateShards(
     objectDef: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any },
@@ -4317,6 +4318,14 @@ export class SqlDriver implements IDataDriver {
   ): Promise<{ object: string; current: string; shards: string[]; dropped: string[] }> {
     // [#29520 codemod] The body moved to `sql-driver-rotation.ts` (see `RotationHost`).
     return RotationFacet.rotateShards.call(rotationHost.of(this), objectDef, nowMs);
+  }
+
+  /**
+   * Learn the shards a rotation-managed object already has, WITHOUT DDL: the step a `skipSchemaSync` boot takes after
+   * {@link registerObjectMetadata}, in place of {@link ensureRotation}. See `sql-driver-rotation-adopt.ts`.
+   */
+  adoptRotationShards(objects: readonly RotationDeclaringObject[]): Promise<void> {
+    return adoptRotationShards.call(rotationHost.of(this), objects);
   }
 
   /**
@@ -4602,17 +4611,10 @@ export class SqlDriver implements IDataDriver {
    * registry empty, and value encoding silently degraded to whatever the
    * underlying client does with a bare JS value.
    *
-   * On Postgres that is not a cosmetic difference. `formatInput` stringifies a
-   * JSON field ONLY when the field is in `jsonFields`; with the registry empty
-   * the value reaches node-postgres, whose per-type defaults are:
-   *
-   *  - object -> JSON text (accidentally correct);
-   *  - array  -> a Postgres ARRAY LITERAL (`{…}`) -> `22P02 invalid input
-   *    syntax for type json` -> 500, **except `[]`, whose literal `{}` is
-   *    valid JSON**, so an empty array is accepted and silently stored as an
-   *    empty OBJECT — data corruption, not an error;
-   *  - bare string -> passed raw -> not valid JSON text -> 500 (a number
-   *    survives because `42` already is valid JSON).
+   * On Postgres that loses data. `formatInput` stringifies a JSON field ONLY
+   * when it is in `jsonFields`; otherwise an array reaches node-postgres, which
+   * sends an ARRAY LITERAL (`22P02`, a 500), **except `[]`, whose literal `{}`
+   * is valid JSON** and is stored as an empty OBJECT; a bare string is a 500.
    *
    * SQLite never showed it: `formatInput` ends with a bind-safety net that
    * stringifies any leftover object/array on that dialect, so the same empty
@@ -4625,11 +4627,8 @@ export class SqlDriver implements IDataDriver {
    * it affordable on exactly the cold-start-sensitive boots `skipSchemaSync`
    * exists to protect: it costs one pass over the object list, in memory.
    *
-   * It is the same ruling #7737 already made for FEDERATED objects (commit 199ec4712) —
-   * `OS_SKIP_SCHEMA_SYNC` is about DDL, and a binding that is DDL-free must
-   * not ride on it — extended to the managed ones.
-   *
-   * Idempotent: pure metadata assignment, safe to re-drive on every reload.
+   * It is the ruling of #7737 for FEDERATED objects (commit 199ec4712), a DDL-free binding does not ride on a flag about DDL,
+   * extended to the managed ones. Idempotent: pure metadata assignment, safe to re-drive on every reload.
    */
   registerObjectMetadata(
     objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }>,
@@ -5767,8 +5766,8 @@ export class SqlDriver implements IDataDriver {
    * the `safe` column entries — a `date` column under a field now declared
    * `datetime` (`widen_date_to_datetime`), an integer column under a field that
    * holds decimals (`widen_integer_to_numeric`), a varchar narrower than a declared
-   * `maxLength` (`widen_varchar`), a stale column DEFAULT (`drop_column_default`,
-   * `set_column_default`) — and a NOT NULL column under a field that
+   * `maxLength` (`widen_varchar`, and `widen_text_to_longtext` for a MySQL `TEXT`), a stale
+   * column DEFAULT (`drop_column_default`, `set_column_default`) — and a NOT NULL column under a field that
    * declares `storage: { notNull: false }` in words (`relax_not_null`, which
    * stays `needs_confirm` for dev auto-reconcile, ADR-0113 D5: the publish of
    * that declaration is the deliberate relax). Index entries are left to the
@@ -9816,7 +9815,7 @@ export class SqlDriver implements IDataDriver {
       get readHost() { return crudHost.of(driver); },
     }));
     rotationHost.install((driver) => ({
-      assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
+      aliasShardBookkeeping: (...a) => driver.aliasShardBookkeeping(...a), assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
       get autoNumberFields() { return driver.autoNumberFields; },
       backfillCanonicalBooleans: (...a) => driver.backfillCanonicalBooleans(...a),
       backfillCanonicalDatetimes: (...a) => driver.backfillCanonicalDatetimes(...a),

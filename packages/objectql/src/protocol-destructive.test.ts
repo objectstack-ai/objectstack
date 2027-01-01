@@ -125,6 +125,21 @@ describe('ObjectStackProtocolImplementation - destructive change detection', () 
         });
     });
 
+    it('[#46593] blocks `required` on the `id` of an external object, and lets it past with force', async () => {
+        const external = (id: Record<string, unknown>) => ({
+            name: 'remote_order', label: 'Order', datasource: 'erp', sharingModel: 'private', external: { remoteName: 'orders' },
+            fields: { id: { name: 'id', type: 'text', ...id }, title: { name: 'title', type: 'text' } },
+        });
+        registry.registerObject({ ...external({}), _provenance: 'org' } as any, 'pkg');
+        const save = (force?: boolean) => protocol.saveMetaItem({ type: 'object', name: 'remote_order', item: external({ required: true }), force } as any);
+        await expect(save()).rejects.toMatchObject({
+            code: 'DESTRUCTIVE_CHANGE',
+            issues: [expect.objectContaining({ code: 'field_required_no_default', field: 'id' })],
+        });
+        // No writable package stands here, so the forced save is refused for that, past this check.
+        await expect(save(true)).rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED' });
+    });
+
     it('allows save when a field is made required WITH a default value', async () => {
         // No destructive_change should fire; downstream persistence may still
         // throw for other reasons, so just assert the code is not 'DESTRUCTIVE_CHANGE'.

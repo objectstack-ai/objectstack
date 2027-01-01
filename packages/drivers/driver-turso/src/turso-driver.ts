@@ -1190,6 +1190,8 @@ export const REMOTE_FACE_ANSWERS = {
   // age-based reap instead.
   supportsRotation: 'remote',
   rotateShards: 'refused',
+  // Returns before any read where `supportsRotation` is `false`.
+  adoptRotationShards: 'inherited',
   // In-memory bookkeeping with no Knex; the remote schema doors call it
   // themselves (`registerRemoteFieldMetadata`). Every remote data door reads
   // the table it records (`remoteTableFor`), as `getBuilder` does locally.
