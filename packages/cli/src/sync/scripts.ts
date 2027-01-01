@@ -6,9 +6,12 @@
  * Whoever pushes them makes code run on the server, so the plan says which are
  * new or changed and what each may do.
  * It says the same of a `react` page's code, which runs in the browser of each
- * person who opens the page, and of a flow that runs as the system.
+ * person who opens the page, and of a flow that runs as the system. And it says
+ * when a form opens its address to people who are not signed in, as Studio
+ * does before it publishes one, and when that address closes.
  */
 
+import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 import { sameValue, type StoredItem } from './documents.js';
 import { scriptSteps } from './flow-steps.js';
 
@@ -48,6 +51,7 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
     const [code, was] = [item.body, stored?.body].map((page) => (page?.kind === 'react' ? page.source : undefined));
     return code === undefined || code === was ? '' : ` (its code ${was === undefined ? 'is new' : 'changes'}, runs in the browser of everyone who opens the page)`;
   }
+  if (item.type === 'form') return addressNote(item.body, stored?.body);
   const before = stored ? scriptsOf(stored) : new Map<string, Script>();
   const notes = [...scriptsOf(item)].flatMap(([called, { body, asSystem, at }]) => {
     const was = before.get(called);
@@ -57,6 +61,19 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
     return [[`${called} ${was ? 'changes' : 'is new'}`, ...(body.language === 'js' ? [`may use ${uses}`] : []), ...(asSystem ? ['runs as the system'] : []), ...moved].join(', ')];
   });
   if (item.type === 'flow' && item.body.runAs === 'system') notes.unshift('it runs as the system');
+  return notes.length > 0 ? ` (${notes.join('; ')})` : '';
+}
+
+/**
+ * What becomes of a form's public address when the form changes, or is deleted.
+ * No other form takes that address in the same push: the server refuses it.
+ */
+export function addressNote(form: Record<string, unknown> | undefined, stored: Record<string, unknown> | undefined): string {
+  const [now, was] = [form, stored].map((body) => anonymousFormIntakeSlug(body?.sharing));
+  const notes = now === was ? [] : [
+    ...(now === null ? [] : [`anyone who has the address /forms/${now} can submit it, without signing in`]),
+    ...(was === null ? [] : [`/forms/${was} takes no more submissions`]),
+  ];
   return notes.length > 0 ? ` (${notes.join('; ')})` : '';
 }
 

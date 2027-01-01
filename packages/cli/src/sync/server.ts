@@ -31,7 +31,7 @@ export interface ServedPackage {
   manifest: Record<string, unknown>;
   items: StoredItems;
   drafts: ServerDraft[];
-  /** What the package holds beside the synced types, an entry for each item: `form 'ticket.new'`. */
+  /** What the package holds beside the synced types, an entry for each item: `job 'remind'`. */
   others: string[];
   /** What the package holds and the server does not show to the caller, in words. */
   hidden: string[];

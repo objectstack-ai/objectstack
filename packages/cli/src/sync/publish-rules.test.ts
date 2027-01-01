@@ -43,6 +43,16 @@ export const Approve: UI.Action = {
   },
 };
 `],
+  forms: ['leave_request.ask', 'AskForm', `import * as UI from '@objectstack/spec/ui';
+
+export const AskForm: UI.Form = {
+  name: 'leave_request.ask',
+  object: 'leave_request',
+  label: 'Ask',
+  sections: [{ fields: [{ field: 'name' }] }],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/ask' },
+};
+`],
   datasets: ['numbers', 'Numbers', `import * as UI from '@objectstack/spec/ui';
 
 export const Numbers: UI.Dataset = {
@@ -131,5 +141,18 @@ describe('what a publish refuses, asked of the files', () => {
     const other = { [REQUEST]: swap("Field.lookup('leave_type'", "Field.lookup('crm_account'") };
     expect(await judged(other)).toEqual([expect.objectContaining({ file: REQUEST, message: expect.stringContaining('name that package in the `dependencies`') })]);
     expect(await judged({ ...other, 'index.ts': swap('    syncable: true,', "    syncable: true,\n    dependencies: { 'com.acme.crm': '^1.0.0' },") })).toEqual([]);
+  });
+
+  it('finds a form that opens the public address of another one', async () => {
+    const second = (text: string): string => text.replace('AskForm', 'AgainForm').replace('leave_request.ask', 'leave_request.again');
+    const files = folderWith({ ...whole, 'index.ts': index });
+    const file = at('forms');
+    files.set('forms/leave_request.again.form.ts', second(files.get(file)!))
+      .set('forms/index.ts', `${files.get('forms/index.ts')!}export { AgainForm } from './leave_request.again.form.js';\n`);
+    const source = readPackageSource(reader, ID, files);
+    expect(await checkPackageSource(source)).toEqual([]);
+    const line = lineOf(file, second, 'publicLink');
+    expect(await publishRefusals(source, tmpdir())).toEqual(['leave_request.ask', 'leave_request.again'].map((name) => (
+      { file: `forms/${name}.form.ts`, line, message: expect.stringContaining(`the form "${name}" opens /forms/ask, which the form`) })));
   });
 });
