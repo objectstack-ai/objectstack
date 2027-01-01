@@ -1172,6 +1172,16 @@ const zhHant = {
       approvals: "審批流程在應用搭建中設計。",
       assignmentRule: "應用自帶的規則都在應用搭建中設計。",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "未知人員",
+      unknownTarget: "未知的人員或職位",
+      handOver: "轉給{{to}}",
+      notify: "提醒審批人",
+      notifyWith: "提醒審批人和{{to}}",
+      autoApprove: "自動通過",
+      autoReject: "自動拒絕",
+    },
   },
 };
 

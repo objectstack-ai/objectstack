@@ -1228,6 +1228,16 @@ const en = {
       approvals: "Approval flows are designed in App Studio.",
       assignmentRule: "Assignment rules that come with apps are designed in App Studio.",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "an unknown person",
+      unknownTarget: "an unknown person or position",
+      handOver: "Hand over to {{to}}",
+      notify: "Notify the approvers",
+      notifyWith: "Notify the approvers and {{to}}",
+      autoApprove: "Approve automatically",
+      autoReject: "Reject automatically",
+    },
   },
 };
 

@@ -1195,6 +1195,16 @@ const ko = {
       approvals: "승인 플로우는 App Studio에서 디자인합니다.",
       assignmentRule: "앱에 포함된 배정 규칙은 App Studio에서 디자인합니다.",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "알 수 없는 사용자",
+      unknownTarget: "알 수 없는 사용자 또는 직위",
+      handOver: "{{to}}에게 재할당",
+      notify: "승인자에게 알림",
+      notifyWith: "승인자와 {{to}}에게 알림",
+      autoApprove: "자동 승인",
+      autoReject: "자동 거부",
+    },
   },
 };
 

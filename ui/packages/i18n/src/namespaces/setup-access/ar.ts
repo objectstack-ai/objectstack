@@ -1360,6 +1360,16 @@ const ar = {
       approvals: "تُصمَّم تدفقات الموافقة في App Studio.",
       assignmentRule: "تُصمَّم قواعد الإسناد المرفقة بالتطبيقات في App Studio.",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "شخص غير معروف",
+      unknownTarget: "شخص أو منصب غير معروف",
+      handOver: "إعادة الإسناد إلى {{to}}",
+      notify: "إشعار المعتمدين",
+      notifyWith: "إشعار المعتمدين و{{to}}",
+      autoApprove: "الموافقة تلقائيًا",
+      autoReject: "الرفض تلقائيًا",
+    },
   },
 };
 

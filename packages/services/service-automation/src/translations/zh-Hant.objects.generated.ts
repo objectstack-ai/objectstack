@@ -504,7 +504,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       drift: {
         label: "來源欄位檢查",
-        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷 存放刪除標記的欄位。同步失敗時為空；發現缺少欄位的同步會失敗，見「失敗原因」。"
+        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷存放刪除標記的欄位。同步失敗時為空；發現缺少欄位的同步會失敗，見「失敗原因」。"
       },
       watermark_field: {
         label: "位置欄位",

@@ -1305,6 +1305,16 @@ const ru = {
       approvals: "Потоки согласования проектируются в App Studio.",
       assignmentRule: "Правила назначения из приложений проектируются в App Studio.",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "(неизвестный пользователь)",
+      unknownTarget: "неизвестный пользователь или должность",
+      handOver: "Передать: {{to}}",
+      notify: "Уведомить согласующих",
+      notifyWith: "Уведомить согласующих и получателя: {{to}}",
+      autoApprove: "Согласовать автоматически",
+      autoReject: "Отклонить автоматически",
+    },
   },
 };
 

@@ -50,6 +50,10 @@
  *     the package that schedules the job. A job without one is a flow's or an
  *     app's (objectstack#46018), and is named by the metadata store's `flow`
  *     or `job` list; a flow's wait timer names a run, whose row names the flow;
+ *   - `notification-topic` (the topic a notification was sent under) → the
+ *     messaging service's preference options, the list the edit widget offers,
+ *     read once per language: the sender's own name for the topic, served in
+ *     the language asked for;
  *   - `sharing-rule-ref` (a sharing grant's `source_id`, objectstack#39706) →
  *     the metadata store's `ensureType('sharing_rule')` by NAME (a declared
  *     rule, which has no row), and otherwise `sys_sharing_rule` by exact row
@@ -566,8 +570,9 @@ export function useSharingRuleLabel(
 
 /** The settings manifest list the `setting-ref` face names keys from. */
 const SETTINGS_CATALOG = 'settings';
-const settingsListUrl = (): string =>
-  `${String((import.meta as { env?: { VITE_SERVER_URL?: string } }).env?.VITE_SERVER_URL || '').replace(/\/$/, '')}/api/settings`;
+const serverBase = (): string =>
+  String((import.meta as { env?: { VITE_SERVER_URL?: string } }).env?.VITE_SERVER_URL || '').replace(/\/$/, '');
+const settingsListUrl = (): string => `${serverBase()}/api/settings`;
 
 /** A specifier's authored label: a string, or an i18n label's default text. */
 function specifierLabel(label: unknown): string {
@@ -630,6 +635,41 @@ export function useSettingRefLabel(
   // Translated at render, so a language switch relabels the cell.
   const label = resolveSettingsText(i18n, t, namespace, `keys.${settingKey}.label`, entry.label || settingKey);
   return { state: 'resolved', label: label || settingKey };
+}
+
+/** The topics a feature registered, by stored topic, each under the name its sender gives it in `language`. */
+async function loadTopicCatalog(language: string): Promise<ReadonlyMap<string, CatalogItem>> {
+  const res = await createAuthenticatedFetch()(`${serverBase()}/api/v1/messaging/preference-options`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json', 'Accept-Language': language },
+  });
+  if (!res.ok) throw new Error(`GET /api/v1/messaging/preference-options answered ${res.status}`);
+  const body = (await res.json()) as { data?: { topics?: unknown } } | null;
+  const topics = body?.data?.topics;
+  if (!Array.isArray(topics)) throw new Error('GET /api/v1/messaging/preference-options answered no topics list');
+  const map = new Map<string, CatalogItem>();
+  for (const topic of topics as Array<{ value?: unknown; label?: unknown } | null>) {
+    if (typeof topic?.value === 'string' && typeof topic.label === 'string' && topic.label) {
+      map.set(topic.value, { label: topic.label });
+    }
+  }
+  return map;
+}
+
+/**
+ * The topic a stored `notification-topic` value names, in the reader's
+ * language. `unresolved` for a topic no feature gives a name; `unasked` where
+ * the list could not be read, so a live topic is never called unknown.
+ */
+export function useNotificationTopicLabel(value: unknown): RefLabel {
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const { language } = useObjectTranslation();
+  const topic = typeof value === 'string' ? value : '';
+  const catalog = `notification-topic:${language}`;
+  const key = topic ? JSON.stringify([catalog, topic]) : '';
+  return useBookEntry(dataSource, key, (book) =>
+    book.ask(catalog, topic, key, () => loadTopicCatalog(language), UNASKED),
+  ) as RefLabel;
 }
 
 /** Job names hold `:` (`mailbox:imap-sync`), which i18next would take for a namespace. */

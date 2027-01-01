@@ -1235,6 +1235,16 @@ const de = {
       approvals: "Genehmigungs-Flows werden im App Studio gestaltet.",
       assignmentRule: "Zuweisungsregeln, die Apps mitbringen, werden im App Studio gestaltet.",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "Unbekannt",
+      unknownTarget: "eine unbekannte Person oder Position",
+      handOver: "Übergeben an {{to}}",
+      notify: "Genehmigende benachrichtigen",
+      notifyWith: "Genehmigende und {{to}} benachrichtigen",
+      autoApprove: "Automatisch genehmigen",
+      autoReject: "Automatisch ablehnen",
+    },
   },
 };
 

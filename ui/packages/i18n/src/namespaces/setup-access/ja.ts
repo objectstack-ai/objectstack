@@ -1198,6 +1198,16 @@ const ja = {
       approvals: "承認フローは App Studio で設計します。",
       assignmentRule: "アプリに付属する割り当てルールは App Studio で設計します。",
     },
+    // The note of an approval action in Setup's Approval History: what an SLA escalation does, and a person or position nothing names.
+    approvalNote: {
+      unknownPerson: "不明なユーザー",
+      unknownTarget: "不明なユーザーまたは役職",
+      handOver: "{{to}} に引き継ぐ",
+      notify: "承認者に通知",
+      notifyWith: "承認者と {{to}} に通知",
+      autoApprove: "自動で承認",
+      autoReject: "自動で却下",
+    },
   },
 };
 
