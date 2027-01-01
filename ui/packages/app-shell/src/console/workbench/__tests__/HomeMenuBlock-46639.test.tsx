@@ -10,7 +10,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -141,5 +141,17 @@ describe('the phone home menu block', () => {
     expect(screen.getByRole('link', { name: 'Link 1' })).toHaveAttribute('target', '_blank');
     fireEvent.click(screen.getByRole('button', { name: 'New request' }));
     expect(runAction).toHaveBeenCalledWith(expect.objectContaining({ id: 'act' }));
+  });
+});
+
+describe('an entry that names a value which does not exist (objectstack#47788)', () => {
+  it('is a greyed tile that opens nothing, with the reason under the grid', async () => {
+    draw([{ ...TASKS, id: 'nav_today', label: 'Due today', filters: { due_date: '{today}' } }, TASKS]);
+    const tile = screen.getByRole('button', { name: 'Due today' });
+    expect(tile).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: 'Due today' })).toBeNull();
+    await waitFor(() => expect(screen.getByText(/This menu item can't be opened/)).toBeVisible());
+    expect(tile).toHaveAccessibleDescription(/Due today This menu item can't be opened/);
+    expect(screen.getByRole('link', { name: 'Tasks' })).toBeInTheDocument();
   });
 });

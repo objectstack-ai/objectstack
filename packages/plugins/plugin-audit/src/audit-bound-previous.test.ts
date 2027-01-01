@@ -25,9 +25,9 @@
  *
  * ## What each case measures
  *
- *  1. **the read is gone, single-id** — `update()` and `delete()` each pay
- *     exactly ONE `driver.findOne`: the engine's. Red if `captureBefore`
- *     returns (delta 2).
+ *  1. **the read is gone, single-id** — `delete()` pays exactly ONE
+ *     `driver.findOne` and `update()` TWO ([#47837]), all the engine's. Red if
+ *     `captureBefore` returns (one more each).
  *  2. **the read is gone, predicate** — ZERO per-row `findOne`, where the old
  *     code paid one per matched row. This is the larger half of the saving.
  *  3. **the engine still buys the read, and audit still consumes it** — the
@@ -285,7 +285,7 @@ async function seedTask(engine: any) {
 // ---------------------------------------------------------------------------
 
 describe('[#6656] the plugin issues no pre-image read of its own', () => {
-  it('single-id update() pays exactly ONE findOne — the engine\'s', async () => {
+  it('single-id update() pays exactly TWO findOne, both the engine\'s', async () => {
     const { engine, reads } = await boot();
     installAuditWriters(engine as any);
     const row: any = await seedTask(engine);
@@ -293,8 +293,10 @@ describe('[#6656] the plugin issues no pre-image read of its own', () => {
     const before = reads.findOneOn['biz_task'] ?? 0;
     await engine.update('biz_task', { status: 'in_progress' }, { where: { id: row.id } } as any);
 
-    // Was 2 (engine + plugin). Restoring `captureBefore` makes this 2 again.
-    expect((reads.findOneOn['biz_task'] ?? 0) - before).toBe(1);
+    // The not-found gate, and the row again right before the statement, which is
+    // the `previous` this plugin records ([#47837]). Restoring `captureBefore`
+    // makes this 3.
+    expect((reads.findOneOn['biz_task'] ?? 0) - before).toBe(2);
   });
 
   it('single-id delete() pays exactly ONE findOne — the engine\'s (bound since #5272)', async () => {

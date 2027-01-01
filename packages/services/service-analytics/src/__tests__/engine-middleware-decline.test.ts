@@ -65,7 +65,9 @@ function ctxFor(
   } as unknown as StrategyContext;
 }
 
-const queryOf = (cube: Cube) => ({ cube: cube.name, measures: ['n'], dimensions: ['kind'] }) as any;
+const queryOf = (cube: Cube, ...dimensions: string[]) => ({ cube: cube.name, measures: ['n'], dimensions: ['kind', ...dimensions] }) as any;
+/** The query walks the `owner` relationship, so the statement joins its object. */
+const walkingOwner = (cube: Cube) => queryOf(cube, 'owner.name');
 const gatedOnly = (object: string) => object === GATED;
 
 describe('NativeSQLStrategy.canHandle — an object with an engine middleware is declined', () => {
@@ -78,7 +80,24 @@ describe('NativeSQLStrategy.canHandle — an object with an engine middleware is
 
   it('declines when a declared join reads one', () => {
     const cube = cubeOn(PLAIN, { owner: { name: GATED } });
-    expect(strategy.canHandle(queryOf(cube), ctxFor(cube, { hasObjectMiddleware: gatedOnly }))).toBe(false);
+    expect(strategy.canHandle(walkingOwner(cube), ctxFor(cube, { hasObjectMiddleware: gatedOnly }))).toBe(false);
+  });
+
+  it('[#47749] serves natively when a declared join carries one and no member walks it', () => {
+    const cube = cubeOn(PLAIN, { owner: { name: GATED } });
+    const ctx = { hasObjectMiddleware: gatedOnly, getReadScope: () => null, readScopedObjects: [PLAIN, GATED] };
+    expect(strategy.canHandle(queryOf(cube), ctxFor(cube, ctx))).toBe(true);
+    // A filter walks it as a dimension does.
+    expect(strategy.canHandle({ ...queryOf(cube), where: { 'owner.name': 'x' } }, ctxFor(cube, ctx))).toBe(false);
+    expect(strategy.canHandle({ ...queryOf(cube), order: { 'owner.name': 'asc' } }, ctxFor(cube, ctx))).toBe(true);
+  });
+
+  it('[#47749] fails closed beside an unused join: a query that does not compile, and one that reads an SQL expression', () => {
+    const cube = cubeOn(PLAIN, { owner: { name: GATED } });
+    const ctx = ctxFor(cube, { hasObjectMiddleware: gatedOnly });
+    expect(strategy.canHandle({ ...queryOf(cube), measures: ['missing'] }, ctx)).toBe(false);
+    const expression = { ...cube, dimensions: { ...cube.dimensions, free: { sql: '(SELECT 1)', type: 'string', title: 'free' } } } as unknown as Cube;
+    expect(strategy.canHandle(queryOf(expression, 'free'), ctxFor(expression, { hasObjectMiddleware: gatedOnly }))).toBe(false);
   });
 
   it('declines when an object the door scoped through a relationship path carries one', () => {
@@ -87,8 +106,9 @@ describe('NativeSQLStrategy.canHandle — an object with an engine middleware is
       hasObjectMiddleware: gatedOnly,
       getReadScope: () => null,
       readScopedObjects: [PLAIN, GATED],
+      relationshipReference: (_object: string, field: string) => (field === 'owner' ? GATED : undefined),
     });
-    expect(strategy.canHandle(queryOf(cube), ctx)).toBe(false);
+    expect(strategy.canHandle(walkingOwner(cube), ctx)).toBe(false);
   });
 
   it('fails closed: declines when the hook cannot answer', () => {

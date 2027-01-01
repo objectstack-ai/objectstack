@@ -21,7 +21,8 @@
  *    the pre-image;
  *  - `afterInsert` / `afterUpdate` / `afterDelete`: a copy of `ctx.result`, and
  *    the pre-image the before phase kept (or, where no `before*` handler ran, a
- *    copy of `ctx.previous`);
+ *    copy of `ctx.previous`). A by-id update that read its row again in between
+ *    has put that row in its place ({@link renewPreImage});
  *  - `afterFind` of ONE record: a copy of it. A list is not kept: nothing the
  *    platform records names a list's rows, and copying each page would be paid
  *    by every read.
@@ -204,6 +205,17 @@ export function keepStoredHookRow(event: string, context: HookContext): void {
     ...expiredMark(event, context),
   });
   if (carried) preImages.delete(context);
+}
+
+/**
+ * [#47837] `row` is the pre-image from here on: a by-id update read its row
+ * again under the lock its statement runs under, after the `beforeUpdate`
+ * handlers, and another update may have changed it since they were handed
+ * theirs. Without this the after phase carried the older one on. Nothing to do
+ * where no handler ran: the after phase then copies `ctx.previous`.
+ */
+export function renewPreImage(context: HookContext, row: unknown): void {
+  if (preImages.has(context)) preImages.set(context, copyRow(row));
 }
 
 /**
