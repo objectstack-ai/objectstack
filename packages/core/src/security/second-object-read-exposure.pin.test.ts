@@ -229,7 +229,10 @@ const CALLERS: Record<string, Classification> = {
     read:
       "the calendar feed's condition on a field of a related record (`viewFilterToAst` asks a saved view's " +
       "`account.industry` in the nested form, and the engine reads the related object as the link's owner to lower it), " +
-      'refused rather than withheld: the link then serves nothing',
+      'refused rather than withheld: the link then serves nothing. The same file reads the name of the record an ' +
+      "event's title field points at (`titleReader` asks the target for `get` before the engine expands it as the " +
+      "link's owner), withheld: the event then has its own record's name. Pinned in " +
+      '`calendar-feed-lookup-title-47981.test.ts`',
     operation: 'list',
     decision: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', fn: 'comparisonReader' },
     wiring: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', call: 'comparisonReader(engine.registry, view.objectName)' },
