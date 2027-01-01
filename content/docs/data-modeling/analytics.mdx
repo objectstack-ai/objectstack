@@ -290,7 +290,9 @@ measures: [
   equal. Written with two `{date-macro}`s, a period is refused only when it is the
   wrong way round on every day, as `{today}` to `{7_days_ago}` is.
   `{current_month_start}` to `{yesterday}` is empty only on the 1st of a month, and
-  is answered in the same way.
+  is answered in the same way. So is a `{date-macro}` beside a plain date, which is
+  not judged. In one filter, or one list of `timeDimensions`, the first four
+  different pairs of macros are judged, in order or not; later ones are answered.
 - `dimension` names the date the period is on, one of the dataset's
   `type: 'date'` dimensions. Leave it out when the dataset has exactly one. With
   none or several, a balance that names no dimension is refused when the dataset

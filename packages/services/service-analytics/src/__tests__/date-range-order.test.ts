@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveFilterToken } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import type { IAnalyticsService } from '@objectstack/spec/contracts';
@@ -112,20 +113,46 @@ describe('assertDateRangesInOrder', () => {
     });
   });
 
-  // Each pair is a walk over the days, and a request may name any number of them.
-  it('judges two pairs of macros that are empty today, and answers the rest of the request', async () => {
-    const ranges = (...pairs: string[][]) => refusalOf(() => assertDateRangesInOrder(pairs.map((dateRange) => ({ dateRange }))));
-    const always = ['{today}', '{7_days_ago}'];
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T12:00:00Z') });
+  // The walk asks a few days of each month; the calendar repeats after 28 years.
+  it('refuses a pair of day macros only when all 10,227 days of 28 years have it reversed', async () => {
+    const macros = ['today', '31_days_ago', '366_days_ago', '1_month_ago', '1_year_ago', 'current_week_end', 'last_month_end', 'current_quarter_end', 'current_year_start'];
+    const start = Date.parse('2026-12-15T12:00:00Z');
+    const days = macros.map((macro) => Array.from({ length: 10_227 }, (_, day) => String(resolveFilterToken(macro, { now: new Date(start + day * 86_400_000) }))));
+    // Always reversed, but by less than another weekday could move it: answered.
+    const tooClose = ['{current_week_end} {last_month_end}'];
+    const wrong: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(start) });
     try {
-      const today = [['{current_month_start}', '{yesterday}'], ['{current_month_start}', '{1_days_ago}']];
-      const inOrder = ['{7_days_ago}', '{today}'];
-      expect((await ranges(inOrder, today[0], today[0], inOrder, always))?.status).toBe(400);
-      expect(await ranges(...today, always)).toBeUndefined();
-      // Two typed days are compared at once, however many there are.
-      expect((await ranges(...today, always, ['2026-12-31', '2026-12-01']))?.status).toBe(400);
+      for (const [i, from] of macros.entries()) {
+        for (const [j, to] of macros.entries()) {
+          const pair = `{${from}} {${to}}`;
+          const always = days[i].every((day, k) => day > days[j][k]);
+          const refused = (await judge(`{${from}}`, `{${to}}`)) !== undefined;
+          if (refused !== (always && !tooClose.includes(pair))) wrong.push(pair);
+        }
+      }
     } finally {
       vi.useRealTimers();
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('judges the first four different pairs of macros in a list, and answers the rest', async () => {
+    const ranges = (...pairs: string[][]) => refusalOf(() => assertDateRangesInOrder(pairs.map((dateRange) => ({ dateRange }))));
+    const ago = (days: number) => [`{${days}_days_ago}`, '{today}'];
+    const always = ['{today}', '{7_days_ago}'];
+    expect((await ranges(ago(1), ago(2), ago(1), ago(3), ago(2), always))?.status).toBe(400);
+    expect(await ranges(ago(1), ago(2), ago(3), ago(4), always)).toBeUndefined();
+    // Two typed days are compared at once, however many there are.
+    expect((await ranges(ago(1), ago(2), ago(3), ago(4), ['2026-12-31', '2026-12-01']))?.status).toBe(400);
+  });
+
+  it('does not judge a macro whose name is longer than 32 characters', async () => {
+    const ago = (length: number) => `${'7'.padStart(length - '_days_ago'.length, '0')}_days_ago`;
+    for (const wrap of [(name: string) => `{${name}}`, (name: string) => `\${${name}}`]) {
+      expect((await judge('{today}', wrap(ago(32))))?.status).toBe(400);
+      expect(await judge('{today}', wrap(ago(33)))).toBeUndefined();
+      expect(await judge(wrap(ago(33).replace('ago', 'from_now')), '{today}')).toBeUndefined();
     }
   });
 
