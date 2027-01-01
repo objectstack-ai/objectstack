@@ -1768,7 +1768,9 @@ text and under `--json`, except in the cases named below:
   An object without such a field has nothing to check, so it changes no answer.
 - **An external datasource** (`schemaMode` other than `managed`) is not examined.
   No `os migrate` command connects one, because the remote owns its data, and
-  the flag can be recorded without it. Without a project, beside an object made in
+  the flag can be recorded without it. This is about an object with an `external`
+  block. One without it in such a datasource counts as one that cannot be
+  connected, so give it the block. Without a project, beside an object made in
   Studio, each external object with a field the command checks is named. In a
   project it is not named, and `value-shapes` still fails over one, as an object it
   cannot read. Where `--apply` is refused over an app's own datasource (without a
@@ -1781,7 +1783,10 @@ text and under `--json`, except in the cases named below:
   `defaultDatasource` names it.
 - In the last two rows the run does the rest, leaves that data out and reads no
   other database in its place. `gatePassed` is `false`, no media column is moved,
-  and a flag that an earlier run had verified is closed until a run passes again.
+  and a flag that an earlier run had verified is closed by `--apply` until a run
+  passes again. Until then strict value checks and the collection of released files
+  stop, and after the next start a media column that had been moved takes new values
+  in the older JSON form.
   **The dry run exits `1` there too**, and says that `--apply` would record no
   verified run. Make the datasource reachable, or settle what is named, and run
   the command again.
@@ -1794,6 +1799,10 @@ text and under `--json`, except in the cases named below:
 - A run narrowed with `--object` records nothing. It names the same, and
   `value-shapes` exits `1` when an object it was asked for cannot be reached in a
   project.
+- Without a project, beside an object made in Studio, two cases fail each time: a
+  database whose tables cannot be listed, for which there is no way out, and a
+  table in use by something these commands do not load, until it is moved out of the
+  database.
 
 To find such tables the run reads the database's list of tables, and at most one
 row of each table that nothing declares. It writes nothing for it.

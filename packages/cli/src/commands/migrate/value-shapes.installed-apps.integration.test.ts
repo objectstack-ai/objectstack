@@ -383,6 +383,9 @@ describe('value-shapes in a project, over what it does not examine', () => {
 
   describe.each(['object', 'default'] as const)('an installed app whose datasource cannot be connected (bound by the %s)', (binding) => {
     it('is named and left out, and no run is a verified one', async () => {
+      // An earlier run had verified the flag: this one closes it.
+      expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+      expect(await flagRows()).toEqual(verified);
       install({ loads: true, manifest: inOwnDatasource(binding, false) });
       const applied = await run('--apply', '--yes', '--json');
       expect(applied.payload).toMatchObject({
@@ -417,6 +420,21 @@ describe('value-shapes in a project, over what it does not examine', () => {
       expect(await flagRows()).toEqual(verified);
     }, CASE_TIMEOUT_MS);
   });
+
+  // --apply is refused before it writes, as without the Studio object, so the dry run does not fail over it.
+  it('an app that does not load, beside an object made in Studio: --apply is refused, and the dry run and the flag stay', async () => {
+    expect((await run('--apply', '--yes', '--json')).exitCode).toBe(0);
+    await sql(db, "INSERT INTO sys_metadata (id, name, type, state, metadata) VALUES ('md1', 'studio_note', 'object', 'active', "
+      + `'${JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } })}')`);
+    install({ loads: false });
+    const dry = await run();
+    expect(dry.exitCode).toBe(0);
+    expect(dry.printed).toContain('--apply is refused until each installed package named above can be read.');
+    const refused = await run('--apply', '--yes', '--json');
+    expect(refused.payload).toMatchObject({ error: 'installed_packages_not_read' });
+    expect(refused.exitCode).toBe(1);
+    expect(await flagRows()).toEqual(verified);
+  }, CASE_TIMEOUT_MS);
 
   describe('an object the run has nothing to miss of, and a flag that an earlier run had verified', () => {
     const title = { name: 'title', label: 'Title', type: 'text' };
@@ -700,7 +718,7 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
       expect(applied.exitCode).toBe(1);
       expect(await flagRows()).toEqual(notVerified);
       const human = await run('--apply', '--yes');
-      expect(human.printed).toContain(`but ${unreached}. They were NOT examined`);
+      expect(human.printed).toContain(`but ${unreached.replace(' of the installed apps', '')}. They were NOT examined`);
       expect(human.printed).not.toContain('Scan clean');
     }, CASE_TIMEOUT_MS);
 

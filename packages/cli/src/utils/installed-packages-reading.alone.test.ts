@@ -185,6 +185,11 @@ describe('the answers of a boot with a project', () => {
   it('over an app that could not be read: refused, as before', () => {
     expect(refusal(over({}, [UNREAD]))?.error).toBe('installed_packages_not_read');
     expect(dataInUseUnseen(over({ outOfReach: [FAR] }, [UNREAD]))).toBeNull();
+    // An object made in Studio keeps the run open without a project alone.
+    const studio = over({ studioObjects: true }, [UNREAD]);
+    expect(refusal(studio)?.error).toBe('installed_packages_not_read');
+    expect(dataInUseUnseen(studio)).toBeNull();
+    expect(verifiedRunIncomplete(studio, 'No violation found', null)?.refused).toContain('--apply is refused until');
   });
 });
 

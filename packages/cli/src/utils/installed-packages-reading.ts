@@ -777,11 +777,13 @@ const hasInstalledPackages = (composition: ReadComposition): boolean => {
 /**
  * Those of {@link refusedOver} that a verified run's `--apply` is refused over:
  * all of them, except where {@link InstalledAppsAlone.studioObjects} keeps that
- * run open. A record that cannot be read at all is refused over there too.
+ * run open. A record that cannot be read at all is refused over there too. With a
+ * project nothing keeps it open: the boot that decides before writing measures none.
  */
 function verifiedRunRefusedOver(composition: ReadComposition): InstalledPackageNotRead[] {
   const alone = composition.installedAppsAlone;
-  return refusedOver(composition).filter((pkg) => alone?.studioObjects !== true || alone.brokenRecords.includes(pkg.file));
+  return refusedOver(composition)
+    .filter((pkg) => hasProject(composition) || alone?.studioObjects !== true || alone.brokenRecords.includes(pkg.file));
 }
 
 /** What an installs-only boot covers, as its answers name it. */
@@ -858,8 +860,8 @@ function reachTheDatasources({ installedAppsAlone: alone }: ReadComposition, the
   const reach = (which: string): string => `Make each ${which}datasource named here reachable from where this runs.${then}`;
   if (inSetup.size === 0) return reach('');
   const named = [...inSetup].map((name) => `'${name}'`).join(', ');
-  const setup = `Made in Setup: ${named}. This command does not connect a datasource made in Setup, even when its database is up, so no `
-    + 'verified run can be recorded while one holds data to check.';
+  const setup = `Made in Setup: ${named}. This command does not connect a datasource made in Setup, even when its database is up, so what it `
+    + 'holds is not examined here, and no verified run can vouch for it.';
   return kept.every((name) => inSetup.has(name)) ? setup : `${reach('other ')} ${setup}`;
 }
 
@@ -874,7 +876,7 @@ export function objectsUnreached(composition: ReadComposition, among?: readonly 
     .filter(({ object }) => (among === undefined || among.includes(object)) && !alone?.external?.includes(object));
   return objects.length === 0
     ? null
-    : `${objects.length} object(s)${hasProject(composition) ? '' : ' of the installed apps'} are kept in a datasource that could not be connected here (${shownOf(objects)})`;
+    : `${objects.length} object(s)${hasProject(composition) || alone?.studioObjects ? '' : ' of the installed apps'} are kept in a datasource that could not be connected here (${shownOf(objects)})`;
 }
 
 /** The objects of {@link InstalledAppsAlone.external}, as an answer names them, or `null` when there is none. */
