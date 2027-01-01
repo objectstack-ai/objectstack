@@ -52,14 +52,19 @@ class Terminal extends EventEmitter {
   raw = false;
   paused = true;
   screen = '';
-  /** Chunks to type once the prompt is on the screen, the first in the same instant. */
+  /** Rejects when all was typed and read, and the prompt still waits. */
+  readonly stillWaits: Promise<never>;
+  private failWaiting!: (reason: Error) => void;
   private script: string[];
   private held: string[] = [];
 
-  constructor(isTTY: boolean, script: string[]) {
+  /** `script`: the chunks to type at the prompt; `when`: in the instant it appears, or once the command has set itself up. */
+  constructor(isTTY: boolean, script: string[], private readonly when: 'at once' | 'later' = 'at once') {
     super();
     this.isTTY = isTTY;
     this.script = script;
+    this.stillWaits = new Promise<never>((_, fail) => { this.failWaiting = fail; });
+    this.stillWaits.catch(() => {});
   }
   setRawMode(mode: boolean) { this.raw = mode; return this; }
   setEncoding() { return this; }
@@ -73,16 +78,20 @@ class Terminal extends EventEmitter {
   write(text: string) {
     this.screen += text;
     if (text === PROMPT) {
-      const [first, ...rest] = this.script;
-      this.script = [];
-      if (first !== undefined) this.type(first);
-      for (const chunk of rest) this.type(chunk);
+      const chunks = this.script.splice(0);
+      const typeAll = () => { for (const chunk of chunks) this.type(chunk); };
+      if (this.when === 'at once') typeAll();
+      else setImmediate(typeAll);
     }
     return true;
   }
   private deliver() {
     setImmediate(() => {
-      while (!this.paused && this.listenerCount('data') > 0 && this.held.length > 0) this.emit('data', this.held.shift()!);
+      while (!this.paused && this.listenerCount('data') > 0 && this.held.length > 0) {
+        this.emit('data', this.held.shift()!);
+        // An answered prompt stops listening as it reads the Enter.
+        if (this.held.length === 0 && this.listenerCount('data') > 0) this.failWaiting(new Error('the prompt still waits'));
+      }
     });
   }
 }
@@ -111,7 +120,7 @@ async function run(command: (typeof COMMANDS)[number][1], argv: readonly string[
   });
   vi.spyOn(process, 'stdin', 'get').mockReturnValue(terminal as unknown as typeof process.stdin);
   vi.spyOn(process, 'stdout', 'get').mockReturnValue(stdout as unknown as typeof process.stdout);
-  await command.run([...argv, '--url', 'http://127.0.0.1:9']);
+  await Promise.race([command.run([...argv, '--url', 'http://127.0.0.1:9']), terminal.stillWaits]);
   expect(sent).toHaveLength(1);
   return sent[0];
 }
@@ -131,13 +140,13 @@ describe.each(COMMANDS)('%s — the hidden password prompt (objectstack#47327)',
   });
 
   it('typed key by key: backspace takes one character back, Enter ends it', async () => {
-    const terminal = new Terminal(true, ['a', 'b', 'x', '\u007f', 'c', '\r']);
+    const terminal = new Terminal(true, ['a', 'b', 'x', '\u007f', 'c', '\r'], 'later');
     await expect(run(command, argv, terminal)).resolves.toBe('abc');
     expect(terminal.screen).toBe(`${PROMPT}***<clear>${PROMPT}***\n`);
   });
 
   it('Ctrl+C gives the terminal back and interrupts the command; nothing is sent', async () => {
-    const terminal = new Terminal(true, ['a', '\u0003']);
+    const terminal = new Terminal(true, ['a', '\u0003'], 'later');
     const interrupted = new Promise<unknown[]>((done) => {
       vi.spyOn(process, 'kill').mockImplementation((...args) => { done(args); return true; });
     });
