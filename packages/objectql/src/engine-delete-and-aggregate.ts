@@ -78,6 +78,7 @@ import {
 } from './aggregate-query-shape-door.js';
 import { applyInMemoryAggregation } from './in-memory-aggregation.js';
 import { readRowsToGroup } from './in-memory-aggregate-budget.js';
+import { planAggregateHaving } from './aggregate-having-plan.js';
 import { aggregatedRowColumnClasses, aggregatedRowColumnTypes, aggregatedRowColumns, applyHaving, assertAggregationFilterIsEvaluable, assertFilterNodeShapes, assertHavingIsEvaluable, assertHavingIsFilterCondition } from './having-filter.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
@@ -1784,12 +1785,15 @@ export class DeleteAndAggregateFacet {
         // and refused — before the driver is asked — on every path that is not
         // one (`aggregateOrderCutRefusal`): no in-memory sort, no slower path.
         // A caller that opted in (`declinable`) is declined instead, nothing
-        // read, and serves the groups its own way.
+        // read, and serves the groups its own way. [#47176] A `having` goes
+        // into that statement too, or the request is not served.
         if (orderCut !== undefined) {
+            const having = planAggregateHaving(ast.having, havingColumnClasses);
             const refused = aggregateOrderCutRefusal(object, orderCut, {
                 columns: aggregatedRowColumns(query.groupBy, query.aggregations),
                 driver: drv,
                 nativeAggregate,
+                havingNotApplied: 'reason' in having ? having.reason : undefined,
                 hasRelationGroup: relationGroup !== undefined,
             });
             if (refused !== undefined) {
@@ -1800,15 +1804,11 @@ export class DeleteAndAggregateFacet {
                 orderCut,
                 aggregatedRowColumns(ast.groupBy, []),
                 orderCut.declaredOptionOrder === true ? groupKeyOptionCodes(ast.groupBy, this._registry.getObject(object)) : undefined,
+                'condition' in having ? having.condition : undefined,
             );
-            // [#47176] A `having` keeps groups after the statement ordered them,
-            // so the cut is of the kept ones (an empty one filters nothing).
-            const hasHaving = ast.having != null && typeof ast.having === 'object' && Object.keys(ast.having).length > 0;
-            return readAggregateOrderCut(
-                object, drv, orderCut, directive,
-                (cut) => drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, cut)), aggregateOptions),
-                hasHaving ? (groups) => applyHaving(groups, ast.having, havingColumnClasses) : undefined,
-            );
+            return readAggregateOrderCut(object, drv, orderCut, directive, (cut) => (
+                drv.aggregate(object, withBucketZone(withAggregateOrderCutDirective(ast, cut)), aggregateOptions)
+            ));
         }
         // [relation group join] Served only as the driver's own statement:
         // the rows path below cannot join. Each planned related read is

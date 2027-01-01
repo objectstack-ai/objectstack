@@ -1,16 +1,15 @@
 ---
 "@objectstack/objectql": patch
-"@objectstack/metadata-protocol": patch
+"@objectstack/driver-sql": patch
 ---
 
-feat(objectql): a grouped query takes `orderBy`, `offset` and `limit` beside `having`
+feat(objectql,driver-sql): a grouped query takes `orderBy`, `offset` and `limit` beside `having`
 
 Clause-②: yes (widening)
 Metadata-protocol: none
 
-"The top five regions with more than 10,000 in sales" is now one query: `POST /api/v1/data/OBJECT/query` with `groupBy`, `having`, `orderBy` and `limit` answered `400 INVALID_QUERY`, and so did an `offset` beside `having`. The database orders the groups, `having` keeps some of them, and `offset` and `limit` take their part of the kept groups; `total` and `hasMore` count the kept groups.
+"The top five regions with more than 10,000 in sales" is now one query, and one statement in the database: `POST /api/v1/data/OBJECT/query` with `groupBy`, `having`, `orderBy` and `limit` answered `400 INVALID_QUERY`, and so did an `offset` beside `having`. The order, the page, `total` and `hasMore` are of the groups `having` keeps.
 
-- Every condition `having` takes works beside an order, on SQLite, PostgreSQL and MySQL alike: the same filter decides which groups stay.
-- A `limit` alone beside `having` now answers the first groups by the grouped fields, ascending, as it does without `having`, so it agrees with the pages an `offset` reads after it. It answered them as the database gave them before.
-- Each page reads every group the query forms, as a `having` with no order does. Put a condition on the rows in `where`, not in `having`, when it can go there.
-- Unchanged: an order is still refused on a driver or a database server that does not order groups, and on an aggregate computed in the application.
+- It works for a `having` that compares number columns of the row (a count, a sum, an average, the smallest or largest number) with numbers, or tests any column for a value, under `$and`, `$or` and `$not`.
+- Beside any other `having`, such as a condition on text, a date or another column, an `orderBy` or an `offset` is still refused, and the message names the condition. Put a condition on a grouped field in `where`.
+- A `limit` alone beside a `having` of the first kind now answers the first groups by the grouped fields, ascending, as it does without `having`, so it agrees with the pages an `offset` reads after it. It answered them as the database gave them before.

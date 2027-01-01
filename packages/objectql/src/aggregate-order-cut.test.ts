@@ -18,8 +18,8 @@
  * names no column of the aggregated row refused `INVALID_SORT`, naming the
  * columns; every driver and path that is not the driver's own statement
  * refused `INVALID_QUERY` with the driver never asked (the in-memory driver,
- * an unnamed driver, a reference zone bucketed in memory); the cut and the
- * count beside a `having`, which are of the groups it keeps (#47176); and
+ * an unnamed driver, a `having` the statement does not apply, a reference zone
+ * bucketed in memory); a `having` it applies, on the directive (#47176); and
  * rows that come back without the count refused as a fault, never served.
  */
 
@@ -234,52 +234,45 @@ describe('[aggregate order and cut] engine.aggregate — served as the driver\'s
     expect(rec.calls).toEqual([]);
   });
 
-  describe('[#47176] beside a `having`: the driver orders every group, the filter keeps some, and the cut and the count are of the kept', () => {
-    const FIVE = [90, 80, 70, 60, 50].map((revenue, i) => ({ customer: `c${i}`, area: 'west', revenue, n: i, [AGGREGATE_TOTAL_GROUPS_COLUMN]: 5 }));
-    // Keeps c1, c2, c4: the first group of the order is not one of them.
-    const KEEPS_THREE = { ...BY_CUSTOMER, having: { n: { $in: [1, 2, 4] } } };
-    const read = async (request: AggregateOrderCutRequest, query: any = KEEPS_THREE) => {
-      rec.answer(FIVE);
-      const rows = await engine.aggregate(ORDER, { ...query }, withCut(request));
-      return { customers: rows.map((r: any) => r.customer), outcome: request.outcome };
-    };
-    const order = TOP_TWO().orderBy;
-
-    it('the limit counts kept groups, in the driver\'s order, and the total is how many were kept', async () => {
-      expect(await read({ orderBy: order, limit: 2 })).toEqual({ customers: ['c1', 'c2'], outcome: { kind: 'served', totalGroups: 3 } });
-      expect(rec.calls).toHaveLength(1);
-      const directive = rec.calls[0].ast[AGGREGATE_ORDER_CUT_DIRECTIVE];
-      expect(directive.orderBy.map((k: any) => k.column)).toEqual(['revenue', 'customer', 'area']);
-      expect(directive).not.toHaveProperty('limit');
-      expect(directive).not.toHaveProperty('offset');
+  it('[#47176] a having the statement applies rides the directive beside the order, the limit and the offset; the count is the statement\'s', async () => {
+    rec.answer([{ customer: 'c4', area: 'west', revenue: 50, n: 4, [AGGREGATE_TOTAL_GROUPS_COLUMN]: 3 }]);
+    const request: AggregateOrderCutRequest = { ...TOP_TWO(), offset: 2 };
+    const having = { revenue: { $gt: 10 }, area: { $null: false } };
+    expect(await engine.aggregate(ORDER, { ...BY_CUSTOMER, having }, withCut(request))).toEqual([{ customer: 'c4', area: 'west', revenue: 50, n: 4 }]);
+    expect(request.outcome).toEqual({ kind: 'served', totalGroups: 3 });
+    expect(rec.calls).toHaveLength(1);
+    expect(rec.calls[0].ast[AGGREGATE_ORDER_CUT_DIRECTIVE]).toMatchObject({
+      limit: 2,
+      offset: 2,
+      having: {
+        kind: 'and',
+        of: [
+          { kind: 'compare', column: 'revenue', op: '>', value: 10 },
+          { kind: 'not', of: { kind: 'empty', column: 'area' } },
+        ],
+      },
     });
+  });
 
-    it('pages skip kept groups; a page past the last one is empty with the same total, from the one statement', async () => {
-      expect(await read({ orderBy: order, limit: 2, offset: 2 })).toEqual({ customers: ['c4'], outcome: { kind: 'served', totalGroups: 3 } });
-      expect((await read({ orderBy: order, offset: 1 })).customers).toEqual(['c2', 'c4']);
-      rec.calls.length = 0;
-      expect(await read({ orderBy: order, limit: 2, offset: 3 })).toEqual({ customers: [], outcome: { kind: 'served', totalGroups: 3 } });
-      expect(rec.calls).toHaveLength(1);
-    });
+  it('[#47176] a page past the last kept group asks for the first of the kept, under the same having', async () => {
+    rec.answer([]);
+    await engine.aggregate(ORDER, { ...BY_CUSTOMER, having: { revenue: { $gt: 10 } } }, withCut({ ...TOP_TWO(), offset: 9 }));
+    const [page, first] = rec.calls.map((c) => c.ast[AGGREGATE_ORDER_CUT_DIRECTIVE]);
+    expect(first).toMatchObject({ limit: 1, having: page.having });
+    expect(first).not.toHaveProperty('offset');
+  });
 
-    it('a filter that keeps nothing is no group; the group count column is not on the rows', async () => {
-      expect(await read({ orderBy: order, limit: 2 }, { ...BY_CUSTOMER, having: { n: { $gt: 9 } } })).toEqual({ customers: [], outcome: { kind: 'served', totalGroups: 0 } });
-      rec.answer(FIVE);
-      const rows = await engine.aggregate(ORDER, { ...KEEPS_THREE }, withCut({ orderBy: order, limit: 1 }));
-      expect(rows).toEqual([{ customer: 'c1', area: 'west', revenue: 80, n: 1 }]);
-    });
+  it('[#47176] a having the statement does not apply is refused, naming the column: a cut in the statement would cut before it', async () => {
+    const err = await refusalOf(engine.aggregate(ORDER, { ...BY_CUSTOMER, having: { area: 'west' } }, withCut(TOP_TWO())));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_QUERY', status: 400 });
+    expect(err?.message).toMatch(/`having`.*'area'.*`where`/);
+    expect(rec.calls).toEqual([]);
+  });
 
-    it('CONTROL — an empty having filters nothing, so the statement cuts', async () => {
-      rec.answer(FIVE.slice(0, 2));
-      await engine.aggregate(ORDER, { ...BY_CUSTOMER, having: {} }, withCut(TOP_TWO()));
-      expect(rec.calls[0].ast[AGGREGATE_ORDER_CUT_DIRECTIVE].limit).toBe(2);
-    });
-
-    it('rows without the group count are a fault here too: the driver did not order them', async () => {
-      rec.answer([{ customer: 'c1', area: 'west', revenue: 80, n: 1 }]);
-      const err = await refusalOf(engine.aggregate(ORDER, { ...KEEPS_THREE }, withCut(TOP_TWO())));
-      expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INTERNAL_ERROR', status: 500 });
-    });
+  it('CONTROL — an empty having is none', async () => {
+    rec.answer([]);
+    await engine.aggregate(ORDER, { ...BY_CUSTOMER, having: {} }, withCut(TOP_TWO()));
+    expect(rec.calls[0].ast[AGGREGATE_ORDER_CUT_DIRECTIVE]).not.toHaveProperty('having');
   });
 
   it('an aggregate the engine computes in memory (a zone the driver does not bucket) is refused, never sorted in memory', async () => {
@@ -361,8 +354,11 @@ describe('[aggregate order and cut] a declinable request is DECLINED where it ca
     });
   }
 
-  it('an aggregate computed in memory (a zone the driver does not bucket) declines on a compiling driver', async () => {
+  it('a having the statement does not apply, and an aggregate computed in memory (a zone the driver does not bucket), decline on a compiling driver', async () => {
     const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
+    const having = declinable();
+    expect(await engine.aggregate(ORDER, { ...BY_CUSTOMER, having: { area: 'west' } }, withCut(having))).toEqual([]);
+    expect(having.declined?.reason).toMatch(/having/);
     const zoned: AggregateOrderCutRequest = { orderBy: [{ field: 'n', order: 'desc' }], limit: 3, declinable: true };
     expect(await engine.aggregate(ORDER, {
       groupBy: [{ field: 'closed_on', dateGranularity: 'month' }],
