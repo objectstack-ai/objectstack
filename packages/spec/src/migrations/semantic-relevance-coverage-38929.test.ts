@@ -475,6 +475,7 @@ const FIELD = [
   'converted-value-follows-source-field-permission',
   'platform-column-label-duplicate-in-platform-languages',
   'injected-column-field-type-judged',
+  'formula-computed-date-subtraction-refused',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'datetime-arithmetic-without-overload-refused', 'conditional-formula-without-answer-refused', 'day-offset-field-refused',
 ];
 const ARRANGEMENT = [

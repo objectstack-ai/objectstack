@@ -95,6 +95,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
   '19:book-include-question-mark-refused': ['books'],
   '19:book-public-reaches-own-docs-or-names': ['books'],
+  '19:formula-computed-date-subtraction-refused': ['objects', 'objectExtensions'],
   '19:cel-equality-ahead-of-a-mismatch-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:cel-list-equality-refused':

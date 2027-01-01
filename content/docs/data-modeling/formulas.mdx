@@ -595,8 +595,8 @@ and faults, so ask first: `record.due != null && record.due < today()`. Subtract
 it too, from a date or a date from it, and gives a duration, for a condition to compare
 (`today() - coalesce(record.due, record.start) > duration("72h")`); for a field, count
 the days with `daysBetween(coalesce(record.due, record.start), today())`. No field holds a
-duration: where the save does not see that one is the whole value of a field
-(`today() - coalesce(record.due, record.start)`), the field stays empty. String equality
+duration, so the save refuses one that is the whole value of a field, also where the formula
+computes the date (`today() - coalesce(record.due, record.start)`). String equality
 (`record.d == "2026-06-20"`) was always fine. The coercion is deliberately
 narrow — it requires one side to be a real `Date` and the other an ISO-8601
 date/date-time string — so a non-date string compared against a `Date` still

@@ -166,6 +166,102 @@ describe('date subtraction the runtime cannot answer (#28944)', () => {
 });
 
 /**
+ * #47562 — the same two shapes where the formula computes one of the dates. The
+ * check has no type for what `coalesce` answers, so they were accepted as a
+ * formula field and never gave a value.
+ */
+describe('a computed date in a subtraction that is the whole formula (#47562)', () => {
+  const DUE = 'coalesce(record.end_date, record.start_date)';
+  const START = 'coalesce(record.start_date, record.end_date)';
+  // The dates as their text (a read door), as a `Date` (a server-side writer), and with one empty.
+  const ROWS = [
+    SERVED_ROW,
+    { ...SERVED_ROW, start_date: new Date('2026-11-01'), end_date: new Date('2026-11-05'), start_at: new Date('2026-11-01'), end_at: new Date('2026-11-05') },
+    { ...SERVED_ROW, end_date: null },
+    { ...SERVED_ROW, title: 'other', start_date: null },
+  ];
+  /** What each row gives a field: a value, or none (a fault, null, or the `{}` of a duration). */
+  const values = (source: string) => ROWS
+    .map((record) => celEngine.evaluate({ dialect: 'cel', source }, { record, now: new Date('2026-11-09T08:00:00Z') }))
+    .filter((r) => r.ok && r.value !== null && JSON.stringify(r.value) !== '{}');
+
+  const REFUSED: ReadonlyArray<readonly [string, string]> = [
+    [`today() - ${DUE}`, 'date-duration-value'],
+    [`${DUE} - today()`, 'date-duration-value'],
+    [`now() - coalesce(record.start_at, record.start_date)`, 'date-duration-value'],
+    [`${DUE} - ${START}`, 'date-text-arithmetic'],
+    // Through a ternary, an index, a macro's row, a bound name, in any mix.
+    ['today() - (record.title == "t1" ? record.end_date : null)', 'date-duration-value'],
+    [`today() - [${DUE}][0]`, 'date-duration-value'],
+    [`today() - [${DUE}, ${START}].filter(d, d != null)[0]`, 'date-duration-value'],
+    [`[${DUE}].map(d, today() - d)[0]`, 'date-duration-value'],
+    [`cel.bind(d, ${DUE}, today() - d)`, 'date-duration-value'],
+    [`cel.bind(d, ${DUE}, d - ${START})`, 'date-text-arithmetic'],
+    ['today() - coalesce(record.end_date, today())', 'date-duration-value'],
+    // Every branch is one, or empty.
+    [`record.title == "t1" ? today() - ${DUE} : null`, 'date-duration-value'],
+    [`record.title == "t1" ? today() - ${DUE} : today() - record.start_date`, 'date-duration-value'],
+    ['record.start_date == null ? null : today() - record.start_date', 'date-duration-value'],
+    [`(today() - ${DUE}) + duration("1h")`, 'date-duration-value'],
+  ];
+  for (const [source, code] of REFUSED) {
+    it(`refuses \`${source}\` as a formula, and no row gives it a value`, () => {
+      expect(codesOf('value', source)).toEqual([code]);
+      expect(values(source)).toEqual([]);
+    });
+  }
+
+  it('keeps every formula some row gives a value', () => {
+    for (const source of [
+      `daysBetween(${DUE}, today())`,
+      `(today() - ${DUE}).getHours()`,
+      `record.title == "t1" ? today() - ${DUE} : 5`,
+      `record.start_date == null ? "none" : today() - ${DUE}`,
+      'record.start_date == null ? "none" : today() - record.start_date',
+      'record.start_date == null ? 0 : today() - record.start_date',
+      `record.title == "t1" ? 0 : (today() - ${DUE}).getHours()`,
+      `today() - ${DUE} > duration("1h")`,
+      `coalesce(${DUE}, ${START})`,
+      `${DUE} + " to " + ${START}`,
+    ]) {
+      expect(values(source).length, source).toBeGreaterThan(0);
+      expect(codesOf('value', source), source).toEqual([]);
+    }
+    // Two computed texts under a method answer where a writer hands over both as a `Date`.
+    expect(values(`(${DUE} - ${START}).getHours()`)).toHaveLength(1);
+    expect(codesOf('value', `(${DUE} - ${START}).getHours()`)).toEqual([]);
+  });
+
+  it('accepts an operand that need not be a date', () => {
+    for (const source of ['today() - record.amount_or_code', 'today() - coalesce(record.end_date, record.amount_or_code)']) {
+      const r = validateExpression('value', source, {
+        ...RECORD_SCOPE,
+        fields: [...RECORD_SCOPE.fields!, 'amount_or_code'],
+        fieldTypes: { ...RECORD_SCOPE.fieldTypes, amount_or_code: 'select' },
+      });
+      expect(r.errors, source).toEqual([]);
+    }
+  });
+
+  it('a condition that compares the difference stays accepted, of two computed texts too', () => {
+    for (const source of [`today() - ${DUE} > duration("72h")`, `${DUE} - ${START} > duration("72h")`]) {
+      expect(codesOf('predicate', source), source).toEqual([]);
+      expect(codesOf('value', source), source).toEqual([]);
+    }
+    expect(codesOf('predicate', `today() - ${DUE}`)).toEqual([]);
+  });
+
+  it('names a field and daysBetween', () => {
+    const [since] = validateExpression('value', `today() - ${DUE}`, RECORD_SCOPE).errors;
+    expect(since.params).toEqual({ reference: 'record.start_date' });
+    expect(since.message).toMatch(/daysBetween\(a, b\)/);
+    const [span] = validateExpression('value', `${DUE} - ${START}`, RECORD_SCOPE).errors;
+    expect(span.params).toEqual({ operands: 'DateText - DateText', reference: 'record.start_date' });
+    expect(span.message).toMatch(/daysBetween\(a, b\)/);
+  });
+});
+
+/**
  * #32595 — the same split on two more shapes, judged the same way: by the gate
  * and by the evaluator over the row a read door serves.
  *

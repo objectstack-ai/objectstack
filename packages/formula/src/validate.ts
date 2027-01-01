@@ -1268,6 +1268,9 @@ function temporalOperandIssue(
  *    `google.protobuf.Duration` — `today() - record.start_date` — which a field
  *    serialises as `{}`. A predicate that COMPARES a duration
  *    (`today() - record.d > duration('72h')`) evaluates, and is not touched.
+ * Both also where the formula computes one of the dates, as the whole value of
+ * a formula only (`today() - coalesce(record.due_date, record.start_date)`,
+ * {@link wholeValueSpan}, #47562).
  * Runs only when there is something to find: a date field to retype, or a
  * `value` whose computed type is the question.
  *
@@ -1291,7 +1294,9 @@ function dateTextIssue(
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const anyDate = [celFieldTypes, recordRoots].some((types) => types && Object.values(types).includes('timestamp'));
   if (role !== 'value' && !anyDate) return null;
-  const verdict = firstDateTextVerdict(source, celFieldTypes, scope, recordRoots, { throughEquality });
+  const verdict = firstDateTextVerdict(source, celFieldTypes, scope, recordRoots, {
+    throughEquality, wholeValue: role === 'value' && scope === 'record' && flowArm === null,
+  });
   // [#32595] A call the date text cannot take faults that typing too, so it is
   // asked only where the date-text check faulted on something but arithmetic.
   if (!verdict) return dateTextCallIssue(source, celFieldTypes, scope, flowArm, dateOnlyFields, recordRoots, filterCompiled);
