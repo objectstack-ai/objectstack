@@ -18,29 +18,35 @@
  *
  * ## Groups, order and names (epic #39050, rulings D1–D4; #39057)
  *
- * Every entry here names one of the ten group ids of `setup.app.ts` directly,
+ * Every entry here names one of the nine group ids of `setup.app.ts` directly,
  * never a retired id, so none of them draws `nav_contribution_group_renamed`.
  * The order inside a group is the ruled one; where entries contributed by a
  * capability plugin sit between entries of this file, the `priority` of each
  * contribution below leaves them a slot (lower applied first):
  *
- *   group_users_org          100: Company Information first (ruling D3), then
- *                                 Users, Invitations, Teams, Business Units,
+ *   group_users_org          100: Users, Invitations, Teams, Business Units,
  *                                 Organizations
+ *   group_company            50: Company Information first; 100: Branding &
+ *                                 Appearance (service-settings); 200: Language
+ *                                 & Region, the calendars, then the exchange
+ *                                 rates and the units (#47926)
  *   group_access_sharing     100: Access Overview, Positions, Permission
- *                                 Sets; plugin-sharing's entries follow
+ *                                 Sets; plugin-sharing's Sharing Rules follow
  *   group_apps_ai            100: Installed Apps; 101–299 the marketplace and
  *                                 AI entries of other packages; 300: AI Model
  *                                 Service; Connect an AI Assistant after it
- *   group_audit_data         200: after the Audit Log (plugin-audit, 100)
- *   group_company            200: after Branding & Appearance (service-settings)
- *   group_currency_units     100
+ *   group_audit_data         200: after the Audit Log (plugin-audit, 100);
+ *                                 300: Failing Jobs (service-job); then the
+ *                                 logs opened when something went wrong
+ *                                 (#47926): 310: Sharing Details
+ *                                 (plugin-sharing); 320: Delivery Log, then
+ *                                 Notification Events
  *   group_notifications      200: Email / SMS Channel, after Notification
- *                                 Templates; 201–399 Notification Preferences;
- *                                 400: Delivery Log, then Notification Events
+ *                                 Templates; Notification Preferences last
  *   group_login_security     100
- *   group_integrations_dev   100: API Keys, OAuth Applications; 101–499 the
- *                                 plugins' integrations; 500: Public Forms;
+ *   group_integrations_dev   100: API Keys, OAuth Applications, Calendar
+ *                                 Subscriptions; 101–499 the plugins'
+ *                                 integrations; 500: Public Forms;
  *                                 510 and 511: Search Terms and Knowledge Sync
  *                                 Status of the knowledge packages; 520: Data
  *                                 Retention, File Storage (#47491)
@@ -79,12 +85,6 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
     group: 'group_users_org',
     priority: BASE_PRIORITY,
     items: [
-      // Company Information is the first entry of Users & Organization
-      // (epic #39050, ruling D3); the group keeps its name. The organization's
-      // legal identity, registered address and contact (the `company` settings
-      // namespace, tenant scope, read=`setup.access`). No `requiredPermissions`:
-      // the app's base `setup.access` is the manifest's read permission.
-      { id: 'nav_settings_company', type: 'url', label: 'Company Information', url: '/apps/setup/system/settings/company', icon: 'building-2', keywords: ['Company'] },
       // `viewName` names the tenant-wide list (#21960). With no view named,
       // the console opens the object's FIRST declared list view, and
       // `sys_user` used to declare `me` first — a one-row view of the caller —
@@ -235,6 +235,55 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
   },
   {
     app: 'setup',
+    group: 'group_audit_data',
+    // Last in the group, after Failing Jobs (`@objectstack/service-job`, 300)
+    // and Sharing Details (`@objectstack/plugin-sharing`, 310): logs opened
+    // when something went wrong (#47926). The slot carries no gate; each entry
+    // has its own.
+    priority: 320,
+    items: [
+      // What was sent, to whom and whether it arrived: the delivery outbox's
+      // `recent` list, one row per recipient and channel with its status
+      // (`sys_notification_delivery`, `@objectstack/service-messaging`). It
+      // opened the notification EVENT list (`sys_notification`) before, which
+      // carries no recipient, channel or outcome (#39439 item 5).
+      // `requiresObject` hides the entry where the messaging service, which
+      // registers the object, is not mounted. Gated on
+      // `manage_platform_settings`, the gate the retired Diagnostics group gave
+      // it, so it is served to exactly the members it was before.
+      { id: 'nav_notifications', type: 'object', label: 'Delivery Log', objectName: 'sys_notification_delivery', viewName: 'recent', icon: 'bell', requiresObject: 'sys_notification_delivery', requiredPermissions: ['manage_platform_settings'], keywords: ['Notifications'] },
+      // What was emitted: the notification EVENT list (`sys_notification`'s
+      // `recent` list, one row per `emit()`), and the list whose toolbar
+      // carries Send In-App Message, the Setup action an organization
+      // administrator sends an in-app message with (ruling 6810324463 on
+      // #32445; #39439). Delivery Log above answers who each event reached.
+      // Gated on `setup.write`, the capability that action and its door
+      // demand, so the entry is served to exactly the audience the action is
+      // for: organization administrators and the platform administrator.
+      // `manage_platform_settings` would withhold it from the organization
+      // administrator, who holds `setup.write` and is deliberately denied
+      // platform settings. Who reads the rows stays the object grant's call;
+      // who sends stays the door's. `requiresObject` hides the entry where the
+      // messaging service, which registers the object, is not mounted.
+      { id: 'nav_notification_events', type: 'object', label: 'Notification Events', objectName: 'sys_notification', viewName: 'recent', icon: 'bell-ring', requiresObject: 'sys_notification', requiredPermissions: ['setup.write'] },
+    ],
+  },
+  {
+    app: 'setup',
+    group: 'group_company',
+    // Before Branding & Appearance (`@objectstack/service-settings`, 100).
+    priority: 50,
+    items: [
+      // Company Information opens Company Settings (#47926; it opened Users &
+      // Organization before, epic #39050 ruling D3). The organization's legal
+      // identity, registered address and contact (the `company` settings
+      // namespace, tenant scope, read=`setup.access`). No `requiredPermissions`:
+      // the app's base `setup.access` is the manifest's read permission.
+      { id: 'nav_settings_company', type: 'url', label: 'Company Information', url: '/apps/setup/system/settings/company', icon: 'building-2', keywords: ['Company'] },
+    ],
+  },
+  {
+    app: 'setup',
     group: 'group_company',
     // After Branding & Appearance, which `@objectstack/service-settings`
     // contributes with the `branding` namespace — offered only where no
@@ -252,13 +301,6 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // D8 notice. No `requiredPermissions`: the object grant decides.
       { id: 'nav_work_calendars', type: 'object', label: 'Working Calendars', objectName: 'sys_work_calendar', viewName: 'all_calendars', icon: 'calendar-clock' },
       { id: 'nav_work_calendar_exceptions', type: 'object', label: 'Holidays & Workday Swaps', objectName: 'sys_work_calendar_exception', viewName: 'all_exceptions', icon: 'calendar-x', keywords: ['Calendar Exceptions'] },
-    ],
-  },
-  {
-    app: 'setup',
-    group: 'group_currency_units',
-    priority: BASE_PRIORITY,
-    items: [
       // Multi-currency M1-1 (epic #8345): the dated rates from the home
       // currency Language & Region sets. The list page states the rate
       // direction (`EXCHANGE_RATE_DIRECTION`). No `requiredPermissions`: the
@@ -294,38 +336,6 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
   },
   {
     app: 'setup',
-    group: 'group_notifications',
-    // Last in the group, after Notification Preferences.
-    priority: 400,
-    items: [
-      // What was sent, to whom and whether it arrived: the delivery outbox's
-      // `recent` list, one row per recipient and channel with its status
-      // (`sys_notification_delivery`, `@objectstack/service-messaging`). It
-      // opened the notification EVENT list (`sys_notification`) before, which
-      // carries no recipient, channel or outcome (#39439 item 5).
-      // `requiresObject` hides the entry where the messaging service, which
-      // registers the object, is not mounted. Gated on
-      // `manage_platform_settings`, the gate the retired Diagnostics group gave
-      // it, so it is served to exactly the members it was before.
-      { id: 'nav_notifications', type: 'object', label: 'Delivery Log', objectName: 'sys_notification_delivery', viewName: 'recent', icon: 'bell', requiresObject: 'sys_notification_delivery', requiredPermissions: ['manage_platform_settings'], keywords: ['Notifications'] },
-      // What was emitted: the notification EVENT list (`sys_notification`'s
-      // `recent` list, one row per `emit()`), and the list whose toolbar
-      // carries Send In-App Message, the Setup action an organization
-      // administrator sends an in-app message with (ruling 6810324463 on
-      // #32445; #39439). Delivery Log above answers who each event reached.
-      // Gated on `setup.write`, the capability that action and its door
-      // demand, so the entry is served to exactly the audience the action is
-      // for: organization administrators and the platform administrator.
-      // `manage_platform_settings` would withhold it from the organization
-      // administrator, who holds `setup.write` and is deliberately denied
-      // platform settings. Who reads the rows stays the object grant's call;
-      // who sends stays the door's. `requiresObject` hides the entry where the
-      // messaging service, which registers the object, is not mounted.
-      { id: 'nav_notification_events', type: 'object', label: 'Notification Events', objectName: 'sys_notification', viewName: 'recent', icon: 'bell-ring', requiresObject: 'sys_notification', requiredPermissions: ['setup.write'] },
-    ],
-  },
-  {
-    app: 'setup',
     group: 'group_login_security',
     priority: BASE_PRIORITY,
     items: [
@@ -336,10 +346,6 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // `setup.access` read is the app's base permission, and an organization
       // administrator writes it (`setup.write`).
       { id: 'nav_settings_access_policy', type: 'url', label: 'Access policy', url: '/apps/setup/system/settings/access_policy', icon: 'shield-check' },
-      // [#39920] Whether the organization's members may subscribe to calendar
-      // views by private link (the `calendar_feeds` namespace, scope
-      // `tenant`, default on). Gated as the access-policy entry above.
-      { id: 'nav_settings_calendar_feeds', type: 'url', label: 'Calendar subscriptions', url: '/apps/setup/system/settings/calendar_feeds', icon: 'calendar-sync' },
       // The group carries no gate of its own, so this entry carries the
       // `manage_platform_settings` gate the retired Diagnostics group gave it.
       { id: 'nav_sessions', type: 'object', label: 'Sessions', objectName: 'sys_session', viewName: 'all_sessions', icon: 'monitor', requiredPermissions: ['manage_platform_settings'], keywords: ['Active Sessions'] },
@@ -348,13 +354,19 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
   {
     app: 'setup',
     group: 'group_integrations_dev',
-    // The group's own gate is `manage_platform_settings` (`setup.app.ts`).
+    // The slot carries no gate (`setup.app.ts`, #47926), so each entry has its own.
     priority: BASE_PRIORITY,
     items: [
       // `sys_api_key` is an identity object owned by plugin-auth; the entry
       // stays a platform-objects base entry.
       { id: 'nav_api_keys', type: 'object', label: 'API Keys', objectName: 'sys_api_key', viewName: 'all_keys', icon: 'key', requiredPermissions: ['manage_platform_settings'] },
-      { id: 'nav_oauth_apps', type: 'object', label: 'OAuth Applications', objectName: 'sys_oauth_application', viewName: 'all_apps', icon: 'app-window' },
+      { id: 'nav_oauth_apps', type: 'object', label: 'OAuth Applications', objectName: 'sys_oauth_application', viewName: 'all_apps', icon: 'app-window', requiredPermissions: ['manage_platform_settings'] },
+      // [#39920] Whether the organization's members may subscribe to calendar
+      // views by private link (the `calendar_feeds` namespace, scope
+      // `tenant`, default on). An outward channel, like the keys above
+      // (#47926). No `requiredPermissions`: an organization
+      // administrator's own setting, read with the app's base `setup.access`.
+      { id: 'nav_settings_calendar_feeds', type: 'url', label: 'Calendar subscriptions', url: '/apps/setup/system/settings/calendar_feeds', icon: 'calendar-sync' },
       // No `nav_jwks` here (#7544). `sys_jwks` is the environment's JWT SIGNING
       // KEY store (`private_key` — private key material), and it declares
       // `enable.apiEnabled: false` / `apiMethods: []`, so the generic data API

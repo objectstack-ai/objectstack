@@ -525,7 +525,7 @@ export class ExchangeRateMissingError extends Error {
         + `and is converted into the home currency ${homeCurrency} at the rate in force on its document date `
         + `('${entry.rateDateField}' = ${date}), and no exchange rate for ${currency} has an effective date on or `
         + `before ${date}. The row was not written. Add an exchange rate for ${currency} effective on or before `
-        + `${date} (Setup → Currency & Units → Exchange Rates; a rate states how many ${currency} one ${homeCurrency} buys), then write `
+        + `${date} (Setup → Company Settings → Exchange Rates; a rate states how many ${currency} one ${homeCurrency} buys), then write `
         + `again. A missing rate is never replaced by 1, by a later rate, or by an empty home amount.`,
     );
     this.name = 'ExchangeRateMissingError';

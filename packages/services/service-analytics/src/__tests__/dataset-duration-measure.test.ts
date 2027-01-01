@@ -39,6 +39,7 @@ import { AnalyticsServicePlugin } from '../plugin.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const OBJECT = 'os25778_ticket';
+const PERSON = 'os25778_person';
 
 const TICKET = {
   name: OBJECT,
@@ -50,8 +51,22 @@ const TICKET = {
     resolved_at: { name: 'resolved_at', type: 'datetime' as const },
     due_on: { name: 'due_on', type: 'date' as const },
     effort: { name: 'effort', type: 'number' as const },
+    assignee: { name: 'assignee', type: 'lookup' as const, reference: PERSON },
   },
 };
+
+/** [#47749] Who works on a ticket. A group by their department walks the join. */
+const PERSON_OBJECT = {
+  name: PERSON,
+  label: 'Duration measure person',
+  fields: {
+    name: { name: 'name', type: 'text' as const },
+    department: { name: 'department', type: 'text' as const },
+  },
+};
+const DEPARTMENT_OF: Readonly<Record<string, string>> = { p1: 'east', p2: 'west' };
+/** Three tickets each, and one nobody works on. */
+const ASSIGNEE_OF: Readonly<Record<string, string>> = { t1: 'p1', t2: 'p2', t3: 'p1', t4: 'p2', t5: 'p1', t6: 'p2' };
 
 interface Row {
   id: string;
@@ -117,6 +132,14 @@ const DATASET: Dataset = DatasetSchema.parse({
   ],
 });
 
+/** [#47749] The same measures, in a dataset that includes the person. */
+const BY_PERSON: Dataset = DatasetSchema.parse({
+  ...DATASET,
+  name: 'os25778_resolution_by_person',
+  include: ['assignee'],
+  dimensions: [...DATASET.dimensions, { name: 'department', field: 'assignee.department', type: 'string' }],
+});
+
 const DURATION_MEASURES = ['avg_hours', 'total_seconds', 'fastest_minutes', 'slowest_days'] as const;
 
 function expected(g: string): Record<(typeof DURATION_MEASURES)[number] | 'high_avg_hours', number | null> {
@@ -164,7 +187,7 @@ for (const cell of CELLS) {
       const services: Partial<Record<'native' | 'objectql', AnalyticsService>> = {};
 
       const dropTable = async () => {
-        if (cell.id === 'pg') await driver?.execute(`drop table if exists ${OBJECT}`).catch(() => {});
+        if (cell.id === 'pg') for (const table of [OBJECT, PERSON]) await driver?.execute(`drop table if exists ${table}`).catch(() => {});
       };
 
       const counted = async <T>(run: () => Promise<T>) => {
@@ -179,10 +202,12 @@ for (const cell of CELLS) {
         engine = new ObjectQL({ logger: quiet } as any);
         engine.registerDriver(driver, true);
         await engine.init();
+        engine.registry.registerObject(PERSON_OBJECT as any);
         engine.registry.registerObject(TICKET as any);
         await engine.syncSchemas();
         await installDefaultOrganization(engine);
-        for (const row of ROWS) await engine.insert(OBJECT, { ...row } as any);
+        for (const [id, department] of Object.entries(DEPARTMENT_OF)) await engine.insert(PERSON, { id, name: id, department } as any);
+        for (const row of ROWS) await engine.insert(OBJECT, { ...row, assignee: ASSIGNEE_OF[row.id] ?? null } as any);
 
         const realExecute = (engine as any).execute.bind(engine);
         (engine as any).execute = (sql: unknown, opts?: { object?: string }) => {
@@ -341,6 +366,38 @@ for (const cell of CELLS) {
           expect(run.error?.message).toContain(`declares as \`${type}\``);
           expect(run.rawSql + run.aggregate).toBe(0);
         }
+      });
+
+      // Last in the cell: it registers a middleware on the person's object.
+      it('[#47749] a dataset that includes a person answers by their department, and a gate on the person counts only where the query reads them', async () => {
+        const ask = (selection: object) => counted(() => services.native!.queryDataset(BY_PERSON, { measures: [...DURATION_MEASURES], ...selection } as any));
+        const expectRow = (row: Answer, rows: readonly Row[], label: string) => {
+          expect(row.avg_hours, `${label} avg_hours`).toBe(aggregate(rows, 'avg', 'hours'));
+          expect(row.total_seconds, `${label} total_seconds`).toBe(aggregate(rows, 'sum', 'seconds'));
+          expect(row.fastest_minutes, `${label} fastest_minutes`).toBe(aggregate(rows, 'min', 'minutes'));
+          expect(row.slowest_days, `${label} slowest_days`).toBe(aggregate(rows, 'max', 'days'));
+        };
+
+        const grouped = await ask({ dimensions: ['department'] });
+        expect(grouped.error, grouped.error?.message).toBeUndefined();
+        expect([grouped.rawSql, grouped.aggregate]).toEqual([1, 0]);
+        const answers = new Map((grouped.value!.rows as Answer[]).map((row) => [row.department ?? null, row]));
+        expect(answers.size).toBe(3);
+        for (const department of ['east', 'west', null]) {
+          expectRow(answers.get(department)!, ROWS.filter((r) => (DEPARTMENT_OF[ASSIGNEE_OF[r.id] ?? ''] ?? null) === department), String(department));
+        }
+
+        // A middleware that names the person: a gate, as far as the SQL path knows.
+        engine.registerMiddleware(async (_ctx: unknown, next: () => Promise<void>) => next(), { object: PERSON } as any);
+        const unused = await ask({});
+        expect(unused.error, unused.error?.message).toBeUndefined();
+        expect([unused.rawSql, unused.aggregate]).toEqual([1, 0]);
+        expectRow(unused.value!.rows[0] as Answer, ROWS, 'all');
+        expect(reads.statements[reads.statements.length - 1], 'the statement reads no person').not.toContain(PERSON);
+
+        const gated = await ask({ dimensions: ['department'] });
+        expect(gated.error).toMatchObject({ code: 'INVALID_FIELD', status: 400 });
+        expect([gated.rawSql, gated.aggregate], 'nothing runs').toEqual([0, 0]);
       });
     },
   );
