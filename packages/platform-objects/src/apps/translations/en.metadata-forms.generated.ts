@@ -5097,7 +5097,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       optionalTools: {
         label: "Optional Tools",
-        helpText: "Tools from the list above that this skill can do without. Over MCP the skill is still offered where they are missing, so the instructions should say what to do then"
+        helpText: "Entries of the list above that this skill can do without. An MCP connection that lacks one is still offered the skill, so the instructions should say what to do without it"
       },
       context: {
         label: "Context",

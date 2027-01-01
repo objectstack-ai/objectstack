@@ -2,7 +2,8 @@
 '@objectstack/spec': minor
 '@objectstack/mcp': minor
 '@objectstack/lint': minor
-'@objectstack/platform-objects': minor
+'@objectstack/platform-objects': patch
+'@object-ui/app-shell': patch
 ---
 
 A skill can mark a bound tool as one it can do without, so an MCP connection that lacks it is still offered the skill.

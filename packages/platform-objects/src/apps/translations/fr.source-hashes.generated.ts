@@ -115,8 +115,6 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.skill.fields.active.label": "eee107cf4e466779",
   "metadataForms.skill.fields.description.label": "779a4342c8eb6707",
   "metadataForms.skill.fields.instructions.label": "ed1cc73e669573d0",
-  "metadataForms.skill.fields.optionalTools.helpText": "bf805fbe50a25309",
-  "metadataForms.skill.fields.optionalTools.label": "f6f19078ea54f3f4",
   "metadataForms.skill.fields.surface.label": "5f41277948ff2598",
   "metadataForms.tool.fields.description.label": "779a4342c8eb6707",
   "metadataForms.view.fields.addRecord.position.label": "9a24c02e441eb0b4",

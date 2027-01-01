@@ -80,8 +80,6 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.sharing_rule.fields.sharedWith.type.options.position": "9a24c02e441eb0b4",
   "metadataForms.sharing_rule.fields.sharedWith.type.options.team": "42b87165ac826b2b",
   "metadataForms.skill.fields.name.label": "5274417ff1ccaf01",
-  "metadataForms.skill.fields.optionalTools.helpText": "bf805fbe50a25309",
-  "metadataForms.skill.fields.optionalTools.label": "f6f19078ea54f3f4",
   "metadataForms.tool.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.tool.sections.schemas.label": "e288a14c24f0afe7",
   "metadataForms.translation.fields.name.label": "5274417ff1ccaf01",
