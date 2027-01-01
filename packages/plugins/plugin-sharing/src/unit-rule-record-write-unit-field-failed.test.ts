@@ -23,6 +23,11 @@ import { DATABASES, DECLARED, declaredRule, RULE, type UnitDatabaseOptions } fro
 const SHORT_MS = 300;
 /** The bound of twelve writes that are to share one: far enough from twelve of them for a slow machine. */
 const ONCE_MS = 1_000;
+/** The bound of a rule write that is to have the lock: more than a slow machine needs, and less than the time a case may take. */
+const STREAM_MS = 10_000;
+/** MySQL ended a deadlock by stopping this write. A wait for a lock that timed out is `LOCK_CONFLICT` too, and is none. */
+const stoppedByADeadlock = (error: unknown) =>
+  (error as { code?: unknown }).code === 'LOCK_CONFLICT' && (error as { cause?: { code?: unknown } }).cause?.code === 'ER_LOCK_DEADLOCK';
 const SETTLE_FAILED = `a save of '${DEAL}' is stored`;
 // A lock waits at least a whole second on MySQL, and a case here asks for several.
 vi.setConfig({ testTimeout: 30_000 });
@@ -280,15 +285,30 @@ for (const database of DATABASES) {
       });
 
       it.runIf(onRows)('has the lock within its bound under a constant stream of updates', async () => {
-        await begin();
+        await begin(STREAM_MS);
         let going = true;
         const stream = [0, 1].map(async (i) => {
-          for (let n = 0; going; n += 1) await t.byOther.update(`d0000${i}`, { unit_id: n % 2 ? EAST : SOUTH });
+          for (let n = 0; going;) {
+            try {
+              await t.byOther.update(`d0000${i}`, { unit_id: n % 2 ? EAST : SOUTH });
+              n += 1;
+            } catch (error) {
+              // Two saves whose grants are neighbours in the unique index can stop each other on MySQL. That one is sent
+              // again, as its caller would. ⛔ No other refusal is, and never the write of the rule.
+              if (!stoppedByADeadlock(error)) throw error;
+            }
+          }
         });
-        await pause(REACHES_THE_LOCK_MS);
-        await t.by.rule({ active: false });
-        going = false;
-        await Promise.all(stream);
+        // Asked at once: a save that fails while the rule is written is an answer of the case, not an unhandled rejection.
+        const ended = Promise.allSettled(stream);
+        try {
+          await pause(REACHES_THE_LOCK_MS);
+          await t.by.rule({ active: false });
+        } finally {
+          going = false;
+          await ended;
+        }
+        expect((await ended).filter(({ status }) => status === 'rejected')).toEqual([]);
         expect(await t.shared()).toEqual([]);
       });
     });
