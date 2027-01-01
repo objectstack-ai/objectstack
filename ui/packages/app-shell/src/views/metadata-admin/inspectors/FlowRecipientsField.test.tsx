@@ -249,10 +249,10 @@ describe('objectui#11788 — the picker', () => {
       expect(row(0).textContent).not.toMatch(/approver/);
       expect(pick.dataset.object).toBe('sys_queue');
       await userEvent.click(within(within(row(0)).getByTestId('two-source-pick')).getByRole('combobox'));
-      expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
         expect.stringContaining('Lead intake'),
         expect.stringContaining('VIP desk'),
-      ]);
+      ]));
       await userEvent.click(screen.getByRole('option', { name: /VIP desk/ }));
       expect(last()).toEqual(['queue:vip_desk']);
       expect(notifyAccepts(last())).toBe(true);
