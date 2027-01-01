@@ -57,6 +57,9 @@
  *            message as `hotLoadError` — in the ledger, loaded at the next
  *            restart.
  *
+ *          [#46064] A menu entry the save door refuses is refused here in both
+ *          modes, `422 INVALID_METADATA`, before any write (step 1c-navigation).
+ *
  *          `installMode: 'managed' | 'unmanaged'` (ADR-0131 D6; absent means
  *          `managed`, the key parsed against `InstallModeSchema`) chooses
  *          HOW the package is installed, on either source:
@@ -379,6 +382,7 @@ import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
+import { captureInstallFlowAddresses } from './marketplace-install-flow-addresses.js';
 import { bodyDeclarations, copiedDeclarations, itemDeclarations, uniqueRuleAdvisories } from './marketplace-install-unique-rules.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
@@ -475,6 +479,8 @@ import {
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+// [#46064] The menus of the install, judged as the save door judges them (step 1c-navigation).
+import { navigationInstallRefusalError, navigationInstallRefusals } from './marketplace-install-navigation-refusal.js';
 // [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
 import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
@@ -1353,7 +1359,7 @@ interface UnrunnableCode {
      * this deployment's walled tenancy posture (`collectPullJobsWithoutOrganization`); absent when none owes one.
      */
     pullsWithoutOrganization?: string;
-    hooks: ReadonlyArray<{ name: string; handler?: string }>;
+    hooks: ReadonlyArray<{ name: string; handler?: string; bodyRefusal?: string }>;
 }
 
 /** `'name' (handler 'fn')` / `'name' (no handler)`, comma-joined. */
@@ -1368,8 +1374,8 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * one clause per kind — a job name two enabled jobs share, a job with no
  * `body`, a job whose `body` the declaration refuses, a job whose `pull` does
  * not bind, a pull job that declares no organization where the tenancy posture
- * requires one, a hook with no `body` — in one answer, so the author fixes them all
- * in one pass. Each names the item and the function its `handler` declares (or
+ * requires one, a hook with no `body`, a hook whose `body` does not bind — in one
+ * answer, so the author fixes them all in one pass. Each names the item and the function its `handler` declares (or
  * the refusal of its `body` or its `pull`); a shared name is named by the
  * binder's own refusal of it, quoted whole, so its jobs and their holders are
  * the words the bind would have logged.
@@ -1428,15 +1434,28 @@ function describeUnrunnable(manifestId: string, what: UnrunnableCode): string {
         // The runtime's sentence whole: the boot refuses the same package in the same words.
         clauses.push(what.pullsWithoutOrganization);
     }
-    if (what.hooks.length > 0) {
-        const one = what.hooks.length === 1;
+    const hooksWithoutBody = what.hooks.filter((h) => h.bodyRefusal === undefined);
+    const hooksWithBadBody = what.hooks.filter((h) => h.bodyRefusal !== undefined);
+    if (hooksWithoutBody.length > 0) {
+        const one = hooksWithoutBody.length === 1;
         clauses.push(
-            `${one ? 'its hook' : `${what.hooks.length} of its hooks`} ${describeNamedHandlers(what.hooks)} `
+            `${one ? 'its hook' : `${hooksWithoutBody.length} of its hooks`} ${describeNamedHandlers(hooksWithoutBody)} `
             + `${one ? 'has' : 'have'} no \`body\`, so this install door cannot run ${one ? 'it' : 'them'}. `
             + "A hook's `handler` names a function, which is code: it travels in the artifact's runtime module, never in "
             + "the package JSON this door installs, so this door can never bind it to the package's own code. "
             + 'Give the hook a `body` (sandboxed JS, the form actions and jobs use, which travels with the package and '
             + 'runs on every door), or boot the artifact with `os start --artifact`, which loads its runtime module.',
+        );
+    }
+    if (hooksWithBadBody.length > 0) {
+        const one = hooksWithBadBody.length === 1;
+        const list = hooksWithBadBody.map((h) => `'${h.name}' (${h.bodyRefusal})`).join('; ');
+        clauses.push(
+            `${one ? 'its hook' : `${hooksWithBadBody.length} of its hooks`} ${list} `
+            + `${one ? 'has' : 'have'} a \`body\` that does not bind, so this install door cannot run ${one ? 'it' : 'them'}: `
+            + 'the hook would be installed and never fire. Correct the hook as the refusal says; `os validate` reports '
+            + 'the same. If the package was exported and the `source` is missing, export it again as a user who may '
+            + 'read the code of its hooks.',
         );
     }
     return `Package ${manifestId} was not installed: ${clauses.map((c, i) => (i === 0 ? c : capitalize(c))).join(' ')}`;
@@ -3897,6 +3916,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
         }
 
+        // 1c-navigation. [#46064] A menu entry the save door refuses is
+        //     refused here, in both modes, with that door's code and finding:
+        //     see `marketplace-install-navigation-refusal.ts`.
+        {
+            const error = navigationInstallRefusalError(
+                manifestId, navigationInstallRefusals(converted, { contributions: installMode !== 'unmanaged' }),
+            );
+            if (error !== undefined) return c.json({ success: false, error }, 422);
+        }
+
         // 1c-external-scope. [ADR-0015 §10, #44522] ⭐ UNDER A WALLED POSTURE
         //     AN EXTERNAL OBJECT STATES ITS ORGANIZATION SCOPE, judged where the
         //     steps above are and for the same reason: before the manifest
@@ -3970,6 +3999,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //         not declare, one with no `connectorSource`): judged by the
         //         binder's own `judgeJobPull` — it used to install and never be
         //         scheduled.
+        //     …and a hook whose `body` does not bind (no `source`, as in an
+        //     export by someone who may not read it, or a target or a grant the
+        //     bind refuses), judged by the bind's own `judgeHookBody` — it used
+        //     to install and never fire.
         //     [#32572, ADR-0150 D3] …and a job name two or more ENABLED jobs
         //     share: the binder refuses the name at bind (the job service keys
         //     a job by its name and would keep only the later), schedules none
@@ -3997,7 +4030,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     gated, for the id gate's reason: an entry an older build installed
         //     still rehydrates — its unrunnable job is reported, not run (an
         //     unbindable `pull` is warned by the binder and NOT scheduled), and
-        //     its hook with no `body` is warned and NOT bound
+        //     its hook with no `body`, or one that does not bind, is logged and NOT bound
         //     ({@link bindArtifactHandlers}).
         //     [#34574] The binder's judgements read every package body of a
         //     composed bundle through the artifact resolver, so over a runtime
@@ -4582,6 +4615,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { storedExpressionEngine = ctx.getService('objectql'); } catch { /* no data engine: nothing to fill */ }
         const storedExpressionCaptures = captureInstallStoredExpressions(storedExpressionEngine, converted);
 
+        // 2h. [#44414] Which flows answer at their bare address before the register.
+        const endedFlowAddresses = captureInstallFlowAddresses(ctx, c, manifestId);
+
         this.installProgress.mark(c, 'register');
         // 3. Hot-register FIRST so a malformed inline manifest fails the
         //    install loudly rather than persisting a broken record that
@@ -4825,6 +4861,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // A hot load that failed synced no schema: nothing was built, so there is nothing to name.
             ...(hotLoadError === undefined ? await uniqueRuleAdvisories(ctx, manifestId, bodyDeclarations(converted)) : []),
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
+            ...endedFlowAddresses(),
         ];
 
         // 8. [ADR-0090 D5] The package's `isDefault` permission sets still
@@ -5192,7 +5229,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         if (problem.kind === 'read') failedReads.push(`${problem.object}: ${problem.detail}`);
                     },
                 });
-                if (match.rows.length > 0) present.add(entry.manifestId);
+                if (match.rows.length + match.unclear.length > 0) present.add(entry.manifestId);
                 else if (failedReads.length > 0) unread(entry.manifestId, failedReads.join('; '));
             } catch (err: any) {
                 unread(entry.manifestId, String(err?.message ?? err));
@@ -7445,6 +7482,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // 5. Every item, through the save door. A refusal here came after a
         //    clean check: two items of the body conflict, something changed in
         //    between, or the store failed. What was written is put back.
+        const endedFlowAddresses = captureInstallFlowAddresses(ctx, c, manifestId);
         const written: Array<{ type: string; name: string }> = [];
         const emptied = new Map<string, string | undefined>();
         const planned = plannedObjectsOf(items);
@@ -7515,7 +7553,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
-        const advisories = await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items));
+        const advisories = [...await uniqueRuleAdvisories(ctx, manifestId, itemDeclarations(items)), ...endedFlowAddresses()];
         return c.json({
             success: true,
             data: {
@@ -9277,8 +9315,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *   - [ADR-0153 D8] the enabled pull jobs that declare no `organization`
      *     under a walled tenancy posture (`collectPullJobsWithoutOrganization`),
      *     judged whatever the scheduled-work switch says;
-     *   - the hooks with no `body` (`collectHooksWithoutBody`, the judgement the
-     *     binder withholds by on this door's rehydrate).
+     *   - the hooks with no `body`, or with a `body` that does not bind
+     *     (`collectHooksWithoutBody`, which judges presence as the binder
+     *     withholds by on this door's rehydrate, and a body by the judgement the
+     *     body runner binds by).
      *
      * Every judgement is the runtime binder's own, so the door and the binder
      * cannot disagree about what this door can run. A runtime that predates a
@@ -9324,7 +9364,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!collectHooks) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] this runtime has no collectHooksWithoutBody — the hooks of ${manifestId} are not judged, `
-                + 'so a hook with no `body` installs. Upgrade @objectstack/runtime alongside @objectstack/cloud-connection.',
+                + 'so a hook with no runnable `body` installs. Upgrade @objectstack/runtime alongside @objectstack/cloud-connection.',
             );
         }
         return {
@@ -9839,7 +9879,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const locales: string[] = [];
             for (const [locale, sets] of byLocale) {
                 const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
-                if (match.rows.length > 0) locales.push(locale);
+                if (match.rows.length + match.unclear.length > 0) locales.push(locale);
             }
             return { count, locales, ...(kept ? { kept } : {}) };
         } catch (err: any) {

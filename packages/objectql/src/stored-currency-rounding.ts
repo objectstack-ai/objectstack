@@ -96,7 +96,7 @@ export async function currencyDigitsOver(
   if (sources.length === 0) return undefined;
   const home = new Map<string | undefined, string | undefined>();
   if (sources.some(({ mode }) => mode === 'organization')) {
-    for (const id of new Set(records.map(organizationOf))) home.set(id, await serving.homeCurrency(id));
+    for (const id of new Set(records.map(organizationOf))) home.set(id, await (serving.currencyToRound ?? serving.homeCurrency)(id));
   }
   const followed = sources.flatMap((source) => (source.mode === 'record' && source.path ? [source] : []));
   const follow = await followParentCurrencyCodes(followed, records, serving.parentRows);

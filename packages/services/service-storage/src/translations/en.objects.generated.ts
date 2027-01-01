@@ -59,7 +59,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "System File",
     pluralLabel: "System Files",
-    description: "Storage service file metadata (fileId ↔ key mapping)",
+    description: "Files the storage service keeps: the details of each file and where its content is stored.",
     fields: {
       id: {
         label: "File ID"

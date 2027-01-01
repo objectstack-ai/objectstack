@@ -13,7 +13,7 @@ ObjectStack is organized into package manifests across multiple categories. This
 | **Core runtime** | 9 | `spec`, `core`, `runtime`, `types`, `metadata`, `objectql`, `rest`, `formula`, `platform-objects` |
 | **Client / DX** | 4 | `client`, `client-react`, `cli`, `create-objectstack` |
 | **Framework adapters** | 1 | `hono` (other frameworks: build a thin adapter on `HttpDispatcher` — see below) |
-| **Drivers** | 5 | `driver-memory`, `driver-sql`, `driver-sqlite-wasm`, `driver-mongodb`, `driver-turso` |
+| **Drivers** | 3 | `driver-sql`, `driver-sqlite-wasm`, `driver-turso` |
 | **Plugins** | 18 | `plugin-auth`, `plugin-security`, `plugin-audit`, `plugin-approvals`, `plugin-sharing`, `plugin-email`, `plugin-webhooks`, `plugin-hono-server`, `plugin-dev`, `plugin-pinyin-search`, `mcp`, trigger plugins (`trigger-api`, `trigger-record-change`, `trigger-schedule`), and knowledge/embedder plugins (`knowledge-memory`, `knowledge-pgvector`, `knowledge-turso`, `embedder-openai`) |
 | **Platform services** | 19 | `service-analytics`, `service-automation`, `service-cache`, `service-cluster`, `service-cluster-redis`, `service-datasource`, `service-i18n`, `service-job`, `service-knowledge`, `service-messaging`, `service-package`, `service-print`, `service-push`, `service-queue`, `service-realtime`, `service-record-context`, `service-settings`, `service-sms`, `service-storage` |
 
@@ -138,17 +138,8 @@ import { useQuery, useMutation } from '@objectstack/client-react';
 
 ## Data Drivers
 
-### @objectstack/driver-memory
-
-**In-Memory Driver** — Ephemeral storage for development and testing.
-
-- **Purpose**: Fast in-memory data storage with full ObjectQL support
-- **When to use**: Development, testing, demos (data is lost on restart)
-- **README**: [View README](https://github.com/objectstack-ai/objectstack/blob/main/packages/drivers/driver-memory/README.md)
-
-```typescript
-import { InMemoryDriver } from '@objectstack/driver-memory';
-```
+`@objectstack/driver-mongodb` and `@objectstack/driver-memory` are removed in 19.2: see
+[what to use instead](/docs/data-modeling/drivers#mongodb-and-the-in-memory-driver).
 
 ### @objectstack/driver-sql
 
@@ -182,15 +173,6 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 const driver = new SqliteWasmDriver({ filename: ':memory:' });
 ```
 
-### @objectstack/driver-mongodb
-
-**MongoDB Driver** — Document-oriented storage backend.
-
-- **Purpose**: Native MongoDB driver for ObjectQL with document-flavored objects
-- **When to use**: Existing MongoDB infrastructure, document-shaped data — **single-tenant deployments only**
-- **Not supported**: row-level tenant isolation. The driver refuses to boot when the tenancy posture is not `single` — see [Drivers → Multi-tenancy](/docs/data-modeling/drivers#multi-tenancy-not-supported)
-- **README**: [View README](https://github.com/objectstack-ai/objectstack/blob/main/packages/drivers/driver-mongodb/README.md)
-
 ### @objectstack/driver-turso
 
 **Turso / libSQL Driver** — Edge-first SQLite with embedded replicas and a remote transport.
@@ -213,7 +195,7 @@ All services implement contracts from `@objectstack/spec/contracts` and are kern
 
 ### @objectstack/service-analytics
 
-**Analytics Service** — Multi-driver analytics with built-in NativeSQL and ObjectQL strategies (the lowest-priority `InMemoryStrategy` is not built in — it ships in `@objectstack/driver-memory`).
+**Analytics Service** — Multi-driver analytics with built-in NativeSQL and ObjectQL strategies.
 
 - **Features**: Aggregations (measures/dimensions), time dimensions with granularity, dashboard/report widget queries
 - **When to use**: Business intelligence, reporting, metrics dashboards

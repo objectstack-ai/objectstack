@@ -139,8 +139,8 @@ export const ChartTypeSchema = lazySchema(() => z.enum([
   // per-series type — and had to carry `combo` in a local fork of this list.
   'combo',
 
-  // Performance (single value — metric/kpi render a number; gauge/solid-gauge/
-  // bullet are honest single-value variants pending a real dial/target renderer)
+  // Performance (single value — the console draws each of the five as one plain
+  // number tile: no dial, no target band)
   'gauge',
   'solid-gauge',
   'metric',
@@ -176,9 +176,10 @@ export const ChartTypeSchema = lazySchema(() => z.enum([
 // without multiplying the taxonomy. The renderer honors it (objectui#2880);
 // before that it did not, which is why they once sat in the list above.
 //
-// `metric`/`kpi` are kept as honest single-value synonyms; `gauge`/
-// `solid-gauge`/`bullet` render a value today and gain a dial when a gauge
-// renderer lands.
+// `metric`/`kpi`/`gauge`/`solid-gauge`/`bullet` are single-value synonyms: the
+// console draws each as the same plain number tile, with no dial and no target
+// band. `gauge`/`solid-gauge`/`bullet` stay accepted so a stored dashboard that
+// uses one still loads; write `metric` or `kpi` for a single value.
 
 export type ChartType = z.input<typeof ChartTypeSchema>;
 

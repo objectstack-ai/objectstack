@@ -1568,7 +1568,7 @@ const ja = {
     related: "関連",
     relatedRecords: "{{count}} 件のレコード",
     relatedRecordOne: "{{count}} 件のレコード",
-    noRelatedRecords: "関連レコードが見つかりません",
+    noRelatedRecords: "表示できるレコードがありません",
     loading: "読み込み中…",
     copyToClipboard: "クリップボードにコピー",
     copied: "コピーしました！",
@@ -4507,7 +4507,7 @@ const ja = {
     yourApps: "あなたのアプリ",
     showMoreApps: "もっと見る",
     showLess: "折りたたむ",
-    continueEmpty: "開いた項目がここに表示されます。",
+    continueEmpty: "開いたレコードがここに表示されます。",
     // objectui#12602 — Home's "My work" section: its heading, the link to the
     // full inbox, each column's title, "view all" link and empty line.
     myWork: {
@@ -4782,6 +4782,7 @@ const ja = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "このレコードを削除してもよろしいですか？",
     restoredNamed: "{{label}}「{{name}}」を復元しました",
+    restoredEmptied: "削除されたレコードへのリンクを次の項目から外しました: {{fields}}。",
     restoreSuccess: "{{label}} を復元しました",
     restoreFailed: "{{label}} の復元に失敗しました",
     deleteConfirmTitle: "{{label}}「{{name}}」を削除しますか？",
@@ -5561,42 +5562,6 @@ const ja = {
       contactSalesCta: "営業に問い合わせる",
     },
   },
-  cloudConnection: {
-    checking: "接続を確認しています…",
-    retry: "再試行",
-    errors: {
-      expired: "承認される前にリクエストの有効期限が切れました。もう一度やり直してください。",
-      accessDenied: "接続リクエストは拒否されました。もう一度やり直してください。",
-      bindFailed: "バインドに失敗しました。",
-      deviceCodeFailed: "デバイスコードのリクエストに失敗しました。",
-    },
-    waiting: {
-      popupOpened: "今開いたウィンドウで接続を承認してください。このページは自動的に更新されます。",
-      polling: "クラウドコンソールでの承認を待っています…",
-      openApproval: "承認ページを開く",
-      copy: "コピー",
-      copied: "コピーしました",
-      codePrefilled: "承認ページにはコードが自動入力されています。",
-      openItHere: "ウィンドウが表示されませんか？ こちらから開く",
-      cancel: "キャンセル",
-    },
-    bound: {
-      title: "ObjectOS Cloud に接続済み",
-      runtime: "ランタイム",
-      organization: "組織",
-      approvedBy: "承認者",
-      runtimeId: "ランタイム ID",
-      environment: "システム",
-      since: "接続日時",
-      privatePackages: "組織のプライベートパッケージが、マーケットプレイスの「自分の組織」に表示されるようになりました。",
-      disconnect: "接続を解除",
-    },
-    unbound: {
-      title: "未接続",
-      body: "このランタイムはコントロールプレーンに接続されていません。「接続」を押すと新しいウィンドウでクラウドアカウントが開き、ワンクリックで接続を承認できます。ID や認証情報をこのページに入力する必要はありません。",
-      connect: "接続",
-    },
-  },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace
   // (`../namespaces/marketplace/ja.ts`), fetched when a marketplace page
   // mounts. What stays here is read by a page outside the marketplace route:
@@ -6371,7 +6336,7 @@ const ja = {
     alreadySubmitted: '前回の送信は完了しています。フローはこのステップに進みました。',
     noLongerWaiting: 'このステップはすでに処理された可能性があります。ダイアログを閉じ、レコードを確認してから再試行してください。',
     answerNotUsed: 'フローは続行されましたが、ここで入力した内容は使用されませんでした。',
-    recordsNotCreated: '作成されなかったレコード: {{total}} 件中 {{refused}} 件',
+    recordsNotCreated: '作成されなかったレコード ({{object}}): {{total}} 件中 {{refused}} 件',
     firstRefusedRecord: '最初の 1 件の理由: {{reason}}',
     savedRecordHidden: 'レコードは保存されましたが、閲覧する権限がないため、フローを続行できません。管理者にお問い合わせください。',
     invalidScreenInput: 'このステップの一部の値が受け付けられませんでした。確認してから再試行してください。',

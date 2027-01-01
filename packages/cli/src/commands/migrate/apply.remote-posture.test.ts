@@ -184,7 +184,7 @@ describe('plan and apply boot with the skip-schema-sync posture, identically', (
     expect(boot.mock.calls[0]![0]).toEqual(expect.objectContaining({ ...POSTURE, ...COMPOSITION, readOnlyProbe: true }));
   }, CASE_TIMEOUT_MS);
 
-  it('the apply boot — and it differs from the plan\'s only by the read-only probe', async () => {
+  it('the apply boot — and it differs from the plan\'s only by what it does with a missing local file', async () => {
     await run(MigrateApply, ['--yes', '--json']);
     await run(MigratePlan, ['--json']);
     expect(boot).toHaveBeenCalledTimes(2);
@@ -192,7 +192,10 @@ describe('plan and apply boot with the skip-schema-sync posture, identically', (
     expect(applyOpts).toEqual(expect.objectContaining({ ...POSTURE, ...COMPOSITION }));
     const { readOnlyProbe, ...planRest } = planOpts;
     expect(readOnlyProbe).toBe(true);
-    expect(applyOpts).toEqual(planRest);
+    // [#47541] Only the writing boot has to say that it creates that file.
+    const { createsLocalFile, ...applyRest } = applyOpts;
+    expect(createsLocalFile).toBe(true);
+    expect(applyRest).toEqual(planRest);
   }, CASE_TIMEOUT_MS);
 });
 

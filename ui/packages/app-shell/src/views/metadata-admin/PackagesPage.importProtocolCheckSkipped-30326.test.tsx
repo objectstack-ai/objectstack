@@ -10,7 +10,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 
@@ -179,5 +179,19 @@ describe('Packages → Import lists the addresses the package opens without a si
     await importFile('en');
     await screen.findByText(/com\.acme\.psa/);
     expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+  });
+});
+
+/** objectstack#44414 — the flows whose short address the import ended, from the answer's `advisories`. */
+describe('Packages → Import says which flow\'s short address the import ended', () => {
+  const SENTENCE = '流程“接单”的短地址已失效，因为另一个应用现在也有同名流程。';
+
+  it('the server\'s sentence for the person, and no other rule\'s', async () => {
+    await serve({ ...MANAGED, advisories: [
+      { rule: 'agent-without-ai-service', severity: 'warning', message: 'English.', userMessage: 'Another sentence.' },
+      { rule: 'flow-bare-address-ended', severity: 'warning', message: 'English for the CLI.', hint: '', userMessage: SENTENCE },
+    ] });
+    await importFile('zh');
+    await waitFor(() => expect(screen.getByTestId('flow-addresses-ended').textContent).toBe(SENTENCE));
   });
 });

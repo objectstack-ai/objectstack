@@ -31,7 +31,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       two_factor_enabled: {
         label: "2단계 인증 사용",
-        help: "이 사용자의 2단계 인증 사용 여부입니다. better-auth `twoFactor` 플러그인이 관리합니다."
+        help: "이 사용자가 2단계 인증을 설정했는지 여부입니다. 시스템이 관리합니다."
       },
       role: {
         label: "플랫폼 역할",
@@ -73,7 +73,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       phone_number: {
         label: "전화번호",
-        help: "로그인용 전화번호(E.164 권장)입니다. 사용자마다 고유하며, phoneNumber 플러그인이 활성화되면 better-auth가 관리합니다."
+        help: "전화번호 로그인을 켰을 때 사용자가 로그인에 쓰는 전화번호입니다. +821012345678처럼 국가 번호를 포함하세요. 두 사용자가 같은 번호를 쓸 수 없습니다."
       },
       phone_number_verified: {
         label: "전화번호 인증됨",
@@ -1083,7 +1083,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       positions: {
         label: "배치 직위",
-        help: "수락 시 할당되는 직위 이름입니다. 각 직위의 권한 세트는 발급자의 adminScope 허용 목록에 있어야 합니다."
+        help: "초대를 수락하면 배정되는 직위입니다. 초대하는 사람은 자신이 배정할 수 있는 직위만 선택할 수 있습니다. 위임 관리자의 경우 권한 집합이 모두 자신의 '관리 범위'에 들어 있는 직위입니다."
       }
     },
     _views: {
@@ -1942,7 +1942,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       client_secret: {
         label: "클라이언트 비밀",
-        help: "OAuth 클라이언트 비밀입니다. 평문이 아닌 SHA-256 다이제스트로 저장됩니다(`@better-auth/oauth-provider`의 `storeClientSecret`. jwt 플러그인이 활성화되면 기본적으로 해시되며, plugin-auth의 `AuthManager.buildPluginList()` oidcProvider 분기에서 연결됨). 등록할 때 한 번만 표시됩니다."
+        help: "애플리케이션이 신원을 증명하는 데 쓰는 비밀입니다. 해시만 보관하므로 애플리케이션을 등록하거나 비밀을 교체할 때 한 번만 표시됩니다."
       },
       redirect_uris: {
         label: "리디렉션 URI",
@@ -2480,11 +2480,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       oidc_config: {
         label: "OIDC 구성",
-        help: "JSON: clientId, clientSecret, endpoints, scopes, mapping, pkce(better-auth가 관리)"
+        help: "OIDC 연결 설정(JSON)입니다. 클라이언트 ID, 엔드포인트, 범위, 속성 매핑이 들어 있습니다. 비밀은 'OIDC 클라이언트 비밀'에 보관합니다. 시스템이 관리합니다."
       },
       saml_config: {
         label: "SAML 구성",
-        help: "JSON: entryPoint, cert, identifierFormat, mapping(better-auth가 관리)"
+        help: "SAML 연결 설정(JSON)입니다. 로그인 주소, 인증서, 이름 ID 형식, 속성 매핑이 들어 있습니다. 시스템이 관리합니다."
       },
       allow_idp_initiated: {
         label: "IdP 시작 로그인 허용",
@@ -3040,19 +3040,19 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       display_name: {
         label: "표시 이름",
-        help: "IdP가 보낸 SCIM displayName"
+        help: "ID 공급자가 보낸 그룹 이름입니다."
       },
       display_name_key: {
         label: "표시 이름 키",
-        help: "@better-auth/scim이 관리하는, 대소문자를 통일한 displayName 고유성 파생 키입니다. 직접 쓰지 마세요."
+        help: "대소문자를 구분하지 않는 형태의 그룹 이름입니다. 그룹 이름이 겹치지 않도록 시스템이 사용합니다. 수정하지 마세요."
       },
       external_id: {
         label: "외부 ID",
-        help: "IdP가 보내는 경우 IdP가 할당한 externalId"
+        help: "ID 공급자가 이 그룹에 부여한 ID입니다. 보내지 않으면 비어 있습니다."
       },
       external_id_key: {
         label: "외부 ID 키",
-        help: "@better-auth/scim이 관리하는 externalId 고유성 파생 키입니다. 직접 쓰지 마세요."
+        help: "외부 ID에서 만든 값입니다. 외부 ID가 겹치지 않도록 시스템이 사용합니다. 수정하지 마세요."
       },
       order_key: {
         label: "정렬 키",
@@ -3122,11 +3122,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "외부 ID",
-        help: "삭제된 ID에 IdP가 할당한 externalId"
+        help: "삭제된 ID 정보에 ID 공급자가 부여했던 ID입니다."
       },
       external_id_key: {
         label: "외부 ID 키",
-        help: "@better-auth/scim이 관리하는 externalId 고유성 파생 키입니다. 직접 쓰지 마세요."
+        help: "외부 ID에서 만든 값입니다. 외부 ID가 겹치지 않도록 시스템이 사용합니다. 수정하지 마세요."
       },
       user_id: {
         label: "사용자",
@@ -3263,11 +3263,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       user_name: {
         label: "사용자 이름",
-        help: "IdP가 보낸 SCIM userName"
+        help: "ID 공급자가 보낸 사용자 이름입니다."
       },
       user_name_key: {
         label: "사용자 이름 키",
-        help: "@better-auth/scim이 관리하는, 대소문자를 통일한 userName 고유성 파생 키입니다. 직접 쓰지 마세요."
+        help: "대소문자를 구분하지 않는 형태의 사용자 이름입니다. 사용자 이름이 겹치지 않도록 시스템이 사용합니다. 수정하지 마세요."
       },
       primary_email: {
         label: "기본 이메일"
@@ -3302,11 +3302,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       external_id: {
         label: "외부 ID",
-        help: "IdP가 보내는 경우 IdP가 할당한 externalId"
+        help: "ID 공급자가 이 사용자에게 부여한 ID입니다. 보내지 않으면 비어 있습니다."
       },
       external_id_key: {
         label: "외부 ID 키",
-        help: "@better-auth/scim이 관리하는 externalId 고유성 파생 키입니다. 직접 쓰지 마세요."
+        help: "외부 ID에서 만든 값입니다. 외부 ID가 겹치지 않도록 시스템이 사용합니다. 수정하지 마세요."
       },
       active: {
         label: "활성",
@@ -3351,11 +3351,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       group_external_id: {
         label: "그룹 외부 ID",
-        help: "ID 공급자가 보내는 그룹의 externalId입니다. 이 값과 표시 이름 중 하나만 설정하세요."
+        help: "ID 공급자가 보내는 그룹 ID입니다. 이것과 '그룹 표시 이름' 중 하나만 입력하세요."
       },
       group_display_name: {
         label: "그룹 표시 이름",
-        help: "그룹의 displayName으로, 정확히 일치해야 합니다. 매핑에 외부 ID가 없을 때 사용됩니다."
+        help: "ID 공급자가 보내는 그룹 이름이며 정확히 일치해야 합니다. '그룹 외부 ID'가 비어 있을 때 사용합니다."
       },
       permission_set: {
         label: "권한 세트",
@@ -3545,7 +3545,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_attachment: {
     label: "첨부 파일",
     pluralLabel: "첨부 파일",
-    description: "sys_file과 다른 레코드 사이의 다형성 링크",
+    description: "파일을 첨부된 레코드와 연결합니다.",
     fields: {
       id: {
         label: "첨부 파일 ID"
@@ -4599,7 +4599,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_secret: {
     label: "비밀 값",
     pluralLabel: "비밀",
-    description: "세 가지 권한 있는 생산자(managedBy 참고)가 쓰는 암호 저장소로, 각 생산자는 자기 열에 핸들을 보관합니다. 평문은 절대 보관하지 않습니다.",
+    description: "설정, 레코드, 데이터 소스, 감사 로그가 사용하는 비밀 값을 암호화하여 보관합니다. 사용하는 쪽에는 참조만 남습니다. 평문은 여기에 저장하지 않습니다.",
     fields: {
       id: {
         label: "ID",
@@ -4615,7 +4615,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "네임스페이스",
-        help: "생산자 범위의 레이블이며 일반적인 설정 네임스페이스가 아닙니다. `SettingsService`는 설정 네임스페이스를, 엔진의 `secret` 필드 암호화는 객체 이름을, 데이터 소스 바인더는 호출자가 제공한 범위(기본값 `datasource`)를 씁니다. managedBy를 참고하세요."
+        help: "비밀이 어디에 쓰이는지 나타냅니다. 설정이면 그 네임스페이스, 암호화된 필드나 감사 로그 봉인이면 그 개체, 데이터 소스이면 저장할 때 지정한 이름(보통 'datasource')입니다. '키'와 함께 비밀을 찾는 데 쓰며, 무엇이 사용하는지를 확실히 알려 주지는 않습니다."
       },
       key: {
         label: "키",
@@ -4631,7 +4631,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       version: {
         label: "버전",
-        help: "rotateKey()가 이 행을 다시 래핑할 때마다 증가합니다."
+        help: "비밀을 다시 암호화할 때마다 늘어납니다."
       },
       ciphertext: {
         label: "암호문",
@@ -4792,7 +4792,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "요청 ID",
-        help: "sys_audit_log / 추적과 연관됩니다."
+        help: "변경한 요청의 ID입니다. 기록되지 않았으면 비어 있습니다."
       }
     },
     _views: {
@@ -5079,7 +5079,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_key: {
         label: "시드 키",
-        help: "시드 행의 자연 키입니다. 데이터세트의 externalId 필드 이름과 행을 찾을 때 쓴 값을 JSON으로 나타냅니다(`[[\"name\",\"Acme\"]]`)."
+        help: "초기 데이터의 한 행을 식별하는 값입니다. 행을 찾을 때 쓴 필드와 값을 JSON으로 나타냅니다. 예: `[[\"name\",\"Acme\"]]`."
+      },
+      record_id: {
+        label: "레코드 ID",
+        help: "시드 데이터가 만든 레코드입니다. 같은 키의 레코드가 이미 있었거나 이 정보를 기록하기 전에 넣은 레코드이면 비어 있습니다."
       },
       organization_id: {
         label: "조직",

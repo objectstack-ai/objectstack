@@ -33,6 +33,8 @@ import {
 } from 'lucide-react';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { ComponentRegistry, formatDateTimeStamp } from '@object-ui/core';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { HeldInPreview } from '../blocks/HeldInPreview.js';
 
 const BASE = '/api/v1/cloud-connection';
@@ -128,7 +130,21 @@ async function getJson(url: string, init?: RequestInit): Promise<any> {
   return body;
 }
 
+/**
+ * The panel's words are the lazy `settings-pages` namespace
+ * (`@object-ui/i18n/namespaces/settings-pages`), so it renders under
+ * `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function CloudConnectionPanel() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace}>
+      <CloudConnectionPanelBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function CloudConnectionPanelBody() {
   const { t } = useObjectTranslation();
   // The bound-since date reads the DISPLAY locale, never the UI language, so
   // a regional locale (`de-CH` under an English UI) reaches it (objectui#10331).

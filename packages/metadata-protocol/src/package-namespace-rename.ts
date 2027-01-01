@@ -95,8 +95,9 @@ export interface NamespaceRename {
     copyNameRefusal(type: string, name: string): string | undefined;
     /**
      * The body as the copy writes it: every name the copy renames rewritten
-     * (an object's, a flow's at the sites that call a flow, #38595, and every
-     * renamed item's at a site of the derived index that names its type, #38644),
+     * (an object's, a flow's at the sites that call a flow, #38595, every
+     * renamed item's at a site of the derived index that names its type, #38644,
+     * and a connector's where a mapping, a datasource or a flow step names one, #45409),
      * `name` set to {@link copyName}, a permission set's field-rule keys
      * following the renamed objects — or the collision that refuses it.
      * `item` is the body converted to today's protocol; `name` is its SOURCE
@@ -266,6 +267,29 @@ const REFERENCE_PROPERTY_TARGETS_BY_TYPE: ReadonlyMap<string, ReadonlyMap<string
 type ReferenceSiteNoun = string;
 
 /**
+ * [#45409] The three places a body names a CONNECTOR: source type → the
+ * property, and the path of the one declared block that holds it. A mapping's
+ * `connectorSource.connector` (`MappingSchema`), a datasource's
+ * `external.connector` (`DatasourceSchema`: the instance whose credential it
+ * borrows), and the `connectorConfig.connectorId` of a flow step
+ * (`FlowNodeSchema`), a step of a nested region included (every region keeps
+ * its steps in a `nodes` list).
+ *
+ * ⚠️ Written by hand because the derived index cannot answer them: `connector`
+ * is a stored kind but not a member of `DEFAULT_METADATA_TYPE_REGISTRY`, so the
+ * index has no such target, and an `xReference: 'connector'` at the producer
+ * names no declared type and makes the property a site for nothing.
+ * ⛔ Keyed on the type, the block and the property together: `connector` or
+ * `connectorId` anywhere else (a fixed `input` value a pull or a step sends, a
+ * record field of that name) is data and is left as written.
+ */
+const CONNECTOR_REFERENCE_SITES: ReadonlyMap<string, { readonly property: string; readonly block: RegExp }> = new Map([
+    ['mapping', { property: 'connector', block: /^connectorSource$/ }],
+    ['datasource', { property: 'connector', block: /^external$/ }],
+    ['flow', { property: 'connectorId', block: /(?:^|\.)nodes\[\d+\]\.connectorConfig$/ }],
+]);
+
+/**
  * [#38595, #38685, #38644] Which reference site `node[key]` is, if any — the
  * ONE answer the rename engine's walk (`deepRewrite` below) and
  * {@link flowReferencesOf} both read, so the duplicate's close withdraws
@@ -275,7 +299,9 @@ type ReferenceSiteNoun = string;
  * or, for a property it lists under two targets or a producer declares, the one
  * target the copied item's own type gives it ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE}, read
  * only when `itemType` is passed); then the `name` of an entry under a site (`inherited`), which names what the
- * site names; then the two hand-written flow sites.
+ * site names; then the two hand-written flow sites; then the connector sites
+ * ({@link CONNECTOR_REFERENCE_SITES}), read only when `itemType` is passed, off
+ * `at`, the path of `node` in the body.
  *
  * ⚠️ THE HAND-WRITTEN FLOW SITES, each keyed on a declared shape and nothing
  * else, because the property alone names a URL, a script, a page, an endpoint
@@ -290,7 +316,7 @@ type ReferenceSiteNoun = string;
  */
 function referenceSiteAt(
     node: Record<string, unknown>, key: string, inherited: ReferenceSiteNoun | undefined,
-    itemType?: string,
+    itemType?: string, at = '',
 ): ReferenceSiteNoun | undefined {
     const derived = REFERENCE_PROPERTY_TARGETS.get(key)
         ?? (itemType === undefined ? undefined : REFERENCE_PROPERTY_TARGETS_BY_TYPE.get(itemType)?.get(key));
@@ -298,9 +324,9 @@ function referenceSiteAt(
     if (inherited !== undefined && key === 'name') return inherited;
     if (key === 'target' && typeof node.target === 'string'
         && FLOW_EXECUTOR_KEYS.some((executor) => node[executor] === 'flow')) return 'flow';
-    return key === 'actionUrl' && typeof node.actionUrl === 'string' && node.actionType === 'flow'
-        ? 'flow'
-        : undefined;
+    if (key === 'actionUrl' && typeof node.actionUrl === 'string' && node.actionType === 'flow') return 'flow';
+    const connectorSite = itemType === undefined ? undefined : CONNECTOR_REFERENCE_SITES.get(itemType);
+    return connectorSite?.property === key && connectorSite.block.test(at) ? 'connector' : undefined;
 }
 
 /** One flow name a body holds at a flow reference site, and where. */
@@ -755,7 +781,8 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
         return siteRenames.get(noun) ?? { noun, renames: NO_RENAMES };
     };
     // The site of `node[key]` — {@link referenceSiteAt}, the one answer
-    // `flowReferencesOf` reads too (the hand-written flow sites included) —
+    // `flowReferencesOf` reads too (the hand-written flow sites included, and
+    // the connector sites, read off the walked item's type and `at`) —
     // with the renames it applies.
     // [#38945] The type of the item `rewrite` is walking, so a property the
     // index lists under two targets, or a producer declares, resolves by that
@@ -763,8 +790,8 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     let rewritingType: string | undefined;
     // [#44489] Whether that item keeps the permission sets it names at a declared site.
     let keepsDeclaredSets = false;
-    const siteOf = (node: Record<string, unknown>, key: string, inherited: ReferenceSiteRename | undefined): ReferenceSiteRename | undefined => {
-        const noun = referenceSiteAt(node, key, inherited?.noun, rewritingType);
+    const siteOf = (node: Record<string, unknown>, key: string, inherited: ReferenceSiteRename | undefined, at: string): ReferenceSiteRename | undefined => {
+        const noun = referenceSiteAt(node, key, inherited?.noun, rewritingType, at);
         if (keepsDeclaredSets && noun === 'permission' && DECLARED_REFERENCE_PROPERTIES.has(key)) return undefined;
         return noun === undefined ? undefined : siteFor(noun);
     };
@@ -821,7 +848,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 }
                 const entry = deepRewrite(
                     val, collisions,
-                    siteOf(v, k, site),
+                    siteOf(v, k, site, at),
                     at ? `${at}.${k}` : k,
                 );
                 // ⭐ A RECORD ENTRY'S `name` FOLLOWS ITS KEY. An entry that

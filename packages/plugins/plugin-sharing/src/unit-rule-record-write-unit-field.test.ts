@@ -67,12 +67,13 @@ for (const database of DATABASES) {
       expect(await t.shared()).toEqual(ids.map((id) => `${id} ${EAST}`));
     });
 
-    it('on an object without such a rule, only an update that carries the field opens a transaction, and no other save asks for the lock', async () => {
+    it('on an object without such a rule, only an update that carries the field asks for the lock, and no other save runs its hooks in a transaction', async () => {
       await boot();
       await t.rule({ recipient_id: EAST });
       await t.deals(2);
       expect(await asked(() => t.by.insert({ id: 'd1', unit_id: EAST }))).toEqual({ transactions: 0, locks: 0 });
-      expect(await asked(() => t.by.update('d00000', { owner_id: 'u_next' }))).toEqual({ transactions: 0, locks: 0 });
+      // The one is the engine's own: the record read again with its statement, committed before the after hooks ([#47837]).
+      expect(await asked(() => t.by.update('d00000', { owner_id: 'u_next' }))).toEqual({ transactions: 1, locks: 0 });
       expect(await asked(() => t.by.update('d00000', { unit_id: SOUTH }))).toEqual({ transactions: 1, locks: 1 });
       expect(await asked(() => t.by.update('d00000', { organization_id: ORG }))).toEqual({ transactions: 1, locks: 1 });
       await t.unitFieldRule({ id: 'srule_off', name: 'off', active: false });

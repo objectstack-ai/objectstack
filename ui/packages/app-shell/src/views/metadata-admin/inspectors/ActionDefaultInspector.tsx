@@ -19,7 +19,7 @@
  *   7. AI exposure  — opt-in tool exposure (ADR-0011)
  *
  * Rare/advanced props (resultDialog, bodyExtra, recordId mapping, new-tab,
- * timeout, aria, …) are NOT hand-curated here — they fall through to a
+ * aria, …) are NOT hand-curated here — they fall through to a
  * collapsed "More fields" SchemaForm fed the live server schema, with the
  * curated keys hidden so nothing is double-edited and nothing is lost.
  *
@@ -172,15 +172,18 @@ const METHOD_OPTS = [
  * `@objectstack/spec` declares no default for it: `language` is the
  * discriminator of `HookBodySchema`, a bare literal on each side, so a body
  * that names none is refused at `body.language` whatever else it holds. This
- * is therefore the inspector's own offer — the first entry of the picker
- * below, and the value that picker already SHOWED for a body naming no
- * language. Picker and writer read this one constant, so the language the
+ * is therefore the inspector's own offer, and the value the picker below shows
+ * for a body naming no language. Picker and writer read this one constant, so the language the
  * author sees selected is the language that is stored.
+ *
+ * objectstack#46635 — JavaScript, the language the body box's own example and
+ * hint are written in. It was `expression`, so a body typed after the example
+ * was stored as a formula.
  */
-const SEEDED_BODY_LANGUAGE = 'expression';
+const SEEDED_BODY_LANGUAGE = 'js';
 
 const BODY_LANG_OPTS: KeyedOption[] = [
-  { value: SEEDED_BODY_LANGUAGE, labelKey: 'engine.inspector.action.bodyLang.expression' },
+  { value: 'expression', labelKey: 'engine.inspector.action.bodyLang.expression' },
   { value: 'js', labelKey: 'engine.inspector.action.bodyLang.js' },
 ];
 
@@ -546,6 +549,16 @@ const RETIRED_FIELDS = ['bulkEnabled', 'shortcut'];
 const PLATFORM_WRITTEN_FIELDS: readonly string[] = OVERRIDE_DECLARATION_FIELD_KEYS;
 
 /**
+ * objectstack#46635 — keys that go with an exported handler function, which the
+ * build turns into `body`. An action made in Studio has no such function, and
+ * the server refuses each of them without one (422), so "More fields" draws
+ * one only on an action that holds it, where it can be read and cleared. A
+ * script body has its own capabilities control, beside the body.
+ * `handlerReads` is not one of them: a hand-written body may declare it too.
+ */
+const HANDLER_FUNCTION_FIELDS: readonly string[] = ['handler', 'capabilities', 'timeoutMs', 'memoryMb'];
+
+/**
  * Keys this inspector draws from their SERVED form row (objectstack#35650),
  * beside the script body in the Behavior section: the action's refusal
  * catalogue and its declared texts. Each is a record keyed by the code or key
@@ -767,6 +780,8 @@ export function ActionDefaultInspector({
   // gave the object and app-nav icon fields): the picker is a combobox, which
   // takes no name from its content.
   const iconFieldId = React.useId();
+  const bodyId = React.useId();
+  const aiDescriptionId = React.useId();
 
   const str = (k: string): string => (typeof draft[k] === 'string' ? (draft[k] as string) : '');
   // objectstack#26734 — `storedType` is what the Type control shows ("—" when
@@ -983,6 +998,7 @@ export function ActionDefaultInspector({
   }, [blockingIssues]);
 
   // objectui#11921 — every body write goes through the one writer.
+  const shownLanguage = bodyLanguageOf(body) ?? SEEDED_BODY_LANGUAGE;
   const patchBody = (p: Record<string, unknown>) => onPatch(withScriptType({ body: writeScriptBody(body, p) }));
   const patchParam = (i: number, p: Partial<ActionParam>) =>
     onPatch({ params: params.map((it, j) => (j === i ? { ...it, ...p } : it)) });
@@ -1010,6 +1026,16 @@ export function ActionDefaultInspector({
     serverForm && servedRows.length > 0
       ? { ...serverForm, type: 'simple', sections: [{ fields: servedRows }], groups: undefined }
       : undefined;
+  // objectstack#46635 — the HANDLER_FUNCTION_FIELDS this action holds. Such a
+  // row stays while the action is on screen: an emptied box commits
+  // `undefined`, and the row must not leave before a new value is typed.
+  const heldKeys = HANDLER_FUNCTION_FIELDS.filter((key) => draft[key] !== undefined);
+  const [seen, setSeen] = React.useState<{ action: string; keys: string[] }>({ action: actionKey, keys: heldKeys });
+  const seenKeys = seen.action === actionKey ? seen.keys : [];
+  const handlerRows = [...seenKeys, ...heldKeys.filter((key) => !seenKeys.includes(key))];
+  if (seen.action !== actionKey || handlerRows.length !== seenKeys.length) {
+    setSeen({ action: actionKey, keys: handlerRows });
+  }
 
   return (
     <InspectorShell
@@ -1122,21 +1148,23 @@ export function ActionDefaultInspector({
               <>
             <InspectorSelectField
               label={tr('engine.inspector.action.scriptLanguage')}
-              value={bodyLanguageOf(body) ?? SEEDED_BODY_LANGUAGE}
+              value={shownLanguage}
               options={localizeOptions(BODY_LANG_OPTS, locale)}
               onCommit={(v) => patchBody({ language: v })}
               disabled={readOnly}
             />
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">{tr('engine.inspector.action.scriptBody')}</Label>
+              <Label htmlFor={bodyId} className="text-xs text-muted-foreground">{tr('engine.inspector.action.scriptBody')}</Label>
               <Textarea
+                id={bodyId}
                 value={typeof body.source === 'string' ? (body.source as string) : ''}
                 onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => patchBody({ source: e.target.value })}
                 disabled={readOnly}
                 readOnly={bundled.locked}
                 spellCheck={false}
                 rows={5}
-                placeholder={'// (input, ctx) => result\nreturn { ok: true }'}
+                // The example is JavaScript, so an expression body does not show it.
+                placeholder={shownLanguage === 'js' ? '// (input, ctx) => result\nreturn { ok: true }' : undefined}
                 className="text-xs font-mono"
               />
               {bundled.note}
@@ -1144,7 +1172,7 @@ export function ActionDefaultInspector({
                 {withSlots(tr('engine.inspector.action.scriptBodyHint'), { signature: <code>(input, ctx) =&gt; Promise&lt;output&gt;</code> })}
               </div>
             </div>
-            {bodyLanguageOf(body) === 'js' && (
+            {shownLanguage === 'js' && (
               <ScriptCapabilitiesField
                 value={body.capabilities}
                 onCommit={(capabilities) => patchBody({ capabilities })}
@@ -1382,8 +1410,9 @@ export function ActionDefaultInspector({
         <InspectorCheckboxField label={tr('engine.inspector.action.aiExposed')} value={aiExposed} onCommit={commitAiExposed} disabled={readOnly} />
         {aiExposed ? (
           <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">{tr('engine.inspector.action.aiDescription')}</Label>
+            <Label htmlFor={aiDescriptionId} className="text-xs text-muted-foreground">{tr('engine.inspector.action.aiDescription')}</Label>
             <Textarea
+              id={aiDescriptionId}
               value={aiDescription}
               onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => patchAi({ description: e.target.value === '' ? undefined : e.target.value })}
               disabled={readOnly}
@@ -1405,7 +1434,7 @@ export function ActionDefaultInspector({
           <SchemaForm
             schema={fallbackSchema}
             value={draft}
-            hiddenFields={[...CURATED_FIELDS, ...RETIRED_FIELDS, ...PLATFORM_WRITTEN_FIELDS, ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
+            hiddenFields={[...CURATED_FIELDS, ...RETIRED_FIELDS, ...PLATFORM_WRITTEN_FIELDS, ...HANDLER_FUNCTION_FIELDS.filter((key) => !handlerRows.includes(key)), ...(servedRowsForm ? servedRows.map((row) => row.field) : [])]}
             readOnly={readOnly}
             issues={issues}
             revealIssues={revealIssues}
