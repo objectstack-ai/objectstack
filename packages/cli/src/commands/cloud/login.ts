@@ -77,6 +77,7 @@ import { printHeader, printKV, printSuccess, printError, emitJson, errorCodeFiel
 import { loginWithBrowser, loginWithPassword } from '../../utils/auth-flows.js';
 import { DEFAULT_CLOUD_URL, readCloudConfig, tryReadCloudConfig, writeCloudConfig, type CloudConfig } from '../../utils/cloud-config.js';
 import { isSameControlPlane } from '../../utils/active-environment.js';
+import { promptPasswordOrReadLine } from '../../utils/prompt-password.js';
 import { terminalText } from '../../utils/terminal-text.js';
 
 /**
@@ -115,53 +116,6 @@ export function mergeCloudLogin(previous: CloudConfig | undefined, next: CloudCo
  */
 async function emitRecord(payload: unknown, exitCode: CliExitCode = 0): Promise<void> {
   await emitJson(payload, exitCode, { compact: true });
-}
-
-async function promptPassword(promptText: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    const rl = readline.createInterface({ input, output });
-    const answer = await rl.question(promptText);
-    rl.close();
-    return answer;
-  }
-  return new Promise((resolve) => {
-    const chars: string[] = [];
-    process.stdout.write(promptText);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    process.stdin.setEncoding('utf8');
-    const cleanup = () => {
-      process.stdin.setRawMode(false);
-      process.stdin.pause();
-      process.stdin.removeListener('data', handler);
-      process.stdout.write('\n');
-    };
-    const handler = (char: string) => {
-      switch (char) {
-        case '\u0003':
-          cleanup();
-          process.kill(process.pid, 'SIGINT');
-          break;
-        case '\r':
-        case '\n':
-          cleanup();
-          resolve(chars.join(''));
-          break;
-        case '\u007f':
-          if (chars.length > 0) {
-            chars.pop();
-            process.stdout.clearLine(0);
-            process.stdout.cursorTo(0);
-            process.stdout.write(promptText + '*'.repeat(chars.length));
-          }
-          break;
-        default:
-          chars.push(char);
-          process.stdout.write('*');
-      }
-    };
-    process.stdin.on('data', handler);
-  });
 }
 
 export default class CloudLogin extends Command {
@@ -287,7 +241,7 @@ export default class CloudLogin extends Command {
     const rl = readline.createInterface({ input, output });
     const email = providedEmail ?? (await rl.question('Email: '));
     rl.close();
-    const password = await promptPassword('Password: ');
+    const password = await promptPasswordOrReadLine('Password: ');
     if (!email || !password) throw new Error('Email and password are required');
     return loginWithPassword(url, email, password);
   }
