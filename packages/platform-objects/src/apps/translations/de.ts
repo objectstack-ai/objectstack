@@ -316,4 +316,11 @@ export const de: TranslationData = {
     sys_organization_detail: { label: 'Organisation' },
     workbench_home: { label: 'Startseite' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Zuständige Person der Aufgabe',
+      description: 'Gibt jede Aufgabe für die zuständige Person frei, die sie lesen und bearbeiten kann.',
+    },
+  },
 };

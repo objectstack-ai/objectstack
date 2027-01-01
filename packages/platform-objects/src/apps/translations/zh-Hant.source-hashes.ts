@@ -205,4 +205,6 @@ export const zhHantSourceHashes: Readonly<Record<string, string>> = {
   'pages.sys_user_detail.label': '6c0d22a931e235bd',
   'pages.sys_organization_detail.label': '3e55836156e1c1de',
   'pages.workbench_home.label': 'fec13b43ea3d9405',
+  'sharingRules.sys_task_assignee.label': '5d1bbea4b56fdced',
+  'sharingRules.sys_task_assignee.description': '623f191265ba2e9c',
 };

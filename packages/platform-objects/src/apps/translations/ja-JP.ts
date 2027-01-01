@@ -305,4 +305,11 @@ export const jaJP: TranslationData = {
     sys_organization_detail: { label: '組織' },
     workbench_home: { label: 'ホーム' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'タスクの担当者',
+      description: '各タスクをその担当者と共有します。担当者はタスクを閲覧および編集できます。',
+    },
+  },
 };

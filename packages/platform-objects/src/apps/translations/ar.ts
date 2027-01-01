@@ -315,4 +315,11 @@ export const ar: TranslationData = {
     sys_organization_detail: { label: 'المؤسسة' },
     workbench_home: { label: 'الرئيسية' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'المسؤول عن المهمة',
+      description: 'تشارك كل مهمة مع المسؤول عنها، ويمكنه قراءتها وتعديلها.',
+    },
+  },
 };

@@ -316,4 +316,11 @@ export const ko: TranslationData = {
     sys_organization_detail: { label: '조직' },
     workbench_home: { label: '홈' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: '작업 담당자',
+      description: '각 작업을 담당자와 공유합니다. 담당자는 작업을 보고 편집할 수 있습니다.',
+    },
+  },
 };

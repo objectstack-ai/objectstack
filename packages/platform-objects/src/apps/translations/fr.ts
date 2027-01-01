@@ -316,4 +316,11 @@ export const fr: TranslationData = {
     sys_organization_detail: { label: 'Organisation' },
     workbench_home: { label: 'Accueil' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Responsable de la tâche',
+      description: 'Partage chaque tâche avec son responsable, qui peut la lire et la modifier.',
+    },
+  },
 };

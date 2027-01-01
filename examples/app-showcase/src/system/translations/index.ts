@@ -2007,6 +2007,16 @@ export const ShowcaseTranslationBundle = {
       'showcase.export_data': { label: '导出示例数据', description: '把示例记录（客户、发票）批量导出为 CSV/XLSX。' },
       'showcase.restricted_ops': { label: '受限的示例操作', description: '专供权限项拦截示例使用，有意不授予任何权限集。' },
     },
+    sharingRules: {
+      showcase_share_new_inquiries_with_field_ops: {
+        label: '新询问共享给现场运营（含下级单元）',
+        description: '把新的客户询问共享给现场运营业务单元及其下级单元，供他们分流。',
+      },
+      showcase_share_key_account_qualified_contacts_with_managers: {
+        label: '重点客户的合格联系人共享给经理',
+        description: '把重点客户名下的合格联系人共享给经理。',
+      },
+    },
     // The reports, as the report index lists them and each report page is
     // headed. Counted by `check-i18n-coverage` like the groups above.
     reports: {

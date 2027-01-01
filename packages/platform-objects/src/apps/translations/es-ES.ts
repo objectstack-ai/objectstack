@@ -306,4 +306,11 @@ export const esES: TranslationData = {
     sys_organization_detail: { label: 'Organización' },
     workbench_home: { label: 'Inicio' },
   },
+
+  sharingRules: {
+    sys_task_assignee: {
+      label: 'Responsable de la tarea',
+      description: 'Comparte cada tarea con su responsable, que puede leerla y editarla.',
+    },
+  },
 };
