@@ -499,20 +499,17 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
 });
 
 describe('columns moved back to the open view\'s own order are no unsaved change (objectstack#47152)', () => {
-  const report = async (state: { order?: string[]; widths?: Record<string, number> }) => {
-    act(() => listProps.onColumnStateChange(state));
-    await wait(50);
-  };
+  const report = (state: { order?: string[]; widths?: Record<string, number> }) => act(() => listProps.onColumnStateChange(state));
 
   it('a saved view: Discard and Save go with the order, and the widths stay', async () => {
     makeLayout();
     mount(makeDataSource(THREE_COLUMN_ROW), SAVED_ID);
     await listReady();
 
-    await report({ order: ['id', 'amount', 'name', '_actions'], widths: { name: 300 } });
+    report({ order: ['id', 'amount', 'name', '_actions'], widths: { name: 300 } });
     expect(screen.getByTestId('list-draft')).toBeTruthy();
 
-    await report({ order: ['id', 'name', 'amount', '_actions'], widths: { name: 300 } });
+    report({ order: ['id', 'name', 'amount', '_actions'], widths: { name: 300 } });
     expect(draftOf(SAVED_ID)).toEqual({});
     expect(screen.queryByTestId('list-draft')).toBeNull();
     expect(listProps.schema.columnState).toEqual({ widths: { name: 300 } });
@@ -522,9 +519,9 @@ describe('columns moved back to the open view\'s own order are no unsaved change
     mount(makeDataSource({ ...THREE_COLUMN_ROW, fieldOrder: ['amount'] }), SAVED_ID);
     await listReady();
 
-    await report({ order: ['id', 'name', 'amount'] });
+    report({ order: ['id', 'name', 'amount'] });
     expect(draftOf(SAVED_ID).columnOrder).toEqual(['id', 'name', 'amount']);
-    await report({ order: ['amount', 'id', 'name'] });
+    report({ order: ['amount', 'id', 'name'] });
     expect(draftOf(SAVED_ID)).toEqual({});
   });
 
@@ -536,9 +533,9 @@ describe('columns moved back to the open view\'s own order are no unsaved change
       listProps.onHiddenFieldsChange(['name']);
       listProps.onPersonalizationChange(['columns']);
     });
-    await report({ order: ['amount', 'id'] });
+    report({ order: ['amount', 'id'] });
     expect(draftOf(SAVED_ID).columnOrder).toEqual(['amount', 'id', 'name']);
-    await report({ order: ['id', 'amount', 'name'] });
+    report({ order: ['id', 'amount', 'name'] });
     expect(draftOf(SAVED_ID)).toEqual({ hiddenFields: ['name'] });
     expect(screen.getByTestId('list-draft')).toBeTruthy();
   });
@@ -554,9 +551,9 @@ describe('columns moved back to the open view\'s own order are no unsaved change
       patchListDraft(listDraftScope(session.userId, OBJECT_NAME, SYSTEM_ID), { addedFields: ['id'], filters });
       listProps.onPersonalizationChange(['sort', 'filters', 'columns']);
     });
-    await report({ order: ['id', 'name', 'amount'] });
+    report({ order: ['id', 'name', 'amount'] });
     expect(draftOf().columnOrder).toEqual(['id', 'name', 'amount']);
-    await report({ order: ['name', 'amount', 'id'] });
+    report({ order: ['name', 'amount', 'id'] });
     expect(draftOf()).toEqual({
       sort: [{ field: 'amount', order: 'desc' }], filters, hiddenFields: [], addedFields: ['id'],
     });
