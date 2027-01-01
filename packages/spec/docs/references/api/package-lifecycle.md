@@ -586,7 +586,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **platform** | `string` | optional | ObjectStack release this package runs on, as a SemVer range (e.g. ">=19.2.0"). Checked at install, minor and patch included; a range that cannot be read is not enforced |
+| **platform** | `string` | optional | ObjectStack release this package runs on, as a SemVer range (e.g. ">=19.3.0"). Checked at install, minor and patch included; a range that cannot be read is not enforced |
 | **protocol** | `string` | optional | Runtime/metadata protocol range, checked first (ADR §3.10 #3) |
 
 ### Nested Shape: `PackageExportManifest.engine`

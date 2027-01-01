@@ -193,8 +193,9 @@ top-level `objects` / `datasources` arrays, not a `metadata` block.
 </Callout>
 
 `engines.protocol` is compared by major at every load. `engines.platform` is
-compared with the running release at every install, minor and patch included, and
-an install outside it is refused with `OS_PLATFORM_INCOMPATIBLE`. Without
+compared with the running release when an app is installed or updated, minor and
+patch included, and refused outside it with `OS_PLATFORM_INCOMPATIBLE`, from
+19.2.0 on. `os plugin install` reads neither. Without
 `engines.protocol`, `engines.platform` also stands in for it, by major. See
 [State the release your app needs](/docs/deployment/marketplace-handbook#platform-release).
 

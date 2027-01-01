@@ -170,8 +170,10 @@ Three places, and each is where treating the two as one thing goes wrong:
 
 1. **The `engines.protocol` handshake.** The artifact declares which platform
    majors it can run on, and a runtime outside that range **refuses** the app
-   rather than half-loading it. Everything else about the two version numbers is
-   independent.
+   rather than half-loading it. An app can also state the release it needs, in
+   `engines.platform`, and an install on an older one is refused: see [State the
+   release your app needs](/docs/deployment/marketplace-handbook#platform-release).
+   Everything else about the two version numbers is independent.
 2. **The artifact source is an operator's input.** Whoever runs the platform
    sets it, and it selects which version of the app boots. The sources have a
    fixed precedence, so a container that presets one variable cannot shadow a

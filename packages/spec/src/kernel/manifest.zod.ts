@@ -171,8 +171,8 @@ export type ManifestPermissions = z.input<typeof ManifestPermissionsSchema>;
  * - `protocol` (the metadata/runtime contract version) is checked first, by
  *   major, at every load. Without it `platform` stands in, by major too.
  * - `platform` (the ObjectStack release) is checked beside it at every install,
- *   minor and patch included: a package that needs something 19.2 added says
- *   `>=19.2.0`, and a 19.1 system refuses the install naming both versions
+ *   minor and patch included: a package that needs something 19.3 added says
+ *   `>=19.3.0`, and a 19.2 system refuses the install naming both versions
  *   (`OS_PLATFORM_INCOMPATIBLE`). In an app of several packages every package's
  *   range counts. A prerelease counts as its release. An app that is installed
  *   already keeps loading after the platform moves; the log and its page say so.
@@ -186,7 +186,7 @@ export const PluginEnginesSchema = strictObject({
     + 'package. The declared keys are `platform` and `protocol`.',
 }, {
   platform: z.string().optional()
-    .describe('ObjectStack release this package runs on, as a SemVer range (e.g. ">=19.2.0"). Checked at install, minor and patch included; a range that cannot be read is not enforced'),
+    .describe('ObjectStack release this package runs on, as a SemVer range (e.g. ">=19.3.0"). Checked at install, minor and patch included; a range that cannot be read is not enforced'),
   protocol: z.string().optional()
     .describe('Runtime/metadata protocol range, checked first (ADR §3.10 #3)'),
 }).describe('Plugin compatibility ranges (ADR-0025 §3.2)');
