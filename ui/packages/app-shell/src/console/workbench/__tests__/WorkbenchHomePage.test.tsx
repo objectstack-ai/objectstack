@@ -42,6 +42,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     objectLabel: (o: any) => String(o?.label || o?.name || ''),
     objectPluralLabel: (o: any) => String(o?.label || o?.name || ''),
     dashboardLabel: (d: any) => String(d?.label || d?.name || ''),
+    pageLabel: (p: any) => String(p?.label || p?.name || ''),
   }),
 }));
 
@@ -337,6 +338,38 @@ describe('WorkbenchHomePage', () => {
     expect(Array.from(screen.getByTestId('workbench-activity-line').children).map((n) => n.getAttribute('data-testid'))).toEqual([
       'home-activity',
     ]);
+  });
+
+  describe('「Recent」 lists no object and no list view: an app’s menu opens them in one click (objectstack#47340)', () => {
+    const at = Date.now();
+    const OBJECT = { id: 'object:account', type: 'object', name: 'account', href: '/apps/com.acme.crm/account', visitedAt: at };
+    const VIEW = { id: 'view:account:mine', type: 'view', object: 'account', name: 'mine', href: '/apps/com.acme.crm/account/view/mine', visitedAt: at };
+    const PAGE = { id: 'page:intro', type: 'page', name: 'intro', label: 'Intro', href: '/apps/com.acme.crm/page/intro', visitedAt: at };
+    const record = (i: number) => ({
+      id: `record:account:${i}`, type: 'record', label: `Record ${i}`, href: `/apps/com.acme.crm/account/record/${i}`, visitedAt: at,
+    });
+    const rowTypes = () => screen.getAllByTestId('home-recent-row').map((row) => row.getAttribute('data-recent-type'));
+
+    it.each([767, 1024])('%i px: a record, a dashboard and a page stay, the object and its view are left out', (width) => {
+      setViewportWidth(width);
+      recentFixture = [VIEW, record(1), OBJECT, SALES_DASHBOARD, PAGE];
+      render(<WorkbenchHomePage />);
+      expect(rowTypes()).toEqual(['record', 'dashboard', 'page']);
+    });
+
+    it('they are left out before the six are taken, so older records keep their place', () => {
+      setViewportWidth(767);
+      recentFixture = [...Array.from({ length: 6 }, (_, i) => ({ ...OBJECT, id: `object:o${i}`, name: `o${i}` })), record(1), record(2)];
+      render(<WorkbenchHomePage />);
+      expect(rowTypes()).toEqual(['record', 'record']);
+    });
+
+    it('with nothing else opened the section is not drawn, as before the first item (objectstack#46560)', () => {
+      setViewportWidth(1024);
+      recentFixture = [OBJECT, VIEW];
+      render(<WorkbenchHomePage />);
+      expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
+    });
   });
 
   it('Customize home ends the greeting line on a desktop, only for who may save a customization (objectstack#46560)', () => {

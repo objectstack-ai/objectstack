@@ -12,7 +12,6 @@ import { DevPlugin } from './dev-plugin';
 // (vi.mock calls are hoisted above any const, so the factories are inline.)
 vi.mock('@objectstack/objectql', () => { throw Object.assign(new Error("Cannot find package '@objectstack/objectql'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/runtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/runtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
-vi.mock('@objectstack/driver-memory', () => { throw Object.assign(new Error("Cannot find package '@objectstack/driver-memory'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-i18n', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-i18n'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-storage', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-storage'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-realtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-realtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
@@ -179,7 +178,7 @@ describe('DevPlugin', () => {
       // The default auth secret is published in the package — anyone holding it
       // can mint a session, so it is named rather than merely implied.
       expect(warns.some((l: string) => l.includes('Auth secret is the default published'))).toBe(true);
-      expect(warns.some((l: string) => l.includes('persistence disabled'))).toBe(true);
+      expect(warns.some((l: string) => l.includes('in-memory SQLite database'))).toBe(true);
     });
 
     it('does not claim the published-secret hazard when authSecret was overridden', async () => {

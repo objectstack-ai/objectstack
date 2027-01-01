@@ -20,7 +20,7 @@
  *   - another owner's handlers are never touched.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // Paid during collection, not inside a case's clock (check:test-source-alias): the binder's module reaches `import('@objectstack/metadata')`.
 import '@objectstack/metadata';
 import { ObjectQL, resolvePackageScopedFunction } from '@objectstack/objectql';
@@ -163,6 +163,54 @@ describe('#21585: hooks with no body — the judgement, and the door that withho
         ]);
         expect(collectHooksWithoutBody(pkg([]))).toEqual([]);
         expect(collectHooksWithoutBody({ manifest: { id: APP_ID } })).toEqual([]);
+    });
+
+    // Each of these carries a `body` object, and the body runner binds none of them.
+    const UNBINDABLE = [
+        ['no source (what an export leaves when its reader may not read the code)', { body: { language: 'js', capabilities: ['api.read'] } }, /^body\.source: /],
+        ['an unknown language', { body: { language: 'python', source: 'pass' } }, /^body\.language: /],
+        ['a grant a hook body may not have', { body: { language: 'js', source: 'return;', capabilities: ['email.send'] } }, /cannot send mail/],
+        ['a stored-metadata target', { object: 'sys_metadata' }, /a table of stored metadata/],
+    ] as const;
+
+    it.each(UNBINDABLE)('collectHooksWithoutBody names a hook whose body does not bind, with the refusal: %s', (_what, over, refusal) => {
+        const hook = { ...HOOK, name: 'tasks_app_unbindable', ...over };
+
+        expect(collectHooksWithoutBody(pkg([HOOK, hook]))).toEqual([
+            { name: hook.name, bodyRefusal: expect.stringMatching(refusal) },
+        ]);
+    });
+
+    it('the refusal repeats nothing that the hook holds', () => {
+        const MARK = 'authored_text';
+        const bodies = [
+            { language: MARK, source: MARK },
+            { language: 'js', source: { [MARK]: MARK } },
+            { language: 'js', source: MARK, [MARK]: MARK },
+            { language: 'js', source: MARK, timeoutMs: MARK },
+            { language: 'js', source: MARK, capabilities: [MARK] },
+            { language: 'js', source: MARK, capabilities: ['email.send'] },
+            { language: 'expression', source: MARK, [MARK]: MARK },
+        ];
+        const named = collectHooksWithoutBody(pkg([
+            ...bodies.map((body, i) => ({ ...HOOK, name: `tasks_app_${i}`, body })),
+            { ...HOOK, name: 'tasks_app_target', object: [MARK, 'sys_metadata'] },
+        ]));
+
+        expect(named).toHaveLength(bodies.length + 1);
+        expect(JSON.stringify(named)).not.toContain(MARK);
+    });
+
+    it.each(UNBINDABLE)('and the binder binds the other hooks and not that one, without failing: %s', async (_what, over) => {
+        const ql = new ObjectQL({ logger: quiet } as any);
+        const bindHooks = vi.spyOn(ql as any, 'registerHook');
+
+        bindAppArtifactHandlers(ql as any, pkg([{ ...HOOK, name: 'tasks_app_unbindable', ...over }, HOOK]), {
+            appId: APP_ID, logger: quiet, withholdHooksWithoutBody: true,
+        });
+
+        const bound = bindHooks.mock.calls.map((call: any[]) => call[2]?.hookName ?? call[2]?.name ?? call[2]?.meta?.name);
+        expect(bound).toEqual([HOOK.name]);
     });
 
     it('with withholdHooksWithoutBody, a hook with no body is NOT bound and is warned — no other app’s function runs for it', async () => {

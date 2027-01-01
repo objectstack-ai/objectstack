@@ -61,6 +61,7 @@ import { CONFIGURED_SERVER_ORIGIN } from '../../../console/configuredServerOrigi
 import { paramDegradesWithoutTarget, paramToField } from '../../../utils/paramToField.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
+import { paramControlMock } from './paramControlMock.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 
 /*
@@ -648,11 +649,7 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
           <input type="checkbox" disabled className="pointer-events-none" /> {tr('engine.actionPreview.param.toggle', locale)}
         </label>
       );
-    // `html` is NOT one of the eight spellings `PARAM_TYPE_OPTS` offers, and
-    // objectui#6538 scoped this preview's population to exactly those eight. It
-    // rides along with `textarea` because that is what this function already
-    // drew for it; dropping it while narrowing to the population would be a
-    // regression wearing a narrowing's clothes.
+    // `html` is edited as its source, in the plain box `textarea` draws.
     //
     // No `long_text` / `integer` branches (objectui#6329). Both are spellings
     // from OTHER vocabularies — `long_text` from the console's form-builder
@@ -690,7 +687,9 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
         </div>
       );
     case 'lookup':
-      // `LookupField` is a combobox that opens a record picker — mocked with
+    case 'master_detail':
+    case 'user':
+      // `LookupField`, which `UserField` draws too, is a combobox that opens a record picker — mocked with
       // the same disabled-combobox shape the designer's other pickers use, so
       // an author can tell a record picker from a text box at a glance.
       return (
@@ -733,11 +732,17 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
         </button>
       );
     default:
-      // Every remaining widget key is outside the eight this designer offers: a
-      // param can only carry one by hand-editing the JSON source, and the text
-      // box is what this preview has always drawn for them. Extending the mock
-      // vocabulary past `PARAM_TYPE_OPTS` is deliberately not this card.
-      return inputMock('text');
+      // Every other control an offered type draws (objectstack#46171). A key it
+      // does not know belongs to a `widget` typed in the source, or to a type
+      // the designer does not offer, and keeps the text box.
+      return paramControlMock({
+        widget,
+        param: p,
+        cls,
+        placeholder,
+        optionLabel: localize,
+        noChoices: note(tr('engine.actionPreview.param.noChoices', locale)),
+      }) ?? inputMock('text');
   }
 }
 

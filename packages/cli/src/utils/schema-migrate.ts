@@ -90,6 +90,7 @@ import {
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
 import { platformDataDirectory } from './platform-data-directory.js';
+import { bootWithoutUnusedLocalFile } from './unused-local-file.js';
 import { bootOverProjectDatabase, type UnbuiltProjectOption } from './unbuilt-stored-metadata.js';
 import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
@@ -1316,11 +1317,9 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      *    rewrites sealed rows, which says it and whose `--apply` syncs the
      *    tables it writes itself (`redaction-seal-boot.ts`); `os audit verify`,
      *    which says it; and both modes of the data commands
-     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), of which
-     *    `record-currency-codes`, `unit-codes`, `recompute-base-quantities` and
-     *    `recompute-home-amounts` print `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE`
-     *    (`--json`: `schemaSync: 'skipped'`); the other commands booted so do
-     *    not say it yet.
+     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), each of
+     *    which prints `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE` (`--json`:
+     *    `schemaSync: 'skipped'`).
      *
      *  - `'skip-and-measure'` ([#47324], `previewedBoot` in `./previewed-boot.ts`):
      *    skip the sync as above, in a write mode that leaves
@@ -1359,6 +1358,14 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      * discarded at disconnect, so `apply` keeps the default.
      */
     readOnlyProbe?: boolean;
+    /**
+     * [#47541] Create the local SQLite file even where the declared default
+     * datasource takes every object. Only for a command whose work is to create
+     * every table the deployment has, `sys_packages` in that file included: `os
+     * migrate apply`. For any other writing command the file would be a stray
+     * one, and it is not created (`./unused-local-file.ts`).
+     */
+    createsLocalFile?: boolean;
     /**
      * Project root the booted stack scopes its on-disk state to — the default
      * sqlite database and the metadata FileSystemRepository
@@ -1515,10 +1522,10 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
  */
 export async function bootSchemaStack(opts: SchemaStackBoot): Promise<SchemaStack> {
   loadProjectEnvFiles(opts.projectRoot ?? process.cwd(), { dev: opts.serveFlags?.dev === true });
-  return bootOverProjectDatabase(opts, bootStack);
+  return bootOverProjectDatabase(opts, (chosen) => bootWithoutUnusedLocalFile(chosen, bootStack));
 }
 
-async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
+async function bootStack(opts: SchemaStackBoot, absentPrimary: { inMemory?: boolean } = {}): Promise<SchemaStack> {
   // Taken BEFORE the first line the boot can print. `createStandaloneStack`
   // announces a missing compiled artifact on `console.log` before any plugin
   // is constructed, so a reservation installed one statement later already
@@ -1570,7 +1577,8 @@ async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
     // / `--delete`: a write the operator never saw in the preview, riding along
     // with the one they confirmed. Seeding stays with the boots that serve.
     skipSeedData: true,
-    ...(opts.readOnlyProbe ? { sqliteAbsentFile: 'empty-in-memory' as const } : {}),
+    // [#47541] The second is the primary alone: a declared database that is a new file is created.
+    ...(opts.readOnlyProbe || absentPrimary.inMemory ? { sqliteAbsentFile: 'empty-in-memory' as const } : {}),
     // [#21391] No lifecycle sweep either. A one-shot boot used to arm it on an
     // unref'd timer whose first run is a minute out, so "it never sweeps" was
     // a timing fact. Not armed, it is a structural one.

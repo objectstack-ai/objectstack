@@ -15,6 +15,9 @@
  *   - install: a hook with no `body` answers `422 VALIDATION_ERROR` naming the
  *     hook, its handler and both remedies, and the runtime is left exactly as it
  *     was found — nothing registered, persisted or bound;
+ *   - a hook whose `body` does not bind (no `source`, as an export by someone
+ *     who may not read the code leaves it) is refused the same way, and an entry
+ *     that already holds one still loads;
  *   - one answer names everything the door cannot run — hooks and jobs alike;
  *   - the body-hook control installs and is bound, and a hook carrying both a
  *     `body` and a `handler` installs (its body wins);
@@ -53,6 +56,8 @@ const BODY_HOOK = {
     body: { language: 'js', source: "ctx.input.status = 'stamped';" },
 };
 const HANDLER_HOOK = { name: 'hooks_app_stamp_handler', object: OBJECT, events: ['beforeInsert'], handler: 'stamp_fn' };
+/** What an export holds of a hook whose code its reader may not read. */
+const NO_SOURCE_HOOK = { ...BODY_HOOK, name: 'hooks_app_no_source', body: { language: 'js' } };
 const HANDLER_JOB = { name: 'hooks_app_tick_handler', schedule: { type: 'interval', intervalMs: 1000 }, handler: 'tick' };
 
 /** The compiled-artifact shape `os build` writes and `os package install` sends. */
@@ -194,6 +199,50 @@ describe('#21585: install-local refuses a hook with no body', () => {
         expect(message).toContain(`2 of its hooks '${HANDLER_HOOK.name}' (handler 'stamp_fn'), 'hooks_app_second' (handler 'other_fn') have no \`body\``);
     });
 
+    it('a hook whose body has no source is refused by name with what is missing — and changes nothing', async () => {
+        const { install, rec, register } = await bootPlugin();
+
+        const res = await install(artifact([BODY_HOOK, NO_SOURCE_HOOK]));
+
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        const message: string = res.payload.error.message;
+        expect(message).toContain(`Package ${APP_ID} was not installed: its hook '${NO_SOURCE_HOOK.name}' (body.source: `);
+        expect(message).toContain('has a `body` that does not bind');
+        expect(message).toContain('export it again');
+        expect(message, 'a hook with a body is not told that it has none').not.toContain('has no `body`');
+        expect(registered(register)).toEqual([]);
+        expect(new LocalManifestSource(dir).read(APP_ID).entry).toBeNull();
+        expect(rec.bindHooks).not.toHaveBeenCalled();
+    });
+
+    it('an upgrade to a version with such a hook is refused, and the installed version stays as it was', async () => {
+        const { install, rec, register } = await bootPlugin();
+        expect((await install(artifact([BODY_HOOK]))).status).toBe(200);
+        const before = new LocalManifestSource(dir).read(APP_ID).entry;
+        const next = artifact([{ ...BODY_HOOK, name: 'hooks_app_new' }, NO_SOURCE_HOOK]);
+        next.manifest.version = '0.2.0';
+
+        const res = await install(next);
+
+        expect(res.status).toBe(422);
+        expect(before?.version).toBe('0.1.0');
+        expect(new LocalManifestSource(dir).read(APP_ID).entry, 'the ledger keeps the installed version').toEqual(before);
+        expect(registered(register), 'the new version is not registered').toEqual([APP_ID]);
+        expect(rec.hooksFor(OWNER), 'the installed version keeps its hook').toEqual([BODY_HOOK.name]);
+    });
+
+    it('a hook with no body and one whose body does not bind are both named, each with its own remedy', async () => {
+        const { install } = await bootPlugin();
+
+        const res = await install(artifact([HANDLER_HOOK, NO_SOURCE_HOOK]));
+
+        expect(res.status).toBe(422);
+        const message: string = res.payload.error.message;
+        expect(message).toContain(`its hook '${HANDLER_HOOK.name}' (handler 'stamp_fn') has no \`body\``);
+        expect(message).toContain(`Its hook '${NO_SOURCE_HOOK.name}' (body.source: `);
+    });
+
     it('control: a package whose hooks carry a body installs, and its hook is bound under app:<manifestId>', async () => {
         const { install, rec, register } = await bootPlugin();
 
@@ -235,5 +284,24 @@ describe('#21585: rehydrate withholds a hook with no body that an older build in
         expect(registered(register), 'the older entry still rehydrates').toEqual([APP_ID]);
         expect(rec.hooksFor(OWNER)).toEqual([BODY_HOOK.name]);
         expect(warned().some((m) => m.includes(HANDLER_HOOK.name) && m.includes('NOT bound'))).toBe(true);
+    });
+
+    it('an entry with a hook whose body does not bind still loads: every hook is handed to the binder, which skips that one', async () => {
+        const { manifest: meta, ...sections } = artifact([BODY_HOOK, NO_SOURCE_HOOK]);
+        new LocalManifestSource(dir).write({
+            packageId: APP_ID,
+            versionId: 'local',
+            manifestId: APP_ID,
+            version: '0.1.0',
+            manifest: { ...meta, ...sections },
+            installedAt: '2026-01-01T00:00:00.000Z',
+            installedBy: 'admin',
+            withSampleData: false,
+        });
+
+        const { rec, register } = await bootPlugin();
+
+        expect(registered(register), 'the older entry still rehydrates').toEqual([APP_ID]);
+        expect(rec.hooksFor(OWNER)).toContain(BODY_HOOK.name);
     });
 });
