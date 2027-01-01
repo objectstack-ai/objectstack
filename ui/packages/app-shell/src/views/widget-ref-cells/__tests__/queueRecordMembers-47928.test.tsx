@@ -142,7 +142,6 @@ async function openSession() {
   };
 }
 
-const idle = () => act(async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); });
 const unresolved = () => [...document.querySelectorAll('[data-slot="unresolved-reference"]')].map((n) => n.textContent);
 
 beforeEach(() => {
@@ -180,7 +179,6 @@ describe('objectstack#47928 — the Members list on the record page of a queue',
     // Every name is known now: another visit reads nothing.
     session.visit();
     expect(await screen.findByText('Front desk clerk', undefined, { timeout: 5000 })).toBeInTheDocument();
-    await idle();
     expect(session.positionReads()).toBe(2);
   });
 
@@ -201,15 +199,13 @@ describe('objectstack#47928 — the Members list on the record page of a queue',
     for (const name of ['gone_a', 'gone_b', 'gone_c', 'contributor']) addMember(name);
     session.visit();
     await waitFor(() => expect(unresolved()).toHaveLength(3), { timeout: 5000 });
-    await idle();
     expect(session.positionReads()).toBe(1);
 
     const page = session.visit();
     await waitFor(() => expect(unresolved()).toHaveLength(3), { timeout: 5000 });
-    await idle();
-    expect(session.positionReads()).toBe(2);
+    await waitFor(() => expect(session.positionReads()).toBe(2));
 
-    for (let i = 0; i < 3; i++) { page.rerender(session.ui()); await idle(); }
+    for (let i = 0; i < 3; i++) await act(async () => { page.rerender(session.ui()); });
     expect(unresolved()).toHaveLength(3);
     expect(session.positionReads()).toBe(2);
   });
@@ -237,8 +233,7 @@ describe('objectstack#47928 — the same directory, asked for a queue', () => {
     rows.push({ name: 'night_desk', label: 'Night desk' });
     show('front_desk', 'night_desk', 'no_such_desk');
     expect(await screen.findByText('Night desk')).toBeInTheDocument();
-    await idle();
-    expect(unresolved()).toEqual(['no_such_desk']);
+    await waitFor(() => expect(unresolved()).toEqual(['no_such_desk']));
     expect(find).toHaveBeenCalledTimes(2);
   });
 });
