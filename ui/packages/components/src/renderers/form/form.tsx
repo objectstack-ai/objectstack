@@ -3452,7 +3452,7 @@ ComponentRegistry.register('form',
 
     // Below the reset, whose values it fills over; above the dirty watcher,
     // which reads the baseline it keeps (objectstack#44589).
-    useComputedDefaults({
+    const defaultsThatComeToNothing = useComputedDefaults({
       form,
       ledger: computedDefaults,
       watched,
@@ -4987,7 +4987,14 @@ ComponentRegistry.register('form',
                 // an empty stored column there is filled by no save. The same
                 // gate hides the hint on a locked field of a real create form,
                 // which is a missing hint, never a wrong one.
-                serverOwned && !readonly && !fieldDisabled && isMissingForRequired(formField.value)
+                //
+                // Nor where the form worked the default out and it comes to
+                // nothing: the save stores nothing there (objectstack#47726).
+                serverOwned &&
+                  !defaultsThatComeToNothing.has(name) &&
+                  !readonly &&
+                  !fieldDisabled &&
+                  isMissingForRequired(formField.value)
                   ? t('form.serverDefaultHint')
                   : undefined,
                 // objectstack#28382 — the update actions this empty field
