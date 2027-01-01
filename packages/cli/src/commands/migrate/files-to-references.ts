@@ -29,7 +29,9 @@ import {
   printInstalledPackages,
   flushBeforeWriting,
   refuseWithoutAppObjects,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   rewritingBoot,
+  skippedSchemaSyncField,
   unexaminedFields,
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
@@ -287,9 +289,9 @@ export default class MigrateFilesToReferences extends Command {
               : 'No value was converted, no column was moved and no flag was recorded; the boot before this check may have '
                 + 'created missing tables and columns.')
         : null;
-    const refuse = async (refused: { error: string; message: string }, composition: Composition): Promise<void> => {
+    const refuse = async (refused: { error: string; message: string }, composition: Composition, booted: { schemaSync?: string } = {}): Promise<void> => {
       if (flags.json) {
-        await emitJson({ ...refused, installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
+        await emitJson({ ...refused, ...skippedSchemaSyncField(booted), installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
       } else {
         printInstalledPackages(composition, 'Its records are not converted or checked.');
         printError(refused.message);
@@ -334,6 +336,9 @@ export default class MigrateFilesToReferences extends Command {
       return;
     }
 
+    // Before any work: a declared column or table the database lacks can end the walk, so the note is printed first.
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+
     try {
       let engine: any = stack.kernel.getService('objectql');
       if (typeof engine?.getObject !== 'function' || !engine.getObject('sys_file')) {
@@ -355,7 +360,7 @@ export default class MigrateFilesToReferences extends Command {
       refuseUndeclaredObjects(flags.object, loadedObjects);
       // Asked again of what this boot read, before the first conversion: the ledger may have changed since.
       const refused = refusal(stack.composition, false);
-      if (refused !== null) { await refuse(refused, stack.composition); return; }
+      if (refused !== null) { await refuse(refused, stack.composition, stack); return; }
       const narrowedNote = isNarrowedRun(flags.object)
         ? narrowedFlagNote('files-to-references', flags.object, apply)
         : null;
@@ -464,6 +469,7 @@ export default class MigrateFilesToReferences extends Command {
         await emitJson({
           database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
+          ...skippedSchemaSyncField(stack),
           // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
           // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
           incomplete: incomplete?.error ?? null,
@@ -578,7 +584,7 @@ export default class MigrateFilesToReferences extends Command {
       if (!result.gatePassed || columnMove.failed || sealedRowsFail(result)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {

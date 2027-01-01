@@ -14,18 +14,29 @@
  *  2. **The note.** Such a boot created and looked for no table or column, and
  *     both faces of both modes say so, the run that ends with an error included.
  *
+ * [#46134] The last block holds the note to every command that boots through
+ * `rewritingBoot`, and to each `--json` document it writes after that boot.
+ *
  * `bootSchemaStack` is stubbed.
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { Command } from '@oclif/core';
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
+const NO_COMPOSITION = vi.hoisted(() => ({
+  plugins: [], hostConfigPath: null as string | null, hostConfigLoaded: false, hostConfigError: null, notes: [],
+  installedPackages: { reading: { ledger: '/ledger', read: [], notRead: [] } },
+}));
 const boot = vi.hoisted(() => vi.fn(async (_opts: Record<string, unknown>): Promise<unknown> => {
   throw new Error('the database was opened');
 }));
 vi.mock('../../utils/schema-migrate.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/schema-migrate.js')>()),
   bootSchemaStack: boot,
+  compositionBeforeWriting: async () => NO_COMPOSITION,
 }));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
   OCCUPANCY_HINT: 'occupancy hint',
@@ -33,6 +44,7 @@ vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
 }));
 
 type OwningCompaniesCommand = (typeof import('./owning-companies.js'))['default'];
+type CommandClass = { run(argv: string[], opts: { root: string }): Promise<unknown> } & typeof Command;
 let MigrateOwningCompanies: OwningCompaniesCommand;
 let reading: typeof import('../../utils/installed-packages-reading.js');
 
@@ -62,7 +74,7 @@ afterEach(() => {
 });
 
 /** The real command: its stdout under `--json`, and what the human face printed. */
-async function run(argv: string[]): Promise<{ payload: Record<string, unknown> | null; printed: string }> {
+async function run(argv: string[], command: CommandClass = MigrateOwningCompanies as CommandClass): Promise<{ payload: Record<string, unknown> | null; printed: string }> {
   const chunks: string[] = [];
   const swallow = (into?: string[]) => ((chunk: unknown, ...rest: unknown[]) => {
     into?.push(String(chunk));
@@ -78,7 +90,7 @@ async function run(argv: string[]): Promise<{ payload: Record<string, unknown> |
   }
   const savedExit = process.exitCode;
   try {
-    await MigrateOwningCompanies.run(argv, { root: CLI_ROOT });
+    await command.run(argv, { root: CLI_ROOT });
   } catch (error) {
     if ((error as { oclif?: unknown }).oclif === undefined) throw error;
   } finally {
@@ -94,6 +106,7 @@ function stackWith(schemaSync: 'skipped' | 'deferred', { refusal, objects = [...
   return {
     schemaSync,
     driver: { config: { client: 'better-sqlite3' } },
+    drivers: [],
     dbLabel: 'libsql://tenant.example.turso.io',
     pendingSchemaWork: [],
     tableAbsent: () => false,
@@ -104,8 +117,15 @@ function stackWith(schemaSync: 'skipped' | 'deferred', { refusal, objects = [...
       },
       getObject: (name: string) => (objects.includes(name) ? schema(name) : undefined),
       find: async () => [],
+      update: async (data: Record<string, unknown>, options?: Record<string, unknown>) => {
+        assertEngineUpdateDispatch(data, options);
+        return {};
+      },
+      insert: async () => ({}),
+      getOwnedSummaryDescriptors: () => [],
+      computeStoredExpressionsOver: async () => [],
     }) },
-    composition: { plugins: [], hostConfigPath: null as string | null, hostConfigLoaded: false, hostConfigError: null, notes: [], installedPackages: { reading: { ledger: '/ledger', read: [], notRead: [] } } },
+    composition: { ...NO_COMPOSITION },
     flushSchemaDdl: async () => [],
     shutdown: async () => {},
   };
@@ -164,4 +184,70 @@ describe('a run whose boot skipped the schema sync says so', () => {
     const { printed } = await run(argv);
     expect(printed).not.toContain('Schema sync was SKIPPED');
   }, CASE_TIMEOUT_MS);
+});
+
+/** [#46134] The commands that used to say nothing. */
+const ALSO_BOOTED_SO = ['blank-multi-values', 'blank-single-values', 'files-to-references', 'option-codes', 'stored-expressions',
+  'summary-nulls', 'text-scalars', 'value-shapes'];
+const OBJECTS = ['sys_file', 'os46134_order'];
+const commandOf = async (name: string): Promise<CommandClass> => ((await import(`./${name}.ts`)) as { default: CommandClass }).default;
+
+describe.each(ALSO_BOOTED_SO)('%s, whose boot skipped the schema sync, says so', (name) => {
+  let command: CommandClass;
+  beforeAll(async () => { command = await commandOf(name); }, CASE_TIMEOUT_MS);
+
+  it.each(MODES)('%s that returns: in both faces', async (_mode, argv) => {
+    boot.mockImplementation(async () => stackWith('skipped', { objects: OBJECTS }));
+    const { payload } = await run(['--json', ...argv], command);
+    expect(payload).toMatchObject({ apply: argv.includes('--apply'), schemaSync: 'skipped' });
+    expect((await run(argv, command)).printed).toContain(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+  }, CASE_TIMEOUT_MS);
+
+  it.each(MODES)('%s that ends with an error: in both faces', async (_mode, argv) => {
+    const refusal = 'no such column: status';
+    boot.mockImplementation(async () => stackWith('skipped', { objects: OBJECTS, refusal }));
+    const { payload } = await run(['--json', ...argv], command);
+    expect(payload).toMatchObject({ error: refusal, schemaSync: 'skipped' });
+    expect((await run(argv, command)).printed).toContain(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+  }, CASE_TIMEOUT_MS);
+
+  it.each(MODES)('control: %s on a boot that held its DDL back says nothing of it', async (_mode, argv) => {
+    boot.mockImplementation(async () => stackWith('deferred', { objects: OBJECTS }));
+    const { payload } = await run(['--json', ...argv], command);
+    expect(payload).toMatchObject({ apply: argv.includes('--apply') });
+    expect(payload).not.toHaveProperty('schemaSync');
+    expect((await run(argv, command)).printed).not.toContain('Schema sync was SKIPPED');
+  }, CASE_TIMEOUT_MS);
+});
+
+it.each(['files-to-references', 'value-shapes'])('%s --apply, refused over what its boot read: in both faces', async (name) => {
+  const command = await commandOf(name);
+  const stack = stackWith('skipped', { objects: OBJECTS });
+  stack.composition.hostConfigPath = '/project/objectstack.config.ts';
+  boot.mockImplementation(async () => stack);
+  const { payload } = await run(['--json', '--apply', '--yes'], command);
+  expect(payload).toMatchObject({ error: 'host_config_unloadable', schemaSync: 'skipped' });
+  expect((await run(['--apply', '--yes'], command)).printed).toContain(reading.REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
+}, CASE_TIMEOUT_MS);
+
+describe('every command that boots through rewritingBoot', () => {
+  const HERE = fileURLToPath(new URL('.', import.meta.url));
+  /** From the boot on: what comes before it has no stack to speak of. */
+  const fromTheBoot = readdirSync(HERE, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+    .map((file) => [file, readFileSync(`${HERE}${file}`, 'utf8').split('...rewritingBoot(')] as const)
+    .filter(([, parts]) => parts.length > 1)
+    .map(([file, parts]) => [file, parts.slice(1).join('')] as const);
+
+  it('is found by this reading', () => {
+    expect(fromTheBoot.map(([file]) => file)).toEqual(expect.arrayContaining(['owning-companies.ts', ...ALSO_BOOTED_SO.map((name) => `${name}.ts`)]));
+  });
+
+  it.each(fromTheBoot)('%s prints the note, and each --json document but that of a failed boot carries the field', (_file, source) => {
+    expect(source).toContain("if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);");
+    const documents = source.split('emitJson(').slice(1).map((rest) => rest.slice(0, rest.search(/\);/)));
+    const silent = documents.filter((document) => !/\.\.\.(skippedSchemaSyncField\(|skippedSync\b)/.test(document));
+    expect(documents.length).toBeGreaterThan(2);
+    expect(silent).toEqual(['{ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }']);
+  });
 });
