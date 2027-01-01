@@ -32,6 +32,7 @@
 // than a shape that could never have been non-empty.
 
 import { describe, it, expect, vi } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 /** A protocol whose engine read fails with `error`. */
@@ -127,7 +128,14 @@ describe('#9638 auditMetaItem: a failed audit read is a fault, not an empty trai
             if (table === 'sys_metadata_audit' && query.fields !== undefined) throw new Error('query timeout after 30000ms');
             return [];
         });
-        const engine = { registry: { getObject: () => undefined }, find, findOne: vi.fn(async () => null) };
+        const engine = {
+            registry: { getObject: () => undefined },
+            find,
+            async findOne(table: string, query: any) {
+                assertEngineFindOnePredicate(table, query);
+                return null;
+            },
+        };
         const p = new ObjectStackProtocolImplementation(engine as any);
 
         const error = await rejectionOf(p.auditMetaItem({ type: 'dashboard', name: 'shared_board', packageId: 'com.acme.alpha' }));

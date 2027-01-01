@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/metadata-core': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/rest': patch
@@ -11,7 +11,7 @@
 feat(rest): the audit trail of an item can be read by package
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 - `GET /api/v1/meta/:type/:name/audit` takes `?package=`, for the types and by the rule of `/history`: the records of that package's item, including the changes saved in its customization package. `limit` counts those records. Where two packages hold an item of the same name, this is how to read either trail; naming no package there is still refused `409` with both named, and a name one package holds answers as before.
 - A record that names no package belongs to the item while one package holds the name. Otherwise it is left out, and `omittedWithoutPackage` in the answer says how many were. Old records are never assigned to a package by guess.

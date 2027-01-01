@@ -74,6 +74,7 @@ export async function auditMetaItem(host: AuditReadHost, request: {
         type: string;
         name: string;
         limit?: number;
+        /** [#44363, ADR-0150 D3/D4] The package whose rows to read; omitted, every row of the name. */
         packageId?: string;
     }): Promise<{
         events: Array<{
@@ -89,6 +90,7 @@ export async function auditMetaItem(host: AuditReadHost, request: {
             requestId: string | null;
             note: string | null;
         }>;
+        /** [#44363] Present when a package is named: how many rows that name no package were left out. */
         omittedWithoutPackage?: number;
     }> {
     // [#9157] #4432 / #7894 — CANONICAL TYPE KEY, and the first of the three
