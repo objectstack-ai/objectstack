@@ -45,21 +45,27 @@ const WITHOUT_PACKAGE = { $or: [{ package_id: null }, { package_id: { $in: [ENVI
  *    is never guessed (ruling 7517889498).
  *
  * `sole` asks more than the history's own (`HistoryVersionOwner.sole`, which
- * counts stored rows). An audit row is also written for a REFUSED save, of an
- * item nobody has saved yet, so two packages that ship the name in code with
- * no stored row between them are two holders here. And a name no holder is
- * left of has no holder to give the row to.
+ * counts stored active rows). An audit row is also written for a REFUSED save,
+ * of an item nobody has saved yet, and for a draft save, of an item nobody has
+ * published yet. So a package that ships the name in code, or stores only a
+ * draft of it, is a holder here. And a name no holder is left of has no holder
+ * to give the row to.
  */
 async function auditOwnerOf(
     host: AuditReadHost, type: string, name: string, packageId: string,
 ): Promise<{ packages: string[]; sole: boolean }> {
     const slot = await historySlotOf(host, { type, name, packageId });
     const owner = slot?.owner;
-    const packages = [...new Set([packageId, owner?.packageId, owner?.overrides])]
-        .filter((id): id is string => typeof id === 'string');
+    // The package-less row the package's read serves is its slot too, and its rows carry the mark.
+    const packages = [...new Set([packageId, owner?.packageId === null ? ENVIRONMENT_HISTORY_MARK : owner?.packageId, owner?.overrides])]
+        .filter((id): id is string => id !== undefined);
     if (owner?.sole !== true) return { packages, sole: false };
     const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name));
-    if (slot?.held !== true && !shippers.has(packageId)) return { packages, sole: false };
+    const drafts = await host.packagelessAddress(type, name, undefined, 'draft');
+    const holds = slot?.held === true || shippers.has(packageId) || packages.some((id) => drafts.candidates.includes(id));
+    const draftBeside = drafts.candidates.some((id) => !packages.includes(id))
+        || (drafts.unbound && owner.packageId !== null && !shippers.has(packageId));
+    if (!holds || draftBeside) return { packages, sole: false };
     for (const shipper of shippers) {
         if (packages.includes(shipper)) continue;
         // A base package whose item the addressed `.custom` row overrides is the same item's, not a second holder.
@@ -193,6 +199,8 @@ export async function auditMetaItem(host: AuditReadHost, request: {
         // counted; a count that fails is the read failing, never a `0`.
         let omittedWithoutPackage = 0;
         if (owner && !owner.sole) {
+            // Read and counted here, not in the database: a legacy organization's rows are told
+            // apart off the physical column, which no `where` can name (`findEnvironmentRows`).
             const withoutPackage = await host.findEnvironmentRows('sys_metadata_audit', {
                 where: { ...where, ...WITHOUT_PACKAGE }, fields: ['id', 'package_id'], context: { isSystem: true },
             });

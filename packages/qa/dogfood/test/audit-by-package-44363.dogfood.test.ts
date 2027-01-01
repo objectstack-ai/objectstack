@@ -54,6 +54,8 @@ const TYPES: ReadonlyArray<{ type: string; name: string; body: (n: string, l: st
 
 /** Shipped by alpha alone; customized in alpha's pair. */
 const SHIPPED = 'qa_ap44363_shipped';
+/** Shipped by alpha alone; the environment's row and beta's own item beside it. */
+const SHIPPED_BESIDE = 'qa_ap44363_shipped_beside';
 /** Shipped by both packages, saved by nobody. */
 const SHIPPED_BOTH = 'qa_ap44363_shipped_both';
 /** Alpha's pair alone holds it, as its own item. */
@@ -64,7 +66,7 @@ function holderPackage(p: 'alpha' | 'beta') {
     manifest: { id: `com.qa.ap44363.${p}`, namespace: `ap63${p}`, name: `qa_ap44363_${p}`, version: '1.0.0', type: 'app' },
     dashboards: [
       dashboardBody(SHIPPED_BOTH, `Shipped by ${p}`),
-      ...(p === 'alpha' ? [dashboardBody(SHIPPED, 'Shipped')] : []),
+      ...(p === 'alpha' ? [dashboardBody(SHIPPED, 'Shipped'), dashboardBody(SHIPPED_BESIDE, 'Shipped')] : []),
     ],
   } as never);
 }
@@ -203,6 +205,44 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
     const repeated = await audit('dashboard', SOLO, `?package=${ALPHA_PAIR}&package=${BETA_PAIR}`);
     expect(repeated.status, JSON.stringify(repeated.json)).toBe(400);
     expect(codeOf(repeated.json)).toBe('VALIDATION_ERROR');
+  }, CASE_TIMEOUT);
+
+  it('an item that so far has only a draft has its package as its holder; a second package\'s draft makes two', async () => {
+    const name = 'qa_ap44363_draft';
+    const draft = (pair: string) => call('PUT', `/meta/dashboard/${name}?package=${pair}&mode=draft`, dashboardBody(name, `draft ${pair}`));
+    const first = await draft(ALPHA_PAIR);
+    expect(first.status, JSON.stringify(first.json)).toBe(200);
+    await insertRowWithoutPackage('dashboard', name, 'ap44363_old_draft');
+    const alone = await audit('dashboard', name, `?package=${ALPHA_PAIR}`);
+    expect(alone.ids).toEqual((await rowsOf('dashboard', name)).map((r) => String(r.id)));
+    expect(alone.ids).toHaveLength(2);
+    expect(alone.json.omittedWithoutPackage).toBe(0);
+
+    expect((await draft(BETA_PAIR)).status).toBe(200);
+    for (const pair of [ALPHA_PAIR, BETA_PAIR]) {
+      const res = await audit('dashboard', name, `?package=${pair}`);
+      expect(res.ids, pair).toEqual(idsOf(await rowsOf('dashboard', name), [pair]));
+      expect(res.json.omittedWithoutPackage, pair).toBe(1);
+    }
+  }, CASE_TIMEOUT);
+
+  it('the package-less row a shipper\'s read serves beside another holder keeps its own rows', async () => {
+    // Stored before the write naming no package was closed: alpha's customization, in the environment's row.
+    const name = SHIPPED_BESIDE;
+    await ql.insert('sys_metadata', {
+      type: 'dashboard', name, state: 'active', version: 1, metadata: JSON.stringify(dashboardBody(name, 'environment')),
+    }, { context: SYS });
+    await insertRowWithoutPackage('dashboard', name, 'ap44363_mark');
+    await ql.update('sys_metadata_audit', { id: 'ap44363_mark', package_id: 'sys_metadata' }, { context: SYS });
+    await insertRowWithoutPackage('dashboard', name, 'ap44363_old_beside');
+    await saved('dashboard', name, BETA_PAIR, dashboardBody(name, 'beta own'));
+    const alpha = await audit('dashboard', name, `?package=${ALPHA}`);
+    expect(alpha.status, JSON.stringify(alpha.json)).toBe(200);
+    expect(alpha.ids).toEqual(['ap44363_mark']);
+    expect(alpha.json.omittedWithoutPackage).toBe(1);
+    const beta = await audit('dashboard', name, `?package=${BETA_PAIR}`);
+    expect(beta.json.events).toHaveLength(1);
+    expect(beta.json.omittedWithoutPackage).toBe(2);
   }, CASE_TIMEOUT);
 
   it('after the last holder is gone, a package answers its own rows and the row that names none is given to nobody', async () => {
