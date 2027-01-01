@@ -3,6 +3,7 @@
 "@objectstack/service-analytics": patch
 "@objectstack/service-package": patch
 "@objectstack/driver-sql": patch
+"@objectstack/trigger-schedule": patch
 "@objectstack/cli": patch
 "@objectstack/spec": patch
 ---
