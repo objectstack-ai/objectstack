@@ -5565,6 +5565,11 @@ the command prints that order too, and never re-sorts what the read answered.
   says that entries are missing. A managed install adds them to the same app. If that app
   is not installed on the target, the install does not say so; the entries show
   once it is. An unmanaged install refuses an app that has such entries.
+  The export does not check the entries. A file with one that saving an app
+  would refuse is not installed: the answer is `422 INVALID_METADATA`, and its
+  message names the entry. Ask the package's author for a repaired version and
+  export that, or repair or remove the named entry in the file's
+  `navigationContributions` and install it again.
 - **A customization package keeps some work for you.** A `.custom` package names
   its translations as left out, because its install does not accept them. Its
   starting data is in the file, but the install does not load it and says so.

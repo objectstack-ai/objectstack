@@ -18,6 +18,6 @@ Skills-docs: none — no published skill says what the install door does with a 
 
 Whom this reaches: packages whose artifact was made by hand, and packages built on an older release under a rule that has been tightened since. `os build` refuses such an entry today.
 
-FROM a package with a refused entry TO one that installs: repair the entry the message names, build the package on the current release, and publish it again. An older version that is installed already goes on running, and it still loads at a restart: only its install, its reinstall and its upgrade to another broken version are refused.
+FROM a package with a refused entry TO one that installs: repair the entry the message names, build the package on the current release, and publish it again. An export file (`os package export`) carries contributed menu entries unchecked, so one that holds a refused entry is no longer installed either. Whoever holds such a file exports the author's repaired version, or repairs or removes the named entry in the file's `navigationContributions`. An older version that is installed already goes on running, and it still loads at a restart: only its install, its reinstall and its upgrade to another broken version are refused.
 
 The log now also reports a broken `navigationContributions` entry of an installed package at the start, as `[metadata_spec_invalid]`. It reported only the apps.
