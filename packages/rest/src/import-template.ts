@@ -750,10 +750,8 @@ export interface DescribeTemplateOptions {
    */
   unitName?: (code: string) => string | undefined;
   /**
-   * The fields whose description may be shown, or `undefined` for every one.
-   * A column may be one the caller may not read: a field they may only write,
-   * or one an explicit `?fields=` list names. What the app says about such a
-   * field is not repeated to them.
+   * The fields whose help text is shown, or `undefined` for every one: it is
+   * shown for a field the caller may read, as the object's own definition is.
    */
   describable?: ReadonlySet<string>;
 }

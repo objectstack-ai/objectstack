@@ -336,6 +336,12 @@ describe('?template=true — what the app says about a field (#47115)', () => {
     expect(await descriptions({}, security(['week']))).toEqual({ week: shown.week, price: null, margin: null });
     expect(await descriptions({ fields: 'week,margin' }, security(undefined))).toEqual({ week: null, margin: null });
   });
+
+  it.each([{ fields: 'week,margin' }, {}])('a failed answer about the readable fields shows none, and the file is served: %j', async (query) => {
+    expect(await descriptions(query, {
+      explain: MAY_CREATE, getWritableFields: async () => ['week', 'margin'], getReadableFields: async () => { throw new Error('store down'); },
+    })).toEqual({ week: null, margin: null });
+  });
 });
 
 describe('?template=true — field-level security: the WRITE projection', () => {
