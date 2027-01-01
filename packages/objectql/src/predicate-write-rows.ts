@@ -77,6 +77,14 @@ export interface PredicateWrite {
    * are in both. For a driver that locks rows.
    */
   matchedOnly?: boolean;
+  /**
+   * [#46847] Foreign keys the caller needs of each row as it is when the write
+   * lands. The locked read brings them along into `noted`; where none is made,
+   * `noted` stays empty and `write` asks for itself (`summary-moved-parent.ts`).
+   * A delete (`inSlices`) of rows nobody has read yet makes it for them, here
+   * and not there, so that its unit asks for no isolation level.
+   */
+  noting?: { keys: readonly string[]; noted: Row[] };
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
   write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
 }
@@ -101,23 +109,25 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
     return matched === null ? { result, written: null } : byCount(matched, result);
   }
   if (w.matchedOnly && matched?.length === 0) return { result: 0, written: matched };
-  if (matched === null || matched.length === 0) {
+  const notes = matched === null && w.inSlices === true && (w.noting?.keys.length ?? 0) > 0 && w.driver.supports?.lockRows === true && !isFederatedObject(w.schema);
+  if (!notes && (matched === null || matched.length === 0)) {
     return { result: await w.write(ast, driverOptions), written: matched };
   }
-  if (isFederatedObject(w.schema) || matched.some((row) => row?.id === undefined || row?.id === null)) {
+  if (matched && (isFederatedObject(w.schema) || matched.some((row) => row?.id === undefined || row?.id === null))) {
     return byCount(matched, await w.write(ast, driverOptions));
   }
-  if (matched.length === 1) {
+  if (matched?.length === 1) {
     return byCount(matched, await w.write(withinIds(ast, [matched[0]!.id]), driverOptions));
   }
-  if (w.driver.supports?.lockRows !== true) {
+  if (matched && w.driver.supports?.lockRows !== true) {
     return byCount(matched, await w.write(ast, driverOptions));
   }
   if (driverOptions?.transaction !== undefined && driverOptions.transaction !== null) {
     return writeLocked(w, matched, driverOptions);
   }
   if (!driverSupportsTransactions(w.driver)) {
-    return byCount(matched, await w.write(ast, driverOptions));
+    const result = await w.write(ast, driverOptions);
+    return matched === null ? { result, written: null } : byCount(matched, result);
   }
   // The driver's own transaction, not `engine.transaction()`: only the two
   // statements below run in it, so there is no engine work to enrol, and the
@@ -142,21 +152,23 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
   return outcome;
 }
 
-async function writeLocked(w: PredicateWrite, matched: Row[], driverOptions: DriverOptions): Promise<PredicateWriteOutcome> {
+async function writeLocked(w: PredicateWrite, matched: Row[] | null, driverOptions: DriverOptions): Promise<PredicateWriteOutcome> {
   // In id order, so two such writes over the same rows queue instead of deadlocking.
   const held = (await w.driver.find(
     w.object,
-    { ...w.ast, fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST,
+    { ...w.ast, fields: ['id', ...(w.noting?.keys ?? [])], orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST,
     { ...driverOptions, lockRows: true },
   )) ?? [];
+  if (w.noting && w.noting.keys.length > 0) for (const row of held) w.noting.noted.push(row);
   const heldIds = new Set(held.map((row) => String(row.id)));
-  const written = matched.filter((row) => heldIds.has(String(row.id)));
-  if (written.length === 0) return { result: 0, written };
-  if ((w.inSlices || w.matchedOnly) && written.length > w.idLimit) return { result: await writeInSlices(w, written, driverOptions), written };
+  const rows = matched === null ? held : matched.filter((row) => heldIds.has(String(row.id)));
+  const written = matched && rows;
+  if (rows.length === 0) return { result: 0, written };
+  if ((w.inSlices || w.matchedOnly) && rows.length > w.idLimit) return { result: await writeInSlices(w, rows, driverOptions), written };
   // Past the limit the condition runs alone. The rows it reaches are the locked
   // ones; a row that came to match since the read is written without hooks, as
   // every predicate write did before.
-  const bound = written.length <= w.idLimit ? withinIds(w.ast, written.map((row) => row.id)) : w.ast;
+  const bound = rows.length <= w.idLimit ? withinIds(w.ast, rows.map((row) => row.id)) : w.ast;
   return { result: await w.write(bound, driverOptions), written };
 }
 
@@ -186,6 +198,12 @@ export function reachOf(ast: QueryAST, rows: Row[], schema: unknown, idLimit: nu
   const byCondition = rows.length === 0 || rows.length > idLimit || isFederatedObject(schema)
     || rows.some((row) => row?.id === undefined || row?.id === null);
   return byCondition ? ast : withinIds(ast, rows.map((row) => row.id));
+}
+
+/** `ast`, reaching none but the rows that hold `links`. */
+export function holdingLinks(ast: QueryAST, links: Readonly<Row>): QueryAST {
+  const where = ast.where as Row | undefined | null;
+  return { ...ast, where: where === undefined || where === null ? links : { $and: [where, links] } } as QueryAST;
 }
 
 /** `ast`, reaching none but the rows named. */

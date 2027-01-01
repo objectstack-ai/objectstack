@@ -66,6 +66,7 @@ import { measureFilterToCompile } from '../measure-filter-in-where.js';
 import { declaredCubeFilterMember, declaredCubeMemberKey } from '../cube-member-key.js';
 import {
   rebucketCrossObject,
+  RESTRICTED_BUCKET,
   RECOMBINABLE_METHODS,
   type CrossObjectDim,
   type MeasureRecombine,
@@ -2151,7 +2152,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       rows.forEach((row, i) => {
         if (row[keyOf(relation)] === i) fkToAttr.set(i, row[alias]);
       });
-      return { outputName: cd.outputName, fkField: keyOf(relation), fkToAttr };
+      return { outputName: cd.outputName, fkField: keyOf(relation), fkToAttr, notReached: this.notReachedBucket(cd.refObject, ctx) };
     });
     return rebucketCrossObject(rows, baseDimFields, resolvedDims, measures);
   }
@@ -2193,7 +2194,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     for (const cd of plan.crossDims) {
       const fkValues = [...new Set(baseRows.map((r) => r[cd.fkField]).filter((v) => v != null))];
       const fkToAttr = await this.resolveFkAttr(cd.refObject, cd.attr, fkValues, ctx);
-      resolvedDims.push({ outputName: cd.outputName, fkField: cd.fkField, fkToAttr });
+      resolvedDims.push({ outputName: cd.outputName, fkField: cd.fkField, fkToAttr, notReached: this.notReachedBucket(cd.refObject, ctx) });
     }
 
     return rebucketCrossObject(baseRows, baseDimFields, resolvedDims, measures);
@@ -2229,6 +2230,19 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       if (r.id != null) map.set(r.id, r[attr]);
     }
     return keyedAsGiven(fkValues, map);
+  }
+
+  /**
+   * The group of a row no related record was found for. A caller the referenced
+   * object's read scope restricts is told `(restricted)`, whether the record is
+   * unreadable or absent; one with no such scope is told the empty value. The
+   * native path decides by the same scope (`NativeSQLStrategy.reachedColumn`).
+   * With no scope provider wired nobody has said that nothing is hidden, and
+   * the engine may still hide records, so the group stays `(restricted)`.
+   */
+  private notReachedBucket(refObject: string, ctx: StrategyContext): CrossObjectDim['notReached'] {
+    if (typeof ctx.getReadScope !== 'function') return RESTRICTED_BUCKET;
+    return ctx.getReadScope(refObject) == null ? null : RESTRICTED_BUCKET;
   }
 
   /**

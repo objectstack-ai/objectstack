@@ -177,6 +177,7 @@ import {
   type MetadataSelection,
 } from './preview-registry.js';
 import { readFields } from './previews/object-fields-io.js';
+import { inNavEntryAsAdded, judgeNavEntriesAsAdded } from './previews/navEntryAsAdded.js';
 import { declaredFieldOptions } from './previews/useObjectFields.js';
 import { usePicklistAddOptionOffered } from './previews/PicklistPreview.js';
 import { useRegisterAssistantEditor, type AssistantEditorContext } from '../../assistant/assistantBus.js';
@@ -1149,11 +1150,17 @@ function MetadataResourceEditPageImpl({
     }
     return out;
   }, [requiredRowFields, config.requiredRows, draft, schema, locale, createMode, createSchema, identityField, type]);
+  // objectstack#47411 — a menu entry just added to an app names no target yet.
+  // Until the author edits it or saves, that is not said as an error.
+  const shownIssues = React.useMemo(
+    () => (issues.some((i) => inNavEntryAsAdded(draft, i.path)) ? issues.filter((i) => !inNavEntryAsAdded(draft, i.path)) : issues),
+    [issues, draft],
+  );
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
-    () => (createMode && !createDirty ? [] : requiredRowIssues.length > 0 ? [...issues, ...requiredRowIssues] : issues),
-    [createMode, createDirty, issues, requiredRowIssues],
+    () => (createMode && !createDirty ? [] : requiredRowIssues.length > 0 ? [...shownIssues, ...requiredRowIssues] : shownIssues),
+    [createMode, createDirty, shownIssues, requiredRowIssues],
   );
   // Per-item draft pending publish (mode=draft saves land here).
   // When non-null, the editor is "viewing the draft" and we surface
@@ -2340,6 +2347,7 @@ function MetadataResourceEditPageImpl({
     setError(null);
     setPublishRefused(null);
     setIssues([]);
+    judgeNavEntriesAsAdded(draft);
     if (createMode) {
       setRevealIssues(true);
       setCreateDirty(true);
@@ -4162,7 +4170,7 @@ function MetadataResourceEditPageImpl({
               // diagnostics, so it stays in sync with every keystroke.
               // Warnings remain server-sourced (Zod doesn't model them).
               const liveErrors = (hasClientValidator(type, draftMode)
-                ? withServerOnlyErrors(issues, diag?.errors)
+                ? withServerOnlyErrors(shownIssues, diag?.errors)
                 : (diag?.errors ?? [])
               ).map((i) => {
                 // objectstack#44714 — another package's object is said in the
