@@ -233,7 +233,7 @@ export interface FlowConfigColumn {
    * beside it keeps the value, the save names it, and the author can clear it.
    */
   retired?: true;
-  /** For `kind: 'reference'` — the picker data source (may be polymorphic). */
+  /** For `kind: 'reference'`, and for each entry of a `stringList` — the picker data source (may be polymorphic). */
   ref?: FlowReferenceSpec;
   /**
    * For `kind: 'objectList'` — the nested repeater's own column schema. Recursive:
@@ -384,7 +384,7 @@ export interface FlowConfigField {
    * accepted and nothing is marked.
    */
   acceptedKeys?: string[];
-  /** Reference target for `reference` fields — drives the combobox data source. */
+  /** Reference target of a `reference` field, or of each entry of a `stringList` — drives the picker's data source. */
   ref?: FlowReferenceSpec;
   /**
    * Data-picker brace mode override (#1934). Defaults by kind (`expression` →

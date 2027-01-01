@@ -18,6 +18,10 @@
  * `/home` address, objectstack#36732) and by the desktop chrome's Home
  * (`useHomePath`).
  *
+ * The row is written only when it does not hold the open app already, so a
+ * write waits for the first read of the row (objectstack#46925, {@link
+ * createLastAppWriter}).
+ *
  * @module
  */
 
@@ -26,6 +30,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,12 +38,14 @@ import {
 } from 'react';
 import { useAuth } from '@object-ui/auth';
 import {
+  USER_STATE_WRITE_MAX_WAIT_MS,
   createDebouncedFlush,
   readScopedCopy,
   scopedKey,
   useOrganizationScope,
   useStorageSync,
   useUserStateAdapter,
+  type UserDataAdapter,
 } from './UserStateAdapters.js';
 
 /** The preference row's key, and the browser copy's base key. */
@@ -79,6 +86,65 @@ function saveLocal(name: string, userId: string | null, orgId: string | null) {
   }
 }
 
+/**
+ * The writes of one person's row, in one organization, through one adapter.
+ *
+ * A pick is compared with what the row holds, and written only when it differs
+ * (objectstack#46925). Until the row's first read answers, that is unknown, so
+ * a due write waits for the answer; the newest pick is the one compared. A read
+ * that fails answers "no row", and one that stays out is waited for no longer
+ * than `USER_STATE_WRITE_MAX_WAIT_MS`: either way the pick is written.
+ */
+function createLastAppWriter(adapter: UserDataAdapter<string> | null) {
+  /** What the row holds, once read or written; `null` while unknown. */
+  let stored: { name: string | null } | null = null;
+  let wanted: string | null = null;
+  let dropped = false;
+  let announce: () => void = () => {};
+  const known = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+
+  const flusher = createDebouncedFlush<string>(async (name) => {
+    if (!stored) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waitedEnough = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, USER_STATE_WRITE_MAX_WAIT_MS);
+      });
+      await Promise.race([known, waitedEnough]);
+      clearTimeout(timer);
+    }
+    // A newer pick has its own write; an equal one may have gone out meanwhile.
+    if (!adapter || dropped || name !== wanted || stored?.name === name) return;
+    stored = { name };
+    await adapter.save([name]);
+  }, 500);
+
+  return {
+    /** The first read's answer. A write, or another tab's, is newer than it. */
+    answered(name: string | null) {
+      stored ??= { name };
+      announce();
+    },
+    /** Another tab recorded `name`: it writes the row, so the row holds it. */
+    movedTo(name: string | null) {
+      stored = { name };
+      announce();
+    },
+    pick(name: string) {
+      wanted = name;
+      if (stored?.name === name) flusher.cancel();
+      else if (adapter) flusher.schedule(name);
+    },
+    flush: flusher.flush,
+    /** Write nothing more: the person or the organization is another one now. */
+    drop() {
+      dropped = true;
+      flusher.cancel();
+    },
+  };
+}
+
 const LastAppContext = createContext<LastAppValue | null>(null);
 
 export function LastAppProvider({ children }: { children: ReactNode }) {
@@ -88,7 +154,12 @@ export function LastAppProvider({ children }: { children: ReactNode }) {
   // (objectstack#36244): an app of one organization is no landing in another.
   const orgId = useOrganizationScope();
   // A list-shaped adapter, like every slot: the list holds the one name.
-  const adapter = useUserStateAdapter<string>('lastApp');
+  const attached = useUserStateAdapter<string>('lastApp');
+  // An adapter is its person's. On a sign-in as somebody else the former one
+  // stays attached for a render or two, and it is not the new person's to use.
+  const [owner, setOwner] = useState({ adapter: attached, userId });
+  if (owner.adapter !== attached) setOwner({ adapter: attached, userId });
+  const adapter = owner.adapter === attached && owner.userId === userId ? attached : null;
 
   const [local, setLocal] = useState<{ userId: string | null; orgId: string | null; name: string | null }>(() => ({
     userId,
@@ -105,18 +176,31 @@ export function LastAppProvider({ children }: { children: ReactNode }) {
     picked.current = null;
   }
 
-  useStorageSync<string[]>(scopedKey(LAST_APP_PREFERENCE_KEY, userId, orgId), (value) => {
-    setLocal({ userId, orgId, name: sanitize(value) });
+  // One writer per person, organization and adapter: what it knows of the row,
+  // and a pick it still holds, belong to that row alone.
+  const scope = scopedKey(LAST_APP_PREFERENCE_KEY, userId, orgId);
+  const writer = useMemo(() => ({ scope, ...createLastAppWriter(adapter) }), [adapter, scope]);
+
+  useStorageSync<string[]>(scope, (value) => {
+    const name = sanitize(value);
+    setLocal({ userId, orgId, name });
+    writer.movedTo(name);
   });
 
-  const flusher = useMemo(
-    () =>
-      createDebouncedFlush<string[]>(async (items) => {
-        if (adapter) await adapter.save(items);
-      }, 500),
-    [adapter],
+  // Set in the layout phase, so the cleanup below already reads the new scope.
+  const currentScope = useRef(scope);
+  useLayoutEffect(() => {
+    currentScope.current = scope;
+  }, [scope]);
+  useEffect(
+    () => () => {
+      // Another person or organization: a late write would go out as theirs.
+      // The pick is still in the former scope's browser copy.
+      if (currentScope.current !== writer.scope) writer.drop();
+      else void writer.flush();
+    },
+    [writer],
   );
-  useEffect(() => () => void flusher.flush(), [flusher]);
 
   useEffect(() => {
     if (!adapter) return;
@@ -125,15 +209,17 @@ export function LastAppProvider({ children }: { children: ReactNode }) {
       .load()
       .catch(() => [])
       .then((items) => {
-        if (cancelled) return;
         const name = sanitize(items);
+        // Also after a cleanup: a flushed pick may be waiting for the answer.
+        writer.answered(name);
+        if (cancelled) return;
         setRemote({ adapter, name });
         if (name && !picked.current) saveLocal(name, userId, orgId);
       });
     return () => {
       cancelled = true;
     };
-  }, [adapter, userId, orgId]);
+  }, [adapter, writer, userId, orgId]);
 
   const rememberApp = useCallback(
     (name: string) => {
@@ -142,11 +228,10 @@ export function LastAppProvider({ children }: { children: ReactNode }) {
       setLocal((prev) =>
         prev.name === name && prev.userId === userId && prev.orgId === orgId ? prev : { userId, orgId, name },
       );
-      if (loadLocal(userId, orgId) === name && remote?.name === name) return;
-      saveLocal(name, userId, orgId);
-      if (adapter) flusher.schedule([name]);
+      if (loadLocal(userId, orgId) !== name) saveLocal(name, userId, orgId);
+      writer.pick(name);
     },
-    [userId, orgId, adapter, flusher, remote?.name],
+    [userId, orgId, writer],
   );
 
   const remoteName = remote && remote.adapter === adapter ? remote.name : null;

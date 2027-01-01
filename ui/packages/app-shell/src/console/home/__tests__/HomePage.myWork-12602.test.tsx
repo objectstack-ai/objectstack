@@ -227,6 +227,24 @@ describe('the approvals column (objectui#12602)', () => {
     ]);
   });
 
+  it('says who asks on each row, so two requests for one record title differ (objectstack#47919)', () => {
+    const twin = { ...TWO_APPROVALS[0], recordTitle: 'Laptop' };
+    state.pendingApprovals = [
+      { ...twin, id: 'apr_1', submitterName: 'Ada Lovelace' },
+      { ...twin, id: 'apr_2', submitterName: 'Grace Hopper', organizationName: 'Globex' },
+      { ...twin, id: 'apr_3' },
+    ];
+    state.pendingApprovalsCount = 3;
+    render(<HomePage />);
+
+    const [ada, grace, unnamed] = screen.getAllByTestId('home-my-work-approval-row');
+    expect(ada).toHaveTextContent('Ada Lovelace');
+    // The organization still shows when it is not the active one (objectstack#34302).
+    expect(grace).toHaveTextContent('Grace Hopper · Globex');
+    // CONTROL: no resolved name adds nothing to the row.
+    expect(unnamed.textContent).toBe(ada.textContent!.replace('Ada Lovelace', ''));
+  });
+
   it('opens a request in the Approvals inbox of the app the user is in', async () => {
     state.pendingApprovals = TWO_APPROVALS;
     state.pendingApprovalsCount = 2;

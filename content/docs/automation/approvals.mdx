@@ -851,7 +851,9 @@ prepared a tender. Name the fields of the record that hold these people:
 
 Each entry is a field of the record itself that holds users: a `user` field, one
 with several people included, or a lookup to a user such as `created_by`. In
-Studio, select the approval step and fill in **Exclude Users In Fields**.
+Studio, select the approval step and add entries under **Exclude Users In
+Fields**: each entry offers the fields of the record that starts the flow, the ones
+that can name a person first.
 
 **When the request opens**, the platform reads these fields from the record as it
 stands then, and takes the people in them off the approvers, the fallback

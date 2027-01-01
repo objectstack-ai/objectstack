@@ -79,7 +79,7 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '@object-ui/auth';
 import { formatDate, formatDateTimeStamp, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
-import { declaredUserMessage } from '@object-ui/react';
+import { declaredUserMessage, notifyDataChanged } from '@object-ui/react';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { APPROVAL_STATUSES, APPROVAL_STATUS_LABELS } from '@objectstack/spec/contracts';
 import {
@@ -147,8 +147,14 @@ const BULK_FAILURES_STATE_KEY = 'approvalsBulkFailures';
  */
 const bulkRunSettledListeners = new Set<() => void>();
 
+/** A decision taken here: the bell's and the navigation's counts of waiting approvals read again (objectstack#47919). */
+function announceRequestsDecided(): void {
+  notifyDataChanged({ objectName: 'sys_approval_request' });
+}
+
 /** A bulk run settled: every mounted inbox reloads its list and badge once. */
 function announceBulkRunSettled(): void {
+  announceRequestsDecided();
   for (const listener of [...bulkRunSettledListeners]) listener();
 }
 
@@ -1722,6 +1728,7 @@ function ApprovalsQueue() {
         : tr('approvedWaiting', 'Approved — waiting on the remaining approvers'));
       void load();
       refreshBadge();
+      announceRequestsDecided();
     } catch (err: any) {
       toast.error(humanizeError(err, tr('actionFailed', 'Action failed')));
     } finally {
@@ -1739,6 +1746,7 @@ function ApprovalsQueue() {
       toast.success(tr('inlineRejected', 'Rejected "{{title}}"', { title: r.record_title || formatIdentity(r.record_id) }));
       void load();
       refreshBadge();
+      announceRequestsDecided();
     } catch (err: any) {
       toast.error(humanizeError(err, tr('actionFailed', 'Action failed')));
     } finally {
