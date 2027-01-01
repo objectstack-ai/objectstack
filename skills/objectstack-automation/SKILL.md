@@ -41,7 +41,6 @@ Open the file before you write.
   [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
-  — its state-introspection route is `GET /api/v1/meta/object/:name/state/:field?from=:state`
 - A vendor integration or callback:
   [integration-recipes.md](./references/integration-recipes.md)
 
@@ -70,7 +69,7 @@ A human sign-off is a `type: 'approval'` node.
 |:--|:--|
 | `assignment` | Set variable values |
 | `create_record` / `update_record` / `delete_record` | `create_record` with a list in `collection` (CEL envelope or inline array, at most 10,000 items) creates one record per item, instead of a `loop`. `fields` read each as `item`; `iteratorVariable` renames it, refused without `collection` |
-| `get_record` | Fetch one record by filter; with `limit` above 1, a list (**no `query_record`**) |
+| `get_record` | Fetch one record by filter; with `limit` above 1, a list (**no `query_record`**). Unordered without `sort: [{ field, order }]`; a misspelt or dotted field is refused at save |
 | `save_notice` | Tell the saver what this save started — not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
 
 #### External Integration
@@ -80,7 +79,7 @@ A human sign-off is a `type: 'approval'` node.
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
 | `connector_action` | A declared connector's action |
 | `script` | *Valid-but-silently-wrong* #3 |
-| `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored |
+| `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored. A client answers with that screen's `screenNodeId` and `screenVisitId`, or a repeated answer fills the next screen |
 
 ### `notify`
 
@@ -100,8 +99,7 @@ A human sign-off is a `type: 'approval'` node.
   `actionUrl` the notice links to the trigger record.
 - `dedupKey` — optional text slot: while the key's notification is kept
   (90 days by default), one send per key in this organization, flow and step,
-  so a rerun on the same record (a second save, an hourly
-  schedule) needs no "already sent" field. Key on the record's id and what
+  so a rerun on the same record needs no "already sent" field. Key on the record's id and what
   makes a notice new (a date, a status). A repeat skips the step on every
   channel, with a step warning.
 
@@ -130,8 +128,9 @@ fan-out.
   child runs as the decider.
 - **A `runAs: 'system'` sweep must pin its organization**, or it reads and
   writes across every tenant.
-- **Who may START a flow: `requiredPermissions: ['…']` on the flow.** Gate an
-  elevated flow here, never on `current_user.positions` inside it.
+- **Who starts a flow by name is a member of an organization, holding the
+  flow's `requiredPermissions: ['…']`.** Gate an elevated flow there, never on
+  `current_user.positions` inside it.
 
 ### Filter operands (`config.filter`)
 
@@ -178,9 +177,6 @@ Routing a new record to a queue or a person is a stack `assignmentRules`
 entry, ⛔ never a hook that picks an owner, nor a counter field:
 
 `defineAssignmentRule({ name: 'crm_case_intake', object: 'crm_case', entries: [{ name: 'rest', assignTo: { type: 'queue', value: 'crm_support_intake' }, strategy: 'round_robin' }] })`
-
-An approval for the same people is an `approval` node with
-`approvers: [{ type: 'queue', value: 'crm_support_leads' }]`.
 
 ## Integrations are declared, not coded
 
