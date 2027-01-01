@@ -166,6 +166,17 @@ for (const dialect of DIALECTS) {
       await useIt(imported.name, table);
     });
 
+    // [#47118] SQLite holds any text in a uuid column, so `abc` names no record there and is a 404.
+    it.runIf(live)('k_uuid: an id that is no uuid is answered the same 400 by a read, an edit and a delete', async () => {
+      const { name } = await importTable('k_uuid', { name: 'fed46593_custom_uuid' });
+      const read = await call('GET', `/data/${name}/abc`);
+      expect([read.status, read.body.code], JSON.stringify(read.body)).toEqual([400, 'INVALID_FILTER']);
+      expect(await call('PATCH', `/data/${name}/abc`, { title: 'edited' })).toEqual(read);
+      expect(await call('DELETE', `/data/${name}/abc`)).toEqual(read);
+      const absent = '33333333-3333-4333-8333-333333333333';
+      expect((await call('PATCH', `/data/${name}/${absent}`, { title: 'edited' })).status).toBe(404);
+    });
+
     it('a table with another column `id`: nothing is guessed, and the `rename` the review names works', async () => {
       const guessed = await importTable('k_beside_id', { name: 'fed46593_custom_beside' });
       expect(guessed.definition.external.columnMap).toBeUndefined();

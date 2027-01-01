@@ -19,7 +19,8 @@
  *     codeProject: boolean,        // started from a project's objectstack.config.ts — observed (#41119)
  *     defaultOrgId?, defaultEnvironmentId?,   // multi-tenant, per-hostname
  *     features: { installLocal, marketplace, deploymentNotice, aiStudio, autoPublishAiBuilds, ... },
- *     branding: { productName, productShortName, stage?, logoUrl, faviconUrl, brandColor, pwaDescription, pwaThemeColor },
+ *     branding: { productName, productShortName, stage?, logoUrl, faviconUrl, brandColor, pwaDescription, pwaThemeColor,
+ *                 saved: { productName, logoUrl } },   // which of the two came from the Branding settings (#44786)
  *     telemetry: { errorReporting?: { dsn, sendDefaultPii, environment?, tracesSampleRate, replaysOnErrorSampleRate } }
  *   }
  *
@@ -1408,6 +1409,10 @@ export class RuntimeConfigPlugin implements Plugin {
             brandColor,
             pwaDescription: this.configuredPwaDescription ?? `${productName} — runtime console`,
             pwaThemeColor: this.configuredPwaThemeColor ?? brandColor ?? '#2563eb',
+            // Which of the two served values a Branding setting supplied. A
+            // public form draws only those, never the deployment's own name on
+            // a customer's page (objectstack#44786).
+            saved: { productName: saved.productName !== undefined, logoUrl: saved.logoUrl !== undefined },
         };
     }
 
