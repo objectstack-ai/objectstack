@@ -137,10 +137,13 @@ const fieldAnswers = new Map<string, [string[], string[]] | 'fail'>();
  */
 const TITLED: Record<string, { field: Record<string, unknown>; value: unknown }> = {
   mrg_by_reference: { field: { type: 'lookup', reference: 'sys_user' }, value: 'u_bob' },
+  mrg_by_file: { field: { type: 'file' }, value: 'file_01ABC' },
   mrg_by_structure: { field: { type: 'json' }, value: { first: 'Ann' } },
   mrg_by_credential: { field: { type: 'password' }, value: 'hunter2' },
   mrg_by_internal: { field: { type: 'text', internal: true }, value: 'internal note' },
 };
+/** An object whose records the data door lists and does not open. */
+const LISTED_ONLY = 'mrg_listed_only';
 const TASK_FIELDS = ['id', 'name', 'organization_id', 'owner_id', 'confidential'];
 async function fieldAnswer(object: string, context: any, which: 0 | 1): Promise<string[]> {
   if (object in TITLED) return ['id', 'name', 'titled_by'];
@@ -281,6 +284,18 @@ describe('@mention notifications reach only mentioned users who can read the com
           parent_object: { name: 'parent_object', label: 'Parent object', type: 'text' },
           parent_id: { name: 'parent_id', label: 'Parent', type: 'text' },
           file_name: { name: 'file_name', label: 'File name', type: 'text' },
+        },
+      } as any,
+      HARNESS_PACKAGE,
+    );
+    engine.registry.registerObject(
+      {
+        name: LISTED_ONLY,
+        label: 'Listed only',
+        enable: { files: true, apiMethods: ['list'] },
+        fields: {
+          name: { name: 'name', label: 'Name', type: 'text' },
+          organization_id: { name: 'organization_id', label: 'Organization', type: 'text' },
         },
       } as any,
       HARNESS_PACKAGE,
@@ -623,8 +638,8 @@ describe('@mention notifications reach only mentioned users who can read the com
     });
 
     describe('a comment on a file of the record', () => {
-      const attach = async (taskId: string): Promise<string> =>
-        (await engine.insert('sys_attachment', { parent_object: TASK, parent_id: taskId, file_name: 'plan.pdf', organization_id: ORG_A }, { context: SYS })).id;
+      const attach = async (taskId: string, object = TASK): Promise<string> =>
+        (await engine.insert('sys_attachment', { parent_object: object, parent_id: taskId, file_name: 'plan.pdf', organization_id: ORG_A }, { context: SYS })).id;
 
       it('names the record the file is on, which is the one the notice opens', async () => {
         const task = await taskNamed('Acme renewal');
@@ -637,6 +652,14 @@ describe('@mention notifications reach only mentioned users who can read the com
         const task = await taskNamed('Secret deal', { confidential: true });
         await mention(`sys_attachment:${await attach(task)}`, CAROL);
         expect(titles('collab.mention', CAROL)).toEqual(both(MENTIONED));
+      });
+
+      it('names nothing when the object of that record does not serve `get`, as a comment on the record itself notifies nobody', async () => {
+        const { id } = await engine.insert(LISTED_ONLY, { name: 'Hidden door', organization_id: ORG_A }, { context: SYS });
+        await mention(`sys_attachment:${await attach(id, LISTED_ONLY)}`, CAROL);
+        expect(titles('collab.mention', CAROL)).toEqual(both(MENTIONED));
+        await mention(`${LISTED_ONLY}:${id}`, CAROL);
+        expect(titles('collab.mention', CAROL)).toEqual([]);
       });
     });
   });

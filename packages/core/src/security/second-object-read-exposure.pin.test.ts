@@ -236,6 +236,14 @@ const CALLERS: Record<string, Classification> = {
       'admission a reader is judged against; the title was read at write time, only from a target whose exposure ' +
       'serves `get` (`servesSummaryTitleTarget`). Pinned in `activity-field-redaction.test.ts`',
   },
+  // [#46823] Whether a comment notice may name its record by the record's title field.
+  'packages/plugins/plugin-audit/src/mention-recipient-gate.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'the comment notice names the record it opens by that record\'s title field, and asks the arbiter only to turn away ' +
+      'a title field that is a reference, whose value is an id: it reads no record of the target and serves nothing of it. ' +
+      'Pinned in `mention-recipient-gate.integration.test.ts`',
+  },
   // The activity query guard's referenced-title judgement: the query side of the redaction row above.
   'packages/plugins/plugin-audit/src/parent-field-query-guard.ts': {
     kind: 'not-a-served-read',

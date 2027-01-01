@@ -69,7 +69,7 @@ import {
   resolveUserAuthzGrants,
   vetOrganizationClaim,
 } from '@objectstack/core';
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { canServeApiOperation, FILE_REFERENCE_TYPES, referenceTargetOf, type EnableLike } from '@objectstack/spec/data';
 import type { TenancyPosture } from '@objectstack/spec/security';
 
 import { COMMENT_OBJECT, parseCommentThreadId } from './comment-access-hooks.js';
@@ -272,8 +272,10 @@ export async function admitMentionRecipients(
  * Tell `named.onName` the record's title for each recipient in `envelopes` who
  * may see it. One read of the record for all of them, under the system context
  * and of its title field alone, and one field answer per recipient. A title
- * field that is a reference holds another record's id, and a structured value
- * has no text: neither names anything here.
+ * field that is a reference or a file holds an id, and a structured value has
+ * no text: none of them names anything here. Nor is a record named whose object
+ * does not serve `get`: the thread gate refuses a comment on such a record, and
+ * a comment on a file of it must not say more.
  *
  * Every failure leaves the recipient without a name, at `warn`: their notice
  * then reads as one about a record with no title.
@@ -299,8 +301,10 @@ async function nameRecord(
   };
   let record: Record<string, unknown> | undefined;
   try {
-    const field = deps.engine.getSchema?.(object)?.fields?.[titleField];
-    if (!field || referenceTargetOf(field as never)) return;
+    const schema = deps.engine.getSchema?.(object);
+    const field = schema?.fields?.[titleField] as { type?: string } | undefined;
+    if (!field || referenceTargetOf(field as never) || FILE_REFERENCE_TYPES.has(field.type ?? '')) return;
+    if (!canServeApiOperation((schema as { enable?: EnableLike | null }).enable, 'get')) return;
     const rows = await deps.engine.find(object, { where: { id: recordId }, fields: ['id', titleField], limit: 1, context: SYSTEM_CONTEXT });
     record = Array.isArray(rows) ? rows[0] : undefined;
   } catch (err) {
