@@ -17,4 +17,5 @@ FROM `{ group: 'request' }` TO `{ label: 'Request', fields: ['company', 'message
 
 - Only a form whose `sharing` has `enabled: true`, `allowAnonymous: true` and a `publicLink` is judged. A form that only signed-in people open may still name a group.
 - A draft can still be saved. A form that is live stays as it is until its next publish.
+- `@objectstack/lint` exports the rule id as `PUBLIC_FORM_SECTION_GROUP`.
 - `@objectstack/spec`: the description of `group` on a form section says so, and the upgrade guide has the entry `public-form-section-group-refused`.
