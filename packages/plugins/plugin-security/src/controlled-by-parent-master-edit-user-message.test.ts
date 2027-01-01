@@ -234,7 +234,7 @@ describe('master-detail write refusal: the userMessage names the master', () => 
   });
 
   it('a request language with no text falls back to the workspace default', async () => {
-    const e = await insert('mue_milestone', { name: 'new', contract: 'ctr_1' }, callerOf(READABLE_SET, 'de-DE', 'zh-CN'));
+    const e = await insert('mue_milestone', { name: 'new', contract: 'ctr_1' }, callerOf(READABLE_SET, 'it-IT', 'zh-CN'));
     expect(e.userMessage).toBe(edit('zh-CN', '合同'));
   });
 

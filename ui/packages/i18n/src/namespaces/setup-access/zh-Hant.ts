@@ -1138,7 +1138,7 @@ const zhHant = {
         celOptionalRead: "“{{reference}}”是可選讀取，結果可能沒有值，不能直接用於 {{operator}} 運算。",
         celOptionalNullTest: "請寫成 {{nullTest}}。",
         celOptionalGuard: "可以先判斷有沒有值：{{guarded}}，括號裡填原來的表示式，並把其中的 {{reference}} 改成 {{plain}}。",
-        celOptionalDefault: "可以給它一個預設值：{{defaulted}}。預設值只在沒有值時起作用，欄位裡存的是 null 時不起作用。",
+        celOptionalDefault: "帶預設值的寫法是：{{defaulted}}。預設值只在沒有值時起作用，欄位裡存的是 null 時不起作用。",
       },
     },
     sharingRule: {

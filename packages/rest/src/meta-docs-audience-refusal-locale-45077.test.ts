@@ -129,7 +129,7 @@ describe('[#45077] a refused manual says why in the language of the request', ()
     }
 
     it('a language the catalog lacks reads English; a caller whose request names none reads their own', async () => {
-        expect((await read(boot(undefined), 'doc', 'finance_close', { 'accept-language': 'ko-KR' })).message).toBe(SIGN_IN.en);
+        expect((await read(boot(undefined), 'doc', 'finance_close', { 'accept-language': 'it-IT' })).message).toBe(SIGN_IN.en);
         expect((await read(boot({ ...MEMBER, locale: 'zh-CN' }), 'tree', 'finance_manual', {})).message).toBe(PERMISSION_SET.zh);
     });
 

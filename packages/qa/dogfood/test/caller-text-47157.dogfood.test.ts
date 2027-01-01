@@ -8,7 +8,9 @@
 //     organization's language and a refusal that was always the caller's;
 //   - a caller whose language has no translation gets the declared sentence in
 //     every part of one answer: the refusal, the outcome frame and its hole;
-//   - a request that names no language, and a write nobody asked for;
+//   - a request that names no language (#47175: the setting when somebody set
+//     one, a stored row or the environment's variable, else the app's default,
+//     else English), and a write nobody asked for;
 //   - what a run somebody else continued shows today (an approval).
 //
 // The organization's language is zh-CN, from the app's `i18n.defaultLocale`.
@@ -177,12 +179,8 @@ describe('#47157: a text marked for the caller is shown in the language of the p
     expect(await frame('zh-CN')).toBe('付款已迟：{{ result.shown }}');
   });
 
-  // Today's answer, not the wanted one: with no Accept-Language, no Localization
-  // setting and an app whose default is not English, the request's locale is the
-  // `en-US` placeholder, so a refusal and a marked text are both English. #47175
-  // is the card that changes it; this pin moves with it.
-  it('a request that names no language gets the declared sentence, as a refusal does (#47175)', async () => {
-    expect(await look(undefined)).toEqual(all(EN, 'Already confirmed.'));
+  it('a request that names no language, where nobody set one, is answered in the app\'s default (#47175)', async () => {
+    expect(await look(undefined)).toEqual(all(ZH, '已经确认。'));
   });
 
   it('a write nobody asked for is in the organization\'s language', async () => {
@@ -209,4 +207,56 @@ describe('#47157: a text marked for the caller is shown in the language of the p
       expect(await ql.findOne(LOG, { where: { name }, ...SYS })).toMatchObject({ shown, locale: starter });
       expect((await decide('stop')).json).toMatchObject({ code: 'RESUME_FAILED', userMessage: refusal });
     });
+
+  // Last in this block: they set the language the others read as unset.
+  const inEnglish = { action: [EN, EN], page: [EN, EN], export: [EN, EN], refusal: 'Already confirmed.' };
+  const settings = () => stack.kernel.getService('settings') as { set(namespace: string, key: string, value: unknown, ctx?: object): Promise<unknown> };
+
+  it('a language the environment sets wins over the app\'s default for such a request (#47175)', async () => {
+    process.env.OS_LOCALIZATION_LOCALE = 'en';
+    try {
+      // A process reads the variable from its start; a settings write makes this one read it again.
+      await settings().set('localization', 'timezone', 'UTC', {});
+      expect(await look(undefined)).toEqual(inEnglish);
+    } finally {
+      delete process.env.OS_LOCALIZATION_LOCALE;
+      await settings().set('localization', 'timezone', 'UTC', {});
+    }
+    expect(await look(undefined)).toEqual(all(ZH, '已经确认。'));
+  });
+
+  it('a language somebody saved in Localization wins too, and a header wins over it (#47175)', async () => {
+    await settings().set('localization', 'locale', 'en', {});
+    expect(await look(undefined)).toEqual(inEnglish);
+    expect((await look('zh-CN')).refusal).toBe('已经确认。');
+  });
+});
+
+describe('#47175: an app that declares no default language', () => {
+  it('still answers a request that names none in English', async () => {
+    const { i18n: _declared, ...undeclared } = app as Row;
+    const stack = await bootStack(undeclared as never, {
+      automation: true,
+      security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, member] }),
+      extraPlugins: [new ApprovalsServicePlugin()],
+    });
+    try {
+      const token = await stack.signUp(mail('undeclared'));
+      const ql: any = await stack.kernel.getServiceAsync('objectql');
+      const user = await ql.findOne('sys_user', { where: { email: mail('undeclared') }, ...SYS });
+      await ql.insert('sys_user_permission_set', { user_id: user.id, permission_set: member.name }, SYS);
+      const refused = async (locale?: string) => {
+        const res = await stack.api(`/data/${LOG}`, {
+          method: 'POST', body: JSON.stringify({ name: 'stop' }),
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(locale ? { 'Accept-Language': locale } : {}) },
+        });
+        return JSON.parse(await res.text());
+      };
+      expect(JSON.stringify(await refused())).toContain('Already confirmed.');
+      // CONTROL: the translation is there for a caller who asks for it.
+      expect(JSON.stringify(await refused('zh-CN'))).toContain('已经确认。');
+    } finally {
+      await stack.stop();
+    }
+  }, 180_000);
 });

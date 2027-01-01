@@ -615,8 +615,8 @@ describe("the print door — its own 5xx sentences, in the request's language", 
     const unavailable = FAILURES.find((f) => f.key === 'print_engine_unavailable');
     const ja = await printAs(unavailable!.setup(), { 'accept-language': 'ja' });
     expect(ja.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES['ja-JP'].print_engine_unavailable);
-    const de = await printAs(unavailable!.setup(), { 'accept-language': 'de-DE' });
-    expect(de.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES.en.print_engine_unavailable);
+    const italian = await printAs(unavailable!.setup(), { 'accept-language': 'it-IT' });
+    expect(italian.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES.en.print_engine_unavailable);
   });
 
   it('a caller the door cannot resolve: INTERNAL_ERROR / 500 in the request\'s language, the cause in the fault log only', async () => {
