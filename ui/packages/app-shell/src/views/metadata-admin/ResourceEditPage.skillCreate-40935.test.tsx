@@ -7,8 +7,8 @@
  * over the JSON Schema the server derives from `SkillSchema`.
  *
  *  - the create form offers the AI Instructions rows (`instructions`, `tools`,
- *    `context`, `answersFrom`) before the first save, and keeps the Triggers
- *    section collapsed until it is opened;
+ *    `optionalTools`, `context`, `answersFrom`) before the first save, and keeps
+ *    the Triggers section collapsed until it is opened;
  *  - no help text the skill form renders, in en or zh-CN, names an ADR;
  *  - no locale of the platform pack carries an ADR number in a skill help text.
  */
@@ -132,7 +132,7 @@ describe('New AI Skill offers the edit form’s instruction rows before the firs
   for (const locale of ['en-US', 'zh-CN'] as const) {
     it(`${locale}: AI Instructions rows are drawn, Triggers starts collapsed, and no help text names an ADR`, async () => {
       openNewSkill(locale);
-      for (const key of ['instructions', 'tools', 'context', 'answersFrom', 'surface']) {
+      for (const key of ['instructions', 'tools', 'optionalTools', 'context', 'answersFrom', 'surface']) {
         const help = servedField(locale, key).helpText;
         expect(help, `${key} carries a help text`).toBeTruthy();
         expect(await screen.findByText(help!)).toBeInTheDocument();
