@@ -27,7 +27,8 @@
  *    app, or it would answer the original's name in that language.
  *
  * {@link besideOriginal} is the one door to the first four. Each answers new
- * bodies and leaves what it was handed as it was.
+ * bodies and leaves what it was handed as it was. Its note has no label yet:
+ * {@link labelledAsSaved} adds the one the item has in the copy.
  *
  * [#43630] An unmanaged install copies a package beside whatever the
  * deployment holds, not beside one original, so it does not remove every
@@ -50,8 +51,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** A copied item as it is handed to a judge below: its type as stored, singular or plural, and its name in the copy. */
 interface CopiedItem { type: string; name: string; body: unknown }
-/** The body to store in place of the source's, and what the answer says of it. */
-interface ChangedCopy { body: Record<string, unknown>; note: DuplicatePackageNote }
+/** The body to store in place of the source's, and what the answer says of it, its label apart ({@link labelledAsSaved}). */
+interface ChangedCopy { body: Record<string, unknown>; note: Omit<DuplicatePackageNote, 'label'> }
 
 /**
  * What the copy changes in an item because its original stands beside it, and
@@ -59,6 +60,20 @@ interface ChangedCopy { body: Record<string, unknown>; note: DuplicatePackageNot
  */
 export function besideOriginal(item: CopiedItem): ChangedCopy | undefined {
     return withoutPublicLink(item) ?? switchedOffWebhook(item) ?? switchedOffFlow(item) ?? switchedOffJob(item);
+}
+
+/**
+ * The note with the label the item has in the copy, read from the body the copy
+ * is saved with. Never from the source's: the rename follows an object's name
+ * into any text, a title included, so the copy can have another one (#44358).
+ *
+ * A form is known by its `title`, and by its `label` where it has none. A note
+ * of an item that has neither carries no label.
+ */
+export function labelledAsSaved(note: ChangedCopy['note'], saved: unknown): DuplicatePackageNote {
+    if (!isRecord(saved)) return note;
+    const label = ((pluralToSingular(note.type) === 'form' && saved.title) || saved.label) as DuplicatePackageNote['label'];
+    return label ? { ...note, label } : note;
 }
 
 /**
@@ -73,13 +88,11 @@ export function withoutPublicLink(item: CopiedItem): ChangedCopy | undefined {
     if (pluralToSingular(item.type) !== 'form' || !isRecord(item.body) || !isRecord(item.body.sharing)) return undefined;
     const { publicLink, ...sharing } = item.body.sharing;
     if (typeof publicLink !== 'string' || publicLink === '') return undefined;
-    const label = (item.body.title || item.body.label) as DuplicatePackageNote['label'];
     return {
         body: { ...item.body, sharing },
         note: {
             type: item.type,
             name: item.name,
-            ...(label ? { label } : {}),
             code: 'form_public_link_removed',
             publicLink,
         },
@@ -99,10 +112,9 @@ export function withoutPublicLink(item: CopiedItem): ChangedCopy | undefined {
  */
 export function switchedOffWebhook(item: CopiedItem): ChangedCopy | undefined {
     if (pluralToSingular(item.type) !== 'webhook' || !isRecord(item.body) || item.body.isActive === false) return undefined;
-    const label = item.body.label as DuplicatePackageNote['label'];
     return {
         body: { ...item.body, isActive: false },
-        note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'webhook_switched_off' },
+        note: { type: item.type, name: item.name, code: 'webhook_switched_off' },
     };
 }
 
@@ -126,10 +138,9 @@ export function switchedOffFlow(item: CopiedItem): ChangedCopy | undefined {
     if (item.body.status === 'obsolete' || item.body.status === 'invalid') return undefined;
     const kind = resolveFlowTriggerKind(item.body);
     if (kind === undefined || kind === 'api') return undefined;
-    const label = item.body.label as DuplicatePackageNote['label'];
     return {
         body: { ...item.body, status: 'obsolete' },
-        note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'flow_switched_off' },
+        note: { type: item.type, name: item.name, code: 'flow_switched_off' },
     };
 }
 
@@ -143,10 +154,9 @@ export function switchedOffFlow(item: CopiedItem): ChangedCopy | undefined {
  */
 export function switchedOffJob(item: CopiedItem): ChangedCopy | undefined {
     if (pluralToSingular(item.type) !== 'job' || !isRecord(item.body) || item.body.enabled === false) return undefined;
-    const label = item.body.label as DuplicatePackageNote['label'];
     return {
         body: { ...item.body, enabled: false },
-        note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'job_switched_off' },
+        note: { type: item.type, name: item.name, code: 'job_switched_off' },
     };
 }
 
@@ -233,7 +243,7 @@ export async function withoutHeldPublicLinks<T extends { type: string; name: str
         }
         const changed = withoutPublicLink({ type: entry.type, name: entry.name, body: entry.item });
         if (changed === undefined) return entry;
-        notes.push(changed.note);
+        notes.push(labelledAsSaved(changed.note, changed.body));
         return { ...entry, item: changed.body };
     });
     return { items: out, notes };
