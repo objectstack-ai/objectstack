@@ -138,10 +138,15 @@ function currencyName(language: string, code: string): string | undefined {
   }
 }
 
-/** A language or region's name in `language`, or `undefined` where `Intl.DisplayNames` cannot answer. */
+/**
+ * A language or region's name in `language`, or `undefined` where
+ * `Intl.DisplayNames` cannot answer. In Chinese a region takes its short name,
+ * as in the country lists (objectstack#47108).
+ */
 function displayName(language: string, type: 'language' | 'region', code: string): string | undefined {
   try {
-    const name = new Intl.DisplayNames([language], { type }).of(code);
+    const style = type === 'region' && /^zh\b/i.test(language) ? 'short' : 'long';
+    const name = new Intl.DisplayNames([language], { type, style }).of(code);
     return name && name !== code ? name : undefined;
   } catch {
     return undefined;

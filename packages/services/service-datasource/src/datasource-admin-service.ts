@@ -445,10 +445,13 @@ export interface DatasourceAdminServiceConfig {
    * read, so the refusal's message and its `details` cannot disagree. Optional,
    * so a host that reports only the number keeps working: its refusal then
    * carries the count without the names.
+   *
+   * `defaultOf` names the packages whose `defaultDatasource` puts objects there,
+   * for the sentence of the refusal: such an object names no datasource itself.
    */
   countBoundObjectsDiagnosed?: (
     datasource: string,
-  ) => Promise<{ count: number; degraded: boolean; errors: string[]; objects?: string[] }>;
+  ) => Promise<{ count: number; degraded: boolean; errors: string[]; objects?: string[]; defaultOf?: string[] }>;
   /**
    * [ADR-0015 §4.2 · #25277] The objects that name `datasource` as theirs, each
    * with its `external` binding as declared (absent when it has none) — the
@@ -670,10 +673,12 @@ function assertSecretNotEmpty(heading: string, secret: SecretInput | undefined):
  * refusal that declared its own envelope and relay its `details`, the same way
  * it relays the `503` and `404` ones; both are required there.
  */
-function boundObjectsError(name: string, count: number, objects: string[] | undefined): Error {
+function boundObjectsError(name: string, count: number, objects?: string[], defaultOf: string[] = []): Error {
+  const packages = defaultOf.map((id) => `'${id}'`).join(', ');
   return datasourceAdminRefusal({
     reason: 'objects_bound',
-    message: `Cannot remove datasource '${name}': ${count} object(s) are still bound to it.`,
+    message: `Cannot remove datasource '${name}': ${count} object(s) are still bound to it.`
+      + (packages ? ` It is the default datasource of package ${packages}.` : ''),
     extra: { count, ...(objects ? { objects: [...objects].sort() } : {}) },
   });
 }
@@ -1427,7 +1432,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       });
     }
 
-    const bound: { count: number; degraded: boolean; errors: string[]; objects?: string[] } =
+    const bound: { count: number; degraded: boolean; errors: string[]; objects?: string[]; defaultOf?: string[] } =
       this.config.countBoundObjectsDiagnosed
         ? await this.config.countBoundObjectsDiagnosed(name)
         : { count: await this.config.countBoundObjects(name), degraded: false, errors: [] };
@@ -1444,7 +1449,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
 
     // [#30444] One read: the count in the message and the names in `details`
     // both come from `bound`, so they cannot disagree.
-    if (bound.count > 0) throw boundObjectsError(name, bound.count, bound.objects);
+    if (bound.count > 0) throw boundObjectsError(name, bound.count, bound.objects, bound.defaultOf);
 
     await this.config.deleteDatasourceRecord(name);
     if (existing.external?.credentialsRef) await this.tryRemoveSecret(existing.external.credentialsRef);

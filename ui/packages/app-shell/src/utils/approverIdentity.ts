@@ -297,6 +297,39 @@ export function approverOriginRefs(record: unknown): string[] {
   return out;
 }
 
+/**
+ * The people on `record` and in its action thread whose served name another
+ * person there also has: each one's slot as the server sent it, a `sys_user`
+ * id or an email. Empty when every name is one person's.
+ *
+ * The thread counts because the two are read together: an approver who has
+ * decided has left the slate, and a namesake still on it then reads as the
+ * same person being asked again (objectstack#47141).
+ */
+export function namesakes(
+  record: unknown,
+  actions: readonly { actor_id?: string | null; actor_name?: string }[] = [],
+): string[] {
+  const row = (record && typeof record === 'object' ? record : {}) as {
+    pending_approvers?: unknown;
+    pending_approver_names?: unknown;
+  };
+  const names = (row.pending_approver_names && typeof row.pending_approver_names === 'object'
+    ? row.pending_approver_names
+    : {}) as Record<string, unknown>;
+  const byName = new Map<string, Set<string>>();
+  const add = (person: unknown, name: unknown) => {
+    // A `kind:value` reference (a seat, `system:sla`) names no person.
+    if (typeof person !== 'string' || !person || person.includes(':')) return;
+    if (typeof name !== 'string' || !name.trim()) return;
+    const people = byName.get(name.trim()) ?? new Set<string>();
+    byName.set(name.trim(), people.add(person));
+  };
+  for (const slot of Array.isArray(row.pending_approvers) ? row.pending_approvers : []) add(slot, names[String(slot)]);
+  for (const a of actions) add(a.actor_id, a.actor_name);
+  return [...new Set([...byName.values()].filter((people) => people.size > 1).flatMap((people) => [...people]))];
+}
+
 /** The non-blank labels in a served `pending_approver_origin_labels`. */
 function servedOriginLabels(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object') return {};
@@ -347,6 +380,8 @@ export interface ResolvedApprover {
    * docstring.
    */
   holders?: string[];
+  /** A person's email address, as this reader's own read of `sys_user` served it. */
+  email?: string;
 }
 
 /** How one approver reference should read on screen. */

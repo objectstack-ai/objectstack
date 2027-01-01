@@ -125,7 +125,9 @@ export type CelLintMessageKey = 'engine.celLint.notTheRow';
  * English message an editor leads with a plain sentence of its own: the
  * catch-all CEL refusal, whose message opens with the engine's own fault
  * ("Unexpected token: EOF") and closes with a dialect prescription that says
- * nothing about this fault. The engine's `detail` — its fault with an excerpt
+ * nothing about this fault. A comparison on an optional read is not one of
+ * them: it has its own code, `cel-optional-read`, and its message says how to
+ * repair it. The engine's `detail` — its fault with an excerpt
  * of the source marking where it stopped — is kept and shown as written. The
  * other CEL codes already carry a prescription for their fault: they keep their
  * message, which an editor says in its reader's language where the designer
@@ -166,6 +168,12 @@ export type CelLintIssue =
        * server-verdict dedupe) reads the same text as before.
        */
       plain?: { key: CelLintPlainKey; detail: string };
+      /**
+       * The engine's fault with its source excerpt, letter for letter as
+       * `message` holds it: several lines whose `^` points at a column, so an
+       * editor that shows `message` sets this part in monospace.
+       */
+      excerpt?: string;
       refusal?: readonly CelRefusalRow[];
     }
   | { severity: 'warning'; message: string; messageKey?: never; messageVars?: never; refusal?: readonly CelRefusalRow[] }
@@ -738,6 +746,7 @@ export async function lintCelPredicate(
         severity: 'error',
         message: e.message,
         ...(key && typeof detail === 'string' && detail.trim() ? { plain: { key, detail } } : {}),
+        ...(!key && typeof detail === 'string' && detail.includes('\n') ? { excerpt: detail } : {}),
         ...(refusal ? { refusal } : {}),
       });
     }

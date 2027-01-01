@@ -84,11 +84,15 @@ The container's `list` is the object's default list. On an object of the same pa
 container with no `list` makes its first `listViews` entry the default. On an object of
 another package, such as the platform's `sys_approval_request`, a container with only
 `listViews` adds its lists to the view switcher and names no default: the object still opens
-on its own first list. An object that has no list of its own opens on the first added list.
+on its own first list. An object that has no list of its own keeps the generated
+"All records" list and opens on it; the added lists come after it.
 
-To make your list the default of another package's object, write it as `list` in your app's
-source. A container saved in a running environment never names the default of an object that
-another package ships, with or without `list`.
+To make your list the default of another package's object, name the object on the container
+and write the list as `list` in your app's source, with no `data` of its own:
+`defineView({ object: 'sys_email', list: { type: 'grid', columns: ['subject'] } })`. The
+object then opens on your list, and its other lists, "All records" included, stay available.
+A container saved in a running environment never names the default of an object that another
+package ships, with or without `list`.
 
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All

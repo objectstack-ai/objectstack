@@ -4434,7 +4434,9 @@ export function registerFederationTools(
         'digits a field cannot declare, and the digits an import over an existing object narrows. The table\'s ' +
         'key column is saved as the field id; the review says so where the column has another name, or why ' +
         'no column could be and what to do: where it names a rename, import again with that rename and, if an ' +
-        'object of the table is already saved, a new name. ' +
+        'object of the table is already saved, a new name. Where it says to delete the object and import the ' +
+        'table again, which no tool here does, a new name works too. The first object stays, so tell the user ' +
+        'that two objects now read one table. ' +
         'Requires the federation read and write capabilities.',
       inputSchema: strictToolInput(
         {
@@ -4472,8 +4474,10 @@ export function registerFederationTools(
             .optional()
             .describe(
               'Remote column to field name, for the columns to name yourself: { "order_no": "id" } saves column ' +
-                'order_no as the field a record is opened by. Use it when the review asks for it. Columns left ' +
-                'out keep the names the import gives them.',
+                'order_no as the field a record is opened by. Use it when the review asks for it, with every ' +
+                'entry it prints: a column that is called id itself needs another name too. A name you give away ' +
+                'is not given twice: a later column of that name gets a number, and the review says so. A ' +
+                'column the table does not have is refused.',
             ),
         },
       ),

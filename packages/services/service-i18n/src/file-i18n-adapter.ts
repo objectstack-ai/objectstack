@@ -366,6 +366,11 @@ export class FileI18nAdapter implements II18nService {
     this.mergedCache.clear();
   }
 
+  /** @see II18nService.getAuthoredTranslations — [#46993] the authored layer alone, for this one language. */
+  getAuthoredTranslations(locale: string): Record<string, unknown> {
+    return this.authoredTranslations.get(bundleKey(locale)) ?? {};
+  }
+
   /**
    * Report the locales this stack offers.
    *
@@ -582,6 +587,7 @@ export type FileI18nAdapterMethodName = {
 export const FILE_I18N_ADAPTER_METHOD_KINDS: Readonly<Record<FileI18nAdapterMethodName, 'read' | 'write'>> = Object.freeze({
   t: 'read',
   getTranslations: 'read',
+  getAuthoredTranslations: 'read',
   getLocales: 'read',
   getDefaultLocale: 'read',
   getFallbackLocale: 'read',

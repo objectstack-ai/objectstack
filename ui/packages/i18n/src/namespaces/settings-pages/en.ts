@@ -370,6 +370,42 @@ const en = {
       entryCount_other: "{{count}} deleted records",
     },
   },
+  cloudConnection: {
+    checking: 'Checking connection…',
+    retry: 'Try again',
+    errors: {
+      expired: 'The request expired before it was approved. Start again.',
+      accessDenied: 'The connection request was denied. Start again.',
+      bindFailed: 'Binding failed.',
+      deviceCodeFailed: 'Device code request failed.',
+    },
+    waiting: {
+      popupOpened: 'Approve the connection in the window that just opened — this page updates by itself.',
+      polling: 'Waiting for approval in the cloud console…',
+      openApproval: 'Open the approval page',
+      copy: 'Copy',
+      copied: 'Copied',
+      codePrefilled: 'The code is pre-filled on the approval page.',
+      openItHere: 'Window did not appear? Open it here',
+      cancel: 'Cancel',
+    },
+    bound: {
+      title: 'Connected to ObjectOS Cloud',
+      runtime: 'Runtime',
+      organization: 'Organization',
+      approvedBy: 'Approved by',
+      runtimeId: 'Runtime ID',
+      environment: 'System',
+      since: 'Since',
+      privatePackages: 'Your organization\'s private packages now appear in the Marketplace under “Your organization”.',
+      disconnect: 'Disconnect',
+    },
+    unbound: {
+      title: 'Not connected',
+      body: 'This runtime is not connected to a control plane. Connect opens your cloud account in a new window, where one click approves the link — no ids or credentials are typed into this page.',
+      connect: 'Connect',
+    },
+  },
 };
 
 export default en;

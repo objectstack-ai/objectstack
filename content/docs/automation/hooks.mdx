@@ -127,9 +127,17 @@ await ctx.api.object('stock').update(
 );
 ```
 
-When the write also stores a computed value, `ctx.previous` in an `after*` hook
-is the record as the write replaced it, with what other people stored since the
-`before*` hooks ran.
+In an update of one record by its `id`, `ctx.previous` in an `after*` hook is the
+record as the write replaced it, with what other people stored since the
+`before*` hooks ran. So a hook or a flow that starts when a field changes starts
+for the save that changed it, and not again for another save at the same moment.
+Where the row cannot be locked (remote Turso / libSQL, MongoDB, the memory
+driver, an external object, or an object written outside a transaction that is
+open on another datasource) the record is read right before the write instead, so
+a save that lands between the two can still be missed.
+A write that names its records by a condition gives that only when it also stores
+a computed value; otherwise `ctx.previous` is the record as the `before*` hooks
+were handed it.
 
 One limit: when a write matches several records and another writer takes some of
 them first, the platform needs row locks to tell which are left. PostgreSQL,
@@ -798,7 +806,9 @@ when the read is dispatched, outside any unit, whatever the unit does next.
 
 ## A restore from the recycle bin — `beforeRestore` and `afterRestore`
 
-Restoring an entry of the recycle bin writes its records back as they stood. No
+Restoring an entry of the recycle bin writes its records back as they stood,
+except that an optional `lookup` or `tree` field comes back empty when the record
+it names is gone. No
 insert hook runs, so a rule that lives in `beforeInsert` alone is not asked, and
 a record that breaks it comes back. Put a rule about a restored record on these
 two events. An app that lists neither has its records restored without being
@@ -840,8 +850,8 @@ export default defineHook({
   [declared refusal](#refusing-in-the-users-language--refusals) keeps its code,
   its status and its sentence in the caller's language. Nothing is written, and
   the entry stays in the recycle bin.
-- **`beforeRestore` cannot change the record.** A restore writes a record back
-  as it was deleted. A hook that leaves another value on `ctx.input` refuses the
+- **`beforeRestore` cannot change the record.** A restore writes the record back
+  as the hook is handed it. A hook that leaves another value on `ctx.input` refuses the
   restore with `ERR_HOOK_CHANGED_RESTORED_ROW`, which names the fields. The hook
   needs the fix, not the caller, so a request is answered `500` and the reason
   is in the server's log. A body shared with `beforeInsert` makes its change

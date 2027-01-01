@@ -1241,15 +1241,17 @@ describe('[#34763] list_datasets candidates — only what this caller may read, 
     expect(ListDatasetsOutputSchema.safeParse(out).success).toBe(true);
   }
 
-  const TERMS = ['rev', '营收', 'secret', 'rate', 'tot', 'marg'];
+  // Near is on whole words (#47687), so each near form holds a member's words whole beside another word.
+  const TERMS = ['revenue earned', '营收', 'secret', 'rate', 'margin total sum', 'margin rate change'];
 
   it('offers the readable near member for a term that matched nothing, and nothing for a term that matched', async () => {
     const { service } = await bootWired();
     const out = await service.datasetTools({ loadDatasets: loadSaved }).listDatasets({ terms: TERMS }, ME);
-    // `secret` (an internal-field member), `rate` and `marg` (members over the
-    // unreadable `margin`) and `tot` (a measure of locked_ds, which u_me may
-    // not query, and of closed_ds, which is not API-exposed) offer nothing.
-    expect(out.candidates).toEqual([{ term: 'rev', dataset: 'pipeline', member: 'measures.revenue' }]);
+    // `secret` (an internal-field member), `rate` and `margin rate change` (members
+    // over the unreadable `margin`) and `margin total sum` (near one of them and
+    // a measure of locked_ds, which u_me may not query, and of closed_ds, which
+    // is not API-exposed) offer nothing.
+    expect(out.candidates).toEqual([{ term: 'revenue earned', dataset: 'pipeline', member: 'measures.revenue' }]);
     expect(out.datasets[0].matches).toEqual([{ term: '营收', member: 'measures.revenue', matchedOn: 'label' }]);
     expectResolvable(out);
   });
@@ -1258,13 +1260,13 @@ describe('[#34763] list_datasets candidates — only what this caller may read, 
     const { service } = await bootWired();
     const out = await service.datasetTools({ loadDatasets: loadSaved }).listDatasets({ terms: TERMS }, ADMIN);
     expect(out.candidates).toEqual([
-      { term: 'rev', dataset: 'pipeline', member: 'measures.revenue' },
+      { term: 'revenue earned', dataset: 'pipeline', member: 'measures.revenue' },
       { term: 'rate', dataset: 'pipeline', member: 'measures.margin_rate' },
-      // `margin_total` folds to "margin total", which contains `tot`; datasets in listing order.
-      { term: 'tot', dataset: 'pipeline', member: 'measures.margin_total' },
-      { term: 'tot', dataset: 'locked_ds', member: 'measures.total' },
-      { term: 'marg', dataset: 'pipeline', member: 'measures.margin_total' },
-      { term: 'marg', dataset: 'pipeline', member: 'measures.margin_rate' },
+      // It contains "margin total" (`margin_total`, folded) and "total"; datasets in listing order.
+      { term: 'margin total sum', dataset: 'pipeline', member: 'measures.margin_total' },
+      { term: 'margin total sum', dataset: 'locked_ds', member: 'measures.total' },
+      { term: 'margin rate change', dataset: 'pipeline', member: 'measures.margin_total' },
+      { term: 'margin rate change', dataset: 'pipeline', member: 'measures.margin_rate' },
     ]);
     expect(out.candidates!.some((c) => c.dataset === 'closed_ds' || c.member === 'measures.secret_sum')).toBe(false);
     expectResolvable(out);
@@ -1277,15 +1279,15 @@ describe('[#34763] list_datasets candidates — only what this caller may read, 
     const matched = await tools.listDatasets({ terms: ['margin'] }, ADMIN);
     expect(matched.datasets[0].matches).toEqual([{ term: 'margin', member: 'measures.margin_total', matchedOn: 'label' }]);
     expect('candidates' in matched).toBe(false);
-    // The control: the near form alone is offered both members.
-    const near = await tools.listDatasets({ terms: ['marg'] }, ADMIN);
+    // The control: a near form with no match is offered both members.
+    const near = await tools.listDatasets({ terms: ['margin rate change'] }, ADMIN);
     expect(near.candidates?.map((c) => c.member)).toEqual(['measures.margin_total', 'measures.margin_rate']);
   });
 
   it('omits the key when nothing is offered: no terms, every term matched, or nothing readable is near', async () => {
     const { service } = await bootWired();
     const tools = service.datasetTools({ loadDatasets: loadSaved });
-    for (const input of [{}, { terms: ['营收', 'phase'] }, { terms: ['secret', 'rate', 'tot', 'qa_no_word'] }]) {
+    for (const input of [{}, { terms: ['营收', 'phase'] }, { terms: ['secret', 'rate', 'margin total sum', 'qa_no_word'] }]) {
       const out = await tools.listDatasets(input, ME);
       expect('candidates' in out, JSON.stringify(input)).toBe(false);
     }
