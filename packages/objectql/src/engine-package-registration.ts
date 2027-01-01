@@ -93,6 +93,7 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
     }
     const result = applyArtifactForwardConversions(body);
     warnConvertedForward(this, body, result);
+    warnUnprovenTotals(this, result);
     return result.definition;
 }
 
@@ -117,7 +118,8 @@ export function convertPackageBodyForward(this: ConversionHost, body: any): any 
  *
  * The other packages stand beside it with their object half, as stored, for an
  * entry that has to see the whole app: the ones that move a child's layout keys
- * do it only where a package of the app defines the parent. They are read,
+ * do it only where a package of the app defines the parent, and a page's detail
+ * entry gets the column to sum from the child's object. They are read,
  * never written: of each call only the one package whose range opened the
  * window is kept, and only its notices.
  *
@@ -144,6 +146,7 @@ function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
             packages: beside.map((other, j) => (j === i ? entry : other)),
         });
         warnConvertedForward(host, manifest, { ...result, notices: result.notices.filter((n) => packageOf(n.path) === i) });
+        warnUnprovenTotals(host, { ...result, unprovenTotals: result.unprovenTotals.filter((u) => packageOf(u.path) === i) });
         return result;
     });
     warnLeftBehind(host, packages, results);
@@ -153,6 +156,9 @@ function convertEachPackageForward(host: ConversionHost, wrapper: any): any {
 
 type ConversionResult = ReturnType<typeof applyArtifactForwardConversions>;
 type ConversionNotice = ConversionResult['notices'][number];
+
+/** What stands at a path of a notice (`packages[0].manifest.pages[1].name`), read from the definition root. */
+const valueAt = (root: unknown, path: string): unknown => path.split(/[.[\]]+/).reduce((at, step) => at?.[step], root as any);
 
 /** The index of the package a notice's path, or the site its `from` names, stands in. */
 const packageOf = (path: string): number => Number(/^packages\[(\d+)\]\./.exec(path)?.[1] ?? -1);
@@ -175,7 +181,7 @@ function warnLeftBehind(host: ConversionHost, packages: readonly any[], results:
             const key = `${idOf(i)}|${n.conversionId}|${site}`;
             if (landed || host.registrationConversionWarned.has(key)) continue;
             host.registrationConversionWarned.add(key);
-            const value = site.split(/[.[\]]+/).reduce((at, step) => at?.[step], { packages } as any);
+            const value = valueAt({ packages }, site);
             host.logger.warn(
                 `[ObjectQL] package '${idOf(i)}' states ${JSON.stringify(value)} at ${site}, which ADR-0087 conversion `
                 + `'${n.conversionId}' moves to package '${idOf(home)}'. That package declares a protocol range past the `
@@ -184,6 +190,30 @@ function warnLeftBehind(host: ConversionHost, packages: readonly any[], results:
             );
         }
     });
+}
+
+/**
+ * One `warn` per page entry that names a total and whose amount column the app does not prove. The form saves that
+ * total empty unless the parent's field group that places the lines names a column, which is not resolved here: the
+ * line says so before the remedy, so that a working `totalField` is kept. No door refuses the entry, so this line is
+ * the only notice. An app of several packages is converted here
+ * as a whole and then package by package (`registerApp`), so a site is keyed by its place in its own package.
+ */
+function warnUnprovenTotals(host: ConversionHost, { definition, unprovenTotals }: Pick<ConversionResult, 'definition' | 'unprovenTotals'>): void {
+    for (const { conversionId, path, reason } of unprovenTotals) {
+        const [, root = '', site = '', page = ''] = /^(packages\[\d+\]\.manifest\.)?((pages\[\d+\]).*)$/.exec(path) ?? [];
+        const body = (root === '' ? definition : valueAt(definition, root.slice(0, -1))) as { id?: unknown; name?: unknown };
+        const id = String(body.id || body.name || '(unnamed)');
+        const key = `${id}|${conversionId}|${site}`;
+        if (host.registrationConversionWarned.has(key)) continue;
+        host.registrationConversionWarned.add(key);
+        host.logger.warn(
+            `[ObjectQL] package '${id}': the form on page '${String(valueAt(body, `${page}.name`))}' names no column to sum `
+            + `into '${String(valueAt(body, site))}' (at ${path}), so it saves no total there unless the parent's field group `
+            + 'that places the lines names one (`amountField`). If that group names one, change nothing. If it names none, '
+            + `name the column here: ADR-0087 conversion '${conversionId}' left the entry as written. ${reason}`,
+        );
+    }
 }
 
 /**
