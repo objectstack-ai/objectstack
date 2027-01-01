@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
+import { ConnectorRestPlugin } from '@objectstack/connector-rest';
 import { dispatchToolRecord } from '@objectstack/runtime';
 import { ApiTriggerPlugin } from '@objectstack/trigger-api';
 import { defineStack } from '@objectstack/spec';
@@ -133,6 +134,8 @@ function useStack(release: unknown) {
         queue as never,
         new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: join(dir, 'installs') }),
         new ApiTriggerPlugin() as never,
+        // Supplies `connectable`'s provider: a connection is read only where the instance can be served.
+        new ConnectorRestPlugin() as never,
       ],
     });
     admin = await stack.signIn();
