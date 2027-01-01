@@ -59,6 +59,9 @@
  *
  *          [#46064] A menu entry the save door refuses is refused here in both
  *          modes, `422 INVALID_METADATA`, before any write (step 1c-navigation).
+ *          [#47696] A flow the automation engine would not register is refused
+ *          on a managed install, `422 INVALID_METADATA`, before any write
+ *          (step 1c-flows).
  *
  *          `installMode: 'managed' | 'unmanaged'` (ADR-0131 D6; absent means
  *          `managed`, the key parsed against `InstallModeSchema`) chooses
@@ -481,6 +484,8 @@ import {
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [#46064] The menus of the install, judged as the save door judges them (step 1c-navigation).
 import { navigationInstallRefusalError, navigationInstallRefusals } from './marketplace-install-navigation-refusal.js';
+// [#47696] The flows of the install, judged as the automation engine registers them (step 1c-flows).
+import { flowInstallRefusalError, flowInstallRefusals, type FlowRegistrationJudge } from './marketplace-install-flow-refusal.js';
 // [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
 import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
@@ -3923,6 +3928,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const error = navigationInstallRefusalError(
                 manifestId, navigationInstallRefusals(converted, { contributions: installMode !== 'unmanaged' }),
             );
+            if (error !== undefined) return c.json({ success: false, error }, 422);
+        }
+
+        // 1c-flows. [#47696] A flow the automation engine would not register is
+        //     refused here, on a managed install, in the engine's own words:
+        //     see `marketplace-install-flow-refusal.ts`. An unmanaged copy and
+        //     a customization pair write each flow through the save door, which
+        //     refuses it there and answers for every item at once.
+        if (installMode !== 'unmanaged' && customizationBasePackageId(manifestId) === null) {
+            let automation: FlowRegistrationJudge | undefined;
+            let registry: ExternalScopeInstallRegistry | undefined;
+            try { automation = ctx.getService<FlowRegistrationJudge>('automation'); } catch { /* no automation service: no flow registers, none is judged */ }
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ExternalScopeInstallRegistry | undefined; } catch { /* no data engine: only the delivered objects are known */ }
+            const error = flowInstallRefusalError(manifestId, flowInstallRefusals(converted, automation, registry));
             if (error !== undefined) return c.json({ success: false, error }, 422);
         }
 
