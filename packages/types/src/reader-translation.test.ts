@@ -103,6 +103,55 @@ describe('a project that declares a regional spelling the platform table does no
   });
 });
 
+describe('[#47593] the names of a project that declares such a spelling', () => {
+  const names = (object: string, status: string, active: string, blocked: string) => ({
+    objects: { sys_user: { label: object, fields: { status: { label: status, options: { active, blocked } } } } },
+  });
+  const PLATFORM_NAMES: Record<string, Record<string, unknown>> = {
+    en: names('User', 'Status', 'Active', 'Blocked'),
+    de: names('Benutzer', 'Zustand', 'Aktiv', 'Gesperrt'),
+    fr: names('Utilisateur', 'Statut', 'Actif', 'Bloqué'),
+    ko: names('사용자', '상태', '활성', '차단'),
+    'zh-CN': names('用户', '状态', '有效', '已停用'),
+    'zh-Hant': names('使用者', '狀態', '有效中', '已封鎖'),
+  };
+  /** The object, one field and one option renamed; the other option is named by nobody, or left empty. */
+  const RENAMED = { objects: { sys_user: { label: 'Own user', fields: { status: { label: 'Own status', options: { active: 'Own active', blocked: '' } } } } } };
+  const SERVED = {
+    name: 'sys_user', label: 'User',
+    fields: { status: { name: 'status', type: 'select', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'blocked', label: 'Blocked' }] } },
+  };
+  const namesOf = (i18n: ReturnType<typeof service>, requested: string, owner: string) => {
+    const { bundle, options } = readerTranslation(i18n, requested)!.forItem(owner);
+    const doc: any = translateObject(SERVED as any, bundle, options);
+    return [doc.label, doc.fields.status.label, ...doc.fields.status.options.map((o: any) => o.label)];
+  };
+  const OWN = ['Own user', 'Own status', 'Own active'];
+
+  it.each([
+    [['en', 'de-DE'], 'de-DE', 'de', [...OWN, 'Gesperrt']],
+    [['en', 'de-DE'], 'de-DE', 'de-DE', [...OWN, 'Gesperrt']],
+    [['en', 'de-DE'], 'de-DE', 'de-AT', [...OWN, 'Gesperrt']],
+    [['en', 'de', 'de-DE'], 'de-DE', 'de-DE', [...OWN, 'Gesperrt']],
+    [['en', 'de', 'de-DE'], 'de-DE', 'de', ['Benutzer', 'Zustand', 'Aktiv', 'Gesperrt']],
+    [['en-GB'], 'en-GB', 'en', [...OWN, 'Blocked']],
+    [['en', 'fr-FR'], 'fr-FR', 'fr', [...OWN, 'Bloqué']],
+    [['en', 'ko-KR'], 'ko-KR', 'ko', [...OWN, '차단']],
+    [['en', 'zh-Hant-US'], 'zh-Hant-US', 'zh-Hant', [...OWN, '已封鎖']],
+    [['en', 'zh-Hant-US'], 'zh-Hant-US', 'zh-Hans', ['用户', '状态', '有效', '已停用']],
+  ])('declares %j, renames in %s, read in %s: its names first, the platform\'s for the rest', (declared, regional, requested, said) => {
+    const i18n = service(declared, { ...PLATFORM_NAMES, [regional]: RENAMED });
+    const before = structuredClone([PLATFORM_NAMES, RENAMED]);
+    expect(namesOf(i18n, requested, PLATFORM)).toEqual(said);
+    expect([PLATFORM_NAMES, RENAMED]).toEqual(before);
+  });
+
+  it('CONTROL: a package that declares `i18n` is read in the declared languages alone', () => {
+    const i18n = service(['en', 'de-DE'], { ...PLATFORM_NAMES, 'de-DE': RENAMED });
+    expect(namesOf(i18n, 'de', PROJECT)).toEqual([...OWN, 'Blocked']);
+  });
+});
+
 describe('readerLocale', () => {
   it('answers the declared language a tag names, and keeps a tag that names another', () => {
     expect(readerLocale(service(['en', 'zh-Hans']), 'en-US')).toBe('en');
