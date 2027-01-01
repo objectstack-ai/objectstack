@@ -146,6 +146,7 @@ import {
     resolveItemLock,
     resolveOverlayLockLayer,
 } from './item-lock.js';
+import { ACTION_PAIR_TABLE, NAMED_OBJECTS } from './lock-action-object.testkit.js';
 import {
     ABSENT,
     ADDRESS_AXES,
@@ -228,6 +229,12 @@ describe(PIN_1_TITLE, () => {
         for (const field of ITEM_ADDRESS_FIELDS) {
             const axis = ADDRESS_AXES[field];
             if (axis === 'one item') continue;
+            if (axis === 'the action pair') {
+                // [#44622] Every value the field takes is a write of that table, over a pair locked differently.
+                for (const named of NAMED_OBJECTS) expect(ACTION_PAIR_TABLE.some((row) => row.written === named), `${field} ${String(named)}`).toBe(true);
+                expect(NAMED_OBJECTS).toEqual(expect.arrayContaining([undefined, null, 'qa_x', 'qa_y']));
+                continue;
+            }
             expect([...used], `address field ${field}'s axis ${axis}`).toContain(axis);
         }
         expect(AXIS_VALUES.requestPackage, 'packageId absent, the package\'s own, another package').toEqual([undefined, PACKAGE_ID, OTHER_PACKAGE]);
