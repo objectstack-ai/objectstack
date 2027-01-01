@@ -2900,6 +2900,8 @@ export const AuditMetaItemRequestSchema = lazySchema(() => z.object({
     + 'door addresses by package, the holder whose rows to return, chosen as '
     + '`HistoryMetaItemRequest.packageId` chooses it (the package\'s own rows, and '
     + 'those of the `.custom` pair whose declared override a read naming it serves). '
+    + 'On any other type it is refused 400, and a package that neither holds the name '
+    + '(a draft of it included) nor ships it 409 `not-held-by-qualifier` while another holds it. '
     + '`limit` counts these rows. Rows that name no package are returned while one '
     + 'holder has the name, otherwise left out and counted in '
     + '`omittedWithoutPackage`. Absent, every row of the name is returned.',

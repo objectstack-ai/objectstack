@@ -22,7 +22,8 @@ import type { MetadataLock } from '@objectstack/spec/kernel';
 import type { ProtocolHost } from './protocol-host.js';
 import { ENVIRONMENT_HISTORY_MARK } from '@objectstack/metadata';
 import { shippingPackageIds } from './protocol-environment-rows.js';
-import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
+import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, type HistorySlot } from './protocol-history-slots.js';
+import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 
 /** What {@link auditMetaItem} reads from the host. */
@@ -36,10 +37,11 @@ const WITHOUT_PACKAGE = { $or: [{ package_id: null }, { package_id: { $in: [ENVI
  * by the rule the history door keeps ({@link historySlotOf}, which refuses a
  * package that neither holds nor ships a held name `409`):
  *
- *  - `packages`: the package named, and the slot a read naming it serves. A
- *    shipped item is customized in its package's `.custom` pair alone, so a
- *    save refused for naming the package and the customizations saved beside
- *    it are one item's trail;
+ *  - `packages`: the package named, the slot a read naming it serves, and the
+ *    base package whose item that slot's row overrides. A shipped item is
+ *    customized in its package's `.custom` pair alone, so a save refused for
+ *    naming the package and the customizations saved beside it are one item's
+ *    trail, opened under either id;
  *  - `sole`: whether a row that names no package is that item's too. Only
  *    while one holder has the name: with two nothing says whose it is, so it
  *    is never guessed (ruling 7517889498).
@@ -48,31 +50,40 @@ const WITHOUT_PACKAGE = { $or: [{ package_id: null }, { package_id: { $in: [ENVI
  * counts stored active rows). An audit row is also written for a REFUSED save,
  * of an item nobody has saved yet, and for a draft save, of an item nobody has
  * published yet. So a package that ships the name in code, or stores only a
- * draft of it, is a holder here. And a name no holder is left of has no holder
- * to give the row to.
+ * draft of it, is a holder here, where the history refuses the second beside
+ * another package's published item. And a name no holder is left of has no
+ * holder to give the row to.
  */
 async function auditOwnerOf(
     host: AuditReadHost, type: string, name: string, packageId: string,
 ): Promise<{ packages: string[]; sole: boolean }> {
-    const slot = await historySlotOf(host, { type, name, packageId });
+    const drafts = await host.packagelessAddress(type, name, undefined, 'draft');
+    let slot: HistorySlot | undefined;
+    try {
+        slot = await historySlotOf(host, { type, name, packageId });
+    } catch (error) {
+        const held = packageScopedRefusalOf(error)?.reason === 'not-held-by-qualifier' && drafts.candidates.includes(packageId);
+        if (!held) throw error;
+        return { packages: [packageId], sole: false };
+    }
     const owner = slot?.owner;
     // The package-less row the package's read serves is its slot too, and its rows carry the mark.
-    const packages = [...new Set([packageId, owner?.packageId === null ? ENVIRONMENT_HISTORY_MARK : owner?.packageId, owner?.overrides])]
-        .filter((id): id is string => id !== undefined);
-    if (owner?.sole !== true) return { packages, sole: false };
+    const packages = new Set([packageId, owner?.packageId === null ? ENVIRONMENT_HISTORY_MARK : owner?.packageId ?? packageId]);
+    if (owner?.overrides !== undefined) packages.add(owner.overrides);
     const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name));
-    const drafts = await host.packagelessAddress(type, name, undefined, 'draft');
-    const holds = slot?.held === true || shippers.has(packageId) || packages.some((id) => drafts.candidates.includes(id));
-    const draftBeside = drafts.candidates.some((id) => !packages.includes(id))
-        || (drafts.unbound && owner.packageId !== null && !shippers.has(packageId));
-    if (!holds || draftBeside) return { packages, sole: false };
+    let otherShipper = false;
     for (const shipper of shippers) {
-        if (packages.includes(shipper)) continue;
-        // A base package whose item the addressed `.custom` row overrides is the same item's, not a second holder.
-        const other = owner.packageId === null ? undefined : await historySlotOf(host, { type, name, packageId: shipper });
-        if (other === undefined || other.owner.packageId !== owner.packageId) return { packages, sole: false };
+        if (packages.has(shipper)) continue;
+        // The base whose item the addressed `.custom` row overrides: a read naming it serves that same row.
+        const other = owner === undefined || owner.packageId === null
+            ? undefined : await historySlotOf(host, { type, name, packageId: shipper });
+        if (other !== undefined && other.owner.packageId === owner?.packageId) packages.add(shipper);
+        else otherShipper = true;
     }
-    return { packages, sole: true };
+    const holds = slot?.held === true || shippers.has(packageId) || drafts.candidates.some((id) => packages.has(id));
+    const draftBeside = drafts.candidates.some((id) => !packages.has(id))
+        || (drafts.unbound && owner?.packageId !== null && !shippers.has(packageId));
+    return { packages: [...packages], sole: owner?.sole === true && holds && !draftBeside && !otherShipper };
 }
 
 /** The body of `ObjectStackProtocolImplementation#auditMetaItem`; the method's docblock there is its contract. */

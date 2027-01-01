@@ -123,7 +123,8 @@ export const SysMetadataAuditObject = ObjectSchema.create({
      *  - a draft save that named no package while its caller read the parent
      *    version itself (an in-process caller): the read that resolves the
      *    package is skipped, on the allowed row and on the conflict row;
-     *  - a write that named the empty string, which is no package id.
+     *  - a write that named the empty string, which is no package id (a
+     *    refusal of one may hold the empty string itself: read it as NULL).
      * A NULL row is never attributed to one of two packages by guessing.
      */
     package_id: Field.text({

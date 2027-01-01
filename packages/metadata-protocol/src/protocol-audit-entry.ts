@@ -43,7 +43,8 @@ export interface MetadataAuditEntry {
      * it, and stored as NULL, never guessed: a refusal (the lock gate's
      * included) recorded before a write naming no package resolved its item,
      * a draft save naming none whose caller read the parent version itself,
-     * and a write naming the empty string. The column's docblock
+     * and a write naming the empty string (a refusal of one may store the
+     * empty string itself). The column's docblock
      * (`sys-metadata-audit.object.ts`) lists the same cases.
      */
     packageId?: string | null;

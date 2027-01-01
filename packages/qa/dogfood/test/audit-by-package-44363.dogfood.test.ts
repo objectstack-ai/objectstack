@@ -173,6 +173,8 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
     // One holder has the name: the row that names no package is its own.
     expect(base.ids).toEqual(rows.map((r) => String(r.id)));
     expect(base.json.omittedWithoutPackage).toBe(0);
+    // One item, opened under either id.
+    expect((await audit('dashboard', SHIPPED, `?package=${ALPHA_PAIR}`)).json).toEqual(base.json);
   }, CASE_TIMEOUT);
 
   it('a dashboard two packages ship in code, saved by nobody, gives the row that names no package to neither', async () => {
@@ -222,6 +224,16 @@ describe('GET /meta/:type/:name/audit?package= (ADR-0150 D3/D4, #44363)', () => 
     for (const pair of [ALPHA_PAIR, BETA_PAIR]) {
       const res = await audit('dashboard', name, `?package=${pair}`);
       expect(res.ids, pair).toEqual(idsOf(await rowsOf('dashboard', name), [pair]));
+      expect(res.json.omittedWithoutPackage, pair).toBe(1);
+    }
+
+    // Alpha's published, beta's still a draft: Studio opens both tabs, and both answer.
+    await saved('dashboard', name, ALPHA_PAIR, dashboardBody(name, 'published'));
+    for (const [pair, count] of [[ALPHA_PAIR, 2], [BETA_PAIR, 1]] as const) {
+      const res = await audit('dashboard', name, `?package=${pair}`);
+      expect(res.status, JSON.stringify(res.json)).toBe(200);
+      expect(res.ids, pair).toEqual(idsOf(await rowsOf('dashboard', name), [pair]));
+      expect(res.ids, pair).toHaveLength(count);
       expect(res.json.omittedWithoutPackage, pair).toBe(1);
     }
   }, CASE_TIMEOUT);
