@@ -18,7 +18,9 @@ A company renames a field of an installed app to `Full name` and stores `姓名`
 |---|---|---|
 | nothing is stored | the new name | the new name |
 | the package ships a translation of the old name | the new name | the new name |
-| a translation is stored in the environment | **the new name** | the stored translation |
+| an installed package gave the new name and ships its translation, and nothing is stored | that package's translation | that package's translation |
+| an installed package gave the new name, and a translation is stored in the environment | **that package's translation, or the new name where it ships none** | the stored translation |
+| the company gave the new name, and a translation is stored in the environment | **the new name** | the stored translation |
 | it is the language the object is written in | the new name | the new name |
 
 The same holds for the other changed texts of an object: its own name and description, a field's help, an option, a list view, a related list and the message of a validation rule. The error for a rejected write and the rule served with the object show one sentence.

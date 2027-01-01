@@ -361,16 +361,21 @@ there: App Studio saves the label of a field or an option typed in another
 language as that language's translation in the pair, and for Users and
 Organizations in the organization customization package.
 
-The server answers the same way on everything it writes itself: the error a
-rejected write returns, an exported file, a notification. For a changed text of
-an object, a field, an option or a validation rule message, in this order:
+The server agrees with the Console on a translation **stored in the
+environment**: both show it. They differ on one a package **ships**: the Console
+keeps the owning package's translation of the old text, and the server shows the
+changed text. That holds for the texts the server writes itself: the error a
+rejected write returns, an exported file, a notification. For a changed text of an
+object, a field, an option or a validation rule message, the server takes the
+first of these:
 
-1. a translation **stored in the environment** for the reader's language, in the
+1. a translation stored in the environment for the reader's language, in the
    pair, in the organization customization package or in any other package;
-2. the changed text.
+2. where an installed package changed the text of a field or an option, that
+   package's [own translation of it](/docs/data-modeling/object-extensions);
+3. the changed text.
 
-A translation a package **ships** does not apply to a changed text: it
-translates the text that is gone. Readers of the language the object is written
+Readers of the language the object is written
 in always get the changed text. A stored translation stays when the text is
 renamed again, so after a rename check the translations stored for it: change
 the name in App Studio in that language, or delete it from the `translation`
