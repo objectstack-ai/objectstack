@@ -41,6 +41,7 @@ import {
     readItemTranslation,
     type FlowTerminalMessageKey,
 } from '@objectstack/spec/system';
+import { readerTextLocale } from '@objectstack/types';
 // The value below (`negotiatedServiceLocale`) is read only inside the function
 // bodies, at call time, never while a module is evaluating, so the import cycle
 // with ./engine.js is safe under ESM live bindings; the tsup bundle is one file
@@ -223,7 +224,7 @@ export function translatedFlowTemplate(
     const locale = negotiatedServiceLocale(service, requested);
     const { key } = slot;
     try {
-        const template = readItemTranslation(service, key, locale, ownerPackageId);
+        const template = readItemTranslation(service, key, readerTextLocale(service, key, locale, ownerPackageId), ownerPackageId);
         if (template !== undefined) return { template, locale };
     } catch (err: unknown) {
         this.logger.warn(

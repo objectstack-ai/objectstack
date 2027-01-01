@@ -122,6 +122,21 @@ describe('#47437 — a source is named in the reader\'s language on its sync-sta
     expect(both).not.toContain('知识文章');
   });
 
+  it.each([
+    ['A: declares en, reads German', ['en'], 'de', 'Wissensartikel'],
+    ['B: declares en and zh-Hans, reads Traditional Chinese', ['en', 'zh-Hans'], 'zh-Hant', '知識文章'],
+    ['CONTROL: declares en and zh-Hans, reads zh-Hans', ['en', 'zh-Hans'], 'zh-Hans', '知识文章'],
+  ])('[#47514] in a language the project does not declare. %s', async (_case, declared, locale, label) => {
+    const held: Record<string, string> = { 'zh-CN': '知识文章', 'zh-Hans': '知识文章', 'zh-Hant': '知識文章', de: 'Wissensartikel' };
+    const { read } = await boot(i18nService({
+      getLocales: () => declared,
+      getTranslations: (code: string) => (held[code] ? { knowledgeSources: { kb_articles: { label: held[code] } } } : {}),
+      // No package declares `i18n`: the service holds the platform's own source.
+      getPackageSourceLocale: () => undefined,
+    }));
+    expect(await read(reader(locale))).toEqual([label, 'Policies']);
+  });
+
   it('keeps the stored label with no locale, no i18n service, or one that throws', async () => {
     const authored = ['Help articles', 'Policies'];
     expect(await (await boot(i18nService())).read(reader())).toEqual(authored);

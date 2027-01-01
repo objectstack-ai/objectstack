@@ -5,16 +5,13 @@ import { FILE_REFERENCE_TYPES, isFileIdToken, RAW_FILE_VALUES_CONTEXT_KEY } from
 import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
-  objectTranslateOptions,
   renderValidationMessage,
-  resolveBundleLocale,
   translateObject,
   type ObjectLike,
   type RenderValidationMessageOptions,
-  type TranslationBundle,
 } from '@objectstack/spec/system';
 import { isEmptyForRequired, storedHookRow } from '@objectstack/core';
-import { validationFailure } from '@objectstack/types';
+import { readerLocaleAmong, readerText, readerTranslation, validationFailure } from '@objectstack/types';
 import { callerContext } from './attachment-access-hooks.js';
 import { isReclaimStampedUpload } from './attachment-lifecycle.js';
 import { isHeldByAttachment } from './attachment-held-file.js';
@@ -348,15 +345,11 @@ function translatedFieldLabels(
   let fault: RefusalI18nFault = 'locales';
   try {
     if (typeof i18n.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return out;
-    const bundle: Record<string, unknown> = {};
-    const codes = i18n.getLocales();
+    // Asked here so that a throw is the `locales` fault; the read below asks again.
+    i18n.getLocales();
     fault = 'labels';
-    for (const code of codes) {
-      const data = i18n.getTranslations(code);
-      if (data && typeof data === 'object') bundle[code] = data;
-    }
-    if (Object.keys(bundle).length === 0) return out;
-    const options = objectTranslateOptions(i18n, locale, engine.registry, object, engine.getObject?.(object));
+    const translation = readerTranslation(i18n, locale)?.forObject(engine.registry, object, engine.getObject?.(object));
+    if (!translation?.bundle) return out;
     const doc: ObjectLike = {
       name: object,
       fields: Object.fromEntries(fields.map((field) => {
@@ -364,7 +357,7 @@ function translatedFieldLabels(
         return [field, typeof declared === 'string' && declared.trim() ? { label: declared } : {}];
       })),
     };
-    const translated = translateObject(doc, bundle as TranslationBundle, options).fields as
+    const translated = translateObject(doc, translation.bundle, translation.options).fields as
       | Record<string, { label?: unknown }>
       | undefined;
     for (const field of fields) {
@@ -396,7 +389,7 @@ function resolvedRefusalI18n(
  * [#41444] How the refusal's sentence is rendered, as the form door
  * (`doorMessageOptions`) and the engine (`validationMessageContext`) render
  * theirs: in the caller's locale negotiated against the service's
- * `getLocales()` (`resolveBundleLocale`, the requested tag when nothing
+ * `getLocales()` (`readerLocaleAmong`, the requested tag when nothing
  * matches, or when the service throws, which is logged), with the service's `t` as the deployment's
  * override hook (`validation.field.anonymous_write_file_refused`). No `t`:
  * the catalog alone. A `t` that throws is survived by `renderValidationMessage`
@@ -410,23 +403,15 @@ function refusalMessageOptions(
   let messageLocale = locale;
   if (locale && i18n && typeof i18n.getLocales === 'function') {
     try {
-      const available: unknown = i18n.getLocales();
-      if (Array.isArray(available) && available.length > 0) {
-        const offered: Record<string, true> = {};
-        for (const code of available) {
-          if (typeof code === 'string' && code.length > 0) offered[code] = true;
-        }
-        messageLocale = resolveBundleLocale(offered, locale) ?? locale;
-      }
+      messageLocale = readerLocaleAmong(i18n.getLocales(), locale);
     } catch (error) {
       logFault('locales', error);
       messageLocale = locale;
     }
   }
-  const t = i18n && typeof i18n.t === 'function' ? i18n.t : undefined;
   return {
     ...(messageLocale ? { locale: messageLocale } : {}),
-    ...(t ? { translate: (key: string, at: string) => t.call(i18n, key, at) } : {}),
+    ...(typeof i18n?.t === 'function' ? { translate: (key: string, at: string) => readerText(i18n, key, at) } : {}),
   };
 }
 

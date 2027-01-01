@@ -41,7 +41,7 @@
  * is called without anyone seeing it.
  */
 
-import { resolveBundleLocale } from '@objectstack/spec/system';
+import { readerText } from '@objectstack/types';
 
 /** One text of a descriptor: a catalog key, with the English text served when the key has no entry. */
 export interface NotificationTopicText {
@@ -84,10 +84,11 @@ export interface RenderedNotificationTopic {
     readonly variables?: ReadonlyArray<{ readonly name: string; readonly description: string }>;
 }
 
-/** The slice of `II18nService` a rendering asks: `t()`, and `getLocales()` to negotiate when offered. */
+/** The slice of `II18nService` a rendering asks: `t()`, and what `readerText` picks its language by when offered. */
 export interface NotificationTopicI18n {
     t(key: string, locale: string, params?: Record<string, unknown>): string;
     getLocales?(): string[];
+    getTranslations?(locale: string): Record<string, unknown>;
 }
 
 /** A catalog key: a face and an id, dot-separated — the shape `notification-text.ts` refuses everything else by. */
@@ -189,14 +190,13 @@ export class NotificationTopicRegistry {
     }
 
     /**
-     * Every registered topic with its texts in `locale` (negotiated against
-     * the locales `i18n` holds), each text its fallback where the catalog has
+     * Every registered topic with its texts in `locale` (`readerText`,
+     * `@objectstack/types`), each text its fallback where the catalog has
      * no entry, `i18n` is absent, or no locale is asked.
      */
     render(i18n: NotificationTopicI18n | undefined, locale: string | undefined): RenderedNotificationTopic[] {
-        const answerLocale = i18n && locale ? negotiatedLocale(i18n, locale) : undefined;
         const text = (t: NotificationTopicText): string =>
-            (i18n && answerLocale && t.key ? lookup(i18n, t.key, answerLocale) : undefined) ?? t.fallback;
+            (i18n && locale && t.key ? lookup(i18n, t.key, locale) : undefined) ?? t.fallback;
         return this.ids().map((id) => {
             const d = this.topics.get(id)!;
             return {
@@ -228,27 +228,10 @@ function freeze(d: NotificationTopicDescriptor): NotificationTopicDescriptor {
 /** `t()`'s answer, or `undefined` for a miss (`t()` echoes the key), an empty answer or a throw. */
 function lookup(i18n: NotificationTopicI18n, key: string, locale: string): string | undefined {
     try {
-        const text = i18n.t(key, locale);
+        const text = readerText(i18n, key, locale);
         return typeof text === 'string' && text.trim().length > 0 && text !== key ? text : undefined;
     } catch {
         // A misbehaving i18n service costs the language, never the list.
         return undefined;
     }
-}
-
-/** The locale `i18n` can answer in for `requested`: `resolveBundleLocale`, the one negotiation rule. */
-function negotiatedLocale(i18n: NotificationTopicI18n, requested: string): string {
-    if (typeof i18n.getLocales !== 'function') return requested;
-    let available: unknown;
-    try {
-        available = i18n.getLocales();
-    } catch {
-        return requested;
-    }
-    if (!Array.isArray(available) || available.length === 0) return requested;
-    const offered: Record<string, true> = {};
-    for (const code of available) {
-        if (typeof code === 'string' && code.length > 0) offered[code] = true;
-    }
-    return resolveBundleLocale(offered, requested) ?? requested;
 }

@@ -146,6 +146,12 @@ export * from './share-password-header.js';
 // the display projection of exactly the fields that record carries — built once
 // for the same two mounts, from this home for the same reason.
 export * from './share-link-resolve-answer.js';
+// [#47514] What a server-side reader translates with, in the reader's language:
+// one table and one rule for the metadata route, analytics, mails,
+// notifications, approvals, refusals and share pages. Here because the
+// share-link answer above is one of its readers and the others depend on this
+// package.
+export * from './reader-translation.js';
 // The unit of each quantity in that answer (ADR-0158).
 export type { ShareLinkFieldUnit, ShareLinkUnitEngine, ShareLinkUnitLabels } from './share-link-units.js';
 // The public share-link answer's field shape (capped to the link owner, shaped

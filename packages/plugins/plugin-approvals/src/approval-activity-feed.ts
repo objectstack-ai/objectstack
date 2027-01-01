@@ -167,6 +167,7 @@ import { readAccountRow } from '@objectstack/core';
 import { createFieldPresenceProbe } from '@objectstack/metadata-core';
 import type { ApprovalActionKind } from '@objectstack/spec/contracts';
 import { itemOwnerPackageId, translateObject, type ObjectLike } from '@objectstack/spec/system';
+import { readerTranslation, type ReaderTranslation } from '@objectstack/types';
 import { pinnedEquality } from './payload-predicate-guard.js';
 import { APPROVAL_REQUEST_OBJECT, type MiddlewareEngine } from './payload-redaction-middleware.js';
 import { REQUEST_READ_OPS, type RequestVisibilitySource } from './request-read-gate.js';
@@ -175,10 +176,7 @@ import { approvalMessageKey, interpolate } from './approval-notification-text.js
 import { addressedPosition, isPlatformAdminAddress } from './approver-address.js';
 import {
   flowNameOfProcess,
-  metaLabelTranslation,
-  negotiatedReaderLocale,
   readerLabelsFor,
-  type MetaLabelTranslation,
   type ReaderLabelI18n,
   type ReaderLabels,
   type ReaderObjectSource,
@@ -1048,7 +1046,7 @@ function packagedBaseOf(objects: ReaderObjectSource | undefined, object: string)
  * [ADR-0019 amendment R5, #40399] The label a reader whose locale is
  * `requested` reads a field by, as `GET /meta/object` serves the object's
  * fields: `translateObject` over the field's served definition, with the
- * object's packaged base, the negotiated locale ({@link negotiatedReaderLocale})
+ * object's packaged base, the negotiated locale (`readerTranslation`)
  * and the declared fallback and authored locales. Where nothing translates
  * it, its authored label; where the object serves no such field, its name.
  * Memoised for the life of the returned function, which is one read; a
@@ -1059,7 +1057,7 @@ export function restoredFieldLabelsFor(
   requested: string | undefined,
   objects: ReaderObjectSource | undefined,
 ): (object: string, field: string) => string {
-  let translation: { value: MetaLabelTranslation | undefined } | undefined;
+  let translation: { value: ReaderTranslation | undefined } | undefined;
   const seen = new Map<string, string>();
   return (object, field) => {
     const key = `${object}.${field}`;
@@ -1069,13 +1067,13 @@ export function restoredFieldLabelsFor(
     let label = text(def?.label) ?? field;
     if (def && service && typeof requested === 'string' && requested.length > 0) {
       try {
-        translation ??= { value: metaLabelTranslation(service, negotiatedReaderLocale(service, requested)) };
+        translation ??= { value: readerTranslation(service, requested) };
         if (translation.value) {
-          const { bundle, optionsFor } = translation.value;
           const packagedBase = packagedBaseOf(objects, object);
+          const { bundle, options } = translation.value.forItem(itemOwnerPackageId(packagedBase, objects?.getSchema?.(object)));
           const doc: ObjectLike = { name: object, fields: { [field]: def } };
           const out = translateObject(doc, bundle, {
-            ...optionsFor(itemOwnerPackageId(packagedBase, objects?.getSchema?.(object))),
+            ...options,
             ...(packagedBase !== undefined ? { packagedBase } : {}),
           });
           label = text((out.fields as Record<string, { label?: unknown }> | undefined)?.[field]?.label) ?? label;
