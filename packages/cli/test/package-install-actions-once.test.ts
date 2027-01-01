@@ -2,7 +2,8 @@
 
 /**
  * [#47976] `os package install FILE` sends each action bound to an object once,
- * in the top-level `actions`. An object whose list a runtime would not put back
+ * in the top-level `actions`, to a server whose discovery answer says 19.1.0 or
+ * newer. Any other still gets the file as before. An object whose list a runtime would not put back
  * as it is travels with its own `actions`; the file on disk is not changed.
  */
 
@@ -31,26 +32,48 @@ describe('[#47976] os package install FILE', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it.each([[[]], [['--dry-run']]])('sends each bound action once (%j)', async (extra) => {
+  /** A server whose discovery answers `version` (`undefined`: no such route). Gives back what was installed and what was said. */
+  async function install(version: string | undefined, extra: string[] = [], refuse = false) {
     const sent: any[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: { body?: string }) => {
-      if (init?.body) sent.push(JSON.parse(init.body));
-      return {
-        ok: true, status: 200, statusText: 'OK', headers: { get: () => null },
-        json: async () => ({ success: true, data: { manifestId: 'com.acme.once', version: '1.0.0', hotLoaded: true, ...(extra.length > 0 ? { dryRun: true, plan: {} } : {}) } }),
-      } as any;
+    const answer = (status: number, body: unknown) => ({
+      ok: status < 400, status, statusText: '', headers: { get: () => null }, json: async () => body,
+    }) as any;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url === 'http://runtime.test/api/v1/discovery') return version === undefined ? answer(404, null) : answer(200, { version });
+      sent.push(JSON.parse(init!.body!));
+      if (refuse) return answer(413, { success: false, error: { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is larger than this server accepts.' } });
+      return answer(200, { success: true, data: { manifestId: 'com.acme.once', version: '1.0.0', hotLoaded: true, ...(extra.length > 0 ? { dryRun: true, plan: {} } : {}) } });
     }));
-    vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lines: string[] = [];
+    for (const method of ['log', 'error', 'warn'] as const) {
+      vi.spyOn(console, method).mockImplementation((...parts: unknown[]) => { lines.push(parts.map(String).join(' ')); });
+    }
     const file = join(dir, 'objectstack.json');
     writeFileSync(file, JSON.stringify(ARTIFACT));
-    await PackageInstall.run([file, '--url', 'http://runtime.test', ...extra]);
-
+    const run = PackageInstall.run([file, '--url', 'http://runtime.test', ...extra]);
+    await (refuse ? expect(run).rejects.toThrow() : run);
     expect(sent).toHaveLength(1);
-    expect(sent[0].manifest).toEqual({
-      ...ARTIFACT, id: 'com.acme.once', version: '1.0.0',
-      objects: [{ name: 'once_bound' }, ARTIFACT.objects[1]],
-    });
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(ARTIFACT);
+    return { manifest: sent[0].manifest, said: lines.join('\n') };
+  }
+  const AS_BEFORE = { ...ARTIFACT, id: 'com.acme.once', version: '1.0.0' };
+  const ONCE = { ...AS_BEFORE, objects: [{ name: 'once_bound' }, ARTIFACT.objects[1]] };
+
+  it.each([
+    ['19.1.0', [], ONCE],
+    ['19.1.0', ['--dry-run'], ONCE],
+    ['20.0.0', [], ONCE],
+    ['19.0.9', [], AS_BEFORE],
+    ['19.0.9', ['--dry-run'], AS_BEFORE],
+    ['19.1.0-rc', [], AS_BEFORE],
+    ['unknown', [], AS_BEFORE],
+    [undefined, [], AS_BEFORE],
+  ])('a server of version %s (%j)', async (version, extra, expected) => {
+    expect((await install(version, extra)).manifest).toEqual(expected);
+  });
+
+  it('names the upgrade when a server that got the file as before refuses its size', async () => {
+    expect((await install('19.0.9', [], true)).said).toMatch(/Install failed \(413 PAYLOAD_TOO_LARGE\)[\s\S]*19\.1\.0 or newer .*upgrade the server/);
+    expect((await install('19.1.0', [], true)).said).not.toMatch(/upgrade the server/);
   });
 });

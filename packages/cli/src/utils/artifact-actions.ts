@@ -7,10 +7,10 @@
  *
  * `defineStack()` copies an action bound to an object of its own stack into the
  * object's `actions` and keeps it in the top-level `actions`, so an artifact
- * carries every handler body twice. A runtime that installs a package puts a
- * top-level action on its object itself (`SchemaRegistry.attachBoundActions`;
- * the released 19.0.0 and 19.1.0 do), so the body sent leaves the object's copy
- * out.
+ * carries every handler body twice. A server that installs a package puts a
+ * top-level action on its object itself (`SchemaRegistry.attachBoundActions`),
+ * so the body sent to one that {@link takesActionsOnce} leaves the object's
+ * copy out. An older server still gets the file as before.
  *
  * ⛔ Not the file `os build` writes. A server that boots from the file fills the
  * metadata service from it, and the released ones put nothing back there.
@@ -20,8 +20,13 @@
  *
  * - the object carries an action of its own, which a runtime serves before the
  *   ones it puts back, whatever their `order`;
- * - one of the names is also another top-level action's. 19.0.0 keeps one
- *   top-level action of a name per package, and would lose this one.
+ * - one of the names is also another top-level action's, in any package of the
+ *   artifact.
+ *
+ * An artifact of several packages carries each body under `packages[].manifest`,
+ * and each is read by its own actions. One whose packages also act on each
+ * other's objects carries its collections at the top level too. Every name then
+ * counts twice, so every list is kept.
  */
 
 type Body = Record<string, unknown>;
@@ -54,13 +59,26 @@ export function withoutRepeatedActions<T>(bundle: T): T;
 export function withoutRepeatedActions(bundle: unknown): unknown {
   if (!isBody(bundle)) return bundle;
   const timesNamed = new Map<unknown, number>();
-  for (const body of [bundle, ...bodiesIn(bundle.packages)]) {
+  for (const body of [bundle, ...bodiesIn(bundle.packages).map((entry) => entry.manifest).filter(isBody)]) {
     for (const action of bodiesIn(body.actions)) timesNamed.set(action.name, (timesNamed.get(action.name) ?? 0) + 1);
   }
   const written = withoutCopies(bundle, timesNamed);
-  return Array.isArray(bundle.packages)
-    ? { ...written, packages: bundle.packages.map((entry: unknown) => (isBody(entry) ? withoutCopies(entry, timesNamed) : entry)) }
-    : written;
+  if (!Array.isArray(bundle.packages)) return written;
+  const packages = bundle.packages.map((entry: unknown) =>
+    (isBody(entry) && isBody(entry.manifest) ? { ...entry, manifest: withoutCopies(entry.manifest, timesNamed) } : entry));
+  return { ...written, packages };
+}
+
+/**
+ * Whether a server of `version` is sent the smaller body: a release, 19.1.0 or
+ * newer. An older server, a pre-release and a version that does not read as one
+ * get the file as before.
+ */
+export function takesActionsOnce(version: unknown): boolean {
+  const release = typeof version === 'string' ? /^(\d+)\.(\d+)\.\d+$/.exec(version) : null;
+  if (!release) return false;
+  const [major, minor] = [Number(release[1]), Number(release[2])];
+  return major > 19 || (major === 19 && minor >= 1);
 }
 
 /**

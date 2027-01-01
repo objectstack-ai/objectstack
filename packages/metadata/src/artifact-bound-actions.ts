@@ -13,7 +13,8 @@
  * puts the action back itself, by the registry's rule. The object's own
  * actions keep their order, and the missing ones follow, by `order`.
  *
- * Each package's body is read by its own actions. An object that lists every
+ * An artifact of several packages carries each body under `packages[].manifest`,
+ * and each is read by its own actions. An object that lists every
  * action bound to it comes back as the object it was, so an artifact with both
  * copies is registered as before.
  */
@@ -55,5 +56,13 @@ function onTheirObjects(body: Body): Body {
 export function withBoundActionsOnObjects<T extends Body>(artifact: T): T {
     const own = onTheirObjects(artifact);
     if (!Array.isArray(own.packages)) return own as T;
-    return { ...own, packages: own.packages.map((entry: unknown) => (isBody(entry) ? onTheirObjects(entry) : entry)) } as Body as T;
+    let changed = false;
+    const packages = own.packages.map((entry: unknown) => {
+        if (!isBody(entry) || !isBody(entry.manifest)) return entry;
+        const manifest = onTheirObjects(entry.manifest);
+        if (manifest === entry.manifest) return entry;
+        changed = true;
+        return { ...entry, manifest };
+    });
+    return (changed ? { ...own, packages } : own) as Body as T;
 }

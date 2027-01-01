@@ -2,12 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
-import { defineStack } from '@objectstack/spec';
-import { PUBLISH_SENDS_ACTIONS_ONCE, publishedBundle, withoutRepeatedActions } from './artifact-actions.js';
+import { composeStacks, defineStack } from '@objectstack/spec';
+import { PUBLISH_SENDS_ACTIONS_ONCE, publishedBundle, takesActionsOnce, withoutRepeatedActions } from './artifact-actions.js';
 
 const act = (name: string, objectName?: string, order?: number, extra: Record<string, unknown> = {}) =>
   ({ name, ...(objectName ? { objectName } : {}), ...(order === undefined ? {} : { order }), ...extra });
-type Body = { objects: Array<{ name: string; actions?: unknown[] }>; packages?: Body[] };
+type Body = { objects: Array<{ name: string; actions?: unknown[] }> };
 const written = (bundle: Record<string, unknown>) => withoutRepeatedActions(bundle) as unknown as Body;
 const kept = (body: Body) => body.objects.filter((object) => 'actions' in object).map((object) => object.name);
 
@@ -32,16 +32,39 @@ describe('[#47976] withoutRepeatedActions', () => {
     expect(kept(written({ objects: [{ name: 'x', actions: own }], actions }))).toEqual(['x']);
   });
 
+  /** An artifact of several packages, as `composeStacks` writes it: each body under `packages[].manifest`. */
+  const pkg = (ns: string, objects: string[], actions: Array<[string, string]>, dependencies?: Record<string, string>) => defineStack({
+    manifest: { id: `com.example.${ns}`, namespace: ns, name: ns, version: '1.0.0', type: 'app', ...(dependencies ? { dependencies } : {}) },
+    objects: objects.map((name) => ({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } })),
+    actions: actions.map(([name, objectName]) => ({ name, label: name, type: 'script', objectName, body: { language: 'js', source: 'return 1;' } })),
+  } as never, { strict: false });
+  const composed = (...stacks: unknown[]) => composeStacks(stacks as never, { manifest: 'preserve' }) as unknown as Record<string, unknown>;
+  const bodies = (bundle: Record<string, unknown>) => (bundle.packages as Array<{ manifest: Body }>).map((entry) => entry.manifest);
+
   it('reads each package of the artifact by its own actions, and a name two packages use keeps both lists', () => {
-    const a = act('a', 'x'), b = act('b', 'y'), twin = act('twin', 'p'), twinB = act('twin', 'q');
-    const out = written({
-      objects: [{ name: 'x', actions: [a] }, { name: 'p', actions: [twin] }],
-      actions: [a, twin],
-      packages: [{ manifest: { id: 'm' }, objects: [{ name: 'y', actions: [b] }, { name: 'q', actions: [twinB] }], actions: [b, twinB] }, { manifest: { id: 'n' } }],
-    });
-    expect(kept(out)).toEqual(['p']);
-    expect(kept(out.packages![0]!)).toEqual(['q']);
+    const bundle = composed(
+      pkg('aa', ['aa_x', 'aa_p'], [['aa_go', 'aa_x'], ['twin', 'aa_p']]),
+      pkg('bb', ['bb_y', 'bb_q'], [['bb_go', 'bb_y'], ['twin', 'bb_q']]),
+    );
+    expect(bodies(bundle).map(kept)).toEqual([['aa_x', 'aa_p'], ['bb_y', 'bb_q']]);
+    const out = written(bundle) as unknown as Record<string, unknown>;
+    expect(bodies(out).map(kept)).toEqual([['aa_p'], ['bb_q']]);
+    expect(bodies(out).map((body) => (body as any).actions)).toEqual(bodies(bundle).map((body) => (body as any).actions));
   });
+
+  it('keeps every list of an artifact that carries its collections at the top level and per package', () => {
+    const bundle = composed(
+      pkg('aa', ['aa_x'], [['aa_go', 'aa_x']]),
+      pkg('bb', ['bb_y'], [['bb_go', 'bb_y'], ['bb_on', 'aa_x']], { 'com.example.aa': '^1.0.0' }),
+    );
+    expect(bundle).toHaveProperty('objects');
+    expect(written(bundle)).toEqual(bundle);
+  });
+});
+
+describe('[#47976] takesActionsOnce', () => {
+  it.each(['19.1.0', '19.1.7', '19.10.0', '20.0.0'])('%s: yes', (version) => expect(takesActionsOnce(version)).toBe(true));
+  it.each(['19.0.9', '18.6.0', '9.9.9', '19.1.0-rc', '20.0.0-rc.1', 'unknown', '', undefined, null, 19.1])('%s: the file as before', (version) => expect(takesActionsOnce(version)).toBe(false));
 });
 
 describe('[#47976] publishedBundle', () => {

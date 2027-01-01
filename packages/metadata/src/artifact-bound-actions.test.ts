@@ -1,6 +1,7 @@
 // Copyright (c) 2027 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
+import { composeStacks, defineStack } from '@objectstack/spec';
 import { withBoundActionsOnObjects } from './artifact-bound-actions.js';
 
 const act = (name: string, objectName?: string, order?: number) => ({ name, ...(objectName ? { objectName } : {}), ...(order === undefined ? {} : { order }) });
@@ -31,13 +32,17 @@ describe('[#47976] withBoundActionsOnObjects', () => {
         expect(withBoundActionsOnObjects(none)).toBe(none);
     });
 
-    it('reads each package body by its own actions', () => {
-        const out = withBoundActionsOnObjects({
-            packages: [
-                { manifest: { id: 'a' }, objects: [{ name: 'x' }], actions: [act('a', 'x'), act('foreign', 'y')] },
-                { manifest: { id: 'b' }, objects: [{ name: 'y' }], actions: [act('b', 'y')] },
-            ],
-        }) as any;
-        expect(out.packages.map((body: any) => body.objects[0].actions)).toEqual([[act('a', 'x')], [act('b', 'y')]]);
+    it('reads each package body of a composed artifact by its own actions', () => {
+        const pkg = (ns: string) => defineStack({
+            manifest: { id: `com.example.${ns}`, namespace: ns, name: ns, version: '1.0.0', type: 'app' },
+            objects: [{ name: `${ns}_x`, label: 'X', fields: { name: { type: 'text', label: 'Name' } } }],
+            actions: [{ name: `${ns}_go`, label: 'Go', type: 'script', objectName: `${ns}_x`, body: { language: 'js', source: 'return 1;' } }],
+        } as never, { strict: false });
+        const full = composeStacks([pkg('aa'), pkg('bb')], { manifest: 'preserve' }) as any;
+        expect(full.packages.map((entry: any) => entry.manifest.objects[0].actions.map((a: any) => a.name))).toEqual([['aa_go'], ['bb_go']]);
+        expect(withBoundActionsOnObjects(full)).toBe(full);
+        const once = structuredClone(full);
+        for (const entry of once.packages) delete entry.manifest.objects[0].actions;
+        expect(withBoundActionsOnObjects(once)).toEqual(full);
     });
 });
