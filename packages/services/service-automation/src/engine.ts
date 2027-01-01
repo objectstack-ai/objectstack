@@ -526,8 +526,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.enablement.subflowTargets(...a),
-            (...a) => this.resolveConnectorInstanceFor(...a),
-            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.slots.resolveConnectorInstanceOfRun(...a),
         );
     }
 
@@ -1697,7 +1696,8 @@ export class AutomationEngine implements IAutomationService {
      * The name is resolved for the package that ships the calling flow
      * ({@link flowCallerPackage}: a packaged flow names it from its package; an
      * environment-authored flow, or a call outside a run, names it with no
-     * package). A refusal — two holders in the caller's closure, holders only
+     * package; a flow a package stores does too, and is asked again from that
+     * package only where that answer is a refusal). A refusal — two holders in the caller's closure, holders only
      * outside it, an environment-only instance included (ADR-0150 D3 (a)), or,
      * for a caller with no package, two package holders of different
      * namespaces (ADR-0150 D9) — is answered with the resolver's own message,
@@ -1713,7 +1713,8 @@ export class AutomationEngine implements IAutomationService {
     /**
      * [ADR-0150 D3/D4, #31699] Which registered instance the bare name
      * `connectorId` means for the run of `context`'s flow
-     * ({@link resolveConnectorInstanceFor} for {@link flowCallerPackage}).
+     * ({@link resolveConnectorInstanceFor} for {@link flowCallerPackage}, and,
+     * where that refuses a flow a package stores, for the storing package).
      */
     resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
         return this.extensions.resolveConnectorInstance(connectorId, context);
