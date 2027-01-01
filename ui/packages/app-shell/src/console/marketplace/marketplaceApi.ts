@@ -229,10 +229,9 @@ export interface MarketplacePackageVersion {
   /** Compatibility ranges ({ platform, protocol }). */
   engines?: { platform?: string; protocol?: string } | null;
   /**
-   * This server's verdict on those ranges, on the rows of the catalog list only:
-   * what its install door would answer, with the refusal's code, and with the
-   * versions when the release is what does not fit (`OS_PLATFORM_INCOMPATIBLE`). Absent when it
-   * did not judge the version (no range, or a server that serves no verdict),
+   * This server's verdict on those ranges: what its install door would answer,
+   * with the refusal's code, and with the versions when the release is what does
+   * not fit (`OS_PLATFORM_INCOMPATIBLE`). Absent when it did not judge the version (no range, or a server that serves no verdict),
    * which is never "fits". Of the range alone: the install door's dry run also
    * judges the content. `packages/cloud-connection/src/marketplace-row-verdict.ts`
    * makes it.
