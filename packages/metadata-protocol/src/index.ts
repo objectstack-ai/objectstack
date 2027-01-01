@@ -118,6 +118,8 @@ export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFiel
 // The unique rules an installed declaration carries that the database does not keep, because stored rows repeat
 // the key: what each install door of `@objectstack/cloud-connection` names in its answer.
 export { uniqueRulesNotInForce, type UniqueRuleNotInForce } from './protocol-write-face.js';
+// The same reading for a package copy: the duplicate door adds the rules to the `notes` of its answer.
+export { withUniqueRuleNotes } from './package-duplicate-notes.js';
 // [#42788] An object extension that would stop people from signing up: one
 // judge, asked by `os validate`, `os build` and the marketplace install.
 export { extensionSignUpInstallMessage, judgeExtensionSignUp, SIGN_UP_ROWS, type ExtensionSignUpFinding, type ExtensionSignUpRule, type ExtensionSignUpVerdict, type SignUpRefusalSubject } from './protocol-extension-sign-up-refusal.js';
