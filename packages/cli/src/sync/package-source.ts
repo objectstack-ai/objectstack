@@ -61,6 +61,9 @@ export function readFolder(dir: string): FolderFiles | null {
   return files.size > 0 ? files : null;
 }
 
+export const sameFolder = (a: FolderFiles | null, b: FolderFiles | null): boolean =>
+  a?.size === b?.size && [...a ?? []].every(([rel, text]) => b!.get(rel) === text);
+
 /**
  * The folder read by the rules of the synced form. The findings are complete
  * enough to repair the folder from, and a source with a finding is not synced.

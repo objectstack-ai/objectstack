@@ -500,9 +500,10 @@ describe('#6226 fences — declared opt-in, never inferred from `kind`', () => {
 /* ── the field's other halves still work ─────────────────────────────────── */
 
 describe('#6226 the surrounding field behaviour is unchanged', () => {
-  it('still surfaces the ADR-0032 brace-in-CEL error beneath the builder', () => {
+  it('still surfaces the ADR-0032 brace-in-CEL error, in the expression editor the builder opens', async () => {
     mountField({ value: '{status} == "done"' });
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByText(/Write the bare reference instead/, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(document.querySelector('textarea')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('still shows the descriptor help when the value is clean', () => {

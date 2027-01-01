@@ -46,7 +46,8 @@
  *    untouched.
  *
  * On MySQL, in a statement that counts, the inner read stands in a derived table
- * that holds each id once ({@link eachIdOnce}, {@link answersRecords}).
+ * that holds each id once ({@link eachIdOnce}, {@link answersRecords}),
+ * unless the leaf stands beside another arm of an `$or` ({@link besideAnotherArm}).
  *
  * `index.ts` re-exports this module for `@objectstack/driver-turso`.
  */
@@ -275,4 +276,28 @@ export function forRecords(options: DriverOptions | undefined): DriverOptions {
 /** Were `options` made by {@link forRecords}? A nested scope is compiled under its statement's options, so it answers alike. */
 export function answersRecords(options: DriverOptions | undefined): boolean {
   return (options as { [ANSWERS_RECORDS]?: true } | undefined)?.[ANSWERS_RECORDS] === true;
+}
+
+/**
+ * [#46765] The options to compile an arm of an `$or` under, when another arm
+ * stands beside it: a leaf in it keeps MySQL's plain subquery, in a statement
+ * that counts too.
+ *
+ * MySQL runs `IN (SELECT …)` as a join only where it stands alone or under
+ * `AND`. Beside another arm (`owner = ? OR id IN (…)`, the scope record sharing
+ * writes) it asks the subquery about a record and takes yes or no, so a grant
+ * held twice is one yes and there is no record to repeat. Each id once then
+ * gains nothing and costs the read of every grant first: a count of one
+ * customer's records took 124 ms for a person with 50,000 shares, and takes
+ * 0.5 ms (8.0.46, 100,000 records).
+ *
+ * It holds whatever the other arm is: false (`0 = 1`), NULL, a NOT NULL column
+ * asked for NULL, or the same grants again, with the values in the text or
+ * bound. None of these became a join on 8.0.46, under any strategy.
+ *
+ * ⛔ Not for an `$or` that comes to one arm: no `OR` is written for it, and the
+ * leaf stands alone.
+ */
+export function besideAnotherArm(options: DriverOptions | undefined): DriverOptions {
+  return forRecords(options);
 }

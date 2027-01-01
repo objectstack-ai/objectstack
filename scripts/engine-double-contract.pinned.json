@@ -1307,6 +1307,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.draft-object-binding-46735.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.draft-publish-verdict.test.ts",
       "verb": "delete",
       "pinned": 1

@@ -92,7 +92,7 @@ describe('the yes it waits for', () => {
   it('a remote server is written after a yes or `--yes`; a no exits 0 and writes nothing', async () => {
     put(folderWith());
     terminal.present = true;
-    expect(await push('--url', REMOTE)).toMatchObject({ exit: 0, said: expect.stringContaining('Nothing was changed') });
+    expect(await push('--url', REMOTE)).toMatchObject({ exit: 0, said: expect.stringContaining('Nothing was sent') });
     expect([doors.writes, terminal.asked.length]).toEqual([[], 1]);
     terminal.present = false;
     expect((await push('--url', REMOTE, '--yes')).exit).toBe(0);
@@ -129,6 +129,28 @@ describe('the yes it waits for', () => {
     // A push that loses nothing says no more than that the item changes.
     put(folderWith({ 'objects/leave_request.object.ts': swap("label: 'Days'", "label: 'Days off'") }));
     expect((await push()).said).not.toContain('`fields.days.label`');
+  });
+
+  it('an object that holds no record loses a field, or goes, with nobody asked (#47779)', async () => {
+    put(folderWith());
+    await push();
+    for (const object of ['leave_type', 'leave_request']) doors.records.set(object, { live: 0, deleted: 0 });
+    put(withoutType);
+    expect((await push()).exit).toBe(0);
+    expect(doors.items.has('object/leave_type')).toBe(false);
+    expect(doors.items.get('object/leave_request')!.body.fields).not.toHaveProperty('leave_type');
+  });
+
+  it.each([
+    ['one record', { live: 1, deleted: 0 }],
+    ['a deleted record that can be restored', { live: 0, deleted: 1 }],
+  ])('an object that holds %s does not', async (_, records) => {
+    put(folderWith());
+    await push();
+    doors.records.set('leave_type', { live: 0, deleted: 0 }).set('leave_request', records);
+    put(withoutType);
+    expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining("Field 'leave_type' removed.\n      If that is meant, a person runs this on a terminal with --allow-data-loss object/leave_request") });
+    expect([doors.items.has('object/leave_type'), doors.drafts.size]).toEqual([true, 0]);
   });
 
   it('`--allow-data-loss` for an item that this push does not touch asks nothing', async () => {
@@ -236,6 +258,17 @@ describe('a position that gives a permission set of nobody', () => {
     put(withPosition("'leave_staff', 'crm_staff'"));
     expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('Neither these files') });
   });
+});
+
+it('an app that asks for a permission its pusher lacks is refused, with the permission and what to do (#47779)', async () => {
+  put(folderWith());
+  await push();
+  put(folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave',", "label: 'Leave',\n  requiredPermissions: ['manage_leave'],") }));
+  // The server hides it from the one who saved it, and lets them take the draft back.
+  doors.before = (method, path) => void (method === 'PUT' && path === '/meta/app/leave_app' && doors.unseen.add('app/leave_app'));
+  expect(await push()).toMatchObject({ exit: 1, said: expect.stringMatching(/app 'leave_app' \(packages\/com\.acme\.leave\/apps\/leave_app\.app\.ts\): Its `requiredPermissions` ask for 'manage_leave', [^]* Leave `requiredPermissions` out for now\./) });
+  expect([doors.items.get('app/leave_app')!.body, doors.drafts.size]).toMatchObject([expect.not.objectContaining({ requiredPermissions: expect.anything() }), 0]);
+  expect(await push()).toMatchObject({ exit: 1, said: expect.stringContaining(`${LOCAL} does not show you app 'leave_app', or a draft of it. An item with \`requiredPermissions\` is shown only to`) });
 });
 
 describe('exits 1', () => {

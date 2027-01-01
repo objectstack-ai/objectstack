@@ -13,12 +13,17 @@ import type { SettingsManifest } from '@objectstack/spec/system';
  * source only: the shared value-domain module records why it is no membership
  * test (`ZZ` and `UK` get names too), and membership stays with
  * `ISO_3166_ALPHA2_CODES`. A runtime with no region names for `locale` falls
- * back to the bare code, never to a missing option.
+ * back to the bare code, never to a missing option. Chinese, in either script,
+ * takes CLDR's short names (台湾, 香港, 澳门), by the maintainer's ruling on
+ * objectstack#47108; the short English names are `US` and `UK`, so any other
+ * language takes the long ones.
  */
 export function countryOptionLabels(locale: string): Record<string, string> {
   let names: Intl.DisplayNames | undefined;
   try {
-    names = new Intl.DisplayNames([locale], { type: 'region', fallback: 'none' });
+    names = new Intl.DisplayNames([locale], {
+      type: 'region', style: /^zh\b/i.test(locale) ? 'short' : 'long', fallback: 'none',
+    });
   } catch {
     names = undefined;
   }

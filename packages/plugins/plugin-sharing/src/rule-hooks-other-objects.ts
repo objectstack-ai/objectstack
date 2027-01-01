@@ -11,6 +11,9 @@
  * ## When the question is asked
  *
  *  - No transaction: after the write, once for one caller's write.
+ *  - The writes of roll-up totals that such a write causes: together, in one read after the
+ *    last of them is stored. ⛔ Not by the answer to the write itself, nor to a total before:
+ *    a rule stored between that answer and the next total is seen by neither side.
  *  - In a transaction: after its commit, once for each object written in it. The answer
  *    before the commit would not count: a rule stored between the two is seen by neither
  *    side, because its own first pass does not see the uncommitted record.
@@ -41,7 +44,7 @@
  */
 
 import { storedHookRow } from '@objectstack/core';
-import { inSeparateTransaction, openCommitGroup, openTransactionKind } from '@objectstack/objectql';
+import { inSeparateTransaction, openCommitGroup, openRollUps, openTransactionKind, type OpenRollUps } from '@objectstack/objectql';
 import { isPlatformObjectSchema } from '@objectstack/spec/data';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import {
@@ -79,7 +82,7 @@ interface OtherObjectsEngine {
 
 export interface OtherObjectsDeps {
   readonly engine: OtherObjectsEngine;
-  readonly rules: Pick<SharingRuleService, 'hasStoredRuleOn' | 'evaluateAllForRecord'>;
+  readonly rules: Pick<SharingRuleService, 'hasStoredRuleOn' | 'storedRuleObjectsAmong' | 'evaluateAllForRecord'>;
   readonly sharing: Pick<SharingService, 'sharingRuleObjectRefusal'>;
   /** Withdraw the rule grants on `object` and queue the pass that puts back what its rules give (`rule-hooks.ts`). */
   readonly withdraw: (object: string, write: unknown, reason: UnboundedReason) => Promise<void>;
@@ -97,8 +100,23 @@ interface WriteContext {
 /** The records written: which ones, or why they are not listed. */
 type Written = readonly string[] | UnboundedReason;
 
-/** What one transaction wrote on one object. */
+/** What fails when it cannot be asked for the rules. */
+const THE_QUESTION = 'the question whether the object has a sharing rule';
+
+/** What one transaction, or the totals of one caller's write, wrote on one object. */
 interface Gathered { readonly ids: Set<string>; many?: UnboundedReason }
+
+/** Add `written` to what was written on `object`. */
+function gather(objects: Map<string, Gathered>, object: string, written: Written): Gathered {
+  let all = objects.get(object);
+  if (!all) objects.set(object, all = { ids: new Set() });
+  if (typeof written === 'string') all.many = written;
+  if (!all.many && typeof written !== 'string') for (const id of written) all.ids.add(id);
+  if (all.ids.size > RULE_RECOMPUTE_ROW_CAP) all.many = 'over-cap';
+  // No longer needed, and one transaction may write a million.
+  if (all.many) all.ids.clear();
+  return all;
+}
 
 /** The value of `key` in `map`, made when it is not there. */
 function valueOf<K extends object, V>(map: WeakMap<K, V>, key: K, make: () => V): V {
@@ -119,7 +137,7 @@ export class RuleHooksOnOtherObjects {
   private leftOut?: string;
   /** By write: the objects it was answered "no rule" for. */
   private readonly ruleless = new WeakMap<object, Set<string>>();
-  /** By transaction, as what is left for its commit is kept by. */
+  /** By transaction, as what is left for its commit is kept by; by caller's write for the totals it moves. */
   private readonly gathered = new WeakMap<object, Map<string, Gathered>>();
   private rebinding = false;
   /** What is asked again once a transaction the engine did not open has most likely ended. */
@@ -182,6 +200,9 @@ export class RuleHooksOnOtherObjects {
     // its end is not that commit: the question goes on it, as on the handle itself.
     const together = kind === 'joined' && !inSeparateTransaction(engine) ? openCommitGroup(engine) : undefined;
     if (!together) {
+      // Inside no transaction: what the totals of one caller's write need is left for the last of them.
+      const rollUps = kind === 'none' ? openRollUps(engine) : undefined;
+      if (rollUps) { this.followRollUps(object, written, rollUps); return; }
       const scope = write?.dispatch?.scope;
       const none = scope !== null && typeof scope === 'object' ? valueOf(this.ruleless, scope, () => new Set<string>()) : undefined;
       // One statement stored every record of the write before its first hook ran.
@@ -191,13 +212,7 @@ export class RuleHooksOnOtherObjects {
       return;
     }
     const objects: Map<string, Gathered> = valueOf(this.gathered, together, () => new Map());
-    let all = objects.get(object);
-    if (!all) objects.set(object, all = { ids: new Set() });
-    if (typeof written === 'string') all.many = written;
-    if (!all.many && typeof written !== 'string') for (const id of written) all.ids.add(id);
-    if (all.ids.size > RULE_RECOMPUTE_ROW_CAP) all.many = 'over-cap';
-    // No longer needed, and one transaction may write a million.
-    if (all.many) all.ids.clear();
+    const all = gather(objects, object, written);
     await repeatAfterCommit(engine, { dispatch: { scope: together } }, `rules-other-objects:${object}`, [], async () => {
       // A write that comes from here on is not among them, and asks for itself.
       objects.delete(object);
@@ -205,12 +220,30 @@ export class RuleHooksOnOtherObjects {
     });
   }
 
+  /** Take `written` among the records the totals of one caller's write moved, and settle them all at its end. */
+  private followRollUps(object: string, written: Written, rollUps: OpenRollUps): void {
+    const objects: Map<string, Gathered> = valueOf(this.gathered, rollUps.key, () => new Map());
+    if (objects.size === 0) rollUps.afterwards(() => this.outside(() => this.settleAll(objects)));
+    gather(objects, object, written);
+  }
+
+  /** Ask for the rules of `objects` in one read, and settle what was written on those that have one. */
+  private async settleAll(objects: ReadonlyMap<string, Gathered>): Promise<void> {
+    let ruled: ReadonlySet<string> = new Set();
+    try {
+      ruled = await this.deps.rules.storedRuleObjectsAmong([...objects.keys()]);
+    } catch (error) {
+      for (const object of objects.keys()) this.report(object, THE_QUESTION, error);
+    }
+    for (const [object, all] of objects) if (ruled.has(object)) await this.settleRuled(object, all.many ?? [...all.ids], undefined);
+  }
+
   /** Has `object` a stored rule? Asked on `transaction`, where there is one. `undefined`: it could not be asked, which is reported. */
   private async asked(object: string, transaction?: unknown): Promise<boolean | undefined> {
     try {
       return await this.deps.rules.hasStoredRuleOn(object, transaction);
     } catch (error) {
-      this.report(object, 'the question whether the object has a sharing rule', error);
+      this.report(object, THE_QUESTION, error);
       return undefined;
     }
   }
@@ -243,9 +276,15 @@ export class RuleHooksOnOtherObjects {
 
   /** Ask for the object's rules, and settle `written` where there is one. */
   private async settle(object: string, written: Written, write: WriteContext | undefined): Promise<'no rule' | 'settled' | 'unknown'> {
-    const { rules, withdraw } = this.deps;
     const answer = await this.asked(object);
     if (!answer) return answer === false ? 'no rule' : 'unknown';
+    await this.settleRuled(object, written, write);
+    return 'settled';
+  }
+
+  /** Settle `written` on an object that has a rule. What fails is reported. */
+  private async settleRuled(object: string, written: Written, write: WriteContext | undefined): Promise<void> {
+    const { rules, withdraw } = this.deps;
     let failed: { readonly error: unknown } | undefined;
     if (typeof written === 'string') {
       await withdraw(object, write, written).catch((error: unknown) => { failed = { error }; });
@@ -257,7 +296,6 @@ export class RuleHooksOnOtherObjects {
     }
     if (failed) this.report(object, 'settling the rule grants on its records', failed.error);
     this.bindByName();
-    return 'settled';
   }
 
   /** ⛔ Not waited for: a pass of a rule may be in turn before it. Until it has run, the writes come here. */

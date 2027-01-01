@@ -97,7 +97,7 @@ import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { holdingLinks, writeMatchedRows } from './predicate-write-rows.js';
 import { holdReferencesFirst, referenceCheckOfUpdate, writeHoldingReferences } from './reference-row-lock.js';
-import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
+import { copyPayload, renewPreImage, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -1566,7 +1566,7 @@ export class UpdateFacet {
                // [ADR-0113 D1, as amended] `'deferred'`: a clear of a field
                // required only when shown is judged by `evaluateValidationRules`
                // (both branches below), against its visibility and the prior row.
-               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues }, 'deferred');
+               validateRecordInScope(updateSchema, values, 'update', 'skip', { mediaValueShapeStrict, valueShapeStrict, messages: updateMsgCtx, onAdmittedValueShapeViolation, keptOptionValues: opCtx.context?.keptOptionValues, systemWrite: opCtx.context?.isSystem === true }, 'deferred');
            };
            // [#19887] A `readonlyWhen` predicate's `record` is the payload the
            // write STORES, so it reads each multi-valued field in its stored
@@ -2238,17 +2238,25 @@ export class UpdateFacet {
                // [#44638] An `increment` has read this row again already
                // (`lockedRow`): it is locked, or the statement above compares
                // the number and the inputs with it. A no-op stores nothing.
-               if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema)) {
+               // [#47837] So does a write an `afterUpdate` handler hears of: its
+               // `previous` is the row the statement replaced. Read before the lock,
+               // it put another update's change down to this one, and a flow that
+               // starts on that change started twice.
+               const computes = storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>, updateSchema);
+               if (!lockedRow && !noOpUpdate && (computes || this.hasHooksFor('afterUpdate', object))) {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
                        if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null, () => references.beforeHold(writtenReferences(), async () => [priorRecord]));
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
-                       if (!row) throw recordNotFoundError(object, id, opCtx.context);
-                       return row;
+                       if (row) return row;
+                       if (computes) throw recordNotFoundError(object, id, opCtx.context);
+                       // Gone since the first read: answered as where nothing listens, by the statement that finds no row.
+                       return priorRecord!;
                      },
                    }, async (row, options) => {
                      priorRecord = row;
+                     renewPreImage(hookContext, coerceBooleanFields(updateSchema as any, row as any));
                      parentsAtWrite.push(row);
                      await settleAndWrite(options);
                    });
