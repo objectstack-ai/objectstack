@@ -97,7 +97,9 @@ const NOT_ASKED: Record<NonNullable<SavedChangesReading['reason']> | 'unknown', 
   },
   hydration_off: {
     why: 'the ObjectQLPlugin of this host has an environmentId and does not set hydrateMetadataFromDb: true',
-    end: 'Set hydrateMetadataFromDb: true on that ObjectQLPlugin and run this again. The fields these definitions declare are then part of the answer.',
+    end: 'If sys_metadata is in this kernel\'s own database (not in that of a control plane), and no other kernel shares its registry, set '
+      + 'hydrateMetadataFromDb: true on that ObjectQLPlugin and run this again. The fields these definitions declare are then part of the answer. '
+      + 'Otherwise do not set it, and run this on the host those definitions belong to.',
   },
   no_protocol: {
     why: 'this host has registerProtocol: false on its ObjectQLPlugin and nothing in its place that reads them',

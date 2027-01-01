@@ -805,9 +805,9 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
       expect(displayFindings(validateValidationRuleOptionLabels(once)).map((f) => f.path)).toEqual(['objects.fx_line.uiReadonlyWhen']);
     });
 
-    it('a list view\'s conditionalFormatting and a field\'s own conditionalFormatting are not judged (not ruled; no reader)', () => {
+    it('a field\'s own conditionalFormatting is not judged (no reader)', () => {
       const body = line(
-        { listViews: { all: { label: 'All', conditionalFormatting: [{ condition: "record.status == 'Closed'", style: { color: 'red' } }] } } },
+        {},
         { note: { type: 'text', label: 'Note', group: 'more', conditionalFormatting: [{ condition: "record.status == 'Closed'", style: { color: 'red' } }] } },
       );
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
@@ -1098,9 +1098,9 @@ describe('#40293 — a list view\'s conditionalFormatting comparing a choice fie
       ]);
     });
 
-    it('another block type, and an object\'s own listViews (the object door, not this ruling\'s), are not judged', () => {
+    it('another block type is not judged', () => {
       const stack = {
-        objects: [{ ...ORDER, listViews: { all: { label: 'All', conditionalFormatting: cf(LABEL) } } }],
+        objects: [ORDER],
         pages: [page(block('object-calendar', LABEL))],
       };
       expect(validateConditionalFormattingOptionLabels(stack)).toEqual([]);

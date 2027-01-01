@@ -156,3 +156,21 @@ describe('[#46589] the install result names a permission set the update left gra
     expect(within(note).queryByTestId('closed-sets-open')).toBeNull();
   });
 });
+
+/** objectstack#44414 — the flows whose short address the install ended, from the same list. */
+describe('the install result says which flow\'s short address the install ended', () => {
+  const ENDED = { rule: 'flow-bare-address-ended', severity: 'warning', message: 'English for the CLI.', hint: '', userMessage: 'The short address no longer works.' };
+
+  it('the server\'s sentence, once per flow, and nothing of another rule', async () => {
+    await install(succeeded([OTHER, ENDED, { ...ENDED, userMessage: 'Nor does this one.' }]));
+    await waitFor(() => expect([...screen.getByTestId('flow-addresses-ended').querySelectorAll('p')].map((p) => p.textContent))
+      .toEqual([ENDED.userMessage, 'Nor does this one.']));
+    expect(screen.queryByTestId('closed-sets')).toBeNull();
+  });
+
+  it('CONTROL: an answer whose only advisory is another rule\'s draws none', async () => {
+    await install(succeeded([OTHER]));
+    expect(await screen.findByText(/marketplace\.install\.localSuccess/)).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-addresses-ended')).toBeNull();
+  });
+});

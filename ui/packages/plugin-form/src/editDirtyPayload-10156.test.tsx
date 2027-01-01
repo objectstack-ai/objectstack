@@ -40,7 +40,11 @@ import {
   isSameStoredValue,
   snapshotLoadedRecord,
   advanceLoadedRecord,
+  isUnchangedEditPayload,
 } from './sanitize';
+import { formWritePayload } from './writePayload';
+import { buildMasterDetailBatch, buildMasterDetailEditBatch } from './masterDetailTx';
+import { rowAfterEditor } from './computedRowCells';
 
 registerAllFields();
 
@@ -438,5 +442,172 @@ describe('a field the FORM moved after the load is a change, and is sent', () =>
     // The user touched `region` only; `tier` moved because the form moved it.
     expect(payload).toHaveProperty('tier', null);
     expect(payload).toHaveProperty('region', 'apac');
+  });
+});
+
+/**
+ * objectstack#47744 — a read serves a file's details where the record stores
+ * its id, and a write takes the id alone. Every layout writes the id, and an
+ * untouched file is still no change.
+ */
+describe('a file goes back as its stored id (objectstack#47744)', () => {
+  const asRead = (id: string) => ({
+    id, name: `${id}.pdf`, size: 12, mimeType: 'application/pdf', url: `/api/v1/storage/files/${id}`,
+  });
+  const CONTRACT_SCHEMA = {
+    name: 'contract',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      doc: { type: 'file', label: 'Doc' },
+      photo: { type: 'image', label: 'Photo' },
+      face: { type: 'avatar', label: 'Face' },
+      clip: { type: 'video', label: 'Clip' },
+      voice: { type: 'audio', label: 'Voice' },
+      papers: { type: 'file', label: 'Papers', multiple: true },
+      hidden: { type: 'file', label: 'Hidden' },
+      legacy: { type: 'file', label: 'Legacy' },
+      empty: { type: 'file', label: 'Empty' },
+      // Not a file, though it holds an object with an id: left as it is.
+      meta: { type: 'json', label: 'Meta' },
+    },
+  };
+  const LEGACY = { name: 'old.pdf', url: 'https://cdn.example.com/old.pdf' };
+  const READ = {
+    id: 'c1', name: 'Mine',
+    doc: asRead('file_doc'), photo: asRead('file_photo'), face: asRead('file_face'),
+    clip: asRead('file_clip'), voice: asRead('file_voice'),
+    papers: [asRead('file_p1'), asRead('file_p2')],
+    hidden: { id: 'file_hidden', metadataRefused: true },
+    legacy: LEGACY, empty: null, meta: { id: 'not-a-file', n: 1 },
+    updated_at: VERSION,
+  };
+  const STORED_FORM = {
+    name: 'Mine',
+    doc: 'file_doc', photo: 'file_photo', face: 'file_face', clip: 'file_clip', voice: 'file_voice',
+    papers: ['file_p1', 'file_p2'], hidden: 'file_hidden', legacy: LEGACY, empty: null, meta: { id: 'not-a-file', n: 1 },
+  };
+  const SECTIONS = [{ name: 'main', label: 'Main', fields: Object.keys(CONTRACT_SCHEMA.fields) }];
+  const contractDS = () => ({
+    ...makeDS(vi.fn(async (_o: string, _id: string, d: any) => ({ ...READ, ...d }))),
+    getObjectSchema: vi.fn().mockResolvedValue(CONTRACT_SCHEMA),
+    findOne: vi.fn().mockResolvedValue({ ...READ }),
+  });
+  const contractForm = (extra: Record<string, unknown> = {}) =>
+    ({ type: 'object-form', objectName: 'contract', mode: 'edit', recordId: 'c1', ...extra }) as any;
+  const save = async (root: HTMLElement, wizard = false) => {
+    if (!wizard) return submit(root);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^(save|submit|update|finish|complete)/i })); });
+  };
+
+  const LAYOUTS: Array<[string, Record<string, unknown>]> = [
+    ['simple', {}],
+    ['modal', { formType: 'modal', open: true }],
+    ['drawer', { formType: 'drawer', open: true }],
+    ['tabbed', { formType: 'tabbed', sections: SECTIONS }],
+    ['wizard', { formType: 'wizard', sections: SECTIONS }],
+  ];
+
+  it.each(LAYOUTS)('%s: nothing changed sends the ids', async (layout, extra) => {
+    const ds = contractDS();
+    const { baseElement } = render(<ObjectForm schema={contractForm(extra)} dataSource={ds as any} />);
+
+    await fieldEl(baseElement, 'input', 'name');
+    await save(baseElement, layout === 'wizard');
+
+    await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
+    expect(ds.update.mock.calls[0][2]).toEqual(STORED_FORM);
+  });
+
+  it.each(LAYOUTS)('%s: another field changed leaves the files out', async (layout, extra) => {
+    const ds = contractDS();
+    const { baseElement } = render(<ObjectForm schema={contractForm(extra)} dataSource={ds as any} />);
+
+    await change(await fieldEl(baseElement, 'input', 'name'), 'Mine v2');
+    await save(baseElement, layout === 'wizard');
+
+    await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
+    expect(ds.update.mock.calls[0][2]).toEqual({ name: 'Mine v2' });
+  });
+
+  it('a record the caller handed in (no read behind it) sends the ids', async () => {
+    const submitHandler = vi.fn(async (values: any) => values);
+    const { container } = render(
+      <ObjectForm schema={contractForm({ recordId: undefined, initialData: READ, submitHandler })} dataSource={contractDS() as any} />,
+    );
+
+    await fieldEl(container, 'input', 'name');
+    await submit(container);
+
+    await waitFor(() => expect(submitHandler).toHaveBeenCalledTimes(1));
+    expect(submitHandler.mock.calls[0][0]).toMatchObject(STORED_FORM);
+  });
+
+  it('inline members beside the object: the object still says which fields are files', async () => {
+    const ds = contractDS();
+    const { container } = render(
+      <ObjectForm schema={contractForm({ initialData: READ, customFields: [{ name: 'name', label: 'Title', type: 'input' }] })} dataSource={ds as any} />,
+    );
+
+    await waitFor(async () => expect((await fieldEl(container, 'input', 'name')).value).toBe('Mine'));
+    await submit(container);
+
+    await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
+    expect(ds.update.mock.calls[0][2]).toMatchObject({ doc: 'file_doc', papers: ['file_p1', 'file_p2'] });
+  });
+
+  const written = (held: Record<string, unknown>) =>
+    formWritePayload(held, contractForm(), {
+      objectSchema: CONTRACT_SCHEMA, canEdit: undefined, createBaseline: null,
+      snapshot: snapshotLoadedRecord(contractForm(), READ),
+    }).writePayload;
+
+  it('one of several removed, a new one added, one replaced, one cleared', () => {
+    expect(written({ ...READ, papers: [asRead('file_p2')] })).toEqual({ papers: ['file_p2'] });
+    expect(written({ ...READ, papers: [...READ.papers, 'file_new'] })).toEqual({ papers: ['file_p1', 'file_p2', 'file_new'] });
+    expect(written({ ...READ, doc: 'file_new' })).toEqual({ doc: 'file_new' });
+    expect(written({ ...READ, doc: null, papers: null })).toEqual({ doc: null, papers: null });
+  });
+
+  it('a second save after a file was replaced sends only what moved since', () => {
+    const first = snapshotLoadedRecord(contractForm(), READ);
+    const snapshot = advanceLoadedRecord(first, contractForm(), { papers: ['file_p1', 'file_new'] });
+    const { writePayload } = formWritePayload(
+      { ...READ, name: 'Mine v2', papers: [asRead('file_p1'), 'file_new'] }, contractForm(),
+      { objectSchema: CONTRACT_SCHEMA, canEdit: undefined, createBaseline: null, snapshot },
+    );
+    expect(writePayload).toEqual({ name: 'Mine v2' });
+  });
+
+  it('a header with lines and nothing changed is still known as unchanged', () => {
+    expect(isUnchangedEditPayload(written({ ...READ }))).toBe(true);
+  });
+
+  const LINE_SCHEMA = { fields: { title: { type: 'text' }, receipt: { type: 'file' }, scans: { type: 'image', multiple: true } } };
+  const lineOps = (rows: any[], original: any[]) => buildMasterDetailEditBatch('contract', 'c1', null, [
+    { childObject: 'contract_line', relationshipField: 'contract', rows, original, childSchema: LINE_SCHEMA },
+  ]);
+
+  it('a line: untouched writes nothing, a changed one and one of a new record write ids', () => {
+    const stored = { id: 'l1', contract: 'c1', title: 'A', receipt: asRead('file_r'), scans: [asRead('file_s1')] };
+    expect(lineOps([{ ...stored }], [stored])).toEqual([]);
+    // A file whose details were read again, or not, is the same file.
+    expect(lineOps([{ ...stored, receipt: 'file_r' }], [stored])).toEqual([]);
+    expect(lineOps([{ ...stored, scans: [...stored.scans, 'file_s2'] }], [stored])).toEqual([
+      { object: 'contract_line', action: 'update', id: 'l1', data: { scans: ['file_s1', 'file_s2'] } },
+    ]);
+    const { id: _id, ...copy } = stored;
+    const created = buildMasterDetailBatch('contract', { name: 'New' }, [
+      { childObject: 'contract_line', relationshipField: 'contract', rows: [copy], childSchema: LINE_SCHEMA },
+    ]);
+    expect(created[1].data).toEqual({ contract: { $ref: 0 }, title: 'A', receipt: 'file_r', scans: ['file_s1'] });
+  });
+
+  it('a line applied from its own form keeps the names of the files it held', () => {
+    const line = { title: 'A', receipt: asRead('file_r'), scans: [asRead('file_s1'), asRead('file_s2')] };
+    const applied = (values: any) =>
+      rowAfterEditor(line, values, { childSchema: LINE_SCHEMA, facts: {} as any, columns: [] }, () => false);
+    expect(applied({ title: 'B', receipt: 'file_r', scans: ['file_s2', 'file_new'] }))
+      .toEqual({ title: 'B', receipt: asRead('file_r'), scans: [asRead('file_s2'), 'file_new'] });
+    expect(applied({ receipt: null, scans: 'file_s1' })).toEqual({ title: 'A', receipt: null, scans: asRead('file_s1') });
   });
 });

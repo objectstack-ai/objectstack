@@ -287,10 +287,24 @@ describe('a healthy database, and a host that does not read the changes saved in
     return plugin;
   })()`;
 
+  // A protocol of a release before this reading counts the rows it left out and does not name them.
+  const OLDER_PROTOCOL = `(() => {
+    const plugin = new ObjectQLPlugin();
+    const init = plugin.init;
+    plugin.init = async (ctx) => {
+      await init.call(plugin, ctx);
+      const protocol = ctx.getService('protocol');
+      const load = protocol.loadMetaFromDb.bind(protocol);
+      protocol.loadMetaFromDb = async (options) => { const { notRead, unservedObjects, ...counts } = await load(options); return counts; };
+    };
+    return plugin;
+  })()`;
+
   it.each([
+    ['protocol_does_not_say', OLDER_PROTOCOL, 'Update @objectstack/metadata-protocol'],
     ['engine_does_not_say', OLDER, 'Update @objectstack/objectql'],
-    ['hydration_off', "new ObjectQLPlugin({ environmentId: 'env_q', hydrateMetadataFromDb: false })", 'Set hydrateMetadataFromDb: true'],
-    ['hydration_off', "new ObjectQLPlugin({ environmentId: 'env_q' })", 'Set hydrateMetadataFromDb: true'],
+    ['hydration_off', "new ObjectQLPlugin({ environmentId: 'env_q', hydrateMetadataFromDb: false })", 'set hydrateMetadataFromDb: true'],
+    ['hydration_off', "new ObjectQLPlugin({ environmentId: 'env_q' })", "in this kernel's own database"],
     ['no_protocol', 'new ObjectQLPlugin({ registerProtocol: false })', 'add createMetadataProtocolPlugin()'],
   ])('%s: refused, and the sentence says what ends it', async (reason, plugin, remedy) => {
     writeHost(plugin);
@@ -302,6 +316,13 @@ describe('a healthy database, and a host that does not read the changes saved in
     });
     expect(refused.payload.detail).toContain(remedy);
     expect(await sql(`SELECT region__c, old_stage FROM ${DEAL}`)).toEqual([{ region__c: 'EMEA', old_stage: 'won' }]);
+  }, CASE_TIMEOUT_MS);
+
+  it("a former organization's row is not the environment's, so it is not named", async () => {
+    await sql('ALTER TABLE sys_metadata ADD COLUMN organization_id varchar(255)');
+    await sql("UPDATE sys_metadata SET organization_id = 'org_q' WHERE id = 'm_ext'");
+    writeHost("new ObjectQLPlugin({ environmentId: 'env_q' })");
+    expect((await run(MigratePlan, '--json')).payload.savedChanges).toEqual(EVERYTHING);
   }, CASE_TIMEOUT_MS);
 
   it('the remedy ends it: with hydrateMetadataFromDb: true the saved field is part of the answer', async () => {

@@ -243,7 +243,7 @@ describe('any other related list keeps one frame, its card (objectstack#46172)',
 
   it('empty, and load failed: the card alone', async () => {
     const empty = mount({ objectName: 'payment', find: async () => [] });
-    await screen.findByText(/no related records/i);
+    await screen.findByText(/no records you can see/i);
     expect(frames(empty.list())).toEqual([empty.list()]);
     cleanup();
     const failed = mount({ objectName: 'payment', find: async () => { throw new Error('boom'); } });
