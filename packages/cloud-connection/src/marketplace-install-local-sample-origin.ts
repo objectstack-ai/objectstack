@@ -53,8 +53,9 @@ export interface SampleCandidate {
      * The seed records whose key the row carries (one per dataset that names the
      * key, e.g. per language). Without them, for a caller that holds ids only, a
      * row is judged by its recorded id and the audit log: one with no recorded
-     * id and nobody named as its creator is `unclear`. That is every sample a
-     * load from before the id was kept created.
+     * id and nobody named as its creator is `unclear`. That is every sample that
+     * was loaded before the id was kept, by a seed publish, or in a database
+     * with no organization.
      */
     seeds?: Array<{
         record: Record<string, unknown>;
