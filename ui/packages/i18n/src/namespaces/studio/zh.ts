@@ -2824,7 +2824,12 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36444, objectstack#37087 — Studio's `form` editor (ADR-0159 D9).
   'engine.studio.publicForms.stateOn': '已开启',
   'engine.studio.publicForms.stateOff': '已关闭',
-  'engine.studio.publicForms.switchInSetup': '在 设置 › 对外表单 中开启或关闭表单。',
+  'engine.studio.publicForms.switchInSetup': '在 系统设置 › 对外表单 中开启或关闭表单。',
+  // objectstack#47493 — the published form's state in its editor, and the link to its switch.
+  'engine.studio.publicForms.liveOn': '已上线，任何人可提交',
+  'engine.studio.publicForms.liveOff': '已关闭',
+  'engine.studio.publicForms.switchOffInSetup': '在系统设置中关闭',
+  'engine.studio.publicForms.switchOnInSetup': '在系统设置中开启',
   'engine.studio.publicForms.newTitle': '新建表单',
   'engine.studio.publicForms.newHint': '表单一开始就带上对象要求必填的字段。再添加字段、分组并保存草稿；公开表单发布后即可接收提交。',
   'engine.studio.publicForms.create': '创建',
@@ -4053,6 +4058,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.area.assignments.position': '此岗位的任职人员在设置中分配。',
   'engine.studio.area.assignments.permission': '此权限集分配给哪些人，在设置中管理。',
   'engine.studio.area.assignments.open': '在设置中打开',
+  // objectstack#47493 — above a list Setup administers: what Setup's page holds.
+  'engine.studio.setupCounterpart.form': '对外表单在系统设置中开启和关闭。',
+  'engine.studio.setupCounterpart.flow': '流程产生的审批请求和审批历史在系统设置中查看。',
+  'engine.studio.setupCounterpart.assignmentRule': '这里是应用自带的规则。组织自己的规则在系统设置中。',
+  'engine.studio.setupCounterpart.open': '在系统设置中打开',
+  'engine.studio.setupCounterpart.back': '返回系统设置',
   'engine.studio.area.formEditor.locale': '语言 {locale}',
   'engine.studio.area.formEditor.oneLocale': '只定制此模板的 {locale} 版本，{package} 中它的其他语言版本保持不变。',
   'engine.studio.area.formEditor.translationWhole': '定制翻译会替换 {package} 的整个 {locale} 语言包：其中每一条文本都改由你的副本提供，包括未修改的条目。',

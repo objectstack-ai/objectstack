@@ -19,16 +19,17 @@
  * switch-only override sits at (ADR-0159 D4), so every save and publish writes
  * `sharing.enabled` and `sharing.allowAnonymous` as they are stored at that
  * moment, read again then: a publish from here never opens a form Setup
- * switched off.
+ * switched off. Beside the title it says whether the published form takes
+ * submissions now, with the link to that switch (objectstack#47493).
  *
  * The rules (fillable fields, object-required fields, the address) are
  * `publicFormDesign.ts`'s.
  */
 
 import * as React from 'react';
-import { useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, GripVertical, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, GripVertical, Loader2, Plus, Trash2, X } from 'lucide-react';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { ObjectForm } from '@object-ui/plugin-form';
 import { SchemaRendererProvider, useAdapter, useMetadata } from '@object-ui/react';
@@ -46,7 +47,10 @@ import { useWhenRomanizerLands } from '../../metadata-admin/romanizeHan.js';
 import { authorableForm } from '../../setup/publicForms.js';
 import type { ListedPackageSummary } from '../packages-io.js';
 import { fetchListedPackageSummaries } from '../packageSummaryRead.js';
+import { setupCounterpartPath } from '../setupCounterpart.js';
+import { useStudioEntryPermissions } from '../studioEntryPermissions.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
+import { formListState } from './formListColumns.js';
 import {
   addressHolderShownName,
   addressProblem,
@@ -156,6 +160,8 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const [formNames, setFormNames] = React.useState<ReadonlySet<string>>(new Set());
   /** The package that serves each published form. */
   const [owners, setOwners] = React.useState<ReadonlyMap<string, string | null> | null>(null);
+  /** Each published form with a public address: whether it takes submissions now, as the list's "On" column reads it. */
+  const [liveStates, setLiveStates] = React.useState<ReadonlyMap<string, 'on' | 'off'>>(new Map());
   /** The package list (id → entry), for the display name an address clash names a package by; `null` until read or when unreadable. */
   const [packageNames, setPackageNames] = React.useState<ReadonlyMap<string, ListedPackageSummary> | null>(null);
   const [listError, setListError] = React.useState<string | null>(null);
@@ -216,6 +222,10 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         setTaken(takenAddresses([...items, ...draftItems]));
         setPackageNames(packages);
         setFormNames(new Set([...seen, ...(drafts ?? []).map((d) => d?.name).filter((n): n is string => typeof n === 'string')]));
+        setLiveStates(new Map(items.flatMap((i) => {
+          const state = formListState(i);
+          return state ? [[String(i.name), state] as const] : [];
+        })));
         setOwners(new Map(items.map((i) => [String(i.name), typeof i._packageId === 'string' ? i._packageId : null])));
       } catch (err) {
         if (live) setListError(err instanceof Error ? err.message : String(err));
@@ -301,6 +311,12 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   // author entered: a new form's first step, or an edit not saved yet.
   const entered = creating !== null && !!(creating.object || creating.title || creating.slug);
   useRegisterUnsavedEdits(entered || open?.dirty === true, t('engine.edit.unsavedLeaveConfirm', locale));
+
+  // objectstack#47493 — the published form's state, never the draft's, and the
+  // way to its switch: Setup's page, for a reader who may open it.
+  const liveState = open ? liveStates.get(open.name) : undefined;
+  const { pathname, search } = useLocation();
+  const switchPath = setupCounterpartPath('form', useStudioEntryPermissions(), `${pathname}${search}`);
 
   const edit = (next: PublicFormModel) => setOpen((o) => (o ? { ...o, model: next, dirty: true } : o));
 
@@ -411,10 +427,19 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     setNotice(null);
     try {
       // The draft goes live with the sharing as it stands now: a draft that carries another is saved again first.
-      const { enabled, allowAnonymous, draft } = await storedNow(open);
+      // Read again once the question is answered: Setup may switch the form while it is open, and what it
+      // stored last holds. A form it opened meanwhile was not asked about, so the question comes again.
+      let now = await storedNow(open);
+      for (;;) {
+        const { enabled, allowAnonymous } = now;
+        if (!now.draft) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: open.model.title || open.model.name }));
+        const goingLive = { type: FORM_TYPE, name: open.model.name, packageId: open.at, ...(open.model.public ? { switches: { enabled, allowAnonymous } } : {}) };
+        if (!(await liveQuestion.confirm(client, [goingLive]))) return;
+        now = await storedNow(open);
+        if (now.enabled === enabled && now.allowAnonymous === allowAnonymous) break;
+      }
+      const { enabled, allowAnonymous, draft } = now;
       if (!draft) throw new Error(tFormat('engine.studio.publicForms.unreadable', locale, { name: open.model.title || open.model.name }));
-      const goingLive = { type: FORM_TYPE, name: open.model.name, packageId: open.at, ...(open.model.public ? { switches: { enabled, allowAnonymous } } : {}) };
-      if (!(await liveQuestion.confirm(client, [goingLive]))) return;
       const draftSharing: FormDoc = isDoc(draft.sharing) ? draft.sharing : {};
       if (open.model.public && ((draftSharing.enabled === true) !== enabled || (draftSharing.allowAnonymous === true) !== allowAnonymous)) {
         const body: FormDoc = { ...authorableForm(draft), sharing: { ...draftSharing, enabled, allowAnonymous } };
@@ -570,6 +595,22 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           {open ? open.model.title || open.model.name : t('engine.studio.publicForms.newTitle', locale)}
         </h2>
         {open && <span className="truncate font-mono text-xs text-muted-foreground">{open.model.name}</span>}
+        {liveState && (
+          <span className="ms-1 inline-flex items-center gap-1.5 text-xs" data-testid="public-form-live-state" data-on={liveState === 'on' ? 'true' : 'false'}>
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${liveState === 'on' ? 'bg-primary' : 'bg-muted-foreground/50'}`} aria-hidden="true" />
+            {t(liveState === 'on' ? 'engine.studio.publicForms.liveOn' : 'engine.studio.publicForms.liveOff', locale)}
+          </span>
+        )}
+        {liveState && switchPath && (
+          <Link
+            to={switchPath}
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+            data-testid="public-form-to-setup"
+          >
+            {t(liveState === 'on' ? 'engine.studio.publicForms.switchOffInSetup' : 'engine.studio.publicForms.switchOnInSetup', locale)}
+            <ArrowUpRight className="h-3 w-3 rtl:-scale-x-100" aria-hidden="true" />
+          </Link>
+        )}
         <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {open && (
             <>
@@ -774,7 +815,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                 </label>
                 )}
               </div>
-              {open.model.public && (
+              {open.model.public && !(liveState && switchPath) && (
                 <p className="text-[11px] leading-4 text-muted-foreground" data-testid="public-form-switch-in-setup">
                   {t('engine.studio.publicForms.switchInSetup', locale)}
                 </p>

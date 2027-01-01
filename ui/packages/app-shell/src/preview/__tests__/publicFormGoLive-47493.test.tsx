@@ -245,7 +245,7 @@ describe('each door asks before a publish opens a form, and publishes nothing un
     await user.click(screen.getByText('go'));
     await screen.findByTestId('public-form-live-question');
     await act(async () => cleanup());
-    await waitFor(() => expect(answers).toEqual([{ kind: 'refused' }]));
+    await waitFor(() => expect(answers).toEqual([{ kind: 'cancelled' }]));
     expect(client.publish).not.toHaveBeenCalled();
   });
 

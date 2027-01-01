@@ -1137,6 +1137,11 @@ const ja = {
         editRights: "権限セットでこのフィールドの編集権限を見る",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "承認フローは App Studio で設計します。",
+      assignmentRule: "アプリに付属する割り当てルールは App Studio で設計します。",
+    },
   },
 };
 

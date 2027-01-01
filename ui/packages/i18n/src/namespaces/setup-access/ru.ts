@@ -1244,6 +1244,11 @@ const ru = {
         editRights: "Посмотреть права на изменение этого поля в наборах разрешений",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Потоки согласования проектируются в App Studio.",
+      assignmentRule: "Правила назначения из приложений проектируются в App Studio.",
+    },
   },
 };
 
