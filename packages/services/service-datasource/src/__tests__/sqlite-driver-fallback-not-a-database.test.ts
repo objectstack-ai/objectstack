@@ -4,7 +4,7 @@
  * A declared SQLite datasource whose file is not a SQLite database is refused
  * at connect, naming the file, in development as in production. On a
  * development boot the operator's file is neither renamed nor replaced, and
- * nothing steps down to wasm SQLite or the in-memory driver (#24960).
+ * nothing steps down to wasm SQLite (#24960).
  *
  * Before: `SqlDriver.connect()` swallowed the file's `SQLITE_NOTADB` and
  * resolved, the probe's `SELECT 1` then failed as a `DATABASE_ERROR`, and in
@@ -18,6 +18,8 @@
  * directory, as in `./sqlite-driver-fallback-file-open-failure.test.ts`.
  */
 
+import '@objectstack/driver-sql';
+import '@objectstack/driver-sqlite-wasm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,7 +76,7 @@ function expectFileUntouched(): void {
 }
 
 describe('resolveSqliteDriver in development: a file that is not a SQLite database (#24960)', () => {
-  it('rejects with the driver\'s refusal, never wasm or memory, and leaves the file as it was', async () => {
+  it('rejects with the driver\'s refusal, never wasm, and leaves the file as it was', async () => {
     const warn = vi.fn();
     expectNotADatabaseRefusal(await rejectionOf(resolveSqliteDriver({ filename, dev: true, warn })));
     // No step-down notice: the "native better-sqlite3 unavailable" warning

@@ -607,7 +607,7 @@
       "title": "The published first-run closes: create-objectstack scaffold → install → validate → build → boot → health, with the skills boundary holding",
       "since": "v15",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["new user (published-registry consumer)"],
@@ -624,7 +624,7 @@
         ]
       },
       "steps": [
-        "in a scratch dir: `npx -y create-objectstack@latest qa-first-run -t blank --skip-skills; echo $?` (or the repo's bin against the local registry, for the pre-release variant in fixtures.requires) — the scaffolder runs the install ITSELF (pnpm when its probe finds pnpm, npm otherwise), so its install output is the install step's evidence — its exit code is not: an install that fails prints '⚠ Dependency installation failed. Run `PM install` manually.', then '✓ Environment created!', and exits 0 with no node_modules (deliberate, packages/create-objectstack/src/index.ts; QA run #26468 met it with an unreachable registry). Score the install on node_modules/@objectstack/cli being present and no 'Dependency installation failed' line. ⛔ Do not follow it with a second `npm install`: on a pnpm-installed scaffold that fails (17.6.0 and 17.7 alike) and the failure is the extra step's, not the product's",
+        "in a scratch dir: `npx -y create-objectstack@latest qa-first-run -t blank --skip-skills; echo $?` (or the repo's bin against the local registry, for the pre-release variant in fixtures.requires) — the scaffolder runs the install ITSELF (pnpm when its probe finds pnpm, npm otherwise), so its install output is the install step's evidence — its exit code is not: an install that fails prints '⚠ Dependency installation failed. Run `PM install` manually.', then '✓ Project created!', and exits 0 with no node_modules (deliberate, packages/create-objectstack/src/index.ts; QA run #26468 met it with an unreachable registry). Score the install on node_modules/@objectstack/cli being present and no 'Dependency installation failed' line. ⛔ Do not follow it with a second `npm install`: on a pnpm-installed scaffold that fails (17.6.0 and 17.7 alike) and the failure is the extra step's, not the product's",
         "cd qa-first-run && npm run validate; echo $? — then npm run build; echo $?",
         "boot from the artifact exactly as the workflow does: `npx os start --artifact ./dist/objectstack.json --port 8080 > server.log 2>&1 &`, poll /api/v1/health up to 60s, then `curl -fsS http://localhost:8080/api/v1/ready`",
         "repeat scaffold + validate + build across the template matrix (variants — `starter` and `blank` since revision 9: create-objectstack's catalog, packages/create-objectstack/src/template-registry.ts, holds two bundled templates, `starter` the default and `blank` the empty project, with no app and no objects); run validate where the script exists",
@@ -706,6 +706,12 @@
           "date": "2026-12-25",
           "change": "steps[3] and acceptance[1].verify call `blank` an empty project, with no app and no objects, no longer 'an empty app': #45318 took the Blank's one app (src/apps/main.app.ts) out of the template, on the maintainer's decision. A project scaffolded from the PR's tree with `-t blank` and installed at 19.0.0 validated and built with exit 0 (validate warns that the stack defines no objects and no apps, by design). Published create-objectstack 19.0.0 still ships the app. No clause's assertion changed",
           "ref": "#45318"
+        },
+        {
+          "revision": 11,
+          "date": "2027-01-01",
+          "change": "steps[0] quotes the scaffolder's success line as '✓ Project created!': #47337 makes create-objectstack call the folder it writes a project, not an environment. A published create-objectstack up to 19.1.0 still prints '✓ Environment created!'. No clause's assertion changed",
+          "ref": "#47337"
         }
       ]
     },

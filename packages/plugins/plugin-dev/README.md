@@ -60,7 +60,7 @@ plugins: [
 | Service | Package | Description |
 |---------|---------|-------------|
 | ObjectQL | `@objectstack/objectql` | Data engine (query, CRUD, hooks, metadata) |
-| InMemoryDriver | `@objectstack/driver-memory` | In-memory database (no DB install) |
+| Database | `@objectstack/runtime` | In-memory SQLite: the native build, or wasm SQLite where that cannot load. Empty at every start. Not opened where the host mounts a `DefaultDatasourcePlugin`, whether or not that one connects, or a `DriverPlugin` before this one (an OData service and the `telemetry` store do not count); `services: { driver: false }` turns it off |
 | App/Metadata | `@objectstack/runtime` | Project metadata (objects, views, apps, dashboards) |
 | Auth | `@objectstack/plugin-auth` | Authentication with dev credentials |
 | Security | `@objectstack/plugin-security` | RBAC, RLS, field-level masking |
@@ -71,7 +71,7 @@ plugins: [
 | Realtime | `@objectstack/service-realtime` | `realtime` service (in-memory adapter) |
 | I18n | `@objectstack/service-i18n` | Auto-registered when the stack declares translations |
 
-Every part is loaded via dynamic import and skipped with a log line when its package is not installed, and each can be disabled via `options.services`. One exception: once Auth has mounted, Security is required — a security plugin that cannot be imported, constructed, initialized or started refuses the boot with the plugin's own error instead of being skipped.
+Every part is loaded via dynamic import and skipped with a log line when its package is not installed, and each can be disabled via `options.services`. Two exceptions: once Auth has mounted, Security is required — a security plugin that cannot be imported, constructed, initialized or started refuses the boot with the plugin's own error instead of being skipped. So does a database that cannot be opened: when neither build of SQLite loads, the error names the command that repairs it.
 
 ## Empty slots stay empty
 
@@ -93,8 +93,8 @@ Taking that hatch is never silent. The boot log names the hazards that are actua
   hardened for production traffic (ADR-0115 D6).
     • Auth secret is the default published inside @objectstack/plugin-dev. It is public, so
       anyone can mint a session this stack accepts. Pass `authSecret` explicitly.
-    • Data goes to the in-memory driver with persistence disabled — every record is lost
-      when this process exits.
+    • Unless the host brings its own database, data goes to an in-memory SQLite database —
+      every record is lost when this process exits.
 ```
 
 The dev-admin seed is deliberately *not* on that list: `plugin-auth`'s seeding is hard-gated to `NODE_ENV === 'development'`, so it cannot fire on this path.
