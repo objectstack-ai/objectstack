@@ -12,6 +12,11 @@
  *      full text is in the DOM either way.
  */
 
+// Pay the dynamic loads during collection, never inside a case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { z } from 'zod';
@@ -29,18 +34,18 @@ afterEach(cleanup);
 const schema = z.toJSONSchema(ApprovalNodeConfigSchema, { io: 'input' });
 const served = jsonSchemaToFlowFields(schema)!;
 const approvers = served.find((f) => f.id === 'approvers')!;
-const orgCol = approvers.columns!.find((c) => c.key === 'organization')!;
-const orgDescription = (
+const groupCol = approvers.columns!.find((c) => c.key === 'group')!;
+const groupDescription = (
   schema as unknown as {
-    properties: { approvers: { items: { properties: { organization: { description: string } } } } };
+    properties: { approvers: { items: { properties: { group: { description: string } } } } };
   }
-).properties.approvers.items.properties.organization.description;
+).properties.approvers.items.properties.group.description;
 
 describe('objectList column descriptions are help, not placeholders (#27356 row 15)', () => {
-  it('maps the served approver `organization` description to the column help', () => {
-    expect(orgDescription.length).toBeGreaterThan(0);
-    expect(orgCol.help).toBe(orgDescription);
-    expect(orgCol.placeholder).toBeUndefined();
+  it('maps the served approver `group` description to the column help', () => {
+    expect(groupDescription.length).toBeGreaterThan(0);
+    expect(groupCol.help).toBe(groupDescription);
+    expect(groupCol.placeholder).toBeUndefined();
   });
 
   it('renders the description under the column, with no input carrying it as a placeholder', () => {
@@ -56,9 +61,9 @@ describe('objectList column descriptions are help, not placeholders (#27356 row 
       />,
     );
     const placeholders = Array.from(container.querySelectorAll('[placeholder]')).map((el) => el.getAttribute('placeholder'));
-    expect(placeholders).not.toContain(orgDescription);
+    expect(placeholders).not.toContain(groupDescription);
     const helps = screen.getAllByTestId('flow-field-help').map((el) => el.querySelector('p')?.textContent);
-    expect(helps).toContain(orgDescription);
+    expect(helps).toContain(groupDescription);
   });
 });
 

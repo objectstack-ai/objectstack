@@ -47,6 +47,16 @@ export default class DbClean extends Command {
       : resolveProjectDatabaseUrl({ env: process.env, projectRoot: process.cwd() });
     if (resolved?.notice) console.log(chalk.yellow(`⚠ ${resolved.notice}`));
     const raw = flags.database?.trim() || resolved?.url || '';
+    // A retired engine is refused in the words every boot uses, naming the
+    // scheme alone: the rest of the URL may hold a password.
+    const retired = /^(mongodb(?:\+srv)?|memory|mingo):\/\//i.exec(raw)?.[0];
+    if (retired) {
+      const { retiredMemoryEngineMessage, retiredMongodbDriverMessage } = await import('@objectstack/runtime');
+      const refusal = /^mongodb/i.test(retired) ? retiredMongodbDriverMessage : retiredMemoryEngineMessage;
+      printError(refusal(`A database URL with the "${retired}" scheme`));
+      this.exit(1);
+      return;
+    }
     const primary = raw.replace(/^file:/i, '').replace(/^sqlite:/i, '');
 
     if (!primary || primary === ':memory:' || primary.startsWith(':')) {

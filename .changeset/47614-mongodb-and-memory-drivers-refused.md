@@ -3,6 +3,7 @@
 '@objectstack/service-datasource': minor
 '@objectstack/runtime': minor
 '@objectstack/cli': minor
+'@objectstack/verify': minor
 ---
 
 feat(datasource)!: a MongoDB database, and an in-memory datasource, are refused
@@ -28,4 +29,5 @@ To move the data first, follow https://objectstack.ai/docs/deployment/move-from-
 - A datasource **declared in code** that an object is bound to stops the start, as any declared datasource that cannot be opened does. One that nothing is bound to is reported and the server starts.
 - A datasource **stored from Setup** never stops the start. It is still listed, with its credentials withheld. It can be edited, switched off, moved to another driver and deleted.
 - Setup no longer offers either driver. Creating a datasource on one, moving one onto one, or testing a connection on one is refused.
+- `objectstack verify` no longer runs a datasource on either driver on an in-memory stand-in. It refuses it as `objectstack start` does. This is also the rule in this release for `driver: 'memory'`, which the note on development and verify running on SQLite only still describes as running on a stand-in under verify and opening outside it. `objectstack db clean` refuses a URL of either one in the same words.
 - Removed from `@objectstack/service-datasource`: `missingMongodbDriverMessage`, `MONGODB_DRIVER_PACKAGE`, `MONGODB_DRIVER_INSTALL_COMMAND`, `POOL_UNREAD_KEYS_BY_DRIVER`, `unreadPoolKeys` and `unreadPoolKeysMessage`. They described the driver that is no longer opened, and nothing replaces them.

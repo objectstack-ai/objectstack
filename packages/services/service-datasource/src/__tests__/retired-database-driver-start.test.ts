@@ -12,6 +12,8 @@
  * The real plugin, engine, connection service and driver factory.
  */
 
+// Loaded here, not inside a timed case: the source under test imports it lazily.
+import '@objectstack/driver-sqlite-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';

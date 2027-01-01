@@ -84,7 +84,7 @@ const NAMESPACE_PARAMS = ['schema', 'currentSchema', 'search_path', 'options'];
  * in-memory database, a retired engine, or a URL that does not parse.
  */
 function databaseIdentity(url: string | undefined): string | undefined {
-    if (!url || url.includes(':memory:') || url.startsWith('memory:') || url.startsWith('mongodb:')) return undefined;
+    if (!url || url.includes(':memory:') || /^(?:memory|mingo|mongodb(?:\+srv)?):/i.test(url)) return undefined;
     const file = /^(?:file|sqlite3?|wasm-sqlite):(?:\/\/(?=\/))?([^?]+)/i.exec(url);
     if (file) return `file:${resolvePath(file[1])}`;
     try {

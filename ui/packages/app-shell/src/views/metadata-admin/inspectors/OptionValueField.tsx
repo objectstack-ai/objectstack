@@ -97,12 +97,14 @@ function OptionText({ option }: { option: ChoiceOption }) {
  * carries stays visible as its own item (Radix shows only a value an item
  * carries), the shared `FilterBuilder`'s shape for the same case.
  */
-export function OptionValueSelect({ value, options, onChange, disabled, ariaLabel, className, testId, outsideTestId }: {
+export function OptionValueSelect({ value, options, onChange, disabled, ariaLabel, placeholder, className, testId, outsideTestId }: {
   value: string;
   options: readonly ChoiceOption[];
   onChange: (value: string) => void;
   disabled?: boolean;
   ariaLabel?: string;
+  /** Said while nothing is picked. Omitted: the designer's own words. */
+  placeholder?: string;
   className?: string;
   testId?: string;
   outsideTestId?: string;
@@ -111,7 +113,7 @@ export function OptionValueSelect({ value, options, onChange, disabled, ariaLabe
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger className={className} aria-label={ariaLabel} data-testid={testId}>
-        <SelectValue placeholder={t('engine.inspector.condition.optionPlaceholder', locale)} />
+        <SelectValue placeholder={placeholder ?? t('engine.inspector.condition.optionPlaceholder', locale)} />
       </SelectTrigger>
       <SelectContent>
         {value !== '' && !options.some((o) => o.value === value) && (
@@ -184,9 +186,11 @@ export function OptionValuesSelect({ values, options, onChange, disabled, ariaLa
  * to the value when it is an option's label. Advisory, never a hold on the
  * save: rows written before an option change are something an author may mean.
  */
-export function OptionLiteralNotice({ verdict, message, onUseValue, disabled, refused, testId }: {
+export function OptionLiteralNotice({ verdict, message, useValueText, onUseValue, disabled, refused, testId }: {
   verdict: NonNullable<OptionLiteralVerdict>;
   message: string;
+  /** The words of the one-click fix. Omitted: the designer's own. */
+  useValueText?: string;
   onUseValue: (value: string) => void;
   disabled?: boolean;
   /** The publish refuses this same literal, so it reads as a refusal, not as advice. */
@@ -201,7 +205,7 @@ export function OptionLiteralNotice({ verdict, message, onUseValue, disabled, re
       <span className="min-w-0 flex-1">{message}</span>
       {verdict.kind === 'label' && !disabled && (
         <button type="button" className="shrink-0 underline underline-offset-2 hover:no-underline" onClick={() => onUseValue(verdict.value)}>
-          {tFormat('engine.inspector.condition.optionUseValue', locale, { value: verdict.value })}
+          {useValueText ?? tFormat('engine.inspector.condition.optionUseValue', locale, { value: verdict.value })}
         </button>
       )}
     </div>
