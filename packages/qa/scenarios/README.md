@@ -242,8 +242,8 @@ The runner below also runs in a Claude Code cloud session, under these settings:
 - **Login**: the container's `claude` CLI is logged in with the subscription (`claude auth status` reports
   `oauth_token`). The live driver refuses an API-key login, and refuses to start while `ANTHROPIC_API_KEY` or
   `ANTHROPIC_AUTH_TOKEN` is set, so unset both.
-- **Permission mode**: not Auto. Auto mode's classifier refuses to launch the headless `claude -p` the runner spawns;
-  use Accept edits and approve the command.
+- **Permission mode**: Auto works. Two whole rounds ran in it (28 and 30 December 2026) and no launch of the headless
+  `claude -p` the runner spawns was refused. If one is refused, use Accept edits and approve the command.
 - **Time**: a background command is capped at 2 hours. Run one `starter` card per command (`--only ID`): its build
   takes about 20–30 min, then come the Run halves. For more, run two commands in parallel (each boots its app on a free
   port); do not chain several `starter` cards in one command.
@@ -909,7 +909,7 @@ maintainer's subscription login, and the maintainer merges its PR on the gallery
 - **What it needs**: both repositories in the environment's resources, with push access to the gallery; npm reachable;
   the container's `claude` logged in with the subscription (`claude auth status` reports `oauth_token`) and neither
   `ANTHROPIC_API_KEY` nor `ANTHROPIC_AUTH_TOKEN` set (the live driver refuses both); a permission mode that lets the
-  session launch the headless `claude -p` the runner spawns (Auto mode's classifier refuses it, see
+  session launch the headless `claude -p` the runner spawns (Auto has, in every round measured, see
   [the cloud session settings](#running-the-cards-in-a-claude-code-cloud-session)); Chromium for the screenshots
   (preinstalled in the cloud container). A full refresh runs one `starter` build after another, longer than the
   2-hour cap on a background command, so the task starts it detached and waits in the foreground.
