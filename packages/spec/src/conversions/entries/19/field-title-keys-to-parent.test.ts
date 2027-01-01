@@ -374,10 +374,10 @@ describe('field-title-keys-to-parent — an audit FK whose parent is not an obje
     const stack = { objects: [auditTitled('owner_id', 'Managed Invoices')] };
     const sources = run(stack);
     expect(sources.todos.find((t) => t.path === 'objects[0].fields.manager.relatedListTitle')!.reason)
-      .toContain("{ list: 'invoice', label } on the relatedLists of 'account'");
+      .toContain("{ list: 'invoice.manager', label } on the relatedLists of 'account'");
     const atRest = run(stack, { atRest: true });
     expect(atRest.notices.find((n) => n.path === 'objects[0].fields.manager.relatedListTitle')!.to)
-      .toContain("{ list: 'invoice', label } on the relatedLists of 'account'");
+      .toContain("{ list: 'invoice.manager', label } on the relatedLists of 'account'");
   });
 
   // [#42885] The bundle string's TODO agrees with the field's: delete, no `_relatedLists` address.
@@ -487,5 +487,53 @@ describe('field-title-keys-to-parent — an app of several packages at rest, the
       expect(out).toBe(stack);
       expect(notices).toEqual([]);
     }
+  });
+});
+
+/**
+ * [#42852 row 7] A parent out of the pass's reach: the notice (or the TODO)
+ * prescribes the entry to write, so it must name the one list the title is
+ * of, by the name `field-related-list-columns-to-parent` gives it.
+ */
+describe('field-title-keys-to-parent — the list a prescribed entry names, where the parent is not in the stack (#42852)', () => {
+  const prescribed = (text: string) => /\{ list: '([^']+)', (?:label|columns) \}/.exec(text)?.[1];
+  const columns = () => ALL_CONVERSIONS.find((c) => c.id === 'field-related-list-columns-to-parent')!;
+  const person = (fks: string[]) => ({
+    name: 'person',
+    label: 'Person',
+    fields: {
+      name: { type: 'text' },
+      age: { type: 'number' },
+      ...Object.fromEntries(fks.map((fk) => [fk, {
+        type: 'lookup', reference: 'company', relatedListTitle: `People by ${fk}`, relatedListColumns: ['name', 'age'],
+      }])),
+    },
+  });
+  const columnNames = (stack: Record<string, unknown>) => {
+    const notices: ConversionApplication[] = [];
+    columns().apply(structuredClone(stack), (n) => notices.push(n), { atRest: true });
+    return notices.map((n) => prescribed(n.to));
+  };
+
+  it('two relationships to one parent: each title names its own list, as the columns notice does', () => {
+    const stack = { objects: [person(['company', 'backup_company'])] };
+    const names = run(stack, { atRest: true }).notices.map((n) => prescribed(n.to));
+    expect(names).toEqual(['person.company', 'person.backup_company']);
+    expect(columnNames(stack)).toEqual(names);
+    expect(run(stack).todos.map((t) => prescribed(t.reason))).toEqual(names);
+  });
+
+  it('a relationship an extension adds is named by its field, as the columns notice names it', () => {
+    const stack = { objectExtensions: [{ extend: 'person', fields: person(['backup_company']).fields }] };
+    const names = run(stack, { atRest: true }).notices.map((n) => prescribed(n.to));
+    expect(names).toEqual(['person.backup_company']);
+    expect(columnNames(stack)).toEqual(names);
+  });
+
+  it('control: an only relationship keeps the bare child', () => {
+    const stack = { objects: [person(['company'])] };
+    expect(run(stack, { atRest: true }).notices.map((n) => prescribed(n.to))).toEqual(['person']);
+    expect(columnNames(stack)).toEqual(['person']);
+    expect(run(stack).todos.map((t) => prescribed(t.reason))).toEqual(['person']);
   });
 });
