@@ -224,7 +224,8 @@ export interface MarketplacePackageVersion {
    * what its install door would answer, with the refusal's code. Absent when it
    * did not judge the version (no range, or a server that serves no verdict),
    * which is never "fits". Of the range alone: the install door's dry run also
-   * judges the content. `packages/cloud-connection/src/marketplace-row-verdict.ts`
+   * judges the content. The answer for one package carries it too, on each of
+   * its versions (objectstack#47392). `packages/cloud-connection/src/marketplace-row-verdict.ts`
    * makes it.
    */
   protocol_check?: { compatible: true } | { compatible: false; code: string };
