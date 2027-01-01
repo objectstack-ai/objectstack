@@ -8,6 +8,10 @@
  * original's name, which is outside the copy's dependencies, every run of the
  * copy was refused: `_sync-run` answered 409 `connector_name_refused`. Over the
  * served doors, against the real connector engine.
+ *
+ * A connector whose name has no package prefix keeps it in the copy, so two
+ * packages hold the name: the second case, each package's flow still reaching
+ * its own.
  */
 
 import { createServer, type Server } from 'node:http';
@@ -128,4 +132,42 @@ describe('a duplicated package that holds its own connector', () => {
     expect(run, JSON.stringify(run)).toMatchObject({ success: true });
     expect(asked).toEqual(['/copy/ping']);
   }, 60_000);
+});
+
+describe('a duplicated package whose connector name carries no prefix', () => {
+  const [SOURCE, TWIN] = ['com.dogfood.bare', 'com.dogfood.baretwin'] as const;
+  const flow = (name: string, path: string) => ({
+    name, label: 'Ping', type: 'autolaunched', status: 'active', runAs: 'user',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'ping', type: 'connector_action', label: 'Ping', connectorConfig: { connectorId: 'billing_api', actionId: 'request', input: { method: 'GET', path } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'ping' }, { id: 'e2', source: 'ping', target: 'end' }],
+  });
+  /** What the upstream is asked for when `name` runs. */
+  async function askedBy(name: string) {
+    asked.length = 0;
+    expect(await ok('POST', `/automation/${name}/trigger`, {})).toMatchObject({ success: true });
+    return [...asked];
+  }
+
+  it("runs each package's Studio-made flow through that package's own connector, after the duplicate and after a save in each", async () => {
+    await ok('POST', '/packages', { id: SOURCE, name: 'Bare', namespace: 'bare', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' } });
+    await ok('PUT', `/meta/connector/billing_api?package=${SOURCE}`, connector('billing_api', `${baseUrl}/source`));
+    await ok('PUT', `/meta/flow/bare_ping?package=${SOURCE}`, flow('bare_ping', '/ping'));
+    expect(await askedBy('bare_ping')).toEqual(['/source/ping']);
+
+    const { copied, failed } = await ok('POST', `/packages/${SOURCE}/duplicate`, { targetPackageId: TWIN });
+    expect(failed ?? []).toEqual([]);
+    expect(copied).toEqual(expect.arrayContaining([{ type: 'connector', name: 'billing_api' }, { type: 'flow', name: 'baretwin_ping' }]));
+    await ok('PUT', `/meta/connector/billing_api?package=${TWIN}`, connector('billing_api', `${baseUrl}/twin`));
+    expect(await askedBy('bare_ping')).toEqual(['/source/ping']);
+    expect(await askedBy('baretwin_ping')).toEqual(['/twin/ping']);
+
+    await ok('PUT', `/meta/flow/bare_ping?package=${SOURCE}`, flow('bare_ping', '/again'));
+    await ok('PUT', `/meta/flow/baretwin_ping?package=${TWIN}`, flow('baretwin_ping', '/again'));
+    expect(await askedBy('bare_ping')).toEqual(['/source/again']);
+    expect(await askedBy('baretwin_ping')).toEqual(['/twin/again']);
+  }, 120_000);
 });
