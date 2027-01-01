@@ -2291,11 +2291,11 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_service_unregistered:
       '{{door}} não está disponível: nenhum serviço {{slot}} está registrado neste kernel. Quem o registra é {{producer}}.',
     own_door_member_missing: '{{door}} não está disponível: o serviço {{slot}} registrado não implementa {{member}}.',
-    own_door_print: 'o ponto de acesso de impressão',
-    own_door_personal_view_delete: 'o ponto de acesso para excluir visualizações pessoais',
-    own_door_attachment_mutate: 'os pontos de acesso de anexos',
-    own_door_task_note_delete: 'os pontos de acesso para excluir tarefas e notas',
-    own_door_calendar_feed: 'os pontos de acesso da assinatura de calendário',
+    own_door_print: 'a rota de impressão',
+    own_door_personal_view_delete: 'a rota para excluir visualizações pessoais',
+    own_door_attachment_mutate: 'as rotas de anexos',
+    own_door_task_note_delete: 'as rotas para excluir tarefas e notas',
+    own_door_calendar_feed: 'as rotas da assinatura de calendário',
     own_door_service_unregistered_plural:
       '{{door}} não estão disponíveis: nenhum serviço {{slot}} está registrado neste kernel. Quem o registra é {{producer}}.',
     own_door_member_missing_plural:
