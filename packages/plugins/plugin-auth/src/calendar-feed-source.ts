@@ -432,6 +432,7 @@ function titleReader(
  * The name of an expanded record, or `undefined` for one the owner was not
  * given. A record served by name alone (`referenceNameVisible`) has it under
  * `name`, where the floor `Record #<id>` stands for a name that is withheld.
+ * An object with no text field of its own may be named by its `id`: no name.
  * An address minted for a user who has none is no name, as on screen.
  */
 function referencedName(value: unknown, nameField: string | undefined): string | undefined {
@@ -440,7 +441,8 @@ function referencedName(value: unknown, nameField: string | undefined): string |
   const name = record.readRefused === true ? record.name : record[nameField];
   if (typeof name !== 'string' && typeof name !== 'number') return undefined;
   const text = String(name).trim();
-  return text === '' || text === `Record #${record.id}` || isPlaceholderEmail(text) ? undefined : text;
+  const id = String(record.id);
+  return text === '' || text === id || text === `Record #${id}` || isPlaceholderEmail(text) ? undefined : text;
 }
 
 /**

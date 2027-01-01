@@ -27,6 +27,7 @@ import { readCalendarFeedEvents, type CalendarFeedMetadata } from './calendar-fe
 const LEAVE = 'clt_leave';
 const PERSON = 'clt_person';
 const TICKET = 'clt_ticket';
+const SLOT = 'clt_slot';
 const CLOSED = 'clt_closed';
 const GONE = 'clg_gone';
 const GONE_PACKAGE = 'com.clg.gone';
@@ -60,7 +61,7 @@ const SETS = Object.entries(OWNERS).map(([owner, grant]) => PermissionSetSchema.
   label: `Set of ${owner}`,
   ...grant,
   objects: {
-    [LEAVE]: readAll, [TICKET]: readAll, [CLOSED]: readAll, [GONE]: readAll,
+    [LEAVE]: readAll, [TICKET]: readAll, ...(owner === 'usr_clt_object' ? {} : { [SLOT]: readAll }), [CLOSED]: readAll, [GONE]: readAll,
     ...grant.objects,
   },
 }));
@@ -80,6 +81,8 @@ const OBJECTS = [
   },
   // Named by a reference of its own, so its name is another record's id.
   { name: TICKET, label: 'Ticket', sharingModel: 'public_read', nameField: 'holder', fields: { holder: to(PERSON) } },
+  // Declares its `id` and no text field beside it, so the registry names it by `id`.
+  { name: SLOT, label: 'Slot', sharingModel: 'public_read', fields: { id: text, seats: { type: 'number' } } },
   named(CLOSED, { apiEnabled: false }),
   {
     name: LEAVE, label: 'Leave', sharingModel: 'public_read', nameField: 'reason',
@@ -93,6 +96,7 @@ const OBJECTS = [
       member: { type: 'user' },
       parent: { type: 'tree', reference: LEAVE },
       ticket: to(TICKET),
+      slot: to(SLOT, { referenceNameVisible: true }),
       closed: to(CLOSED),
       gone: to(GONE),
     },
@@ -153,12 +157,13 @@ describe('[#47981] the calendar feed of a view titled by a field that points at 
     ids.hal = await row(PERSON, { code: 'P2', full_name: 'Hal', region: 'HIDDEN' });
     ids.left = await row(PERSON, { code: 'P3', full_name: 'Left', region: 'NA' });
     ids.ticket = await row(TICKET, { holder: ids.ana });
+    ids.slot = await row(SLOT, { seats: 4 });
     ids.closed = await row(CLOSED, { name: 'Closed one' });
     ids.gone = await row(GONE, { name: 'Gone one' });
     const leave = (reason: string, employee: string, rest: Record<string, unknown> = {}) =>
       row(LEAVE, { reason, starts_at: '2026-12-16T01:00:00.000Z', employee, approver: employee, shown: employee, ...rest });
     ids.first = await leave('Holiday', ids.ana, {
-      cover: [ids.ana, ids.hal], member: 'usr_clt_rows', ticket: ids.ticket, closed: ids.closed, gone: ids.gone,
+      cover: [ids.ana, ids.hal], member: 'usr_clt_rows', ticket: ids.ticket, slot: ids.slot, closed: ids.closed, gone: ids.gone,
     });
     await leave('Sick', ids.hal, { parent: ids.first });
     await leave('Travel', ids.ana);
@@ -246,6 +251,13 @@ describe('[#47981] the calendar feed of a view titled by a field that points at 
       expect(feed.titles).toEqual(['Holiday', 'Sick', 'Travel']);
       expect(feed.body).not.toContain(ids.ticket);
       expect(feed.body).not.toContain(ids.ana);
+    });
+
+    it.each<Owner>(['usr_clt_all', 'usr_clt_object'])('a record that has no name but its id (%s)', async (owner) => {
+      expect((ql.registry.getObject(SLOT) as Record<string, any>).nameField).toBe('id');
+      const feed = await feedOf(owner, 'slot');
+      expect(feed.titles).toEqual(['Holiday', 'Sick', 'Travel']);
+      expect(feed.body).not.toContain(ids.slot);
     });
 
     it('a field that holds several records: the calendar on screen names none of them, and neither does the feed', async () => {
