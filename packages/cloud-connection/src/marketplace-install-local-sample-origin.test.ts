@@ -10,6 +10,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { assertEngineDeleteDispatch } from '@objectstack/metadata-core';
 import { countSeedRows, matchSeedRows, purgeSeedRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 
 type Row = Record<string, any>;
@@ -33,7 +34,9 @@ function engineOver(tables: Record<string, Row[]>, refuse: string[] = []) {
             return (tables[object] ?? []).filter((row) => matches(row, query?.where));
         }),
         delete: vi.fn(async (object: string, options: any) => {
-            const at = tables[object].findIndex((row) => row.id === options.where.id);
+            const dispatch = assertEngineDeleteDispatch(options);
+            if (dispatch.kind !== 'by-id') throw new Error('engine double: the purge deletes by primary key only');
+            const at = tables[object].findIndex((row) => row.id === String(dispatch.id));
             if (at < 0) return false;
             tables[object].splice(at, 1);
             return true;
