@@ -565,7 +565,7 @@ for (const { label, config, live } of CELLS) {
           // No host names the lookup's target here, so the relation is asked for by its own name.
           executeAggregate: async (object: string, { filter, context, groupBy, aggregations }: any) => engine.aggregate(object === 'account' ? ACCOUNT : object, {
             where: filter, groupBy, context, aggregations: aggregations?.map(({ method, ...rest }: any) => ({ ...rest, function: method })),
-          } as any),
+          }),
         } as any);
         const { rows } = await unasked.queryDataset(dataset() as any, selection as any, READER as any);
         expect(sorted(rows)).toEqual([{ tier: '(restricted)', invoices: 3 }, { tier: 'gold', invoices: 3 }]);
