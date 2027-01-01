@@ -761,8 +761,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // objectstack#46635 — in Studio's metadata area an address names a set that
   // exists: a new one is made on the area's create page. A name with no layer
   // and no draft is then a wrong address, and the page says so in place of an
-  // empty matrix whose Save would make the set. Setup's catalog page keeps its
-  // first Save (objectui#7611).
+  // empty matrix whose Save the server refuses, as it names no package. A page
+  // outside the area keeps its first Save (objectui#7611).
   const inMetadataArea = areaHost !== null;
   const [setMissing, setSetMissing] = React.useState(false);
   // objectstack#32537 — which holder of the name this editor shows, where more

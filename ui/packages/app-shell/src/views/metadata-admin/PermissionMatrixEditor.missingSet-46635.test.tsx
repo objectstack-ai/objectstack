@@ -2,8 +2,9 @@
 
 /**
  * objectstack#46635: in Studio's metadata area the address of a permission set
- * that does not exist says so. It opened an empty matrix that could be edited,
- * and whose Save would have made the set. A set that is only a draft exists,
+ * that does not exist says so. It opened an empty matrix that could be edited
+ * and never saved: the server refuses a new set that names no package. A set
+ * that is only a draft exists,
  * and a read that was refused or failed decides nothing.
  */
 import '@testing-library/jest-dom/vitest';
