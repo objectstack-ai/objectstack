@@ -97,13 +97,13 @@ import { declaredDependencyIds, userTextLocalesOf } from '@objectstack/core';
 // dependencies: the order a boot hydrates them in is the order the
 // whole-deployment export lists them in.
 import { orderHydrationBatch } from '@objectstack/core';
+import { withUniqueRuleNotes } from '@objectstack/metadata-protocol';
 // [#9960] The uninstall seam's DECLARED shapes, from the same producer and for
 // the same reason as the predicate above: this door reached `deletePackage`
 // through `protocol` and routinely sent two keys — `organizationId`
 // and `keepData` — that the since-removed REST twin's own option type (#14503)
 // could not even
 // express. One statement of the contract, imported by both doors.
-import { withUniqueRuleNotes } from '@objectstack/metadata-protocol';
 import type { DeletePackageRequest, DeletePackageResponse } from '@objectstack/metadata-protocol';
 // [#22090] The stored-member half of `POST /packages/:id/revert`, typed from
 // the producer's method — see `revertStoredPackage` on the handle below.

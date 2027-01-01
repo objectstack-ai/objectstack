@@ -249,7 +249,7 @@ export async function withoutHeldPublicLinks<T extends { type: string; name: str
 /** What {@link withUniqueRuleNotes} reads of the registry: each layer of an object, by the package that declares it. */
 interface ObjectLayerReads {
     getObject?(name: string): unknown;
-    getObjectContributors?(name: string): ReadonlyArray<{ packageId?: string; definition?: unknown }>;
+    getObjectContributors?(name: string): ReadonlyArray<{ packageId?: string; ownership?: string; definition?: unknown }>;
 }
 
 /**
@@ -260,6 +260,8 @@ interface ObjectLayerReads {
  * Asked once the whole copy is in, so the schema sync of each copied object has
  * run, and only of what stands in `copied`. Judged on the target package's own
  * layer of the object: a rule another package declares on it is not the copy's.
+ * A package can extend its own object and then holds two layers of it, so the
+ * layer is picked by the kind of the copied item as well.
  * The reading is the install door's ({@link uniqueRulesNotInForce}): counts,
  * never a value, and ⛔ nothing is counted here. A reading that fails never
  * fails the copy, which is made by then: it is said in the log.
@@ -275,7 +277,8 @@ export async function withUniqueRuleNotes<T extends Pick<DuplicatePackageRespons
         if (singular !== 'object' && singular !== 'object_extension') continue;
         try {
             const declaration = registry?.getObjectContributors?.(name)
-                .find((layer) => layer.packageId === answer.targetPackageId)?.definition;
+                .find((layer) => layer.packageId === answer.targetPackageId
+                    && (layer.ownership === 'extend') === (singular === 'object_extension'))?.definition;
             const rules = await uniqueRulesNotInForce(engine, name, declaration);
             if (rules.length === 0) continue;
             const served = registry?.getObject?.(name);

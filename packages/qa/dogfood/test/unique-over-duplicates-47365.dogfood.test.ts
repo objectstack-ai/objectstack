@@ -553,6 +553,27 @@ describe('dogfood: `unique` over duplicate rows is refused at the save', () => {
         expect((await copyOf(source, 'com.dogfood.uod-copy-two', 'uodleft')).notes).toEqual([unique('uodleft_item', { field: 'phone', label: 'Phone' })]);
       });
 
+      it('a package that extends its own object: the rule of each is named once, under the item that declares it', async () => {
+        const source = 'com.dogfood.uod-source-four';
+        await newPackage(source, 'uodself');
+        const save = async (phone: Fields, unique: boolean) => {
+          const object = await call('PUT', `/meta/object/uodself_item?package=${source}`, definition('uodself_item', phone));
+          expect(object.status, object.text).toBe(200);
+          const seat = { type: 'text', label: 'Seat', ...(unique ? { unique: 'global' } : {}) };
+          const extension = await putExtension({ extend: 'uodself_item', fields: { seat } } as any, '', source);
+          expect(extension.status, extension.text).toBe(200);
+        };
+        const copy = () => copyOf(source, 'com.dogfood.uod-copy-four', 'uodselfcopy');
+        await save(TEXT, false);
+        expect(await copy()).not.toHaveProperty('notes');
+        for (const name of ['A', 'B']) await add('uodselfcopy_item', { name, phone: PHONE, seat: PHONE });
+        await save(UNIQUE_PHONE, true);
+        expect((await copy()).notes).toEqual([
+          unique('uodselfcopy_item', { field: 'phone', label: 'Phone' }),
+          unique('uodselfcopy_item', { field: 'seat', label: 'Seat' }, 'Visitor', 'object_extension'),
+        ]);
+      });
+
       it('a copied extension of an object the copy does not rename, and not the rule of another package on it', async () => {
         const object = 'uod_copied_extension';
         const source = 'com.dogfood.uod-source-three';

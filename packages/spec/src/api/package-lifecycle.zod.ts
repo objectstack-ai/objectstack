@@ -661,8 +661,8 @@ export const MoveIntoPackageResponseSchema = lazySchema(() => z.object({
 ));
 
 /**
- * One thing a copy changed in an item it did copy, because the copy stands
- * in a deployment beside other items: the element of both
+ * One thing a copy changed in an item it did copy, or one that does not hold
+ * in it, because the copy stands in a deployment beside other items: the element of both
  * `DuplicatePackageResponseSchema.notes` and `ImportUnmanagedPackageResponseSchema.notes`,
  * declared once so the two answers name a change the same way.
  */
@@ -691,8 +691,8 @@ const PackageCopyNoteSchema = lazySchema(() => z.object({
       + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged. '
       + '`unique_rule_not_in_force`: the copied object or object extension declares a unique rule, and the records '
       + 'already in its table repeat a value, so the database does not keep the rule and takes further repeats. The '
-      + 'item is copied as it is; correct the repeated records, then save the object again. Answered by a duplicate; '
-      + 'an install answers the same in its `advisories`.',
+      + 'item is copied as it is; correct the repeated records, then save the item again. Answered by a duplicate; '
+      + 'an install says it in its `advisories`, as `unique-rule-not-in-force`.',
     ),
     publicLink: z.string().optional().describe(
       'For `form_public_link_removed`: the link the source form names, which the copied form does not carry.',
