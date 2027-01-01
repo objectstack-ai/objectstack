@@ -34,6 +34,7 @@ const PEOPLE: Array<[string, string | null, (true | string)?]> = [
   ['u_cover', null],
   ['u_later', null],
   ['u_elsewhere', null, true],
+  ['u_abroad', null],
   ['u_out', null],
   ['u_sub', 'u_gone'],
   ['u_sub_away', 'u_away'],
@@ -114,7 +115,7 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
         id, name: id, email: `${id}@example.com`, manager_id,
         banned: ban !== undefined, ban_expires: typeof ban === 'string' ? ban : null,
       });
-      await put('sys_member', { id: `m_${id}`, user_id: id, organization_id: id === 'u_elsewhere' ? 'org_b' : ORG, role: id === 'u_owner' || id === 'u_admin_gone' ? 'owner' : id === 'u_gone' || id === 'u_boss' ? 'admin' : 'member' });
+      await put('sys_member', { id: `m_${id}`, user_id: id, organization_id: id === 'u_elsewhere' || id === 'u_abroad' ? 'org_b' : ORG, role: id === 'u_owner' || id === 'u_admin_gone' ? 'owner' : id === 'u_gone' || id === 'u_boss' ? 'admin' : 'member' });
     }
     for (const id of ['u_owner', 'u_admin_gone']) {
       await put('sys_user_permission_set', { id: `g_${id}`, user_id: id, permission_set: 'organization_admin', organization_id: ORG });
@@ -235,10 +236,38 @@ describe('[#47939] a banned person is not resolved as an approver', () => {
     expect((await answer('u_cover')).finalized).toBe(true);
   });
 
-  it('a decision output is judged on the members of the request\'s organization', async () => {
+  const OUTSIDERS = ['u_elsewhere', 'u_abroad'];
+  /** Run `act` while every read `fails` picks is down. */
+  const whileDown = async (fails: (object: string, query: any) => boolean, act: () => Promise<void>) => {
+    const real = engine.find.bind(engine);
+    engine.find = (async (object: string, query: any) => {
+      if (fails(object, query)) throw new Error('store is down');
+      return real(object, query);
+    }) as any;
+    try { await act(); } finally { engine.find = real as any; }
+  };
+  const answerNext = async (next: string) => {
     const row = await open([{ type: 'user', value: 'u_boss' }], { decisionOutputs: [{ key: 'next', type: 'user' }] });
-    const { finalized } = await svc.decideNode(row.id, { decision: 'approve', actorId: 'u_boss', outputs: { next: 'u_elsewhere' } }, as('u_boss'));
-    expect(finalized).toBe(true);
+    return () => svc.decideNode(row.id, { decision: 'approve', actorId: 'u_boss', outputs: { next } }, as('u_boss'));
+  };
+
+  it.each(OUTSIDERS)('a decision output is judged on the members of the request\'s organization (%s)', async (next) => {
+    expect((await (await answerNext(next))()).finalized).toBe(true);
+  });
+
+  it.each(['u_gone', 'u_cover', ...OUTSIDERS])('a decision output is refused as unchecked when a read behind the check fails (%s)', async (next) => {
+    const answer = await answerNext(next);
+    const unchecked = /^INVALID_STATE: .*could not be checked as a/;
+    await whileDown((object, query) => object === 'sys_member' && query?.where?.user_id === next, () => expect(answer()).rejects.toThrow(unchecked));
+    await whileDown((object, query) => object === 'sys_user' && query?.where?.id === next, () => expect(answer()).rejects.toThrow(unchecked));
+  });
+
+  it.each(OUTSIDERS)('a hand-over whose memberships cannot be read is not judged by them (%s)', async (to) => {
+    const row = await open([{ type: 'user', value: 'u_boss' }]);
+    await whileDown((object, query) => object === 'sys_member' && query?.where?.user_id === to, async () => {
+      const { request } = await svc.reassign(row.id, { actorId: 'u_owner', to }, OWNER);
+      expect(request.pending_approvers).toEqual([to]);
+    });
   });
 
   it.each(['u_gone', 'gone'])('an escalation to %s keeps the approvers', async (escalateTo) => {

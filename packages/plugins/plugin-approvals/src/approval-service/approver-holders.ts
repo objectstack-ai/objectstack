@@ -959,12 +959,25 @@ export class ApproverHolders {
       banned = isUserBanInForce(row);
     }
     if (!userId) return noUser;
-    // Membership first: a ban is told only of a member of the request's organization.
+    // Membership first: a ban is told only of a member of the request's
+    // organization. Where the memberships cannot be read nobody is judged
+    // outside, and nobody is judged banned either.
     if (organizationId) {
-      const outside = await peopleOutsideOrganization(this.membershipDeps, [userId], organizationId);
-      if (outside.has(userId)) return noUser;
+      try {
+        if (await this.isOutsideOrganization(userId, organizationId)) return noUser;
+      } catch (err) {
+        this.logger?.warn?.('[approvals] the memberships behind a hand-over could not be read, so its target was not judged by them', {
+          requestOrganizationId: organizationId, error: err instanceof Error ? err.message : String(err),
+        });
+        return undefined;
+      }
     }
     return banned ? BANNED_TARGET_REFUSAL : undefined;
+  }
+
+  /** Whether `userId` is no current member of `organizationId` ({@link peopleOutsideOrganization}). A failed read throws. */
+  async isOutsideOrganization(userId: string, organizationId: string | null): Promise<boolean> {
+    return (await peopleOutsideOrganization(this.membershipDeps, [userId], organizationId, 'throw')).has(userId);
   }
 
   /**

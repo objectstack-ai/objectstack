@@ -4918,12 +4918,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (kind === 'user') {
         if (value.includes(':') || value.includes('@')) return 'is not a user id';
         const why = await this.holders.reassignTargetRefusal(value, null);
-        if (why === undefined) return undefined;
-        if (why !== BANNED_TARGET_REFUSAL) return 'names no user';
-        // A ban counts for the members of the request's organization: asked
-        // again within it, and any other account stands as one that is not banned.
-        return (await this.holders.reassignTargetRefusal(value, organizationId)) === BANNED_TARGET_REFUSAL
-          ? 'names a user whose account is banned' : undefined;
+        if (why !== undefined && why !== BANNED_TARGET_REFUSAL) return 'names no user';
+        // A ban counts for the members of the request's organization, and any
+        // other account stands. Membership is asked of every account found, so
+        // a failed read refuses each alike.
+        if (await this.holders.isOutsideOrganization(value, organizationId)) return undefined;
+        return why === undefined ? undefined : 'names a user whose account is banned';
       }
       if (kind === 'department') {
         return (await this.holders.businessUnitIsLive(value, organizationId))
