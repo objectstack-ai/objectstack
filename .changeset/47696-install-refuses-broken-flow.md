@@ -18,6 +18,8 @@ Skills-docs: none — no published skill says what the install door does with a 
 
 Whom this reaches: packages whose artifact was made by hand, and packages built on an older release under a rule that has been tightened since.
 
+It also reaches one package that works today: one that ships a broken flow which the customer has replaced in the paired `.custom` package. The replacement runs, but a reinstall of that package, or an upgrade that still carries the broken flow, now answers `422`. The installed version and the replacement go on running; the package's author repairs the flow.
+
 FROM a package with a refused flow TO one that installs: repair the flow the message names, build the package on the current release, and publish it again. A version that is installed already goes on running and still loads at a restart, with that one flow unavailable as before: only its install, its reinstall and its upgrade to another broken version are refused.
 
 `AutomationEngine.judgePackagedFlow(name, definition, objectFields?)` is new: what registering a package's flow would answer, with nothing registered.
