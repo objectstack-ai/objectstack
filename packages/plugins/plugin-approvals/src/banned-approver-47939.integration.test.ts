@@ -1,0 +1,186 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#47939] A person whose ban is in force is not resolved as an approver.
+ *
+ * They cannot sign in, so a slot of theirs waits for good. Every way an
+ * approver entry reaches a person is driven here through the real
+ * `ApprovalService` on a real `ObjectQL` over `SqlDriver`, with the same entry
+ * naming a person who is not banned as the control.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { bindSecurityCatalogReader, type SecurityCatalogEntry } from '@objectstack/core';
+import { ApprovalService } from './approval-service.js';
+import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
+
+const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
+const ORG = 'org_a';
+const NOW = Date.parse('2026-10-11T09:00:00.000Z');
+const as = (userId: string, permissions: string[] = []) => ({ userId, tenantId: ORG, positions: [], permissions }) as any;
+const OWNER = as('u_owner', ['organization_admin']);
+
+/** `id`, then the manager, then the ban: `true` for good, or the instant it ends. */
+const PEOPLE: Array<[string, string | null, (true | string)?]> = [
+  ['u_owner', null],
+  ['u_admin_gone', null, true],
+  ['u_gone', null, true],
+  ['u_away', null, true],
+  ['u_back', null, '2020-01-01T00:00:00.000Z'],
+  ['u_boss', null],
+  ['u_cover', null],
+  ['u_out', null],
+  ['u_sub', 'u_gone'],
+  ['u_sub_away', 'u_away'],
+  ['u_sub_back', 'u_back'],
+  ['u_sub_boss', 'u_boss'],
+  ['u_sub_none', null],
+];
+
+const field = (name: string, type = 'text') => ({ name, label: name, type });
+const objectDef = (name: string, fields: Array<string | [string, string]>) => ({
+  name,
+  label: name,
+  fields: Object.fromEntries([
+    ['id', { ...field('id'), primaryKey: true }],
+    ...fields.map((f) => (typeof f === 'string' ? [f, field(f)] : [f[0], field(f[0], f[1])])),
+  ]),
+});
+
+async function packageObjects(): Promise<any[]> {
+  let manifest: any;
+  await new ApprovalsServicePlugin().init({
+    getService: (name: string) => {
+      if (name === 'manifest') return { register: (m: any) => { manifest = m; } };
+      throw new Error(`no service '${name}'`);
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+  } as any);
+  return manifest.objects;
+}
+
+describe('[#47939] a banned person is not resolved as an approver', () => {
+  let engine: ObjectQL;
+  let svc: ApprovalService;
+  let count = 0;
+
+  const open = async (approvers: any[], extra: Record<string, unknown> = {}, owner = 'u_sub'): Promise<any> => {
+    const id = `D_${count += 1}`;
+    const record = { id, title: id, owner_id: owner, picked: 'u_gone,u_boss' };
+    await engine.insert('crm_deal', record, { context: SYSTEM } as any);
+    return svc.openNodeRequest({
+      object: 'crm_deal', recordId: id, runId: `run_${id}`, nodeId: 'review', flowName: 'deal_review',
+      config: { approvers, behavior: 'first_response', ...extra } as any,
+      submitterId: owner, record, organizationId: ORG,
+    }, as(owner));
+  };
+  const slate = async (...args: Parameters<typeof open>) => [...(await open(...args)).pending_approvers].sort();
+  const MANAGER = [{ type: 'manager' }];
+  const TO_COVER = { onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: 'u_cover' }] };
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    for (const def of [
+      objectDef('sys_user', ['name', 'email', 'manager_id', ['banned', 'boolean'], ['ban_expires', 'datetime']]),
+      objectDef('sys_member', ['user_id', 'organization_id', 'role']),
+      objectDef('sys_team', ['name', 'organization_id']),
+      objectDef('sys_team_member', ['team_id', 'user_id']),
+      objectDef('sys_user_position', ['user_id', 'position', 'organization_id']),
+      objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
+      objectDef('crm_deal', ['title', 'owner_id', 'picked']),
+      ...(await packageObjects()),
+    ]) engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    await engine.syncSchemas();
+    await relaxTenantColumns(engine, ['sys_user', 'sys_team_member', 'crm_deal']);
+    const entry = (name: string): SecurityCatalogEntry => ({ type: 'permission', name, definition: { name }, source: 'registry' });
+    bindSecurityCatalogReader(engine, {
+      resolve: async (type, name) => (type === 'permission' && name === 'organization_admin' ? entry(name) : undefined),
+      list: async (type) => (type === 'permission' ? [entry('organization_admin')] : []),
+    });
+    const put = (object: string, row: Record<string, unknown>) => engine.insert(object, row, { context: SYSTEM } as any);
+    for (const [id, manager_id, ban] of PEOPLE) {
+      await put('sys_user', {
+        id, name: id, email: `${id}@example.com`, manager_id,
+        banned: ban !== undefined, ban_expires: typeof ban === 'string' ? ban : null,
+      });
+      await put('sys_member', { id: `m_${id}`, user_id: id, organization_id: ORG, role: id === 'u_owner' || id === 'u_admin_gone' ? 'owner' : 'member' });
+    }
+    for (const id of ['u_owner', 'u_admin_gone']) {
+      await put('sys_user_permission_set', { id: `g_${id}`, user_id: id, permission_set: 'organization_admin', organization_id: ORG });
+    }
+    await put('sys_team', { id: 't_mixed', name: 'mixed', organization_id: ORG });
+    await put('sys_team', { id: 't_gone', name: 'gone', organization_id: ORG });
+    for (const [team, user] of [['t_mixed', 'u_gone'], ['t_mixed', 'u_boss'], ['t_gone', 'u_gone']]) {
+      await put('sys_team_member', { id: `${team}_${user}`, team_id: team, user_id: user });
+    }
+    for (const [position, user] of [['mixed', 'u_gone'], ['mixed', 'u_boss'], ['gone', 'u_gone']]) {
+      await put('sys_user_position', { id: `${position}_${user}`, position, user_id: user, organization_id: ORG });
+    }
+    for (const [from, to] of [['u_away', 'u_cover'], ['u_out', 'u_gone']]) {
+      await put('sys_approval_delegation', {
+        id: `del_${from}`, delegator_id: from, delegate_id: to, organization_id: ORG,
+        valid_from: '2026-10-01T00:00:00.000Z', valid_until: '2026-11-01T00:00:00.000Z',
+      });
+    }
+    svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(NOW + count) },
+      logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
+    });
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  it('a banned manager: the request goes where it goes when there is no manager', async () => {
+    expect(await slate(MANAGER, TO_COVER, 'u_sub_none')).toEqual(['u_cover']);
+    expect(await slate(MANAGER, TO_COVER)).toEqual(['u_cover']);
+    expect(await slate(MANAGER, TO_COVER, 'u_sub_boss')).toEqual(['u_boss']);
+  });
+
+  it('a ban that has run out is no ban', async () => {
+    expect(await slate(MANAGER, TO_COVER, 'u_sub_back')).toEqual(['u_back']);
+  });
+
+  it('a delegate set for an absence still gets the request of a banned manager', async () => {
+    expect(await slate(MANAGER, {}, 'u_sub_away')).toEqual(['u_cover']);
+  });
+
+  it('a delegation to a banned person leaves the slot with whoever made it', async () => {
+    expect(await slate([{ type: 'user', value: 'u_out' }])).toEqual(['u_out']);
+  });
+
+  it.each([
+    ['user', [{ type: 'user', value: 'u_gone' }, { type: 'user', value: 'u_boss' }]],
+    ['user, by email', [{ type: 'user', value: 'u_gone@example.com' }, { type: 'user', value: 'u_boss' }]],
+    ['field', [{ type: 'field', value: 'picked' }]],
+    ['expression', [{ type: 'expression', value: 'current.picked' }]],
+    ['team', [{ type: 'team', value: 't_mixed' }]],
+    ['position', [{ type: 'position', value: 'mixed' }]],
+  ])('%s: the others named are asked, the banned person is not', async (_type, approvers) => {
+    expect(await slate(approvers)).toEqual(['u_boss']);
+  });
+
+  it.each([['team', 't_gone'], ['position', 'gone']])('a %s only a banned person is in takes the onEmptyApprovers route', async (type, value) => {
+    expect(await slate([{ type, value }], TO_COVER)).toEqual(['u_cover']);
+  });
+
+  it('a banned administrator is not on the slate a rescue opens on', async () => {
+    expect(await slate([{ type: 'position', value: 'nobody' }])).toEqual(['u_owner']);
+  });
+
+  it('a request is not handed to a banned person', async () => {
+    const row = await open([{ type: 'user', value: 'u_boss' }]);
+    await expect(svc.reassign(row.id, { actorId: 'u_owner', to: 'u_gone' }, OWNER)).rejects.toThrow(/^VALIDATION_FAILED/);
+    const { request } = await svc.reassign(row.id, { actorId: 'u_owner', to: 'u_cover' }, OWNER);
+    expect(request.pending_approvers).toEqual(['u_cover']);
+  });
+});
