@@ -6,6 +6,8 @@
  * and its cost. It no longer advises to "delete the sys_metadata row".
  */
 
+// The load reaches this package lazily; its first load is paid here, not in a case.
+import '@objectstack/lint';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ObjectStackProtocolImplementation } from './protocol.js';
