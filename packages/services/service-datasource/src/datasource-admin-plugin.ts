@@ -767,7 +767,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
               // [#39058] Named directly (epic #39050 ruling D1; the retired
               // `group_integrations` reaches the group only through
               // `renamedFrom`, which warns). 105: first after platform-objects'
-              // API Keys and OAuth Applications (100), as the epic's table lists.
+              // API Keys, OAuth Applications and Calendar Subscriptions (100).
               app: 'setup',
               group: 'group_integrations_dev',
               priority: 105,
