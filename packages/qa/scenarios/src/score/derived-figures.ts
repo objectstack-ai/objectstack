@@ -8,7 +8,7 @@
  *
  * Two readings, both computed from the recorded outputs alone:
  *   - {@link columnSums}: one numeric column added up over the rows one tool call served;
- *   - {@link supportedNumbers}: the sum or the difference of two figures already accepted, once.
+ *   - {@link supportedNumbers}: the sum or the difference of two accepted figures the reply itself writes, once.
  */
 
 import type { RunToolCall } from './scenario-run-grade.js';
@@ -59,34 +59,21 @@ function sumsOf(rows: readonly Record<string, unknown>[]): Iterable<number> {
 
 /**
  * Which of the numbers `written` (each with its readings, as the grader reads a reply) the data supports: one that is
- * in `accepted`, or is the sum or the difference of two numbers in it. `accepted` is every number the outputs carry,
- * every count of their rows and every {@link columnSums}; the operands need not stand in the reply.
+ * in `accepted` (every number the outputs carry, every count of their rows, every {@link columnSums}), or the sum or
+ * the difference of two OTHER numbers the same reply writes that are in `accepted` ("45.5 days approved and 9 pending,
+ * 54.5 in all"; "249 comments, 20 internal, so 229"). The operands must stand in the reply itself, so a derived figure
+ * is one a reader can check, never a number that merely equals the sum of two values somewhere in the outputs: over a
+ * turn that read twenty numbers, most whole numbers up to 50 do.
  *
  * The step is taken once: a figure derived here is no operand of another. A product, a ratio and a percentage support
- * nothing. Two operands are two different values, or one value the reply itself writes twice: doubling a served figure
- * is a product, and no value minus itself gives a zero. The cost: an invented figure that happens to equal such a sum
- * or difference is not caught, and the more different numbers a turn read, the more often that happens. Small counts
- * are the worst case: over a few rows with dates and record numbers, most whole numbers up to 50 are one.
+ * nothing, and a difference of two equal figures gives no zero. The cost: an invented figure that happens to equal the
+ * sum or difference of two accepted figures the reply writes is not caught.
  */
 export function supportedNumbers(written: readonly number[][], accepted: ReadonlySet<number>): boolean[] {
-  const pool = [...accepted].sort((a, b) => a - b);
-  const slack = (n: number) => 1e-6 * Math.max(1, Math.abs(n));
-  /** `pool` holds a number within `tol` of `n`, other than `not` itself. */
-  const holds = (n: number, tol: number, not?: number): boolean => {
-    let lo = 0;
-    let hi = pool.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (pool[mid]! < n - tol) lo = mid + 1;
-      else hi = mid;
-    }
-    for (let i = lo; i < pool.length && pool[i]! <= n + tol; i++) {
-      if (not === undefined || Math.abs(pool[i]! - not) > slack(not)) return true;
-    }
-    return false;
-  };
-  const twice = (n: number, at: number) =>
-    written.filter((values, i) => i !== at && values.some((v) => Math.abs(2 * v - n) <= slack(n) && holds(v, slack(v)))).length > 1;
-  const derived = (n: number) => pool.some((a) => holds(n - a, slack(n), a) || holds(a - n, slack(n), a));
-  return written.map((values, at) => values.some((n) => holds(n, slack(n)) || derived(n) || twice(n, at)));
+  const same = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+  const pool = [...accepted];
+  const operands = written.map((values) => values.filter((n) => accepted.has(n) || pool.some((a) => same(a, n))));
+  const derived = (n: number, at: number) =>
+    operands.some((as, i) => i !== at && as.some((a) => operands.some((bs, j) => j !== at && j !== i && bs.some((b) => same(a + b, n) || (!same(a, b) && same(a - b, n))))));
+  return written.map((values, at) => operands[at]!.length > 0 || values.some((n) => derived(n, at)));
 }

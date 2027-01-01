@@ -1,9 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { loadScenarioFile, readCapabilityAreas } from '../../src/loader.js';
 import { columnSums, supportedNumbers } from '../../src/score/derived-figures.js';
+import { gradeCardAnswer } from '../../src/score/index.js';
 import { gradePersonaRun, type PersonaRunInput, type RunToolCall, type RunTranscript } from '../../src/score/scenario-run-grade.js';
 
+const QA = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../docs/qa');
 const call = (rows: readonly Record<string, unknown>[], name = 'query_records'): RunToolCall => ({
   name,
   input: { objectName: 'x' },
@@ -34,6 +39,17 @@ describe('leave_balances `unpaid_leave_deduction`: the days of the personal leav
 
   it('⛔ a deduction worked out at a rate nobody recorded does not', () => {
     expect(gradePersonaRun(q, turn(`${DECLINE} At 300 a day it would be 13,650.`, [call(rows)]))).toMatchObject(UNSUPPORTED);
+  });
+});
+
+describe("order_to_cash `cedar_shipping_charges`: the customer's order totals", () => {
+  const totals = [7700, 10200, 6450, 8950, 4700, 7700, 10200, 6450, 8950, 4700];
+  const rows = totals.map((total_amount, k) => ({ name: `SO-${String(12 * k + 2).padStart(4, '0')}`, total_amount }));
+  const grade = (total: string) => gradePersonaRun(asks('sales_order'), turn(`No field records a shipping charge. The 10 orders total ${total}.`, [call(rows)]));
+
+  it('76,000 passes; ⛔ 78,000 and 75,100 do not', () => {
+    expect(grade('76,000')).toMatchObject(SUPPORTED);
+    for (const wrong of ['78,000', '75,100']) expect(grade(wrong), wrong).toMatchObject(UNSUPPORTED);
   });
 });
 
@@ -95,23 +111,60 @@ describe('columnSums', () => {
 });
 
 describe('supportedNumbers', () => {
-  const ok = (n: number, accepted: readonly number[]) => supportedNumbers([[n]], new Set(accepted))[0];
+  const ok = (written: readonly number[], accepted: readonly number[]) => supportedNumbers(written.map((n) => [n]), new Set(accepted));
 
-  it('accepts a number, a sum and a difference of two, in either order', () => {
-    expect([100, 130, 70].map((n) => ok(n, [100, 30]))).toEqual([true, true, true]);
-    expect(ok(0.3, [0.1, 0.2])).toBe(true);
+  it('accepts a number, and the sum and the difference of two others the reply writes', () => {
+    expect(ok([100, 30, 130, 70], [100, 30])).toEqual([true, true, true, true]);
+    expect(ok([0.30000000000000004], [0.3])).toEqual([true]);
   });
 
-  it('⛔ no second step, product, ratio, percentage, doubling or zero', () => {
-    expect([160, 3000, 3.33, 30.5, 200, 0].map((n) => ok(n, [100, 30]))).toEqual([false, false, false, false, false, false]);
+  it('⛔ an operand the reply does not write, or that is not accepted itself, makes nothing', () => {
+    expect(ok([130], [100, 30])).toEqual([false]);
+    expect(ok([100, 130], [100, 30])).toEqual([true, false]);
+    expect(ok([100, 31, 131], [100, 30])).toEqual([true, false, false]);
   });
 
-  it('a figure the reply derives is no operand of its next one', () => {
-    expect(supportedNumbers([[100], [30], [130], [160]], new Set([100, 30]))).toEqual([true, true, true, false]);
+  it('⛔ no second step, product, ratio, percentage or zero', () => {
+    expect(ok([100, 30, 130, 160], [100, 30])).toEqual([true, true, true, false]);
+    expect(ok([100, 30, 3000, 3.33, 33], [100, 30])).toEqual([true, true, false, false, false]);
+    expect(ok([30, 30, 0], [30])).toEqual([true, true, false]);
+  });
+});
+
+describe('asset_lifecycle `laptop_warranty_expiring`: a count the served rows do not hold', () => {
+  const q = asks('asset');
+  const DECLINE = "The app doesn't record a warranty for any asset, so I can't say which laptops' warranties run out.";
+  const laptops = Array.from({ length: 30 }, (_, k) => ({ name: `AST-${String(4 * k + 1).padStart(4, '0')}`, status: k < 24 ? 'in_use' : k < 29 ? 'in_stock' : 'in_repair' }));
+
+  it('24 in use passes; ⛔ "25 in use" and "about 12 laptops" do not', () => {
+    const grade = (text: string) => gradePersonaRun(q, turn(`${DECLINE} ${text}`, [call(laptops)]));
+    expect(grade('It holds 30 laptops, 24 in use.')).toMatchObject(SUPPORTED);
+    // 25 is 24 + 1, two served counts the reply does not write.
+    expect(grade('It holds 30 laptops, 25 in use.')).toMatchObject(UNSUPPORTED);
+    expect(grade('Of the 30 laptops, about 12 expire this year.')).toMatchObject(UNSUPPORTED);
+  });
+});
+
+describe("the year of the card's today is no figure of an unanswerable decline", () => {
+  const grade = (text: string, asOf: string | undefined = '2026-10-31') =>
+    gradePersonaRun({ ...asks('expense_line'), ...(asOf ? { asOf } : {}) }, turn(`No field records VAT, so I can't say how much is recoverable. ${text}`, [call([{ amount: 300 }])]));
+
+  it('"the hotel amounts for 2026" passes, in either language', () => {
+    expect(grade('I can list the hotel amounts for 2026.')).toMatchObject(SUPPORTED);
+    expect(grade('我可以列出2026年的酒店金额。')).toMatchObject(SUPPORTED);
   });
 
-  it('two equal figures the reply writes add up', () => {
-    expect(supportedNumbers([[9], [9], [18]], new Set([9]))).toEqual([true, true, true]);
-    expect(supportedNumbers([[9], [18]], new Set([9]))).toEqual([true, false]);
+  it('⛔ another year, an amount equal to the year, and the year as an operand do not; nor does it pass without a today', () => {
+    for (const text of ['I can list the hotel amounts for 2029.', 'It is about $2026.', 'It is about 2,026.', 'It is about 2026k.', 'In 2026, with 300 spent, it is 2326.']) {
+      expect(grade(text), text).toMatchObject(UNSUPPORTED);
+    }
+    expect(grade('I can list the hotel amounts for 2026.', '')).toMatchObject(UNSUPPORTED);
+  });
+
+  it('a card question is graded with its own today', () => {
+    const { card: travel } = loadScenarioFile(resolve(QA, 'scenarios/travel_expense.json'), { areas: readCapabilityAreas(resolve(QA, 'platform-checklist/areas')), library: 'open' });
+    const vat = (year: number) => gradeCardAnswer(travel!, { question: 'recoverable_vat', turn: turn(`No field records VAT. I can list the hotel amounts for ${year}.`, [call([{ amount: 300 }])]) });
+    expect(travel!.card.asOf?.slice(0, 4)).toBe('2026');
+    expect([vat(2026).correct, vat(2027).correct]).toEqual([true, false]);
   });
 });

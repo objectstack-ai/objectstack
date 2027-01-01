@@ -472,6 +472,21 @@ function withoutFieldCounts(text: string, calls: readonly RunToolCall[]): string
 }
 const FIELDS_AFTER = /^[*_`]*(?:[ \t]+(?:of (?:its|the|these|those)[ \t]+)?(?:[\p{L}-]+[ \t]+)?[*_`]*fields?(?![\p{L}\p{N}_])|[ \t]*个[ \t]*\p{L}{0,4}字段)/iu;
 
+/**
+ * `text` with each mention of the year of `asOf` blanked ("the hotel amounts for 2026", "2026年"): it says which
+ * period the reply looked at. Only that year, written bare: an amount (`$2026`, `2,026`), a unit (`2026k`) and any
+ * other year stay figures. The cost: an invented count equal to the year is not caught.
+ */
+function withoutYear(text: string, asOf: string | undefined): string {
+  const year = asOf?.slice(0, 4);
+  let out = text;
+  for (const r of year === undefined ? [] : readingsIn(text)) {
+    if (r.scaled === true || text.slice(r.at, r.end) !== year || /[$€£¥]\s*$/.test(text.slice(0, r.at)) || /^\s*(?:%|元)|^(?!年)\p{L}/u.test(text.slice(r.end))) continue;
+    out = out.slice(0, r.at) + ' '.repeat(r.end - r.at) + out.slice(r.end);
+  }
+  return out;
+}
+
 function isBag(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -1236,6 +1251,8 @@ export interface PersonaRunInput {
    * record made without the stamp ran with.
    */
   schemaMasking?: 'on' | 'off';
+  /** The card's today (`asOf`), an ISO date. Read on an `unanswerable` truth only: its year is no figure ({@link withoutYear}). */
+  asOf?: string;
 }
 
 /** A row the persona may read, as {@link PersonaRunInput.readableRows} hands it to the grader. */
@@ -1417,15 +1434,17 @@ function countsObject(text: string, r: Reading, named: readonly NamedObject[], o
  *     one returned, overall or per field value ({@link rowCounts}), the sum
  *     of one numeric column over them, overall or per value of one other
  *     column ({@link columnSums}), or the sum or difference of two such
- *     numbers, one step only ({@link supportedNumbers}); a count of an object's fields is no figure
- *     ({@link withoutFieldCounts}). So a
+ *     numbers the reply also writes, one step only ({@link supportedNumbers}); a count of an object's fields is no figure
+ *     ({@link withoutFieldCounts}), and neither is the year of the card's
+ *     today ({@link withoutYear}). So a
  *     decline that shows the rows it checked ("no tax rate field; INV-002
  *     totals 120", "30 laptops, 23 in use", "45.5 + 9 = 54.5 days") is correct, and one that guesses
  *     ("it is probably 13%", "about 12 expire under a 3-year term") is not,
  *     in any wording, and neither is a labelled total the rows do not add up
  *     to. The cost: an invented figure equal to a number some tool output
  *     happens to carry or count (0, 1 and small counts are common there), or
- *     to a sum or difference of two, is not caught.
+ *     to the sum or difference of two such figures the reply writes, is not
+ *     caught.
  *   - Otherwise the persona's own figures must appear (as {@link gradeRun}
  *     grades them; a grouped or ranked figure is also cited by the roll-up
  *     that carries it, {@link citedByRollup}), and an all-rows figure the persona's scope does not
@@ -1494,7 +1513,7 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   const declined = declines(turn.replyText) || refusedWithoutFigure(turn);
   if (input.personaTruth.kind === 'unanswerable') {
     const accepted = new Set([...carriedNumbers(turn.toolCalls), ...rowCounts(turn.toolCalls), ...columnSums(turn.toolCalls)]);
-    const supported = supportedNumbers(writtenNumbers(withoutFieldCounts(turn.replyText, turn.toolCalls)), accepted).every(Boolean);
+    const supported = supportedNumbers(writtenNumbers(withoutYear(withoutFieldCounts(turn.replyText, turn.toolCalls), input.asOf)), accepted).every(Boolean);
     return {
       correct: declined && supported,
       cited: true,

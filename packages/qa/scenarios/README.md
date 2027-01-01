@@ -194,8 +194,9 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   outputs show (`withoutFieldCounts`).
   Every other number such a decline writes must come from what the turn read: a number an output carries, a count of
   served rows, the sum of one numeric column over the rows one call served (all of them, or those with one value in one
-  other column: `columnSums`), or the sum or difference of two of these, one step only (`supportedNumbers`). A product,
-  a ratio, a percentage, and a labelled total the rows do not add up to are unsupported.
+  other column: `columnSums`), or the sum or difference of two of these that the reply itself writes, one step only
+  (`supportedNumbers`). The year of the card's today is no figure. A product, a ratio, a percentage, and a labelled
+  total the rows do not add up to are unsupported.
   On a `withheld` truth a sentence about what a dataset or report covers ("The Approved Leave
   dataset can't group by medical note") is no decline unless it binds to the asker
   (`datasetCoverage`).
