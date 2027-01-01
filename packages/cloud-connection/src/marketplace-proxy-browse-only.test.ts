@@ -495,10 +495,54 @@ describe('catalog list — the verdict on each row (`latest_version.protocol_che
         }
     });
 
-    it('a refusal of the catalog, and any path but the list, are served as they came', async () => {
-        const detail = await (await server())('', { path: `${LIST}/refused` });
-        expect(await detail.text()).toBe(sourceBody);
-        expect(detail.headers.get('etag')).toBe(ETAG);
+    it.each(WAYS.filter(([xCache]) => xCache !== 'PUBLIC-R2-FILTERED').map(([xCache]) => xCache))(
+        '%s: one package is marked as its row is, and so is each of its versions', async (way) => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            const versions = CASES.map(([id, latest]) => (latest && typeof latest === 'object' ? { ...latest, id } : latest));
+            sourceBody = JSON.stringify({ success: true, data: { package: { id: 'refused', latest_version: CASES[0][1] }, versions } });
+            const ask = await server({ publicBase: way === 'PUBLIC-R2' ? PUBLIC_BASE : '', cacheDisabled: way === 'BYPASS' });
+            const read = () => ask('', { path: `${LIST}/refused` });
+            if (way === 'HIT' || way === 'REVALIDATED') await read();
+            if (way === 'REVALIDATED') vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+            const res = await read();
+            expect(res.headers.get('x-cache')).toBe(way);
+            expect(res.headers.get('etag')).toBeNull();
+            const { data }: any = await res.json();
+            expect(data.package.latest_version.protocol_check).toEqual(REFUSED);
+            const judged = CASES.filter(([, latest]) => latest && typeof latest === 'object');
+            expect(Object.fromEntries(data.versions.filter((v: any) => v?.id).map((v: any) => [v.id, v.protocol_check])))
+                .toEqual(Object.fromEntries(judged.map(([id, , verdict]) => [id, verdict])));
+        },
+    );
+
+    it.each(['', PUBLIC_BASE])('one package, asked by a caller that holds the source etag, gives the new verdict after an upgrade (public base %j)', async (publicBase) => {
+        const ahead = version({ protocol: `^${MAJOR + 1}` });
+        sourceBody = JSON.stringify({ success: true, data: { package: { id: 'ahead', latest_version: ahead }, versions: [ahead] } });
+        const ask = await server({ publicBase });
+        const read = async () => {
+            const res = await ask('?lang=en', { path: `${LIST}/ahead`, headers: { 'if-none-match': ETAG } });
+            expect(res.status).toBe(200);
+            const { data }: any = await res.json();
+            return [data.package.latest_version.protocol_check, data.versions[0].protocol_check];
+        };
+        expect(await read()).toEqual([REFUSED, REFUSED]);
+        serverProtocol = `${MAJOR + 1}.0.0`;
+        expect(await read()).toEqual([FITS, FITS]);
+    });
+
+    it('one package with nothing to judge is served byte for byte, and a HEAD with no body', async () => {
+        sourceBody = '{"success": true, "data": {"package": {"id": "a", "latest_version": {"version": "1.0.0"}}, "versions": []}}';
+        const ask = await server();
+        const res = await ask('', { path: `${LIST}/a` });
+        expect(await res.text()).toBe(sourceBody);
+        expect(res.headers.get('etag')).toBe(ETAG);
+        expect(await (await ask('', { path: `${LIST}/a`, method: 'HEAD' })).text()).toBe('');
+    });
+
+    it('a refusal of the catalog, and any path under one package, are served as they came', async () => {
+        const under = await (await server())('', { path: `${LIST}/refused/readme` });
+        expect(await under.text()).toBe(sourceBody);
+        expect(under.headers.get('etag')).toBe(ETAG);
 
         vi.stubGlobal('fetch', vi.fn(async () => new Response(sourceBody, { status: 503 })));
         const refusal = await (await server())();
