@@ -57,6 +57,7 @@ export const WALKED_TYPE_STACK_KEYS = {
   hook: 'hooks',
   position: 'positions',
   permission: 'permissions',
+  capability: 'capabilities',
   queue: 'queues',
   knowledge_source: 'knowledgeSources',
   book: 'books',

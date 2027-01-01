@@ -199,6 +199,7 @@ const STORE: Record<string, any[]> = {
     ai_context: [{ name: 'lead_brief', label: 'Lead brief', object: 'lead' }, { name: 'case_brief', label: 'Case brief', object: 'case' }],
     assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
     data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
+    capability: [{ name: 'crm.export', label: 'Export customer data', scope: 'org' }],
     knowledge_source: [{ name: 'lead_notes', label: 'Lead notes', source: { kind: 'object', object: 'lead', content: ['notes'] } }],
     object_extension: [
         { name: 'lead_ext', extend: 'lead', fields: {} }, { name: 'case_ext', extend: 'case', fields: {} },
@@ -299,6 +300,8 @@ const BUNDLE: Record<string, any> = {
         books: { help_center: { label: '帮助中心', groups: { start: { label: '开始' } } } },
         // A named import mapping's label.
         mappings: { lead_feed: { label: '线索导入' } },
+        // [#47663] A capability's label; its dotted name is one key.
+        capabilities: { 'crm.export': { label: '导出客户数据' } },
         // [#47437] A knowledge source's label.
         knowledgeSources: { lead_notes: { label: '线索备注' } },
         // A form's label (ADR-0159).
@@ -1131,6 +1134,7 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/page/home', '/meta/action/close_case', '/meta/dataset/pipeline', '/meta/picklist/industry', '/meta/flow/on_lead', '/meta/api/crm_served',
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
     '/meta/queue/intake', '/meta/queues/intake',
+    '/meta/capability/crm.export', '/meta/capabilities/crm.export',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
     '/meta/knowledge_source/lead_notes', '/meta/knowledge_sources/lead_notes',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
@@ -1296,6 +1300,7 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
         expect((await read('/meta/report/opps_by_stage', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('各阶段商机');
         expect((await read('/meta/book/help_center', {}, { 'accept-language': 'zh-CN' })).item?.groups?.[0]?.label).toBe('开始');
         expect((await read('/meta/mapping/lead_feed', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('线索导入');
+        expect((await read('/meta/capability/crm.export', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('导出客户数据');
         expect((await read('/meta/knowledge_source/lead_notes', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('线索备注');
         expect((await read('/meta/form/lead.web_intake', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('网页登记');
         const zhDoc = await read('/meta/doc/crm_intro', { locale: 'zh-CN' });

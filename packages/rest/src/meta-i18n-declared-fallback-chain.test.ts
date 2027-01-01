@@ -637,3 +637,42 @@ describe('#36466 §7 — /meta negotiates the request tag against the held local
         expect(labels(fr.body.item)).toEqual(CHINESE);
     });
 });
+
+// ---------------------------------------------------------------------------
+// #47663 — a capability an app declares, read in a declared regional tag
+// ---------------------------------------------------------------------------
+
+describe('#47663 — a capability label follows a regional tag as every other item does (#47593)', () => {
+    const CAPABILITY = {
+        name: 'billing.refund', label: 'Refund Payments', description: 'Send money back', scope: 'org',
+        _packageId: 'com.acme.billing',
+    };
+    /** The project declares `en` and `de-DE`; the service also holds a plain `de` it does not report. */
+    const regional = (bundles: Record<string, any>) => ({
+        ...i18nFor({ bundles: { en: {}, 'de-DE': bundles['de-DE'] ?? {} }, defaultLocale: 'en', fallbackLocale: 'en' }),
+        getTranslations: (locale: string) => bundles[locale] ?? {},
+        // The owning package declares no `i18n` of its own.
+        getPackageSourceLocale: () => undefined,
+    });
+    const named = (label: string) => ({ capabilities: { 'billing.refund': { label } } });
+    const rest = (bundles: Record<string, any>) => makeRest(regional(bundles), { capability: CAPABILITY });
+
+    it('the text under the declared regional tag answers the tag and its language, list and item', async () => {
+        for (const locale of ['de-DE', 'de']) {
+            const server = rest({ 'de-DE': named('Zahlungen erstatten') });
+            const item = await readItem(server, 'capability', 'billing.refund', locale);
+            expect(item, locale).toMatchObject({ label: 'Zahlungen erstatten', description: 'Send money back' });
+            expect((await readList(server, 'capability', locale))[0].label, locale).toBe('Zahlungen erstatten');
+        }
+    });
+
+    it('a text held under the plain language fills in where the regional tag has none', async () => {
+        const item = await readItem(rest({ de: named('Erstatten') }), 'capability', 'billing.refund', 'de-DE');
+        expect(item.label).toBe('Erstatten');
+    });
+
+    it('a reader of another language keeps the authored label', async () => {
+        const item = await readItem(rest({ 'de-DE': named('Zahlungen erstatten') }), 'capability', 'billing.refund', 'fr');
+        expect(item.label).toBe('Refund Payments');
+    });
+});
