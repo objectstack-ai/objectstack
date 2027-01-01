@@ -28,6 +28,8 @@
  *                   `invalid_type`, never stringified (#29133, #29645); a number or
  *                   a boolean is judged, and stored, as its string reading
  *                   (#29241). Then, on that string:
+ *    - the NUL character (U+0000) is `invalid_format`: PostgreSQL text cannot
+ *                   hold it, so it is refused on every database
  *    - `maxLength` / `minLength`
  *    - `valueDomain`  a declared standard domain's membership, judged by the
  *                   spec's shared `isValueDomainMember` — the WRITTEN value
@@ -1562,6 +1564,16 @@ function validateOne(
     }
     if (shapeOnly) return null;
     const s = typeof value === 'string' ? value : String(value);
+    // PostgreSQL text cannot hold this one character; SQLite and MySQL stored it.
+    // Refused here, one value is one answer everywhere. A field the platform
+    // fills itself (`readonly`) returned above.
+    if (s.includes('\u0000')) {
+      return fail(
+        'invalid_format',
+        { type: t, detail: 'it holds the NUL character (U+0000), which the database cannot store; remove it' },
+        'invalid_value_shape',
+      );
+    }
     if (def.maxLength !== undefined && s.length > def.maxLength) {
       return fail('max_length', { maxLength: def.maxLength, actual: s.length });
     }
