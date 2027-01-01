@@ -182,8 +182,9 @@ export type CapabilityLabelTranslate = (key: string, options?: Record<string, un
  * this picker, the permission-set editor's system-functions tab and the position
  * page's capability list. A
  * curated platform capability reads `capability.label.<name>` from the locale
- * pack; a package- or admin-declared one keeps the label its registry
- * declaration carries, and a name the registry does not serve reads as itself.
+ * pack; a package- or admin-declared one keeps the label the registry serves,
+ * which is the reader's language when its app translates it (objectstack#47663),
+ * and a name the registry does not serve reads as itself.
  *
  * One resolver, so the three surfaces cannot disagree on what a capability is
  * called; ⛔ never restate the key-building or the curated set at a call site.

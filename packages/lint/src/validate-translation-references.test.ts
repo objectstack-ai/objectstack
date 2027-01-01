@@ -5516,6 +5516,33 @@ describe('validateTranslationReferences — declared queues', () => {
   });
 });
 
+describe('validateTranslationReferences — capabilities', () => {
+  const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    capabilities: [{ name: 'billing.refund', label: 'Refund Payments' }],
+    ...extra,
+    translations: [{ zh: data }],
+  });
+
+  it('a declared name is clean, in this package or a sibling of the artifact', () => {
+    expect(validateTranslationReferences(stack({ capabilities: { 'billing.refund': { label: '退款' } } }))).toEqual([]);
+    expect(validateTranslationReferences(stack(
+      { capabilities: { 'stock.adjust': { label: '调整库存' } } },
+      { packages: [{ manifest: { capabilities: [{ name: 'stock.adjust', label: 'Adjust Stock' }] } }] },
+    ))).toEqual([]);
+  });
+
+  it('refuses a name no package declares, and one of the platform\'s own', () => {
+    const findings = validateTranslationReferences(stack({
+      capabilities: { 'billing.refnud': { label: 'x' }, manage_users: { label: 'x' } },
+    }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.capabilities.billing.refnud'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.capabilities.manage_users'],
+    ]);
+    expect(findings[0].message).toContain('Did you mean "billing.refund"?');
+  });
+});
+
 describe('validateTranslationReferences — knowledge sources', () => {
   const stack = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
     knowledgeSources: [{ name: 'kb_articles', label: 'Help articles' }],

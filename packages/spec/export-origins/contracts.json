@@ -433,6 +433,7 @@
     "RenderTemplateInput": "src/contracts/email-service.ts#RenderTemplateInput (interface)",
     "RenderTemplateResult": "src/contracts/email-service.ts#RenderTemplateResult (interface)",
     "RenderedTemplateVersion": "src/contracts/email-service.ts#RenderedTemplateVersion (interface)",
+    "RequestIdOptions": "src/contracts/http-server.ts#RequestIdOptions (interface)",
     "ResolveDependenciesInput": "src/contracts/package-service.ts#ResolveDependenciesInput (interface)",
     "ResolveShareLinkResult": "src/contracts/share-link-service.ts#ResolveShareLinkResult (interface)",
     "ResolvedQueue": "src/contracts/ownership-queue-service.ts#ResolvedQueue (interface)",

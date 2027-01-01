@@ -52,7 +52,7 @@ import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 // route's generic text on the wire, the caught error with its stack in the
 // fault log. The authored `SETTINGS_CRYPTO_UNAVAILABLE` refusal and the
 // authorization-store outage relay keep their own text on `sendError`.
-import { sendOk, sendError, sendServerFault } from '@objectstack/types';
+import { sendOk, sendError, sendServerFault, describeFaultRequest } from '@objectstack/types';
 import { SettingsService } from './settings-service.js';
 // #7522 — the REST boundary is where an encrypted setting stops being cleartext.
 // The service decrypts on purpose (in-process plugins need the real secret);
@@ -131,7 +131,7 @@ const defaultContext = (_req: IHttpRequest): SettingsContext => ({ enforced: tru
  */
 interface SettingsFamilyRoute {
   serve(req: IHttpRequest, res: IHttpResponse, ctx: SettingsContext): Promise<void>;
-  refuse(res: IHttpResponse, err: any): void;
+  refuse(res: IHttpResponse, err: any, req: IHttpRequest): void;
 }
 
 /**
@@ -296,7 +296,7 @@ export function registerSettingsRoutes(
           sendError(res, SETTINGS_CLOUD_MANAGED_STATUS, SETTINGS_CLOUD_MANAGED_CODE, err.message, { details: err.details });
           return;
         }
-        route.refuse(res, err);
+        route.refuse(res, err, req);
       }
     }) satisfies RouteHandler);
   };
@@ -308,11 +308,11 @@ export function registerSettingsRoutes(
       // [#33891] A hosted caller is not offered what the platform manages.
       sendOk(res, { manifests: projectManifestList(manifests) });
     },
-    refuse(res, err) {
+    refuse(res, err, req) {
       if (err instanceof SettingsForbiddenError) {
         sendError(res, 403, 'SETTINGS_FORBIDDEN', err.message, { details: { namespace: err.namespace } });
       } else {
-        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Failed to list manifests', err);
+        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Failed to list manifests', err, describeFaultRequest(req));
       }
     },
   });
@@ -352,13 +352,13 @@ export function registerSettingsRoutes(
         ...(live ? { live: projectKeyed(ns, live) } : {}),
       });
     },
-    refuse(res, err) {
+    refuse(res, err, req) {
       if (err instanceof SettingsForbiddenError) {
         sendError(res, 403, 'SETTINGS_FORBIDDEN', err.message, { details: { namespace: err.namespace } });
       } else if (err instanceof UnknownNamespaceError) {
         sendError(res, 404, 'UNKNOWN_NAMESPACE', err.message);
       } else {
-        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Failed to read namespace', err);
+        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Failed to read namespace', err, describeFaultRequest(req));
       }
     },
   });
@@ -422,7 +422,7 @@ export function registerSettingsRoutes(
       // have set). Same boundary, same redaction.
       sendOk(res, { values: redactSecretValues(result, secretKeys) });
     },
-    refuse(res, err) {
+    refuse(res, err, req) {
       if (err instanceof SettingsForbiddenError) {
         sendError(res, 403, 'SETTINGS_FORBIDDEN', err.message, { details: { namespace: err.namespace } });
       } else if (err instanceof SettingsLockedError) {
@@ -459,7 +459,7 @@ export function registerSettingsRoutes(
           details: { namespace: err.namespace, key: err.key },
         });
       } else {
-        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Failed to write namespace', err);
+        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Failed to write namespace', err, describeFaultRequest(req));
       }
     },
   });
@@ -488,13 +488,13 @@ export function registerSettingsRoutes(
         });
       }
     },
-    refuse(res, err) {
+    refuse(res, err, req) {
       if (err instanceof SettingsForbiddenError) {
         sendError(res, 403, 'SETTINGS_FORBIDDEN', err.message, { details: { namespace: err.namespace } });
       } else if (err instanceof UnknownNamespaceError) {
         sendError(res, 404, 'UNKNOWN_NAMESPACE', err.message);
       } else {
-        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Action failed', err);
+        sendServerFault(res, 500, 'INTERNAL_ERROR', 'Action failed', err, describeFaultRequest(req));
       }
     },
   });
@@ -533,11 +533,11 @@ export function registerSettingsRoutes(
     return false;
   };
   /** The family's arm for a refusal the context resolver raised, then the route's fault tail. */
-  const refuseNotice = (message: string) => (res: IHttpResponse, err: any): void => {
+  const refuseNotice = (message: string) => (res: IHttpResponse, err: any, req: IHttpRequest): void => {
     if (err instanceof SettingsForbiddenError) {
       sendError(res, 403, 'SETTINGS_FORBIDDEN', err.message, { details: { namespace: err.namespace } });
     } else {
-      sendServerFault(res, 500, 'INTERNAL_ERROR', message, err);
+      sendServerFault(res, 500, 'INTERNAL_ERROR', message, err, describeFaultRequest(req));
     }
   };
 

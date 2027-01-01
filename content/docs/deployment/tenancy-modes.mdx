@@ -81,9 +81,10 @@ the memberships stay as they are; no migration runs. What changes:
   names it. See [the acting organization](/docs/automation/flows#the-acting-organization).
 - **An API key must carry an organization.** One minted with none is refused; mint
   a new one while working in the organization it should reach.
-- **An approver from another organization is refused.** Take `organization` off the
-  approvers of each approval node and name approvers of the request's own
-  organization.
+- **An approver from another organization is refused.** The approval
+  step fails when it looks up that approver. Take `organization` off the approvers of each approval node and name
+  approvers of the request's own organization
+  ([how](/docs/automation/approvals#cross-org-approvers)).
 - **A link to another organization's record stops working.** See
   [below](#links-between-organizations).
 - **An app's installation-wide unique constraints become a question.** One
