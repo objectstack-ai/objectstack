@@ -24,7 +24,9 @@
  *  - An item whose package declares `i18n` is read in the declared languages
  *    alone: a translation it ships in a language it left out is not served.
  *  - Every other item, the platform's own included, is read in the reader's
- *    platform language too.
+ *    platform language too. Where the project declares a regional spelling of it
+ *    (`de-DE` read by `de`, #47593), the project's names come first and the
+ *    platform's fill in the ones it does not give.
  *
  * ⛔ No translator lives here and no key is spelled here: the lookup is
  * `@objectstack/spec/system`'s (`translateObject` and its siblings), the
@@ -42,6 +44,7 @@ import {
   registeredItemOwnerPackageId,
   resolveLocaleAmong,
   type ItemTranslationI18n,
+  type PlatformLocaleTag,
   type ResolveOptions,
   type TranslateDocumentOptions,
   type TranslationBundle,
@@ -93,6 +96,35 @@ function offeredMatch(available: unknown, requested: string): string | undefined
 function namesAnotherLanguage(requested: string, matched: string): boolean {
   const tag = platformLocaleTagOf(requested);
   return tag !== undefined && platformLocaleTagOf(matched) !== tag;
+}
+
+/**
+ * The platform language `code` is a spelling of: what the locale table says,
+ * and for a code it does not list (`de-DE`, `en-GB`) the tag it extends, then
+ * the locale ladder's answer. The extended tag comes first because the ladder
+ * compares the base language alone and would call `zh-Hant-US` Simplified.
+ */
+function platformLanguageOf(code: string): PlatformLocaleTag | undefined {
+  const folded = code.toLowerCase();
+  return platformLocaleTagOf(code)
+    ?? PLATFORM_LOCALE_TAGS.find((tag) => folded.startsWith(`${tag.toLowerCase()}-`))
+    ?? platformLocaleTagOf(resolveLocaleAmong(code, PLATFORM_LOCALE_TAGS));
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `over` laid on `under`, key by key; neither is changed. An empty text in
+ * `over` is a name nobody gave, so the one under it stays.
+ */
+function laidOver(under: unknown, over: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = isRecord(under) ? { ...under } : {};
+  for (const [key, value] of Object.entries(over)) {
+    if (value === '' || value === undefined) continue;
+    out[key] = isRecord(value) ? laidOver(out[key], value) : value;
+  }
+  return out;
 }
 
 /**
@@ -167,12 +199,12 @@ export function readerTextLocale(
   const declared = matched ?? requested;
   if (matched !== undefined && !namesAnotherLanguage(requested, matched)) return declared;
   if (ownerPackageId && !readsOwnLanguageOnly(i18n, ownerPackageId)) return declared;
-  const tag = resolveLocaleAmong(requested, PLATFORM_LOCALE_TAGS);
+  const tag = platformLanguageOf(requested);
   if (tag === undefined || typeof i18n?.getTranslations !== 'function') return declared;
   try {
     // A regional spelling the platform table does not list (`en-GB` read by
     // `en`) is the reader's own language: the project's words come first.
-    if (matched !== undefined && resolveLocaleAmong(matched, PLATFORM_LOCALE_TAGS) === tag
+    if (matched !== undefined && platformLanguageOf(matched) === tag
       && holdsText(i18n.getTranslations(matched), key)) return matched;
     return holdsText(i18n.getTranslations(tag), key) ? tag : declared;
   } catch {
@@ -198,7 +230,9 @@ export function readerText<Params>(
 
 /**
  * Every language the service reports, keyed by locale, and the same table with
- * the reader's platform language added. `undefined` when the service reports no
+ * the reader's platform language added. Where the declared language the reader
+ * matches is a regional spelling of it, both read one table: the project's
+ * names over the platform's. `undefined` when the service reports no
  * language, holds no translation, or cannot hand them over.
  *
  * ⛔ A service that throws is the caller's to survive, and to report where it
@@ -219,10 +253,25 @@ export function readerTranslationTables(
     if (data && typeof data === 'object') declared[code] = data;
   }
   let platform = declared;
-  const tag = requested === undefined ? undefined : resolveLocaleAmong(requested, PLATFORM_LOCALE_TAGS);
-  if (tag !== undefined && !locales.some((code) => platformLocaleTagOf(code) === tag)) {
-    const data = i18n.getTranslations(tag);
-    if (data && typeof data === 'object' && Object.keys(data).length > 0) platform = { ...declared, [tag]: data };
+  const tag = requested === undefined ? undefined : platformLanguageOf(requested);
+  if (requested !== undefined && tag !== undefined) {
+    const listed = locales.some((code) => platformLocaleTagOf(code) === tag);
+    const matched = resolveLocaleAmong(requested, locales);
+    const regional = matched !== undefined && platformLocaleTagOf(matched) === undefined && platformLanguageOf(matched) === tag
+      ? matched
+      : undefined;
+    if (!listed || regional !== undefined) {
+      const held = i18n.getTranslations(tag);
+      const own = regional === undefined ? undefined : declared[regional];
+      const data = isRecord(own) ? laidOver(held, own) : held;
+      if (isRecord(data) && Object.keys(data).length > 0) {
+        platform = {
+          ...declared,
+          ...(regional !== undefined ? { [regional]: data } : {}),
+          ...(listed ? {} : { [tag]: data }),
+        };
+      }
+    }
   }
   return Object.keys(platform).length > 0
     ? { declared: declared as TranslationBundle, platform: platform as TranslationBundle }
