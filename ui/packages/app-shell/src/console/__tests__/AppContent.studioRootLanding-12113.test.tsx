@@ -33,7 +33,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-router-dom';
 
 // AGENTS.md §测试纪律 — the lazy page modules are stubbed so no unbounded
@@ -278,6 +278,6 @@ describe('AppContent: an entry that names a value which does not exist is no lan
       },
     ];
     renderConsoleAt('/apps/desk');
-    expect(await screen.findByTestId('component-nav-view')).toHaveTextContent('developer:api-console');
+    await waitFor(() => expect(screen.getByTestId('component-nav-view')).toHaveTextContent('developer:api-console'));
   });
 });

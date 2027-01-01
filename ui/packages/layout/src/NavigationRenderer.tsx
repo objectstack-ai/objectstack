@@ -1890,6 +1890,7 @@ interface NavRowProps {
   locale?: string;
   t?: NavigationRendererProps['t'];
   templateContext?: NavTemplateContext;
+  describeUnknownName?: NavigationRendererProps['describeUnknownName'];
 }
 
 /**

@@ -10,7 +10,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { NavigationItem } from '@object-ui/types';
 import { SidebarProvider, useSidebar } from '@object-ui/components';
@@ -68,7 +68,7 @@ describe('an entry that names a value which does not exist (objectstack#47788)',
     expect(button).toHaveAccessibleDescription(SENTENCE);
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.focus(button);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(SENTENCE);
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(SENTENCE));
   });
 
   it('phone: the reason stands under the row, with no tooltip to ask for', () => {
