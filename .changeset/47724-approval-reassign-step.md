@@ -15,5 +15,5 @@ The approvers of a request are fixed when it opens, so a record that named anoth
 - Keys: `to` (required), `from`, `objectName` with `recordId`, and `comment`. Each but `objectName` takes a text or a CEL value envelope. A key the step does not declare is refused when the flow is published.
 - Output: `{ reassigned: true, requestId }`, or `{ reassigned: false, reason }` with `no_pending_request`, `from_not_waiting` or `same_approver`. A `from` that is no longer waiting replaces nobody.
 - With several people waiting and no `from`, the step fails and asks for it. Whatever the Reassign action refuses fails the step too, and a `fault` edge can take it.
-- The step acts as the run does: `runAs: 'system'` moves any place, `runAs: 'user'` only what that person may move. A scheduled or other user-less flow with this step must declare `runAs: 'system'`, which `flow-runas-unscoped` checks.
+- The step acts as the run does: it moves a request only where the run itself can reach it. There `runAs: 'system'` moves any place, `runAs: 'user'` only what that person may move. A scheduled or other user-less flow with this step must declare `runAs: 'system'`, which `flow-runas-unscoped` checks.
 - A restriction profile can list `approval_reassign` in `allowedFlowNodeTypes`. A dry run reports the hand-over and makes none.

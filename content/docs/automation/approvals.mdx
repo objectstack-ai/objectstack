@@ -1586,7 +1586,7 @@ in both cases. A later step reads `vars.hand_over.reassigned`. The reasons are:
 
 | `reason` | |
 | :--- | :--- |
-| `no_pending_request` | No request on that record waits for a decision, or none that the run may read. |
+| `no_pending_request` | No request on that record waits for a decision, or none that the run can reach. |
 | `from_not_waiting` | `from` has no value, or the person it names is not waiting on the request. Nobody is replaced. |
 | `same_approver` | `to` already holds that place. |
 
@@ -1596,10 +1596,12 @@ action refuses them, or somebody the approval step
 [excludes](#people-who-may-not-approve). Add a `fault` edge if the flow should go
 on.
 
-**Who may move what.** The step acts as the run does. With `runAs: 'system'` it
-moves any place. With `runAs: 'user'` it may do what that person may do with the
-*Reassign* action: an approver moves their own place, an administrator any place,
-and anybody else who can read the request is refused.
+**Who may move what.** The step acts as the run does, and moves a request only
+where the run itself can reach it. With `runAs: 'system'` it moves any place on
+such a request. A run started for a person stays within that person's
+organization, as its data steps do. With `runAs: 'user'` it may do what that
+person may do with the *Reassign* action: an approver moves their own place, an
+administrator any place, and anybody else who can read the request is refused.
 
 Before you use it:
 

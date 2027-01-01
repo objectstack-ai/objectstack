@@ -8,7 +8,7 @@
  * It evaluates its config in the run's scope and calls
  * `ApprovalService.reassignWaiting` as the identity the run's data steps act
  * under, so it may do what that identity may do at the *Reassign* door and no
- * more: a `runAs: 'system'` run moves any place, a `runAs: 'user'` run what
+ * more: a `runAs: 'system'` run moves any place on a request it can reach, a `runAs: 'user'` run what
  * that user may move. It never pauses the run.
  *
  * Output: `{ reassigned: true, requestId }`, or `{ reassigned: false, reason }`

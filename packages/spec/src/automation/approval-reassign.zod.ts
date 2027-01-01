@@ -29,7 +29,7 @@ export const APPROVAL_REASSIGN_NODE_TYPE = 'approval_reassign' as const;
  * nothing for any other reason failed.
  *
  *  - `no_pending_request`: no request of that record waits for a decision, or
- *    none that the run may read;
+ *    none that the run can reach;
  *  - `from_not_waiting`: `from` has no value, or whom it names is not (or no
  *    longer) waiting on the request;
  *  - `same_approver`: `to` is who already holds the slot.
