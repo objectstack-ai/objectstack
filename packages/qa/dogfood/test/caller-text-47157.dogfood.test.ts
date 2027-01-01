@@ -9,7 +9,8 @@
 //   - a caller whose language has no translation gets the declared sentence in
 //     every part of one answer: the refusal, the outcome frame and its hole;
 //   - a request that names no language, and a write nobody asked for;
-//   - what a run somebody else continued shows today (an approval).
+//   - what a run somebody else continues answers them (#47181): an approval, and
+//     the next screen of a wizard.
 //
 // The organization's language is zh-CN, from the app's `i18n.defaultLocale`.
 
@@ -67,6 +68,17 @@ const FLOWS = [
       { id: 'e3', source: 'review', target: 'end', label: 'reject' }, { id: 'e4', source: 'land', target: 'end' },
     ],
   },
+  {
+    name: 'lx_wizard', label: 'Wizard', description: 'Two screens, then a log line the hook refuses.', type: 'screen', status: 'active', runAs: 'system',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'one', type: 'screen', label: 'One', config: { title: 'First step', waitForInput: true } },
+      { id: 'two', type: 'screen', label: 'Two', config: { title: 'Second step', waitForInput: true } },
+      { id: 'land', type: 'create_record', label: 'Land', config: { objectName: LOG, fields: { name: 'stop' } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [['start', 'one'], ['one', 'two'], ['two', 'land'], ['land', 'end']].map(([source, target]) => ({ id: `${source}_${target}`, source, target })),
+  },
 ].map((flow) => defineFlow(flow as never));
 
 const app = defineStack({
@@ -102,6 +114,7 @@ const app = defineStack({
   translations: [{
     'zh-CN': {
       hooks: { lx_order_banner: { texts: said('逾期 {{ amount }}。', '').texts }, lx_log_guard: said('逾期 {{ amount }}。', '已经确认。') },
+      flows: { lx_wizard: { screens: { one: { title: '第一步' }, two: { title: '第二步' } } } },
       objects: { [ORDER]: { label: '订单', _actions: { lx_look: { ...said('逾期 {{ amount }}。', '已经确认。'), outcomeMessages: { late: '付款已迟：{{ result.shown }}' } } } } },
     },
   }],
@@ -190,23 +203,34 @@ describe('#47157: a text marked for the caller is shown in the language of the p
     expect(await ql.findOne(LOG, { where: { id }, ...SYS })).toMatchObject({ shown: ZH, locale: 'undefined' });
   });
 
-  // Today's answer: a run keeps the language of the person who STARTED it, and
-  // whoever continues it brings none. A refusal behaved so before #47157. #47181 is
-  // the card that changes it; this pin moves with it.
-  it.each([['zh-CN', 'en', ZH, '已经确认。'], ['en', 'zh-CN', EN, 'Already confirmed.']])(
-    'a step after an approval is in the starter\'s language (%s), not the approver\'s (%s) (#47181)', async (starter, approver, shown, refusal) => {
+  // The person who reads the answer gets it in their language: the steps a
+  // decision runs answer the approver, whoever started the flow.
+  it.each([['zh-CN', 'en', ZH, EN, 'Already confirmed.'], ['en', 'zh-CN', EN, ZH, '已经确认。']])(
+    'started in %s and approved in %s: the step after the approval answers in the approver\'s language (#47181)', async (starter, approver, opened, shown, refusal) => {
       const decide = async (name: string) => {
         const { id } = await ql.insert(ORDER, { name }, SYS);
         const started = await call('starter', starter, 'POST', '/automation/lx_follow/trigger', { params: { orders: [{ id }] } });
         expect(started.json?.data?.status, started.raw).toBe('paused');
         const [request] = await ql.find('sys_approval_request', { where: { record_id: id }, ...SYS });
         // The request keeps the record as the starter was shown it.
-        expect(JSON.parse(request.payload_json)).toMatchObject({ shown, stored: ZH });
+        expect(JSON.parse(request.payload_json)).toMatchObject({ shown: opened, stored: ZH });
         return call('approver', approver, 'POST', `/approvals/requests/${request.id}/approve`, { comment: 'ok' });
       };
       const name = `after-${starter}`;
       expect((await decide(name)).status).toBe(200);
-      expect(await ql.findOne(LOG, { where: { name }, ...SYS })).toMatchObject({ shown, locale: starter });
+      expect(await ql.findOne(LOG, { where: { name }, ...SYS })).toMatchObject({ shown, locale: approver });
       expect((await decide('stop')).json).toMatchObject({ code: 'RESUME_FAILED', userMessage: refusal });
+    });
+
+  // The answer is in the sender's language; the run keeps the starter's, which
+  // is what anybody who opens the waiting screen reads.
+  it.each([['zh-CN', 'en', '第一步', '第二步', 'Second step', 'Already confirmed.'], ['en', 'zh-CN', 'First step', 'Second step', '第二步', '已经确认。']])(
+    'a wizard started in %s and continued in %s answers in the language of each request, and keeps the starter\'s (#47181)', async (starter, sender, first, kept, answered, refusal) => {
+      const started = await call('starter', starter, 'POST', '/automation/lx_wizard/trigger', {});
+      expect(started.json?.data, started.raw).toMatchObject({ status: 'paused', screen: { title: first } });
+      const run = `/automation/lx_wizard/runs/${started.json.data.runId}`;
+      expect((await call('starter', sender, 'POST', `${run}/resume`, {})).json?.data).toMatchObject({ status: 'paused', screen: { nodeId: 'two', title: answered } });
+      expect((await call('starter', sender, 'GET', `${run}/screen`)).raw).toContain(kept);
+      expect((await call('starter', sender, 'POST', `${run}/resume`, {})).raw).toContain(refusal);
     });
 });

@@ -111,6 +111,12 @@ export interface ApprovalResumeSurface {
     /** The pause the signal answers (`ResumeSignal.correlation`): the engine takes no other. */
     correlation?: string;
     /**
+     * The language of the person whose request sends this resume
+     * (`ResumeSignal.locale`, `resume-sender.ts`): what the steps it runs
+     * answer is in it. Absent when nobody waits for the answer.
+     */
+    locale?: string;
+    /**
      * The person whose approve / reject decision this resume carries
      * (`ResumeSignal.resumedBy`, ruling A on `FlowSchema.runAs`): the same
      * person the verdict mirror writes as ({@link actingUserId}). The engine

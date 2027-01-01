@@ -2740,8 +2740,9 @@ export class AutomationEngine implements IAutomationService {
      * locale on the run (a record-change or schedule trigger, code calling
      * `execute` directly), no service, no entry (`t()` echoes the key on a
      * miss; an empty skeleton slot reads as none), or a service that throws. A
-     * resumed leg renders in the locale the run was STARTED in — the context is
-     * persisted with the suspended run and a resume carries none of its own.
+     * resumed leg renders in the locale of whoever resumed it
+     * (`ResumeSignal.locale`), and in the one the run was STARTED in when the
+     * resume names none (a timer): the run keeps its own (`./answer-language.ts`).
      *
      * A translation is a text slot like the template it translates: the
      * single-brace `{token}` is refused at every door that reads the bundle

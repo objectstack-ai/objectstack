@@ -213,12 +213,15 @@ export interface AutomationContext {
      * (`flowScreenCopyKey`, #22507). With no locale, or no translation, the
      * authored template renders.
      *
-     * It lives as long as the run: it is persisted with a suspended run, so a
-     * resumed leg renders in the STARTER's locale whoever resumes it (a resume
-     * carries no locale of its own), and a `subflow` / `map` child inherits it
-     * with the rest of the parent's context. Absent on a run no person started:
-     * a record-change, schedule or webhook trigger, or code calling `execute`
-     * directly. Such a run renders the authored templates.
+     * It lives as long as the run: it is persisted with a suspended run, and a
+     * `subflow` / `map` child inherits it with the rest of the parent's
+     * context. A leg a resume runs carries the language of whoever sent it
+     * ({@link ResumeSignal.locale}) in its place, so a node of that leg reads
+     * the sender's here; the run keeps the starter's for the leg after it, and
+     * a resume that names none (a timer) renders in it. Absent on a run no
+     * person started: a record-change, schedule or webhook trigger, or code
+     * calling `execute` directly. Such a run renders the authored templates
+     * until a person resumes it.
      *
      * Presentation, not authorization: no security middleware keys on it.
      */
@@ -1269,6 +1272,23 @@ export interface ResumeSignal {
      * every other member says.
      */
     screenVisitId?: string;
+    /**
+     * The language of the person who sent this resume and reads its answer
+     * (BCP-47, e.g. `zh-CN`): the door's already-resolved
+     * `ExecutionContext.locale`, forwarded as-is. The nodes this resume runs
+     * render in it, up to the next pause or the end: a refusal, the run's
+     * closing message, the next screen. Of a run that waits for a run it
+     * called, and of the run that waits for this one, the same.
+     *
+     * For this answer only. The run keeps its own
+     * {@link AutomationContext.locale}: it is what is stored with the next
+     * pause, a screen's texts included. Absent when nobody waits for the
+     * answer (a timer, a sweep), and then the leg renders in the run's own.
+     *
+     * Presentation, not authorization: who the run acts for and what it may
+     * read do not move with it. No request body sets it.
+     */
+    locale?: string;
     /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after

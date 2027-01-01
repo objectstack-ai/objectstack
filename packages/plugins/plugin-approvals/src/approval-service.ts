@@ -53,6 +53,7 @@ import {
   refuseDelegatedSendBack,
   requestDelegationOf,
 } from './approval-service/decision-delegation.js';
+import { sentBy } from './approval-service/resume-sender.js';
 import { deciderCredentialOf, deciderCredentialOfJournal, withDeciderCredential } from './approval-service/decider-credential.js';
 import {
   AGENT_CHAIN_ENDED_KEY, decisionEndsRequestChain, requestAgentChain, sendBackChainEnd, stampRequestAgentChain, withAgentChain,
@@ -68,7 +69,6 @@ import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   admitsOrganizationRecord,
-  carryAdmittedSession,
   suppliedBy,
   type ValueSupplier,
   omitInternalFieldsFromWriteResponse,
@@ -5620,10 +5620,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
-          // The session that admitted the decider goes with their decision,
-          // for the hooks of the resumed run's writes (`@objectstack/core`).
+          // The session that admitted the decider goes with their decision, and
+          // the language they read the answer in (`approval-service/resume-sender.ts`).
           // Who sent the outputs goes with them (`value-suppliers.ts`, `@objectstack/core`).
-          suppliedBy(carryAdmittedSession(context, {
+          suppliedBy(sentBy(context, {
             branchLabel,
             // #3447 P2: accepted decision outputs ride the resume envelope and
             // land as `<nodeId>.<key>` flow variables — a later approval node's
@@ -5787,7 +5787,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
     // bound refuses the recall whole. `{}` for a recall made in person.
-    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'recall an approval request'));
+    const delegated = sentBy(context, continuationDelegationOf(context, 'recall an approval request'));
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
     // A recall goes on down the step's `reject` branch, the out-edge that
@@ -5956,6 +5956,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               decision: 'recall', what: 'the recall',
               // [ADR-0090 D10] The requester's delegation, so a replay bounds the segment as the recall did.
               ...delegated,
+              // A replay answers nobody: it names no language.
+              locale: undefined,
             });
           }
         }
@@ -6177,7 +6179,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const suspendedRuns: string[] = [];
     // [ADR-0090 D10] The deleter's delegation, carried to the batch a voided
     // item wakes: read once, never thrown.
-    const wake = deletionDelegationOf(context);
+    const wake = sentBy(context, deletionDelegationOf(context));
     for (const v of voided) {
       const ended = await this.runs.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
       cancelledRuns.push(...ended.cancelled);
@@ -6341,7 +6343,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         try {
           outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
-            carryAdmittedSession(context, {
+            sentBy(context, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'reject', autoRejected: true, requestId },
               ...(sender ? { resumedBy: sender, deciderCredential: chainEndedBy } : {}),
@@ -6402,7 +6404,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
-          carryAdmittedSession(context, {
+          sentBy(context, {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
             output: { decision: 'revise', requestId },
             // [ADR-0165 D6] No decider: the revise segment keeps the run's identity.
@@ -6476,7 +6478,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
     // resume, read before anything is written. `{}` for a resubmit in person.
-    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'resubmit an approval request'));
+    const delegated = sentBy(context, continuationDelegationOf(context, 'resubmit an approval request'));
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make
