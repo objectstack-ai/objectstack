@@ -1310,9 +1310,10 @@ export interface SchemaStackBoot extends UnbuiltProjectOption {
      *    only and print {@link SKIPPED_SCHEMA_SYNC_NOTE} (`--json`:
      *    `schemaSync: 'skipped'`). On this transport the serving boot creates
      *    what they do not, and their drift half is the only remedy a
-     *    destructive entry has there; the `--apply` run of a command that
-     *    rewrites sealed rows, which syncs the tables it writes itself
-     *    (`redaction-seal-boot.ts`); and the `--apply` run of the data commands
+     *    destructive entry has there; both modes of a command that
+     *    rewrites sealed rows, which says it and whose `--apply` syncs the
+     *    tables it writes itself (`redaction-seal-boot.ts`); `os audit verify`,
+     *    which says it; and both modes of the data commands
      *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), of which
      *    `record-currency-codes`, `unit-codes`, `recompute-base-quantities` and
      *    `recompute-home-amounts` print `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE`
