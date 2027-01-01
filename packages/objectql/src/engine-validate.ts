@@ -179,20 +179,19 @@ function appMayFillBlanks(
  *  - what `stored` holds already. The write forgives such a value (#29062);
  *    taken out here, it is not read for either. `stored` holds only what this
  *    caller's read door serves as stored, the image that forgiveness compares.
- *  - with `unjudged`, every field with a `readonlyWhen` lock. What a lock takes
- *    is out of `row` already ([#46967], `preview-readonly-when.ts`), except on
- *    a row whose locks could not be judged on what this caller is served.
- *    There the preview may accept a reference the write refuses. It never
- *    refuses for that reason a row the write accepts.
+ *  - a field in `unjudged`, whose `readonlyWhen` lock could not be judged on
+ *    what this caller is served ([#46967], `preview-readonly-when.ts`). What a
+ *    judged lock takes is out of `row` already. For such a field the preview
+ *    may accept a reference the write refuses. It never refuses for that
+ *    reason a row the write accepts.
  */
 function addedReferences(
-  schema: { fields?: Record<string, any> } | undefined,
   row: Record<string, unknown>,
   stored: Record<string, unknown>,
-  unjudged: boolean,
+  unjudged: readonly string[],
 ): Record<string, unknown> {
   const added = { ...row };
-  if (unjudged) for (const name of Object.keys(added)) if (schema?.fields?.[name]?.readonlyWhen) delete added[name];
+  for (const name of unjudged) delete added[name];
   for (const [name, value] of Object.entries(added)) {
     const members = Array.isArray(value) ? value : [value];
     const left = referencesBesideStoredMembers({ [name]: members }, stored, name)[name] as unknown[];
@@ -226,8 +225,8 @@ function addedReferences(
  * [#46967] `beforeHooks` is the write's first pass alone: every computed field
  * in one silent pass and no conversion, the row its `readonlyWhen` locks judge.
  *
- * Answers, per row, the fields whose sent value the write would replace, and
- * the refusal of a conversion made here.
+ * Answers, per row, the fields whose sent value the write would replace, the
+ * refusal of a conversion made here, and the fields left out (`left`).
  */
 async function computePreviewedExpressions(
   host: Pick<ValidateHost, 'facade' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'homeAmountServing' | '_registry' | 'find'>,
@@ -242,7 +241,7 @@ async function computePreviewedExpressions(
   withheld: ReadonlyArray<readonly string[]>,
   suppliedRows: ReadonlyArray<Record<string, unknown>>,
   skip: (i: number) => boolean,
-): Promise<{ replaced: string[][]; refusals: unknown[] }> {
+): Promise<{ replaced: string[][]; refusals: unknown[]; left: string[][] }> {
   const { object, schema, mode, context } = write;
   const names = new Set(plan.map((entry) => entry.name));
   const homeServing = host.homeAmountServing(context);
@@ -330,7 +329,8 @@ async function computePreviewedExpressions(
       await compute(round.expressions.filter((entry) => part.includes(entry)), open, write.onFault);
     }
   }
-  return { refusals, replaced: judged.map((part, i) => replacedStoredExpressionFields(part.filter(({ name }) => name in rows[i]!), suppliedRows[i], sent[i], [rows[i]!])) };
+  const left = judged.map((part) => plan.flatMap((entry) => (part.includes(entry) ? [] : [entry.name])));
+  return { refusals, left, replaced: judged.map((part, i) => replacedStoredExpressionFields(part.filter(({ name }) => name in rows[i]!), suppliedRows[i], sent[i], [rows[i]!])) };
 }
 
 /** The body of `ObjectQL#validate`; the method's docblock there is its contract. */
@@ -501,8 +501,9 @@ export async function validate(
   // [#22445] That address now names the stored row the rules judge (the
   // `storedRows` block below). The `readonlyWhen` locks are judged once
   // that row is read ([#46967], `locks` below). The primary-key strip is not
-  // run: it remains the named limit `ValidateDataResponse` states, so the
-  // preview can report fewer drops than the update.
+  // run, and a lock on a value this caller is not served is not judged: the
+  // named limits `ValidateDataResponse` states, so the preview can report
+  // fewer drops than the update.
   //
   // [#20922] Each strip's result is recorded twice at the strip itself: into
   // the batch-level union the listener reports (unchanged), and into the
@@ -708,10 +709,14 @@ export async function validate(
       timezone: options?.context?.timezone,
       mayDiffer: appMayFill,
       computed: async (payloads, skip) => {
-        if (storedExpressionPlan.length === 0) return;
-        await computePreviewedExpressions(this, storedExpressionPlan, { ...previewWrite, onFault: undefined, beforeHooks: true }, payloads, storedRows, withheldColumns, rawRows, skip);
+        if (storedExpressionPlan.length === 0) return [];
+        const { left } = await computePreviewedExpressions(this, storedExpressionPlan, { ...previewWrite, onFault: undefined, beforeHooks: true }, payloads, storedRows, withheldColumns, rawRows, skip);
+        return left;
       },
-      headers: async (fk, ids) => (await this.resolvePreviewParents(schemaForValidation, ids.map((id) => ({ [fk]: id })), ids.map(() => undefined), options?.context)).parents,
+      headers: async (fk, ids) => {
+        const { parents, servedColumns } = await this.resolvePreviewParents(schemaForValidation, ids.map((id) => ({ [fk]: id })), ids.map(() => undefined), options?.context);
+        return parents.map((row, k) => ({ row, served: servedColumns[k]! }));
+      },
     },
   );
   locks.forEach(({ taken }, i) => {
@@ -852,7 +857,7 @@ export async function validate(
   // together, as a multi-row insert reads them (`reference-check-batch.ts`).
   const updateReferences = mode === 'update' && mayWrite
     ? rows.map((row, i) => (storedRows[i] && !wallRefusalOf(i)
-        ? addedReferences(schemaForValidation as any, row, storedRows[i]!, locks[i]?.unjudged === true)
+        ? addedReferences(row, storedRows[i]!, locks[i]?.unjudged ?? [])
         : undefined))
     : [];
   const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages, treeLoops?: () => Promise<void>) =>

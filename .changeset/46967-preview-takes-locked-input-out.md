@@ -10,7 +10,7 @@ An update takes out a value sent for a field that its `readonlyWhen` rule locks,
 
 - `validate()` in `update` mode now judges each `readonlyWhen` lock on the stored record and its header record, before it computes anything. It names the field in `droppedFields` with the reason `readonly_when`, as the update does. The dry run of an import reports the same per row.
 - A lock that cannot be evaluated is answered with the update's refusal.
-- A lock that reads a value the caller cannot read is not guessed at. Nothing tells the caller what that value is.
+- A lock that reads a stored value the caller cannot read, on the record or on its header record, is not judged. The field then stays in the check as sent and is not named in `droppedFields`, so the save may still leave it out.
 
 The primary-key strip is still not part of the check.
 
