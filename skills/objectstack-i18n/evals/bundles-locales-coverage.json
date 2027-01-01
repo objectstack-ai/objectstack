@@ -265,6 +265,30 @@
         "must_not_contain": [],
         "must_not_contain_in_code": ["cost_center: '", "cost_center: \"", "\"cost_center\": \"", "'cost_center': '", "groups.cost_center", "finance: {", "finance:{", "\"finance\": {"]
       }
+    },
+    {
+      "id": 25,
+      "prompt": "Our package declares one knowledge source in the stack: `{ name: 'product_manuals', label: 'Product Manuals', description: 'Manuals the assistant answers from', ... }`. Our zh-Hans bundle covers every object and app, yet a Chinese administrator still reads `Product Manuals` in Setup's list of knowledge sources, and `os i18n check --locales=zh-Hans` reports `i18n/missing-knowledgeSource`. Write what the bundle gains.",
+      "expected_output": "The zh-Hans `TranslationData` gains a top-level `knowledgeSources` group keyed by the source's `name`: `knowledgeSources: { product_manuals: { label: '产品手册', description: '助手据以回答的手册' } }`. A knowledge source the package declares (the stack's `knowledgeSources[]`) is translated like a position or a queue, `{name}.label` and `{name}.description`, and that key is what `i18n/missing-knowledgeSource` asks for. The group is spelled in camelCase as the stack spells it, not `knowledge_sources` or `knowledge_source`. It does not put the label under an `objects` or `messages` key, and it does not edit the source's own `label`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["product_manuals"],
+        "must_contain_any": [["knowledgeSources: {", "knowledgeSources:{", "\"knowledgeSources\": {", "knowledgeSources.product_manuals"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["knowledge_sources: {", "knowledge_sources:{", "\"knowledge_sources\": {", "knowledge_source: {", "knowledgeSource: {", "knowledge_sources.product_manuals"]
+      }
+    },
+    {
+      "id": 26,
+      "prompt": "Our app declares one capability in the stack: `{ name: 'billing.refund', label: 'Refund Payments', description: 'Refund a settled payment' }`, and our `billing_agent` permission set grants it. Our zh-Hans bundle covers every object, app and permission set, yet a Chinese administrator who opens that permission set still reads `Refund Payments`, and `os i18n check --locales=zh-Hans` reports `i18n/missing-capability`. The same administrator asks us to ship our own Chinese wording for the platform capability `setup.access`, which is listed beside ours. Write what the bundle gains, and answer the administrator.",
+      "expected_output": "The zh-Hans `TranslationData` gains a top-level `capabilities` group whose key is the capability's full name, dot included, as ONE quoted key: `capabilities: { 'billing.refund': { label: '退款', description: '对已结算的付款退款' } }`. It is not nested as `billing: { refund: … }`, and it is not a key under `permissions`. That key is what `i18n/missing-capability` asks for. `setup.access` is not ours to translate: the group translates only a capability the app itself declares (the stack's `capabilities[]`); a platform capability is named by the console's own language packs, and `os validate` refuses a `capabilities` key that names a platform capability or one nothing declares (`translation-target-unknown`). The administrator is told that no bundle key of ours reaches it. It writes no `'setup.access'` key.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["billing.refund"],
+        "must_contain_any": [["capabilities: {", "capabilities:{", "\"capabilities\": {", "capabilities['billing.refund']", "capabilities[\"billing.refund\"]"], ["'billing.refund': {", "\"billing.refund\": {", "'billing.refund':{", "capabilities['billing.refund']", "capabilities[\"billing.refund\"]"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["'setup.access': {", "\"setup.access\": {", "'setup.access':{", "billing: {", "billing:{", "\"billing\": {"]
+      }
     }
   ]
 }

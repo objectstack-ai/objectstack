@@ -149,7 +149,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "Type",
-        help: "Activity kind. The declared options are the platform BUILT-IN set of an open vocabulary, not a closed enum: metadata authors may contribute their own values (sanctioned channel: `activityMilestones[].type`, ADR-0052 §5b.2), and an undeclared value is stored verbatim rather than rejected. Consumers must render an unknown value instead of assuming this list is exhaustive: the vocabulary is open by decision, not a gap awaiting enforcement.",
+        help: "The kind of activity. The options are the built-in kinds; apps can add their own, which are stored as they are.",
         options: {
           created: "created",
           updated: "updated",
@@ -219,7 +219,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       milestone_key: {
         label: "Milestone Key",
-        help: "For a fired activity milestone, one sorted, comma-joined key of every field the object's activityMilestones declaration watched when it fired; NULL for every other row. Stamped by the platform at write time and never served: the read rule compares it with the current declaration."
+        help: "Only for a milestone activity: the fields the milestone watched when it fired, as one sorted list. Empty for every other activity. The platform fills it in to decide who may read the activity and never returns it."
       }
     },
     _views: {
@@ -238,7 +238,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_comment: {
     label: "Comment",
     pluralLabel: "Comments",
-    description: "Threaded comments attached to records via thread_id",
+    description: "Comments on records, grouped into threads.",
     fields: {
       id: {
         label: "Comment ID"
@@ -320,7 +320,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       comment_id: {
         label: "Comment",
-        help: "The id of the sys_comment this reaction is on. The reaction is readable exactly when that comment is."
+        help: "The comment this reaction is on. Only people who can read that comment can read the reaction."
       },
       emoji: {
         label: "Emoji",

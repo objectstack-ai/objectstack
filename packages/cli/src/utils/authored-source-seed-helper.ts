@@ -56,7 +56,7 @@ export function documentArgument(helper: string): number {
  * edits one there: the writer refuses such a key as `injected`.
  */
 export const REFUSED_SEED_PRELUDE: readonly string[] = [
-  `const __refusedSeed = (defineSeed) => ([object, dataset]) => {`,
+  `const __refusedSeed = (defineSeed) => ([object, dataset], calledFrom) => {`,
   `  if (dataset === null || typeof dataset !== 'object') return dataset;`,
   `  const seed = { ...dataset, object: object?.name };`,
   `  let empty = {};`,
@@ -64,7 +64,7 @@ export const REFUSED_SEED_PRELUDE: readonly string[] = [
   `  for (const [key, value] of Object.entries(empty)) {`,
   `    if (key !== 'records' && key !== 'object' && seed[key] === undefined) seed[key] = value;`,
   `  }`,
-  `  __recordRefused({ stack: { data: [seed] }, again: ({ data }) => defineSeed(object, data[0]) });`,
+  `  __recordRefused({ helper: ${JSON.stringify(SEED_HELPER)}, calledFrom, stack: { data: [seed] }, again: ({ data }) => defineSeed(object, data[0]) });`,
   `  return seed;`,
   `};`,
 ];

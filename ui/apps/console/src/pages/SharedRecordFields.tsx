@@ -56,7 +56,8 @@
  */
 
 import type * as React from 'react';
-import { formatDate, formatDateTime, formatDisplayNumber, humanizeLabel } from '@object-ui/core';
+import { EmptyValue } from '@object-ui/components';
+import { formatDate, formatDateTime, formatDisplayNumber, humanizeLabel, nullLabelOf } from '@object-ui/core';
 import {
   CurrencyCellRenderer,
   getCellRenderer,
@@ -216,11 +217,15 @@ export function SharedRecordFields({ record, fields }: SharedRecordFieldsProps) 
     group.map((key) => {
       const field = fields?.[key];
       const Renderer = noFetchRendererOf(field);
+      // The author's word for an empty amount, as the record page draws it.
+      const nullWord = nullLabelOf(record[key], field);
       return (
         <div key={key} className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[minmax(8rem,1fr)_2fr] sm:gap-4">
           <dt className="text-xs font-medium text-muted-foreground">{field?.label || humanizeLabel(key)}</dt>
           <dd className="min-w-0 whitespace-pre-wrap break-words text-sm text-foreground">
-            {isRecordReference(field) ? (
+            {nullWord !== undefined ? (
+              <EmptyValue nullLabel={nullWord} />
+            ) : isRecordReference(field) ? (
               isEmptyValue(record[key]) ? (
                 EMPTY
               ) : (

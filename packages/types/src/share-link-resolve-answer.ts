@@ -35,7 +35,9 @@
  *
  * Each entry carries only what a read-only renderer needs to draw the value:
  * the authored `label` and `type`; a picklist's `options` (value, label and
- * colour — never `default` or visibility rules); `multiple`; a currency field's
+ * colour — never `default` or visibility rules); `multiple`; the `nullLabel`
+ * word shown where the value is `null`, in the request's locale (read through
+ * the same translation as the object label below); a currency field's
  * `currencyConfig` (its mode, a fixed code, and — for a `record`-mode amount,
  * ADR-0144 D2 — the `currencyField` pointer, only while `record` also carries
  * that code field, so a redacted code field's name is never disclosed); and a
@@ -134,6 +136,8 @@ export interface ShareLinkFieldDisplay {
   type?: string;
   options?: ShareLinkFieldOption[];
   multiple?: true;
+  /** The word shown where the value is `null` (`FieldSchema.nullLabel`), in the request's locale. */
+  nullLabel?: string;
   currencyConfig?: ShareLinkFieldCurrencyConfig;
   reference?: string;
   displayField?: string;
@@ -230,6 +234,8 @@ function projectField(field: Record<string, unknown>, carried: (key: string) => 
   const options = projectOptions(field.options);
   if (options) out.options = options;
   if (field.multiple === true) out.multiple = true;
+  const nullLabel = textOf(field.nullLabel);
+  if (nullLabel) out.nullLabel = nullLabel;
   if (isPlainObject(field.currencyConfig)) {
     const { currencyMode, defaultCurrency, currencyField } = field.currencyConfig;
     out.currencyConfig = {
@@ -305,26 +311,53 @@ function requestLocaleOf(request: ShareLinkAnswerLocale | undefined): string | u
 export function sharedObjectLabel(schema: unknown, request?: ShareLinkAnswerLocale): string | undefined {
   if (!isPlainObject(schema)) return undefined;
   const authored = textOf(schema.label);
+  if (!authored) return undefined;
+  return textOf(translatedForRequest(schema, { label: authored }, request)?.label) ?? authored;
+}
+
+/**
+ * `members` of the shared object, translated for the request as the meta door
+ * translates the object. `undefined` where nothing translates them, a
+ * misbehaving i18n service included: it never fails the resolve, and the
+ * declared text stands.
+ */
+function translatedForRequest<T extends { label?: string; fields?: Record<string, { nullLabel?: string }> }>(
+  schema: Record<string, unknown>,
+  members: T,
+  request: ShareLinkAnswerLocale | undefined,
+): (T & { name: string }) | undefined {
   const name = textOf(schema.name);
   const i18n = request?.i18n;
-  if (!authored || !name || !i18n) return authored;
+  if (!name || !i18n) return undefined;
   try {
     const locale = requestLocaleOf(request);
-    if (!locale) return authored;
+    if (!locale) return undefined;
     const reader = readerTranslation(i18n, locale);
-    if (!reader) return authored;
+    if (!reader) return undefined;
     const packagedBase = packagedObjectBaseOf(request?.protocol, name);
     const { bundle, options } = reader.forItem(itemOwnerPackageId(packagedBase, schema));
-    if (!bundle) return authored;
-    const translated = translateObject({ name, label: authored }, bundle, {
+    if (!bundle) return undefined;
+    return translateObject({ name, ...members }, bundle, {
       ...options,
       ...(packagedBase !== undefined ? { packagedBase } : {}),
     });
-    return textOf(translated.label) ?? authored;
   } catch {
-    // A misbehaving i18n service never fails the resolve: the declared label stands.
-    return authored;
+    return undefined;
   }
+}
+
+/** Put each projected `nullLabel` in the request's locale. The entry's other members stay as projected. */
+function translateNullLabels(
+  schema: unknown,
+  fields: Record<string, ShareLinkFieldDisplay>,
+  request: ShareLinkAnswerLocale | undefined,
+): void {
+  if (!isPlainObject(schema)) return;
+  const words: Record<string, { nullLabel: string }> = {};
+  for (const [name, { nullLabel }] of Object.entries(fields)) if (nullLabel) words[name] = { nullLabel };
+  if (Object.keys(words).length === 0) return;
+  const translated = translatedForRequest(schema, { fields: words }, request)?.fields ?? {};
+  for (const [name, { nullLabel }] of Object.entries(translated)) if (fields[name] && nullLabel) fields[name].nullLabel = nullLabel;
 }
 
 /** The record as the answer serves it: in `shape`, then with the link's redacted fields stripped. */
@@ -375,6 +408,7 @@ export function buildShareLinkResolveAnswer(
   const link = resolved.link;
   const objectLabel = sharedObjectLabel(schema, request);
   const fields = projectSharedRecordFields(schema, served, resolved.redactFields);
+  translateNullLabels(schema, fields, request);
   const units = sharedRecordUnits(sharedRecordUnitCodes(schema, served, shape.masked), {
     organization: unitLabels, i18n: request?.i18n, locale: requestLocaleOf(request),
   });

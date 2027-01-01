@@ -59,7 +59,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_file: {
     label: "Arquivo do sistema",
     pluralLabel: "Arquivos do sistema",
-    description: "Metadados de arquivos do serviço de armazenamento (mapeamento fileId ↔ key)",
+    description: "Arquivos mantidos pelo serviço de armazenamento: as informações de cada arquivo e onde o conteúdo está guardado.",
     fields: {
       id: {
         label: "ID do arquivo"
