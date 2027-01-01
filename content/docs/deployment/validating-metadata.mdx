@@ -737,7 +737,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Advisory: credential literals in a connector — its header and environment maps, and a stdio MCP credential route (`connector-credential-literal`) | ✓ | ✓ | ✓ | ✓ᶜ |
 | Connector credential names — a connector's `auth.credentialRef` or `auth.vendorPublicKeyRef` that names a setting of the platform, not a credential of the app (`connector-credential-platform-name`) | ✓ | ✓ | ✓ | ✓ᶜ |
 | Hook secret names — an `api` flow's `config.secretRef` that names a setting of the platform, not a secret of the app (`flow-secret-platform-name`) | ✓ | ✓ | ✓ | ✓ᶠ |
-| `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
+| `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, unregistered functions, a `has()` argument that is not a field, types that never fit together (page components and forms bound to an object), bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door, for syntax, parse budget, unregistered functions, a `has()` argument that is not a field and types that never fit together | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
 | Gated book claims — a book whose `audience` is `{ permissionSet }` or `{ systemPermission }` claiming docs by `include: '*'`, which also takes every doc bound to no package away from readers outside the audience (`book-gated-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Public book claims — a book whose `audience` is `'public'` claiming docs by `include: '*'`: a public book claims its pages by name (`book-public-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
 | Advisory: record titles, semantic field pointers, action placement, seed replay/state safety, capability references | ✓ | ✓ | ✓ | — |
@@ -1162,7 +1162,7 @@ What the failure does depends on what the predicate guards:
 | A field's `visibleWhen`, `readonlyWhen`, `requiredWhen`; a view's `visibleOn`; an option's `visibleWhen`; list conditional formatting | **Fail open in the Console's rendering**: the rule's safe default applies, so a broken rule never hides a field. A rule that never fires while its field stays visible is the symptom, usually a bare field name where `record.<field>` was meant. This row is the Console's display only; the server judges `requiredWhen`, `readonlyWhen` and an option's `visibleWhen` again on the write (see below) |
 | An object field group's `visibleWhen` | **Fail closed**: the whole group is hidden on the form and the record page |
 | A page node's `visibleWhen` / `visible` / `hidden`, and a `page:tabs` item's `visibleWhen` | **Fail closed**: the node or tab is withheld; a withheld related list is not counted in its tab badge |
-| A navigation item's or area's `visible` | **Fail open**: the item renders for everyone, reported under `app-shell:visible` |
+| A navigation item's `visible` | **Fail closed**: the item is hidden from everyone, reported under `app-shell:visible` |
 
 At **submit** a broken field rule is refused, not passed. A field `visibleWhen` that
 cannot be evaluated refuses the submit on the client, with a message naming the field

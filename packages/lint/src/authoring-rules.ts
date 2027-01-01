@@ -2780,9 +2780,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // hides the entry from every viewer. Before this, `"'org_owner' in"` there
   // saved, read `valid: true` as a draft, published and passed `os validate`,
   // while the same fault in a page `visibleWhen` was refused. The rule now
-  // walks `apps[].navigation` / `areas[].navigation` (and `children`) for the
-  // SYNTAX verdict alone — the rule's module note says why the root-binding
-  // verdicts stay off a nav entry. `app` maps to `apps`, and an app snapshot
+  // walks `apps[].navigation` / `areas[].navigation` (and `children`) for what
+  // no binding can repair: syntax, size, and since #46879 what the engine
+  // refuses on every evaluation. The rule's module note says why the
+  // root-binding verdicts stay off a nav entry. `app` maps to `apps`, and an app snapshot
   // holds the item as `apps: [item]` with no `views` or `pages`, so the view
   // and page halves contribute nothing on an app write, as the app half
   // contributes nothing on a view or page write. `validatePredicatePathRefs`
