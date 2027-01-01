@@ -206,7 +206,7 @@ export interface SessionReadOpening {
   readonly readAtMs: number;
 }
 
-type Middleware = (ctx: { operation?: unknown; data?: any; options?: any; context?: any; result?: any }, next: () => Promise<void>) => Promise<void>;
+type Middleware = (ctx: { object?: unknown; operation?: unknown; data?: any; options?: any; context?: any; result?: any }, next: () => Promise<void>) => Promise<void>;
 
 function scalarId(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
@@ -665,9 +665,15 @@ export function createSessionReadCache(options: SessionReadCacheOptions): Sessio
     : undefined;
   const cache = new SessionReadCache({ ttlMs, maxEntries: options.maxEntries, now: options.now, whenUnitSettles });
   try {
-    for (const object of [SESSION_OBJECT, USER_OBJECT]) {
-      (register as (fn: Middleware, o: { object: string }) => void).call(engine, cache.middlewareFor(object), { object });
-    }
+    // [#47749] ⛔ For every object, never with `{ object }`: a registration
+    // keyed to an object declares a gate on it (`hasObjectMiddleware`), and the
+    // analytics native-SQL path gives such an object up. This one watches
+    // writes and gates no read, so it finds its two objects itself.
+    const watched = new Map([SESSION_OBJECT, USER_OBJECT].map((object) => [object, cache.middlewareFor(object)]));
+    (register as (fn: Middleware) => void).call(engine, (ctx, next) => {
+      const watch = watched.get(String(ctx?.object));
+      return watch ? watch(ctx, next) : next();
+    });
   } catch {
     return undefined;
   }

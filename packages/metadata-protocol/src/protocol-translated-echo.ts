@@ -230,6 +230,7 @@ interface TranslatedSource {
 }
 
 type PatchBundles = NonNullable<TranslateDocumentOptions['patchBundles']>;
+type StoredBundleFor = (locale: string) => TranslateDocumentOptions['storedBundle'];
 
 function translatedSource(
     kind: TranslatedSource['kind'],
@@ -238,6 +239,7 @@ function translatedSource(
     bundle: TranslationBundle | undefined,
     packagedBase: unknown,
     patchBundles: PatchBundles | undefined,
+    storedBundleFor: StoredBundleFor | undefined,
 ): TranslatedSource {
     return {
         kind,
@@ -249,11 +251,14 @@ function translatedSource(
             // locale (ADR-0029 D9.2a), so it is no translation's source here
             // either. [#33952] With the patch entries, a slot a code package's
             // `fieldPatches` wrote reads that package's own translation, as
-            // the read serves it.
+            // the read serves it. [#46993] With the stored translations, a
+            // changed slot reads the one stored in that locale.
+            const storedBundle = storedBundleFor?.(locale);
             const read = translateObject(doc as unknown as ObjectLike, bundle, {
                 locale,
                 ...(packagedBase !== undefined && packagedBase !== null ? { packagedBase } : {}),
                 ...(patchBundles !== undefined && patchBundles.length > 0 ? { patchBundles } : {}),
+                ...(storedBundle !== undefined ? { storedBundle } : {}),
             }) as unknown as Rec;
             return { doc: read, fields: fieldMap(read) };
         }),
@@ -322,6 +327,13 @@ export function restoreTranslatedEchoes<T>(
          * nothing else explains them. Absent, there is no such source.
          */
         packagedOwner?: unknown;
+        /**
+         * [#46993] The read's `storedBundle` for a reader of a locale: with it
+         * a label the customer changed AND translated comes back in that
+         * translation, and the changed label is put back. Absent, the
+         * translation would be stored as the label every language reads.
+         */
+        storedBundleFor?: StoredBundleFor;
     },
 ): { item: T; restored: RestoredTranslatedSlot[] } {
     const restored: RestoredTranslatedSlot[] = [];
@@ -387,7 +399,7 @@ export function restoreTranslatedEchoes<T>(
     }
     const sources = ([['stored', storedDoc], ...patchDocs.map((doc) => ['patch', doc] as const), ['injected', injectedDoc], ['extender', extenderDoc]] as const)
         .filter(([, doc]) => Object.keys(doc.fields as Rec).length > 0 || Object.keys(doc).length > 2)
-        .map(([kind, doc]) => translatedSource(kind, doc, locales, args.bundle, args.packagedBase, patchBundles));
+        .map(([kind, doc]) => translatedSource(kind, doc, locales, args.bundle, args.packagedBase, patchBundles, args.storedBundleFor));
     if (sources.length === 0) return { item, restored };
     const storedView = { doc: storedDoc, fields: fieldMap(storedDoc) };
     const packagedView = { doc: { name: item.name, fields: {} } as Rec, fields: packagedFields };

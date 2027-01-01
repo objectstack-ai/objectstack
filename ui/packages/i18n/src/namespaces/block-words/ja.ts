@@ -98,6 +98,9 @@ const ja = {
   recordReadBasis: {
     approvalStep: "このレコードは、あなたの承認を待っている間だけ表示できます。内容の確認と承認の判断ができます。",
   },
+  navUnknownName: {
+    reason: "このメニュー項目は開けません。設定に存在しない名前「{{name}}」が使われています。管理者に修正を依頼してください。",
+  },
 };
 
 export default ja;

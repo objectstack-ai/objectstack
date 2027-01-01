@@ -98,6 +98,16 @@ runtime installs managed. The door judges the mode before it writes anything:
 | `managed`, while an unmanaged copy of the package holds its namespace | `409 RESOURCE_CONFLICT`, naming the copy's base |
 | `targetNamespace` on a `managed` install, or with no `installMode` | `400 INVALID_REQUEST`: a managed install is never renamed |
 
+In both modes the door also refuses a package with a menu entry that saving the
+app would refuse, such as an entry of an unknown `type`. It judges the
+`navigation` and `areas` of every app the package carries and, on a managed
+install, the items of its `navigationContributions`. The answer is
+`422 INVALID_METADATA`. Its message names the app and the entry,
+`error.details.refusals` lists every menu at fault, and nothing is installed or
+written. A dry run answers the same. Repair the entry and publish the package
+again. A package that is already installed still loads at the next start with
+the entry as it is, and the log reports it as `[metadata_spec_invalid]`.
+
 A runtime that predates install modes ignores the field and installs the
 package managed. If you asked for `unmanaged`, the CLI says so and exits `1`.
 The install door itself, credentials included, is described under

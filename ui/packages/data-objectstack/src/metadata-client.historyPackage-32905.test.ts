@@ -53,6 +53,16 @@ describe('MetadataClient — history and rollback name the holder (objectstack#3
     expect(JSON.parse(call!.body!)).toEqual({ toVersion: 3 });
   });
 
+  it('audit() sends `?package=` beside `limit`, and no `package` key without one (objectstack#44363)', async () => {
+    const { client, door } = record();
+    await client.audit('dashboard', 'shared_board', { limit: 100, packageId: 'com.acme.alpha' });
+    await client.audit('dashboard', 'solo_board', { limit: 100 });
+    expect(door('audit').map((call) => call.url)).toEqual([
+      `${BASE}/dashboard/shared_board/audit?limit=100&package=com.acme.alpha`,
+      `${BASE}/dashboard/solo_board/audit?limit=100`,
+    ]);
+  });
+
   it('CONTROL: no `packageId` sends no `package` key on either door', async () => {
     const { client, door } = record();
     await client.history('flow', 'solo_flow', { limit: 100 });

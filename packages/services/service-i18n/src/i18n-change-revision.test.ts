@@ -32,6 +32,7 @@ type Shared = Pick<
   FileI18nAdapter,
   | 't'
   | 'getTranslations'
+  | 'getAuthoredTranslations'
   | 'getLocales'
   | 'getDefaultLocale'
   | 'getSourceLocale'
@@ -80,6 +81,7 @@ function seed<E extends Shared>(engine: E): E {
 const sharedReads = {
   t: (e: Shared) => PROBE_LOCALES.flatMap((locale) => PROBE_KEYS.map((key) => e.t(key, locale))),
   getTranslations: (e: Shared) => PROBE_LOCALES.map((locale) => e.getTranslations(locale)),
+  getAuthoredTranslations: (e: Shared) => PROBE_LOCALES.map((locale) => e.getAuthoredTranslations(locale)),
   getLocales: (e: Shared) => e.getLocales(),
   getDefaultLocale: (e: Shared) => e.getDefaultLocale(),
   getSourceLocale: (e: Shared) => e.getSourceLocale(),

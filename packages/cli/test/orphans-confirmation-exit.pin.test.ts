@@ -3,8 +3,8 @@
 /**
  * PIN — every command outside `os migrate` whose writing mode waits for a
  * `--yes` confirmation (`os db orphans --delete`, `os secret orphans --delete`,
- * `os secret rewrap --apply`, and `os pull` and `os push` where they write to a server that is
- * not on this machine), run without it, writes nothing, exits 1 and names
+ * `os secret rewrap --apply`, and `os pull`, `os push` and `os sync` where they write to a server
+ * that is not on this machine), run without it, writes nothing, exits 1 and names
  * `--yes`.
  *
  * The sibling of `migrate-confirmation-exit.pin.test.ts`, whose population is
@@ -318,7 +318,7 @@ function arrangeSecretRewrap(): void {
 
 /**
  * A package made in a remote server's Studio. `os pull` marks it `syncable: true`
- * there the first time; `os push` does, from a folder that says the same.
+ * there the first time, and so does `os sync`; `os push` does, from a folder that says the same.
  */
 function arrangeSync(withFolder: boolean): void {
   const id = 'com.acme.pin';
@@ -356,6 +356,7 @@ interface Member {
 const ROSTER: Record<string, Member> = {
   pull: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: () => arrangeSync(false) },
   push: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: () => arrangeSync(true) },
+  sync: { argv: ['com.acme.pin', '--url', 'https://pin.example.com', '--token', 'pin-key'], exports: false, textOnly: true, arrange: () => arrangeSync(false) },
   'db orphans': { argv: ['--delete'], exports: true, arrange: arrangeDbOrphans },
   'secret orphans': { argv: ['--delete', '--no-declared-datasources'], exports: true, arrange: arrangeSecretOrphans },
   'secret rewrap': { argv: ['--apply', '--no-declared-datasources'], exports: false, arrange: arrangeSecretRewrap },
@@ -449,8 +450,8 @@ describe('the population: every non-migrate command that declares --yes', () => 
     expect(Object.entries(ROSTER).filter(([, member]) => member.textOnly).map(([id]) => id).sort()).toEqual(without);
   });
 
-  it('the census today: five commands outside migrate declare --yes', () => {
-    expect(POPULATION).toEqual(['db orphans', 'pull', 'push', 'secret orphans', 'secret rewrap']);
+  it('the census today: six commands outside migrate declare --yes', () => {
+    expect(POPULATION).toEqual(['db orphans', 'pull', 'push', 'secret orphans', 'secret rewrap', 'sync']);
   });
 });
 

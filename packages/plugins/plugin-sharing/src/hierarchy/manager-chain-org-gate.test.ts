@@ -275,11 +275,11 @@ describe('manager-chain org gate — a lookup that does not finish', () => {
 });
 
 describe('manager-chain org gate — installation', () => {
-  it('registers one sys_user-scoped middleware that refuses BEFORE the write reaches the driver', async () => {
+  it('registers one middleware, keyed to no object (#47749), that refuses BEFORE the write reaches the driver', async () => {
     const e = bench();
     expect(installManagerChainOrgGuard(e)).toBe(true);
     expect(e.middlewares).toHaveLength(1);
-    expect(e.mwObjects).toEqual(['sys_user']);
+    expect(e.mwObjects).toEqual([undefined]);
 
     let wrote = false;
     const runWrite = async (ctx: unknown) => {
