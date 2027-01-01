@@ -706,6 +706,11 @@ export function resolveAllowDegradedTenancy(): boolean {
  * becomes reachable — the underlying clients do re-establish connections on
  * their own (framework#3759) — but the boot-time schema sync those drivers
  * missed is never re-run, so their tables may simply not exist afterwards.
+ *
+ * It is for a datasource OTHER than the main database. With the main database
+ * down, only a host that mounts no plugin reading it finishes its start; `os
+ * start` and `os serve` stop at the first one that does, so the refusal for the
+ * main database does not offer this setting.
  * Defaults OFF — an unset flag means "fail fast".
  */
 export function resolveAllowDriverConnectFailure(): boolean {
