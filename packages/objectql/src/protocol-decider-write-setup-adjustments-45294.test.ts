@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
+import { createSecurityCatalogReader, positionGrantedSetsByName } from '@objectstack/core';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 
@@ -443,5 +444,41 @@ describe('two packages hold a permission set of one name (#45788)', () => {
     const added = (package_: string) => changePosition({ removeSets: ['buy_editor_set'], addSets: [{ name: 'buy_finance_set', package: package_ }] });
     expect(((await added(OURS)).advisories ?? []).map((a: any) => a.rule)).toEqual([RULE]);
     expect((await added(BUYING)).advisories ?? []).toEqual([]);
+  });
+
+  it('finds the set the run\'s own catalog finds', async () => {
+    const { engine, changePosition, save } = await withNamesake(READ, EDIT);
+    const catalog = createSecurityCatalogReader({
+      registry: engine.registry as never,
+      metadata: { get: async () => undefined, list: async () => [] } as never,
+    });
+    const runGives = async () => {
+      const { granted } = (await positionGrantedSetsByName(catalog, 'buy_finance'))!;
+      return Promise.all(granted.sets.map(async ({ name, scope }) => (await catalog.resolve('permission', name, scope))?.packageId));
+    };
+    expect(await runGives()).toEqual([BUYING]);
+    expect((await save('flow', approval())).warned).toEqual(['buy_finance']);
+    engine.registry.registerItem('position', { name: 'buy_finance', label: 'Finance', permissionSets: ['buy_member'] } as any, 'name' as any, BUYING);
+    await changePosition({ addSets: [{ name: 'buy_finance_set', package: OURS }] });
+    expect(await runGives()).toEqual([BUYING, OURS]);
+    expect((await save('flow', approval())).warned).toEqual([]);
+    // Added with no package, the name has two holders: the run refuses it, and the save does not guess.
+    await changePosition({ addSets: [{ name: 'buy_finance_set' }] });
+    expect(await runGives()).toEqual([BUYING, undefined]);
+    expect((await save('flow', approval({ label: 'Renamed' }))).warned).toEqual([]);
+  });
+
+  it('judges "Publish all" of the customer\'s package by the app\'s own set', async () => {
+    const published = async (finance: Record<string, unknown>, ours: Record<string, unknown>) => {
+      const { protocol } = await boot(finance);
+      for (const [type, item] of [['permission', set('buy_finance_set', ours)], ['flow', approval()]] as const) {
+        await protocol.saveMetaItem({ type, name: item.name, item, packageId: OURS, mode: 'draft' });
+      }
+      const answer = await protocol.publishPackageDrafts({ packageId: OURS });
+      expect(answer.published).toHaveLength(2);
+      return answer.published.flatMap((p: any) => p.advisories ?? []).filter((a: any) => a.rule === RULE).map((a: any) => a.path);
+    };
+    expect(await published(EDIT, READ)).toEqual([]);
+    expect(await published(READ, EDIT)).toEqual([expect.stringContaining('our_request_approval')]);
   });
 });
