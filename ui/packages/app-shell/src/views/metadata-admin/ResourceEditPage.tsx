@@ -211,6 +211,7 @@ import { PositionPermissionSetsSection } from './PositionPermissionSetsSection.j
 import { PositionHoldersSetupLink } from './SetupAssignmentsLink.js';
 import { CatalogItemActiveSwitch } from './CatalogActiveSwitch.js';
 import { FlowLedgerSwitch } from '../studio-design/FlowLedgerSwitch.js';
+import { isFlowSwitchedOn } from '../studio-design/FlowOffMark.js';
 import { useActionLedger } from '../setup/packagedActionLedger.js';
 import { standaloneActionObjectName } from '../setup/packagedActions.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
@@ -2635,9 +2636,13 @@ function MetadataResourceEditPageImpl({
       // no refusal of this save. A save that landed with findings has said it:
       // their toast opens with "Published".
       if (!announced) {
-        const { label: savedLabel } = itemToSave as Record<string, unknown>;
+        const { label: savedLabel, status: savedStatus } = itemToSave as Record<string, unknown>;
+        // objectstack#47388 — a switched-off flow is saved, not running. Its own
+        // `status` is its switch: this page never saves a flow a package ships,
+        // whose switch is the activation ledger's.
+        const savedOff = type === 'flow' && !isFlowSwitchedOn(savedStatus);
         toast.success(
-          tFormat('engine.studio.save.done', locale, {
+          tFormat(savedOff ? 'engine.studio.save.savedOff' : 'engine.studio.save.done', locale, {
             items: typeof savedLabel === 'string' && savedLabel.trim() ? savedLabel.trim() : savedName,
           }),
           { id: STUDIO_SAVE_TOAST_ID },
