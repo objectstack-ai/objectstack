@@ -530,6 +530,7 @@ export type { SecurityFinding, SecuritySeverity } from './validate-security-post
 // names: in its handler (warning), or where it withholds the action (note).
 export {
   SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_HANDLER_READS_UNMATCHED,
   SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
 } from './validate-security-action-hidden-field.js';
 
