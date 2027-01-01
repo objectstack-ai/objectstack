@@ -46,12 +46,12 @@ function scriptsOf({ type, body }: Pick<StoredItem, 'type' | 'body'>): Map<strin
  * no script or formula of the item changes. A script that runs as the system is
  * named too when it runs on another object or at another event than before.
  */
-export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: StoredItem | undefined, open: ReadonlySet<string>): string {
+export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: StoredItem | undefined): string {
   if (item.type === 'page') {
     const [code, was] = [item.body, stored?.body].map((page) => (page?.kind === 'react' ? page.source : undefined));
     return code === undefined || code === was ? '' : ` (its code ${was === undefined ? 'is new' : 'changes'}, runs in the browser of everyone who opens the page)`;
   }
-  if (item.type === 'form') return addressNote(item.body, stored?.body, open);
+  if (item.type === 'form') return addressNote(item.body, stored?.body);
   const before = stored ? scriptsOf(stored) : new Map<string, Script>();
   const notes = [...scriptsOf(item)].flatMap(([called, { body, asSystem, at }]) => {
     const was = before.get(called);
@@ -64,17 +64,15 @@ export function scriptNote(item: Pick<StoredItem, 'type' | 'body'>, stored: Stor
   return notes.length > 0 ? ` (${notes.join('; ')})` : '';
 }
 
-const addressOf = (form: Record<string, unknown> | undefined): string | null => anonymousFormIntakeSlug(form?.sharing);
-
-/** The public addresses of the forms among some items. */
-export const openAddresses = (items: ReadonlyArray<Pick<StoredItem, 'type' | 'body'>>): Set<string> => new Set(items.flatMap(({ type, body }) => (type === 'form' && addressOf(body)) || []));
-
-/** What becomes of a form's public address when the form changes, or is deleted. `open` are the addresses of all forms after the push. */
-export function addressNote(form: Record<string, unknown> | undefined, stored: Record<string, unknown> | undefined, open: ReadonlySet<string>): string {
-  const [now, was] = [addressOf(form), addressOf(stored)];
+/**
+ * What becomes of a form's public address when the form changes, or is deleted.
+ * No other form takes that address in the same push: the server refuses it.
+ */
+export function addressNote(form: Record<string, unknown> | undefined, stored: Record<string, unknown> | undefined): string {
+  const [now, was] = [form, stored].map((body) => anonymousFormIntakeSlug(body?.sharing));
   const notes = now === was ? [] : [
     ...(now === null ? [] : [`anyone who has the address /forms/${now} can submit it, without signing in`]),
-    ...(was === null || open.has(was) ? [] : [`/forms/${was} takes no more submissions`]),
+    ...(was === null ? [] : [`/forms/${was} takes no more submissions`]),
   ];
   return notes.length > 0 ? ` (${notes.join('; ')})` : '';
 }

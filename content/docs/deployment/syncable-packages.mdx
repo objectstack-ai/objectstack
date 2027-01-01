@@ -303,7 +303,9 @@ With a `publicLink`, and with `enabled` and `allowAnonymous` both `true`, the fo
 to everybody: whoever has the address can submit it, without signing in. The plan of
 `os push` says so when a push opens an address, and when an address takes no more
 submissions, because its form was switched off, moved or deleted. Read that line
-before you answer yes. Switching a form on or off on the server is a change like any other,
+before you answer yes. To give the address of one form to another, push the first form
+without that link, or delete it, and then push the second with the link: the server refuses
+both in one push. Switching a form on or off on the server is a change like any other,
 so `os pull` brings it into the file. What a form can do is in [Forms](/docs/ui/forms).
 
 ### Permission sets and positions

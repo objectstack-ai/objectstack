@@ -16,7 +16,7 @@ import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning
 import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { accessLines } from './access.js';
 import { differencesOf } from './differences.js';
-import { addressNote, openAddresses, scriptNote } from './scripts.js';
+import { addressNote, scriptNote } from './scripts.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
@@ -127,11 +127,10 @@ export function planPush({ id, source, state, served, replace, allowDataLoss }: 
     return differencesOf(readAs(item.type, stored.body), readAs(item.type, item.body));
   };
 
-  const open = openAddresses([...save, ...settled.values()]);
   const deleteNote = (item: StoredItem): string => {
     if (item.type === 'object') return ' (its table and records stay in the database)';
     if (item.type === 'permission' || item.type === 'position') return ' (refused by the server while anybody holds it)';
-    return item.type === 'form' ? addressNote(undefined, item.body, open) : '';
+    return item.type === 'form' ? addressNote(undefined, item.body) : '';
   };
 
   // A key the files do not declare any more is emptied: that door takes no removal.
@@ -147,7 +146,7 @@ export function planPush({ id, source, state, served, replace, allowDataLoss }: 
       ...(served ? [] : [`create the package '${id}'`]),
       ...(manifestDiffers ? [`change the manifest (${SYNCED_MANIFEST_KEYS.filter((k) => !sameValue(held[k], declared[k])).join(', ')})`] : patch ? ['mark the package as synced (`syncable: true`)'] : []),
       ...save.flatMap((item) => [
-        `${items.has(itemKey(item)) ? 'change' : 'add'} ${item.type} '${item.name}'${scriptNote(item, items.get(itemKey(item)), open)}`,
+        `${items.has(itemKey(item)) ? 'change' : 'add'} ${item.type} '${item.name}'${scriptNote(item, items.get(itemKey(item)))}`,
         ...detailsOf(item).map((line) => `  ${line}`),
       ]),
       ...remove.map((item) => `delete ${item.type} '${item.name}'${deleteNote(item)}`),
