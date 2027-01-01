@@ -20,7 +20,7 @@
  * the provider's account id). Other keys are not read. A success answers
  * `200 { userId, accountId, providerId, notified }`.
  *
- * ## Refusals — standard codes only, nothing written by any but the last two
+ * ## Refusals — standard codes only, nothing written by any but the last
  *
  * | refusal                                                     | status | code                  | details.reason        |
  * |-------------------------------------------------------------|--------|-----------------------|-----------------------|
@@ -32,14 +32,12 @@
  * | the platform identity row (`objectstack-cloud`)             | 409    | `RESOURCE_CONFLICT`   | `platform_identity`   |
  * | the person's last sign-in way                               | 409    | `RESOURCE_CONFLICT`   | `last_sign_in_method` |
  * | the unlink record cannot be written                         | 503    | `SERVICE_UNAVAILABLE` | —                     |
- * | the record of the removal cannot be written                 | 503    | `SERVICE_UNAVAILABLE` | —                     |
  * | a host `account.delete.before` hook kept the row            | 409    | `RESOURCE_CONFLICT`   | `kept_by_host`        |
  *
  * `kept_by_host` is read back after the delete, so the unlink record written
  * before it is already there and stays: the binding still signs the person
  * in, and the provider does not link them again on its own once it goes.
- * No audit row and no notice are written for it. The same record stays where
- * the record a directory sync reads (`directory-remembered-ids.ts`) is refused.
+ * No audit row and no notice are written for it.
  *
  * - **Self.** An administrator's own binding is removed through their own
  *   Linked accounts page (the vendor route), whose fresh-session rule this
@@ -102,7 +100,6 @@
 import type { AdminActor } from './admin-user-endpoints.js';
 import { emitAuthSessionAuditEvent, type AuthEventAuditSurface, type SignInClientFingerprint } from './auth-session-audit.js';
 import { hasOtherWayIn } from './directory-hold.js';
-import { REMOVAL_NOT_RECORDED_MESSAGE } from './directory-remembered-ids.js';
 import { PLATFORM_IDP_PROVIDER_ID, writeUnlinkTombstone, type LinkingDbAdapter } from './implicit-account-linking.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { sendIdentityUnlinkNotice, type IdentityUnlinkMessagingSurface } from './identity-unlink-notice.js';
@@ -270,22 +267,7 @@ export async function runAdminUnlinkAccount(
 
   // 2. The delete, through the vendor so the account hooks run; then read
   //    whether a host hook kept the row.
-  try {
-    await ctx.internalAdapter.deleteAccount(accountId);
-  } catch (error) {
-    // The record a directory sync reads could not be written (`directory-remembered-ids.ts`, which logs why).
-    if ((error as Error)?.message !== REMOVAL_NOT_RECORDED_MESSAGE) throw error;
-    return {
-      status: 503,
-      body: {
-        success: false,
-        error: {
-          code: 'SERVICE_UNAVAILABLE',
-          message: `${REMOVAL_NOT_RECORDED_MESSAGE} The unlink record written before the delete stays.`,
-        },
-      },
-    };
-  }
+  await ctx.internalAdapter.deleteAccount(accountId);
   const after = await ctx.internalAdapter.findAccounts(userId);
   if (after.some((a) => str(a.id) === accountId)) {
     return conflict(

@@ -14,16 +14,14 @@
  * A `beforeDelete` hook on `sys_account`: the person's unlink, an
  * administrator's, both password resets, the vendor's user deletion (which
  * deletes the bindings before the person) and a cascade all delete the row
- * through the engine, so none of them can forget it. The record is written
- * before the row goes, in whatever unit of work the deletion runs in: a record
- * that cannot be written refuses the deletion, and a deletion that is rolled
- * back takes its record with it. Where no unit of work is open and the delete
- * then fails, the record stands beside a binding that is still there; the door
- * asks for the binding first, so that is inert.
- *
- * The operator's reset (`os user set-password`) deletes the rows in a process of
- * its own, which mounts no auth plugin and so no hook: the command registers the
- * record itself ({@link recordOperatorRemovals}).
+ * through the engine, so none of them can forget it. The operator's reset
+ * (`os user set-password`) does so in a process that mounts no auth plugin: the
+ * command registers the hook itself. The record is written before the row goes,
+ * in whatever unit of work the deletion runs in: a record the store refuses
+ * refuses the deletion, and a deletion that is rolled back takes its record with
+ * it. Where no unit of work is open and the delete then fails, the record stands
+ * beside a binding that is still there; the door asks for the binding first, so
+ * that is inert.
  *
  * ## What is kept
  *
@@ -41,9 +39,10 @@
  * another mark its ids cannot be read: the door creates nobody until a platform
  * administrator drops that provider's records.
  *
- * A removal by the operator's reset where no key can be resolved leaves one
- * record under no key, which has the same effect. It is what a locked-out
- * deployment gets in place of a refused reset.
+ * Where the id cannot be digested at all (no crypto provider, or one that does
+ * not answer), the binding goes all the same: a reset or an unlink may be what
+ * cuts a stranger off, and is not refused for the sake of a later sync. It
+ * leaves one record under no key, with that same effect.
  *
  * ## What ends it
  *
@@ -162,14 +161,19 @@ export async function readRememberedIds(engine: RememberedIdEngine, providerId: 
   return removed;
 }
 
-/** Record the id, unless it is recorded already. Throws when it cannot. */
-export async function rememberId(engine: RememberedIdEngine, providerId: string, accountId: string): Promise<void> {
-  await writeRecord(engine, providerId, await identifierFor(engine, providerId, accountId));
-}
-
-/** Record that an id of this provider was removed with no key to say which; see the head of this file. */
-async function rememberWithoutKey(engine: RememberedIdEngine, providerId: string): Promise<void> {
-  await writeRecord(engine, providerId, `${providerPrefix(providerId)}${NO_KEY}:`);
+/** Record the id, or, where it cannot be digested, that one was removed. Throws when the store takes neither. */
+async function rememberId(engine: RememberedIdEngine, providerId: string, accountId: string, logger: RememberedIdHookOptions['logger']): Promise<void> {
+  let identifier: string;
+  try {
+    identifier = await identifierFor(engine, providerId, accountId);
+  } catch (error) {
+    identifier = `${providerPrefix(providerId)}${NO_KEY}:`;
+    logger?.warn(
+      '[auth] a sign-in method was removed and its id could not be recorded, because there is no key to digest it with. A directory sync of this provider creates nobody until a platform administrator drops its records. Hand the data engine a crypto provider with `engine.setCryptoProvider(provider)`.',
+      { providerId, error: (error as Error)?.message ?? String(error) },
+    );
+  }
+  await writeRecord(engine, providerId, identifier);
 }
 
 async function writeRecord(engine: RememberedIdEngine, providerId: string, identifier: string): Promise<void> {
@@ -218,36 +222,13 @@ interface HookContext {
 
 export interface RememberedIdHookOptions {
   packageId: string;
-  /** The bind-only providers as they stand now; an id of any other provider is never recorded. */
-  bindOnlyProviderIds(): ReadonlySet<string>;
+  /**
+   * The bind-only providers as they stand now; an id of any other provider is
+   * never recorded. Left out by a process that reads no sign-in configuration:
+   * it records every linked provider's, and the door reads only its own.
+   */
+  bindOnlyProviderIds?(): ReadonlySet<string>;
   logger?: { warn(message: string, meta?: Record<string, unknown>): void };
-}
-
-/** What a person is told when a removal is refused because its record cannot be written. */
-export const REMOVAL_NOT_RECORDED_MESSAGE =
-  'This sign-in method was not removed, because the system could not record the removal. Ask whoever runs this system to read its log.';
-
-/**
- * The refusal of a removal, as the vendor's own error, so that both unlink doors
- * and a deletion of the person answer 503 with a sentence. A reset has set the
- * password by then: the person's own answers this error and ends no further
- * link, an administrator's reports itself incomplete. What to do is in the log:
- * the person who asked can rarely do it.
- */
-async function unrecorded(
-  engine: RememberedIdEngine,
-  providerId: string,
-  cause: unknown,
-  logger: RememberedIdHookOptions['logger'],
-): Promise<Error> {
-  logger?.warn(
-    engine.getKeyedDigest?.()
-      ? '[auth] a sign-in method was not removed: its record could not be written. Check that the auth store (sys_verification) is writable and that the crypto provider answers, then remove it again.'
-      : '[auth] a sign-in method was not removed: no crypto provider is wired on the data engine, so there is no key to record its id with. Hand the engine one with `engine.setCryptoProvider(provider)`, then remove it again.',
-    { providerId, error: (cause as Error)?.message ?? String(cause) },
-  );
-  const { APIError } = await import('better-auth/api');
-  return new APIError('SERVICE_UNAVAILABLE', { code: 'SERVICE_UNAVAILABLE', message: REMOVAL_NOT_RECORDED_MESSAGE });
 }
 
 /** Register the record and its end on an ObjectQL engine. */
@@ -262,7 +243,8 @@ export function registerRememberedIds(
     const providerId = r.provider_id;
     const accountId = r.account_id;
     if (typeof providerId !== 'string' || typeof accountId !== 'string' || !accountId) return undefined;
-    return opts.bindOnlyProviderIds().has(providerId) ? { providerId, accountId } : undefined;
+    const recorded = opts.bindOnlyProviderIds ? opts.bindOnlyProviderIds().has(providerId) : providerId !== 'credential';
+    return recorded ? { providerId, accountId } : undefined;
   };
   const options = { object: ACCOUNT, packageId: opts.packageId };
 
@@ -272,12 +254,7 @@ export function registerRememberedIds(
       const ctx = raw as HookContext;
       if (ctx.object !== ACCOUNT || silent.getStore()) return;
       const binding = bindingOf(ctx.previous);
-      if (!binding) return;
-      try {
-        await rememberId(engine, binding.providerId, binding.accountId);
-      } catch (error) {
-        throw await unrecorded(engine, binding.providerId, error, opts.logger);
-      }
+      if (binding) await rememberId(engine, binding.providerId, binding.accountId, opts.logger);
     },
     options,
   );
@@ -300,31 +277,5 @@ export function registerRememberedIds(
       }
     },
     options,
-  );
-}
-
-/**
- * The same record for the operator's reset, in a process that runs no server.
- *
- * That process reads no sign-in configuration, so it cannot tell which
- * providers are bind-only and records every link it removes; the door reads
- * only those of the provider it serves. Nor may a missing key keep the operator
- * from cutting a link off, so without one the record is the one under no key.
- */
-export function recordOperatorRemovals(engine: {
-  registerHook(event: string, handler: (ctx: unknown) => Promise<void>, options?: { object?: string; packageId?: string }): void;
-}): void {
-  const store = engine as typeof engine & RememberedIdEngine;
-  store.registerHook(
-    'beforeDelete',
-    async (raw) => {
-      const ctx = raw as HookContext;
-      if (ctx.object !== ACCOUNT) return;
-      const { provider_id: providerId, account_id: accountId } = (ctx.previous ?? {}) as Record<string, unknown>;
-      if (typeof providerId !== 'string' || typeof accountId !== 'string' || !accountId || providerId === 'credential') return;
-      if (store.getKeyedDigest?.()) await rememberId(store, providerId, accountId);
-      else await rememberWithoutKey(store, providerId);
-    },
-    { object: ACCOUNT, packageId: 'com.objectstack.plugin-auth.operator-removed-ids' },
   );
 }

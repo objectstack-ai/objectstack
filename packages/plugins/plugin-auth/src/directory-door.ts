@@ -76,6 +76,11 @@ const ACCOUNT = SystemObjectName.ACCOUNT;
 const VERIFICATION = SystemObjectName.VERIFICATION;
 const AUDIT = 'sys_audit_log';
 
+/** The `sys_verification` row two acts of this door take turns on. */
+const TURN_ID = 'directory-door-turn';
+/** The vendor library's sweep deletes by expiry, so it has to be finite. */
+const TURN_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -457,17 +462,31 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
   };
 
   /**
-   * Hold the oldest account until the unit of work ends, so that two acts of
-   * this door come one after the other. What they judge is about other people's
-   * rows (the last local password, another way in, the ceiling), and two at
-   * once could each rely on what the other takes away. Every act that writes a
-   * binding takes it, and takes it first, so that no two of them lock in
-   * opposite orders. It orders nothing written elsewhere: a deletion of that
-   * oldest person may still meet an act about them, and the store ends one.
+   * {@link unit}, with the acts of this door one after the other. What they judge
+   * is about other people's rows (the last local password, another way in, the
+   * ceiling), and two at once could each rely on what the other takes away.
+   *
+   * The turn is a row of its own, so nobody's account is held for another's
+   * sake. It is named by its id and held before anything else is read, so that
+   * what an act reads is never older than its turn, whatever the isolation of
+   * the unit of work.
    */
-  const takeTurn = (engine: DoorEngine): Promise<unknown> =>
-    reading('The people here', () =>
-      find(engine, USER, { fields: ['id'], orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }], limit: 1 }, { lockRows: true }));
+  const turn = async <T>(engine: DoorEngine, work: () => Promise<T>): Promise<T> => {
+    const held = (options: Record<string, unknown> = {}) =>
+      reading('The turn of this door', () => find(engine, VERIFICATION, { where: { id: TURN_ID }, fields: ['id'], limit: 1 }, options));
+    if ((await held()).length === 0) {
+      const now = clock();
+      try {
+        await engine.insert(VERIFICATION, { id: TURN_ID, identifier: TURN_ID, value: TURN_ID, expires_at: new Date(now.getTime() + TURN_TTL_MS), created_at: now, updated_at: now }, SYSTEM);
+      } catch {
+        // Another server wrote it first, or nobody can: the held read below says which.
+      }
+    }
+    return unit(engine, async () => {
+      if ((await held({ lockRows: true })).length === 0) refuse('unreadable', 'The row that keeps two acts of this door apart is missing.');
+      return work();
+    });
+  };
 
   /** Count one write nobody decided, or refuse it once the window is full. */
   const countUndecided = async (engine: DoorEngine, providerId: string, by: DirectoryActor): Promise<void> => {
@@ -563,7 +582,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       };
       if (await check(() => assertServed(providerId))) {
         // Every act begins so, and a store may open a unit of work and lock no row.
-        await check(async () => { await unit(engineOf(), () => takeTurn(engineOf())); });
+        await check(() => turn(engineOf(), async () => undefined));
         await check(() => assertSoleSource(engineOf()));
         await check(() => assertAdministratorCanSignInOtherwise(engineOf(), providerId));
       }
@@ -645,13 +664,12 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       // hooks do (the membership, the audit row) runs once both rows are stored.
       const adapter = {
         ...context.adapter,
-        transaction: <T>(work: (trx: unknown) => Promise<T>) => unit(engine, () => work(context.adapter)),
+        transaction: <T>(work: (trx: unknown) => Promise<T>) => turn(engine, () => work(context.adapter)),
       };
       try {
         const userId = await runAsDirectorySync(providerId, () =>
           runInVendorEndpointScope(context, undefined, () =>
             runWithTransaction(adapter as never, async () => {
-              await takeTurn(engine);
               await assertSoleSource(engine);
               await assertAdministratorCanSignInOtherwise(engine, providerId);
               const removedAt = await reading('The removed sign-in methods', () => readRememberedId(engine, providerId, accountId));
@@ -691,8 +709,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertServed(providerId);
       const engine = engineOf();
       await assertActor(engine, by);
-      const landed = await acting(providerId, by, () => unit(engine, async () => {
-        await takeTurn(engine);
+      const landed = await acting(providerId, by, () => turn(engine, async () => {
         const { binding, person } = await lockedTarget(engine, input);
         assertNotOwn(by, binding.userId);
         if (binding.heldAt) {
@@ -722,8 +739,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertServed(providerId);
       const engine = engineOf();
       await assertActor(engine, by);
-      const userId = await acting(providerId, by, () => unit(engine, async () => {
-        await takeTurn(engine);
+      const userId = await acting(providerId, by, () => turn(engine, async () => {
         const { binding, person } = await lockedTarget(engine, input);
         const now = clock();
         const at = now.getTime();
@@ -798,8 +814,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
     noticeGiven: (input) => answering(async () => {
       await assertServed(input.providerId);
       const engine = engineOf();
-      const kept = await runAsDirectorySync(input.providerId, () => unit(engine, async () => {
-        await takeTurn(engine);
+      const kept = await runAsDirectorySync(input.providerId, () => turn(engine, async () => {
         const { binding, person } = await lockedTarget(engine, input);
         if (!binding.heldAt) refuse('not_held', 'The sign-in method is not held.');
         const now = clock();
@@ -815,8 +830,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertServed(providerId);
       const engine = engineOf();
       await assertActor(engine, by);
-      const landed = await acting(providerId, by, () => unit(engine, async () => {
-        await takeTurn(engine);
+      const landed = await acting(providerId, by, () => turn(engine, async () => {
         const { binding, person } = await lockedTarget(engine, input);
         assertNotOwn(by, binding.userId);
         const disabled = Boolean(person.banned) && isDirectorySyncBan(person);
@@ -851,8 +865,7 @@ export function createDirectoryDoor(deps: DirectoryDoorDeps): DirectoryDoor {
       await assertActor(engine, by, { administratorOnly: true });
       const administrator = (by as { userId: string }).userId;
       return runAttributedToUser(administrator, async () => {
-        const userId = await unit(engine, async () => {
-          await takeTurn(engine);
+        const userId = await turn(engine, async () => {
           const { binding } = await lockedTarget(engine, input);
           assertNotOwn(by, binding.userId);
           await withoutRememberingIds(() => engine.delete(ACCOUNT, { where: { id: binding.id }, ...SYSTEM }));

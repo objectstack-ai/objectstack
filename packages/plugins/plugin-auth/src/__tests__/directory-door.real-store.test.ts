@@ -27,7 +27,7 @@ import '@objectstack/core/egress';
 import { AuthManager } from '../auth-manager.js';
 import { registerDirectoryBanHistory } from '../directory-ban-history.js';
 import type { DirectoryActor, DirectoryDoor, DirectoryRefusal } from '../directory-door.js';
-import { recordOperatorRemovals, registerRememberedIds } from '../directory-remembered-ids.js';
+import { registerRememberedIds } from '../directory-remembered-ids.js';
 import { SIGN_IN_METHOD_HELD } from '../directory-hold.js';
 import { resetCloudManagedForTesting } from '@objectstack/core';
 import { bindTestSecurityCatalog } from './security-catalog.testkit.js';
@@ -461,35 +461,6 @@ describe('an id whose binding was removed here (rules 5 and 11)', () => {
   });
 });
 
-describe('the operator\'s reset, in a process with no auth plugin', () => {
-  /** The same database as a server with no hook of its own saw it: the command's registration alone. */
-  const operator = async (key: unknown) => {
-    const s = await boot();
-    for (const id of ['m-1', 'm-2']) await created(s, id);
-    s.engine.unregisterHooksByPackage('test.removed-ids');
-    s.engine.setCryptoProvider(key as never);
-    recordOperatorRemovals(s.engine as never);
-    await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: 'm-1' }, multi: true, context: { isSystem: true } } as never);
-    expect(await binding(s.knex, 'm-1')).toBeUndefined();
-    s.engine.setCryptoProvider(crypto as never);
-    return s;
-  };
-
-  it('leaves the record a server reads, made with the same key', async () => {
-    const s = await operator(crypto);
-    await expectRefused(s.door.createPerson(person('m-1')), 'remembered');
-    expect(await s.door.createPerson(person('m-3'))).toMatchObject({ ok: true, created: true });
-  });
-
-  it('removes the link without a key too, and then nobody is created until an administrator drops the records', async () => {
-    const s = await operator(undefined);
-    await expectRefused(s.door.createPerson(person('m-1')), 'unreadable');
-    await expectRefused(s.door.createPerson(person('m-3')), 'unreadable');
-    expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
-    expect(await s.door.createPerson(person('m-3'))).toMatchObject({ ok: true, created: true });
-  });
-});
-
 const adminUnlink = (s: Stack, userId: string, accountId: string) => runAdminUnlinkAccount(
   { getAuthContext: () => s.manager.getAuthContext() as never, getDataEngine: () => s.engine, getAuditSink: () => undefined, getMessaging: () => undefined, providerDisplayName: (p) => p },
   { id: s.admin.id } as never,
@@ -522,34 +493,44 @@ describe('every removal leaves the record', () => {
     expect(await removed(s, 'by-reset')).toBe(1);
   });
 
-  it('is refused when its record cannot be written', async () => {
+  it('is refused when the store does not take its record', async () => {
     const s = await boot();
     await created(s, 'm-1');
-    s.engine.setCryptoProvider({ ...crypto, keyedDigest: async () => { throw new Error('no key'); } } as never);
-    await expect(s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never))
-      .rejects.toMatchObject({ statusCode: 503, body: { code: 'SERVICE_UNAVAILABLE' } });
+    const insert = s.engine.insert.bind(s.engine);
+    vi.spyOn(s.engine, 'insert').mockImplementation(async (object: string, ...rest: any[]) => {
+      if (object === 'sys_verification') throw new Error('read-only');
+      return (insert as any)(object, ...rest);
+    });
+    await expect(s.engine.delete('sys_account', { where: { provider_id: CORP }, multi: true, context: { isSystem: true } } as never)).rejects.toThrow('read-only');
     expect(await binding(s.knex, 'm-1')).toBeDefined();
   });
 
-  it('answers 503 at both unlink doors on an engine with no crypto provider, and the log says what to do', async () => {
-    const s = await boot();
-    const member = await signUp(s.manager, s.knex, 'member@acme.example.test');
-    await bind(s, member.id, 'm-1');
-    vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(undefined);
-    const own = await post(s.manager, 'unlink-account', { accountId: 'row-m-1' }, member.cookies);
-    expect([own.status, await own.json()]).toMatchObject([503, { code: 'SERVICE_UNAVAILABLE' }]);
-    const answer = await adminUnlink(s, member.id, 'row-m-1');
-    expect(answer).toMatchObject({ status: 503, body: { error: { code: 'SERVICE_UNAVAILABLE', message: expect.stringContaining('was not removed') } } });
-    expect(await binding(s.knex, 'm-1')).toBeDefined();
+  it('is not refused for want of a key: every door still removes the link, and then nobody is created until an administrator drops the records', async () => {
+    for (const keyedDigest of [undefined, async () => { throw new Error('no answer'); }]) {
+      const s = await boot();
+      const ids = ['own', 'by-admin', 'forced'];
+      const people = await Promise.all(ids.map((id) => signUp(s.manager, s.knex, `${id}@acme.example.test`)));
+      for (const [i, id] of ids.entries()) await bind(s, people[i]!.id, id);
+      const digest = vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(keyedDigest);
+      expect((await post(s.manager, 'unlink-account', { accountId: 'row-own' }, people[0]!.cookies)).status).toBe(200);
+      expect(await adminUnlink(s, people[1]!.id, 'row-by-admin')).toMatchObject({ status: 200 });
+      expect(await revokeSessionsAndApiKeys(s.engine as never, people[2]!.id, {})).toMatchObject({ signInAccounts: 1, complete: true });
+      for (const id of ids) expect(await binding(s.knex, id)).toBeUndefined();
+      digest.mockRestore();
+      for (const id of ['own', 'somebody-else']) await expectRefused(s.door.createPerson(person(id)), 'unreadable');
+      expect(await s.door.dropRemovedIds({ providerId: CORP, by: { kind: 'administrator', userId: s.admin.id } })).toEqual({ ok: true });
+      expect(await s.door.createPerson(person('somebody-else'))).toMatchObject({ ok: true, created: true });
+    }
   });
 
-  it('a forced reset with no crypto provider sets the password, keeps the link and says it is not complete', async () => {
+  it('the operator\'s reset, in a process that reads no sign-in configuration', async () => {
     const s = await boot();
-    const member = await signUp(s.manager, s.knex, 'member@acme.example.test');
-    await bind(s, member.id, 'm-1');
-    vi.spyOn(s.engine as any, 'getKeyedDigest').mockReturnValue(undefined);
-    expect(await revokeSessionsAndApiKeys(s.engine as never, member.id, {})).toMatchObject({ complete: false });
-    expect(await binding(s.knex, 'm-1')).toBeDefined();
+    for (const id of ['m-1', 'm-2']) await created(s, id);
+    s.engine.unregisterHooksByPackage('test.removed-ids');
+    registerRememberedIds(s.engine as never, { packageId: 'test.operator' });
+    await s.engine.delete('sys_account', { where: { provider_id: CORP, account_id: 'm-1' }, multi: true, context: { isSystem: true } } as never);
+    await expectRefused(s.door.createPerson(person('m-1')), 'remembered');
+    expect(await s.door.createPerson(person('m-3'))).toMatchObject({ ok: true, created: true });
   });
 
   it('a person\'s own password reset', async () => {
@@ -572,6 +553,32 @@ describe('every removal leaves the record', () => {
     const before = await counts(s.knex);
     expect((await signIn(s, 'stranger')).location.searchParams.get('error')).toBe('signup_disabled');
     expect(await counts(s.knex)).toEqual(before);
+  });
+});
+
+describe('two acts at once', () => {
+  it('each begins by holding the one row of this door, before it reads anything else', async () => {
+    const s = await boot();
+    await created(s, 'm-1');
+    const reads: unknown[] = [];
+    const find = s.engine.find.bind(s.engine);
+    const transaction = s.engine.transaction.bind(s.engine);
+    vi.spyOn(s.engine, 'transaction').mockImplementation(((work: any, ...rest: any[]) => (transaction as any)(async (...args: any[]) => {
+      const before = reads.length;
+      const spy = vi.spyOn(s.engine, 'find').mockImplementation((async (object: string, query: any, options: any) => {
+        if (reads.length === before) reads.push([object, query.where, options?.lockRows]);
+        return (find as any)(object, query, options);
+      }) as never);
+      try { return await work(...args); } finally { spy.mockRestore(); }
+    }, ...rest)) as never);
+    const admin: DirectoryActor = { kind: 'administrator', userId: s.admin.id };
+    expect(await s.door.hold(target('m-1'))).toMatchObject({ ok: true });
+    expect(await s.door.noticeGiven(target('m-1'))).toMatchObject({ ok: true });
+    expect(await s.door.disable({ ...target('m-1'), kind: 'left' })).toMatchObject({ ok: true });
+    expect(await s.door.restore(target('m-1'))).toMatchObject({ ok: true });
+    expect(await s.door.releaseId(target('m-1', admin))).toMatchObject({ ok: true });
+    expect(await s.door.createPerson(person('m-2'))).toMatchObject({ ok: true });
+    expect(reads).toEqual(Array(6).fill(['sys_verification', { id: 'directory-door-turn' }, true]));
   });
 });
 
