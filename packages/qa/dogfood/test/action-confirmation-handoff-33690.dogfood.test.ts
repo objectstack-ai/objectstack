@@ -32,7 +32,9 @@
 //      screen completes.
 //   ⭐ the same item approved twice where the run's next form has the SAME node
 //      id (a flow and the flow it calls): the hand-off names the one showing
-//      too (`run.screenVisitId`), and the second approval is refused 409.
+//      too (`run.screenVisitId`), and the second approval is refused 409. So
+//      it is once the run was restored and only needs to be continued, where
+//      an approval of the called flow's own form still continues it.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
@@ -58,6 +60,11 @@ const ONE_SCREEN_FLOW = 'achoff_close_one_screen';
 const CALLING_ACTION = 'achoff_close_calling';
 const CALLING_FLOW = 'achoff_close_calling';
 const CALLED_FLOW = 'achoff_close_called';
+/** As CALLING_FLOW, with a step after the call that fails once when told to: the run is then restored holding the called flow's result. */
+const RESTORED_ACTION = 'achoff_close_restored';
+const RESTORED_FLOW = 'achoff_close_restored';
+const FAILS_ONCE = 'achoff_fails_once';
+let failNext = false;
 const PERSON = 'achoff-person@verify.test';
 const SYS = { context: { isSystem: true } } as const;
 const N = 3;
@@ -91,6 +98,10 @@ const ticket = ObjectSchema.create({
     {
       name: CALLING_ACTION, label: 'Close Ticket (calls a flow)', objectName: OBJECT, type: 'flow', target: CALLING_FLOW,
       ai: { exposed: true, description: 'Close this ticket after a comment here and a comment in the flow it calls.', requiresConfirmation: true },
+    },
+    {
+      name: RESTORED_ACTION, label: 'Close Ticket (calls a flow, then a step)', objectName: OBJECT, type: 'flow', target: RESTORED_FLOW,
+      ai: { exposed: true, description: 'Close this ticket after two comments and one more step that can fail.', requiresConfirmation: true },
     },
   ],
 } as never);
@@ -127,6 +138,11 @@ const stackConfig = defineStack({
       commentScreen('step_1', 'Comment'),
       { id: 'call', type: 'subflow', label: 'Sign-off', config: { flowName: CALLED_FLOW } } as { id: string },
     ]),
+    screenFlow(RESTORED_FLOW, [
+      commentScreen('step_1', 'Comment'),
+      { id: 'call', type: 'subflow', label: 'Sign-off', config: { flowName: CALLED_FLOW } } as { id: string },
+      { id: 'after', type: FAILS_ONCE, label: 'After the sign-off' } as { id: string },
+    ]),
     screenFlow(CALLED_FLOW, [commentScreen('step_1', 'Sign-off comment')]),
   ],
 } as never);
@@ -147,6 +163,16 @@ const confirmationServicePlugin = {
       submit: async (handOff: unknown, ec: any) => {
         handOffs.push({ handOff, userId: ec?.userId });
         return { pendingId: `pa_${handOffs.length}` };
+      },
+    });
+  },
+  start: async (ctx: any) => {
+    ctx.getService('automation').registerNodeExecutor({
+      type: FAILS_ONCE,
+      execute: async () => {
+        const fails = failNext;
+        failNext = false;
+        return fails ? { success: false, error: 'down' } : { success: true };
       },
     });
   },
@@ -313,6 +339,27 @@ describe('[#33690] a confirmation-gated action over MCP is handed to the person,
     expect((await automation().getRun(runId))?.status).toBe('paused');
     expect((await automation().getSuspendedScreen(runId))?.visitId, 'the refused approval moved the run').toBe(next.visitId);
     expect(run.screenVisitId).not.toBe(next.visitId);
+  }, 120_000);
+
+  it('⭐ on a run restored after the flow it called had ended: an approval of the earlier form with the same node id is refused 409, one of the called flow\'s form continues it', async () => {
+    const runId = await startPaused(RESTORED_ACTION, await openTicket('restored'));
+    const earlier = await handOffOf(runId, 'meant for the first form');
+    expect((await approve(earlier)).status).toBe(200);
+    const onCalled = await handOffOf(runId, 'meant for the called form');
+    expect(onCalled.screenNodeId).toBe(earlier.screenNodeId);
+    // Answered in the app; the step after the call fails, and the run is put back.
+    failNext = true;
+    await stack.apiAs(person, 'POST', `/automation/${RESTORED_FLOW}/runs/${runId}/resume`, { inputs: { comment: 'typed in the app' } });
+    expect(await automation().restoreConsumedSuspension(runId)).toMatchObject({ restored: true });
+    expect(await automation().isSuspendedRunReadyToContinue(runId)).toBe(true);
+
+    const again = await approve(earlier);
+    expect({ status: again.status, code: again.body.error?.code }, JSON.stringify(again.body)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+    expect(await automation().isSuspendedRunReadyToContinue(runId), 'the refused approval moved the run').toBe(true);
+
+    const right = await approve(onCalled);
+    expect(right.status, JSON.stringify(right.body)).toBe(200);
+    expect((await automation().getRun(runId))?.status).toBe('completed');
   }, 120_000);
 
   it('CONTROL [#34515]: a single-screen run approved with its screen completes', async () => {
