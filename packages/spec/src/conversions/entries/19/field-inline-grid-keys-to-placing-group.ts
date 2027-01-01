@@ -387,6 +387,8 @@ function moveGridKeys(
           }
           movedBy.set(slot, `${child}.${name}`);
           group = { ...group, [to]: value };
+          // The start log finds a value left behind by this text: `from` is the site it left, a colon and a space,
+          // then the value (`warnLeftBehind`, `engine-package-registration.ts` in `@objectstack/objectql`).
           emit({ from: `${path(key)}: ${describeValue(value)}`, to: `${to} on the field group ${groupName}`, path: `${groupPath(site)}.${to}` });
         }
         if (group !== groupAt(next, site)) next = withGroupAt(next, site, group);

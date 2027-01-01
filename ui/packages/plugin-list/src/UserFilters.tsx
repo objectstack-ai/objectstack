@@ -745,13 +745,15 @@ function dropdownConditions(
   });
 }
 
-/** A toggle bar's pressed fields as query conditions. */
+/**
+ * A toggle bar's pressed fields as query conditions. An empty `defaultValues`
+ * names no choice, so its button adds no condition.
+ */
 function toggleConditions(fields: DropdownFiltersProps['fields'], active: Iterable<string>): any[] {
-  return Array.from(active).map(fieldName => {
-    const fieldDef = fields.find(fd => fd.field === fieldName);
-    return fieldDef?.defaultValues
-      ? [fieldName, 'in', fieldDef.defaultValues]
-      : [fieldName, '!=', null];
+  return Array.from(active).flatMap((fieldName): unknown[][] => {
+    const values = fields.find(fd => fd.field === fieldName)?.defaultValues;
+    if (!values) return [[fieldName, '!=', null]];
+    return values.length > 0 ? [[fieldName, 'in', values]] : [];
   });
 }
 

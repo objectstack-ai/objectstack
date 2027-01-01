@@ -4891,6 +4891,7 @@ const es = {
     // question alone, promising neither permanence nor recovery.
     deleteConfirmQuestion: "¿Eliminar este registro?",
     restoredNamed: '{{label}} "{{name}}" restaurado',
+    restoredEmptied: "Se quitaron los vínculos a registros eliminados de: {{fields}}.",
     restoreSuccess: "{{label}} restaurado correctamente",
     restoreFailed: "No se pudo restaurar {{label}}",
     deleteConfirmTitle: "¿Eliminar {{label}} \"{{name}}\"?",
@@ -5040,6 +5041,7 @@ const es = {
         placeholder: "Elige un campo",
         addLayer: "Añadir otro nivel",
         removeLayer: "Quitar este nivel",
+        hideSubtotals: "Ocultar subtotales",
         hideZeroRows: "Ocultar las filas cuyos números son todos 0",
       },
       chart: {
@@ -5679,42 +5681,6 @@ const es = {
       productionLimitTitle: "Su organización ya tiene un sistema",
       productionLimitBody: "Cada organización tiene exactamente un sistema. Cree una organización aparte para tener otro, o contáctenos para conocer un acuerdo Enterprise.",
       contactSalesCta: "Contactar con ventas",
-    },
-  },
-  cloudConnection: {
-    checking: "Comprobando la conexión…",
-    retry: "Reintentar",
-    errors: {
-      expired: "La solicitud caducó antes de ser aprobada. Vuelva a empezar.",
-      accessDenied: "La solicitud de conexión fue rechazada. Vuelva a empezar.",
-      bindFailed: "Error al vincular.",
-      deviceCodeFailed: "Error en la solicitud del código de dispositivo.",
-    },
-    waiting: {
-      popupOpened: "Apruebe la conexión en la ventana que acaba de abrirse: esta página se actualiza sola.",
-      polling: "Esperando la aprobación en la consola de la nube…",
-      openApproval: "Abrir la página de aprobación",
-      copy: "Copiar",
-      copied: "Copiado",
-      codePrefilled: "El código ya está rellenado en la página de aprobación.",
-      openItHere: "¿No apareció la ventana? Ábrala aquí",
-      cancel: "Cancelar",
-    },
-    bound: {
-      title: "Conectado a ObjectOS Cloud",
-      runtime: "Runtime",
-      organization: "Organización",
-      approvedBy: "Aprobado por",
-      runtimeId: "ID del runtime",
-      environment: "Sistema",
-      since: "Desde",
-      privatePackages: "Los paquetes privados de su organización ya aparecen en el Marketplace en «Su organización».",
-      disconnect: "Desconectar",
-    },
-    unbound: {
-      title: "No conectado",
-      body: "Este runtime no está conectado a ningún plano de control. «Conectar» abre su cuenta de la nube en una ventana nueva, donde un solo clic aprueba la conexión: no se escriben identificadores ni credenciales en esta página.",
-      connect: "Conectar",
     },
   },
   // The rest of `marketplace.*` is the lazy `marketplace` namespace

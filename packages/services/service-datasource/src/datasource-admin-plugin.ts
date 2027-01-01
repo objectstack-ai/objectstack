@@ -30,6 +30,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
+import { datasourceFileSaveGate, type DatasourceSaveGateContext } from './datasource-file-save-gate.js';
 import { saveDatasourceRecord, withServedFormAt, type MetadataSaveDoorLike } from './datasource-record-save.js';
 
 /**
@@ -406,6 +407,19 @@ export class DatasourceAdminServicePlugin implements Plugin {
       dataDirectory: this.options.dataDirectory,
       projectDatasources: () => codeDatasourceNamesOf(ctx)?.projectDatasources?.() ?? [],
       refusalLogger: this.options.logger ?? ctx.logger,
+      // The platform's own packages sync their tables themselves.
+      packageDefaultObjects: (record) => {
+        const { name } = record;
+        const registry = safeGetService<Partial<Pick<IObjectQLEngine, 'registry'>>>(ctx, 'objectql')?.registry as {
+          getObjectOwner?(object: string): { packageId?: string } | undefined;
+          getPackage?(id: string): { manifest?: { defaultDatasource?: unknown; scope?: unknown } } | undefined;
+        } | undefined;
+        return this.objectsToSync(record as StoredDatasource).filter((object) => {
+          const owner = registry?.getObjectOwner?.(object)?.packageId;
+          const manifest = owner === undefined ? undefined : registry?.getPackage?.(owner)?.manifest;
+          return manifest?.defaultDatasource === name && manifest.scope !== 'system';
+        });
+      },
       logger: this.options.logger,
     });
     ctx.registerService('datasource-connection', this.connection);
@@ -767,8 +781,23 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // over it (#21922, see restoreRuntimeDatasources).
     await this.restoreRuntimeDatasources(ctx);
     await this.rehydratePools(ctx);
+    this.judgeMetadataDoorWrites(ctx);
     this.projectMetadataDoorWrites(ctx);
     if (this.service) await ctx.trigger('datasource-admin:ready', this.service);
+  }
+
+  /**
+   * The file a datasource names, asked of a save through the `/meta` door as
+   * this door asks it of its own (`datasource-file-save-gate.ts`). Boot reads
+   * no gate: a row already stored is restored and listed whatever it names.
+   */
+  private judgeMetadataDoorWrites(ctx: PluginContext): void {
+    safeGetService<{
+      registerAuthoringGate?(type: string, gate: (evt: DatasourceSaveGateContext) => Promise<void>): void;
+    }>(ctx, 'protocol')?.registerAuthoringGate?.(DS_META_TYPE, datasourceFileSaveGate({
+      fileRefusal: (ds) => this.connection?.fileRefusal(ds),
+      storedDatasource: (name) => loadDatasourceRow(safeGetService<DataEngineLike>(ctx, 'data'), name),
+    }));
   }
 
   /**

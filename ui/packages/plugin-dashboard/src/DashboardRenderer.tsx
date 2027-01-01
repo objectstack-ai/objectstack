@@ -1261,7 +1261,16 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
             ? undefined
             : isMobile
               ? 'flex flex-col max-h-[min(var(--table-tile-height),70dvh)] print:block print:max-h-none'
-              : 'flex h-full min-h-[var(--table-tile-height)] flex-col [contain:size] print:block print:h-auto print:row-auto! print:min-h-0 print:[contain:none]';
+              : 'flex h-full min-h-[var(--table-tile-height)] flex-col [contain:size] print:block print:h-auto print:min-h-0 print:[contain:none]';
+        // objectstack#46904 — paper cannot scroll sideways. Half a sheet ran a
+        // wide table's last columns under the next card, so on paper a table
+        // tile takes the full width of the sheet, and a table wider than that
+        // gives up its screen column widths and wraps its cells. The tile takes
+        // one grid row and the boxes round the table are plain blocks: only
+        // those grow for the room page breaks take (see `datasetTable` above).
+        const tablePaperClasses = entryType === 'table' || entryType === 'pivot' || entryType === 'list'
+            ? 'print:col-span-full! print:row-auto! print:[&_div:has(table)]:block! print:[&_:is(td,th)]:w-auto! print:[&_:is(td,th)]:min-w-0! print:[&_:is(td,th,td_*,th_*)]:whitespace-normal'
+            : undefined;
         const resolvedTitle = tWidgetTitle(widget);
         const resolvedDescription = tWidgetDescription(widget);
         const widgetKey = widget.id || resolvedTitle || `widget-${index}`;
@@ -1333,6 +1342,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                     forceMobileFullWidth && "w-full",
                     designMode && "relative",
                     tableTileClasses,
+                    tablePaperClasses,
                     selectionClasses
                 )}
                 style={tableHeight === undefined

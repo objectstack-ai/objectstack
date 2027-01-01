@@ -17,6 +17,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import { describeInstalledPackageNotRead, describeInstalledPackagesRead } from '../../utils/installed-packages-reading.js';
@@ -198,8 +199,7 @@ export default class MigrateRecordDepth extends Command {
         // The packages installed on the deployment bring permission sets too.
         composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
-        deferSchemaDdl: true,
-        readOnlyProbe: true,
+        ...previewedBoot(false),
       });
     } catch (error: any) {
       if (json) await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true });

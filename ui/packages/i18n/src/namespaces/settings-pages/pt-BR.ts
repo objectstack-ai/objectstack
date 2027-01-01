@@ -373,6 +373,42 @@ const pt = {
       entryCount_other: "{{count}} registros excluídos",
     },
   },
+  cloudConnection: {
+    checking: "Verificando a conexão…",
+    retry: "Tentar novamente",
+    errors: {
+      expired: "A solicitação expirou antes de ser aprovada. Comece novamente.",
+      accessDenied: "A solicitação de conexão foi recusada. Comece novamente.",
+      bindFailed: "Falha ao vincular.",
+      deviceCodeFailed: "Falha na solicitação do código do dispositivo.",
+    },
+    waiting: {
+      popupOpened: "Aprove a conexão na janela que acabou de abrir — esta página se atualiza sozinha.",
+      polling: "Aguardando a aprovação no console da nuvem…",
+      openApproval: "Abrir a página de aprovação",
+      copy: "Copiar",
+      copied: "Copiado",
+      codePrefilled: "O código já vem preenchido na página de aprovação.",
+      openItHere: "A janela não apareceu? Abra aqui",
+      cancel: "Cancelar",
+    },
+    bound: {
+      title: "Conectado ao ObjectOS Cloud",
+      runtime: "Runtime",
+      organization: "Organização",
+      approvedBy: "Aprovado por",
+      runtimeId: "ID do runtime",
+      environment: "Sistema",
+      since: "Desde",
+      privatePackages: "Os pacotes privados da sua organização agora aparecem no Marketplace em “Sua organização”.",
+      disconnect: "Desconectar",
+    },
+    unbound: {
+      title: "Não conectado",
+      body: "Este runtime não está conectado a nenhum plano de controle. “Conectar” abre sua conta da nuvem em uma nova janela, onde um único clique aprova a conexão — nenhum id ou credencial é digitado nesta página.",
+      connect: "Conectar",
+    },
+  },
 };
 
 export default pt;

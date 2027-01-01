@@ -134,6 +134,7 @@
 import {
   classifyFilterToken,
   isFixedReadLeaf,
+  isPhoneDigits,
   isPeriodKeyToken,
   isReadableIds,
   isRecordContextToken,
@@ -631,12 +632,13 @@ function isRecordReference(node: unknown): node is Record<string, unknown> {
 
 /**
  * [ADR-0139 D1, ADR-0155 D1] A branded engine-internal comparand: a
- * `ReadableIds` leaf or a fixed-read leaf (`SharedRecordIds`). Each is frozen,
+ * `ReadableIds` leaf, a fixed-read leaf (`SharedRecordIds`), or the
+ * `PhoneDigits` of a search, which is expanded before this runs. Each is frozen,
  * holds no placeholder, and keeps its meaning only while it keeps its
  * non-enumerable brand, so every walk here hands it back by reference.
  */
 function isEngineInternalLeaf(node: unknown): boolean {
-  return isReadableIds(node) || isFixedReadLeaf(node);
+  return isReadableIds(node) || isFixedReadLeaf(node) || isPhoneDigits(node);
 }
 
 /** A plain filter object (not a `Date`, not a branded engine-internal leaf). */

@@ -248,6 +248,15 @@ describe('undo, progress and cancel', () => {
     expect(done.undoLog).toEqual({ created: store.orders.map((o) => o.id), updated: [] });
   });
 
+  it('[#47314] a new document gets the id the driver makes, asked for once', async () => {
+    const asked: unknown[] = [];
+    const makeKeys = async ({ object, count }: Row) => { asked.push([object, count]); return Array.from({ length: count }, (_, i) => `key-${i}`); };
+    const done = await load([['A', '', '', 'p1', 1], ['B', '', '', 'p1', 1]], { p: { ...store.protocol, makeKeys } });
+    expect(asked).toEqual([['order', 2]]);
+    expect(store.orders.map((o) => o.id)).toEqual(['key-0', 'key-1']);
+    expect(done.documents).toMatchObject({ created: 2, failed: 0 });
+  });
+
   it('the log is emptied, and stored so, before the first stored document changes; it returns when that document is refused', async () => {
     await load([['A', '', '', 'p1', 1]]);
     const undoLog = { created: [] as string[], updated: [] };

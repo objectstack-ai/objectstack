@@ -388,7 +388,8 @@ have refused had it been complete, so treat it as that refusal (recovery: the
 second answer counts. While they run, the gate refuses when that run is the nearest one,
 and names the run it waits for: wait for it to end, then start the release again, as the
 `full-battery` job's header says. If the second try is cancelled or cannot start, the
-first red stands: do not approve. The run's card says why. `CI` is the long battery, so
+first red stands, unless a newer run on the same commit has answered since: without one,
+do not approve. The run's card says why. `CI` is the long battery, so
 it is the window that matters in practice; an in-flight `Lint & Type Check` or `Spec
 Shape Gate` run nearer than its line's run deserves the same wait.
 

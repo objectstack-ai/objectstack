@@ -5,15 +5,13 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — French (`fr`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const fr: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'Démarrage',
-      description: 'Entreprises, contacts et articles d\'aide, avec les tâches et notes de la plateforme dans le menu.',
+      name: 'Exemple : entreprises et connaissances',
+      description: 'Un exemple à explorer et à adapter : entreprises, contacts et articles d\'aide.',
     },
   },
   objects: {
@@ -116,8 +114,8 @@ export const fr: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Démarrage',
-      description: 'Entreprises, contacts et articles d\'aide, avec les tâches et notes de la plateforme dans le menu.',
+      label: 'Exemple : entreprises et connaissances',
+      description: 'Un exemple à explorer et à adapter : entreprises, contacts et articles d\'aide.',
     },
   },
   datasets: {
@@ -174,9 +172,9 @@ export const fr: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'Membres de Démarrage', description: 'Consulte, crée et modifie les entreprises, contacts et articles d\'aide.' },
+    biz_member: { label: 'Exemple : entreprises et connaissances (membres)', description: 'Consulte, crée et modifie les entreprises, contacts et articles d\'aide.' },
     biz_staff: {
-      label: 'Personnel de Démarrage',
+      label: 'Exemple : entreprises et connaissances (personnel)',
       description: 'Consulte et exporte les entreprises, contacts et articles d\'aide.',
     },
   },

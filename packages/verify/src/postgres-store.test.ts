@@ -105,7 +105,7 @@ const app = () =>
     actions: [issueAction('pgs_issue_naive', ISSUE_NAIVE), issueAction('pgs_issue_conditional', ISSUE_CONDITIONAL)],
   } as Parameters<typeof defineStack>[0]);
 
-describe('bootStack databaseDriver postgres: the options', () => {
+describe('bootStack databaseDriver: the options', () => {
   const url = 'postgres://app:s3cret@db.invalid:5432/tests';
   afterEach(() => vi.unstubAllEnvs());
 
@@ -113,7 +113,7 @@ describe('bootStack databaseDriver postgres: the options', () => {
     ['no databaseUrl', { databaseDriver: 'postgres' }],
     ['a databaseFile beside it', { databaseDriver: 'postgres', databaseUrl: url, databaseFile: '/tmp/x.db' }],
     ['a databaseUrl on the default driver', { databaseUrl: url }],
-    ['a databaseUrl on the memory driver', { databaseDriver: 'memory', databaseUrl: url }],
+    ['the retired memory driver', { databaseDriver: 'memory' } as unknown as BootOptions],
     ['another protocol', { databaseDriver: 'postgres', databaseUrl: 'mysql://app:s3cret@db.invalid/tests' }],
     ['no host', { databaseDriver: 'postgres', databaseUrl: 'postgres:///tests' }],
     ['no database', { databaseDriver: 'postgres', databaseUrl: 'postgres://app:s3cret@db.invalid:5432' }],

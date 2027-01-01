@@ -16,6 +16,7 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { settleMissingSchema, previewedBoot } from '../../utils/previewed-boot.js';
 import { printReportedDatabase, reportedDatabase } from '../../utils/declared-default-database.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -175,12 +176,14 @@ export default class MigrateCommentReactions extends Command {
       // from being created. `--apply` keeps the plain boot: the reaction table
       // must exist before it is written. `audit: true` registers plugin-audit's
       // objects, `sys_comment` and `sys_comment_reaction` among them.
+      // A remote libSQL database has a boot of its own: see `previewedBoot`.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         extraPlugins: await buildDataMigrationPlugins({ audit: true }),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
+        ...previewedBoot(apply),
       });
+      await settleMissingSchema(stack, { write: apply, json: flags.json === true });
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));

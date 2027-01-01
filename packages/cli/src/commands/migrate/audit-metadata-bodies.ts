@@ -24,7 +24,8 @@ import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import { composeRedactionSeal } from '../../utils/audit-redaction-seal.js';
-import { printRedactionSigning, sealedRewriteBoot, syncRewrittenTables } from '../../utils/redaction-seal-boot.js';
+import { skippedSchemaSyncField } from '../../utils/installed-packages-reading.js';
+import { printRedactionSigning, sealedRewriteBoot, skippedSyncOfSealedRewrite } from '../../utils/redaction-seal-boot.js';
 import { sealerStoppedFlag, underAuditSealLock } from '../../utils/audit-seal-lock.js';
 
 async function confirm(question: string): Promise<boolean> {
@@ -172,7 +173,7 @@ export default class MigrateAuditMetadataBodies extends Command {
       // artifact's inline seed loader (whose upserts rewrite every seeded row
       // of the app's tables), and `readOnlyProbe` keeps a missing sqlite file
       // from being created. `--apply` holds schema DDL back too:
-      // the tables it writes are synced below, and no other.
+      // the tables it writes are synced under the lock, and no other.
       stack = await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -201,6 +202,8 @@ export default class MigrateAuditMetadataBodies extends Command {
       const logger = flags.json
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
+      const skippedSync = skippedSyncOfSealedRewrite(stack, apply);
+      if (skippedSync !== null) logger.warn(skippedSync);
 
       // [#21552] Not asked: the dry run's read-only boot measured which tables
       // exist, and a table that does not exist holds no copy to rewrite. The
@@ -215,19 +218,19 @@ export default class MigrateAuditMetadataBodies extends Command {
       // the refusal of a table that is not there reads as no rows
       // (`absentTableReads`). Believing the measurement would skip the very rows
       // this command exists to reach.
-      // ⛔ Only a table that is MEASURED absent: any other refused read is
-      // still counted in `failures` and still exits non-zero.
-      const reads = absentTableReads(stack, (object) => engine.getObject(object));
+      // ⛔ Only a table that is MEASURED absent or, where the boot skipped the
+      // schema sync and measured none, one whose read is refused as a missing
+      // table (`whereUnmeasured`): any other refused read is still counted in `failures` and still exits non-zero.
+      const reads = absentTableReads(stack, (object) => engine.getObject(object), { whereUnmeasured: true });
       const readView: Pick<IObjectQLEngine, 'find' | 'findOne' | 'update'> = {
         find: (object, query, options) => reads.rows(object, () => engine.find(object, query, options)),
-        findOne: (object, query, options) =>
-          reads.absent(object) ? Promise.resolve(null) : engine.findOne(object, query, options),
+        findOne: async (object, query, options) =>
+          (await reads.rows(object, async () => [await engine.findOne(object, query, options)]))[0] ?? null,
         update: (object, data, options) => engine.update(object, data, options),
       };
 
       const seal = await redaction.seal(stack.kernel, engine);
       const signing = redaction.signing(seal, stack.composition);
-      if (apply) await syncRewrittenTables(engine, STORED_METADATA_BODY_REWRITTEN_OBJECTS);
       // [ADR-0154 D3 amended] An --apply run holds the audit seal lock from before its first rewrite to after its
       // last, archive runs included, so no sealer pass seals a row it rewrites; where the database offers no session
       // lock, a run on a sealed object needs --sealer-stopped (seat ruling 6885005594, E + B).
@@ -239,7 +242,7 @@ export default class MigrateAuditMetadataBodies extends Command {
 
       if (flags.json) {
         reads.notice(true);
-        await emitJson({ database: reportedDatabase(stack).database, apply, report, signing, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
+        await emitJson({ database: reportedDatabase(stack).database, ...skippedSchemaSyncField(stack), apply, report, signing, ...(lostLock ? { sealLockLost: lostLock } : {}), duration: timer.elapsed() });
         if (report.failures > 0 || report.refused > 0 || lostLock) this.exit(1);
         return;
       }
@@ -276,7 +279,7 @@ export default class MigrateAuditMetadataBodies extends Command {
       if (report.failures > 0 || report.refused > 0 || lostLock) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
-      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {

@@ -117,7 +117,7 @@ export function getDriver(
     }
 
     // Only steps 1 and 2 reach here, and a package default (step 4) that is
-    // still connecting. Steps 3-5 answer otherwise ONLY when their driver is
+    // still connecting or could not be connected. Steps 3-5 answer otherwise ONLY when their driver is
     // registered (that registration is what opts the deployment into
     // lifecycle separation / a package default / a global default at all), so
     // a binding they produce always resolves.

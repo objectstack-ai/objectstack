@@ -425,7 +425,6 @@ export {
   APPROVAL_EXPRESSION_INVALID,
   APPROVAL_EXPRESSION_NO_EMPTY_POLICY,
   APPROVAL_DECISION_OUTPUTS_RESERVED,
-  APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
   APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
   APPROVAL_EXCLUDE_FIELD_UNKNOWN,
   APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
@@ -530,6 +529,7 @@ export type { SecurityFinding, SecuritySeverity } from './validate-security-post
 // names: in its handler (warning), or where it withholds the action (note).
 export {
   SECURITY_ACTION_HANDLER_READS_HIDDEN_FIELD,
+  SECURITY_ACTION_HANDLER_READS_UNMATCHED,
   SECURITY_ACTION_WITHHELD_BY_HIDDEN_FIELD,
 } from './validate-security-action-hidden-field.js';
 

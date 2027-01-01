@@ -47,6 +47,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { onEnable } from '@objectstack/example-showcase';
 import { resolveUserAuthzGrants } from '@objectstack/core';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { ExternalDatasourceServicePlugin } from '@objectstack/service-datasource';
 import { MCPServerPlugin } from '@objectstack/mcp';
 import { type VerifyStack } from '@objectstack/verify';
@@ -210,7 +211,7 @@ async function importOverRest(h: Harness, token: string, remote: string, name: s
 }
 
 /** The MCP `import_object` answer: the tool result's error envelope, or its object. */
-async function importOverMcp(h: Harness, token: string, remote: string, name: string) {
+async function importOverMcp(h: Harness, token: string, remote: string, name: string, opts: Record<string, unknown> = {}) {
   const res = await h.stack.api('/mcp', {
     method: 'POST',
     headers: {
@@ -219,7 +220,7 @@ async function importOverMcp(h: Harness, token: string, remote: string, name: st
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(mcpBody('tools/call', { name: 'import_object', arguments: { datasource: DATASOURCE, remoteName: remote, name } })),
+    body: JSON.stringify(mcpBody('tools/call', { name: 'import_object', arguments: { datasource: DATASOURCE, remoteName: remote, name, ...opts } })),
   });
   expect(res.status, `tools/call import_object: ${await res.clone().text()}`).toBe(200);
   const rpc: any = await res.json();
@@ -367,7 +368,7 @@ describe('[ADR-0131 D12 items 7–8] isolated: an import and a catalog refresh a
     expect(rest.data?.object?.name).toBe(restName);
     expect(await storedStatus(h, restName)).toBe(200);
 
-    // The MCP tool takes no such option, and `orders` carries no organization
+    // This MCP import states none, and `orders` carries no organization
     // column, so the operator's import passes the catalog verdict and is then
     // refused for the scope it does not state: never with A's 403.
     const mcpName = 'showcase_custom_wall_op_mcp';
@@ -411,6 +412,36 @@ describe('[ADR-0131 D11] single: the wall is not enforced, and an administrator 
     expect(mcp.object?.name).toBe(mcpName);
     expect(await storedStatus(h, mcpName)).toBe(200);
   });
+
+  it('[#46741] MCP: what the review says of a key that is not saved as `id` is carried out with `import_object` alone', async () => {
+    const remote = new SqlDriver({ client: 'better-sqlite3', connection: { filename: '.objectstack/data/showcase_external.db' }, useNullAsDefault: true, schemaMode: 'external' } as never);
+    const { knex } = remote as unknown as { knex: { raw(sql: string): Promise<unknown> } };
+    await knex.raw('CREATE TABLE key_beside_id (order_no varchar(40) PRIMARY KEY, id integer, title varchar(40))');
+    await knex.raw(`INSERT INTO key_beside_id VALUES ('A-1', 5, 'one')`);
+    await knex.raw('CREATE TABLE key_of_two (order_no varchar(40), line integer, title varchar(40), PRIMARY KEY (order_no, line))');
+    await knex.raw(`INSERT INTO key_of_two VALUES ('A-1', 1, 'one')`);
+    await remote.disconnect();
+
+    for (const [table, says, rename] of [
+      ['key_beside_id', /import with rename: \{ "id": "<another name>", "order_no": "id" \}/, { id: 'line_id', order_no: 'id' }],
+      ['key_of_two', /import it with rename: \{ "<column>": "id" \}/, { order_no: 'id' }],
+    ] as const) {
+      const first = await importOverMcp(h, h.agentA, table, `showcase_custom_${table}`);
+      expect(first.object?.review?.map((r: { note: string }) => r.note), JSON.stringify(first)).toContainEqual(expect.stringMatching(says));
+
+      // The object is saved by now. Under its name the import would drop a field, so the tool asks for a new one.
+      const same = await importOverMcp(h, h.agentA, table, `showcase_custom_${table}`, { rename });
+      expect(same.error, JSON.stringify(same)).toMatchObject({ code: 'DESTRUCTIVE_CHANGE', message: expect.stringContaining('new `name`') });
+
+      const name = `showcase_custom_${table}_keyed`;
+      const keyed = await importOverMcp(h, h.agentA, table, name, { rename });
+      expect(keyed.isError, JSON.stringify(keyed)).toBe(false);
+      expect(keyed.object?.review).toEqual([]);
+      const opened = await h.stack.apiAs(h.operator, 'GET', `/data/${name}/A-1`);
+      expect(opened.status, await opened.clone().text()).toBe(200);
+      expect(((await opened.json()) as any).record).toMatchObject({ id: 'A-1', title: 'one' });
+    }
+  }, SLOW_CASE_LIMIT_MS);
 
   it('control: A refreshes the catalog, and the snapshot is stored', async () => {
     const refreshed = await refreshOverRest(h, h.tokA);

@@ -38,18 +38,18 @@
 // read-only inputs, and seeds a `dist/` whose mtimes this test controls.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { EXIT_PREREQUISITE_NOT_MET } from './lib/dist-freshness';
+import { spawnScript } from './lib/spawn-with-limit';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, '..');
 const REPO_ROOT = path.resolve(PKG, '../..');
-const TSX = path.join(PKG, 'node_modules', '.bin', 'tsx');
 
 const OLD = Math.floor(Date.now() / 1000) - 3600;
 const NEW = Math.floor(Date.now() / 1000) - 60;
@@ -224,9 +224,8 @@ function seed(spec: string, { distMtime, srcMtime }: { distMtime: number; srcMti
 }
 
 function runGate(spec: string, script: string, args: string[] = []): SpawnSyncReturns<string> {
-  return spawnSync(TSX, [`scripts/${script}`, ...args], {
+  return spawnScript(`scripts/${script}`, args, {
     cwd: spec,
-    encoding: 'utf8',
     env: { ...process.env, OS_SKIP_DTS: '' },
   });
 }

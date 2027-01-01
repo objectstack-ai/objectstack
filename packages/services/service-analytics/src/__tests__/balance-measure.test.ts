@@ -13,7 +13,7 @@
  * `OS_TEST_MYSQL_URL` is set; each owns its table, dropped before and after.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { DatasetSchema } from '@objectstack/spec/ui';
@@ -174,7 +174,6 @@ for (const { label, config } of CELLS) {
 
       // The days are never the wrong way round for the person who wrote these.
       it.each([
-        ['date macros that name no day at all today', ['{tomorrow}', '{today}']],
         ['a year past the far day a drill bound is spelled beside', ['3000-02-01', '3000-02-28']],
         ['a year before the first', ['1850-02-01', '1850-02-28']],
       ])('a period that holds nothing is answered: %s (#47076)', async (_name, dateRange) => {
@@ -182,6 +181,66 @@ for (const { label, config } of CELLS) {
         const [opening, moved, closing] = numbers(rows[0], ['opening', 'moved', 'closing']);
         expect(moved || 0).toBe(0);
         expect(opening || 0).toBe(closing || 0);
+      });
+
+      // [#47078] The same period as bounds in the filter: a dashboard's dates.
+      it.each<[string, unknown]>([
+        ['$gte and $lte', { posted: { $gte: '2026-03-31', $lte: '2026-03-01' } }],
+        ['$between', { posted: { $between: ['2026-03-31', '2026-03-01'] } }],
+        ['exclusive bounds', { posted: { $gt: '2026-03-31', $lt: '2026-03-01' } }],
+        ['the field of the date', { day: { $gte: '2026-03-31', $lte: '2026-03-01' } }],
+        ['a part of $and', { $and: [{ item: 'bolt' }, { posted: { $gte: '2026-03-31', $lte: '2026-03-01' } }] }],
+        ['a rule array', [['item', '=', 'bolt'], ['posted', 'between', ['2026-03-31', '2026-03-01']]]],
+      ])('a filter whose period starts after it ends is refused, with its days as typed: %s', async (_name, runtimeFilter) => {
+        for (const measures of [['opening', 'moved', 'closing'], ['closing'], ['growth']]) {
+          await expect(ask({ measures, runtimeFilter })).rejects.toMatchObject({
+            code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED',
+            status: 400,
+            message: expect.stringContaining('starts on 2026-03-31 and ends on 2026-03-01'),
+          });
+        }
+        // With no balance it is a filter that matches nothing.
+        const { rows } = await ask({ measures: ['moved'], runtimeFilter });
+        expect(rows.map((r) => Number(r.moved ?? 0))).toEqual([0]);
+      });
+
+      it('two conditions that do not meet are two periods, and answered (#47078)', async () => {
+        const { rows } = await ask({
+          measures: ['opening', 'moved', 'closing'],
+          runtimeFilter: { $and: [{ posted: { $gte: '2026-03-01', $lte: '2026-03-31' } }, { posted: { $gte: '2026-01-01', $lte: '2026-01-31' } }] },
+        });
+        const [opening, moved, closing] = numbers(rows[0], ['opening', 'moved', 'closing']);
+        expect(moved || 0).toBe(0);
+        expect(opening).toBe(closing);
+      });
+
+      it('a period of date macros is answered on a day that leaves it empty, and refused when every day does (#47078, #47272)', async () => {
+        const inBothPlaces = (start: string, end: string) => [
+          where({ posted: { $gte: start, $lte: end } }),
+          { timeDimensions: [{ dimension: 'posted', dateRange: [start, end] }] },
+        ];
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T04:00:00Z') });
+        try {
+          for (const period of inBothPlaces('{current_month_start}', '{yesterday}')) {
+            const { rows } = await ask({ measures: ['opening', 'moved', 'closing'], ...period });
+            expect(numbers(rows[0], ['opening', 'closing'])).toEqual([150, 150]);
+          }
+          // Beside the dashboard's range, which a comparison shifts.
+          const compared = await ask({
+            measures: ['closing'],
+            runtimeFilter: { posted: { $between: ['{current_month_start}', '{yesterday}'] } },
+            timeDimensions: [{ dimension: 'posted', dateRange: ['2026-03-01', '2026-03-31'] }],
+            compareTo: { kind: 'previousPeriod' },
+          });
+          expect(compared.rows).toHaveLength(1);
+          for (const period of inBothPlaces('{today}', '{7_days_ago}')) {
+            await expect(ask({ measures: ['closing'], ...period })).rejects.toMatchObject({
+              code: 'ANALYTICS_DATE_RANGE_UNRECOGNIZED', status: 400, message: expect.stringContaining('starts on {today} and ends on {7_days_ago}'),
+            });
+          }
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('a group with earlier records only is a line, and an own filter holds', async () => {

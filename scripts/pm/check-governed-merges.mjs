@@ -121,7 +121,8 @@
  * ruled, plus cloud because its own table already carries the row, so the
  * central audit and cloud's table agree. `hotcrm` joined the row on 2026-11-19
  * (card #35321, item 4): the audit mirror, so a merged hotcrm workflow change
- * produces a row in this sweep. `objectos`, `mobile`, `hoterp`, `helpdesk` and `hotpsa` stay out.
+ * produces a row in this sweep. `objectos`, `mobile`, `hoterp`, `helpdesk`, `hotpsa` and
+ * `hothr` stay out.
  *
  * The same card scoped four rows to objectstack alone — the guard instruments
  * (`guard-register`, `guard-queue`, `guard-records`, `guard-tiers`): this file,
@@ -1301,8 +1302,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the words an operator reads about the window': 4,
   'classification + replay fixtures': 11,
   // 17 → 19 with hoterp's two pins (#44180): the row by slug, and an absent checkout answered as cloud's is.
-  // 19 → 20 with helpdesk's pin by slug (#47482), 20 → 21 with hotpsa's (#47580).
-  'multi-repo scope (#9619)': 21,
+  // 19 → 20 with helpdesk's pin by slug (#47482), 20 → 21 with hotpsa's (#47580),
+  // 21 → 22 with hothr's (#47688).
+  'multi-repo scope (#9619)': 22,
   'remote reachability + mirror freshness (#13307)': 12,
   'the REAL prober, on real git fixtures (#13307)': 11,
   '#13836, the shallow-clone path, both directions': 6,
@@ -1515,7 +1517,7 @@ export const HUMAN_MERGE_LINE_THRESHOLD = 3000;
  * reader of that default. The `workflows` row is scoped to the two public
  * repositories the ruling 「两仓加治理行」 names plus `cloud`, whose own table
  * already carries the same row, plus `hotcrm` since 2026-11-19 (the audit
- * mirror, card #35321): `objectos`, `mobile`, `hoterp`, `helpdesk` and `hotpsa` are NOT governed by
+ * mirror, card #35321): `objectos`, `mobile`, `hoterp`, `helpdesk`, `hotpsa` and `hothr` are NOT governed by
  * it — no ruling names them, and a new gate defaults to no. Every reader of
  * this table therefore asks for ONE repository (`governedPathsIn(paths,
  * repo)`), and a call that names none is refused, never answered for "all".
@@ -1771,8 +1773,9 @@ export function applyGeneratedExceptions(verdict, provenanceByPath = new Map()) 
  * #44180), plus `helpdesk`, the customer-support application, which the
  * maintainer asked on 2026-12-31 to be built the way hoterp is (card #47482),
  * plus `hotpsa`, the professional services app, asked for the same way on
- * 2027-01-01 (card #47580).
- * The workflows of `mobile`, `hoterp`, `helpdesk` and `hotpsa` stay outside the scoped
+ * 2027-01-01 (card #47580), plus `hothr`, the HR application, whose development
+ * the maintainer handed to a seat of its own on 2027-01-01 (card #47688).
+ * The workflows of `mobile`, `hoterp`, `helpdesk`, `hotpsa` and `hothr` stay outside the scoped
  * `workflows` row, which grows only by the maintainer's word. `id` doubles as
  * the sibling directory name beside this checkout — the layout every session
  * container uses — and `--repo-root <id>=<path>` overrides it for any other
@@ -1789,6 +1792,7 @@ export const GOVERNED_REPOS = Object.freeze([
   Object.freeze({ id: 'hoterp', slug: 'objectstack-ai/hoterp', what: 'the hoterp ERP app repo (fleet mode, #44180, 2026-12-23)' }),
   Object.freeze({ id: 'helpdesk', slug: 'objectstack-ai/helpdesk', what: 'the helpdesk customer-support app repo (fleet mode, #47482, 2026-12-31)' }),
   Object.freeze({ id: 'hotpsa', slug: 'objectstack-ai/hotpsa', what: 'the hotpsa professional services app repo (fleet mode, #47580, 2027-01-01)' }),
+  Object.freeze({ id: 'hothr', slug: 'objectstack-ai/hothr', what: 'the hothr HR app repo (fleet mode, #47688, 2027-01-01)' }),
 ]);
 
 export const SELF_REPO_ID = 'objectstack';
@@ -5982,20 +5986,20 @@ export function timelineAsQueued(events, landed, { enqueueEvent, dequeueEvent, r
 
 /**
  * S2 of #33603, the tie every seat leg starts from: `{ landed }`, the pull's merge time in ms when GitHub says the pull
- * landed as THIS commit, else `{ settled }`. Pure.
+ * landed as THIS commit, else `{ settled }`. `clearance` names what the leg would clear the landing by. Pure.
  */
-function landingTie({ entry, headSha, attribution }) {
+function landingTie({ entry, headSha, attribution, clearance = 'record' }) {
   const unmeasured = (reason) => ({ state: 'not-measured', reason, headSha });
   // S2: the record's head is tied to THIS commit only through the pull's own merge. A pull GitHub says is not
   // merged, or merged as another commit, cannot excuse this one: never `pass`.
-  if (!attribution) return { settled: unmeasured('its merge could not be read, so no record can be tied to this commit') };
+  if (!attribution) return { settled: unmeasured(`its merge could not be read, so no ${clearance} can be tied to this commit`) };
   const landed = Date.parse(attribution.mergedAt ?? '');
   if (attribution.mergedAt == null || Number.isNaN(landed)) {
-    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} is not merged (no \`merged_at\`), so no record on it covers this commit` } };
+    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} is not merged (no \`merged_at\`), so no ${clearance} on it covers this commit` } };
   }
   const merged = String(attribution.mergeCommitSha ?? '').toLowerCase();
   if (merged !== String(entry.sha ?? '').toLowerCase()) {
-    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} landed as ${merged ? merged.slice(0, 12) : '(no merge_commit_sha)'}, not as this commit, so its record does not cover it` } };
+    return { settled: { state: 'breach', headSha, reason: `#${entry.pr} landed as ${merged ? merged.slice(0, 12) : '(no merge_commit_sha)'}, not as this commit, so no ${clearance} on it covers this commit` } };
   }
   return { landed };
 }
@@ -6307,7 +6311,7 @@ export async function readForkLanding(entry, { paths, repo, readers, fetchers, r
   } catch (error) {
     return unmeasured(`${pull ? 'its timeline' : 'its pull request'} could not be read (${why(error)})`);
   }
-  const tie = landingTie({ entry, headSha, attribution });
+  const tie = landingTie({ entry, headSha, attribution, clearance: 'approval or enqueue' });
   if (tie.settled) return tie.settled.state === 'breach' ? { ...tie.settled, untied: true } : tie.settled;
   const { landed } = tie;
   const repoGone = pull.fork?.measured === true && pull.fork.headRepo === null;
@@ -6568,6 +6572,11 @@ export function withoutEmptyForkEntries(entries, forkAlone) {
   return entries.filter((e) => e.fork || !forkAlone.has(e));
 }
 
+/** Did an entry that the sweep still lists go without its `merged_by` reading? Asked after `withoutEmptyForkEntries`, so a dropped one leaves no week incomplete. Pure. */
+export function attributionMissing(entries) {
+  return entries.some((e) => Boolean(e.attributionError));
+}
+
 /** A landing from a fork's cell under a sweep row (`readForkLanding`), or ''. Pure. */
 export function forkCell(entry) {
   const f = entry?.fork;
@@ -6594,7 +6603,7 @@ export function seatLegName(entry) {
  * What the audit's BREACH list holds, as both of its headings print it (the run summary and the card): seat landings on
  * ANY seat leg, each row naming its own (S1 of record 7238665187) — never the arm alone, since #35612 files the split's too.
  */
-export const AUDIT_BREACH_WHAT = 'landing(s) the audit refuses — each row names its leg: a seat landing whose record does not clear the low-risk skills arm, the `.claude/**` declaration split or a workflow-only landing, or a landing from a fork that the queue guard refuses';
+export const AUDIT_BREACH_WHAT = 'landing(s) the audit refuses — each row names its leg: a seat landing whose record does not clear the low-risk skills arm, the `.claude/**` declaration split or a workflow-only landing, or a landing from a fork that the queue guard refuses or that did not land as its commit';
 
 /**
  * The per-run NAMED fallback lines (#9619): one line per repo+reason group
@@ -8205,7 +8214,6 @@ async function main() {
   const ctx = apiContext(process.env);
   const channels = attributionChannels(process.env);
   let lookups = 0;
-  let attributionFailed = false;
   // The weekly audit reads a pull request from a fork the way the queue guard reads it: the ones in this repository's
   // window, each an entry whatever its paths where its landed tree has the guard's fork leg.
   const self = repoById.get(SELF_REPO_ID);
@@ -8236,7 +8244,6 @@ async function main() {
       entry.attribution = got.attribution;
       entry.attributionChannel = got.channel;
     } else {
-      attributionFailed = true;
       entry.attributionError = got.failure;
     }
   }
@@ -8278,6 +8285,7 @@ async function main() {
     if (entry.workflow?.state === 'not-measured') workflowUnmeasured += 1;
   }
   entries = withoutEmptyForkEntries(entries, forkAlone);
+  const attributionFailed = attributionMissing(entries);
 
   const unaudited = repos.filter((r) => r.status !== 'audited');
   const edged = repos.filter((r) => r.status === 'audited' && r.windowIncomplete);
@@ -8488,7 +8496,7 @@ async function selfTest() {
   assert('a-cloud-workflow-path-is-governed-Tier-H', governedPathsIn([wf], 'cloud').map((s) => s.id).join() === 'workflows' && governedTierFor([wf], 'cloud') === GOVERNED_TIER_H && testVerdict([wf], { repo: 'cloud' }).governed === true);
   assert('an-objectos-workflow-path-is-NOT-governed', governedPathsIn([wf], 'objectos').length === 0 && testVerdict([wf], { repo: 'objectos' }).governed === false && testVerdict([wf], { repo: 'objectos' }).clearPaths.join() === wf);
   assert('a-hotcrm-workflow-path-is-governed-Tier-H-the-audit-mirror-of-2026-11-19', governedPathsIn([wf], 'hotcrm').map((s) => s.id).join() === 'workflows' && governedTierFor([wf], 'hotcrm') === GOVERNED_TIER_H && testVerdict([wf], { repo: 'hotcrm' }).governed === true);
-  assert('control-the-row-still-leaves-objectos-mobile-hoterp-helpdesk-and-hotpsa-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile', 'hoterp', 'helpdesk', 'hotpsa'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
+  assert('control-the-row-still-leaves-objectos-mobile-hoterp-helpdesk-hotpsa-and-hothr-out-and-no-reading-moves-a-hotcrm-workflow-to-S', ['objectos', 'mobile', 'hoterp', 'helpdesk', 'hotpsa', 'hothr'].every((r) => governedPathsIn([wf], r).length === 0) && !workflowsRow.split.repos.includes('hotcrm'));
   assert('the-default-rows-still-govern-objectos-and-hotcrm-the-scope-narrows-one-row-not-the-register', ['objectos', 'hotcrm'].every((r) => governedPathsIn(['AGENTS.md', 'docs/adr/0001-x.md', '.claude/agents/os-dev.md'], r).map((s) => s.id).join() === 'adr,claude-tree,agents-md'));
   assert('the-near-misses-for-the-workflows-row-stay-out', ids(['.github/ISSUE_TEMPLATE/bug.md', '.github/workflows.bak/x.yml', '.github/workflowsx/y.yml', 'github/workflows/z.yml', '.github/CODEOWNERS', 'packages/x/.github/workflows/w.yml']).length === 0);
   assert('surfacesChecked-counts-the-rows-that-govern-the-repository-not-the-table', testVerdict(['README.md'], { repo: 'objectstack' }).surfacesChecked === 24 && testVerdict(['README.md'], { repo: 'objectos' }).surfacesChecked === 6 && governedSurfacesFor('cloud').length === 7 && governedSurfacesFor('hotcrm').map((s) => s.id).join() === 'adr,claude-tree,skills-catalog,agents-md,claude-md,north-star,workflows');
@@ -9625,7 +9633,7 @@ async function selfTest() {
 
   // ── multi-repo scope (#9619) ──────────────────────────────────────────────
   battery('multi-repo scope (#9619)');
-  assert('the-governed-repos-declared-in-order', GOVERNED_REPOS.map((r) => r.id).join(',') === 'objectstack,objectui,cloud,objectos,hotcrm,mobile,hoterp,helpdesk,hotpsa', GOVERNED_REPOS.map((r) => r.id).join(','));
+  assert('the-governed-repos-declared-in-order', GOVERNED_REPOS.map((r) => r.id).join(',') === 'objectstack,objectui,cloud,objectos,hotcrm,mobile,hoterp,helpdesk,hotpsa,hothr', GOVERNED_REPOS.map((r) => r.id).join(','));
   // #14867: hotcrm pinned by SLUG as well as id. The defect this closes is not
   // a wrong row — it is NO row: an unconfigured repo prints nothing at all, so
   // a later removal would restore a silence indistinguishable from a clean
@@ -9645,6 +9653,10 @@ async function selfTest() {
   // hotpsa, registered 2027-01-01: the same pin again.
   assert('hotpsa-is-a-governed-repo-with-its-slug (#47580)',
     repoIdForSlug('objectstack-ai/hotpsa') === 'hotpsa',
+    JSON.stringify(GOVERNED_REPOS.map((r) => `${r.id}=${r.slug}`)));
+  // hothr, registered 2027-01-01: the same pin again.
+  assert('hothr-is-a-governed-repo-with-its-slug (#47688)',
+    repoIdForSlug('objectstack-ai/hothr') === 'hothr',
     JSON.stringify(GOVERNED_REPOS.map((r) => `${r.id}=${r.slug}`)));
   assert('slug-from-https-remote', slugFromRemote('https://github.com/objectstack-ai/objectui') === 'objectstack-ai/objectui');
   assert('slug-from-ssh-remote-with-suffix', slugFromRemote('git@github.com:objectstack-ai/cloud.git') === 'objectstack-ai/cloud');
@@ -13086,7 +13098,7 @@ async function selfTest() {
       await forkState({ attribution: null }, 'not-measured', /its merge could not be read/) === true && await forkState({ rd: { available: false, reason: 'no guard' } }, 'not-measured', /no guard/) === true &&
       await forkState({ fork: { measured: false, isFork: false, headRepo: null, baseRepo: null } }, 'not-measured', /names no base repository/) === true && await forkState({ paths: [], entry: forkEntry() }, 'not-measured', /its paths could not be read/) === true);
     const untied = await runFork({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) }, reviews: [APPROVED('os-zhuang')] });
-    assert('⭐ a-BREACH-by-the-landings-own-tie-says-so-and-not-that-the-guard-refuses-it', forkCell({ fork: untied }).includes('⛔ BREACH — landing from a fork on head 222222222222: #71 landed as 777777777777') && !forkCell({ fork: untied }).includes('refuses') && forkCell({ fork: await runFork() }).includes("the queue guard's fork leg refuses"), forkCell({ fork: untied }));
+    assert('⭐ a-BREACH-by-the-landings-own-tie-says-so-and-not-that-the-guard-refuses-it', forkCell({ fork: untied }).endsWith('⛔ BREACH — landing from a fork on head 222222222222: #71 landed as 777777777777, not as this commit, so no approval or enqueue on it covers this commit') && !/record/.test((await runFork({ attribution: null })).reason) && !/record/.test((await runFork({ attribution: { mergedAt: null } })).reason) && !forkCell({ fork: untied }).includes('refuses') && forkCell({ fork: await runFork() }).includes("the queue guard's fork leg refuses"), forkCell({ fork: untied }));
     assert('⛔ a-pull-that-landed-as-another-commit-or-not-at-all-is-a-BREACH', await forkState({ attribution: { ...LANDING, mergeCommitSha: '7'.repeat(40) }, reviews: [APPROVED('os-zhuang')] }, 'breach', /landed as 777777777777/) === true && await forkState({ attribution: { mergedAt: null } }, 'breach', /is not merged/) === true);
     assert('the-leg-is-read-off-the-real-guard-in-this-tree', FORK_LEG_DECLARED.test(readFileSync(join(scriptDir, 'check-governed-queue-guard.mjs'), 'utf8')));
 
@@ -13129,6 +13141,10 @@ async function selfTest() {
     assert('⭐ an-entry-made-for-the-fork-reading-alone-does-not-stay-without-one-every-other-entry-does',
       withoutEmptyForkEntries([alone, emptied, listed], new Set([alone, emptied])).length === 2 && !withoutEmptyForkEntries([alone, emptied, listed], new Set([alone, emptied])).includes(emptied) && withoutEmptyForkEntries([emptied], new Set()).length === 1 &&
       /\n  entries = withoutEmptyForkEntries\(entries, forkAlone\);/.test(own) && /entries\.push\(entry\);\n        forkAlone\.add\(entry\);/.test(own));
+    const failed = (e) => ({ ...e, attributionError: 'HTTP 502' });
+    assert('⭐ a-failed-merged-by-reading-counts-only-on-an-entry-the-sweep-still-lists',
+      attributionMissing([listed, failed(alone)]) === true && attributionMissing([listed, alone]) === false && attributionMissing([]) === false &&
+      /\n  entries = withoutEmptyForkEntries\(entries, forkAlone\);\n  const attributionFailed = attributionMissing\(entries\);/.test(own));
     const forkAt = (pr, fork, over = {}) => ({ ...forkEntry(), pr, subject: `fix: y (#${pr})`, attribution: { mergedBy: 'os-steve', mergedAt: MERGED_AT, title: 't', size: null }, attributionChannel: 'env-token', fork, ...over });
     const forkBad = forkAt(92, await runFork());
     const forkUnread = forkAt(93, { state: 'not-measured', reason: 'x', headSha: null });
@@ -13140,7 +13156,7 @@ async function selfTest() {
     const forkCard = readAuditSweep({ exit: '2', raw: sweep([forkAt(91, forkOk), forkBad, forkUnread]) });
     assert('⭐ the-audit-card-files-its-BREACH-and-lists-an-unread-one-each-named-as-that-leg',
       forkCard.verdict === 'breach-and-unread' && forkCard.breaches.length === 1 && forkCard.breaches[0].line.startsWith('PR #92 — landing from a fork BREACH — ') && forkCard.unread.some((u) => u.startsWith('PR #93 landing from a fork NOT MEASURED')) &&
-      forkCard.readings['PR #91'] === 'cleared by an authorized approval or enqueue' && forkCard.readings['PR #93'] === 'NOT MEASURED as a landing from a fork' && /a landing from a fork/.test(AUDIT_BREACH_WHAT), JSON.stringify(forkCard));
+      forkCard.readings['PR #91'] === 'cleared by an authorized approval or enqueue' && forkCard.readings['PR #93'] === 'NOT MEASURED as a landing from a fork' && AUDIT_BREACH_WHAT.endsWith('or a landing from a fork that the queue guard refuses or that did not land as its commit'), JSON.stringify(forkCard));
     const cutRepos = allAudited.map((r, i) => (i === 0 ? { ...r, forksUnread: 'page 3 did not read' } : r));
     const cutCard = readAuditSweep({ exit: '2', raw: JSON.stringify({ entries: [], repos: cutRepos, complete: false }) });
     const cutReport = renderReport({ window: dateWindowFor('2026-11-24T00:00:00Z'), repos: cutRepos, scanned: 3, lookups: 3, entries: [] });

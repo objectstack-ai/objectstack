@@ -113,9 +113,9 @@ export const RENDERABLE = new Set<string>([
  * discriminator, and getting THAT wrong would break the block outright.
  */
 /**
- * The spec's single-value chart families (`ChartTypeSchema`, whose own
- * comment calls gauge/solid-gauge/bullet "honest single-value variants
- * pending a real dial/target renderer"). The chart draws these as a number —
+ * The spec's single-value chart families (the "Performance (single value)"
+ * group of `ChartTypeSchema`). The chart draws each as a plain number, with
+ * no dial and no target band —
  * they used to fall through the cartesian component map's `|| BarChart` into
  * a bar SHELL whose series marks all returned null: grid, axes, tooltip and
  * legend rendered with no data marks, indistinguishable from an empty

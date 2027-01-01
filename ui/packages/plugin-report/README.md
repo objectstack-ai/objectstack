@@ -283,6 +283,8 @@ a `rows` or a `columns` dimension.
 table, one line per group with every dimension on it, above the grand total. The
 selection's `totals.groupings` is then `[[]]` alone, so the server computes no
 subtotal. The other types do not read it. A `joined` report sets it per block.
+`ReportBuilder` offers it as **Hide subtotals** under the groupings, on such a
+`summary` only.
 
 ## Leaving out zero rows
 

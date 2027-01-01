@@ -19,12 +19,15 @@ import {
   chartShowsEmptyGroups,
   fillDefaults,
   missingPiece,
+  hidesSubtotals,
   hidesZeroRows,
+  offersHideSubtotals,
   offersShowEmptyGroups,
   pickChartType,
   pickDataset,
   pickGrouping,
   pickMeasure,
+  setHideSubtotals,
   setHideZeroRows,
   setShowEmptyGroups,
   setShowValues,
@@ -546,6 +549,57 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
     const on = setHideZeroRows(EXISTING, true);
     expect(hidesZeroRows(pickGrouping(on, 'owner', 'stage', MEMBERS))).toBe(true);
     expect(hidesZeroRows(pickChartType(on, 'table', MEMBERS))).toBe(true);
+  });
+
+  it('the hide-subtotals switch: saved on the report, read back, off removes the key (objectstack#46885)', () => {
+    const twoLevels = pickGrouping(EXISTING, 'stage', 'owner', MEMBERS);
+    const saved: ReportDraft[] = [];
+    const { unmount } = render(<SaveHarness initial={twoLevels} saved={saved} />);
+    const toggle = screen.getByRole('switch', { name: 'Hide subtotals' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByTestId('report-builder-save'));
+    expect(saved[0]).toEqual({ ...twoLevels, hideSubtotals: true });
+    expectSpecValid(saved[0]);
+    unmount();
+
+    render(<SaveHarness initial={saved[0]} saved={saved} />);
+    const reopened = screen.getByRole('switch', { name: 'Hide subtotals' });
+    expect(reopened).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(reopened);
+    fireEvent.click(screen.getByTestId('report-builder-save'));
+    expect(saved[1]).toEqual(twoLevels);
+    expect(saved[1]).not.toHaveProperty('hideSubtotals');
+  });
+
+  it('the hide-subtotals switch is offered only on a summary with two or more groupings (objectstack#46885)', () => {
+    const offered = (report: ReportDraft) => {
+      cleanup();
+      render(<SaveHarness initial={report} saved={[]} />);
+      return screen.queryByRole('switch', { name: 'Hide subtotals' }) !== null;
+    };
+    const twoLevels = pickGrouping(EXISTING, 'stage', 'owner', MEMBERS);
+    expect(offered(twoLevels)).toBe(true);
+    expect(offered({ ...twoLevels, rows: ['stage', 'owner', 'close_month'] })).toBe(true);
+    expect(offered(pickGrouping(EXISTING, '', '', MEMBERS))).toBe(false);
+    expect(offered(EXISTING)).toBe(false);
+    for (const type of ['tabular', 'matrix', undefined]) expect([type, offered({ ...twoLevels, type })]).toEqual([type, false]);
+  });
+
+  it('hide subtotals is kept, and savable, while the report has one grouping or none; a second grouping shows it on again (objectstack#46885)', () => {
+    const on = setHideSubtotals(pickGrouping(EXISTING, 'stage', 'owner', MEMBERS), true);
+    const oneLevel = pickGrouping(on, 'stage', '', MEMBERS);
+    const otherSource = pickDataset(on, 'other', MEMBERS);
+    for (const report of [oneLevel, pickGrouping(on, '', '', MEMBERS), otherSource]) {
+      expect(offersHideSubtotals(report)).toBe(false);
+      expect(hidesSubtotals(report)).toBe(true);
+      expectSpecValid(report);
+    }
+    const again = pickGrouping(oneLevel, 'stage', 'owner', MEMBERS);
+    expect(offersHideSubtotals(again)).toBe(true);
+    expect(hidesSubtotals(again)).toBe(true);
+    // Another report type comes from outside the builder; `joined` is the one the schema refuses the key on, and the builder never writes it.
+    for (const type of ['tabular', 'matrix']) expectSpecValid({ ...on, type });
   });
 
   it('a date axis shows no switch (every bucket already appears); the model keeps an authored key there', () => {

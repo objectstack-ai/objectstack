@@ -142,3 +142,29 @@ describe('i18n extract and check — the `knowledgeSources` group', () => {
     expect(zhIssues[0]).toMatchObject({ severity: 'warning', source: 'knowledgeSource' });
   });
 });
+
+describe('i18n extract and check — the `capabilities` group', () => {
+  const stack = () => ({
+    capabilities: [
+      { name: 'billing.refund', label: 'Refund Payments', description: 'Send money back', scope: 'org' },
+      { name: 'stock_adjust', label: 'Adjust Stock', scope: 'org' },
+    ],
+  });
+
+  it('extract writes the slot, a dotted name as one key, and the schema accepts what it writes', () => {
+    const zh = extractTranslations(stack(), { locales: ['zh-CN'] }).bundles['zh-CN'] as any;
+    expect(Object.keys(zh?.capabilities ?? {}).sort()).toEqual(['billing.refund', 'stock_adjust']);
+    expect(TranslationDataSchema.safeParse({ capabilities: zh.capabilities }).success).toBe(true);
+  });
+
+  it('check reports a declared capability without a translation, and nothing nobody wrote', () => {
+    const report = computeI18nCoverage({
+      ...stack(),
+      i18n: { supportedLocales: ['en', 'zh-CN'] },
+      translations: [{ 'zh-CN': { capabilities: { 'billing.refund': { label: '退款', description: '把钱退回给客户' } } } }],
+    });
+    const zhIssues = report.issues.filter((i) => i.locale === 'zh-CN' && i.key.startsWith('capabilities.'));
+    expect(zhIssues.map((i) => i.key)).toEqual(['capabilities.stock_adjust.label']);
+    expect(zhIssues[0]).toMatchObject({ severity: 'warning', source: 'capability' });
+  });
+});

@@ -397,8 +397,9 @@ changes of records that belong to exactly that company (the record's
 `owning_company_id`), on create, update and delete. A record of another company,
 of a company below it, or of no company is not sent. With `record_company_id` empty the
 webhook sends every record's changes. The field, Company, shows on the webhook
-form in Setup once the organization has a second company. The data API takes
-`record_company_id` at any time.
+form in Setup once the organization has a second company, and lists the
+companies a webhook can be saved with. The data API takes `record_company_id` at
+any time.
 
 - **An update is judged on the record as saved**, so a record moved from one
   company to another is sent to the webhook of the company it moved to. The
@@ -412,7 +413,9 @@ form in Setup once the organization has a second company. The data API takes
   (`400 VALIDATION_FAILED`).
 - **A company records can belong to.** A department, the top unit of a group and
   a unit of another organization are refused at save
-  (`400 VALIDATION_FAILED`, on the Company field).
+  (`400 VALIDATION_FAILED`, on the Company field). The form does not list the top
+  unit of a group; where the field is edited in a list or on the record page, it
+  is listed and the save refuses it.
   A unit you may not read answers as one that does not exist.
 - **An object whose records belong to a company.** The platform writes a company
   on the records of an object that has an owning person. On any other object,
@@ -1025,8 +1028,8 @@ caller without it is answered `403` `PERMISSION_DENIED` before any detail about
 the delivery; a deployment with no security service to decide answers `503`
 `SERVICE_UNAVAILABLE`. Grant webhook administration through a permission set
 (the shipped administrator sets carry it). The caller's active organization is
-vetted the way the data API vets it: on a walled tenancy posture (`isolated`,
-`group`) an organization claim that no current membership backs is answered with
+vetted the way the data API vets it: on the walled tenancy posture
+(`isolated`) an organization claim that no current membership backs is answered with
 the same `403`, and a replay reaches only deliveries of the organization the
 caller was admitted in (`404` for any other). Failures answer in the declared
 envelope — `{ success: false, error: { code, message } }` — with `401`

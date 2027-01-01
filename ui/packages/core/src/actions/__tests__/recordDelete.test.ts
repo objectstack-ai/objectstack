@@ -391,7 +391,7 @@ describe('recordDelete.successText and the one-record toast (objectstack#27823)'
  * restore toasts its reason, not a generic failure.
  */
 describe('recordDelete and the recycle bin (objectstack#30239)', () => {
-  function binHarness(opts: { entryId?: string; restoreError?: unknown; withRestore?: boolean } = {}) {
+  function binHarness(opts: { entryId?: string; restoreError?: unknown; withRestore?: boolean; report?: Record<string, unknown> } = {}) {
     const dataSource = {
       delete: vi.fn(async (_resource: string, _id: string, o?: { onRecycleBinEntry?: (id: string) => void }) => {
         if (opts.entryId) o?.onRecycleBinEntry?.(opts.entryId);
@@ -401,7 +401,7 @@ describe('recordDelete and the recycle bin (objectstack#30239)', () => {
     };
     const restore = vi.fn(async (_entryId: string) => {
       if (opts.restoreError) throw opts.restoreError;
-      return { entryId: opts.entryId };
+      return { entryId: opts.entryId, ...opts.report };
     });
     const toast = { success: vi.fn(), error: vi.fn() };
     const onRefresh = vi.fn();
@@ -452,6 +452,21 @@ describe('recordDelete and the recycle bin (objectstack#30239)', () => {
     expect(onRefresh).toHaveBeenCalledTimes(2);
     expect(toast.success.mock.calls[1]).toEqual(['objectActions.restoredNamed {"label":"Lead","name":"Ada"}']);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('an undo that took deleted records out of fields names each once, by label, on the same toast (objectstack#47088)', async () => {
+    const gone = (object: string, id: string, field: string) => ({ object, id, field });
+    const { deps, toast } = binHarness({
+      entryId: 'rb1',
+      report: { emptied: [gone('crm_account', 'a1', 'owner'), gone('crm_note', 'n1', 'author'), gone('crm_note', 'n2', 'author')] },
+    });
+    await recordDelete.run(deps, ROW);
+    toast.success.mock.calls[0][1].action.onClick();
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+    const entry = (object: string, field: string) => `objectActions.deleteClearsEntry ${JSON.stringify({ object, field })}`;
+    expect(toast.success.mock.calls[1]).toEqual(['objectActions.restoredNamed {"label":"Lead","name":"Ada"}', {
+      description: `objectActions.restoredEmptied ${JSON.stringify({ fields: `${entry('Account', 'owner')}, ${entry('crm_note', 'author')}` })}`,
+    }]);
   });
 
   it('a refused undo toasts the refusal sentence for its code, not the server message', async () => {

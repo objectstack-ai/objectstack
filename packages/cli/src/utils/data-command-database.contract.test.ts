@@ -44,7 +44,7 @@ const OPT_OUTS: Record<string, string> = {};
  */
 const UNBUILT_POSTURES: Record<string, { value: string; because: string }> = {
   'commands/migrate/plan.ts': { value: 'caller-asks', because: 'composes the config itself and ends with exit 1 when it does not load; what an empty database lacks is its report' },
-  'commands/migrate/apply.ts': { value: 'caller-asks', because: 'as `plan`: creating the tables an empty database lacks is its work' },
+  'commands/migrate/apply.ts': { value: 'caller-asks', because: 'as `plan`, and creates no file when the config does not load (`hostConfigLoads`); creating the tables an empty database lacks is its work' },
   'commands/migrate/meta.ts': { value: 'caller-asks', because: 'asks `readUnbuiltProject` itself, and refuses a missing `sys_metadata` beside a config too' },
   'commands/plugin/trust/add.ts': { value: 'may-be-new', because: 'a deployment of plugins alone trusts a key before its first start, so before it has a database' },
   'utils/plugin-trust-read.ts': { value: 'may-be-new', because: 'an environment with no database trusts no key, and the install is refused by that name' },
@@ -204,5 +204,16 @@ describe('[#47322] every command that boots the schema stack reads the database 
       expect(optionValues(reads(name), 'composeHostStack'), name).toEqual(['true']);
       expect(reads(name), name).toContain('refuseWhenHostConfigUnloadable(');
     }
+    // [#47541] `plan` creates no file in any run; `apply` asks before the boot that would.
+    expect(reads('commands/migrate/apply.ts')).toContain('hostConfigLoads(');
+  });
+});
+
+describe('[#47541] no writing command creates a local file that is no database of the deployment', () => {
+  it('the one that creates it is the one that creates every table', () => {
+    const creating = [...sources(SRC)]
+      .filter((path) => optionValues(readFileSync(path, 'utf8'), 'createsLocalFile').length > 0)
+      .map((path) => relative(SRC, path).replace(/\\/g, '/'));
+    expect(creating).toEqual(['commands/migrate/apply.ts']);
   });
 });

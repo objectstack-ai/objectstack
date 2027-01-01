@@ -5,6 +5,8 @@
  * without one, and `create()` does what it says. SQLite runs everywhere;
  * PostgreSQL and MySQL where `OS_TEST_POSTGRES_URL` and `OS_TEST_MYSQL_URL` name
  * a server (a named skip without them).
+ *
+ * [#47314] `makeKeys` gives the keys themselves where the driver makes them.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,11 +27,13 @@ const KEYS: Record<DialectId, Record<string, [ddl: string, made: boolean]>> = {
     serial: ['serial PRIMARY KEY', true],
     identity: ['bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY', true],
     text: ['varchar(100) PRIMARY KEY', false],
+    short_text: ['char(20) PRIMARY KEY', false],
     uuid: ['uuid PRIMARY KEY DEFAULT gen_random_uuid()', false],
   },
   mysql: {
     auto_increment: ['bigint AUTO_INCREMENT PRIMARY KEY', true],
     text: ['varchar(100) PRIMARY KEY', false],
+    short_text: ['varchar(16) PRIMARY KEY', false],
   },
 };
 
@@ -55,6 +59,13 @@ for (const dialect of DIALECT_CELLS) {
         expect(await driver.databaseMakesKey(name)).toBe(made);
         const { id } = await driver.create(name, { title: 'a' }, BYPASS);
         expect(/^\d+$/.test(String(id))).toBe(made);
+        // [#47314] The keys the driver makes are of the form that create got, and the column holds them.
+        const keys = await driver.makeKeys(name, 2);
+        expect(keys?.length).toBe(made ? undefined : 2);
+        for (const key of keys ?? []) {
+          expect(key).toHaveLength(String(id).trimEnd().length);
+          expect(String((await driver.create(name, { id: key, title: 'b' }, BYPASS)).id).trimEnd()).toBe(key);
+        }
       });
 
       it('a lost answer is not read as a taken number, so the row is not written again', async () => {
@@ -83,6 +94,7 @@ for (const dialect of DIALECT_CELLS) {
       it('a table this driver created takes the ids it is given', async () => {
         await driver.initObjects([{ name: 't44981_own', fields: { title: { type: 'text' } } }]);
         expect(await driver.databaseMakesKey('t44981_own')).toBe(false);
+        expect(await driver.makeKeys('t44981_own', 1)).toBeUndefined();
       });
     });
   });
@@ -101,6 +113,7 @@ describe('[#44981] what the question costs', () => {
     const asked = sent.length;
     expect(asked).toBeGreaterThan(0);
     await driver.databaseMakesKey('ext');
+    await driver.makeKeys('ext', 1);
     expect(sent).toHaveLength(asked);
     await driver.create('ext', { title: 'a' }, BYPASS);
     expect(sent.slice(asked).filter((sql) => /pragma|sqlite_master/i.test(sql))).toEqual([]);

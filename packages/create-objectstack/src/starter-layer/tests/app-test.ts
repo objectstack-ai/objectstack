@@ -22,7 +22,7 @@ import { StarterStaffPermissionSet } from './src/security/index.js';
 // Objects and the app are addressed by the definitions they are imported as
 // (`Company.name`), never by a typed-out string: scaffolding renamed them to
 // carry this project's namespace, and adding your own works the same way.
-describe('the starter: companies, contacts and help articles, with tasks and notes in the menu', () => {
+describe('the starter: companies, contacts and help articles', () => {
   let stack: VerifyStack;
   let admin: string;
 
@@ -82,9 +82,9 @@ describe('the starter: companies, contacts and help articles, with tasks and not
     expect(rows.filter((r) => r.status === 'draft')).toHaveLength(1);
   });
 
-  it('the menu lists companies, contacts, articles, tasks and notes, then the overview', async () => {
-    // Read the app the way the Console does, from the booted stack. Tasks and
-    // notes are the platform's own objects, not this project's.
+  it('the menu lists companies, contacts and articles, then the overview', async () => {
+    // Read the app the way the Console does, from the booted stack. The
+    // platform's tasks and notes are not in it: the workbench lists them.
     const app = Object.values(apps)[0];
     const res = await stack.apiAs(admin, 'GET', `/meta/app/${app.name}`);
     expect(res.status).toBe(200);
@@ -95,7 +95,7 @@ describe('the starter: companies, contacts and help articles, with tasks and not
     const entries = (served?.navigation ?? []).map(
       (n: { objectName?: string; dashboardName?: string }) => n.objectName ?? n.dashboardName,
     );
-    expect(entries).toEqual([Company.name, Contact.name, Article.name, 'sys_task', 'sys_note', OverviewDashboard.name]);
+    expect(entries).toEqual([Company.name, Contact.name, Article.name, OverviewDashboard.name]);
   });
 });
 

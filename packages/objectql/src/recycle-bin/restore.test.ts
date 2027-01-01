@@ -1234,12 +1234,11 @@ describe('a restore that would close a parent loop', () => {
   });
 
   it('through a row alone, with no reference to re-link', async () => {
-    // a sits under p, p under r. a goes, then p, so p's delete clears nothing.
-    const made = await grow({ r: null, p: 'r', a: 'p' });
-    const entryA = await drop(made, 'a');
+    // p sits under r and is deleted. a names p all the same, as a row an
+    // earlier version restored does, and r moves under a.
+    const made = await grow({ r: null, p: 'r' });
     const entryP = await drop(made, 'p');
-    // a is back under a parent that is not there, and r moves under a.
-    await made.engine.restore(entryA, ORG1_USER);
+    made.driver.seed('area', { id: 'a', name: 'a', parent: 'p', organization_id: 'org_1' });
     await move(made, 'r', 'a');
 
     expect(await refusal(made, entryP)).toContain("'p' would come back with 'r' as its Parent, and 'r' would then sit below 'p'");
@@ -1377,11 +1376,15 @@ describe('a restore that would close a parent loop', () => {
     expect(made.published.filter((e) => e.type === RECORD_RESTORED_EVENT)).toEqual([]);
   });
 
-  it('reads nothing as the caller when nothing is refused: the re-link comes straight after the check', async () => {
+  it('reads nothing as the caller when nothing is refused: the re-link comes after the check and the system\'s look for the parent', async () => {
     const { made, entryId } = await deleteMiddle();
-    made.dispatches.length = 0;
+    const seen: string[] = [];
+    made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      seen.push(`${opCtx.context?.isSystem === true ? 'system' : 'caller'} ${opCtx.operation}`);
+      await next();
+    });
     await made.engine.restore(entryId, ORG1_USER);
-    expect(made.dispatches.slice(0, 2).map((d) => d.operation)).toEqual(['restore', 'update']);
+    expect(seen.slice(0, 3)).toEqual(['caller restore', 'system find', 'caller update']);
   });
 
   it('is answered before a parent in the recycle bin: restoring that one first would not let this one through', async () => {
@@ -1576,10 +1579,9 @@ describe('a restore whose required lookup names a record that is gone', () => {
     expect((await refusedRestore(none)).fields).toMatchObject([{ field: 'viewers', value: 'b3', constraint: { recycleBinEntryId: entryOf(none.driver, 'b3').id } }]);
   });
 
-  it('CONTROL: an optional lookup, an empty required one, a target that is live but not readable or in no organization, and an object that is not registered', async () => {
+  it('CONTROL: an empty required one, a target that is live but not readable or in no organization, and an object that is not registered', async () => {
     const made = await deleteSale({ buyer: 'b1', agent: 'b2', viewers: [], plugin_record: 'p1' });
-    const { engine, driver, remove, entryId } = made;
-    await remove('b2');
+    const { engine, driver, entryId } = made;
     driver.seed('buyer', { id: 'b1', name: 'b1', organization_id: null });
     engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
       await next();
@@ -1661,5 +1663,233 @@ describe('a restore whose required lookup names a record that is gone', () => {
     expect((await refusedRestore(plot)).fields).toMatchObject([{ field: 'parent' }]);
     await purge('b2');
     expect((await refusedRestore(plot)).fields).toMatchObject([{ field: 'buyer', code: 'reference_not_found' }]);
+  });
+});
+
+describe('a restore whose optional reference names a record that is gone', () => {
+  const lookup = (name: string, reference: string, extra: Row = {}) => ({ name, type: 'lookup' as const, reference, ...extra });
+  const person = { name: 'person', label: 'Person', fields: { id: text('id'), name: text('name'), organization_id: text('organization_id') } };
+  const ticket = {
+    name: 'ticket',
+    label: 'Ticket',
+    fields: {
+      id: text('id'),
+      agent: lookup('agent', 'person', { label: 'Agent', deleteBehavior: 'restrict' }),
+      watchers: lookup('watchers', 'person', { label: 'Watchers', multiple: true, deleteBehavior: 'set_null' }),
+      parent: { name: 'parent', type: 'tree' as const, label: 'Parent', deleteBehavior: 'set_null' },
+      related: lookup('related', 'ticket', { deleteBehavior: 'set_null' }),
+      plugin_record: lookup('plugin_record', 'gone_object'),
+      unit: lookup('unit', 'sys_unit_double'),
+      reporter: { name: 'reporter', type: 'user' as const },
+      owner_id: lookup('owner_id', 'person'),
+      filed_by: lookup('filed_by', 'person', { storage: { notNull: true } }),
+      // The amount takes over the rate of the ticket it corrects.
+      corrects: lookup('corrects', 'ticket', { deleteBehavior: 'restrict' }),
+      cost: { name: 'cost', type: 'currency' as const, currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'cost_home', rateDate: 'day', rateField: 'cost_rate', rateFrom: 'corrects.cost' } } },
+      organization_id: text('organization_id'),
+    },
+  };
+  const ticketNote = {
+    name: 'ticket_note',
+    label: 'Ticket note',
+    fields: {
+      id: text('id'),
+      ticket: { name: 'ticket', type: 'master_detail' as const, reference: 'ticket' },
+      author: lookup('author', 'person', { deleteBehavior: 'set_null' }),
+      answers: lookup('answers', 'ticket_note', { deleteBehavior: 'set_null' }),
+      organization_id: text('organization_id'),
+    },
+  };
+
+  /** `p1`, `p2` and `p3` are live; the ticket `t1` holds what `values` says and is deleted with its `notes`. */
+  async function deleteTicket(values: Row, notes: Row[] = []) {
+    const made = await makeEngine();
+    const { engine, driver } = made;
+    for (const o of [person, ticket, ticketNote, { ...person, name: 'sys_unit_double' }]) engine.registry.registerObject(o as any, '__test__');
+    for (const id of ['p1', 'p2', 'p3']) driver.seed('person', { id, name: id, organization_id: 'org_1' });
+    driver.seed('ticket', { id: 't0', organization_id: 'org_1' });
+    driver.seed('ticket', { id: 't1', organization_id: 'org_1', ...values });
+    for (const n of notes) driver.seed('ticket_note', { ticket: 't1', organization_id: 'org_1', ...n });
+    const remove = async (object: string, id: string) => {
+      await engine.delete(object, { where: { id }, ...ORG1_USER });
+      return entryOf(driver, id).id as string;
+    };
+    /** As the retention does: the entry goes, and nothing holds the record any more. */
+    const erase = async (object: string, id: string) => { await engine.purge(await remove(object, id), SYSTEM as any); };
+    return { ...made, remove, erase, entryId: await remove('ticket', 't1'), ticket: () => driver.rowOf('ticket', 't1') };
+  }
+
+  it('gone for good: the row comes back with the field empty, whatever the delete rule of the field, and the answer names it', async () => {
+    const made = await deleteTicket({ agent: 'p1', parent: 't0', watchers: ['p1', 'p2'] });
+    await made.erase('person', 'p1');
+    await made.erase('ticket', 't0');
+
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+
+    expect(made.ticket()).toMatchObject({ agent: null, parent: null, watchers: ['p2'] });
+    expect(result?.emptied).toEqual([
+      { object: 'ticket', id: 't1', field: 'agent' },
+      { object: 'ticket', id: 't1', field: 'watchers' },
+      { object: 'ticket', id: 't1', field: 'parent' },
+    ]);
+  });
+
+  it('a multi-valued one that keeps no member is stored as `null`', async () => {
+    const made = await deleteTicket({ watchers: ['p1', 'p2'] });
+    await made.erase('person', 'p1');
+    await made.erase('person', 'p2');
+    await made.engine.restore(made.entryId, ORG1_USER);
+    expect(made.ticket()).toMatchObject({ watchers: null });
+  });
+
+  it('is judged for every row of the entry', async () => {
+    const made = await deleteTicket({}, [{ id: 'n1', author: 'p1' }, { id: 'n2', author: 'p2' }]);
+    await made.erase('person', 'p1');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result?.emptied).toEqual([{ object: 'ticket_note', id: 'n1', field: 'author' }]);
+    expect(made.driver.rowOf('ticket_note', 'n1')).toMatchObject({ author: null });
+    expect(made.driver.rowOf('ticket_note', 'n2')).toMatchObject({ author: 'p2' });
+  });
+
+  it('CONTROL: rows restored together that name each other keep their links', async () => {
+    const made = await deleteTicket({}, [{ id: 'n1', answers: 'n2' }, { id: 'n2', answers: 'n1' }]);
+    await expect(made.engine.restore(made.entryId, ORG1_USER)).resolves.not.toHaveProperty('emptied');
+    expect(['n1', 'n2'].map((id) => made.driver.rowOf('ticket_note', id)?.answers)).toEqual(['n2', 'n1']);
+  });
+
+  it('CONTROL: nothing is emptied and the answer has no such key where every target is there, in the entry, or not to be judged', async () => {
+    const made = await deleteTicket({ agent: 'p1', related: 't1', plugin_record: 'x', reporter: 'u_gone', owner_id: 'p3', filed_by: 'p3' });
+    await made.erase('person', 'p3');
+    // Live, and neither readable to the restorer nor in their organization.
+    made.driver.seed('person', { id: 'p1', name: 'p1', organization_id: null });
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result).not.toHaveProperty('emptied');
+    expect(made.ticket()).toMatchObject({ agent: 'p1', related: 't1', plugin_record: 'x', reporter: 'u_gone', owner_id: 'p3', filed_by: 'p3' });
+  });
+
+  it('a target in the recycle bin: restoring it afterwards fills the field again', async () => {
+    const made = await deleteTicket({ agent: 'p1', watchers: ['p1', 'p2'], parent: 't0' });
+    const personEntry = await made.remove('person', 'p1');
+    const parentEntry = await made.remove('ticket', 't0');
+
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(made.ticket()).toMatchObject({ agent: null, watchers: ['p2'], parent: null });
+    expect(result?.emptied?.map((e) => e.field)).toEqual(['agent', 'watchers', 'parent']);
+
+    await expect(made.engine.restore(personEntry, ORG1_USER)).resolves.toMatchObject({ relinked: 2 });
+    await expect(made.engine.restore(parentEntry, ORG1_USER)).resolves.toMatchObject({ relinked: 1 });
+    expect(made.ticket()).toMatchObject({ agent: 'p1', watchers: ['p2', 'p1'], parent: 't0' });
+  });
+
+  it('a field somebody filled since is not filled again', async () => {
+    const made = await deleteTicket({ agent: 'p1' });
+    const personEntry = await made.remove('person', 'p1');
+    await made.engine.restore(made.entryId, ORG1_USER);
+    await made.engine.update('ticket', { id: 't1', agent: 'p2' } as any, ORG1_USER as any);
+    await expect(made.engine.restore(personEntry, ORG1_USER)).resolves.toMatchObject({ relinked: 0 });
+    expect(made.ticket()).toMatchObject({ agent: 'p2' });
+  });
+
+  it('a restore that fails takes back what it added to the other entry', async () => {
+    const made = await deleteTicket({ agent: 'p1' });
+    await made.remove('person', 'p1');
+    const before = structuredClone([entriesOf(made.driver), made.ticket()]);
+    made.engine.on('afterRestore', 'ticket', async () => { throw new Error('no'); });
+    await expect(made.engine.restore(made.entryId, ORG1_USER)).rejects.toThrow('no');
+    expect([entriesOf(made.driver), made.ticket()]).toEqual(before);
+  });
+
+  it('the hooks and the event see the row as it is written', async () => {
+    const made = await deleteTicket({ agent: 'p1' });
+    await made.erase('person', 'p1');
+    const seen: unknown[] = [];
+    made.engine.on('beforeRestore', 'ticket', async (ctx: any) => { seen.push(ctx.input.data.agent); });
+    made.engine.on('afterRestore', 'ticket', async (ctx: any) => { seen.push(ctx.result.agent); });
+    const publish = vi.spyOn(made.engine as any, 'publishDataEvent');
+    await made.engine.restore(made.entryId, ORG1_USER);
+    for (const [action, , input] of publish.mock.calls as any[]) if (action === 'restored') seen.push(input.after.agent);
+    expect(seen).toEqual([null, null, null]);
+  });
+
+  it('a walk over the recycle bin that is cut off refuses nothing: the field comes back empty, and the log says so', async () => {
+    const made = await deleteTicket({ agent: 'p1' });
+    await made.erase('person', 'p1');
+    // More entries than one page of the walk, from a store that does not apply the walk's key predicate.
+    for (let i = 0; i < 250; i++) await made.driver.create('sys_recycle_bin', { id: `x${i}`, object_name: 'other', record_id: `o${i}`, snapshot: { rows: [], clearedReferences: [] } });
+    const find = made.driver.find.bind(made.driver);
+    made.driver.find = async (o: string, ast: any, ...rest: unknown[]) =>
+      find(o, o === 'sys_recycle_bin' && ast?.orderBy ? { ...ast, where: undefined } : ast, ...rest);
+    const warn = vi.spyOn((made.engine as any).logger, 'warn');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('was cut off'), expect.anything());
+  });
+
+  it('reads a bounded part of a large recycle bin, and nothing of it for an object the bin never takes', async () => {
+    const reads = async (values: Row) => {
+      const made = await deleteTicket(values);
+      await made.erase('person', 'p1');
+      for (let i = 0; i < 2_500; i++) await made.driver.create('sys_recycle_bin', { id: `x${i}`, object_name: 'other', record_id: `o${i}`, snapshot: { rows: [], clearedReferences: [] } });
+      const find = vi.spyOn(made.driver, 'find');
+      const warn = vi.spyOn((made.engine as any).logger, 'warn');
+      const result = await made.engine.restore(made.entryId, ORG1_USER);
+      const pages = (find.mock.calls as any[]).filter(([o, ast]) => o === 'sys_recycle_bin' && ast?.orderBy);
+      return { emptied: result?.emptied?.map((e) => e.field), pages: pages.length, cutOff: warn.mock.calls.some(([m]) => String(m).includes('was cut off')) };
+    };
+    expect(await reads({ agent: 'p1' })).toEqual({ emptied: ['agent'], pages: 10, cutOff: true });
+    expect(await reads({ unit: 'u_gone' })).toEqual({ emptied: ['unit'], pages: 0, cutOff: false });
+  }, 30_000);
+
+  it('the lookup an amount takes its exchange rate through is left as it was', async () => {
+    const made = await deleteTicket({ agent: 'p1', corrects: 't0', cost: -10 });
+    await made.erase('person', 'p1');
+    await made.erase('ticket', 't0');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'agent' }]);
+    expect(made.ticket()).toMatchObject({ agent: null, corrects: 't0', cost: -10 });
+  });
+
+  describe('a field the restorer may not query is emptied, left out of the answer and counted in the log', () => {
+    const refusing = async (error: () => Error) => {
+      const made = await deleteTicket({ agent: 'p1', watchers: ['p1'] });
+      await made.erase('person', 'p1');
+      made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+        if (opCtx.object === 'ticket' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true
+          && opCtx.ast.orderBy?.some((by: any) => by.field === 'agent')) throw error();
+        await next();
+      });
+      const info = vi.spyOn((made.engine as any).logger, 'info');
+      return { ...made, lines: () => info.mock.calls.filter(([m]) => String(m).includes('does not name these fields')).map(([, meta]) => meta) };
+    };
+    const denied = () => Object.assign(new Error('no'), { code: 'PERMISSION_DENIED', status: 403 });
+
+    it.each([['the read is refused', denied], ['the read fails, which does not end the restore', () => new Error('down')]])('%s', async (_, error) => {
+      const made = await refusing(error);
+      const result = await made.engine.restore(made.entryId, ORG1_USER);
+      expect(result?.emptied).toEqual([{ object: 'ticket', id: 't1', field: 'watchers' }]);
+      expect(made.ticket()).toMatchObject({ agent: null, watchers: null });
+      expect(made.lines()).toEqual([{ entryId: made.entryId, count: 1, fields: ['ticket.agent'] }]);
+    });
+
+    it('a restore that fails logs no such line', async () => {
+      const made = await refusing(denied);
+      made.engine.on('beforeRestore', 'ticket', async () => { throw new Error('no'); });
+      await expect(made.engine.restore(made.entryId, ORG1_USER)).rejects.toThrow('no');
+      expect(made.lines()).toEqual([]);
+    });
+  });
+
+  it('a target that cannot be read refuses nothing: the row comes back as it stood, and the log says so', async () => {
+    const made = await deleteTicket({ agent: 'p1' });
+    const find = made.driver.find.bind(made.driver);
+    made.driver.find = async (o: string, ...rest: unknown[]) => {
+      if (o === 'person') throw new DatasourceUnavailableError('crm', 'person', 'remote');
+      return find(o, ...rest);
+    };
+    const warn = vi.spyOn((made.engine as any).logger, 'warn');
+    const result = await made.engine.restore(made.entryId, ORG1_USER);
+    expect(result).not.toHaveProperty('emptied');
+    expect(made.ticket()).toMatchObject({ agent: 'p1' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('did not check that they exist'), expect.objectContaining({ object: 'person' }));
   });
 });

@@ -14,6 +14,7 @@ import chalk from 'chalk';
 import { listTrustedKeys, TRUSTED_KEY_OBJECT, type TrustedKeyRow } from '@objectstack/runtime';
 import { emitJson, errorCodeFields, isExitSignal, printError, printHeader, printInfo } from '../../../utils/format.js';
 import { bootSchemaStack } from '../../../utils/schema-migrate.js';
+import { previewedBoot } from '../../../utils/previewed-boot.js';
 import { absentTableReads } from '../../../utils/absent-table-reads.js';
 import { NO_TRUST_STORE_ENGINE, trustStoreEngine, trustStorePlugins } from '../../../utils/plugin-trust-store.js';
 
@@ -45,8 +46,7 @@ export default class PluginTrustList extends Command {
         jsonOutput: json,
         databaseUrl: flags['database-url'],
         extraPlugins: await trustStorePlugins(false),
-        deferSchemaDdl: true,
-        readOnlyProbe: true,
+        ...previewedBoot(false),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

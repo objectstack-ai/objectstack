@@ -37,10 +37,11 @@
  *
  * ## Which writes, and in what order
  *
- * One hook pair on the table, bound when the plugin's `kernel:ready` handler
- * runs, so every writer after that meets it: REST by id, the bulk routes,
- * import, MCP, flows and seeds loaded after boot all reach `beforeInsert` /
- * `beforeUpdate`.
+ * One hook pair on the table, so every writer meets it: REST by id, the bulk
+ * routes, import, MCP, flows and seeds all reach `beforeInsert` /
+ * `beforeUpdate`. It is bound twice. In the plugin's `init`, because seed data
+ * is written while the plugins start; and again when the kernel is ready, in a
+ * transaction, because only then is it known whether the database has any.
  *
  *  - An update is judged only when its patch carries the parent AND changes it
  *    from the stored value. Re-sending the stored parent (a form saves every
@@ -63,13 +64,26 @@
  *    refused at the row that would close it, even when a later row would have
  *    opened it again: write the move that breaks the loop first.
  *
+ * ## Two writes at the same moment
+ *
+ * A under B in one transaction and B under A in another would each walk the
+ * tree without the other, and together store the loop. So a change of parent
+ * that is judged first holds the unit's organization (`organization-hold.ts`):
+ * the second one waits for the first to commit, walks the tree it left, and gets
+ * the refusal above. That file lists where nothing can be held.
+ *
+ * Three writes are not held. An update that leaves the parent as stored sends
+ * nothing more than before, so one that re-sends a parent which two other writes
+ * change at that moment is not judged. A parent taken away opens no loop. An
+ * insert is judged and not held: no stored unit names a new one, unless a system
+ * write stored a parent that was missing.
+ *
  * Out of scope: loops already stored. Nothing here reports them; the readers'
- * seen sets keep them from hanging a walk. Nor does the guard take a lock: two
- * writes in separate transactions (A under B in one, B under A in the other)
- * each walk the other's pre-image and can both land.
+ * seen sets keep them from hanging a walk.
  */
 
 import { validationFailure } from '@objectstack/types';
+import { organizationHold, type OrganizationHoldEngine, type OrganizationHoldOptions } from './organization-hold.js';
 
 export const BU_PARENT_CYCLE_GUARD_PACKAGE = 'plugin-sharing:bu-parent-cycle-guard';
 
@@ -88,14 +102,13 @@ const SCOPE_KEY = '__buParentCycleGuardBatchParents';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
-interface MinimalEngine {
+interface MinimalEngine extends OrganizationHoldEngine {
   registerHook(
     event: string,
     handler: (ctx: any) => any | Promise<any>,
-    options?: { object?: string | string[]; priority?: number; packageId?: string },
+    options?: { object?: string | string[]; priority?: number; packageId?: string; requireTransaction?: boolean },
   ): void;
   unregisterHooksByPackage(packageId: string): number;
-  find(object: string, query?: any): Promise<any[]>;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -193,9 +206,13 @@ function notAnIdRefusal(unitId: string | null, value: unknown): Error {
 }
 
 /** Bind the `sys_business_unit` parent-loop guard (idempotent: a rebind replaces it). */
-export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine): void {
+export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine, options: OrganizationHoldOptions = {}): void {
   if (typeof engine.registerHook !== 'function') return;
   if (typeof engine.unregisterHooksByPackage === 'function') engine.unregisterHooksByPackage(BU_PARENT_CYCLE_GUARD_PACKAGE);
+
+  const holdOrganizations = organizationHold(engine, options, (reason) =>
+    `[business-unit-parent] The units above a new parent were read without a lock: ${reason}. `
+    + 'Two changes at the same moment may each pass, and together put two units under each other.');
 
   const guard = (insert: boolean) => async (ctx: any) => {
     const data = ctx?.input?.data;
@@ -212,6 +229,8 @@ export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine): void {
     if (proposedParent !== null && !unchanged) {
       const organizationId =
         idOf(data.organization_id) ?? idOf(previous.organization_id) ?? (insert ? idOf(ctx?.session?.organizationId) : null);
+      // Both organizations of a unit that changes it, as `company-limit-guard.ts` holds them after this.
+      if (!insert) await holdOrganizations(ctx, [organizationId, idOf(previous.organization_id) ?? organizationId]);
       const transaction = ctx?.transaction;
       const context = transaction != null ? { ...SYSTEM_CTX, transaction } : SYSTEM_CTX;
       const readParent = async (id: string) => {
@@ -244,5 +263,5 @@ export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine): void {
 
   const opts = { object: BUSINESS_UNIT_OBJECT, packageId: BU_PARENT_CYCLE_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);
-  engine.registerHook('beforeUpdate', guard(false), opts);
+  engine.registerHook('beforeUpdate', guard(false), { ...opts, ...(options.requireTransaction === true ? { requireTransaction: true } : {}) });
 }

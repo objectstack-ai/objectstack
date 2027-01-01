@@ -29,7 +29,7 @@ import {
 import { RealtimePresenceSchema, TransportProtocol } from './realtime.zod';
 import { ObjectPermissionSchema, EffectiveObjectPermissionSchema, FieldPermissionSchema } from '../security/permission.zod';
 import { ActionDescriptorSchema } from '../automation/node-executor.zod';
-import { FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '../automation/at-rest-tolerance';
+import { APPROVER_ORGANIZATION_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '../automation/at-rest-tolerance';
 import { ServedTranslationDataSchema, LocaleSchema } from '../system/translation.zod';
 import { PushVendorSchema } from '../system/push-config.zod';
 import { PUSH_DEVICE_PLATFORMS } from '../system/push-device-platform';
@@ -323,13 +323,14 @@ export const FlowRegistrationRefusalSchema = lazySchema(() => z.object({
  * registration status serves it.
  */
 export const FlowRegistrationAtRestFindingSchema = lazySchema(() => z.object({
-  ruleId: z.enum([FLOW_SEQUENTIAL_PAUSE_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID]).describe(
+  ruleId: z.enum([FLOW_SEQUENTIAL_PAUSE_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, APPROVER_ORGANIZATION_RULE_ID]).describe(
     'The rule\'s id: the id of its D3 semantic migration entry, one of the flow rules of `AT_REST_TOLERATED_RULES` '
-    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`).',
+    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`, '
+    + '`approval-approver-organization-retired`).',
   ),
   path: z.string().describe('Where in the flow the rule hit, dotted (`edges.1`).'),
   message: z.string().describe(
-    'The engine\'s warning, verbatim: the rule\'s own sentence naming the node and the edges, what the armed '
+    'The engine\'s warning, verbatim: the rule\'s own sentence naming the place in the flow, what the armed '
     + 'flow does at run time, and that its next save is refused. Render it as sent; do not parse it.',
   ),
 }));
@@ -3936,11 +3937,11 @@ export const ValidateDataRequestSchema = lazySchema(() => z.object({
  * write's computed-field strip (every context) and its strips of static
  * `readonly` and runtime-owned fields (`isSystem`-gated), records what each
  * takes from each row, and reports it on a row the verdict accepts;
- * `validateData` relays it. An `update`-mode preview does not run the
- * `readonlyWhen` or primary-key strips, which the update runs against its prior
- * record and its dispatch, so it can report fewer drops than the update it
- * predicts — including for a row whose stored row it reads (see `mode` on the
- * request).
+ * `validateData` relays it. An `update`-mode row whose stored row is read (see
+ * `mode` on the request) also loses what the update's `readonlyWhen` locks take,
+ * judged on the stored values. A lock that reads a stored value the caller
+ * cannot read is not judged, and the preview does not run the primary-key
+ * strip, so it can report fewer drops than the update it predicts.
  * The element IS {@link DroppedFieldsEventSchema} — the same shape and `reason`
  * vocabulary the write reports, ⛔ never a second enum — so a preview and the
  * write it predicts answer in one vocabulary, exactly as `errors` / `warnings`

@@ -27,6 +27,7 @@ import {
   summarizePendingSchemaWork,
   groupByCategory,
   SKIPPED_SCHEMA_SYNC_NOTE,
+  type SchemaStackBoot,
   describeRefusedSchemaWork,
   splitRefusedSchemaWork,
   addRefusedTableLimits,
@@ -36,6 +37,7 @@ import type { ManagedDriftEntry } from '@objectstack/driver-sql';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import {
   describeUnloadableHostConfig,
+  hostConfigLoads,
   refuseWhenHostConfigUnloadable,
   type SchemaMigrationComposition,
 } from '../../utils/schema-migration-plugins.js';
@@ -48,6 +50,7 @@ import {
   refusalWhileUnread,
   unreadInstalledPackages,
 } from '../../utils/installed-packages-reading.js';
+import { reserveStdoutForJson } from '../../utils/json-stdout.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy } from '../../utils/sqlite-occupancy.js';
 import { ceremonyOrganizationColumnDrops, organizationOwnershipBirthOf } from '../../utils/organization-ownership-drop-gate.js';
@@ -191,6 +194,16 @@ export default class MigrateApply extends Command {
    */
   private composition: SchemaMigrationComposition | null = null;
 
+  /** {@link hostConfigLoads}, with what the config itself prints kept off a `--json` stdout. */
+  private async asksHostConfig(json: boolean | undefined): Promise<boolean> {
+    const releaseStdout = json ? reserveStdoutForJson() : () => { /* stdout is the caller's */ };
+    try {
+      return await hostConfigLoads();
+    } finally {
+      releaseStdout();
+    }
+  }
+
   private async apply(): Promise<void> {
     const { flags } = await this.parse(MigrateApply);
     const timer = createTimer();
@@ -241,11 +254,13 @@ export default class MigrateApply extends Command {
       // the plan the operator just read is the thing being confirmed — so the
       // two commands pass it identically — `composeServedPlatform` (#22506)
       // included.
-      stack = await bootSchemaStack({
+      const boot: SchemaStackBoot = {
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
         // Composes the config itself, says when it does not load, and creates the tables an empty database lacks.
         unbuiltProject: 'caller-asks',
+        // [#47541] `sys_packages` in the local file is one of the tables it creates.
+        createsLocalFile: true,
         deferSchemaDdl: true,
         // [#23848] Where the primary's transport cannot defer DDL, skip schema
         // sync rather than refuse — the posture `os migrate plan` passes too.
@@ -259,7 +274,21 @@ export default class MigrateApply extends Command {
         // [#44990] …and the plan's INSTALLED packages, whose fields on another
         // app's table would otherwise be dropped as orphaned.
         composeInstalledPackages: true,
-      });
+      };
+      // [#47541] A run that ends without writing creates no database file: its boot
+      // is the plan's, where a missing SQLite file is an empty database in memory.
+      // Two such runs are known here, and the writing boot would have created the
+      // file by the time either is reported: one that the confirmation gate below
+      // stops, and one over a config that does not load.
+      const confirmable = flags.yes || (!flags.json && process.stdin.isTTY === true);
+      const writes = confirmable && await this.asksHostConfig(flags.json);
+      stack = await bootSchemaStack(writes ? boot : { ...boot, readOnlyProbe: true });
+      // ⛔ Nothing may be applied to that stand-in: a config that loads after all
+      // (the boot read it a second time) is booted again, for writing.
+      if (confirmable && !writes && describeUnloadableHostConfig(stack.composition) === null) {
+        await stack.shutdown();
+        stack = await bootSchemaStack(boot);
+      }
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
