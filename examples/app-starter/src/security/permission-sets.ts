@@ -19,7 +19,7 @@ import { definePermissionSet } from '@objectstack/spec';
  */
 export const StarterStaffPermissionSet = definePermissionSet({
   name: 'biz_staff',
-  label: 'Starter Staff',
+  label: 'Sample: Companies & Knowledge (Staff)',
   description: 'Reads and exports companies, contacts and help articles.',
   objects: {
     biz_company: { allowRead: true, allowExport: true },

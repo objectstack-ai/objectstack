@@ -2522,6 +2522,7 @@ const en = {
         placeholder: 'Choose a field',
         addLayer: 'Add another layer',
         removeLayer: 'Remove this layer',
+        hideSubtotals: 'Hide subtotals',
         hideZeroRows: 'Hide rows where every number is 0',
       },
       chart: {

@@ -5,13 +5,11 @@ import type { TranslationData } from '@objectstack/spec/system';
 /**
  * Starter translations — Japanese (`ja`).
  *
- * AI-written from the English source. The tasks and notes entries of
- * the menu carry no label of their own, so they show the platform's
- * translations of `sys_task` and `sys_note`.
+ * AI-written from the English source.
  */
 export const ja: TranslationData = {
   packages: {
-    'com.example.starter': { name: '入門アプリ', description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。' },
+    'com.example.starter': { name: 'サンプル：会社とナレッジ', description: '自由に変更できるサンプルです。会社、連絡先、ヘルプ記事が入っています。' },
   },
   objects: {
     biz_company: {
@@ -106,7 +104,7 @@ export const ja: TranslationData = {
     },
   },
   apps: {
-    biz_app: { label: '入門アプリ', description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。' },
+    biz_app: { label: 'サンプル：会社とナレッジ', description: '自由に変更できるサンプルです。会社、連絡先、ヘルプ記事が入っています。' },
   },
   datasets: {
     biz_company_metrics: {
@@ -147,8 +145,8 @@ export const ja: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: '入門アプリのメンバー', description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。' },
-    biz_staff: { label: '入門アプリのスタッフ', description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。' },
+    biz_member: { label: 'サンプル：会社とナレッジ（メンバー）', description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。' },
+    biz_staff: { label: 'サンプル：会社とナレッジ（スタッフ）', description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。' },
   },
   knowledgeSources: {
     biz_articles: { label: 'ヘルプ記事', description: '公開済みのヘルプ記事。セクションごとに 1 つの文章になります。' },

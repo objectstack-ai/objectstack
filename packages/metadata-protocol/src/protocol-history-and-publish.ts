@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { touchedByPublish } from './action-lock-object.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, oldShapeFormRowNames, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
@@ -1111,6 +1112,7 @@ export class ProtocolHistoryAndPublishFacet {
             operation: 'publish',
             ...(request.actor ? { actor: request.actor } : {}),
             source: 'protocol.publishMetaItem',
+            touched: touchedByPublish(singularType, draftKey, held.rows),
         });
         if (_publishLockRefusal) {
             throw withPendingAudit(_publishLockRefusal.err, _publishLockRefusal.audit);

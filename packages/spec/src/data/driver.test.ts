@@ -87,6 +87,9 @@ const RETIRED_BITS = [
  * `skipLockedRows` follows it, for a caller of the driver's own `find()`. The
  * engine's driver-option hop (`buildDriverOptions`) passes the request on to no
  * driver, and reads the bit to say whether the driver could have kept it.
+ *
+ * `phoneDigitsMatch` is read by the engine's `$search` expansion, which writes
+ * a `PhoneDigits` comparand only for a driver that declares it.
  */
 const LIVE_BITS = [
   'queryDateGranularity',
@@ -101,6 +104,7 @@ const LIVE_BITS = [
   'zonedDateBucketing',
   'readableIdsLeaf',
   'fixedReadLeaves',
+  'phoneDigitsMatch',
 ] as const;
 
 describe('DriverCapabilitiesSchema', () => {
@@ -117,6 +121,7 @@ describe('DriverCapabilitiesSchema', () => {
       zonedDateBucketing: true,
       readableIdsLeaf: true,
       fixedReadLeaves: ['SharedRecordIds'],
+      phoneDigitsMatch: true,
     };
 
     expect(() => DriverCapabilitiesSchema.parse(capabilities)).not.toThrow();
@@ -146,6 +151,12 @@ describe('DriverCapabilitiesSchema', () => {
     // [ADR-0155 D4] Absent = no fixed-read leaf: the engine's seam refuses an
     // operation carrying one before calling the driver.
     expect(parsed).not.toHaveProperty('fixedReadLeaves');
+    // Absent = a `phone` field is searched as plain text, as before the bit.
+    expect(parsed).not.toHaveProperty('phoneDigitsMatch');
+  });
+
+  it('refuses a non-boolean phoneDigitsMatch', () => {
+    expect(DriverCapabilitiesSchema.safeParse({ phoneDigitsMatch: 'yes' }).success).toBe(false);
   });
 
   it('refuses a non-boolean aggregationFilter', () => {

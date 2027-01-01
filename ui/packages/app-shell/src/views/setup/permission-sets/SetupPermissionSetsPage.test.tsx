@@ -1000,3 +1000,70 @@ describe('[#42386] the delete confirmation', () => {
     expect(text).not.toContain('No position');
   });
 });
+
+describe('[objectstack#46994] a new set made from this one asks before it drops an unsaved edit', () => {
+  const confirm = vi.fn<(message?: string) => boolean>();
+  beforeEach(() => {
+    confirm.mockReset();
+    vi.stubGlobal('confirm', confirm);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const edit = () => fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+  const doors: Array<[string, string, () => void, () => Promise<void>]> = [
+    [
+      '从模板新建, on an own set',
+      'south_export',
+      edit,
+      async () => {
+        fireEvent.keyDown(screen.getByTestId('permission-set-more'), { key: 'Enter' });
+        fireEvent.click(await screen.findByTestId('permission-set-template'));
+      },
+    ],
+    [
+      '新建相似, on an app\'s set being adjusted',
+      'crm_sales_user',
+      () => {
+        fireEvent.click(screen.getByTestId('permission-set-adjust'));
+        edit();
+      },
+      async () => {
+        fireEvent.click(screen.getByTestId('permission-set-new-similar'));
+      },
+    ],
+  ];
+
+  it.each(doors)('%s: staying makes nothing and keeps the edit', async (_door, set, change, open) => {
+    confirm.mockReturnValue(false);
+    mount(`/${set}/objects`);
+    change();
+    await open();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(ZH['save.leave']);
+    expect(screen.queryByTestId('permission-set-new-dialog')).toBeNull();
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+  });
+
+  it.each(doors)('%s: agreed, cancelling the form still keeps the edit; creating opens the new set, asked once', async (_door, set, change, open) => {
+    confirm.mockReturnValue(true);
+    mount(`/${set}/objects`);
+    change();
+    await open();
+    fireEvent.click(within(screen.getByTestId('permission-set-new-dialog')).getByText(ZH['new.cancel']));
+    expect(screen.queryByTestId('permission-set-new-dialog')).toBeNull();
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+
+    confirm.mockClear();
+    await open();
+    fireEvent.click(screen.getByTestId('permission-set-new-submit'));
+    await waitFor(() => expect(where()).toMatch(/\/permission\/permset_[a-z0-9_]+$/));
+    expect(door.clonePermissionSet).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(doors)('CONTROL — %s: with nothing edited, the form opens and nothing is asked', async (_door, set, _change, open) => {
+    mount(`/${set}/objects`);
+    await open();
+    expect(screen.getByTestId('permission-set-new-dialog')).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
