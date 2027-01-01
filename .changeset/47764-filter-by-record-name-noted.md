@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/core': patch
 '@objectstack/service-analytics': patch
 ---
@@ -7,7 +7,8 @@
 `query_dataset` says so when a filter compares a lookup with a value that is no record the caller can read, such as a department's or a person's name
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
+Skills-docs: none — the new key is on a tool's answer, no metadata author writes it, and the ask skill already says to do what `ifNotAnOption` says
 
 A filter on a reference field (`lookup`, `master_detail`, `user`, `tree`) compares the id the field stores. Filtered by a name, `query_dataset` answered a plain 0 (or, with `$ne`, every row), and nothing said that the name was not understood, although the same dataset grouped by that field shows the name.
 
