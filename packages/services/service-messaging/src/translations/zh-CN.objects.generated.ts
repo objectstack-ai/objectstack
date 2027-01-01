@@ -155,6 +155,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "摘要键",
         help: "批量(摘要)投递的 接收人|通道|窗口 分组键;普通发送为空。"
       },
+      title: {
+        label: "通知标题",
+        help: "发送这条通知时的标题；发送时没有标题的，显示其主题。"
+      },
       payload: {
         label: "负载",
         help: "用于分发的通知内容渲染快照。"

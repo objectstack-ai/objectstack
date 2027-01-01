@@ -155,6 +155,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "ダイジェストキー",
         help: "まとめ配信（ダイジェスト）用の recipient|channel|window グループ化キー。通常の送信では null です。"
       },
+      title: {
+        label: "通知のタイトル",
+        help: "通知が送信されたときのタイトルです。タイトルなしで送信された通知はトピックを表示します。"
+      },
       payload: {
         label: "ペイロード",
         help: "送信用にレンダリングされた通知内容のスナップショット。"

@@ -3464,6 +3464,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "주제",
         help: "알림 주제(예: task.assigned, collab.mention)"
       },
+      title: {
+        label: "제목",
+        help: "알림을 보낼 때의 제목입니다. 제목 없이 보낸 알림은 주제를 표시합니다."
+      },
       payload: {
         label: "페이로드",
         help: "채널로 전달되는 템플릿 입력(title/body/url/actor/source/…)"

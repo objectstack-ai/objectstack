@@ -3464,6 +3464,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Tema",
         help: "Tema de la notificación, p. ej., task.assigned o collab.mention."
       },
+      title: {
+        label: "Título",
+        help: "El título con el que se envió la notificación, o su tema si se envió sin título."
+      },
       payload: {
         label: "Carga útil",
         help: "Entradas de plantilla que se envían a los canales (title/body/url/actor/source/…)."
