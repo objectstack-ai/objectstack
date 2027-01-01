@@ -775,7 +775,8 @@ What an entry that resolves to nobody leaves on the slate depends on its kind:
   address as the account spells it, and so does the slot a `reassign` or an
   `escalateTo` names by email. If several accounts differ only in letter case,
   only an exact spelling names one of them; any other names nobody, and the log
-  says so.
+  says so. An `escalateTo` that is only notified takes no slot: its address is
+  read as [the recipient of a `notify` step](/docs/automation/flows) is.
 - **A group entry** (`position`, `team`, `department`, `org_membership_level`)
   keeps its `<type>:<value>` literal as a slot, and so does an
   `expression` value that `resolveAs` re-expands into a group with nobody in it.

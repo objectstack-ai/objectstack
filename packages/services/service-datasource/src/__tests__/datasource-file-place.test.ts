@@ -23,6 +23,7 @@ import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import type { IDatasourceDriverFactory } from '../contracts/index.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 
 type Declared = { driver: string; config: Record<string, unknown> };
 type Row = Declared & { name: string };
@@ -111,7 +112,7 @@ async function boot(rows: Row[] = [], options: { store?: string; dataDirectory?:
     ...(options.dataDirectory ? { dataDirectory: options.dataDirectory } : {}),
   });
   await plugin.init(ctx as never);
-  await plugin.start(ctx as never);
+  await startAndConnect(plugin, ctx as never);
   return {
     records,
     warnings,

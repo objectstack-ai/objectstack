@@ -112,6 +112,9 @@ describe('an in-app message reaches members of its own organization only', () =>
         // one row keyed by it, and none keyed by the user who holds it.
         expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_outside@example.test']);
         expect(await inboxOwners(ql)).toEqual(['u_outside@example.test']);
+        // In another letter case it is no different, and is kept as written.
+        const recased = await inline(ql).emit({ ...MESSAGE, channels: ['none'], audience: ['U_Outside@example.test'] });
+        expect(recased.deliveries.map((d) => d.recipient)).toEqual(['U_Outside@example.test']);
         const held = await inline(ql).emit({ ...MESSAGE, audience: ['nobody@example.test'] });
         expect(held.deliveries.map((d) => d.recipient)).toEqual(['nobody@example.test']);
         expect(await inboxOwners(ql)).toEqual(['nobody@example.test', 'u_outside@example.test']);
@@ -119,10 +122,11 @@ describe('an in-app message reaches members of its own organization only', () =>
 
     it('a named member is reached by email as by id', async () => {
         const ql = await boot();
-        const result = await inline(ql).emit({ ...MESSAGE, audience: ['u_inside@example.test'] });
-
-        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_inside']);
-        expect(await inboxOwners(ql)).toEqual(['u_inside']);
+        for (const address of ['u_inside@example.test', 'U_Inside@Example.test']) {
+            const result = await inline(ql).emit({ ...MESSAGE, audience: [address] });
+            expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_inside']);
+        }
+        expect(await inboxOwners(ql)).toEqual(['u_inside', 'u_inside']);
     });
 
     it('one audience naming both reaches the member alone', async () => {

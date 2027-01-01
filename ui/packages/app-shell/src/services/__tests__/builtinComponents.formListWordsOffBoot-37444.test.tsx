@@ -22,6 +22,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as React from 'react';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { FORM_LIST_COLUMNS } from '../../views/studio-design/publicForm/formListColumns.js';
 
@@ -89,10 +90,10 @@ describe('the boot registrations carry no Studio designer string table (objectst
     // The Studio list loads the designer's strings before it draws this column.
     await import('../../views/metadata-admin/i18n.js');
     render(
-      <div>
+      <MemoryRouter>
         {column?.render?.(undefined, on) as React.ReactNode}
         {column?.render?.(undefined, off) as React.ReactNode}
-      </div>,
+      </MemoryRouter>,
     );
     expect(await screen.findByText('On', undefined, { timeout: 10000 })).toBeTruthy();
     expect(await screen.findByText('Off', undefined, { timeout: 10000 })).toBeTruthy();

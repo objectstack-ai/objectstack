@@ -23,6 +23,7 @@ const text = (code: string, field?: string, more: object = {}, locale = 'zh-CN')
 const CODES = [
   'field_removed', 'field_type_change', 'field_required_no_default', 'currency_mode_to_record',
   'currency_field_repointed', 'home_amount_rate_source_changed', 'unit_code_field_declared', 'unit_mode_to_record',
+  'unique_over_duplicates',
 ];
 
 describe('destructiveChangeText', () => {
@@ -56,6 +57,7 @@ describe('destructiveChangeText', () => {
   it('a code this page does not know, and a finding about no field, read as the general sentence', () => {
     expect(text('future_code', 'note')).toBe('字段「说明」的改动会影响已有的数据。');
     expect(text('future_code')).toBe('这个对象的改动会影响已有的数据。');
+    expect(text('unique_over_duplicates')).not.toBe(text('future_code'));
   });
 });
 

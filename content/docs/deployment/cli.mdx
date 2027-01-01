@@ -666,7 +666,8 @@ that does not exist is not created. Its first connection can still change a SQLi
 file's header; [Data migrations](#data-migrations) says when. Pointed at a database
 that lacks `sys_secret` (one that was never booted, or the wrong `--database-url`), it
 does not read the table, since a table that does not exist holds no row: it reports
-nothing to act on, names the tables it did not read, and exits 0. Any other read it
+nothing to act on, names the tables it did not read, and exits 0. With no build output, no
+config and no database named, it [refuses instead](#data-migrations). Any other read it
 cannot make still refuses and exits 1 (under `--json`: `"error": "scan_failed"`).
 
 ```bash
@@ -2015,13 +2016,31 @@ A read-only data command does not read a table it found missing, since that tabl
 holds nothing, and answers with empty work and exit 0. `os migrate value-shapes` is
 clean over zero records and names the objects it did not read. `os migrate
 recorded-by` has nothing to convert and `os migrate resume` no interrupted runs.
-`os migrate meta --stored` has no stored metadata to examine (with no
-build output and no database named, [it refuses instead](#os-migrate-meta---stored)), `os migrate
+`os migrate meta --stored` has no stored metadata to examine, `os migrate
 audit-metadata-bodies`, `os migrate audit-mail-bodies`, `os migrate audit-key-material` and `os migrate audit-side-copies` no audit copy to rewrite, and
 `os migrate account-issuer` no account to collide. `os secret orphans`, `os secret rewrap` and `os storage orphans`
 report no secret and no file. A read the command cannot avoid and that fails for any
 other reason still refuses and exits 1. Point `--database-url` at the deployment's
 database, or boot the deployment once first, to see what it holds.
+
+**Without build output, name the database or have a config.** The build output,
+`dist/objectstack.json`, names the database the project declares. Where it is missing and
+you name no database in `--database-url`, `OS_DATABASE_URL` or a `.env` file, a one-shot
+command (`os migrate`, `os secret`, `os user set-password` and the like) reads the database
+`objectstack.config.ts` declares. A config that declares none means the default local file.
+Two cases stop with exit 1, name what is missing and create no file, with `--apply` too:
+
+- The config does not load. Under `--json` the error is `host_config_unloadable` in most
+  commands. A command that needs the deployment's data key stops earlier, with its own
+  error, which names the config.
+- There is no config, and the default local file has no `sys_metadata` table
+  (`no_build_output` under `--json`).
+
+Run `os build` in the project root first, or name the database. In the second case
+`os migrate plan`, `os migrate apply`, `os plugin trust add` and `os plugin install` do not
+refuse, because the database may not exist yet. `os audit verify` ends both cases with
+exit 2. `os migrate meta --stored` also refuses beside a config that loads, when the
+database it opens has no `sys_metadata` table: see [its section](#os-migrate-meta---stored).
 
 **The first connection to a SQLite file can change its header.** SQLite keeps a file's
 journal mode in the file itself, and every ObjectStack connection switches a file still

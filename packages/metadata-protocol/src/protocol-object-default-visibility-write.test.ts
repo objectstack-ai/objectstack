@@ -55,6 +55,8 @@ describe('[ADR-0168 D3.1] writeObjectDefaultVisibility carries the change note',
         ]);
         await writeObjectDefaultVisibility.call(host, { object: 'crm_case', packageId: PAIR, sharingModel: 'public_read' });
         expect(saves.map((s) => [s.mode, s.force])).toEqual([['draft', true], ['publish', undefined]]);
+        // Both bodies are their author's: neither is asked about its unique rules.
+        expect(saves.map((s) => s.carriesDefinitionOver)).toEqual([true, true]);
     });
 
     it('a create (no published row) carries the note', async () => {

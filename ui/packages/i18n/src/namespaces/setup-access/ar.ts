@@ -1299,6 +1299,11 @@ const ar = {
         editRights: "عرض أذونات تحرير هذا الحقل في مجموعات الأذونات",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "تُصمَّم تدفقات الموافقة في App Studio.",
+      assignmentRule: "تُصمَّم قواعد الإسناد المرفقة بالتطبيقات في App Studio.",
+    },
   },
 };
 

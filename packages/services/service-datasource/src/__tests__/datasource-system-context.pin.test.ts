@@ -33,6 +33,7 @@ import {
 // sibling plugin suite does (`check-test-source-alias`, clocked-window rule).
 import '@objectstack/spec/kernel';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 // Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
 // clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
@@ -131,7 +132,7 @@ describe('[#21913] runtime-datasource sys_metadata helpers carry the explicit sy
 
     // A "restart" over the same store: start() restores runtime rows from it.
     const second = await boot(data);
-    await second.plugin.start(second.ctx);
+    await startAndConnect(second.plugin, second.ctx);
     expect((await second.service.listDatasources()).map((d: any) => d.name)).toContain('pin_ds');
     await (second.plugin as any).convergePool(second.ctx, 'pin_ds', () => data);
 

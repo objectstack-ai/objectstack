@@ -182,6 +182,8 @@ export default class SecretRewrap extends Command {
       stack = await bootSchemaStack({
         jsonOutput: json,
         databaseUrl: flags['database-url'],
+        // The app's own objects are read too, so a project without build output brings its config's.
+        readsAppObjects: true,
         // The composition `os secret orphans` boots: the platform objects
         // register `sys_secret` and the holder objects, and the settings
         // service registers `sys_setting`, the settings family's holder. The
@@ -208,7 +210,7 @@ export default class SecretRewrap extends Command {
         ? `${cause} (This run boots the crypto provider plugin '${crypto.declaredBy}' the host config declares, `
           + 'and re-wraps nothing without it. Nothing was opened or written.)'
         : cause;
-      if (json) { await emitJson({ error: 'boot_failed', message }, 1, { compact: true }); return; }
+      if (json) { await emitJson({ error: 'boot_failed', message, ...errorCodeFields(error) }, 1, { compact: true }); return; }
       printError(message);
       this.exit(1);
       return;

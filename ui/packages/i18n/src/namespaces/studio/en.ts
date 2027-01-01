@@ -1849,6 +1849,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.destructiveTitle': 'Destructive change detected',
   'engine.edit.destructiveDesc':
     'The framework refused this save because it would drop or narrow data already in use. Review the issues and confirm to override.',
+  'engine.edit.uniqueDuplicatesTitle': 'Not saved: existing records hold duplicates',
+  'engine.edit.uniqueDuplicatesDesc':
+    'A unique rule cannot hold over records that already repeat a value, so nothing was saved. Change or delete the repeated records, then save again.',
   'engine.edit.forcing': 'Forcing…',
   // History page / panel (ResourceHistoryPage).
   'engine.edit.historySubtitle': 'Version history',
@@ -3130,6 +3133,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.stateOn': 'On',
   'engine.studio.publicForms.stateOff': 'Off',
   'engine.studio.publicForms.switchInSetup': 'Switch a form on or off in Setup → Public forms.',
+  // objectstack#47493 — the published form's state in its editor, and the link to its switch.
+  'engine.studio.publicForms.liveOn': 'Live: anyone can submit',
+  'engine.studio.publicForms.liveOff': 'Switched off',
+  'engine.studio.publicForms.switchOffInSetup': 'Switch off in Setup',
+  'engine.studio.publicForms.switchOnInSetup': 'Switch on in Setup',
   'engine.studio.publicForms.newTitle': 'New form',
   'engine.studio.publicForms.newHint': 'The form starts with the fields its object requires. Add more, group them and save a draft; a public form takes submissions once published.',
   'engine.studio.publicForms.create': 'Create',
@@ -4545,6 +4553,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.area.assignments.position': 'The people who hold this position are assigned in Setup.',
   'engine.studio.area.assignments.permission': 'The people this permission set is assigned to are managed in Setup.',
   'engine.studio.area.assignments.open': 'Open in Setup',
+  // objectstack#47493 — above a list Setup administers: what Setup's page holds.
+  'engine.studio.setupCounterpart.form': 'Public forms are switched on and off in Setup.',
+  'engine.studio.setupCounterpart.flow': 'The approval requests and history that flows make are in Setup.',
+  'engine.studio.setupCounterpart.assignmentRule': 'These rules come with apps. Your organization’s own rules are in Setup.',
+  'engine.studio.setupCounterpart.open': 'Open in Setup',
+  'engine.studio.setupCounterpart.back': 'Back to Setup',
   // objectstack#28569 — the area's form editor of an email template or a translation.
   'engine.studio.area.formEditor.locale': 'Locale {locale}',
   'engine.studio.area.formEditor.oneLocale': 'Only the {locale} version of this template is customized. {package}’s other languages of it stay as they are.',
@@ -6402,6 +6416,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.loses.rateSource': 'The amount “{field}” now takes its exchange rate from somewhere else: converted amounts already stored change the next time their record is saved.',
   'engine.studio.save.loses.unitPerRecord': 'The quantity “{field}” now takes its unit from each record: quantities already stored may have no unit until one is filled in.',
   'engine.studio.save.loses.unitField': 'The field “{field}” now holds the unit of a quantity: values already stored that are not units have to be corrected.',
+  'engine.studio.save.loses.unique': 'The field “{field}” cannot be unique yet: records you already have repeat the same value.',
+  'engine.studio.save.loses.uniqueIndex': 'The unique index cannot be built yet: records you already have repeat the same combination of values.',
   'engine.studio.save.loses.other': 'The field “{field}” changes in a way that affects data already stored.',
   'engine.studio.save.loses.otherObject': 'The object changes in a way that affects data already stored.',
   'engine.studio.save.loses.stillUsedBy': 'Still used by {items}. Saving does not change them.',

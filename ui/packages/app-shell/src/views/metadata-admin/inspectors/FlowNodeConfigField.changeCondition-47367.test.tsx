@@ -268,6 +268,32 @@ describe('the change operators of a start condition (objectstack#47367)', () => 
   });
 });
 
+describe('"is false" in a start condition takes the box nobody answered (objectstack#47547)', () => {
+  it.each(['done', 'previous.done'])('on `%s` it writes `S != true`, true for null and for false', async (subject) => {
+    const { last } = mount(`${subject} == false`);
+    expect(selects()[1].textContent).toBe('equals');
+    await pick(1, 'is false');
+    const cel = last()!;
+    expect(cel).toBe(`${subject} != true`);
+    for (const [value, expected] of [[null, true], [false, true], [true, false]] as const) {
+      expect(holds(cel, { done: value }, { done: value })).toBe(expected);
+    }
+  });
+
+  it.each(['done != true', '!done', 'previous.done != true', '!previous.done'])('a stored `%s` opens as "is false" and is not rewritten', (stored) => {
+    const { commits } = mount(stored);
+    expect(selects()[1].textContent).toBe('is false');
+    expect(document.querySelector('div.font-mono')?.textContent).toBe(stored);
+    expect(commits).toEqual([]);
+  });
+
+  it('an undeclared formula keeps `!S`', async () => {
+    const { last } = mount('total == 1');
+    await pick(1, 'is empty / false');
+    expect(last()).toBe('!total');
+  });
+});
+
 describe('a notify step names its channels in words (objectstack#47367)', () => {
   const CHANNELS = fieldsForNodeType('notify').find((f) => f.id === 'channels')!;
   it('shows the name, edits and stores the id, and shows an unknown channel as it is', async () => {

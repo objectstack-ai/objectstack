@@ -1652,6 +1652,8 @@ const STUDIO_ZH: Record<string, string> = {
   // 破坏性变更(强制保存)对话框(ResourceEditPage)。
   'engine.edit.destructiveTitle': '检测到破坏性变更',
   'engine.edit.destructiveDesc': '框架拒绝了本次保存,因为它会丢弃或收窄正在使用的数据。请检查这些问题并确认以强制覆盖。',
+  'engine.edit.uniqueDuplicatesTitle': '未保存：现有记录中有重复值',
+  'engine.edit.uniqueDuplicatesDesc': '记录里已有重复值时，“唯一”规则无法生效，所以这次没有保存。请先修改或删除重复的记录，再保存。',
   'engine.edit.forcing': '强制保存中…',
   // 历史页 / 面板(ResourceHistoryPage)。
   'engine.edit.historySubtitle': '版本历史',
@@ -2822,7 +2824,12 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36444, objectstack#37087 — Studio's `form` editor (ADR-0159 D9).
   'engine.studio.publicForms.stateOn': '已开启',
   'engine.studio.publicForms.stateOff': '已关闭',
-  'engine.studio.publicForms.switchInSetup': '在 设置 › 对外表单 中开启或关闭表单。',
+  'engine.studio.publicForms.switchInSetup': '在 系统设置 › 对外表单 中开启或关闭表单。',
+  // objectstack#47493 — the published form's state in its editor, and the link to its switch.
+  'engine.studio.publicForms.liveOn': '已上线，任何人可提交',
+  'engine.studio.publicForms.liveOff': '已关闭',
+  'engine.studio.publicForms.switchOffInSetup': '在系统设置中关闭',
+  'engine.studio.publicForms.switchOnInSetup': '在系统设置中开启',
   'engine.studio.publicForms.newTitle': '新建表单',
   'engine.studio.publicForms.newHint': '表单一开始就带上对象要求必填的字段。再添加字段、分组并保存草稿；公开表单发布后即可接收提交。',
   'engine.studio.publicForms.create': '创建',
@@ -4051,6 +4058,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.area.assignments.position': '此岗位的任职人员在设置中分配。',
   'engine.studio.area.assignments.permission': '此权限集分配给哪些人，在设置中管理。',
   'engine.studio.area.assignments.open': '在设置中打开',
+  // objectstack#47493 — above a list Setup administers: what Setup's page holds.
+  'engine.studio.setupCounterpart.form': '对外表单在系统设置中开启和关闭。',
+  'engine.studio.setupCounterpart.flow': '流程产生的审批请求和审批历史在系统设置中查看。',
+  'engine.studio.setupCounterpart.assignmentRule': '这里是应用自带的规则。组织自己的规则在系统设置中。',
+  'engine.studio.setupCounterpart.open': '在系统设置中打开',
+  'engine.studio.setupCounterpart.back': '返回系统设置',
   'engine.studio.area.formEditor.locale': '语言 {locale}',
   'engine.studio.area.formEditor.oneLocale': '只定制此模板的 {locale} 版本，{package} 中它的其他语言版本保持不变。',
   'engine.studio.area.formEditor.translationWhole': '定制翻译会替换 {package} 的整个 {locale} 语言包：其中每一条文本都改由你的副本提供，包括未修改的条目。',
@@ -5863,6 +5876,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.loses.rateSource': '金额「{field}」改了汇率的来源：已存的换算金额会在记录下次保存时变化。',
   'engine.studio.save.loses.unitPerRecord': '数量「{field}」改为按每条记录的单位显示：已存的数量可能没有单位，需要补填。',
   'engine.studio.save.loses.unitField': '字段「{field}」现在用来存数量的单位：已存的值如果不是单位，需要改正。',
+  'engine.studio.save.loses.unique': '字段「{field}」暂时不能设为唯一：已有的记录里有重复的值。',
+  'engine.studio.save.loses.uniqueIndex': '这个唯一索引暂时建不起来：已有的记录里有重复的组合值。',
   'engine.studio.save.loses.other': '字段「{field}」的改动会影响已有的数据。',
   'engine.studio.save.loses.otherObject': '这个对象的改动会影响已有的数据。',
   'engine.studio.save.loses.stillUsedBy': '{items}还在使用它，保存不会修改这些内容。',

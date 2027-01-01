@@ -27,6 +27,7 @@ const KEYS: Readonly<Record<string, string>> = {
   home_amount_rate_source_changed: 'engine.studio.save.loses.rateSource',
   unit_mode_to_record: 'engine.studio.save.loses.unitPerRecord',
   unit_code_field_declared: 'engine.studio.save.loses.unitField',
+  unique_over_duplicates: 'engine.studio.save.loses.unique',
 };
 
 const IN_OBJECT = 'designer.field.remove.inObject';
@@ -51,7 +52,10 @@ const textOf = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 /** One finding as a sentence. `stored` is the object before the save, `sent` the body it carried. */
 export function destructiveChangeText(finding: DestructiveChangeIssue, stored: Body, sent: Body, locale: string): string {
   const name = finding.field;
-  if (!name) return t('engine.studio.save.loses.otherObject', locale);
+  if (!name) {
+    // A unique index over several fields names none of them.
+    return t(finding.code === 'unique_over_duplicates' ? 'engine.studio.save.loses.uniqueIndex' : 'engine.studio.save.loses.otherObject', locale);
+  }
   const was = defOf(stored, name);
   const now = defOf(sent, name);
   const from = textOf(was?.type);

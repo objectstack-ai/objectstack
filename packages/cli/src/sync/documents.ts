@@ -12,7 +12,7 @@
  */
 
 import { expandViewContainer } from '@objectstack/spec/ui';
-import { ITEM_NAME, LOCALE_NAME, documentKey, viewSlots, type Document } from './package-source.js';
+import { ITEM_NAME, LOCALE_NAME, documentKey, isItemName, viewSlots, type Document } from './package-source.js';
 import { fileForm, storedForm, storedScript } from './logic.js';
 import { ORDERED, inWordsOf, readAs, sameValue } from './stored-form.js';
 import type { SyncedType } from './synced-types.js';
@@ -75,7 +75,7 @@ export function documentsOf(items: StoredItems, written: ReadonlyMap<string, Doc
       if (typeof locale !== 'string' || !LOCALE_NAME.test(locale)) refuse(`Its language, '${String(locale)}', is not a language tag.`);
       else if (same) refuse(`Another translation item holds '${locale}' too. Put both into one.`);
       else add({ type: 'translation', name: locale, value });
-    } else if (!ITEM_NAME.test(item.name) || item.body.name !== item.name) refuse('Its name must be lower-case letters, digits and underscores.');
+    } else if (!isItemName(item.type, item.name) || item.body.name !== item.name) refuse(`Its name must be ${item.type === 'form' ? "'OBJECT.KEY', of " : ''}lower-case letters, digits and underscores.`);
     else {
       const inFile = written.get(itemKey(item));
       const value = inWordsOf(item.type, item.body, inFile && storedForm(inFile, (key) => storedScript(item, key)?.source ?? '').value);

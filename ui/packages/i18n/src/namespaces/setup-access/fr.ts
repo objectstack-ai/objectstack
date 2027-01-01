@@ -1215,6 +1215,11 @@ const fr = {
         editRights: "Voir les droits de modification de ce champ dans les ensembles d’autorisations",
       },
     },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Les flux d’approbation se conçoivent dans App Studio.",
+      assignmentRule: "Les règles d’attribution fournies par les applications se conçoivent dans App Studio.",
+    },
   },
 };
 

@@ -176,7 +176,7 @@ import { dropMysqlColumn, type ColumnDropOp } from './mysql-column-drop.js';
 import { widenIntegerColumn } from './integer-column-widening.js';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, COMPANY_KEY_COLUMN, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, nullSafeKeyPartSql, UNIQUE_PROBE_GROUP_LIMIT, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, lockWaitBoundMs, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { IndexBuildClock, watchIndexBuild } from './pg-index-build-watch.js';
@@ -368,6 +368,11 @@ export async function applyNullSafeUniquePreflight(this: Pick<SchemaSyncHost, 'l
     // here and never offer `--allow-destructive` for an op the apply refuses
     // on this data however it is confirmed.
     d.applyLimit = `existing rows already violate the unique key: ${report}`;
+    d.uniqueConflict = {
+      groups: duplicates.length,
+      rows: duplicates.reduce((total, g) => total + g.rows, 0),
+      atLeast: duplicates.length >= UNIQUE_PROBE_GROUP_LIMIT,
+    };
     d.message = company || nullSafeColumns.includes(COMPANY_KEY_COLUMN)
       ? `${op.table}: cannot ${op.type === 'create_index' ? 'create' : 'rebuild'} '${op.indexName}' as ${signature} — existing ` +
         `rows already violate it: ${report}. The op is BLOCKED: apply re-probes and refuses` +

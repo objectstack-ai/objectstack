@@ -16,7 +16,7 @@ import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameItem, sameMeaning
 import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { accessLines } from './access.js';
 import { differencesOf } from './differences.js';
-import { scriptNote } from './scripts.js';
+import { addressNote, scriptNote } from './scripts.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
 import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
@@ -127,6 +127,12 @@ export function planPush({ id, source, state, served, replace, allowDataLoss }: 
     return differencesOf(readAs(item.type, stored.body), readAs(item.type, item.body));
   };
 
+  const deleteNote = (item: StoredItem): string => {
+    if (item.type === 'object') return ' (its table and records stay in the database)';
+    if (item.type === 'permission' || item.type === 'position') return ' (refused by the server while anybody holds it)';
+    return item.type === 'form' ? addressNote(undefined, item.body) : '';
+  };
+
   // A key the files do not declare any more is emptied: that door takes no removal.
   const taken = Object.fromEntries(Object.keys(held).filter((key) => !(key in declared)).map((key) => [key, key === 'dependencies' ? {} : '']));
   const patch = served && (manifestDiffers || served.manifest.syncable !== true) ? { ...declared, ...taken, syncable: true } : null;
@@ -143,7 +149,7 @@ export function planPush({ id, source, state, served, replace, allowDataLoss }: 
         `${items.has(itemKey(item)) ? 'change' : 'add'} ${item.type} '${item.name}'${scriptNote(item, items.get(itemKey(item)))}`,
         ...detailsOf(item).map((line) => `  ${line}`),
       ]),
-      ...remove.map((item) => `delete ${item.type} '${item.name}'${item.type === 'object' ? ' (its table and records stay in the database)' : item.type === 'permission' || item.type === 'position' ? ' (refused by the server while anybody holds it)' : ''}`),
+      ...remove.map((item) => `delete ${item.type} '${item.name}'${deleteNote(item)}`),
     ],
   };
 }
@@ -343,7 +349,7 @@ async function saveDraft(server: SyncServer, item: PushedItem, path: string, all
   try {
     return await server.request('PUT', path, item.body, headers);
   } catch (error) {
-    if (!(error instanceof SyncRequestError) || !losesData(error) || !allow.has(itemKey(item))) throw error;
+    if (!(error instanceof SyncRequestError) || !losesData(error) || error.unforceable || !allow.has(itemKey(item))) throw error;
     return server.request('PUT', `${path}&force=true`, item.body, headers);
   }
 }
@@ -357,6 +363,8 @@ const losesData = (error: SyncRequestError): boolean => error.code === 'DESTRUCT
 
 function refusalOf(item: Pick<StoredItem, 'type' | 'name'> & { file?: string }, error: SyncRequestError): Refusal {
   const base = { what: `${item.type} '${item.name}'`, ...(item.file === undefined ? {} : { file: item.file }) };
+  // Beside a loss too: the flag would not let the save through.
+  if (error.unforceable) return { ...base, message: 'It cannot be saved over the stored records:', details: error.issues };
   if (losesData(error)) {
     return { ...base, message: 'It would lose data, or hide it:', details: [...error.issues, `If that is meant, pass --allow-data-loss ${itemKey(item)}`] };
   }

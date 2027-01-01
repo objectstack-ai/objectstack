@@ -130,6 +130,7 @@ import { useIrreversibleChangesConfirm } from './useIrreversibleChangesConfirm.j
 import { destructiveChangeText } from './destructiveChangeText.js';
 import {
   destructiveFindings,
+  forceLifts,
   objectHeldEdit,
   objectSaveRefusal,
   plainRefusal,
@@ -1216,6 +1217,7 @@ export function DataPillar({
     /** The object as the server held it when the save was refused. */
     stored: Record<string, unknown> | null;
   } | null>(null);
+  const canForce = destructive === null || forceLifts(destructive.findings);
   // The object as the server holds it for this buffer (as loaded, or as last
   // saved): what keeping a field restores it from.
   const objStoredRef = React.useRef<Record<string, unknown> | null>(null);
@@ -2131,8 +2133,8 @@ export function DataPillar({
       <AlertDialog open={destructive !== null} onOpenChange={(open) => !open && keepDestructive()}>
         <AlertDialogContent data-testid="object-destructive-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('engine.studio.save.losesTitle', locale)}</AlertDialogTitle>
-            <AlertDialogDescription>{t('engine.studio.save.losesDesc', locale)}</AlertDialogDescription>
+            <AlertDialogTitle>{t(canForce ? 'engine.studio.save.losesTitle' : 'engine.edit.uniqueDuplicatesTitle', locale)}</AlertDialogTitle>
+            <AlertDialogDescription>{t(canForce ? 'engine.studio.save.losesDesc' : 'engine.edit.uniqueDuplicatesDesc', locale)}</AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
@@ -2151,7 +2153,7 @@ export function DataPillar({
             <Button variant="ghost" data-testid="object-destructive-keep" onClick={keepDestructive}>
               {t('engine.cancel', locale)}
             </Button>
-            <Button
+            {canForce && <Button
               variant="destructive"
               data-testid="object-destructive-force"
               onClick={() => {
@@ -2164,7 +2166,7 @@ export function DataPillar({
               }}
             >
               {t('engine.studio.save.confirmAction', locale)}
-            </Button>
+            </Button>}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 30 — spawns the real producer once per single-cause fixture: one served boot writes the template database, then its 134 cases boot in process, each over its own copy (every bootSchemaStack caller's modes on a present file, on an absent file and in a development key home, plus the lifecycle and key-home controls), each a distinct (command, mode, state); slowest CI reading 17.7 s (run 41255489006) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 50 — spawns the real producer once per single-cause fixture: one served boot writes the template database, then its cases boot in process, each over its own copy (every bootSchemaStack caller's modes on a present file, on an absent file, in a development key home and without build output, plus the lifecycle and key-home controls), each a distinct (command, mode, state); 36.6 s, one local run on a shared container, x 1.25, no CI reading of the cases without build output yet
 
 /**
  * [#21391] Every command that boots through `bootSchemaStack` keeps the two
@@ -915,6 +915,66 @@ describe('[#21391] a write mode runs no seed write', () => {
 
     // A seed replay puts `won` back to `open` and bumps `updated_at`.
     expect(await readSeededRows(c.dbFile)).toEqual(before);
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('[#47322] without build output, no mode answers over a database that nobody named', () => {
+  /** Modes that a project with neither build output nor config does not refuse, or not by this name. */
+  const OTHERWISE: Record<string, string> = {
+    'migrate plan': 'its report is what an empty database lacks',
+    'migrate apply --yes': 'it creates what an empty database lacks',
+    'plugin trust add': 'the first command of a new deployment of plugins alone',
+    'plugin install (key not trusted)': 'refused all the same: an environment with no database trusts no key',
+    'migrate organization-ownership --apply': 'refused before it boots: there is no plan file',
+  };
+  const REASON = 'fx47322 needs its environment';
+  let project: string;
+  let artifactPath: string | undefined;
+
+  beforeEach(() => {
+    artifactPath = process.env.OS_ARTIFACT_PATH;
+    delete process.env.OS_ARTIFACT_PATH;
+    project = mkdtempSync(join(tmpdir(), 'os-47322-'));
+    process.chdir(project);
+    project = process.cwd();
+  });
+  afterEach(() => {
+    process.env.OS_ARTIFACT_PATH = artifactPath;
+    process.chdir(savedCwd);
+    rmSync(project, { recursive: true, force: true });
+  });
+
+  /** The mode as declared, naming no database. */
+  const unnamed = (argv: string[]): string[] => argv
+    .filter((arg, i) => arg !== '--database-url' && argv[i - 1] !== '--database-url')
+    .map((arg) => arg.replace('@DIR@', project).replace('@FIXTURE@', join(dir, 'fixture')));
+
+  it('every row of the table of exceptions is a mode', () => {
+    const labels = [...NO_WRITE, ...WRITE].map((mode) => mode.label);
+    expect(Object.keys(OTHERWISE).filter((label) => !labels.includes(label))).toEqual([]);
+  });
+
+  it.each([...NO_WRITE, ...WRITE])('$label', async ({ run, argv, label }) => {
+    // No config either: the local file that would be opened is refused, and not created.
+    if (!(label in OTHERWISE)) {
+      const { payload, exitCode } = await runJson(run, unnamed(argv));
+      expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBe(label === 'audit verify' ? 2 : 1);
+      if (payload.unparsed === undefined) {
+        expect(payload).toMatchObject({
+          error: 'no_build_output',
+          artifact: join(project, 'dist', 'objectstack.json'),
+          database: join(project, '.objectstack', 'data', 'objectstack.db'),
+        });
+      }
+      expect(readdirSync(project)).toEqual([]);
+    }
+
+    // A config that does not load: the database it declares is not known.
+    writeFileSync(join(project, 'objectstack.config.ts'), `throw new Error('${REASON}');\n`);
+    const { payload, exitCode } = await runJson(run, unnamed(argv));
+    expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBeGreaterThan(0);
+    if (payload.error === 'host_config_unloadable') expect(JSON.stringify(payload)).toContain(REASON);
+    if (!label.startsWith('migrate apply')) expect(readdirSync(project)).toEqual(['objectstack.config.ts']);
   }, CASE_TIMEOUT_MS);
 });
 

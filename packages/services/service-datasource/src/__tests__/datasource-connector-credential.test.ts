@@ -29,6 +29,7 @@ import { borrowConnectorCredential } from '../datasource-connector-credential.js
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import type { IDataDriver } from '@objectstack/spec/contracts';
 import { refusalAccount } from './refusal-account.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 
 /**
  * [ADR-0015 amendment D7] A datasource that names a declared connector
@@ -337,7 +338,7 @@ async function adoptedPluginDriver(source: IConnectorCredentialSource | undefine
   ctx.registerService('driver.sap_orders', driver);
   const plugin = new DatasourceAdminServicePlugin({ driverFactory: { supports: () => false, create: vi.fn() } as unknown as IDatasourceDriverFactory });
   await plugin.init(ctx as never);
-  await plugin.start(ctx as never);
+  await startAndConnect(plugin, ctx as never);
   // ObjectQLPlugin.start()'s discovery loop, for every `driver.*` service.
   for (const [name, service] of services) if (name.startsWith('driver.')) ql.registerDriver(service as IDataDriver);
   const connection = services.get('datasource-connection') as DatasourceConnectionService;
