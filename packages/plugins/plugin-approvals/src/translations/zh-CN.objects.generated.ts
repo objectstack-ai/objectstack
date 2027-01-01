@@ -129,6 +129,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "待判定起始时间",
         help: "此请求被决定的时间；在此决定之后的流程尚未判定时记录。"
       },
+      info_requested_at: {
+        label: "请求补充信息时间",
+        help: "审批人请提交人补充信息、而提交人尚未回复时，记录请求的时间。"
+      },
       node_config_json: {
         label: "节点配置",
         help: "节点驱动的请求所用审批节点配置（审批人/行为）的快照。"

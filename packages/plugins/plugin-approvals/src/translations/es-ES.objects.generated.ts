@@ -129,6 +129,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Sin evaluar desde",
         help: "Cuándo se decidió esta solicitud, mientras aún no se ha evaluado lo que sigue a la decisión."
       },
+      info_requested_at: {
+        label: "Información solicitada el",
+        help: "Cuándo un aprobador pidió al solicitante más información que aún no se ha respondido."
+      },
       node_config_json: {
         label: "Configuración del nodo",
         help: "Instantánea de la configuración del nodo de aprobación (aprobadores/comportamiento) en las solicitudes por nodo."

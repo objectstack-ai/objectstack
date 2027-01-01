@@ -620,6 +620,19 @@ export const SysApprovalRequest = ObjectSchema.create({
       group: 'State',
     }),
 
+    // [#47919] The request waits for an answer of its submitter: when an
+    // approver last asked for more information. Set by `requestInfo`; cleared by
+    // the submitter's next comment and by every claim that ends the request
+    // (`claimTransition`). A later question sets it again. Written by the
+    // service alone, and read by the submitter's Home.
+    info_requested_at: Field.datetime({
+      label: 'Information Requested At',
+      required: false,
+      readonly: true,
+      description: 'When an approver asked the submitter for more information that has not been answered yet.',
+      group: 'State',
+    }),
+
     node_config_json: Field.textarea({
       label: 'Node Config',
       required: false,

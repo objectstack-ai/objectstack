@@ -918,6 +918,11 @@ position they hold) and it is the only
 surface that carries the **decision actions**: approve, reject, return, reassign,
 request info, delegate, remind, override.
 
+**Request info** asks the submitter a question while the request stays pending.
+The submitter gets a notification, and their Home lists the request under
+**Waiting for your answer** until they reply or the request ends. The request
+carries when it was asked in `info_requested_at`, which only the service writes.
+
 <Callout type="info">
 **Why the raw `sys_approval_request` table is not that surface.** Every
 action on the object is gated on the `record.viewer` flags (`can_act`,

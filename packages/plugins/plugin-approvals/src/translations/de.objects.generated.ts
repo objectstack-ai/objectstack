@@ -129,6 +129,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Nicht beurteilt seit",
         help: "Wann diese Anfrage entschieden wurde, solange noch nicht beurteilt ist, was auf die Entscheidung folgt."
       },
+      info_requested_at: {
+        label: "Informationen angefordert am",
+        help: "Wann eine genehmigende Person vom Einreicher weitere Informationen angefordert hat, die noch nicht beantwortet sind."
+      },
       node_config_json: {
         label: "Knotenkonfiguration",
         help: "Momentaufnahme der Konfiguration des Genehmigungsknotens (Genehmiger/Verhalten) bei knotengesteuerten Anfragen."

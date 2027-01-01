@@ -129,6 +129,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Não avaliada desde",
         help: "Quando esta solicitação foi decidida, enquanto o que segue a decisão ainda não foi avaliado."
       },
+      info_requested_at: {
+        label: "Informações solicitadas em",
+        help: "Quando um aprovador pediu ao solicitante mais informações ainda não respondidas."
+      },
       node_config_json: {
         label: "Configuração do nó",
         help: "Instantâneo da configuração do nó de aprovação (aprovadores/comportamento) para solicitações conduzidas por nó."

@@ -129,6 +129,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "待判定起始時間",
         help: "此請求被決定的時間；在此決定之後的流程尚未判定時記錄。"
       },
+      info_requested_at: {
+        label: "請求補充資訊時間",
+        help: "審批人請提交人補充資訊、而提交人尚未回覆時，記錄請求的時間。"
+      },
       node_config_json: {
         label: "節點設定",
         help: "由節點驅動之請求的核准節點設定（核准人／行為）快照。"

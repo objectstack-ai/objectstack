@@ -66,14 +66,19 @@ function expectationOf(raw: any): Record<string, unknown> {
 }
 
 /**
- * Write `patch` on the request as `raw` read it, or throw
+ * Write `change` on the request as `raw` read it, or throw
  * {@link LostTransitionClaim} with nothing written.
  */
 export async function claimTransition(
   host: TransitionHost,
   raw: any,
-  patch: Record<string, unknown>,
+  change: Record<string, unknown>,
 ): Promise<TransitionClaim> {
+  // [#47919] A request that stops waiting no longer waits for its submitter's
+  // answer either, whichever door ends it. Cleared without looking at `raw`: a
+  // question can have landed since it was read.
+  const ends = raw.status === 'pending' && change.status !== undefined && change.status !== 'pending';
+  const patch = ends ? { ...change, info_requested_at: null } : change;
   try {
     await host.engine.update('sys_approval_request', { id: raw.id, ...patch }, {
       expect: expectationOf(raw), context: host.systemContext,
