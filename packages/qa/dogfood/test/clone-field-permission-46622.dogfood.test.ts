@@ -74,20 +74,28 @@ const clerk = PermissionSetSchema.parse({
     [`${OBJ}.remark_by_name`]: { readable: true, editable: false, when: "name == 'shut'" },
   },
 });
+/** What everybody holds: reading, and no create. Each of the sets beside it adds its own. */
+const base = PermissionSetSchema.parse({
+  name: 'cfp_base', label: 'Base', objects: { [OBJ]: { allowRead: true }, cfp_mentor: { allowRead: true } },
+});
+/** Adds no create, and may not edit `grade`. */
+const reader = PermissionSetSchema.parse({
+  name: 'cfp_reader', label: 'Reader', objects: {}, fields: { [`${OBJ}.grade`]: { readable: true, editable: false } },
+});
 
 describe('POST /data/:object/:id/clone by a caller who may not edit every field', () => {
   let stack: VerifyStack;
   let ql: any;
-  const token = { editor: '', clerk: '' };
+  const token = { editor: '', clerk: '', reader: '' };
 
   beforeAll(async () => {
     stack = await bootStack(fixture, {
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, editor, clerk], fallbackPermissionSet: editor.name,
+        defaultPermissionSets: [...securityDefaultPermissionSets, base, editor, clerk, reader], fallbackPermissionSet: base.name,
       }),
     } as never);
     ql = await stack.kernel.getServiceAsync('objectql');
-    for (const [who, set] of [['editor', editor.name], ['clerk', clerk.name]] as const) {
+    for (const [who, set] of [['editor', editor.name], ['clerk', clerk.name], ['reader', reader.name]] as const) {
       const email = `cfp-${who}@verify.test`;
       token[who] = await stack.signUp(email);
       const user = await ql.findOne('sys_user', { where: { email }, ...SYS });
@@ -186,6 +194,20 @@ describe('POST /data/:object/:id/clone by a caller who may not edit every field'
     const res = await clone('editor', id);
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(await stored(res.body.id)).toMatchObject({ grade: '  ', remarks: '' });
+  });
+
+  it('gives a caller who may not create the object that refusal, whatever the text holds', async () => {
+    const answers: unknown[] = [];
+    for (const grade of [null, '', 'A']) {
+      const id = await seed({ name: 'no create', grade });
+      const before = await count();
+      const res = await clone('reader', id);
+      expectRefused(res);
+      expect(JSON.stringify(res.body)).not.toContain('grade');
+      expect(await count()).toBe(before);
+      answers.push(res.body.error?.message ?? res.body.error ?? res.body.message);
+    }
+    expect(new Set(answers).size, JSON.stringify(answers)).toBe(1);
   });
 
   const VALUES: Row = {
