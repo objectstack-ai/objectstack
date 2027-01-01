@@ -485,7 +485,9 @@ for (const database of DATABASES) {
       const service = (started[0]!.plugin as any).ruleService;
       const withdrawn = vi.spyOn(service, 'revokeRuleGrantsForObject');
       const change = (from: string, stage: string) => t.one.ql.update(TASK, { stage }, { where: { stage: from }, multi: true, context: SYSTEM } as never);
-      await Promise.all([change('open', 'closed'), change('draft', 'open')]);
+      // [#48051] Both run at once, and either may be stored first. So neither may write what the
+      // other asks for: with `draft` to `open` stored first, the first one closed `d2` as well.
+      await Promise.all([change('open', 'closed'), change('draft', 'kept')]);
       expect(withdrawn).not.toHaveBeenCalled();
       expect(await recordsOf()).toEqual(['d2', 'd3']);
       expect((await t.rowsOf()).find((row) => row.record_id === 'd3')).toEqual(kept);
