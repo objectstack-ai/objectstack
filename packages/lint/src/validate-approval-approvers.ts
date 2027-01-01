@@ -737,27 +737,30 @@ export function validateApprovalApprovers(
         }
       }
 
-      // The same save-door refusal for the node's fallback slate, which the
+      // The same save-door refusal for the node's other two slates, which the
       // approval node opens on through the same expansion.
-      if (options.atSaveDoor === true && Array.isArray(cfg.fallbackApprovers)) {
-        const fallback = cfg.fallbackApprovers as unknown[];
-        for (let ai = 0; ai < fallback.length; ai++) {
-          const a = fallback[ai] as AnyRec | null;
-          if (!a || typeof a !== 'object' || typeof a.type !== 'string') continue;
-          if (canonicalApproverType(a.type) !== 'platform_admin') continue;
-          findings.push({
-            severity: 'error',
-            rule: APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
-            where,
-            path: `${nodePath}.config.fallbackApprovers[${ai}].type`,
-            message:
-              "fallback approver type 'platform_admin' addresses the deployment's platform administrators, and " +
-              'a flow saved here is authored in this deployment: only a flow shipped by a package the ' +
-              'deployment registers in code may name them. The approval node would refuse to open on it.',
-            hint:
-              'Name people of the organization as the fallback, or ship the flow in a package the deployment ' +
-              'registers in code.',
-          });
+      if (options.atSaveDoor === true) {
+        for (const [key, word] of [['fallbackApprovers', 'fallback'], ['standbyApprovers', 'stand-by']] as const) {
+          const slate = (cfg as AnyRec)[key];
+          if (!Array.isArray(slate)) continue;
+          for (let ai = 0; ai < slate.length; ai++) {
+            const a = slate[ai] as AnyRec | null;
+            if (!a || typeof a !== 'object' || typeof a.type !== 'string') continue;
+            if (canonicalApproverType(a.type) !== 'platform_admin') continue;
+            findings.push({
+              severity: 'error',
+              rule: APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
+              where,
+              path: `${nodePath}.config.${key}[${ai}].type`,
+              message:
+                `${word} approver type 'platform_admin' addresses the deployment's platform administrators, and ` +
+                'a flow saved here is authored in this deployment: only a flow shipped by a package the ' +
+                'deployment registers in code may name them. The approval node would refuse to open on it.',
+              hint:
+                `Name people of the organization as the ${word}, or ship the flow in a package the deployment ` +
+                'registers in code.',
+            });
+          }
         }
       }
 

@@ -178,6 +178,22 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
       context: () => asUser('u_col'), request: () => ids.editors, marks: ['can_recall_as_editor'],
       refused: null, refusedIds: ['u_app'], recordId: 'D_editors',
     },
+    // [#47665] The step leaves the decision to its named approvers, and names a stand-by approver (#47725).
+    {
+      label: 'an administrator, on a step left to its named approvers',
+      context: () => asUser('u_root', [ADMIN_FULL_ACCESS]), request: () => ids.named, marks: ['named_approvers_only'],
+      refused: null, refusedIds: ['u_app'],
+    },
+    {
+      label: 'a stand-by approver, on a step left to its named approvers',
+      context: () => asUser('u_two'), request: () => ids.named, marks: ['named_approvers_only', 'can_decide_as_standby'],
+      refused: null, refusedIds: ['u_app'],
+    },
+    {
+      label: 'an administrator, on a step left to named approvers of whom none can decide',
+      context: () => asUser('u_root', [ADMIN_FULL_ACCESS]), request: () => ids.stuck, marks: ['named_approvers_only', 'can_override_reassign'],
+      refused: 'u_sub', refusedIds: ['u_sub', 'u_ghost'],
+    },
   ];
 
   beforeAll(async () => {
@@ -228,6 +244,9 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     await open('own', 'u_root');
     await open('excludes', 'u_sub', { excludeSubmitter: true });
     await open('editors', 'u_sub', { recallBy: 'record_editors' });
+    await open('named', 'u_sub', { namedApproversOnly: true, standbyApprovers: [{ type: 'user', value: 'u_two' }] });
+    await open('stuck', 'u_sub', { namedApproversOnly: true });
+    await engine.update('sys_approval_request', { id: ids.stuck, pending_approvers: 'u_ghost' }, { context: SYSTEM } as any);
     svc.attachObjectReadAdmission(() => ({
       explain: async (_request: unknown, context: any) => {
         const may = context?.userId === 'u_col';

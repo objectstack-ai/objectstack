@@ -341,6 +341,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "經管理員越權",
         help: "為真表示執行者不在此請求的待核准名單中，只是憑特權越權而獲准執行此動作；平台或組織管理員可處理任何待核准請求，讓名單中無人能決定的請求不會一直卡住。"
       },
+      via_standby: {
+        label: "後備核准人操作",
+        help: "為真表示做決定的人沒有被主動詢問，而是因為該核准步驟將其指定為後備核准人才獲准操作。其決定會直接結束這個步驟。"
+      },
       reassign_from: {
         label: "轉出方",
         help: "被移交的待核准槽位，依槽位儲存的寫法記錄：使用者 ID、電子郵件或職位位址（僅轉簽動作）。"

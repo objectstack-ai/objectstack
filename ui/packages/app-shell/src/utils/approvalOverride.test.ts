@@ -22,6 +22,7 @@ import {
   isOverrideDecision,
   bypassedApproverNames,
   isViaOverrideRow,
+  isViaStandbyRow,
   reminderReachesSomeone,
   waitsOnNoOne,
 } from './approvalOverride';
@@ -254,5 +255,29 @@ describe('isViaOverrideRow', () => {
   it('leaves a pre-column row unmarked — "not recorded" is not "not an override"', () => {
     expect(isViaOverrideRow({ action: 'approve' })).toBe(false);
     expect(isViaOverrideRow({ action: 'approve', via_override: null })).toBe(false);
+  });
+});
+
+describe('a step left to its named approvers (objectstack#47665, objectstack#47725)', () => {
+  it('an administrator who may only hand the request on is there by the override', () => {
+    const viewer = { can_act: false, can_override: false, can_override_reassign: true };
+    expect(isOverrideOnlyViewer({ viewer })).toBe(true);
+    expect(isOverrideOnlyViewer({ viewer: { ...viewer, can_override_reassign: false } })).toBe(false);
+    expect(isOverrideOnlyViewer({ viewer: { ...viewer, can_act: true } })).toBe(false);
+    // A stand-by approver decides in their own right.
+    expect(isOverrideOnlyViewer({ viewer: { can_act: false, can_override: false, can_decide_as_standby: true } })).toBe(false);
+  });
+
+  it('the reassign gate names the override leaf it opens by', () => {
+    expect(actionAdmittedByOverride({
+      name: 'approval_reassign',
+      visible: 'has(record.viewer) && has(record.viewer.can_override_reassign) && record.viewer.can_override_reassign == true',
+    })).toBe(true);
+  });
+
+  it('marks a stand-by decision only on an explicit true', () => {
+    expect(isViaStandbyRow({ action: 'approve', via_standby: true })).toBe(true);
+    for (const via_standby of [false, null, undefined, 'true']) expect(isViaStandbyRow({ action: 'approve', via_standby })).toBe(false);
+    expect(isViaStandbyRow(null)).toBe(false);
   });
 });

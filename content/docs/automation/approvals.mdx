@@ -1159,6 +1159,87 @@ change:
 - **A rejection because the request was sent back too often** (`maxRevisions`)
   still sends the platform's "Approval auto-rejected" notice beside your flow's.
 
+### Who can act on a waiting request [#who-can-act]
+
+By default the approvers a step names are not the only people who can end it or
+move it. Each of these is there so that a request never gets stuck:
+
+| Who | By default | With `namedApproversOnly: true` |
+|:---|:---|:---|
+| An approver of the step | Approves, rejects, sends back, and hands their place on with `reassign` | Approves, rejects and sends back. Cannot hand their place on. |
+| A [stand-by approver](#standby-approvers) of the step | Approves or rejects | The same |
+| An administrator with no place on the step | Approves (not their own request), rejects, recalls and reassigns: [the override](#admin-override) | Only reassigns, to a person, and only once nobody on the step can decide it any more |
+| An approver's [out-of-office substitute](#out-of-office-delegation) | Takes the approver's place as the request opens | Is not put in: the approver keeps the place |
+| The submitter | Recalls it | Cannot recall it while it waits |
+| A colleague who may edit the record | Recalls it, where the step sets [`recallBy`](#recall-by) | The pair is refused |
+
+Keep the default for everyday approvals, where a request that waits for somebody
+who is away costs more than a decision by an administrator. Turn the option on
+where a rule says who must decide, and a decision by anyone else would not count:
+a release signed by the responsible engineer, a payment that needs the finance
+director, a quality gate an auditor will read.
+
+```ts
+{ id: 'release', type: 'approval', label: 'Release review',
+  config: {
+    approvers: [{ type: 'position', value: 'chief_engineer' }],
+    namedApproversOnly: true,
+    standbyApprovers: [{ type: 'position', value: 'deputy_chief_engineer' }],
+  } },
+```
+
+In Studio, select the approval step and turn on **Named Approvers Only**.
+
+Anyone the option keeps out is answered `403 FORBIDDEN`, with a sentence that says
+who decides the step, and nothing is recorded. The inbox and the record page offer
+them no button for it.
+
+What to know before you turn it on:
+
+- **People leave.** When nobody on the step can decide the request any more, an
+  administrator reassigns it to a person, who then decides it. The administrator
+  still cannot decide it themselves. "Nobody" means that no place, a stand-by
+  approver's included, is held by an account that exists, is not banned, is a
+  member of the request's organization, and is not kept out by `excludeSubmitter` or
+  `excludeUsersInFields`. The reassignment is recorded with `via_override: true`.
+  Somebody who is only on leave can still decide, so name stand-by approvers for
+  that.
+- **If the platform cannot find out whether somebody is left**, because reading the
+  accounts fails, the reassignment is answered `409 INVALID_STATE` and can be sent
+  again.
+- **Settings that would open another way are refused beside it** when the flow is
+  saved or built: `escalation.action` `reassign`, `auto_approve` and `auto_reject`
+  (`notify` stands), `onEmptyApprovers: 'auto_approve'` (the others stand), and
+  `recallBy: 'record_editors'`.
+- **Sending back stays open.** With a `revise` branch on the step an approver can
+  still send the request back. It is no longer waiting then, and its submitter
+  resubmits or recalls it as on any step.
+- **Server-side code that runs as the system is not held by it**, and a request that
+  waits for the [platform administrators](#platform-admin-approvers) is decided by
+  them as before.
+- **A request keeps the setting it was opened with.** Turning the option on or off
+  affects the requests that open after that.
+
+#### Name stand-by approvers [#standby-approvers]
+
+`standbyApprovers` names people who may decide the step in place of its approvers
+and are not asked to. It takes the same entries as `approvers`, and works with or
+without `namedApproversOnly`. In Studio, fill in **Standby Approvers** on the step.
+
+- **They are not asked.** They get no notification, the request is not among the
+  ones waiting for them, and it does not name them among the people it waits for.
+  They find it in the list of all requests, or through a link somebody sends them.
+- **They can open the request and approve or reject it.** One decision of theirs
+  ends the step, whatever its `behavior`, also where several approvals are asked.
+  The timeline marks it **Stand-by approver**, and the decision's row records
+  `via_standby: true`.
+- **That is all they can do.** They cannot reassign, recall or send the request
+  back. To open the record itself they need their own access to it.
+- **`excludeSubmitter` and `excludeUsersInFields` hold for them too**, and somebody
+  who is already an approver of the step is not listed twice.
+- **A list that finds nobody changes nothing.** It does not lead to
+  `onEmptyApprovers`, which is about the approvers alone.
+
 ### Let a colleague recall the request [#recall-by]
 
 A pending request locks its record. By default the submitter recalls it, or an
@@ -1177,6 +1258,9 @@ set `recallBy` on the approval node:
 |:---|:---|
 | `submitter` (default) | The submitter, and an administrator. |
 | `record_editors` | They, and every person in the organization who may edit the record. |
+
+A step that sets [`namedApproversOnly`](#who-can-act) lets neither recall a pending
+request, and refuses `record_editors`.
 
 In Studio, select the approval step and set **Recall By**.
 
@@ -1280,7 +1364,9 @@ no admin override covers, returns 404 (`REQUEST_NOT_FOUND`), exactly as an id
 that names no request does — on every door that acts on a request, before any
 other check of it.
 For a caller who can read it, no such slot and no admin override returns 403
-(`FORBIDDEN: actor '…' is not a pending approver`). An administrator who
+(`FORBIDDEN: actor '…' is not a pending approver`), unless the step names the
+caller as a [stand-by approver](#standby-approvers). On a step that sets
+[`namedApproversOnly`](#who-can-act) no administrator has the override. An administrator who
 submitted the request and holds no slot on it also gets 403 (`FORBIDDEN`) on
 `approve`: the admin override never approves its actor's own request (see the
 admin-override callout below). A request that isn't
@@ -1401,11 +1487,12 @@ for you.
 
 `approve` / `reject` move the flow; the rest are thread interactions and
 continuity levers on the same request. All are `POST
-/api/v1/approvals/requests/:id/<verb>`; the service enforces who may call each:
+/api/v1/approvals/requests/:id/<verb>`; the service enforces who may call each.
+A step that sets [`namedApproversOnly`](#who-can-act) narrows `reassign` and `recall`:
 
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
-| `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
+| `approve` / `reject` | `/approve` `/reject` | pending approver, or a [stand-by approver](#standby-approvers) | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
 | `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot, and the new approver's one approval finishes the step. |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
@@ -1601,6 +1688,15 @@ service attaches to every request it returns:
   and may edit its record. It is computed by the check the recall route admits
   them with, on a request read by its id and on the list of one record; the
   inbox serves `false`. A server that predates it does not send it.
+- `named_approvers_only`: the request is `pending` and its step sets
+  [`namedApproversOnly`](#who-can-act). `can_override` and `can_override_approve`
+  are `false` beside it for everyone but the system.
+- `can_override_reassign`: on such a request, nobody on the step can decide it any
+  more and the caller is an administrator who may reassign it. A server that
+  predates these two does not send them.
+- `can_decide_as_standby`: the request is `pending` and the caller holds no place
+  on it, and its step names them as a [stand-by approver](#standby-approvers). A
+  server that predates it does not send it.
 
 Approver actions gate on `record.viewer.can_act` (Send back on
 `record.viewer.can_send_back` instead), submitter levers
@@ -1608,12 +1704,17 @@ Approver actions gate on `record.viewer.can_act` (Send back on
 person among `pending_approvers`, since it reaches no one otherwise), Reject/Reassign/Recall
 additionally OR in `record.viewer.can_override`, Recall also ORs in
 `record.viewer.can_recall_as_editor`, and Approve ORs in
-`record.viewer.can_override_approve`. So a submitter who holds no slot and is
+`record.viewer.can_override_approve`. Approve and Reject also OR in
+`record.viewer.can_decide_as_standby`, and Reassign
+`record.viewer.can_override_reassign`. Where `record.viewer.named_approvers_only` is
+`true`, an approver is offered no Reassign and a submitter no Recall. So a submitter who holds no slot and is
 not an administrator never sees Approve, Reject or Reassign on their own pending
 request (buttons the server would 403 anyway); one who is an administrator sees
 Reject, Reassign and Recall on it, and never Approve. A position-addressed
 approver is never wrongly hidden, and an admin can rescue a stuck request. The
 service stays the sole authority — the predicate only trims the UI.
+
+#### The administrator override [#admin-override]
 
 <Callout type="info">
 **Admin override — recovering a stuck request.** A slate that names no one
@@ -1627,9 +1728,11 @@ then — and for a `team` or `department` literal, always — no concrete user c
 act, and (with `lockRecord`) the record stays locked. A **platform admin**
 (`admin_full_access`) or **tenant admin** (`organization_admin`, org-scoped) may
 act on any `pending` request — **approve, reject, reassign** it to a real
-approver, or **recall** it — releasing the lock. The one exception is a
+approver, or **recall** it — releasing the lock. One exception is a
 request whose slate holds the platform administrators' slot: a tenant admin
-cannot override it ([Routing to the platform administrators](#platform-admin-approvers)). An admin decision is
+cannot override it ([Routing to the platform administrators](#platform-admin-approvers)).
+A step that sets [`namedApproversOnly`](#who-can-act) closes the override for every
+administrator, save for the reassignment of a request nobody on it can decide. An admin decision is
 authoritative: it finalizes the node even under `unanimous`/`quorum`/`per_group`,
 and is audited under the admin's own id. Prefer a guaranteed-staffed fallback
 approver so the set is never empty in the first place.
@@ -1672,7 +1775,8 @@ to the position's holder, who then decides it normally; then change the flow to
 
 Note the rule is **"the actor is an admin"**, not "the slate is unstaffed" — so
 an admin can also act on a request whose slate *is* properly staffed, bypassing
-the people on it. That is why the decision records **which door it came
+the people on it. To keep a step to the people it names, set
+[`namedApproversOnly`](#who-can-act). That is why the decision records **which door it came
 through**: `sys_approval_action.via_override` is `true` when the actor was
 admitted *only* by this privileged path, holding no slot themselves. An admin who
 is also a designated approver is approving normally and records `false` — the
@@ -1819,7 +1923,7 @@ that request's drawer directly instead of a generic list.
 
 `escalation` is real, not decorative: set `enabled: true` and `timeoutHours`,
 and pick an `action` — `notify` (default), `reassign`, `auto_approve`, or
-`auto_reject`. Auto decisions run through the normal decide path, so the flow
+`auto_reject` (beside [`namedApproversOnly`](#who-can-act), `notify` alone). Auto decisions run through the normal decide path, so the flow
 resumes exactly as if a human had clicked, and the step needs a branch for them
 too: without one the request stays `pending`, its approvers are kept and
 notified, and the timeline says the decision was not applied. Every escalation writes an audit row
@@ -1908,7 +2012,9 @@ background job — so a lapsed delegation simply stops applying. Chains
 (A → B → C) are followed and cycle-safe. A delegate who is not a current member
 of the request's organization takes no slot: the approver keeps it. The delegate acts under **their own
 identity**; the reroute is recorded as an `ooo_substitute` audit action and both
-the delegate and the skipped approver are notified.
+the delegate and the skipped approver are notified. A step that sets
+[`namedApproversOnly`](#who-can-act) puts no substitute in: name a
+[stand-by approver](#standby-approvers) there instead.
 
 A delegation that could never reroute anything is refused at the write with
 `400 VALIDATION_FAILED`, naming the field: a window whose `valid_until` is at or

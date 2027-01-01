@@ -852,6 +852,20 @@ describe('platform_admin approver: one slot the platform administrators decide u
     const judged = runRuntimeAuthoringRules({ type: 'flow', item: flow });
     const door = judged.errors.filter((f) => f.rule === APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED);
     expect(door.map((f) => f.path)).toEqual(['flows[0].nodes[1].config.approvers[0].type']);
+    // The step's other two slates are read the same way.
+    const beside = runRuntimeAuthoringRules({
+      type: 'flow',
+      item: {
+        ...flow,
+        nodes: flow.nodes.map((n) => (n.id === 'review' ? {
+          ...n,
+          config: { approvers: [{ type: 'manager' }], onEmptyApprovers: 'fallback', fallbackApprovers: PLATFORM, standbyApprovers: PLATFORM },
+        } : n)),
+      },
+    }).errors.filter((f) => f.rule === APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED);
+    expect(beside.map((f) => f.path)).toEqual([
+      'flows[0].nodes[1].config.fallbackApprovers[0].type', 'flows[0].nodes[1].config.standbyApprovers[0].type',
+    ]);
     const normalized = normalizeStackInput({
       manifest: { id: 'com.acme.lint', name: 'lint_probe', version: '1.0.0', type: 'app' }, flows: [flow],
     } as any) as any;

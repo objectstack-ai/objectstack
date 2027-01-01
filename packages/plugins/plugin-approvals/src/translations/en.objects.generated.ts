@@ -341,6 +341,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Via Admin Override",
         help: "True when the actor held no slot in the request’s pending-approver slate and was admitted to this action only by the privileged override, which lets a platform or organization admin act on any pending request so that one nobody in its slate can decide never stays stuck."
       },
+      via_standby: {
+        label: "Via Stand-by Approver",
+        help: "True when the person who decided was not asked, and was admitted because the approval step names them as a stand-by approver. Their decision completes the step."
+      },
       reassign_from: {
         label: "Reassigned From",
         help: "The pending-approver slot that was handed over, in the slot’s stored spelling: a user id, an email, or a position address (reassign actions only)."

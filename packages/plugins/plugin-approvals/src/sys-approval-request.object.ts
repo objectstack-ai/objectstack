@@ -843,7 +843,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Approve a pending approval request (the record: a sys_approval_request id) on behalf of the user, with an optional comment. Only a current or stand-by approver of the request, or an administrator who may override a stuck request they did not submit, may approve it; anyone else is refused and the request stays pending. Ask the human to confirm before calling.',
+          'Approve a pending approval request (the record: a sys_approval_request id) on behalf of the user, with an optional comment. Only a current approver or a stand-by approver of the request, or an administrator who may override a stuck request they did not submit, may approve it; anyone else is refused and the request stays pending. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },
@@ -889,7 +889,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Reject a pending approval request (the record: a sys_approval_request id) on behalf of the user. The param comment, the reason for the rejection, is required: a call without one, or with a blank one, is refused. A rejection is final for every approver. Only a current or stand-by approver of the request, or an administrator who may override a stuck request, may decide it; anyone else is refused. Ask the human to confirm before calling.',
+          'Reject a pending approval request (the record: a sys_approval_request id) on behalf of the user. The param comment, the reason for the rejection, is required: a call without one, or with a blank one, is refused. A rejection is final for every approver. Only a current approver or a stand-by approver of the request, or an administrator who may override a stuck request, may decide it; anyone else is refused. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },

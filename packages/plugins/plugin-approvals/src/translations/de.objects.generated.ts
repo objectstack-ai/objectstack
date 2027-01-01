@@ -341,6 +341,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Per Administrator-Übersteuerung",
         help: "Wahr, wenn der Ausführende keinen Slot unter den ausstehenden Genehmigern der Anfrage hatte und nur durch die privilegierte Übersteuerung zugelassen wurde, mit der ein Plattform- oder Organisationsadministrator jede ausstehende Anfrage bearbeiten kann, damit keine hängen bleibt, die niemand auf der Liste entscheiden kann."
       },
+      via_standby: {
+        label: "Durch Ersatzgenehmiger",
+        help: "Wahr, wenn die entscheidende Person nicht gefragt wurde und zugelassen wurde, weil der Genehmigungsschritt sie als Ersatzgenehmiger benennt. Ihre Entscheidung schließt den Schritt ab."
+      },
       reassign_from: {
         label: "Neu zugewiesen von",
         help: "Der übergebene Slot des ausstehenden Genehmigers in der gespeicherten Schreibweise des Slots: eine Benutzer-ID, eine E-Mail-Adresse oder eine Positionsadresse (nur bei Neuzuweisungen)."

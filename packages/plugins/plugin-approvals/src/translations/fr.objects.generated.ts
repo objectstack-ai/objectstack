@@ -341,6 +341,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Par dérogation d’administrateur",
         help: "Vrai quand l’acteur n’occupait aucun emplacement parmi les approbateurs en attente de la demande et n’a été admis à cette action que par la dérogation privilégiée, qui permet à un administrateur de la plateforme ou de l’organisation d’agir sur toute demande en attente pour qu’aucune ne reste bloquée faute de décideur."
       },
+      via_standby: {
+        label: "Par un approbateur suppléant",
+        help: "Vrai lorsque la personne qui a décidé n'a pas été sollicitée et a été admise parce que l'étape d'approbation la désigne comme approbateur suppléant. Sa décision termine l'étape."
+      },
       reassign_from: {
         label: "Réattribué depuis",
         help: "L’emplacement d’approbateur en attente qui a été cédé, dans la graphie stockée de l’emplacement : un ID d’utilisateur, une adresse e-mail ou une adresse de poste (réattributions uniquement)."

@@ -341,6 +341,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Por substituição de administrador",
         help: "Verdadeiro quando o autor não ocupava nenhuma vaga entre os aprovadores pendentes da solicitação e foi admitido a esta ação apenas pela substituição privilegiada, que permite a um administrador da plataforma ou da organização agir em qualquer solicitação pendente para que nenhuma fique travada sem quem decida."
       },
+      via_standby: {
+        label: "Por aprovador substituto",
+        help: "Verdadeiro quando a aprovação não foi solicitada à pessoa que decidiu, admitida porque a etapa de aprovação a indica como aprovador substituto. A decisão dela conclui a etapa."
+      },
       reassign_from: {
         label: "Reatribuído de",
         help: "A vaga de aprovador pendente que foi repassada, na grafia armazenada da vaga: um ID de usuário, um e-mail ou um endereço de cargo (somente reatribuições)."

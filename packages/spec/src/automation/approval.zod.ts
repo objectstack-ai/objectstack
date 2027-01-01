@@ -1296,8 +1296,8 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
    * Read by `plugin-approvals` (`approval-service/record-editor-recall.ts`).
    */
   recallBy: z.enum(['submitter', 'record_editors']).default('submitter').describe(
-    'Who may take a waiting request back, beside an administrator. By default only the person who '
-    + 'submitted it. Choose the people who may edit the record when a colleague must be able to release it while that '
+    'Who may take a waiting request back, beside an administrator, who always can unless '
+    + 'the step is left to its named approvers. By default only the person who submitted it. Choose the people who may edit the record when a colleague must be able to release it while that '
     + 'person is away; on an object everyone may edit, that is everyone in the organization. Taking it back unlocks '
     + 'the record and puts it back to its values before the save that started the approval, also in fields the '
     + 'colleague may not change themselves, and the person who submitted it is told. It covers a waiting request '

@@ -341,6 +341,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Mediante anulación de administrador",
         help: "Verdadero cuando el actor no ocupaba ningún puesto en la lista de aprobadores pendientes de la solicitud y fue admitido en esta acción únicamente por la anulación privilegiada, que permite a un administrador de la plataforma o de la organización actuar sobre cualquier solicitud pendiente para que una que nadie de su lista puede decidir nunca quede bloqueada."
       },
+      via_standby: {
+        label: "Por aprobador suplente",
+        help: "Verdadero cuando a la persona que decidió no se le pidió la aprobación y fue admitida porque el paso de aprobación la designa como aprobador suplente. Su decisión completa el paso."
+      },
       reassign_from: {
         label: "Reasignado de",
         help: "El turno de aprobación pendiente que se traspasó, con la grafía almacenada del turno: un ID de usuario, un correo electrónico o una dirección de puesto (solo acciones de reasignación)."
