@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { compensatedSum } from './compensated-sum';
+import { compensatedSum, decimalTotal } from './compensated-sum';
 
 /** The fold the faces used before: in order, one addition at a time. */
 const naiveSum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
@@ -64,5 +64,41 @@ describe('[#20544] compensatedSum — the one compensated fold', () => {
     ]) {
       expect(Object.is(compensatedSum(values), naiveSum(values)), `${values}`).toBe(true);
     }
+  });
+});
+
+describe('[#47904] decimalTotal — the sum of the numbers, not of their doubles', () => {
+  const total = (...nums: number[]) => { const t = decimalTotal(nums); return [t.sum(), t.average()]; };
+
+  it('answers what the decimals add up to', () => {
+    expect(total(0.1, 0.2)).toEqual([0.3, 0.15]);
+    expect(total(0.1, 0.2, 0.3)).toEqual([0.6, 0.2]);
+    expect(total(19.99, 0.01, 0.07)).toEqual([20.07, 6.69]);
+    expect(total(-0.1, -0.2)).toEqual([-0.3, -0.15]);
+    expect(total(0.1, 0.2, -0.3)).toEqual([0, 0]);
+    expect(total(...Array<number>(300).fill(0.01))).toEqual([3, 0.01]);
+    expect(total(12345678901.23, 98765432109.87)).toEqual([111111111011.1, 55555555505.55]);
+  });
+
+  it('keeps every digit an addend has', () => {
+    expect(total(0.1, 0.0000012345)[0]).toBe(0.1000012345);
+    expect(total(1234.5, 0.123456789012)[0]).toBe(1234.623456789012);
+    for (const alone of [1 / 3, 0.1 + 0.2, 1.5e-12, 1.23456789e-20, 123456789012.34567, 2 ** 53 + 2, 1e300]) expect(total(alone)).toEqual([alone, alone]);
+  });
+
+  it('is read on the way', () => {
+    const t = decimalTotal([0.1]);
+    t.add(0.2);
+    expect(t.sum()).toBe(0.3);
+    t.add(0.3);
+    expect([t.sum(), t.average()]).toEqual([0.6, 0.2]);
+  });
+
+  it('leaves what is no fraction to the compensated sum, and averages nothing as NaN', () => {
+    expect(total(1e16, 1, -1e16)).toEqual([1, 1 / 3]);
+    expect(total(2 ** 53, 1, 1)[0]).toBe(9007199254740994);
+    expect(total(Infinity, 1)).toEqual([Infinity, Infinity]);
+    expect(total(Infinity, -Infinity)).toEqual([NaN, NaN]);
+    expect(total()).toEqual([0, NaN]);
   });
 });

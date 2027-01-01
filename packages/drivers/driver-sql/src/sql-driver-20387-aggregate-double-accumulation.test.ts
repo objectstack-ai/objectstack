@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#20387] `sum` / `avg` from `SqlDriver.aggregate` accumulate in double on
- * every dialect: the arithmetic the engine's rows path (`objectql`'s
- * `in-memory-aggregation.ts`) and SQLite already use, under the one-double
- * policy `AGGREGATE_ANSWER_KIND` states (`sql-driver.ts`,
- * `AGGREGATE_ACCUMULATION`).
+ * [#20387, #47904] `sum` / `avg` from `SqlDriver.aggregate` answer one double on
+ * every dialect, the one the engine's rows path (`objectql`'s
+ * `in-memory-aggregation.ts`) answers: the nearest to the EXACT result
+ * (`@objectstack/core`, `AGGREGATE_ACCUMULATION`). #20387 made the dialects
+ * agree on the sum of the doubles, `0.30000000000000004`; #47904 moved all of
+ * them to `0.3`.
  *
- * Measured on the base (`75b216924`) through `engine.aggregate` and
+ * Measured before #20387 (`75b216924`) through `engine.aggregate` and
  * `POST /api/v1/data/:object/query`, a `number` column holding `0.1` and `0.2`:
  *
  * | face | `sum` | `avg` | `having { s: { $eq: 0.3 } }` |
@@ -25,11 +26,9 @@
  * `having` is evaluated by the engine, over the value this door answers
  * (`having-filter.ts`: `$eq` compares the value with `==`), so the value pinned
  * here is what decides `having` `$eq` / `$in` on every face. The expected
- * values are computed from `find()`'s own rows, added in row order
- * ({@link rowsPathSum}), plus the literal the triage named, so a decimal
- * answer or a string each fail. Over these fixtures — two addends, and
- * integer-valued columns within 2^53 — that sum is also the rows path's, which
- * adds with compensation since #20489: the two folds cannot differ there.
+ * values over fractions are literals; over integer-valued columns within 2^53
+ * they are computed from `find()`'s own rows ({@link rowsPathSum}), where adding
+ * doubles is exact. A string answer fails either.
  *
  * What stays as it was, pinned too: `count` / `min` / `max`, and a `sum` over
  * an integer-valued column, which keeps the database's exact total (above 2^53
@@ -71,8 +70,7 @@ interface Row {
 }
 
 const ROWS: readonly Row[] = [
-  // The triage's pin: `0.1 + 0.2`. Two addends, so no summation order or
-  // compensation scheme can move the last place.
+  // The pin: the doubles add up to 0.30000000000000004, the numbers to 0.3.
   { id: 'p1', g: 'pin', w: 0.1, price: 0.1, legacy: 0.1, stars: 1, flag: true },
   { id: 'p2', g: 'pin', w: 0.2, price: 0.2, legacy: 0.2, stars: 2, flag: false },
   // `avg` over integer-valued columns: 5 / 3 (MySQL's `DECIMAL` average rounds
@@ -88,7 +86,7 @@ type Aggregation = NonNullable<DriverQuery['aggregations']>[number];
 const agg = (fn: Aggregation['function'], field: string, alias: string): Aggregation => ({ function: fn, field, alias });
 
 function declareCell(cell: DialectCell): void {
-  describe(`[#20387] driver-sql — sum / avg accumulate in double (${cell.label})`, () => {
+  describe(`[#20387] driver-sql — sum / avg answer one double (${cell.label})`, () => {
     let driver: SqlDriver;
 
     async function answer(g: string, aggregations: Aggregation[]) {
@@ -144,7 +142,7 @@ function declareCell(cell: DialectCell): void {
       await driver?.disconnect();
     });
 
-    it('the pin: sum / avg over 0.1 and 0.2 answer 0.1 + 0.2 and its half, as the rows path adds them', async () => {
+    it('the pin: sum / avg over 0.1 and 0.2 answer 0.3 and 0.15', async () => {
       const a = await answer('pin', [
         agg('sum', 'w', 's'),
         agg('avg', 'w', 'a'),
@@ -153,30 +151,17 @@ function declareCell(cell: DialectCell): void {
       ]);
       const w = await column('pin', 'w');
       expect(w, 'find() reads the numbers written').toStrictEqual([0.1, 0.2]);
-      expect(a.s, 'sum(number)').toBe(rowsPathSum(w));
-      expect(a.a, 'avg(number)').toBe(rowsPathAvg(w));
-      expect(a.sp, 'sum(currency)').toBe(rowsPathSum(await column('pin', 'price')));
-      expect(a.ap, 'avg(currency)').toBe(rowsPathAvg(await column('pin', 'price')));
-      // The literal the triage named, so the oracle above cannot drift with it.
-      expect(a.s).toBe(0.30000000000000004);
-      expect(a.a).toBe(0.15000000000000002);
-      // `having { s: { $eq: 0.3 } }` / `{ $in: [0.3] }` therefore keep no group
-      // here, as on SQLite and the rows path; `0.1 + 0.2` keeps it everywhere.
-      expect(a.s == 0.3, 'having s $eq 0.3').toBe(false);
-      expect([0.3].some((t) => a.s == t), 'having s $in [0.3]').toBe(false);
-      expect(a.a == 0.15, 'having a $eq 0.15').toBe(false);
-      expect(a.s == 0.1 + 0.2, 'having s $eq 0.1 + 0.2').toBe(true);
+      expect(a).toMatchObject({ s: 0.3, a: 0.15, sp: 0.3, ap: 0.15 });
     });
 
     it('a binary32 column is added as the client reads it, not as its widened binary value', async () => {
       // `find()` reads `0.1`; a plain cast to double would add
       // 0.10000000149011612 (sum 0.30000000447034836) on PostgreSQL `real`
-      // and MySQL `FLOAT`. The text of the column is what the rows path adds.
+      // and MySQL `FLOAT`. The text of the column is what is added.
       const a = await answer('pin', [agg('sum', 'legacy', 's'), agg('avg', 'legacy', 'a')]);
       const legacy = await column('pin', 'legacy');
       expect(legacy, 'find() reads the numbers written').toStrictEqual([0.1, 0.2]);
-      expect(a.s, 'sum(legacy)').toBe(rowsPathSum(legacy));
-      expect(a.a, 'avg(legacy)').toBe(rowsPathAvg(legacy));
+      expect(a).toMatchObject({ s: 0.3, a: 0.15 });
     });
 
     it('avg over an integer-valued column is the double quotient, as the rows path divides', async () => {

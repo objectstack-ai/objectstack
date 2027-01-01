@@ -22,6 +22,11 @@
  * `engine.aggregate` and REST on SQLite are pinned in `packages/rest`
  * (`rest-aggregate-compensated-sum.test.ts`): the rows path and the native
  * path answer the same double there.
+ *
+ * [#47904] Since then the sum is rounded to the decimal places the values have
+ * (`decimalTotal`), on this path and in the SQL SQLite runs: `0.1, 0.2` answer
+ * `0.3` / `0.15` and `0.1, 0.2, 0.3` answer `0.6` / `0.2`. The tables above are
+ * the plain compensated sums.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -43,11 +48,11 @@ function sumAvg(values: readonly unknown[]): { s: unknown; a: unknown } {
 }
 
 describe('[#20489] rows path — sum / avg add with compensation, as SQLite does', () => {
-  it("the card's fixture: 0.1 + 0.2 + 0.3 answers SQLite's 0.6, and avg its 0.19999999999999998", () => {
+  it("the card's fixture: 0.1 + 0.2 + 0.3 answers SQLite's 0.6, and avg 0.2", () => {
     const values = [0.1, 0.2, 0.3];
     // The fixture discriminates: the naive fold answers another double.
     expect(naiveSum(values)).toBe(0.6000000000000001);
-    expect(sumAvg(values)).toStrictEqual({ s: 0.6, a: 0.19999999999999998 });
+    expect(sumAvg(values)).toStrictEqual({ s: 0.6, a: 0.2 });
     // So `having { s: { $eq: 0.6 } }` now keeps the group on this path too.
     expect(sumAvg(values).s === 0.6).toBe(true);
   });
@@ -59,12 +64,11 @@ describe('[#20489] rows path — sum / avg add with compensation, as SQLite does
     expect(sumAvg([1e16, 0.5, -1e16])).toStrictEqual({ s: 0.5, a: 0.5 / 3 });
   });
 
-  it('two addends are unchanged: the compensated a + b is the naive one', () => {
-    for (const pair of [[0.1, 0.2], [0.7, 0.1], [1e16, 1], [-0.3, 0.1]]) {
-      const n = naiveSum(pair);
-      expect(sumAvg(pair), `${pair}`).toStrictEqual({ s: n, a: n / 2 });
+  it('[#47904] two addends answer the sum of their decimals', () => {
+    for (const [pair, s, a] of [[[0.1, 0.2], 0.3, 0.15], [[0.7, 0.1], 0.8, 0.4], [[1e16, 1], 1e16, 5e15], [[-0.3, 0.1], -0.2, -0.1]] as const) {
+      expect(sumAvg(pair), `${pair}`).toStrictEqual({ s, a });
     }
-    expect(sumAvg([0.1, 0.2])).toStrictEqual({ s: 0.30000000000000004, a: 0.15000000000000002 });
+    expect(sumAvg([0.1, 0.2])).toStrictEqual({ s: 0.3, a: 0.15 });
   });
 
   it('integers whose partial sums stay within 2^53 are unchanged, and stay integers', () => {
@@ -102,7 +106,7 @@ describe('[#20489] rows path — sum / avg add with compensation, as SQLite does
       ],
     } as any).sort((p, q) => String(p.g).localeCompare(String(q.g)));
     expect(out).toStrictEqual([
-      { g: 'x', s: 0.6, a: 0.19999999999999998, all: 100.6 },
+      { g: 'x', s: 0.6, a: 0.2, all: 100.6 },
       { g: 'y', s: 1, a: 1 / 3, all: 1 },
     ]);
   });
@@ -110,13 +114,13 @@ describe('[#20489] rows path — sum / avg add with compensation, as SQLite does
 
 describe('[#20489] rows path — what the compensated fold leaves as it was', () => {
   it('null: sum adds nothing for it, avg leaves it out of the count', () => {
-    expect(sumAvg([0.1, null, 0.2, undefined, 0.3])).toStrictEqual({ s: 0.6, a: 0.19999999999999998 });
+    expect(sumAvg([0.1, null, 0.2, undefined, 0.3])).toStrictEqual({ s: 0.6, a: 0.2 });
     expect(sumAvg([10, null, 20])).toStrictEqual({ s: 30, a: 15 });
   });
 
   it('a non-numeric cell reads as 0 in both, and counts in avg; a numeric string reads as its number', () => {
     expect(sumAvg([10, 'abc', 20])).toStrictEqual({ s: 30, a: 10 });
-    expect(sumAvg(['0.1', '0.2', '0.3'])).toStrictEqual({ s: 0.6, a: 0.19999999999999998 });
+    expect(sumAvg(['0.1', '0.2', '0.3'])).toStrictEqual({ s: 0.6, a: 0.2 });
     expect(sumAvg([true, false, true])).toStrictEqual({ s: 2, a: 2 / 3 });
   });
 
