@@ -17,6 +17,11 @@
  * is stored under a key that nobody was told, or linked to another record. A
  * lookup that holds several ids is one text of JSON, which a cut breaks.
  *
+ * In an `enum` or a `set` it stores an empty text for one that is no member, and
+ * leaves it out of a list of members. In every mode, strict too, it reads a number,
+ * and digits that are no member, as the place of one: `2` in an `enum('a','b')`
+ * is stored as `b`.
+ *
  * `sql-driver-federated-key-text.ts` reads the catalog and asks here, before the
  * statement, for a row's own id and for every field that holds a related
  * record's id. Any other field is a quantity, and is stored as the server has it.
@@ -106,6 +111,51 @@ export function isCut(value: unknown, length: TextLength, json = false): boolean
   if (end * (length.bytes ? 3 : 1) <= length.most) return false;
   const kept = text.slice(0, end);
   return (length.bytes ? Buffer.byteLength(kept) : [...kept].length) > length.most;
+}
+
+/** What an `enum` or a `set` column holds. */
+export interface StoredMembers {
+  readonly members: readonly string[];
+  /** A `set`: a value is a list of members, with commas between them. */
+  readonly many: boolean;
+  /** How the column's collation tells two texts apart; absent where by every character. */
+  readonly alike?: Intl.Collator;
+}
+
+const MEMBER = /'((?:[^'\\]|''|\\.)*)'(,|$)/sy;
+const ESCAPED: Readonly<Record<string, string>> = { 0: '\0', n: '\n', r: '\r' };
+
+/** The members of a column by its `COLUMN_TYPE` (`enum('a','it''s')`) and `COLLATION_NAME`; `undefined` for another type, or where not all of it is read. */
+export function mysqlMembers(columnType: unknown, collation: string | null | undefined): StoredMembers | undefined {
+  const type = /^(enum|set)\((.*)\)$/is.exec(String(columnType));
+  if (type === null) return undefined;
+  const list = type[2]!;
+  const members: string[] = [];
+  MEMBER.lastIndex = 0;
+  while (MEMBER.lastIndex < list.length) {
+    const member = MEMBER.exec(list);
+    if (member === null) return undefined;
+    members.push(member[1]!.replace(/''|\\(.)/gs, (pair, escaped?: string) => (escaped === undefined ? pair[0]! : ESCAPED[escaped] ?? escaped)));
+  }
+  const name = collation ?? '';
+  const sensitivity = /_bin$|^binary$/i.test(name) ? undefined : /_cs$/i.test(name) ? 'variant' : /_as_ci/i.test(name) ? 'accent' : 'base';
+  return { members, many: /^set$/i.test(type[1]!), ...(sensitivity && { alike: new Intl.Collator('und', { sensitivity }) }) };
+}
+
+/** Whether MySQL stores another text than `value` in a column of `stored`. An empty text stays one. `json` says that any value is its text of JSON. */
+export function isNoMember(value: unknown, stored: StoredMembers, json = false): boolean {
+  if (value == null || (!json && !['string', 'number', 'bigint'].includes(typeof value))) return false;
+  const { members, many, alike } = stored;
+  if (!json && typeof value !== 'string') {
+    // The place of a member; of a set, one bit for each.
+    const place = Number(value);
+    const named = many ? members.filter((_, at) => Math.floor(place / 2 ** at) % 2 === 1).join(',') : members[place - 1];
+    return named !== String(value);
+  }
+  const text = (json ? JSON.stringify(value) : String(value)).replace(/ +$/, '');
+  if (text === '') return false;
+  const parts = many ? text.split(',') : [text];
+  return !parts.every((part) => members.some((member) => member === part || alike?.compare(member, part) === 0));
 }
 
 /** How a door stores its rows: a statement for each, or one for several. */
