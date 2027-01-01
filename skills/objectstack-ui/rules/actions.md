@@ -23,14 +23,14 @@ message names.
 | `record` | One record, the default: the record page and list rows |
 | `record_page` | The record page only; `component: 'action:menu'` puts it in ⋯ |
 | `record_row` | List rows only |
-| `record_related` | Related-list section in a record |
+| `record_related` | A record's related list |
 | `record_section` | Body section/tab of a record |
 | `selection` | Many records: every grid view's selection bar |
 
 A page `ListView`, grid or related list draws every row's actions; a list page
-only a ticked row's (two: `selection` ones). A button per row there: view
-`list.selection: { type: 'none' }` and action `variant: 'primary'`; no bulk
-action.
+only a ticked row's (two: `selection` ones). A button per row there:
+`selection: { type: 'none' }` on the view, for a `variant: 'primary'` action
+only; no bulk action.
 
 ## Button Order (`actionLayout`)
 
