@@ -1,0 +1,28 @@
+---
+"@objectstack/cli": patch
+"@objectstack/service-storage": patch
+---
+
+fix(cli,service-storage)!: `os migrate value-shapes` and `files-to-references` record no verified run over data in use that they did not see
+
+Clause-②: no (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted spelling, export or stored shape is removed or renamed. What narrows is when two commands record a verified run and exit 0; no stored row has to be rewritten for it. -->
+
+**BREAKING** for an operator whose run passed before. No switch restores the old behaviour. It ships as `patch` because it is not a metadata-protocol change.
+
+The flag these two commands record says that every table of the deployment was checked. They also recorded it where some data was never looked at. Now:
+
+- **An object whose datasource cannot be connected**, an installed app's or the project's own: the run does the rest, names the object and the datasource, records the flag as **not** verified and **exits 1**. Before, `files-to-references` passed over the object without a word, recorded a verified run and exited 0. `value-shapes` already failed, and now names the reason.
+- **Without a project, beside an object made in Studio**: a table that nothing declares, an app this release cannot load, or an app's datasource that cannot be connected ends both commands the same way. Before, they named it, recorded a verified run and exited 0.
+- **The dry run exits 1 in the same cases**, and says that `--apply` would record no verified run. Before it exited 0, except `value-shapes` in the first case.
+- **In a project, a table that holds rows and that nothing declares** (an uninstalled app may have left it) is named. The run is recorded and exits 0, as before.
+
+Where the gate closes, a flag that an earlier run had verified is closed too, until a run passes again: strict value checks and the collection of released files stop until then. No data is lost.
+
+Under `--json`, `incomplete`, `undeclaredTables` and `objectsOutOfReach` now appear in a project as well, and `gatePassed` is `false` where data in use was not seen.
+
+What to do: make the datasource that is named reachable from where the command runs, or settle what else is named, and run it again. A run that was refused before is still refused, and no other `os migrate` command changes.
+
+`@objectstack/service-storage`: `runFilesToReferencesMigration` takes one more option, `notExamined`, a sentence that names such data. While it is set the gate does not pass.

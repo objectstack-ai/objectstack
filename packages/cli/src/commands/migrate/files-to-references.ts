@@ -23,6 +23,7 @@ import { bootSchemaStack, compositionBeforeWriting, type SchemaStack, type SqlDr
 import { engineOf, OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT, type SealedRunPass } from '../../utils/sealed-object-run.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
+  dataInUseUnseen,
   engineWithinReach,
   installedPackagesOf,
   objectsUnreached,
@@ -34,6 +35,7 @@ import {
   verifiedRunIncomplete,
   verifiedRunRecordedOver,
   verifiedRunRefusal,
+  withUnexaminedNamed,
 } from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -137,11 +139,15 @@ const STORES_NOTHING = { upload: async (): Promise<void> => {} } as unknown as I
  * compiled artifact the installed apps are converted and checked alone, and
  * `--apply` is refused while the database holds rows in a table that nothing
  * composed declares: they may be a project's, run from elsewhere. Where an
- * object made in Studio is loaded too, that `--apply` records the flag, as it
- * did before, over such a table and over an app this release does not load, and
- * names what it did not examine. An object kept in a datasource that could not be
- * connected is treated as such an app is, and is never read elsewhere. An install record that cannot be read at all is
- * refused over there as well.
+ * object made in Studio is loaded too, that `--apply` is not refused over such a
+ * table, nor over an app this release does not load or whose own datasource cannot
+ * be connected: it does the rest, names what it did not examine, records no verified
+ * run and exits 1. An install record that cannot be read at all is refused there too.
+ *
+ * [#46275] With a project, an object whose datasource cannot be connected closes
+ * the gate in the same way: it is left out, named, and never read elsewhere. A
+ * table that holds rows and that nothing declares is named, and the run is
+ * recorded: an app since uninstalled may have left it.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -321,11 +327,11 @@ export default class MigrateFilesToReferences extends Command {
       // (`rewritingBoot`, `flushBeforeWriting`): the tables must exist then, and
       // only a boot that holds DDL back binds an installed app's objects to the
       // driver, so their JSON columns read back as JSON, not as the stored text.
-      stack = await this.own.start(async () => flushBeforeWriting(await bootSchemaStack({
+      stack = await this.own.start(async () => withUnexaminedNamed(await flushBeforeWriting(await bootSchemaStack({
         ...composed,
         extraPlugins: await buildDataMigrationPlugins({ storage: true }),
         ...rewritingBoot(apply),
-      }), apply));
+      }), apply)));
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -388,6 +394,8 @@ export default class MigrateFilesToReferences extends Command {
           maxRecordsPerObject: flags['max-records'],
           includeUnreferenced: flags['include-unreferenced'],
           leaveRecords,
+          // [#46275] Data in use that the run did not see closes the gate. A narrowed run records nothing as it is.
+          ...(narrowed ? {} : { notExamined: dataInUseUnseen(pass.stack.composition) }),
         });
       const result = await runWithSealedObjects({
         command: 'os migrate files-to-references',
@@ -464,8 +472,8 @@ export default class MigrateFilesToReferences extends Command {
         await emitJson({
           database: reportedDatabase(stack).database,
           installedPackages: installedPackagesOf(stack.composition),
-          // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
-          // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
+          // What the check did not cover, or `null`. A full-scope `--apply` is refused over it
+          // (`verifiedRunRefusal`), or ends without a verified run (`dataInUseUnseen`), or names a leftover table.
           incomplete: incomplete?.error ?? null,
           ...unexaminedFields(stack.composition),
           apply,
@@ -565,9 +573,9 @@ export default class MigrateFilesToReferences extends Command {
         }
         printWarning(
           apply
-            ? 'The migration flag was recorded as NOT verified — collection and strict enforcement stay closed. Fix the records listed above and re-run.'
+            ? 'The migration flag was recorded as NOT verified — collection and strict enforcement stay closed. Settle what is listed above and re-run.'
             : incomplete !== null
-              ? `Fix the records listed above, then re-run. ${incomplete.refused}`
+              ? `Settle what is listed above, then re-run. ${incomplete.refused}`
               : 'Fix the records listed above, then re-run (and finally with --apply).',
         );
       }
