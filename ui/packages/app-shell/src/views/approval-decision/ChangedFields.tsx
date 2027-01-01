@@ -51,7 +51,7 @@
 
 import * as React from 'react';
 import { EmptyValue, cn } from '@object-ui/components';
-import { quantityUnitReadField } from '@object-ui/core';
+import { nullLabelOf, quantityUnitReadField } from '@object-ui/core';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { useMetadataItem, useObjectTranslation } from '@object-ui/react';
 import { ArrowRight } from 'lucide-react';
@@ -87,8 +87,8 @@ function ChangedValue({ objectName, fields, fieldKey, value, record }: {
   value: unknown;
   record: Record<string, unknown>;
 }) {
-  if (isBlank(value)) return <EmptyValue />;
   const def = fields?.[fieldKey];
+  if (isBlank(value)) return <EmptyValue nullLabel={nullLabelOf(value, def)} />;
   if (!fields || !def) return <>{servedValueText(value)}</>;
   return (
     <FieldFace
