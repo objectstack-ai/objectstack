@@ -2,6 +2,7 @@
 '@objectstack/platform-objects': patch
 '@objectstack/plugin-sharing': patch
 '@objectstack/service-job': patch
+'@objectstack/lint': patch
 ---
 
 feat(setup): three Setup pages open from the list they belong to instead of the menu

@@ -1013,8 +1013,8 @@ export class SharingServicePlugin implements Plugin {
         },
         {
           // [#47926] Who was given which record: a log opened when access went
-          // wrong, so it sits with the other logs, after Failing Jobs
-          // (`@objectstack/service-job`, 300) and before Delivery Log
+          // wrong, so it sits with the other logs, after Job Runs
+          // (platform-objects, 200) and before Delivery Log
           // (platform-objects, 320). That slot carries no gate; the entry does.
           app: 'setup',
           group: 'group_audit_data',
