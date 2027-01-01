@@ -9,7 +9,7 @@
  * catalog read per table, held afterwards.
  *
  * A key that a create is refused without (`'unfilled'`, and on MySQL
- * `'unreported'` and `'unfit'`) answers `true` as well: a key made elsewhere
+ * `'unreported'`, `'unset'` and `'unfit'`) answers `true` as well: a key made elsewhere
  * would be no better there, and a row sent without one is refused with the
  * sentence that says what to do.
  */

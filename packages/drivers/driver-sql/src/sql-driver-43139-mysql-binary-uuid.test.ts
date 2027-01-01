@@ -502,12 +502,12 @@ const EMPTY_KEYS: Record<string, Record<string, string>> = {
   pg: { serial_key: 'serial', number_key: 'integer', text_key: 'varchar(100)', uuid_key: 'uuid' },
   mysql: { auto_key: 'bigint AUTO_INCREMENT PRIMARY KEY', number_key: 'bigint', text_key: 'varchar(100)', uuid_key: 'binary(16)' },
 };
-// Here the row is given the platform's own id, a text. SQLite keeps it, PostgreSQL refuses it, and on MySQL the driver does before the statement (#43368).
+// Here the row is given the platform's own id, a text. SQLite keeps it, PostgreSQL refuses it. On MySQL the row is refused as one without a key (#47122).
 const NO_NUMBER = { code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'id', code: 'invalid_number' }] };
 const TEXT_IN_A_NUMBER: Record<string, unknown> = {
   sqlite: { stored: { title: 'one' } },
   pg: { error: NO_NUMBER },
-  mysql: { error: NO_NUMBER },
+  mysql: { error: { code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'id', code: 'required' }] } },
 };
 for (const dialect of DIALECT_CELLS) {
   declareDialectCell(dialect, 'an empty key at create', (c) => declareEmptyKeys(c.label, { config: () => c.config(), keys: EMPTY_KEYS[c.id]!, text: 'varchar(50)', upserts: true, unfilled: TEXT_IN_A_NUMBER[c.id] }));
