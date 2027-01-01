@@ -3464,6 +3464,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Thema",
         help: "Benachrichtigungsthema, z. B. task.assigned, collab.mention"
       },
+      title: {
+        label: "Titel",
+        help: "Der Titel, mit dem die Benachrichtigung gesendet wurde, oder ihr Thema, wenn sie ohne Titel gesendet wurde."
+      },
       payload: {
         label: "Nutzdaten",
         help: "Vorlageneingaben, die an die Kanäle übergeben werden (title/body/url/actor/source/…)"

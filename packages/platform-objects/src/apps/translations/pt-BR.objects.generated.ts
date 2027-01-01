@@ -3464,6 +3464,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Tópico",
         help: "Tópico da notificação, por exemplo task.assigned, collab.mention"
       },
+      title: {
+        label: "Título",
+        help: "O título com que a notificação foi enviada, ou o tópico dela quando foi enviada sem título."
+      },
       payload: {
         label: "Conteúdo",
         help: "Entradas do modelo levadas aos canais (title/body/url/actor/source/…)"

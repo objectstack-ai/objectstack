@@ -3464,6 +3464,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "主题",
         help: "通知主题，例如 task.assigned、collab.mention"
       },
+      title: {
+        label: "标题",
+        help: "发送这条通知时的标题；发送时没有标题的，显示其主题。"
+      },
       payload: {
         label: "负载",
         help: "传递给各通道的模板输入（title/body/url/actor/source/…）"

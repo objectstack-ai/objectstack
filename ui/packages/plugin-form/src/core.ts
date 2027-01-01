@@ -36,8 +36,8 @@ export { childLinesOpenUnderParentHandLock, resolveInlineMode } from './deriveMa
 export type { InlineMode } from './deriveMasterDetail';
 export { omitServerResolvedDefaults, optionListDefault } from './schemaDefaults';
 export type { FieldDefaultsSchemaLike, OptionListFieldLike } from './schemaDefaults';
-export { resolveSectionGroupReferences } from './sectionGroups';
-export type { ResolveSectionGroupsOptions } from './sectionGroups';
+export { resolveSectionGroupReferences, unresolvedGroupHandoff } from './sectionGroups';
+export type { ResolveSectionGroupsOptions, UnresolvedGroupHandoff } from './sectionGroups';
 /**
  * The guarded save of a record with its "Save conflict" dialog, and the
  * comparison an edit save sends its fields by: the console's own form page
