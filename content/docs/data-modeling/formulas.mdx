@@ -594,7 +594,10 @@ answers what `record.due_date < daysFromNow(30)` answers. An empty date has no o
 and faults, so ask first: `record.due != null && record.due < today()`. Subtraction reads
 it too, from a date or a date from it, and gives a duration, for a condition to compare
 (`today() - coalesce(record.due, record.start) > duration("72h")`); for a field, count
-the days with `daysBetween(coalesce(record.due, record.start), today())`. String equality
+the days with `daysBetween(coalesce(record.due, record.start), today())`. A field whose
+whole value is such a subtraction holds no number: where the save does not see it
+(`today() - coalesce(record.due, record.start)`), a formula field reads `{}`, and a stored
+computed field refuses each save of its record, or stores `{}` in a JSON field. String equality
 (`record.d == "2026-06-20"`) was always fine. The coercion is deliberately
 narrow — it requires one side to be a real `Date` and the other an ISO-8601
 date/date-time string — so a non-date string compared against a `Date` still
