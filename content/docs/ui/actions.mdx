@@ -749,8 +749,10 @@ is a spec proposal for a properly named key, not a values map under this one.
 
 A `target` (and `onSuccess.navigate`) may carry `${param.X}` — a value the
 params dialog collected — and `${ctx.X}`, a value from the action context. Each
-value is percent-encoded, so put a hole in a query position. The context
-members are:
+value is percent-encoded, so put a hole in a query position. The exception is
+`${ctx.origin}` or `${ctx.apiBase}` at the very start with `/`, `?`, `#` or
+nothing behind it: there it is the address itself and is written as it is. The
+context members are:
 
 | Hole | Value |
 |:---|:---|

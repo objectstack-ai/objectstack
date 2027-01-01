@@ -77,6 +77,7 @@ import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
 import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
+import { actionContextUser } from '../utils/actionContextUser.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
 import { hostInConsolePath } from '../utils/hostInConsolePath.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
@@ -89,8 +90,6 @@ import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 const ActionParamDialog = React.lazy(() =>
   import('../views/ActionParamDialog.js').then((m) => ({ default: m.ActionParamDialog })),
 );
-
-const FALLBACK_USER = { id: 'current-user', name: 'Demo User', isPlatformAdmin: false };
 
 /**
  * Extract a human-readable message from an error response body — shared with
@@ -449,9 +448,11 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     })(); });
   }, [objectName, objectDef, objects, metadata, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, holdDuring]);
 
-  const currentUser = user
-    ? { id: user.id, name: user.name, avatar: user.image, isPlatformAdmin: (user as any)?.isPlatformAdmin ?? false, systemPermissions }
-    : { ...FALLBACK_USER, systemPermissions };
+  const currentUser = {
+    ...actionContextUser(user),
+    isPlatformAdmin: (user as any)?.isPlatformAdmin ?? false,
+    systemPermissions,
+  };
 
   const raiseToast = useCallback<ToastHandler>((message, options) => {
     // objectstack#40960 — an outcome the author toned `error` is still a

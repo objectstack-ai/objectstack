@@ -34,7 +34,7 @@ import { MemoryRouter } from 'react-router-dom';
 let activeOrganization: Record<string, unknown> | null = null;
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: { id: 'u1', name: 'Ada', image: null }, activeOrganization }),
+  useAuth: () => ({ user: { id: 'u1', name: 'Ada', email: 'ada+crm@example.com', image: null }, activeOrganization }),
   createAuthenticatedFetch: () => vi.fn(async () =>
     new Response(JSON.stringify({ data: [] }), {
       status: 200,
@@ -160,7 +160,7 @@ function makeDataSource() {
 const ORG_RECORD_TARGET = '/apps/cloud_control/sys_organization/record/${ctx.org.id}';
 
 /** Mount the view, then run the action through the record page's own provider. */
-async function runOrgTargetOnRecordPage() {
+async function runOrgTargetOnRecordPage(target = ORG_RECORD_TARGET) {
   render(
     <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}`]}>
       <MetadataCtx.Provider value={METADATA}>
@@ -178,7 +178,7 @@ async function runOrgTargetOnRecordPage() {
   await waitFor(() => expect(recordPageExecute).toBeTruthy());
   let result: any;
   await act(async () => {
-    result = await recordPageExecute!({ type: 'url', name: 'open_org', target: ORG_RECORD_TARGET });
+    result = await recordPageExecute!({ type: 'url', name: 'open_org', target });
   });
   expect(result?.success).toBe(true);
 }
@@ -190,6 +190,7 @@ beforeEach(() => {
   navigated.length = 0;
   // Unrelated chrome on this view reaches for the platform API; answer it
   // locally so no real socket is opened in jsdom.
+  vi.stubGlobal('open', vi.fn());
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
@@ -218,5 +219,27 @@ describe('RecordDetailView — the spec-declared ctx.org scope on the record pag
     await runOrgTargetOnRecordPage();
 
     expect(navigated).toEqual(['/apps/cloud_control/sys_organization/record/']);
+  });
+});
+
+describe('RecordDetailView — the email and the server address in an action target (objectstack#46184, objectstack#46231)', () => {
+  const OUTSIDE = 'https://crm.example.net/new?by=${ctx.user.email}';
+
+  it('fills ${ctx.user.email} with the signed-in person\'s email, percent-encoded', async () => {
+    await runOrgTargetOnRecordPage(OUTSIDE);
+    expect(navigated).toEqual(['https://crm.example.net/new?by=ada%2Bcrm%40example.com']);
+  });
+
+  it.each([
+    ['https://api.example.com', 'https://api.example.com/reports/1'],
+    ['', '/reports/1'],
+  ])('opens ${ctx.apiBase} on the server when VITE_SERVER_URL is "%s"', async (server, url) => {
+    vi.stubEnv('VITE_SERVER_URL', server);
+    try {
+      await runOrgTargetOnRecordPage('${ctx.apiBase}/reports/1');
+      expect(navigated).toEqual([url]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

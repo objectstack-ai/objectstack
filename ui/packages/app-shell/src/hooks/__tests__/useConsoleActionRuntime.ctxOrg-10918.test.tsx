@@ -37,7 +37,7 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => navigateSpy }));
 let activeOrganization: Record<string, unknown> | null = null;
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: { id: 'u1', name: 'User', image: null }, activeOrganization }),
+  useAuth: () => ({ user: { id: 'u1', name: 'User', email: 'ada+crm@example.com', image: null }, activeOrganization }),
   createAuthenticatedFetch: () => vi.fn(),
 }));
 
@@ -76,19 +76,19 @@ import { useAction } from '@object-ui/react';
 // The shape cloud's welcome-page "invite members" CTA declares (objectui#10918).
 const ORG_RECORD_TARGET = '/apps/cloud_control/sys_organization/record/${ctx.org.id}';
 
-function Probe() {
+function Probe({ target }: { target: string }) {
   const { execute } = useAction();
   return (
-    <button onClick={() => execute({ type: 'url', name: 'open_org', target: ORG_RECORD_TARGET } as any)}>
+    <button onClick={() => execute({ type: 'url', name: 'open_org', target } as any)}>
       run
     </button>
   );
 }
 
-function runOrgTargetAction() {
+function runOrgTargetAction(target = ORG_RECORD_TARGET) {
   render(
     <ConsoleActionRuntimeProvider dataSource={{}} objects={[]}>
-      <Probe />
+      <Probe target={target} />
     </ConsoleActionRuntimeProvider>,
   );
   fireEvent.click(screen.getByText('run'));
@@ -114,5 +114,32 @@ describe('useConsoleActionRuntime — the spec-declared ctx.org scope (objectui#
 
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledTimes(1));
     expect(navigateSpy.mock.calls[0][0]).toBe('/apps/cloud_control/sys_organization/record/');
+  });
+});
+
+describe('useConsoleActionRuntime — the email and the server address in an action target (objectstack#46184, objectstack#46231)', () => {
+  const OUTSIDE = 'https://crm.example.net/new?by=${ctx.user.email}';
+
+  it('fills ${ctx.user.email} with the signed-in person\'s email, percent-encoded', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    runOrgTargetAction(OUTSIDE);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(open.mock.calls[0][0]).toBe('https://crm.example.net/new?by=ada%2Bcrm%40example.com');
+    open.mockRestore();
+  });
+
+  it.each([
+    ['https://api.example.com', 'https://api.example.com/reports/1'],
+    ['', '/reports/1'],
+  ])('opens ${ctx.apiBase} on the server when VITE_SERVER_URL is "%s"', async (server, url) => {
+    vi.stubEnv('VITE_SERVER_URL', server);
+    try {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      runOrgTargetAction('${ctx.apiBase}/reports/1');
+      await waitFor(() => expect([...open.mock.calls, ...navigateSpy.mock.calls].map(([to]) => to)).toEqual([url]));
+      open.mockRestore();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
