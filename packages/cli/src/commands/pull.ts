@@ -12,8 +12,10 @@ import { Command, Flags } from '@oclif/core';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { isExitSignal, printError, printHeader, printInfo, printSuccess, printStep, printWarning } from '../utils/format.js';
+import { readFolder, type FolderFiles } from '../sync/package-source.js';
 import { NoCommonSync, computePull, type PullResult } from '../sync/pull.js';
-import { SyncStop, confirmed, findingLines, openSyncSession, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { SyncStop, confirmed, findingLines, lastSync, openSyncSession, readLocalPackage, readServed, recordSync, settleProjectServer, syncArgs, syncFlags, type LocalPackage, type SyncSession } from '../sync/session.js';
+import { noteUnfinishedPush } from '../sync/state.js';
 
 export default class Pull extends Command {
   static override description =
@@ -56,34 +58,47 @@ export default class Pull extends Command {
 
   /** Resolves false when something of the server is not in the files yet; a run that somebody answered no to resolves true. */
   private async pull(session: SyncSession, flags: { yes: boolean; replace: boolean }): Promise<boolean> {
-    const { id, server, folder } = session;
+    const { id, server, projectRoot, packageDir, stateFile } = session;
     printStep(`Reading '${id}' from ${server.url}`);
     const held = await server.package(id);
     if (!held) throw new SyncStop(`${server.url} holds no package '${id}', so there is nothing to pull. No file was changed.`);
-    if (!folder && session.state && !flags.replace) {
+    if (!session.folder && session.state && !flags.replace) {
       throw new SyncStop(`packages/${id} was synced before and is gone.`, ['Bring the folder back from git, or pass --replace to write it again from the server.']);
     }
     const served = await readServed(session, held);
-
-    const result = await computePull({ ...session, made: session.made?.scripts, served, replace: flags.replace }).catch((error: unknown) => {
-      if (!(error instanceof NoCommonSync)) throw error;
-      throw new SyncStop(error.message, [...error.differences, 'To take the server\'s side, pass --replace: the files are made equal to it.']);
-    });
+    const { state, elsewhere, unfinished } = await lastSync(session, served);
     for (const { type, name } of served.drafts) printInfo(`Not pulled: ${type} '${name}' has a draft that nobody published yet.`);
 
-    if (flags.replace && folder && result.changes.length > 0) {
-      this.report(result);
-      if (!await confirmed(`Make packages/${id} equal to ${server.url}?`, server, { yes: flags.yes, always: true })) return this.declined();
+    let local: LocalPackage = session;
+    for (let reading = 1; ; reading += 1) {
+      const { folder } = local;
+      const result = await computePull({ ...session, ...local, state, elsewhere, made: local.made?.scripts, served, replace: flags.replace }).catch((error: unknown) => {
+        if (!(error instanceof NoCommonSync)) throw error;
+        throw new SyncStop(error.message, [...error.differences, 'To take the server\'s side, pass --replace: the files are made equal to it.']);
+      });
+
+      if (flags.replace && folder && result.changes.length > 0) {
+        this.report(result);
+        if (!await confirmed(`Make packages/${id} equal to ${server.url}?`, server, { yes: flags.yes, always: true })) return this.declined();
+      }
+      if (reading === 1 && held.manifest.syncable !== true) {
+        printInfo(`'${id}' is not marked as synced yet: this sets \`syncable: true\` on it at ${server.url}.`);
+        if (!await confirmed('Go on?', server, { yes: flags.yes })) return this.declined();
+        await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
+      }
+      // The reads of the server and the questions above take seconds or longer, and an editor or an AI agent may save a file meanwhile.
+      if (sameFolder(readFolder(packageDir), folder)) {
+        writeFolder(packageDir, folder, result);
+        recordSync(session, { ...result.state, entry: served.entry });
+        // Whether that push went through does not count after this record. Its drafts still do, for the next push.
+        noteUnfinishedPush(stateFile, unfinished && { sent: unfinished.sent });
+        if (!flags.replace || !folder) this.report(result);
+        return this.close(session, result);
+      }
+      if (reading === READINGS) throw new SyncStop(`The files in packages/${id} keep changing while this runs, so nothing was written. Run it again when they are saved.`);
+      printInfo('The files changed while this ran, so it reads them again.');
+      local = await readLocalPackage(projectRoot, id);
     }
-    if (held.manifest.syncable !== true) {
-      printInfo(`'${id}' is not marked as synced yet: this sets \`syncable: true\` on it at ${server.url}.`);
-      if (!await confirmed('Go on?', server, { yes: flags.yes })) return this.declined();
-      await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
-    }
-    writeFolder(session, result);
-    recordSync(session, result.state);
-    if (!flags.replace || !folder) this.report(result);
-    return this.close(session, result);
   }
 
   /** Somebody answered no on purpose: not a failure. */
@@ -147,7 +162,13 @@ function lines(heading: string, under: readonly string[], indent = '      '): vo
 
 const MOST_LINES = 12;
 
-function writeFolder({ packageDir, folder }: SyncSession, { files }: PullResult): void {
+/** How often the files are read before a run gives up on writing between two saves. */
+const READINGS = 3;
+
+const sameFolder = (a: FolderFiles | null, b: FolderFiles | null): boolean =>
+  a?.size === b?.size && [...a ?? []].every(([rel, text]) => b!.get(rel) === text);
+
+function writeFolder(packageDir: string, folder: FolderFiles | null, { files }: PullResult): void {
   for (const [rel, text] of files) {
     if (folder?.get(rel) === text) continue;
     mkdirSync(dirname(join(packageDir, rel)), { recursive: true });

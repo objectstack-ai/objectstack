@@ -54,6 +54,7 @@ import {
   getRecordDisplayName,
   groupingLevelOf,
   isEmptyValue,
+  nullLabelOf,
   isOptionWithdrawn,
   resolveNameField,
   resolveAffordance,
@@ -1546,7 +1547,11 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
           // objectstack#36370 — unless the view keeps empty fields
           // (`kanban.hideEmptyFields: false`): the field keeps its line with
           // an empty value, so the cards of a lane line up.
-          if (isEmptyValue(raw)) {
+          //
+          // objectstack#46047 — and unless the field's author gave its `null`
+          // a word (`nullLabel`): "Unlimited" is information, so the field
+          // keeps its line and its cell draws the word.
+          if (isEmptyValue(raw) && nullLabelOf(raw, def) === undefined) {
             if (schema.hideEmptyFields === false) {
               cardFieldCells.push({
                 field: f,

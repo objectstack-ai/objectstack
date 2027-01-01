@@ -231,6 +231,44 @@ dash and reason left off when there is none:
 
 Read it before you edit: it is why the vendor locked each item.
 
+### A form whose public address is taken arrives without its link
+
+One form of a deployment holds a public address. When a form of the package names
+an address that another form already holds, the install goes on, and the copied
+form is written without its `sharing.publicLink`. A form holds the address its
+link names whether it is switched on or off. Where two forms of the package name
+one free address, the first one written keeps it. A form whose address is free
+keeps its link.
+
+No visitor can open the copied form until you give it a link of its own. The rest
+of its `sharing` settings are copied as the package has them.
+
+The install answer names each such form in `notes`, which lists what the install
+changed in an item it copied, apart from the locks above:
+
+```json
+"notes": [
+  { "type": "form", "name": "crm_lead.contact", "label": "Contact us", "code": "form_public_link_removed", "publicLink": "/forms/contact" }
+]
+```
+
+- `code` says what was changed. An unmanaged install has one code,
+  `form_public_link_removed`. The answer to duplicating a package has the same
+  key with more codes, because a duplicate also switches off webhooks, jobs and
+  flows that start by themselves. An unmanaged install does not: they arrive
+  switched on or off as the package has them.
+- `publicLink` is the link the package's form names and the copy does not have.
+- `label` is the form's own title, and is absent when it has none.
+- `notes` is absent when there is nothing to list.
+
+`os package install --install-mode unmanaged` prints the list under
+`Items changed`:
+
+```text
+    Items changed: 1 — the copy changed these items to stand beside this environment's own
+    form.crm_lead.contact: form_public_link_removed — /forms/contact
+```
+
 ### Installing the copy under a namespace of its own
 
 An unmanaged install can rename the copy into a namespace you name, so it sits

@@ -181,6 +181,10 @@ export const CARRIED_REGISTRY_META_KEYS: readonly string[] = Object.freeze([
   // objectstack#25036: `'value' | 'map'` marks a credential field (the webhook's
   // `secret` / `headers`). A fact about the field, so a derived node keeps it.
   'credential',
+  // objectstack#47192: `not: {}` on a field that accepts no value, for the published
+  // schema (the batch request's misplaced `matchFields`). A fact about the field, so
+  // a derived node keeps it.
+  'not',
 ]);
 
 /**

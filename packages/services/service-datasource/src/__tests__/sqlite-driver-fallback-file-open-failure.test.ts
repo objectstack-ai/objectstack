@@ -7,14 +7,14 @@
  *
  * Before: `resolveSqliteDriver` stepped down on ANY probe failure in
  * development. A file under a regular file failed native, failed wasm on the
- * same path, and was answered by the in-memory rung. So a declared datasource
+ * same path, and was answered by a store that never read the file. So a declared datasource
  * that could not answer one query read `connected`, and
  * `os migrate audit-mail-bodies` reported a store it never opened as examined
  * and clean.
  *
  * Real `better-sqlite3`, real wasm SQLite and real files in a scratch
  * directory, as opposed to `../sqlite-driver-fallback.test.ts`, which mocks
- * all three driver packages. The one thing faked is an addon that cannot load.
+ * both driver packages. The one thing faked is an addon that cannot load.
  * It is faked at the seam where `better-sqlite3` loads its addon: the knex
  * better-sqlite3 client's `acquireRawConnection` (`new Database(file)`).
  * The fake throws a REAL load error: Node's own `ERR_DLOPEN_FAILED`, or the
@@ -22,6 +22,7 @@
  * never built.
  */
 
+import '@objectstack/driver-sqlite-wasm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -123,7 +124,7 @@ async function failNativeAddonLoad(error: Error): Promise<void> {
 }
 
 describe('resolveSqliteDriver in development: a file that cannot be opened or created is not stepped down (#24950)', () => {
-  it('a path under a regular file rejects with the driver\'s refusal, never wasm or memory', async () => {
+  it('a path under a regular file rejects with the driver\'s refusal, never wasm', async () => {
     const warn = vi.fn();
     const at = join(dir, 'plain', 'archive.db');
     expectFileRefusal(await rejectionOf(resolveDev(at, warn)), at, 'EEXIST');
@@ -183,7 +184,7 @@ describe('resolveSqliteDriver in development: a native addon that cannot load st
     expect(resolved.engine).toBe('sqlite-wasm');
   });
 
-  it('an addon that cannot load AND a path under a regular file still rejects, never memory', async () => {
+  it('an addon that cannot load AND a path under a regular file still rejects with the refusal of the file', async () => {
     // connect() makes the file's directory before the first statement loads
     // the addon, so the native rung refuses the path before the load fails.
     await failNativeAddonLoad(realDlopenFailure());
