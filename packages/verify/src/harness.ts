@@ -648,7 +648,7 @@ export interface BootOptions {
    * `'postgres'` boots on the PostgreSQL server {@link BootOptions.databaseUrl}
    * names, which is then required. It is the engine for a test about
    * several users acting at the same moment: the default runs writers one
-   * after another, so a test for overselling is green on them whether the app
+   * after another, so a test for overselling is green on it whether the app
    * is right or wrong. The tables live in a schema of this boot's own, which
    * `stop()` drops, as a failed boot does; a process that ends without `stop()`
    * leaves its `os_verify_…` schema behind. Everything else is as on the

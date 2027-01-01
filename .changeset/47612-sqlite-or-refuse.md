@@ -1,7 +1,7 @@
 ---
-'@objectstack/service-datasource': minor
-'@objectstack/plugin-dev': minor
-'@objectstack/verify': minor
+'@objectstack/service-datasource': patch
+'@objectstack/plugin-dev': patch
+'@objectstack/verify': patch
 '@objectstack/cli': patch
 '@objectstack/runtime': patch
 '@objectstack/spec': patch
