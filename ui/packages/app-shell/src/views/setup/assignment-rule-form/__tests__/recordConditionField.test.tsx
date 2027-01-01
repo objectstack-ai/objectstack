@@ -282,6 +282,19 @@ describe("the condition's words", () => {
     }
   });
 
+  it.each(['ja', 'ar', 'ru'] as const)('follow it in the list the expression editor suggests from (%s)', async (language) => {
+    const words = await wordsIn(language);
+    open({ object_name: 'crm_case', criteria: LIST }, 'edit', language);
+    const box = await within(await builder()).findByDisplayValue(LIST);
+    const tags = async (text: string) => {
+      await act(async () => { fireEvent.change(box, { target: { value: text, selectionStart: text.length, selectionEnd: text.length } }); });
+      const list = await screen.findByRole('listbox', { name: words.celSuggestions });
+      return [...new Set(within(list).getAllByRole('option').map((row) => row.lastElementChild?.textContent))];
+    };
+    expect(await tags('r')).toEqual([words.celScope, words.celFunction]);
+    expect(await tags('record.')).toEqual([words.celField]);
+  });
+
   it.each([
     ['least_loaded', 'required'],
     ['round_robin', 'none'],
