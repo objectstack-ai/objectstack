@@ -134,7 +134,7 @@ interface AuthoredActionRows {
  * `@objectstack/spec`, since it is a server-side bootstrap concern only.
  */
 interface ProtocolWithDbRestore {
-  loadMetaFromDb(): Promise<{
+  loadMetaFromDb(options?: { holdSealedOverlayReport?: boolean }): Promise<{
     loaded: number;
     errors: number;
     invalid?: number;
@@ -156,6 +156,11 @@ interface ProtocolWithDbRestore {
      * field the platform no longer adds. Absent when no row names one.
      */
     retiredFieldNotice?: () => string | undefined;
+    /**
+     * [#45525] Names the stored rows no read serves. Held by this plugin until
+     * every package of the boot is registered; absent when no row is a candidate.
+     */
+    sealedOverlayReport?: () => void;
   }>;
 }
 
@@ -726,6 +731,8 @@ export class ObjectQLPlugin implements Plugin {
 
   /** What the hydration kept for {@link logRetiredFieldNotice}. */
   private retiredFieldNotice?: () => string | undefined;
+  /** What the hydration kept for {@link reportSealedOverlays}. */
+  private sealedOverlayReport?: () => void;
   private readonly unservedPackageDefaults = new UnservedPackageDefaults();
 
   /**
@@ -1615,6 +1622,7 @@ export class ObjectQLPlugin implements Plugin {
         // Asked here and not at the hydration: only now is every object of this
         // boot registered, so an object that lacks the field really lacks it.
         this.logRetiredFieldNotice(ctx);
+        this.reportSealedOverlays(ctx);
         // The authored actions were bound at `kernel:ready`, before the
         // install-local rehydrate brought its packages back: bind them again
         // against every package of this boot, their declarations with them, so
@@ -3546,8 +3554,9 @@ export class ObjectQLPlugin implements Plugin {
 
     // Phase 2: DB hydration (loads into SchemaRegistry)
     try {
-      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice } = await protocol.loadMetaFromDb();
+      const { loaded, errors, invalid = 0, storeUnavailable = false, retiredFieldNotice, sealedOverlayReport } = await protocol.loadMetaFromDb({ holdSealedOverlayReport: true });
       this.retiredFieldNotice = retiredFieldNotice;
+      this.sealedOverlayReport = sealedOverlayReport;
 
       if (storeUnavailable) {
         // #5897 — FIRST branch on purpose: "we could not read the store" out-
@@ -3615,6 +3624,25 @@ export class ObjectQLPlugin implements Plugin {
       if (line !== undefined) ctx.logger.warn(line);
     } catch (e: unknown) {
       ctx.logger.warn('The stored row rules, views and flows were not checked for fields the platform no longer adds', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  /**
+   * [#45525] Name the stored rows that no read serves, once a boot. Asked here
+   * and not at the hydration: a package made at run time comes back from
+   * `sys_packages` after it, and until then that package's own item of a
+   * shipped name reads as an overlay of the shipped one. A failure here never
+   * stops the boot.
+   */
+  private reportSealedOverlays(ctx: PluginContext): void {
+    const report = this.sealedOverlayReport;
+    this.sealedOverlayReport = undefined;
+    try {
+      report?.();
+    } catch (e: unknown) {
+      ctx.logger.warn('The stored rows that overlay a sealed item of a package were not reported', {
         error: e instanceof Error ? e.message : String(e),
       });
     }
