@@ -59,6 +59,7 @@ import { FLOW_TRIGGER_READINESS_USER_TEXT } from './validate-flow-trigger-readin
 import { FLOW_TEMPLATE_PATHS_USER_TEXT } from './validate-flow-template-paths.user-text.js';
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
 import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
+import { FLOW_CALLED_INPUTS_USER_TEXT } from './validate-flow-called-inputs.user-text.js';
 import { READONLY_FLOW_WRITES_USER_TEXT } from './validate-readonly-flow-writes.user-text.js';
 import { APPROVAL_CLOSED_STATES_USER_TEXT } from './validate-approval-closed-states.user-text.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
@@ -84,6 +85,8 @@ import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.us
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
 import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 import { APP_SHELL_REACH_USER_TEXT } from './validate-app-shell-reach.user-text.js';
+import { EXPRESSIONS_USER_TEXT } from './validate-expressions.user-text.js';
+import { FUNCTIONAL_COMPLETENESS_USER_TEXT } from './validate-functional-completeness.user-text.js';
 
 /**
  * The names a finding's user sentence interpolates — the objects, fields,
@@ -197,6 +200,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FLOW_TEMPLATE_PATHS_USER_TEXT,
   FLOW_NODE_WRITES_USER_TEXT,
   FLOW_READ_SORTS_USER_TEXT,
+  FLOW_CALLED_INPUTS_USER_TEXT,
   READONLY_FLOW_WRITES_USER_TEXT,
   APPROVAL_CLOSED_STATES_USER_TEXT,
   DECIDER_WRITE_UNGRANTED_USER_TEXT,
@@ -230,6 +234,10 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   FLOW_VARIABLE_NAMES_USER_TEXT,
   // The connector and flow writes: a credential reference that names a platform setting.
   CONNECTOR_CREDENTIAL_NAMES_USER_TEXT,
+  // The object writes: a field missing the setting it works by, and an
+  // expression that reads a field the object does not have.
+  FUNCTIONAL_COMPLETENESS_USER_TEXT,
+  EXPRESSIONS_USER_TEXT,
 );
 
 /**

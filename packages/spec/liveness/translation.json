@@ -485,6 +485,26 @@
         }
       }
     },
+    "knowledgeSources": {
+      "status": "live",
+      "verifiedAt": "2026-12-31",
+      "evidence": "packages/spec/src/system/i18n-resolver.ts#translateKnowledgeSource (`knowledgeSources.<name>.label` / `.description`, registered in METADATA_DOCUMENT_TRANSLATORS); packages/rest/src/meta-item-read-gate.ts#translateMetaList (the /meta list read that applies it per request locale); packages/services/service-knowledge/src/knowledge-source-labels.ts#bindSourceLabelHook (the source's name on its sys_knowledge_sync_state row)",
+      "note": "Seeded LIVE with its readers in the same change (the `queues` precedent, #47437). The sync-state row stores the authored label once for every reader; the knowledge service overlays it at read time in the reader's locale.",
+      "children": {
+        "label": {
+          "status": "live",
+          "verifiedAt": "2026-12-31",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`knowledgeSources.<name>.label`, read by translateKnowledgeSource)",
+          "note": "Overlays the served knowledge source's own `label`."
+        },
+        "description": {
+          "status": "live",
+          "verifiedAt": "2026-12-31",
+          "evidence": "packages/spec/src/system/i18n-resolver.ts#lookupSecurityCatalogAttr (`knowledgeSources.<name>.description`, read by translateKnowledgeSource)",
+          "note": "Overlays the served knowledge source's own `description`."
+        }
+      }
+    },
     "books": {
       "status": "live",
       "verifiedAt": "2026-10-27",

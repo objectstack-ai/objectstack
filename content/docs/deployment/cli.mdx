@@ -666,7 +666,8 @@ that does not exist is not created. Its first connection can still change a SQLi
 file's header; [Data migrations](#data-migrations) says when. Pointed at a database
 that lacks `sys_secret` (one that was never booted, or the wrong `--database-url`), it
 does not read the table, since a table that does not exist holds no row: it reports
-nothing to act on, names the tables it did not read, and exits 0. Any other read it
+nothing to act on, names the tables it did not read, and exits 0. With no build output, no
+config and no database named, it [refuses instead](#data-migrations). Any other read it
 cannot make still refuses and exits 1 (under `--json`: `"error": "scan_failed"`).
 
 ```bash
@@ -1153,7 +1154,8 @@ os validate path/to/config   # Validate specific file
    a dangling binding fails here instead of rendering an empty chart.
 4. **Syncable packages** — the files of every
    [syncable package](/docs/deployment/syncable-packages) in `packages/`, checked as
-   `os push` checks them, with no server and no key. This gate is not one of `os build`,
+   `os push` checks them, and by the rules that a server's publish runs, with no server
+   and no key. This gate is not one of `os build`,
    which leaves such packages out. It runs first, and a finding in it ends the run
    before the config is loaded. In a project that has such packages and no
    `objectstack.config.ts`, it is the whole run.
@@ -1340,13 +1342,10 @@ prints a warning and goes on.
 <Callout type="warn">
 Some steps change stored metadata in one transaction: `--apply` of `os migrate meta --stored`,
 `os migrate protocol`, `os migrate packageless-overlays`, `os migrate
-security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource these steps
-are refused, and the stored rows stay as they are. The report, without `--apply`, is correct. For a
-default declared by `host` and `port`, set `OS_DATABASE_URL` to the URL of that same database for the run.
-
-`os migrate organization-ownership --apply` has the same limit in the steps that save metadata, such as
-`authored-conversion` over permission sets made in Setup. A run that has none to save completes. One that has
-stops at that step with exit `1`, keeps the steps before it, and continues when you run it again.
+security-catalog-overlays` and `os migrate recorded-by`. On a declared default datasource the
+transaction is on that datasource, so a change that fails is undone there.
+One setup is still refused, with nothing changed: a rule, or `datasource` on an object, keeps
+some object in the primary database while the stored metadata is in the declared one.
 </Callout>
 
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
@@ -2023,6 +2022,25 @@ audit-metadata-bodies`, `os migrate audit-mail-bodies`, `os migrate audit-key-ma
 report no secret and no file. A read the command cannot avoid and that fails for any
 other reason still refuses and exits 1. Point `--database-url` at the deployment's
 database, or boot the deployment once first, to see what it holds.
+
+**Without build output, name the database or have a config.** The build output,
+`dist/objectstack.json`, names the database the project declares. Where it is missing and
+you name no database in `--database-url`, `OS_DATABASE_URL` or a `.env` file, a one-shot
+command (`os migrate`, `os secret`, `os user set-password` and the like) reads the database
+`objectstack.config.ts` declares. A config that declares none means the default local file.
+Two cases stop with exit 1, name what is missing and create no file, with `--apply` too:
+
+- The config does not load. Under `--json` the error is `host_config_unloadable` in most
+  commands. A command that needs the deployment's data key stops earlier, with its own
+  error, which names the config.
+- There is no config, and the default local file has no `sys_metadata` table
+  (`no_build_output` under `--json`).
+
+Run `os build` in the project root first, or name the database. In the second case
+`os migrate plan`, `os migrate apply`, `os plugin trust add` and `os plugin install` do not
+refuse, because the database may not exist yet. `os audit verify` ends both cases with
+exit 2. `os migrate meta --stored` also refuses beside a config that loads, when the
+database it opens has no `sys_metadata` table: see [its section](#os-migrate-meta---stored).
 
 **The first connection to a SQLite file can change its header.** SQLite keeps a file's
 journal mode in the file itself, and every ObjectStack connection switches a file still
@@ -3327,6 +3345,16 @@ os migrate meta --stored --apply --yes --json   # CI / scripts
 os migrate meta --stored --type view --type object   # Restrict to a type (repeatable)
 ```
 
+Run it in the project root, after `os build`: the build output, `dist/objectstack.json`,
+names the database the project declares. Without build output, the command reads the
+declaration from `objectstack.config.ts`. If you name no database and the one it opens has no
+`sys_metadata` table, it stops with exit 1 and names the missing build output and that
+database (`error: "no_build_output"` under `--json`). If the config does not load either, the
+error is `host_config_unloadable`. Run `os build`, or name the database in `--database-url` or
+`OS_DATABASE_URL`. The refused run creates no database file, with `--apply` too. A database
+you name is never refused for this: with no such table it is empty work and exit 0, with or
+without build output.
+
 It walks `active` and `draft` rows across every organization (archived rows are
 a record of what *was* and are never read), replays the same chain the read path
 does, and re-saves each changed body through the normal write path — so a
@@ -3724,6 +3752,7 @@ os g action escalate --object customer --flow customer_changed_flow  # Name the 
 os g object task -d lib/                      # Override target directory
 os g object task --dry-run                    # Preview without writing
 os g object task --package com.acme.leave     # Write into a syncable package
+os g package com.acme.leave --object request  # Start a syncable package: a manifest, an object, its list view and an app
 ```
 
 **Available types:**
@@ -3741,6 +3770,9 @@ os g object task --package com.acme.leave     # Write into a syncable package
 | `permission` | `src/security/` | `NAME.permission.ts` | `permissions` | Permission set: what a signed-in user may do with an object |
 | `dataset` | `src/datasets/` | `NAME.dataset.ts` | `datasets` | Analytics dataset: the dimensions and measures dashboard widgets bind to |
 | `form` | `src/forms/` | `NAME.form.ts` | `forms` | Data-entry form that creates a record of one object; its name is `OBJECT.NAME`, and its public link is off until you switch `sharing` on. With `--notify`, also `src/flows/NAME_notify.flow.ts` (collected as `flows`) |
+
+`os g package ID` writes no metadata item but a whole new package: see
+[Syncable packages](/docs/deployment/syncable-packages#start-a-package).
 
 <Callout type="info" title="Why generated files carry a type infix">
 Every scaffold is written as `NAME.TYPE.ts`, and the infix is read from the
@@ -3863,7 +3895,7 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
 | `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the seed data |
-| `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+| `os locate [log]` | Find the source file and line of a failed hook, action, job or flow script in a server log |
 
 #### `os run`
 
@@ -3916,7 +3948,7 @@ hook's condition did not hold).
 
 #### `os locate`
 
-A production log names a failed hook, action or job by the line of its built
+A production log names a failed hook, action, job or flow script by the line of its built
 text. For a `handler` from `logic/`, `os build` keeps a source map beside the
 artifact, in `dist/body-maps/`, and `os locate` reads the two:
 
@@ -4517,6 +4549,11 @@ URL, the user code, an error) is printed as one line of printable characters,
 with control characters shown escaped and the length capped; `--json` records
 carry the server's fields as they are.
 
+A server offers the device flow only when its auth configuration has
+[`plugins: { deviceAuthorization: true }`](/docs/permissions/authentication#cli-device-flow).
+It is off by default, also on `os dev`. On a server without it, `os login` says so
+and asks for your email and password in the terminal.
+
 ```bash
 os login
 os login --url https://api.example.com
@@ -4583,6 +4620,9 @@ $ echo $?
 The same applies when only one of the two is supplied, which is the usual shape
 of the mistake: a CI step whose `--password` secret interpolated and whose
 `--email` did not gets that record, not a `Password: ` prompt.
+
+In a terminal, a `--json` run against a server without the device flow is refused the
+same way, and the record's `error` names `--email` and `--password`.
 
 Without `--json`, `os login` still prompts on a pipe as before. What changed for
 that path is the ending: if stdin reaches end of input before a prompt is

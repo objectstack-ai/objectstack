@@ -16,6 +16,8 @@
  *   next one and appends it.
  * - Restore is a restore, never a create; a refusal says why, by label.
  * - Empty asks first, then reports how many it removed.
+ * - In a narrow panel both lists are cards with the same facts and the same Restore,
+ *   and the table is hidden (objectstack#47384).
  * - objectstack#39474 — with the SDK's `recycleBin.overview`, the page opens on
  *   every managed object's entries, newest first, with an Object column and
  *   each object's count beside it in the list; a restore there is under the
@@ -504,7 +506,8 @@ describe("Setup → Recycle bin: an action the object's required permission refu
   const pack = PACKS.en;
   const lead = (apiOperations?: string[]) =>
     grants({ crm_lead: { allowRead: true, manageRecycleBin: true, ...(apiOperations ? { apiOperations } : {}) } });
-  const restoreButtons = () => screen.queryAllByRole('button', { name: pack.recycleBin.page.restore });
+  const restoreButtons = () =>
+    within(screen.getByTestId('recycle-bin-entries')).queryAllByRole('button', { name: pack.recycleBin.page.restore });
 
   it.each([
     ['restore refused: no Restore, Empty stays', ['get', 'list', 'delete', 'purge'], 0, true],
@@ -539,6 +542,54 @@ describe("Setup → Recycle bin: an action the object's required permission refu
       expect(rows.map((row) => within(row).queryByRole('button', { name: pack.recycleBin.page.restore }) !== null)).toEqual([false, true]);
     } finally {
       delete (doors as { overview?: unknown }).overview;
+    }
+  });
+});
+
+describe('Setup → Recycle bin: cards in a narrow panel (objectstack#47384)', () => {
+  const pack = PACKS.zh;
+  const page = pack.recycleBin.page;
+
+  it('one object: a card per record, its facts by label, Restore last; the table is hidden while they show', async () => {
+    renderPage('zh', MANAGER, '?object=crm_lead');
+    const table = await screen.findByTestId('recycle-bin-entries');
+    expect(table).toHaveClass('hidden', '@xl:table');
+    const list = screen.getByTestId('recycle-bin-cards');
+    expect(list).toHaveClass('@xl:hidden');
+    const cards = within(list).getAllByTestId('recycle-bin-card');
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]).getByText('Lead 1')).toBeInTheDocument();
+    expect(within(cards[0]).getAllByRole('term').map((el) => el.textContent)).toEqual([
+      page.colDeletedBy, page.colDeletedAt, page.colKeptUntil,
+    ]);
+    await waitFor(() => expect(within(cards[0]).getAllByRole('definition')[0]).toHaveTextContent('Ada Admin'));
+    expect(cards[0].lastElementChild).toBe(within(cards[0]).getByRole('button', { name: page.restore }));
+    fireEvent.click(within(cards[0]).getByRole('button', { name: page.restore }));
+    await waitFor(() => expect(adapter.restoreRecycleBinEntry).toHaveBeenCalledWith('crm_lead', 'rb_1'));
+    await waitFor(() => expect(within(list).getAllByTestId('recycle-bin-card')).toHaveLength(1));
+  });
+
+  it('the overview: a card names its object too, and offers Restore only where the row does', async () => {
+    (doors as Record<string, unknown>).overview = vi.fn(async () => ({
+      counts: [{ object: 'crm_lead', count: bin.length }], entries: bin, hasMore: false,
+    }));
+    try {
+      renderPage('zh', MANAGER);
+      const table = await screen.findByTestId('recycle-bin-overview-entries');
+      expect(table).toHaveClass('hidden', '@xl:table');
+      const list = screen.getByTestId('recycle-bin-overview-cards');
+      expect(list).toHaveClass('@xl:hidden');
+      const cards = within(list).getAllByTestId('recycle-bin-card');
+      expect(within(cards[0]).getAllByRole('term').map((el) => el.textContent)).toEqual([
+        page.colObject, page.colDeletedBy, page.colDeletedAt, page.colKeptUntil,
+      ]);
+      expect(within(cards[0]).getAllByRole('definition')[0]).toHaveTextContent('Lead');
+      const offered = (rows: HTMLElement[]) => rows.map((row) => within(row).queryByRole('button', { name: page.restore }) !== null);
+      expect(offered(cards)).toEqual(offered(within(table).getAllByTestId('recycle-bin-overview-entry')));
+      fireEvent.click(within(cards[1]).getByRole('button', { name: page.restore }));
+      await waitFor(() => expect(adapter.restoreRecycleBinEntry).toHaveBeenCalledWith('crm_lead', 'rb_2'));
+    } finally {
+      delete (doors as Record<string, unknown>).overview;
     }
   });
 });

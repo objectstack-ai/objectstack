@@ -40,7 +40,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService, slotLabelSourceOf } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
-import { backfillApprovalDisplayLabels } from './display-label-backfill.js';
+import { backfillApprovalDisplayLabels, type SlotLabelSource } from './display-label-backfill.js';
 import { backfillActionSlots } from './action-slot-backfill.js';
 import { slateLabelOf } from './display-labels.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -180,7 +180,7 @@ describe('#23889 — the boot-time display-label backfill', () => {
       step_label: 'Legal sign-off', object_name: 'crm_deal', record_id: 'D_done', acted_as_label: null,
     });
     expect(await row('sys_approval_action', 'a_vote')).toMatchObject({
-      step_label: 'Legal sign-off', object_name: 'crm_deal', record_id: 'D_done', acted_as_label: 'Alice',
+      step_label: 'Legal sign-off', object_name: 'crm_deal', record_id: 'D_done', acted_as: 'u_alice', acted_as_label: '',
     });
     expect(await row('sys_approval_action', 'a_thread')).toMatchObject({
       step_label: 'Manager Review', object_name: 'crm_deal', record_id: 'D_open', acted_as_label: 'position:legal',
@@ -222,9 +222,14 @@ describe('#23889 — the boot-time display-label backfill', () => {
     // (two pending slates) and one action page.
     const source = slotLabelSourceOf(svc);
     const asked: string[][] = [];
-    const counting = { slotLabels: (slots: readonly string[]) => { asked.push([...slots]); return source.slotLabels(slots); } };
+    const askedActions: Array<string | null>[] = [];
+    const counting: SlotLabelSource = {
+      slotLabels: (slots) => { asked.push([...slots]); return source.slotLabels(slots); },
+      actedAsLabels: (actions) => { askedActions.push(actions.map((a) => a.actedAs)); return source.actedAsLabels(actions); },
+    };
     const out = await backfillApprovalDisplayLabels(engine as any, counting);
-    expect(asked).toEqual([['u_alice', 'position:legal', 'u_mail'], ['position:legal']]);
+    expect(asked).toEqual([['u_alice', 'position:legal', 'u_mail']]);
+    expect(askedActions).toEqual([['position:legal']]);
     expect(out.requestsFilled).toBe(3);
     expect((await row('sys_approval_request', 'areq_open2')).pending_approver_labels).toBe('Mia Mail');
 
@@ -235,6 +240,27 @@ describe('#23889 — the boot-time display-label backfill', () => {
     expect(await row('sys_approval_action', 'a_orphan')).toMatchObject({
       step_label: 'Final Check', object_name: null, record_id: null, acted_as_label: null,
     });
+    expect(await backfillApprovalDisplayLabels(engine as any, slotLabelSourceOf(svc)))
+      .toEqual({ requestsFilled: 0, actionsFilled: 0 });
+  });
+
+  it('(c2) a row an earlier release labelled with the actor\'s own name keeps it; an unlabelled one is marked once', async () => {
+    await engine.update('sys_approval_action', { id: 'a_vote', acted_as_label: 'Alice' }, { context: SYSTEM } as any);
+    // The actor's own slot, spelled as their email, on a request that is gone:
+    // its null pointer keeps the row in the walk at every boot.
+    await engine.insert('sys_approval_action', legacyAction('a_own_email', 'areq_gone', {
+      action: 'approve', actor_id: 'u_mail', acted_as: 'mail@example.com',
+    }), { context: SYSTEM } as any);
+    // Someone else's slot.
+    await engine.insert('sys_approval_action', legacyAction('a_for_other', 'areq_done', {
+      action: 'approve', actor_id: 'u_mail', acted_as: 'u_alice',
+    }), { context: SYSTEM } as any);
+    await boot(engine);
+    expect((await row('sys_approval_action', 'a_vote')).acted_as_label).toBe('Alice');
+    expect((await row('sys_approval_action', 'a_own_email')).acted_as_label).toBe('');
+    expect((await row('sys_approval_action', 'a_for_other')).acted_as_label).toBe('Alice');
+
+    const svc = new ApprovalService({ engine: engine as any, logger: quiet as any });
     expect(await backfillApprovalDisplayLabels(engine as any, slotLabelSourceOf(svc)))
       .toEqual({ requestsFilled: 0, actionsFilled: 0 });
   });
@@ -253,15 +279,18 @@ describe('#23889 — the boot-time display-label backfill', () => {
     expect(slateLabelOf(await labels.slotLabels(['u_alice', 'position:legal']))).toBeNull();
     expect(warn.filter((m) => m.includes('could not be read'))).toHaveLength(2);
 
+    await engine.insert('sys_approval_action', legacyAction('a_for_other', 'areq_done', {
+      action: 'approve', actor_id: 'u_mail', acted_as: 'u_alice',
+    }), { context: SYSTEM } as any);
     await backfillApprovalDisplayLabels(engine as any, labels);
     expect((await row('sys_approval_request', 'areq_open')).pending_approver_labels).toBeNull();
-    expect((await row('sys_approval_action', 'a_vote')).acted_as_label).toBeNull();
+    expect((await row('sys_approval_action', 'a_for_other')).acted_as_label).toBeNull();
     expect((await row('sys_approval_action', 'a_thread')).acted_as_label).toBe('position:legal');
 
     const healthy = new ApprovalService({ engine: engine as any, logger: quiet as any });
     await backfillApprovalDisplayLabels(engine as any, slotLabelSourceOf(healthy));
     expect((await row('sys_approval_request', 'areq_open')).pending_approver_labels).toBe('Alice, position:legal');
-    expect((await row('sys_approval_action', 'a_vote')).acted_as_label).toBe('Alice');
+    expect((await row('sys_approval_action', 'a_for_other')).acted_as_label).toBe('Alice');
   });
 
   it('(e) the action-slot backfill labels every acted_as it writes', async () => {
@@ -279,7 +308,7 @@ describe('#23889 — the boot-time display-label backfill', () => {
       actor_id: null, acted_as: 'mail@example.com', acted_as_label: 'Mia Mail',
     });
     expect(await row('sys_approval_action', 'a_slot_vote')).toMatchObject({
-      acted_as: 'u_alice', acted_as_label: 'Alice',
+      acted_as: 'u_alice', acted_as_label: '',
     });
   });
 
@@ -356,7 +385,8 @@ describe('#23889 — the boot-time display-label backfill', () => {
     // The labeller is asked once the request page has been read and before any
     // of its rows is written — the window. The live writes land there, as the
     // sweep's do: plain system writes that stamp now.
-    const racing = {
+    const racing: SlotLabelSource = {
+      actedAsLabels: (actions) => source.actedAsLabels(actions),
       slotLabels: async (slots: readonly string[]) => {
         if (!left) {
           await engine.update('sys_approval_request', {

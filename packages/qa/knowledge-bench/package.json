@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/knowledge-bench",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "license": "Apache-2.0",
   "description": "Knowledge retrieval benchmark: a fixed Chinese and English corpus, indexed through the platform's knowledge service and libSQL store, every question asked in the vector, keyword and hybrid modes and scored hit@3. The embedder is the operator's (OS_AI_EMBEDDER_*); with none the reading is 'not measured', never 0. Runs on its own, apart from the scenario-card builds. Not published.",

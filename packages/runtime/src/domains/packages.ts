@@ -187,7 +187,7 @@ import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTA
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
 import { announceMovedPositions, type MoveInAnswer } from './package-move-in-announce.js';
-import { answerPackageSummaries } from './package-summary-read.js';
+import { answerPackageSummaries, type ListedPackageRow, type StampServedVerdicts } from './package-summary-read.js';
 import {
     declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections, readDeclaredManifestKeys,
 } from '../package-export-content.js';
@@ -2319,6 +2319,16 @@ function withUnloadedVerdicts<T extends { manifest?: { id?: unknown } }>(engine:
     return { ...withServedVerdicts(engineWithUnloadedPackage(engine, id, record), row), writable: false, disableable: false };
 }
 
+/** The packages the list and its summary serve (#46620, #46686): the registry's, then the stored ones it has not loaded, each with its verdicts' stamp. */
+async function listedPackages(deps: DomainHandlerDeps, context: HttpProtocolContext, registry: any): Promise<ListedPackageRow[]> {
+    const stored = await readStoredPackages(deps, context, (store) => typeof store.list === 'function' ? store.list() : undefined);
+    const unloaded = (stored ?? []).flatMap((row) => {
+        const record = registry.getPackage(row.id) === undefined ? unloadedPackageRecord(row) : undefined;
+        return record ? [{ record, stamp: ((engine, served) => withUnloadedVerdicts(engine, row.id, record, served)) as StampServedVerdicts }] : [];
+    });
+    return [...registry.getAllPackages().map((record: any) => ({ record, stamp: withServedVerdicts })), ...unloaded];
+}
+
 /**
  * What `?version=` on `GET /packages/:id` asked for (#17416).
  *
@@ -2775,27 +2785,21 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 }
                 query[name] = raw[0];
             }
-            // [#46620] …and the packages that are stored and not loaded yet, so
+            // [#46620] The packages that are stored and not loaded yet included, so
             // this door, the detail door and the delete door agree on what is here.
-            const unloaded = new Map<unknown, string>();
-            for (const row of await readStoredPackages(deps, _context, (store) =>
-                typeof store.list === 'function' ? store.list() : undefined) ?? []) {
-                const record = registry.getPackage(row.id) === undefined ? unloadedPackageRecord(row) : undefined;
-                if (record) unloaded.set(record, row.id);
-            }
-            let packages = [...registry.getAllPackages(), ...unloaded.keys()];
+            let packages = await listedPackages(deps, _context, registry);
             // Apply optional filters
             if (query?.status) {
-                packages = packages.filter((p: any) => p.status === query.status);
+                packages = packages.filter((p) => p.record.status === query.status);
             }
             if (query?.type) {
-                packages = packages.filter((p: any) => p.manifest?.type === query.type);
+                packages = packages.filter((p) => p.record.manifest?.type === query.type);
             }
             // Absent is absent: `undefined` means NO filter and every row
             // stays, which is what this door served before this card and what
             // `.optional()` with no `.default()` declares.
             if (enabled.value !== undefined) {
-                packages = packages.filter((p: any) => packageCountsAsEnabled(p) === enabled.value);
+                packages = packages.filter((p) => packageCountsAsEnabled(p.record) === enabled.value);
             }
             // [#14375] Every row carries the server's own writability verdict
             // (see `withWritableVerdict`) — copies, so the registry records the
@@ -2815,13 +2819,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#40333] `uninstallable` likewise (`withServedVerdicts`).
             const answer = await packageAnswerFor(deps, _context);
             const rows: any[] = [];
-            for (const p of packages) {
-                const row = await answer(toPackageResponse(p) as any);
-                const unloadedId = unloaded.get(p);
-                rows.push(unloadedId === undefined
-                    ? withServedVerdicts(qlService, row)
-                    : withUnloadedVerdicts(qlService, unloadedId, p as { manifest: any }, row as any));
-            }
+            for (const p of packages) rows.push(p.stamp(qlService, await answer(toPackageResponse(p.record) as any)));
             // [#16781] `hasMore` is REQUIRED by
             // `ListInstalledPackagesResponseSchema` and this door did not send
             // it, so the payload it served could not parse through its own
@@ -4350,7 +4348,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (unknownQuery !== undefined) {
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
-            return answerPackageSummaries(deps, qlService, registry, _context, withServedVerdicts);
+            return answerPackageSummaries(deps, qlService, await listedPackages(deps, _context, registry), _context);
         }
 
         // GET /packages/:id/export → assemble a portable manifest from

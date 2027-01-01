@@ -1179,6 +1179,10 @@ const pt = {
         columnEveryTable: "Cada tabela selecionada precisa ter esta coluna.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Escolha primeiro um objeto.",
+      fieldsMissing: "Este objeto não tem estes campos: {{fields}}. Altere a condição antes de salvar.",
+    },
     sharingRule: {
       record_unit: "Unidade de negócios do registro",
       record_unit_and_below: "Unidade de negócios do registro e subordinadas",
@@ -1203,6 +1207,11 @@ const pt = {
         decides: "Quem pode editar \"{{field}}\" decide quem vê o registro.",
         editRights: "Ver as permissões de edição deste campo nos conjuntos de permissões",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Os fluxos de aprovação são criados no App Studio.",
+      assignmentRule: "As regras de atribuição que vêm com os aplicativos são criadas no App Studio.",
     },
   },
 };

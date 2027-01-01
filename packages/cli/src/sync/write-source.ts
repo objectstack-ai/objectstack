@@ -299,7 +299,7 @@ function withFolder({ ts }: SourceReader, text: string, folder: SyncedFolder): s
   return `${text.slice(0, afterImports)}\nimport * as ${folder} from './${folder}/index.js';${text.slice(afterImports, last.end)},\n  ${folder}: ${list}(${folder}),${text.slice(afterLast)}`;
 }
 
-const words = (name: string): string => name.split(/[_-]/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
+const words = (name: string): string => name.split(/[._-]/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('');
 
 const exportNameOf = (doc: Document): string => rowOf(doc.type).exportName(words(doc.name));
 

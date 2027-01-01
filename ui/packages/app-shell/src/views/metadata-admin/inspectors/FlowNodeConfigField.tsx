@@ -49,8 +49,10 @@ import {
   valueEnvelopeRefusal,
   writeValueEnvelope,
 } from './flow-value-envelope.js';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { FlowStringListField } from './FlowStringListField.js';
 import { FlowRecipientsField } from './FlowRecipientsField.js';
+import { FlowScriptBodyField } from './FlowScriptBodyField.js';
 import { decisionEdgeBranches, FlowObjectListField } from './FlowObjectListField.js';
 import { unpairedDecisionEdges } from './flow-decision-edges.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
@@ -79,6 +81,9 @@ import { findUnknownRefs, scopeRoots, describeUnknownRefs } from './flow-ref-che
  * who needs one still has the raw CEL escape hatch.
  */
 const FLOW_TRIGGER_CONTEXT_SUBJECTS: ReadonlyArray<{ value: string; label?: string }> = [];
+
+/** The channels the platform delivers to; a deployment's own channel is typed by its id. */
+const NOTIFY_CHANNELS: readonly string[] = ['inbox', 'email', 'push', 'sms'];
 
 /**
  * The field-value maps whose KEYS are fields of the node's own target object
@@ -771,6 +776,9 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
   const conditionHeld = useServerHoldAt(conditionVerdictPath, conditionVerdictPath ? expressionSource(value) : '');
   const conditionRefusals = asConditionBuilder ? [] : conditionHeld;
 
+  const { t: tPack } = useObjectTranslation();
+  const channelText = (channel: string) => tPack(`notificationChannels.${channel}`, { defaultValue: channel });
+
   const secretId = React.useId();
   const variableNameId = React.useId();
   const control = (() => {
@@ -799,6 +807,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           subjects={{
             fieldPrefix: triggerScope.fieldPrefix,
             includePrevious: triggerScope.includePrevious,
+            offersChange: triggerScope.offersChange,
             context: FLOW_TRIGGER_CONTEXT_SUBJECTS,
           }}
           // objectui#11789 — one verdict: the scope note this field renders
@@ -897,7 +906,8 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           map
         );
       }
-      case 'stringList':
+      case 'stringList': {
+        const isChannels = context?.node?.type === 'notify' && field.path.join('.') === 'config.channels';
         return (
           <FlowStringListField
             label={field.label}
@@ -909,8 +919,13 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
             itemLabel={t('engine.inspector.flowNode.list.item', locale)}
             removeLabel={t('engine.inspector.flowNode.list.remove', locale)}
             emptyLabel={t('engine.inspector.flowNode.list.empty', locale)}
+            // objectstack#47367 — a channel reads by its name in the console's
+            // language, the words the notification settings page uses.
+            itemText={isChannels ? channelText : undefined}
+            suggestions={isChannels ? NOTIFY_CHANNELS : undefined}
           />
         );
+      }
       case 'recipients':
         return (
           <FlowRecipientsField
@@ -922,6 +937,17 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
             context={context}
             scopeGroups={scopeGroups}
             required={required}
+          />
+        );
+      case 'scriptBody':
+        return (
+          <FlowScriptBodyField
+            label={field.label}
+            value={value}
+            onCommit={(v) => onCommit(v)}
+            placeholder={field.placeholder}
+            disabled={disabled}
+            locale={locale}
           />
         );
       case 'numberList':

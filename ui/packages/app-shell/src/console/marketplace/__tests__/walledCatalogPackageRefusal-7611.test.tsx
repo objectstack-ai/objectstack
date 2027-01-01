@@ -181,6 +181,8 @@ async function boot(next: Runtime) {
       // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
       // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
       const { progressId: _progressId, ...sent } = init?.body ? JSON.parse(init.body) : {};
+      // objectstack#47392 — the page's own dry run (pinned in installRefusal-47392) installs nothing.
+      if (sent.dryRun) return json(200, { success: true, data: {} });
       if (method !== 'GET') writes.push({ method, path, body: init?.body ? sent : undefined });
       if (path === '/api/v1/runtime/config') {
         return json(200, {
@@ -209,6 +211,17 @@ async function boot(next: Runtime) {
   );
   await initRuntimeConfig();
   writes = [];
+}
+
+/**
+ * A refused install says in the page's words who may do it; the door's reason
+ * is one press away, whole (objectstack#47392).
+ */
+async function expectInstallReasonBehindDisclosure(posture: Posture) {
+  expect(await screen.findByText('«marketplace.install.refused.forbidden»')).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain('tenancy posture');
+  fireEvent.click(screen.getByTestId('install-refusal-more'));
+  expect(screen.getByTestId('install-refusal-cause')).toHaveTextContent(refusalMessage('Installing', posture));
 }
 
 /**
@@ -246,7 +259,7 @@ describe.each<Posture>(['group', 'isolated'])(
       // objectstack#30325 — Install opens the confirm; its Install installs.
       fireEvent.click(await screen.findByTestId('install-preview-confirm'));
 
-      await expectReasonShown('Installing', posture);
+      await expectInstallReasonBehindDisclosure(posture);
       expect(writes).toEqual([{ method: 'POST', path: INSTALL_PATH, body: { packageId: PKG, earlierSampleData: 'ask' } }]);
       expect(screen.queryByText('«marketplace.install.localSuccess»')).not.toBeInTheDocument();
       expect(screen.queryByText('«marketplace.install.localLoadsAtRestart»')).not.toBeInTheDocument();
@@ -260,7 +273,7 @@ describe.each<Posture>(['group', 'isolated'])(
       fireEvent.click(await screen.findByRole('button', { name: '«marketplace.install.updateTo»' }));
       fireEvent.click(await screen.findByTestId('install-preview-confirm'));
 
-      await expectReasonShown('Installing', posture);
+      await expectInstallReasonBehindDisclosure(posture);
       expect(writes).toEqual([{ method: 'POST', path: INSTALL_PATH, body: { packageId: PKG } }]);
       expect(screen.queryByText('«marketplace.install.localSuccess»')).not.toBeInTheDocument();
     });
@@ -282,7 +295,7 @@ describe.each<Posture>(['group', 'isolated'])(
       render(<MarketplacePage />);
       fireEvent.click(await screen.findByRole('button', { name: '«marketplace.org.install»' }));
 
-      await expectReasonShown('Installing', posture);
+      await expectInstallReasonBehindDisclosure(posture);
       expect(writes).toEqual([{ method: 'POST', path: INSTALL_PATH, body: { packageId: PKG, versionId: 'latest' } }]);
       expect(screen.queryByText('«marketplace.org.installed»')).not.toBeInTheDocument();
       await act(async () => {});
@@ -298,12 +311,12 @@ describe('CONTROL: the bare forms are detectable on this harness (objectui#7611)
    */
   it('a 403 with no message in its body shows a bare form, which the pins above would refuse', async () => {
     await boot({
-      installed: [],
+      installed: [INSTALLED_OLDER],
       refusal: () => json(403, { success: false, error: { code: 'FORBIDDEN' } }, 'Forbidden'),
     });
     render(<MarketplacePackagePage />);
-    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.install»' }));
-    fireEvent.click(await screen.findByTestId('install-preview-confirm'));
+    fireEvent.keyDown(await screen.findByRole('button', { name: '«marketplace.detail.moreOptions»' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: '«marketplace.detail.uninstallFromRuntime»' }));
 
     await waitFor(() => expect(writes).toHaveLength(1));
     await waitFor(() => {

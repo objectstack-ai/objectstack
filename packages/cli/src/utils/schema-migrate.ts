@@ -89,6 +89,7 @@ import {
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
 import { platformDataDirectory } from './platform-data-directory.js';
+import { bootOverProjectDatabase, type UnbuiltProjectOption } from './unbuilt-stored-metadata.js';
 import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
 export type { PendingSchemaWork };
@@ -1182,9 +1183,8 @@ export const SKIPPED_SCHEMA_SYNC_NOTE =
   + 'declares and the database lacks is neither listed nor created here; on this transport the serving boot '
   + '(os serve / os start) creates it.';
 
-/** Boot the schema stack. Caller MUST call `shutdown()` when done. */
-export async function bootSchemaStack(
-  opts: {
+/** What {@link bootSchemaStack} takes. */
+export interface SchemaStackBoot extends UnbuiltProjectOption {
     /**
      * `true` when this run's stdout belongs to a machine-readable payload
      * (`--json`) — the boot then sends everything the kernel and its plugins
@@ -1238,8 +1238,12 @@ export async function bootSchemaStack(
      * organization-ownership --apply`, whose column drops are that set's drift
      * and whose security catalog is the one the deployment serves.
      *
-     * Off by default and opted into at the call site rather than deduced here:
-     * the DATA subcommands declare their own, narrower set through
+     * [#47322] Set at the call site, with one exception. In a project without
+     * build output, on a database nobody named, `bootOverProjectDatabase`
+     * (`./unbuilt-stored-metadata.ts`) sets it for the caller when the config
+     * routes objects to a datasource of its own, or when the caller passes
+     * {@link UnbuiltProjectOption.readsAppObjects}. A boot with build output
+     * never deduces it: the DATA subcommands declare their own, narrower set through
      * `buildDataMigrationPlugins`, and a capability that appears because of a
      * default nobody wrote down is invisible at every call site (AGENTS.md →
      * Route & surface ownership §2).
@@ -1487,8 +1491,21 @@ export async function bootSchemaStack(
      * examined none of its tables.
      */
     composeDeclaredDatasources?: boolean;
-  },
-): Promise<SchemaStack> {
+}
+
+/**
+ * Boot the schema stack. Caller MUST call `shutdown()` when done.
+ *
+ * [#47322] In a project without build output, on a database nobody named, it
+ * first asks which database the project declares: `./unbuilt-stored-metadata.ts`,
+ * for every caller that does not opt out of it by {@link UnbuiltProjectOption.unbuiltProject}.
+ */
+export async function bootSchemaStack(opts: SchemaStackBoot): Promise<SchemaStack> {
+  loadProjectEnvFiles(opts.projectRoot ?? process.cwd(), { dev: opts.serveFlags?.dev === true });
+  return bootOverProjectDatabase(opts, bootStack);
+}
+
+async function bootStack(opts: SchemaStackBoot): Promise<SchemaStack> {
   // Taken BEFORE the first line the boot can print. `createStandaloneStack`
   // announces a missing compiled artifact on `console.log` before any plugin
   // is constructed, so a reservation installed one statement later already
@@ -1896,7 +1913,12 @@ export async function bootSchemaStack(
       // [#41874] `sys_packages` is outside every driver's object set, so its
       // text collation is read here, on the primary it lives on, by the same
       // read the driver gives its own tables. Report-only, like theirs.
-      const knex = packageStorage && driver ? (driver as { getKnex?: () => unknown }).getKnex?.() : undefined;
+      // [#47325] MySQL's question alone, so only a MySQL driver is asked for its
+      // Knex instance: the Turso REMOTE face has the method and refuses it.
+      const { dialectOfDriver } = await import('@objectstack/metadata-core');
+      const knex = packageStorage && driver && dialectOfDriver(driver as Parameters<typeof dialectOfDriver>[0]) === 'mysql'
+        ? (driver as { getKnex?: () => unknown }).getKnex?.()
+        : undefined;
       if (packageStorage && driver && knex) {
         const { detectTextCollationDriftEntries } = await import('@objectstack/driver-sql');
         for (const entry of await detectTextCollationDriftEntries(knex as any, [packageStorage.table])) {

@@ -135,6 +135,17 @@
  * reaches `packages[i].manifest` from the definition root itself, which runs
  * first; a body has no `manifest` key for it to read again.
  *
+ * Four entries read across packages from the definition root
+ * ({@link CROSS_PACKAGE_ENTRIES}: a child's layout keys move beside a parent a
+ * sister package defines), and each has to find every body as ALL the entries
+ * before it leave it, the other three included: a former `relatedList:
+ * 'primary'` gives a parent a field group, whose list the page draws first,
+ * and the grid keys and the title land on that group. Where the artifact
+ * carries several bodies, the one walk is therefore cut before each of them:
+ * a stretch runs over the root, then over every body, and only then does the
+ * next one start. The stretches are the registry's list, cut, so the root and
+ * each body meet every entry once and in the registry's order.
+ *
  * The window is the ARTIFACT's — decided once from the definition's own
  * `engines.protocol` — and a body's own `engines.protocol` is not read. The
  * floor stands in for when the artifact was built (see above), and one
@@ -652,15 +663,19 @@ export function applyArtifactForwardConversions<T>(
   }
 
   const notices: ArtifactConversionNotice[] = [];
+  const report = (notice: ArtifactConversionNotice): void => {
+    notices.push(notice);
+    options.onNotice?.(notice);
+  };
   // ONE walk — the registry's whole chain, under the one window decided above —
   // run over every root this definition carries: its own collections first,
   // then each `packages[i].manifest` body (see "Reach" in the module doc). A
   // body's notice is located under its package, so a boot log names the body.
-  const replay = (root: Record<string, unknown>, at: string): Record<string, unknown> => {
+  const replay = (
+    root: Record<string, unknown>, at: string, sink: (notice: ArtifactConversionNotice) => void, held: readonly string[] = [],
+  ): Record<string, unknown> => {
     const surface = (n: ArtifactConversionNotice): void => {
-      const notice = at === '' ? n : locateUnder(n, at);
-      notices.push(notice);
-      options.onNotice?.(notice);
+      sink(at === '' ? n : locateUnder(n, at));
     };
     // What this root's replay of the form move deleted, and which form tails
     // its translation companion left behind: both read off the entries' own
@@ -669,20 +684,36 @@ export function applyArtifactForwardConversions<T>(
     const tailsLeftAt = new Set<string>();
     const converted = applyConversions(root, {
       includeRetired: true,
-      excludeConversionIds: holdsViewForms(root) ? excludeConversionIds : [...excludeConversionIds, FORM_MOVE_ID],
+      excludeConversionIds: [...excludeConversionIds, ...held, ...(holdsViewForms(root) ? [] : [FORM_MOVE_ID])],
       onNotice: (n) => {
         if (n.conversionId === FORM_MOVE_ID && n.to === REMOVED) deletedAt.push(n.path);
         surface(n);
       },
-      onTodo: (t) => {
-        if (t.conversionId === FORM_TAILS_ID) tailsLeftAt.add(t.path);
-      },
+      // A TODO sink also lists every refused shape, so only the stretch that has the companion takes one.
+      ...(held.includes(FORM_TAILS_ID) ? {} : {
+        onTodo: (t: { conversionId: string; path: string }) => {
+          if (t.conversionId === FORM_TAILS_ID) tailsLeftAt.add(t.path);
+        },
+      }),
     });
     return deleteTailsOfDeletedForms(root, converted, deletedAt, tailsLeftAt, surface);
   };
-  const converted = replayPackageBodies(replay(definition as Record<string, unknown>, ''), replay) as T;
+  let converted = definition as Record<string, unknown>;
+  if (holdsSeveralBodies(converted)) {
+    // The notices keep their order, the definition's own first and then each
+    // body's, whichever stretch gave them.
+    const ofRoot: ArtifactConversionNotice[] = [];
+    const ofBody = (converted.packages as unknown[]).map((): ArtifactConversionNotice[] => []);
+    for (const held of HELD_BY_STRETCH) {
+      const root = replay(converted, '', (notice) => ofRoot.push(notice), held);
+      converted = replayPackageBodies(root, (body, at, i) => replay(body, at, (notice) => ofBody[i]!.push(notice), held));
+    }
+    [ofRoot, ...ofBody].flat().forEach(report);
+  } else {
+    converted = replayPackageBodies(replay(converted, '', report), (body, at) => replay(body, at, report));
+  }
 
-  return { definition: converted, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements };
+  return { definition: converted as T, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -700,14 +731,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function replayPackageBodies(
   definition: Record<string, unknown>,
-  replay: (root: Record<string, unknown>, at: string) => Record<string, unknown>,
+  replay: (root: Record<string, unknown>, at: string, index: number) => Record<string, unknown>,
 ): Record<string, unknown> {
   const packages = definition.packages;
   if (!Array.isArray(packages)) return definition;
   let touched = false;
   const next = packages.map((entry: unknown, i: number) => {
     if (!isRecord(entry) || !isRecord(entry.manifest)) return entry;
-    const body = replay(entry.manifest, `packages[${i}].manifest`);
+    const body = replay(entry.manifest, `packages[${i}].manifest`, i);
     if (body === entry.manifest) return entry;
     touched = true;
     return { ...entry, manifest: body };
@@ -729,6 +760,34 @@ function locateUnder(notice: ArtifactConversionNotice, at: string): ArtifactConv
     message: notice.message.replace(` at ${notice.path}: `, () => ` at ${path}: `),
   };
 }
+
+/** Does this definition carry more than one package body, so that an entry can read across them? */
+function holdsSeveralBodies(definition: Record<string, unknown>): boolean {
+  return Array.isArray(definition.packages)
+    && definition.packages.filter((entry: unknown) => isRecord(entry) && isRecord(entry.manifest)).length > 1;
+}
+
+/** The entries that read across packages from the definition root (see "Reach"). */
+const CROSS_PACKAGE_ENTRIES: ReadonlySet<string> = new Set([
+  'field-related-list-placement-removed',
+  'field-related-list-columns-to-parent',
+  'field-inline-grid-keys-to-placing-group',
+  'field-title-keys-to-parent',
+]);
+
+/**
+ * The registry's list cut before each of {@link CROSS_PACKAGE_ENTRIES}, as the
+ * ids each stretch holds back: every entry is in exactly one stretch, so an
+ * entry the registry gains needs no line here.
+ */
+const HELD_BY_STRETCH: ReadonlyArray<readonly string[]> = (() => {
+  const stretches: string[][] = [[]];
+  for (const { id } of ALL_CONVERSIONS) {
+    if (CROSS_PACKAGE_ENTRIES.has(id)) stretches.push([]);
+    stretches[stretches.length - 1]!.push(id);
+  }
+  return stretches.map((own) => ALL_CONVERSIONS.map((c) => c.id).filter((id) => !own.includes(id)));
+})();
 
 /** The major-19 form move and its translation companion (ADR-0159 D7, D8). */
 const FORM_MOVE_ID = 'view-forms-to-form-items';

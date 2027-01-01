@@ -129,7 +129,7 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   'detail.fieldChangeLabel': 'Activity field-change line label — the field hole and a separator, no prose; zh-Hans, zh-Hant and ja set a fullwidth colon, fr its space-before-colon, ko/ru/ar keep `:` as their punctuation (objectstack#36290).',
   'objectActions.bulkDeleteRefusedNamed': 'Bulk delete refusal line — the record-names hole, a separator and the server\'s reason hole, no prose; zh-Hans, zh-Hant and ja set a fullwidth colon, fr its space-before-colon, ko/ru/ar keep `:` as their punctuation (objectstack#37758).',
   'chatbot.questionCard.answerLine': 'Question card answer line — the header hole, a separator and the answer hole, no prose; zh-Hans, zh-Hant and ja set a fullwidth colon, fr its space-before-colon, ko/ru/ar keep `:` as their punctuation.',
-  'console.firstRunChecklist.pill.count': 'Sidebar 「Get started」 pill count — the done and total holes joined by a slash, a format string with no word to translate (objectstack#36739).',
+  'console.firstRunChecklist.pill.count': 'Sidebar 「Initial setup」 pill count — the done and total holes joined by a slash, a format string with no word to translate (objectstack#36739).',
   'console.changeOwner.failure': 'Change Owner report row — the row id and the server\'s own sentence joined by a colon, a format string with no word to translate; zh-Hans and fr use their own colon (objectstack#35403).',
   'console.moveCompany.fromTo': 'Move to another company, the line of one group — the old and the new company\'s name joined by an arrow, two holes and a sign; ar turns the arrow round (objectstack#44086).',
   'setupAccess.members.add.failedLine': 'Members tab, one person who was not added — the name and the server\'s own sentence joined by a colon, a format string with no word to translate; zh-Hans, zh-Hant, ja and fr use their own colon (objectstack#44832).',
@@ -138,6 +138,8 @@ const LEGITIMATE_IDENTITIES: Record<string, string> = {
   'setupAccess.permissionSets.adj.cell.wholeField': '{{obj}} · {{field}} — an object and one of its fields, two holes and a middle dot (objectstack#44832).',
   'grid.import.scopeEntry': 'Import Wizard scope entry — the column label and the row\'s cell in quotes, a format string with no word to translate; de, es, fr, ja, ru and ar use their own quotes, zh-Hans, zh-Hant and ko keep the straight quotes their `grid.import.*` lines use (objectstack#36794).',
   'console.changeOwner.cascadeOption': 'Change Owner cascade tick — the related object and its reference field, the field in parentheses, a format string with no word to translate; zh-Hans, zh-Hant and ja use fullwidth parentheses (objectstack#35315).',
+  'objectActions.deleteClearsEntry': 'Delete question entry — an object and its reference field, the field in parentheses, a format string with no word to translate; zh-Hans, zh-Hant and ja use fullwidth parentheses, ko sets no space before them (objectstack#47369).',
+  'objectActions.deleteClearsEntryCounted': 'The same entry with its record count after a colon, no word to translate; zh-Hans, zh-Hant, ja and ko add their counter word (objectstack#47369).',
 
   // Loanwords these packs have adopted as their OWN vocabulary (checked against
   // their neighbours: zh writes `Logo 链接` / `Logo 已上传…`, ru writes `Email подтверждён`).

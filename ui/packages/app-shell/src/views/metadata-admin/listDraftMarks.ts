@@ -37,11 +37,17 @@
  * the same app's — a base and its `.custom` pair are one app, since an edit
  * to a code-shipped item is drafted into the pair (`appPackageOf`); where
  * both name a bundle member, the same member.
+ *
+ * ## A draft that no row is there for
+ *
+ * objectstack#47294 — the list read answers published items only, so an item
+ * that was saved as a draft and never published is on the ledger alone. It is
+ * a row too ({@link ListDrafts.unlisted}), drawn from its draft's body.
  */
 
 import * as React from 'react';
 import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
-import { readDraftChanges, type DraftChange, type MetadataClient } from '@object-ui/data-objectstack';
+import { extractDraftBody, readDraftChanges, type DraftChange, type MetadataClient } from '@object-ui/data-objectstack';
 import { appPackageOf } from '../../preview/usePendingDrafts.js';
 import { isAgentDraftSurface } from '../studio-design/StudioDraftMark.js';
 
@@ -86,39 +92,85 @@ export function draftEntryOf<E extends ListDraftEntry>(entries: readonly E[], ty
   );
 }
 
-interface JudgedEntry extends ListDraftEntry {
+/** A ledger row of the list's type, with what its own draft read answered. */
+export interface JudgedDraft extends ListDraftEntry {
   kind: ListDraftMarkKind;
+  /** When the draft was last saved, as the ledger says it. */
+  updatedAt?: string;
+  /** The draft's body, with its load-time findings; `null` when its read failed. */
+  body: Record<string, unknown> | null;
+  diagnostics?: unknown;
+}
+
+/** What the ledger says about one type's list. */
+export interface ListDrafts {
+  /** The row's mark; `null` for a row with no pending draft. */
+  markOf: (row: ListDraftRow) => ListDraftMarkKind | null;
+  /** The drafts of the type that none of `rows` is: never published (objectstack#47294). */
+  unlisted: (rows: readonly ListDraftRow[]) => JudgedDraft[];
+  /** `false` until the ledger has answered for this type, or could not be read. */
+  settled: boolean;
+}
+
+/** The entries that no listed row answers for — see the module docblock. */
+export function unlistedDrafts<E extends ListDraftEntry>(entries: readonly E[], type: string, rows: readonly ListDraftRow[]): E[] {
+  if (entries.length === 0) return [];
+  const named = new Set(entries.map((entry) => entry.name));
+  const listed = new Set<E>();
+  for (const row of rows) {
+    if (!named.has(row.name)) continue;
+    for (const entry of entries) if (draftEntryOf([entry], type, row)) listed.add(entry);
+  }
+  return entries.filter((entry) => !listed.has(entry));
+}
+
+/** The item a never-published draft's row draws: its body, under the ledger's own name, package and member. */
+export function unlistedDraftItem(draft: JudgedDraft, primaryKey: string, memberField: string | undefined): Record<string, unknown> {
+  return {
+    [primaryKey]: draft.name,
+    ...(memberField && draft.member ? { [memberField]: draft.member } : {}),
+    ...draft.body,
+    name: draft.name,
+    ...(draft.packageId ? { _packageId: draft.packageId } : {}),
+  };
 }
 
 /**
- * Each row's mark on `type`'s list; `null` for a row with no pending draft.
- * `refreshKey` re-reads the ledger with the list.
+ * The pending drafts of `type`'s list: each row's mark, and the drafts no row
+ * is there for. `refreshKey` re-reads the ledger with the list.
  */
 export function useListDraftMarks(
   client: MetadataClient,
   type: string,
   refreshKey: unknown,
-): (row: ListDraftRow) => ListDraftMarkKind | null {
-  const [judged, setJudged] = React.useState<{ type: string; entries: JudgedEntry[] } | null>(null);
+): ListDrafts {
+  const [judged, setJudged] = React.useState<{ type: string; entries: JudgedDraft[] } | null>(null);
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
-      let ofType: ListDraftEntry[];
+      let ofType: Array<ListDraftEntry & { updatedAt?: string | null }>;
       try {
         ofType = (await client.listDrafts()).filter((entry) => canonicalMetaUrlType(entry.type) === type);
       } catch {
         ofType = [];
       }
       const entries = await Promise.all(
-        ofType.map(async (entry): Promise<JudgedEntry> => {
+        ofType.map(async ({ updatedAt, ...entry }): Promise<JudgedDraft> => {
+          const header = { ...entry, ...(updatedAt ? { updatedAt } : {}) };
           try {
             const answer = await client.getDraft(type, entry.name, {
               ...(entry.packageId ? { packageId: entry.packageId } : {}),
               ...(entry.member ? { member: entry.member } : {}),
             });
-            return { ...entry, kind: draftMarkKindOf(readDraftChanges(answer)) };
+            const served = (answer as { item?: { _diagnostics?: unknown } | null } | null)?.item;
+            return {
+              ...header,
+              kind: draftMarkKindOf(readDraftChanges(answer)),
+              body: extractDraftBody(answer),
+              ...(served?._diagnostics ? { diagnostics: served._diagnostics } : {}),
+            };
           } catch {
-            return { ...entry, kind: 'human' };
+            return { ...header, kind: 'human', body: null };
           }
         }),
       );
@@ -129,8 +181,16 @@ export function useListDraftMarks(
     };
   }, [client, type, refreshKey]);
 
-  const entries = judged?.type === type ? judged.entries : NONE;
-  return (row: ListDraftRow) => draftEntryOf(entries, type, row)?.kind ?? null;
+  const settled = judged?.type === type;
+  const entries = settled ? judged.entries : NONE;
+  return React.useMemo(
+    () => ({
+      markOf: (row) => draftEntryOf(entries, type, row)?.kind ?? null,
+      unlisted: (rows) => unlistedDrafts(entries, type, rows),
+      settled,
+    }),
+    [entries, type, settled],
+  );
 }
 
-const NONE: readonly JudgedEntry[] = [];
+const NONE: readonly JudgedDraft[] = [];

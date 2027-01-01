@@ -60,6 +60,9 @@
  * bundle's, and the built-in system-field table's
  * (`BUILTIN_SYSTEM_FIELD_LABEL_LOCALES`), which the read applies with no
  * bundle at all. A request locale matches one of those or translates nothing.
+ * For an item whose package declares `i18n` they are more than that: the read
+ * serves it the declared languages only, while the bundle here also holds the
+ * package's translation in a platform language the project left out.
  *
  * It is the same comparison-based provenance the translator itself applies
  * (`scalarOverridesPackagedBase`, ADR-0029 D9.2a), run backwards, and its edge

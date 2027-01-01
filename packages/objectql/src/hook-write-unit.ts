@@ -55,6 +55,7 @@ import { runInSavepoint, savepointOnceWriting } from './open-transaction.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import type { WriteSavepoint } from './write-savepoint.js';
 import type { ObjectQL } from './engine.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 /** The events of a write: those a unit around the write surrounds. */
 const WRITE_EVENTS = [
@@ -82,8 +83,6 @@ interface MarkedUnit { transaction?: unknown; hookSavepoints?: boolean }
 
 /** The `ObjectQL` members the functions below read, each typed as the class member. */
 interface UnitHost {
-  readonly defaultDriver: ObjectQL['defaultDriver'];
-  readonly drivers: ObjectQL['drivers'];
   readonly facade: ObjectQL;
   getDriver: ObjectQL['getDriver'];
   readonly hooks: ObjectQL['hooks'];
@@ -213,10 +212,10 @@ export function refuseFieldAddedOutsideUnit(
 }
 
 /** Can the engine open a unit that covers a write to `object`? The body of `ObjectQL#canRequireTransaction`. */
-export function canOpenUnitFor(host: Pick<UnitHost, 'defaultDriver' | 'drivers' | 'getDriver'>, object: string): boolean {
-  const defaultDriver = host.defaultDriver ? host.drivers.get(host.defaultDriver) : undefined;
+export function canOpenUnitFor(host: Pick<UnitHost, 'facade' | 'getDriver'>, object: string): boolean {
+  const { driver } = unitDatasourceOf(host.facade);
   try {
-    return host.getDriver(object) === defaultDriver && driverSupportsTransactions(defaultDriver);
+    return host.getDriver(object) === driver && driverSupportsTransactions(driver);
   } catch {
     return false; // no driver serves the object
   }
@@ -228,7 +227,7 @@ export function canOpenUnitFor(host: Pick<UnitHost, 'defaultDriver' | 'drivers' 
  * object no driver serves is left to the write, which reports it.
  */
 export function refuseUncoveredWrite(
-  host: Pick<UnitHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'transactionCoversDriverFor'>,
+  host: Pick<UnitHost, 'facade' | 'getDriver' | 'transactionCoversDriverFor'>,
   object: string,
   open: ExecutionContext['transaction'],
 ): void {

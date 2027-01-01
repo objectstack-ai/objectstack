@@ -1,5 +1,1107 @@
 # @objectstack/plugin-trigger-record-change
 
+## 19.1.0
+
+### Minor Changes
+
+- 5c30fb5: feat(spec): an agent may carry a record trigger, handed to a background runner after the save commits
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Second slice of customer-built agents (ADR-0165 D1–D3):
+  
+  - `AgentSchema.trigger` (optional, closed shape): `{ on: 'create' | 'update' | 'write', condition? }`. It starts the agent in the background after a record of its `writeBack.object` is created, updated or either, when the optional CEL `condition` over `record` and `previous` holds. `condition` is an evaluated slot like every other predicate slot (`EvaluatedExpressionInputSchema`): a bare non-blank CEL string or a `{ dialect: 'cel', source }` envelope (a `P` literal); a blank or whitespace-only condition is refused. Exports `AGENT_TRIGGER_EVENTS`.
+  - Two bounds join `customerAgentBoundViolations` (`@objectstack/lint`), the judgement `os validate` / `build` / `lint`, the runtime publish door for `agent` writes and the install-local door share (rule `agent-authoring-withdrawn`): a `trigger` on an agent with no `writeBack` (path `agents[i].trigger`), and a `trigger.condition` that is not a valid CEL predicate, judged by the validator a flow's start condition goes through (`validateExpression('predicate', …)`, path `agents[i].trigger.condition`).
+  - New contract `IAgentRunDispatcher` in `@objectstack/spec/contracts`, registered under `AGENT_RUN_DISPATCHER_SERVICE` (`'agent-run-dispatcher'`) by the host that runs agents. A message (`AgentRunDispatch`) carries the agent, the object, the record id, the event (`create` / `update`), the organization and, once the agent chain lands, the chain (`AgentRunChain`, opaque for now). Only this message half is declared: the refusal a chain bound hands over, and the spelling of a skipped run's reasons, arrive with the changes that build them. A host registers its dispatcher before `kernel:ready`, where the reader resolves it once.
+  - `@objectstack/trigger-record-change`: `AgentRecordTrigger` binds each published, active agent's trigger, but only where a dispatcher is registered; with none (the open edition) nothing is bound and the server says so once. A save hands over after its unit of work commits (never for a rolled-back unit), at most once, and never fails because of the dispatcher. `skipTriggers` / `skipAutomations`, a disabled object package, an update that changed only the write-back field (only the fields the write names are compared with the pre-image, so a `formula` the engine hydrates onto the after-row is never a change; `formula` / `summary` / `autonumber` and stamped `readonly` + `system` fields are not counted), a condition that does not hold or cannot be evaluated, and an agent switched off in the activation ledger all hand nothing over. The condition goes through the automation engine's `evaluateCondition`, over the roots a record-change flow's start condition reads (`RecordChangeTrigger.conditionRoots`). The plugin re-reads the published agents on an `agent` metadata mutation and on `metadata:reloaded`.
+  - The Studio agent form offers `trigger` in a new "Background trigger" section. The metadata-form translation bundles in `@objectstack/platform-objects` are regenerated, with zh-CN, ja-JP and es-ES translations for the new text; the other locales fall back to English for it.
+  - Not built here: the runner itself, the identity a background run takes (ADR-0165 D4 decides the agent's AI service account for the runner), and the chain bounds of ADR-0165 D6, so nothing yet stops one agent's answer from starting another. The trigger is read by the record-change trigger plugin, so a stack needs the `triggers` capability for any agent trigger to bind.
+- 2f0afd3: feat(agents): an agent started by a record change stops before it loops (ADR-0165 D6)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #41531 — skills/objectstack-ai/references/agents.md (chain bounds: same agent, cap 5, a session or action-link decision restarts the count; replaces the "no chain bound exists yet" sentence from PR #41515)
+  
+  An agent whose trigger watches a record can now no longer start itself again, directly or through other agents and flows, without end. Every write an agent run makes carries an **agent chain**: which run started the series (`rootRunId`), the run that made this write (`runId`, `agentId`) and how many agent runs the series holds (`length`). A run started by a record-change trigger continues the chain of the write that started it; any other run starts a new chain of length 1.
+  
+  The chain rides the write wherever it goes: on the record hook's `provenance.agentChain` (a hook body built to run in the sandbox reads it there too, frozen, when it is a well-formed chain), into a record-change flow's run context, through a pause and a cold resume, into `subflow` children and `map` items, and onto every data operation the flow makes, whether it runs as the user or as the system. An approval step the flow pauses at keeps the chain with its request, and the approval's own writes to the record carry it: the approval status field it sets when the step opens, is decided, recalled or sent back, and the values it puts back after a reject or a recall. Jobs, outbound calls and scheduled flows carry none.
+  
+  Before an agent trigger starts a run off a write, it asks two bounds, after every other check:
+  
+  1. **Not the same agent.** If the write's chain says the nearest run was this same agent, no run starts. Only the nearest run counts, so agent A, then B, then A again is a hand-over back and is allowed.
+  2. **At most 5 runs.** If the chain already holds 5 runs (`AGENT_CHAIN_MAX_RUNS`), no run starts.
+  
+  When a bound stops a run, the trigger hands the host's agent-run dispatcher a **refusal** in place of the run, after the write commits: the same message, plus the chain and which bound stopped it (`'same_agent'` or `'chain_cap'`). `IAgentRunDispatcher` gains a required `refuse(refusal)` member for it. A chain that is present but unreadable starts nothing and is logged; it is never read as no chain.
+  
+  A person's decision ends the chain. When a paused flow resumes on an approval decision, the steps after it, and the approval's own writes for that decision, carry no chain if the decision was admitted in person: a signed-in session at the REST approve or reject route, or an action link redeemed from a notification. A decision admitted by an API key keeps the chain, and so do automatic, timed-out and delegated decisions, and any decision whose door did not say how it was admitted. The admitting door states this on the decision itself, server-set (`ResumeSignal.deciderCredential`); a request body cannot set it. The rule is one function, `decisionEndsAgentChain` in `@objectstack/core`, which the flow engine and the approvals service both ask.
+  
+  ```ts
+  // A host's dispatcher answers both hand-overs.
+  const dispatcher: IAgentRunDispatcher = {
+    async dispatch(message) {
+      // message.chain is the triggering write's chain, when there is one.
+    },
+    async refuse(refusal) {
+      // refusal.bound is 'same_agent' or 'chain_cap'; record it where people can see it.
+    },
+  };
+  ```
+  
+  Nothing an author writes changes: the chain is stamped by the platform and cannot be set by a request.
+- 7949539: feat(spec): an agent's write-back can name up to five fields of its object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #42580
+  
+  `writeBack` takes `fields` beside the single `field` it took before: one to five entries of `{ field, allowedValues? }`, one value written into each. A target names exactly one of the two spellings. Every agent written with `writeBack: { object, field }` parses, publishes and runs as before.
+  
+  ```ts
+  writeBack: {
+    object: 'support_case',
+    fields: [
+      { field: 'ai_summary' },
+      { field: 'category', allowedValues: ['billing', 'bug'] },
+      { field: 'risk_score' },
+      { field: 'needs_callback' },
+    ],
+  },
+  ```
+  
+  - **Field types.** A write-back field may be `text`, `textarea`, `markdown`, `number`, `boolean` or `select`, for both spellings. `AGENT_WRITE_BACK_FIELD_TYPES` lists the six.
+  - **Refused at publish, and by `os validate` / `os build` for an object they can see.** A field named twice (`agent-write-back-field-duplicate`), a `select` with `multiple: true` (`agent-write-back-select-multiple`), a `select` that takes its options from a picklist instead of declaring its own (`agent-write-back-select-no-inline-options`), a `number` without both `min` and `max`, or with `min` above `max` (`agent-write-back-number-unbounded`), and `allowedValues` that are not option values of the field (a number or boolean option is matched by its string form) or sit on a field that is not a `select` (`agent-write-back-allowed-values`). A sixth entry, or `field` and `fields` together, is refused when the definition parses. The existing rule ids keep their meaning.
+  - **`agentWriteBackTargets(writeBack)`**, exported from `@objectstack/spec/ai`, reads either spelling as a list of `{ field, allowedValues? }`. The lint rules, the record trigger and Studio all read targets through it; a host runner should too.
+  - **Background trigger.** An edit that changes only write-back fields, any of them, starts no run. `agentTriggerBindingOf` keeps `field` (the first write-back field) and adds `fields` when there are several; `agentTriggerBindingFields(binding)` reads the whole set either way.
+  - **Run contract.** `POST /api/v1/ai/agents/:name/run` answers may carry `run.fields` (every write-back field, in order; `run.field` stays the first) and `values` (one value per field: string, number or boolean). Both are additive and optional.
+  - **Studio.** The agent form's Write-back section lists Fields as rows, each with a field picker and optional allowed values. An agent saved with the older single `field` keeps that row until it is cleared. The test panel shows one value per field when the run answers `values`, and its write warnings and the background panel name every field.
+  
+  The open edition still runs no agent. A hosted runner that writes several fields ships separately; until then a runner that reads only `writeBack.field` will not see the `fields` of a new definition.
+- fbdf1f0: feat(approvals): `today()` in an approval step's `expression` approver is the organization's day, not the UTC day, and the new agent record trigger reads that day too
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (already-registered flow-cel-days-in-the-organization-zone) this change extends that unreleased entry to an approval step's expression approver; the agent's record trigger is new in this release and has no earlier behaviour to migrate -->
+  
+  The effective zone below is the organization's own `localization.timezone`, else the deployment's default. `today()`, `daysFromNow(n)` and `daysAgo(n)` name the day in that zone.
+  
+  - **Behaviour change: an approval step's `expression` approver**, for an organization whose effective zone is not UTC. The three functions still named the UTC day here. They now read the zone of the flow run, so an approver chosen by a date rule and a condition of the same flow name one day. The people are chosen once, when the step opens its request. A decision, a reassignment or an escalation never evaluates the expression again.
+  - **How the new record trigger of an AI agent reads the day.** The `condition` of an agent's `trigger` is judged after the save in the zone a flow started by the same save reads: that of the save's organization. In Asia/Shanghai, a save at 01:00 on 2 October reads 2 October as today. The trigger is new in this release, so no existing agent changes.
+  
+  A zone that cannot be read is UTC, as it is for a flow: the save or the step goes on, and the log says so.
+  
+  Unchanged: an effective zone of `UTC`, `now()` and `isoDate(now())`.
+  
+  ## Migration
+  
+  This concerns approver expressions. One that means the organization's own day needs no change. To keep the UTC day, read it off the instant: `isoDate(now())` in place of `isoDate(today())`, and `date(isoDate(now()))` where `today()` is compared as a timestamp.
+  
+  New and optional: `ApproverExpressionContext.timezone` and the `timezone` that `ApprovalService.openNodeRequest` takes, set by the approval step from the run and never read from a request body; and a third argument, `context`, on `AgentConditionEvaluator.evaluateCondition`.
+- 33bc81f: fix(service-automation,trigger-record-change)!: at the record-change chain limit, the write is refused, not only the run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  Skills-docs: none — no skill teaches the record-change chain limit; the flows docs page does, and it is updated here
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped, every flow still parses and no stored row is converted; what moves is that a write which would start a record-change run past the chain limit is refused at run time, and which start condition ends the chain is the author's choice, made by hand -->
+  
+  **BREAKING** inside a chain of record-change runs that is at its limit, a write that would start one more run is refused before anything is stored.
+  
+  - **What is refused.** A create, an update or a delete made by the last run the limit allows, or by a script or a hook inside it, when a record-change flow is armed on that object for that event, before-save and after-save alike. Also a write whose roll-up updates a parent that such a flow starts on. That is decided by object: every write of such a child counts, also one that changes no summed field, and so does a restore from the recycle bin, which may bring such records back. A record is never saved without the flow that should have run for it.
+  - **The start condition is not considered.** A flow whose condition would have been false counts too, because the record can still change before it is stored.
+  - **What the author sees.** The step that made the write fails with the limit's text, so the `failed` run is in the history of the flow that wrote. The text names the flow that did not start, its object and the newest flows of the chain. The flow that did not start has no run. The server log has a `warn` line for the refused write and an `error` line for the failed run.
+  - **What stands.** A row the platform writes itself (a run's history, an audit row, a delivery's status) is always stored, and so is the roll-up it causes. Only the run it would start is refused, and recorded as before.
+  - **Who moves, and the fix.** Only a chain of 16 runs or more within the hour. Give one of the flows the error names a start condition that is false once its work is done, or raise the limit with `maxRecordChangeChainDepth`.
+  - **For a custom trigger.** The `record_change` binding a trigger is started with carries `refuseWrite`, a function to ask ahead of a write. A returned text means the write must be refused with it. A trigger that does not ask lets the write stand, and the engine refuses the run alone.
+- df50f34: fix(automation)!: a record-change run keeps the guest origin of the write that fired it
+  
+  Clause-②: yes (narrowing) — widened: the `'guest'` value of `RunIdentityContext.principalKind`, the optional `RunRecord.triggerOrigin` and `ExecutionLogEntry.trigger.metadata` members, and the read-only `sys_automation_run.trigger_origin` column; the guest value of the run-caller mark (`RunCallerGuest`, `RunCaller`, `runCallerGuest`, `isRunCallerGuest`, `@objectstack/core`)
+  Metadata-protocol: semantic
+  Skills-docs: follow-up owed — skills/objectstack-automation/SKILL.md (its `runAs` section: a `runAs: 'system'` record-change flow a guest's write fires stays inside that guest's organization before and after a human decision, and starts no `runAs: 'system'` child after one either); this change edits no `skills/**`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new members live on the server-set run context, the run record and the run log, and what moves is the organization boundary a runAs system record-change run fired by a guest's write is judged at, before and after a human decision; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose record-change flow declared `runAs: 'system'` is fired by a guest's write (a public form submission, or a write through an anonymous door) and reads or writes records outside that guest's organization. No switch restores the old behaviour.
+  
+  - **The rule.** A record-change run started by a guest's write keeps the guest origin of that write, with the guest's organization facts, and keeps it through a pause and the resume after it. The run's own elevated steps are judged at the same organization boundary an elevated hook is judged at for that same write, before and after a human decision: after an approval or screen decision the decider is the run's attribution user and never widens that boundary. A run that a write of the run's elevated (`runAs: 'system'`) segments starts keeps the same guest origin and boundary; a segment that runs as its decider (`runAs: 'user'`) writes as the decider. On a walled tenancy posture a read returns only the guest's organization's records (none, for a guest with no organization), and a write naming another organization is refused with `PERMISSION_DENIED` (403). Elevation still lifts the guest's other business rules for those steps. The rule binds runs started on this version: a run already in flight at upgrade keeps the judgment it started with (operators may drain or cancel long-paused runs before upgrading).
+  - **Sub-flow and map steps.** Such a run is a guest-origin run at a `subflow` or `map` step: it starts no child declared `runAs: 'system'`, and the system mark never admits it, as before; it starts none after a human decision either, whoever decided.
+  - **The run shows its origin.** Run history carries `trigger.metadata.origin: 'guest'`, and the stored run row carries the new read-only `sys_automation_run.trigger_origin` column (`'guest'`, otherwise empty).
+  - **Reading the run-caller mark.** `runCallerOf` (`@objectstack/core`) can now answer the guest value, and a mark it cannot read answers as the guest with no organization facts.
+  - **Unchanged.** A member's write and a system write start their runs exactly as before.
+  - **Who moves, and the fix.** A guest-fired `runAs: 'system'` record-change flow that reads or writes another organization's records, before or after an approval or screen decision (including a record-change flow a write of its decided elevated segment fires): keep that work inside the guest's organization, or start it from a schedule. One that starts a sub-flow declared `runAs: 'system'` after an approval or screen decision: declare that sub-flow `runAs: 'user'`, so it runs as the decider.
+
+### Patch Changes
+
+- 1555f9c: feat(approvals): a request that ends without its approval puts the record back to its values before the save that started it (`restorePriorValues`, default on)
+  
+  Clause-②: yes
+  Metadata-protocol: semantic — the default of a new key changes what every published update-started approval does.
+  
+  **Behaviour change for update-started approvals:** with the default `restorePriorValues: true`, an approval started by an update of a record now puts back the fields that save changed when the approval ends without being approved. Set `restorePriorValues: false` on the approval node to keep the submitted values, as before.
+  
+  What is new (ADR-0019 amendment R1 to R8):
+  
+  - **The node key.** An `approval` node may declare `restorePriorValues` (boolean, default `true`), beside `lockRecord`. The flow designer's approval panel offers it as a checkbox, checked by default, with its Chinese label and help.
+  - **When the record is put back.** A reject at any step (by an approver, by the revision limit's automatic reject, by an escalation's `auto_reject`), a recall (by the submitter, by an administrator's override, from the revise window), and an approval the platform abandons (the dead-run sweep, the close of a request whose run the engine ended, an approval abandoned between two steps). Never on an approve, a send-back or a cancel.
+  - **What is put back.** Every field the starting save changed, as the approval holds them, earliest value first. A field another writer changed while the request was pending is kept. A value the object declares closed is not written. A value already there is not written again. Values are compared as stored, so a date, a datetime, a decimal or a multi-select read back in another spelling is not taken for a change. A recall from the revise window also puts back the window's first changes.
+  - **How it is written.** One update of the record, attributed as the status mirror's write is, conditional on the values it decided on (an edit in between is read again). The object's rules and hooks run as on any update, and other flows bound to the object start off it. A refusal puts nothing back and the reject or recall stands.
+  - **It is the approval's own write.** The restore does not start a run of the approval's own flow, the flow the triggering save started: an approved 30% discount raised to 40% and rejected goes back to 30% without opening a new approval. Every other flow bound to the object, every hook, the audit log and every recompute see an ordinary update (the restore does not use `skipTriggers`). The update carries, as provenance, the request it restores and the approval's own flow, read off the approval's root run as the restore is written: `ExecutionContext.approvalRestoreRequestId` and `approvalRestoreFlowName`, surfaced to hooks as `HookContext.provenance.approvalRestoreRequestId` and `approvalRestoreFlowName`, in-process and in lowered hook bodies alike. Only the approvals plugin sets them, and they grant nothing; a write a hook makes through its `ctx.api` while the restore runs does not carry them. Where the root run cannot be read, no flow is held back and the plugin logs a warning.
+  - **What it tells.** One `restore` row on the request's trail (no actor), naming the fields put back and the fields skipped with their reason (`moved`, `closed_value`, `not_landed`) and any refusal. The decide, recall and send-back answers carry `restore` (additive). Where nobody is at the door, the organization's administrators are told of a refused restore. A request opened before prior values were recorded, or whose values could not be read, restores nothing and says which.
+  - **New contract members.** The audit kind `restore` (`APPROVAL_ACTION_KINDS`), `ApprovalRestoreOutcome`, `APPROVAL_RESTORE_SKIP_REASONS`, `APPROVAL_RESTORE_NOT_RECORDED_REASONS`, and the `restore_outcome` column of `sys_approval_action`. The field names a request's answer and trail row carry are served only to a reader who may read those fields.
+  - **The pre-image is the engine's.** The approval node now reads the pre-image of the starting save from the run's context, never from the flow variable `previous`, so no node of the flow changes what is put back.
+- 3facb45: fix(trigger-record-change): an agent's record trigger asks its own package's disable switch when two packages ship an agent of the same name
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Two installed packages may each ship an agent of the same name, and each package's agent has its own disable switch. Before this change the record trigger asked the switch by the agent's name alone, so switching one package's agent off also stopped the other package's agent from acting on records.
+  
+  - **Each holder's trigger is bound and asks its own switch.** The record trigger binds each package's agent of a name side by side, and each trigger asks `agentSwitchedOff(engine, name, packageId)` for its own package, the package the published agent body names. An agent whose body names no package is asked by its name alone, as before. The published entry widens four members, each additively: `AgentTriggerBinding` gains the optional `packageId?` (the agent's package, absent for a package-less body); `agentTriggerBindingOf(item)` fills that `packageId` from the body's package; `AgentRecordTrigger#unbind(agent, packageId?)` takes it as an optional second argument (left out: the holder naming no package, or, when none is bound, the name's sole bound holder, as before; with two packaged holders and none naming no package, it unbinds nothing); and `AgentRecordTrigger#boundAgents()` lists one entry per holder of a name rather than one per name. `AgentRecordTrigger#bind(binding)` with no `packageId`, for a name only one packaged holder has bound, replaces that binding as before rather than binding a second.
+  - **The Studio switch's read and write take the package.** `useAgentActivation(name, enabled, packageId)` and `readAgentActivation` / `writeAgentActivation` in `@object-ui/app-shell` take an optional package: the state shown is that package's agent's own row (with no row of its own, a row of the name that names no package decides, as before), and the write is `POST /api/v1/security/_activation/agent/:name?package=PKG`, which the door does not refuse when another package holds the name. Without the package, both behave as before.
+  - **Unchanged.** Nothing an author can write changes. The message handed to the agent-run dispatcher is unchanged.
+- f9cc2a8: feat(spec): an agent run hand-over names the package holding the agent
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `AgentRunDispatch` (`@objectstack/spec/contracts`) gains an optional `packageId`: the package holding the agent whose record trigger handed the run over, the published body's `_packageId`. It is absent when no package holds the agent. `AgentRunRefusal` extends `AgentRunDispatch`, so a refusal by a chain bound carries it too.
+  
+  The record trigger (`@objectstack/trigger-record-change`) already binds each holder of an agent name on its own and asks that holder's disable switch. It now puts the same package on the message it hands over. Two packages can hold one agent name. A host that asks its start-of-run "not disabled" check with `agentSwitchedOff(engine, agent, message.packageId)` reads that holder's switch, not the name's. It can also tell the two holders' messages for one save apart by `(packageId, agent)`.
+  
+  A host that ignores the field keeps working as before: it still gets the same `agent`, `object`, `recordId`, `event`, `organizationId` and `chain`. Nothing an author can write changes.
+- adbcc00: fix(trigger-record-change, objectql): a flow that runs after a record change no longer holds the save's database connection
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A `record-after-*` flow now runs once the write that triggered it has committed. The save still answers only when the run has returned or paused, so a `save_notice` still reaches the person saving.
+  
+  Before, the flow ran inside the write's transaction on an object with a metadata `before*` hook or an `after*` hook that can abort, for the dependent records of a delete that cascades, in an atomic batch, and in a `ctx.api.transaction(...)`:
+  
+  - **Other requests waited.** On SQLite the transaction holds the only connection, so a bulk create whose flows call a slow service held up every other request until it finished, and run-history rows were lost to connection timeouts. On PostgreSQL a few such writes at once used up the connection pool.
+  - **A failing flow could lose the record on PostgreSQL.** A database statement of the flow that failed (a unique constraint, for example) aborted the transaction, and the save answered success for a record that was not stored.
+  
+  What changes for a flow that ran inside a transaction:
+  
+  - What the flow writes is no longer rolled back with the save. A save that rolls back starts no flow at all.
+  - Code later in the same transaction does not see what the flow writes; the flow runs after the outermost commit.
+  - What the flow looks up is the data as the whole transaction left it. **Check flows on records that are deleted, or have a lookup cleared, when their parent is deleted:** such a flow could look the parent up before and now finds nothing. Whatever it needs of the parent must be on the child's own `record` or `previous`, which still hold the values of the write.
+  - If the server stops between the commit and the run, the record is stored and its flow has not run.
+  - When a hook and a flow of one save both set a `save_notice`, the flow's is the one shown: it now always comes last.
+  - An action body that wraps its writes in `ctx.api.transaction(...)` waits there for their flows. If they outlast the body's 30s wall-clock ceiling, the action answers with a timeout although its writes are stored.
+  
+  `ObjectQL` gains `runAwaitedAfterOpenUnitsCommit(body)`, which runs work after the open unit commits and has the unit's owner wait for it. A `record-before-*` flow, and a flow triggered inside a transaction opened on the driver directly, run where they did.
+- 3a7166e: `POST /api/v1/batch` recomputes a parent's roll-ups once for its lines when the parent has a sharing rule, for the users whom sharing limits too
+  
+  Until now any sharing rule on an object made a batch recompute the parent after every line for a user who reaches it through sharing, because a rule may read the total and end their access between two lines. Now the sharing plugin tells the engine what the object's rules read. A rule that reads other fields, such as an owner, a region or an approver, no longer holds the recompute at one per line. Neither does a flow that runs after the parent is updated.
+  
+  Nothing changes where a rule reads the total, a calculated field, `updated_at` or `updated_by`, a field of a related record or a date, or where its criteria cannot be read: the parent is recomputed after each line, and a line after the one that ended the user's access is refused.
+  
+  What an app can notice: an app's own hook on the parent that sets a field a sharing rule reads, from the total (it names another approver above an amount, say), now ends the user's access when the batch ends. The remaining lines of that one request are saved; before, they were refused.
+  
+  For plugins: `registerHook` takes an optional `accessReads`, a function that answers the filters and field names the hook decides record access by. A hook on a named object that does not give it counts as deciding by everything, as before. Next to a sharing rule that now includes a `beforeUpdate` hook, since it may set a field the rule reads.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- fb7fd0c: fix(objectql): a roll-up total, the realtime event and the platform's after-write handlers use the stored record, whatever an app's hook answers
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An app's `after*` hook may change what a write returns. When it changed the record in place, the stored roll-up total of the parent and the realtime event could be computed from the hook's answer. Both now come from the stored record, on a create, a batch create, an update, a bulk update, a delete and a bulk delete, for a hook at any priority: one that assigns `ctx.result`, edits it or `ctx.previous` in place (nested values included), changes `ctx.input`, leaves a field out, or answers another `id`, none, or `null`. What the hook answers to the caller is unchanged.
+  
+  The platform's own after-write handlers follow the same rule: they act on the stored row, and on the row as it was before the write, whatever an app's hook answers.
+  
+  The realtime event no longer carries `__search`, the internal search companion column, which the event of an update did. Every other column, and how each value is spelled, is as before.
+  
+  `@objectstack/core` exports the reader the handlers use, `storedHookRow(ctx)` with its type `StoredHookRow`, and `addStoredHookRowLookup(lookup)` with its type `StoredHookRowLookup`, by which an engine answers for the writes it runs. `@objectstack/objectql` (and `/core`) keeps exporting `storedHookRow` and `StoredHookRow`; both are the same function and type. A context no engine dispatched answers its own `result` and `previous`.
+  
+  `@objectstack/trigger-record-change`: the exported `changedBeyondWriteBack` takes an optional fourth parameter, the stored row to compare; left out, it reads that row from the context itself.
+- 4169105: feat(automation): the flows of a bulk write no longer wait for each other's outside calls
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A bulk create, update or delete starts one flow run per row and waits for all of them. They ran one after another, so 55 rows whose flow calls a service that takes a second held the save for about a minute.
+  
+  - The runs now take turns. One works at a time, and while it waits for the answer of an `http` or `connector_action` step the next row's run goes on. At most 10 rows have a run under way. The save still answers when every run has returned.
+  - The time a run waits for its turn does not count against a step's `timeoutMs`.
+  - Flows without an outside call run as before: one row after another, in row order.
+  - After an outside call the order is the order of the answers. A value that a flow read before the call may have been changed by another row's run when it goes on, so read it after the call.
+  - Outside a transaction, the after-save flows of a bulk write now run after the hooks of its last row, as they already did inside one. Before, each ran between the hooks of its row and those of the next.
+  - `@objectstack/core` exports `runInTurns`, `waitOutside`, `forkTurn`, `keepTurn` and `withTimeLimit`. A plugin's own flow step that calls an outside service can wrap the call in `waitOutside`. The action of a connector is called that way as a whole: one that reads and writes records itself is not kept apart from the runs of the other rows. Neither is a step that was given up at its `timeoutMs` and goes on in the background.
+  - `ObjectQL.runAwaitedAfterOpenUnitsCommit` takes the hook context as an optional second argument. With it, the work takes turns with the like work of the write's other rows; without it, nothing changes.
+- c0a96ed: fix(service-automation)!: a flow works on a row a person sent only if that person may read it, where it hands the row's id to another flow too
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic — a `subflow` or `map` step that is already written fails where it hands on the id of a row its person cannot read: `called-flow-input-is-a-readable-record`
+  
+  <!-- adr-0087: registered called-flow-input-is-a-readable-record -->
+  
+  **BREAKING** for flows with a `subflow` or `map` step.
+  
+  - **The ids a step hands on.** Before a `subflow` or `map` step starts the flow it calls, everybody who supplied values to the run must be able to read each row whose id the called flow reads from its input: by `objectName` on the input, or by a step that reads it, or a variable an `assignment` sets to it, as the id of a row of a literal object. The id may stand inside the value, as a member or an item of a list. One row that is not delivered fails the step with `RECORD_NOT_FOUND`. Where the called flow and every flow it calls run as the user, each reads the row as that user, so the run's own user is not asked, unless one of those flows holds an `approval` or another step only its own service continues. A scheduled run is not asked either.
+  - **A flow that another flow's write starts.** Its values were supplied by those who supplied them to that run, and not by the one who only approved it.
+  - **An item's own `id` in a `map` without `itemObject`.** The step fails only where it hands that `id`, or a value made of it there or in a variable set before, on to a flow that runs as the system, or calls one, and nothing in the called flow shows its object. Before, any item with an `id` failed it.
+  - **When a `map` computes its inputs.** It computes the `input` of every item before the first one starts, so what an item's flow changes is not seen in the `input` of a later one. After a pause it computes them again for the items that are left.
+  - **The start of a flow that calls itself**, directly or through another flow, and hands its inputs on under each other's names. The person who starts it must be able to read each row whose id it reads from an input in any of those calls.
+  
+  What stops, and what to do instead:
+  
+  - **A step that hands on the id of a row its own flow read as the system, and the person who started the run cannot read.** Start the flow on a schedule, or let the called flow, which runs as the system, find the row itself.
+  - **A step that hands on an id from a field of a row the person can read, which names another row they cannot read**, such as the account of an order. Hand on the id of the row they can read, and let the called flow read the other id from it.
+  - **Server code that starts or resumes a run with values and names no user.** The run hands on no record's id. At a start, pass the user's `userId`, or `startedBySystem: true` for a run no person asked for. At a resume, pass `suppliedBy(signal, [{ kind: 'person', userId }])` from `@objectstack/core`.
+  - **A host, or a test, that builds an `AutomationEngine` itself.** Such a step fails there until the host says how rows are read: `engine.setItemRecordReader(...)`. The automation plugin does so.
+  - **An id written as a literal in the step's `input`.** The step now runs only for a person who may read that row. Write the id in the called flow instead.
+  - **A called flow that compares such an id with a number.** A whole number arrives as its text where somebody is asked, and as a number where nobody is, such as in a scheduled run. Convert it with `int()`, which holds in both.
+  - **A value that is no text and no whole number where the called flow reads a record's id.** Hand on the id, not the record.
+  - **A called flow with six or more loops that share one item name and walk members of its item**, where a step reads ids through that name. Give each loop its own `iteratorVariable`.
+  - **A called flow of the person's own that holds an `approval`** and reads an id they cannot read. Hand on the id of a row they can read.
+  - **A called flow that sets a variable to a member of itself in a loop** (`cur` to `cur.parent`) and reads an id from it, that nests loops deeper than 32 levels, that hands an input through a chain of more than 128 variables, that sets many variables in a row each in several ways, or that has, together with the flows it calls, thousands of loops, variables and calls that hand such values on. Split a flow of that size. Otherwise read each level with a step of its own, or hand on the id of the row.
+  - **An item of a `map` whose `id` is neither text nor a whole number**, where the step computes an `input` and the called flow runs as the system. Give the item an `id` of one of those kinds, or none.
+  
+  `objectstack validate` has a new warning, `flow-called-input-object-missing`: a step hands a record's id to a flow that runs as the system or holds an `approval` and shows no object for that input. Set `objectName` on it. A second one, `flow-called-input-not-followed`, says where the called flow reads ids at more places than are checked, so the step fails.
+- 58cd18d: fix(service-automation)!: a flow works on a row a person sent only if that person may read it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic — a `map` step that is already written gives its item flow another record, or none: `map-item-is-a-stored-row-of-item-object`
+  
+  <!-- adr-0087: registered map-item-is-a-stored-row-of-item-object -->
+  
+  **BREAKING** for flows with a `map` step.
+  
+  - **With `itemObject`, an item with an `id` is a record.** The step loads that row of the object, and the stored row is the record of the item's flow, in every run, a scheduled one included. Everybody who supplied values to the run must be able to read it, by the access they have at that moment: the person who started the run or whose write started it, and whoever sent a decision's outputs, a screen's answers or a resume's values. Approving alone supplies nothing. The rule holds under `runAs: 'system'` too. One row that is not delivered fails the step, and the error names the object and no row. An `id` that is a whole number is read as its text, and its flow gets it as text (before: such an item was data); any other value that is no text, or an empty text, fails the step.
+  - **Without `itemObject`, an item is data.** Its flow starts with no record and no object, neither the item nor the record of the run that maps it.
+  
+  What stops, and what to do instead:
+  
+  - **A step without `itemObject` whose item flow works on a record.** An expression on `record` fails, and an approval step answers `no target object`. Declare `itemObject` with the object of the rows. This holds for a list of the object of the action or trigger that started the run too. `objectstack validate` now reports such an item flow where an expression of it reads `record`; it does not report one that only holds an approval step.
+  - **A step without `itemObject` over a list that is no list of records, whose item flow works on the record of the run that maps it**, such as one approval for each name in a list, all on one document. It answers `no target object` too. Declare `itemObject` with the object of that record, give each item its id (`names.map(n, {'id': record.id, 'name': n})`), and hand the name on through `input`.
+  - **A button that starts reviews of rows its user cannot read.** Start that flow on a schedule: nobody supplies values to a scheduled run, so it maps every stored row its own steps choose.
+  - **An item flow that reads a key of the item that is no field of the row**, or the record of the run that maps it. Hand the value to the item's flow through the step's `input`, and read it there as `vars.<name>` (before: `record.<name>` or `trigger.<name>`). `previous` is not handed on either.
+  - **A step without `itemObject` whose items carry an `id`, whose item flow, or a flow it calls, runs as the system, in a run a person, an agent or a guest supplied values to.** The step fails. Declare `itemObject`. An item that names no stored row carries no `id`.
+  - **A step that declares `itemObject` for a list whose `id`s are not rows of that object.** Declare the right object, or leave `itemObject` out where the items are data.
+  - **An approval step on an object named by an `object_name` key of the record.** It opens on the object of its run only. Start the flow from an action or a trigger of the object, or declare `itemObject`.
+  - **A run that an account supplied values to which is closed since.** It starts no further items that are records. Start the flow again as somebody else.
+  - **An agent's flow that runs as the system and whose write starts a second flow.** The second flow starts no items that are records. Start it from a person's action or on a schedule.
+  - **Server code that starts or resumes a run with values and names no user.** It starts no items that are records. Pass the user's `userId`, or `startedBySystem: true` for a run no person asked for.
+  
+  At the upgrade:
+  
+  - A run that was paused before it does not record who supplied its values. It is judged by its starter where its record shows that nobody else answered it, and starts no further items that are records otherwise. Such a run fails at its `map` step with `this run does not say who supplied its values`: start the flow again for the items that are left.
+  - Approval requests that are open stay as they were opened.
+  
+  `@objectstack/core` exports `suppliedBy`, `valueSupplierOf` and `STARTED_BY_KEY`, with which a door or a trigger of a plugin says who supplied the values it hands a run.
+- 1cc1eb5: fix: restoring an API key asks the store whether the session still holds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Restoring a revoked API key asks the store whether the session still holds, as creating one does. A session that does not hold gets `401`, and one that cannot be read gets `503`; the key stays revoked. The question is also asked when an action, a hook, a flow or an import that the request started restores the key. A paused flow goes on for the request that resumes it or decides its approval, so the question is asked of that person's session. A caller with an API key or an OAuth access token has no session and is served as before.
+  
+  New at the entry of `@objectstack/core`: `admittedSessionOf`, `carryAdmittedSession`, `withoutAdmittedSession`, `assertAdmittedSessionHolds` and the type `AdmittedSession`. Nothing is removed or renamed.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [1180845]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [0a47c5a]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [9fd2f02]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [577b3b0]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [595f07b]
+- Updated dependencies [76a5e67]
+- Updated dependencies [c592db6]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [8627dfd]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [bc20a7d]
+- Updated dependencies [87ca4a4]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [9ee3eeb]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [64d8a89]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [1a44249]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [03e7db2]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [b1824e5]
+- Updated dependencies [4bf052c]
+- Updated dependencies [44a1375]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [5216d15]
+- Updated dependencies [7c19ac3]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [c043a79]
+- Updated dependencies [e7946ec]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [af74c0e]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [c5256a7]
+- Updated dependencies [f423573]
+- Updated dependencies [75061c3]
+- Updated dependencies [1294586]
+- Updated dependencies [dcc057b]
+- Updated dependencies [06e1f91]
+- Updated dependencies [6b0150c]
+- Updated dependencies [f9ee636]
+- Updated dependencies [7d2e3cd]
+- Updated dependencies [f464cd4]
+- Updated dependencies [12031a3]
+- Updated dependencies [167191e]
+- Updated dependencies [aa697c6]
+- Updated dependencies [06b61b0]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [56e3840]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [74b8d2c]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [5379f01]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [5810116]
+- Updated dependencies [4b5af49]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [89140d4]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [1ad747f]
+- Updated dependencies [82fc3ba]
+- Updated dependencies [17b8548]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [c02db7d]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [be37e8f]
+- Updated dependencies [0286028]
+- Updated dependencies [017c5ab]
+- Updated dependencies [5155646]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [8132f83]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [ca97532]
+- Updated dependencies [fbe3d10]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [09b7bec]
+- Updated dependencies [783bb9d]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [6ba064b]
+- Updated dependencies [bca8268]
+- Updated dependencies [9a8401c]
+- Updated dependencies [40f2a2a]
+- Updated dependencies [103cf20]
+- Updated dependencies [e8dfa72]
+- Updated dependencies [80916f0]
+- Updated dependencies [23b7133]
+- Updated dependencies [50e46f7]
+- Updated dependencies [a1bb004]
+- Updated dependencies [ba2c714]
+- Updated dependencies [8b5b150]
+- Updated dependencies [6968906]
+- Updated dependencies [397ffff]
+- Updated dependencies [d291abc]
+- Updated dependencies [e50ebd3]
+- Updated dependencies [60bb6ad]
+- Updated dependencies [69fcd26]
+- Updated dependencies [2b9d152]
+- Updated dependencies [1567efd]
+- Updated dependencies [6cd6786]
+- Updated dependencies [9929aad]
+- Updated dependencies [62fad27]
+- Updated dependencies [68385c9]
+- Updated dependencies [96bdc0c]
+- Updated dependencies [358e113]
+- Updated dependencies [84030e7]
+- Updated dependencies [150a8f1]
+- Updated dependencies [0dd1b6e]
+- Updated dependencies [8b80a1f]
+- Updated dependencies [01d6eef]
+- Updated dependencies [fdec6a7]
+- Updated dependencies [c9f75cc]
+- Updated dependencies [1c5f574]
+- Updated dependencies [3213bdd]
+- Updated dependencies [5aae6e3]
+- Updated dependencies [17c9d0d]
+- Updated dependencies [c85cbd1]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [3c63447]
+- Updated dependencies [8a31f1f]
+- Updated dependencies [afc34f6]
+- Updated dependencies [dca9a4d]
+- Updated dependencies [ab7c0ab]
+- Updated dependencies [905e47a]
+- Updated dependencies [3191edd]
+- Updated dependencies [e435502]
+- Updated dependencies [ecc9b4f]
+- Updated dependencies [3d2061e]
+- Updated dependencies [f8dbcfd]
+- Updated dependencies [c487260]
+- Updated dependencies [1b16b05]
+- Updated dependencies [c941e11]
+- Updated dependencies [663dbca]
+- Updated dependencies [1dfc827]
+- Updated dependencies [82e1377]
+- Updated dependencies [874b620]
+- Updated dependencies [fc5b48b]
+- Updated dependencies [fa213c7]
+- Updated dependencies [4169105]
+- Updated dependencies [49a9053]
+- Updated dependencies [a0ee361]
+- Updated dependencies [a4144c0]
+- Updated dependencies [4953aac]
+- Updated dependencies [1a34dfc]
+- Updated dependencies [19ceb3b]
+- Updated dependencies [12e6b15]
+- Updated dependencies [7f32622]
+- Updated dependencies [db66fab]
+- Updated dependencies [cac5fed]
+- Updated dependencies [c79f946]
+- Updated dependencies [6e13de7]
+- Updated dependencies [de8761b]
+- Updated dependencies [f02985c]
+- Updated dependencies [8773344]
+- Updated dependencies [e4cf0a2]
+- Updated dependencies [c34b261]
+- Updated dependencies [407c63b]
+- Updated dependencies [ffabac8]
+- Updated dependencies [c7c6991]
+- Updated dependencies [0429a0e]
+- Updated dependencies [b30fce9]
+- Updated dependencies [1b8a074]
+- Updated dependencies [3be042f]
+- Updated dependencies [2d46d62]
+- Updated dependencies [b850354]
+- Updated dependencies [7fc83e3]
+- Updated dependencies [2cdd524]
+- Updated dependencies [40cbb80]
+- Updated dependencies [cd65755]
+- Updated dependencies [b7eda01]
+- Updated dependencies [3b82bec]
+- Updated dependencies [3bc66f3]
+- Updated dependencies [8e79fa6]
+- Updated dependencies [36e21e0]
+- Updated dependencies [84f4919]
+- Updated dependencies [dab0d32]
+- Updated dependencies [137d960]
+- Updated dependencies [51a5194]
+- Updated dependencies [96a4e1c]
+- Updated dependencies [1ea2643]
+- Updated dependencies [5b98d88]
+- Updated dependencies [71a3880]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [df72c1b]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [89dffad]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [c0a96ed]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3357a24]
+- Updated dependencies [8f637fe]
+- Updated dependencies [a214433]
+- Updated dependencies [c087a03]
+- Updated dependencies [c12fbdd]
+- Updated dependencies [35d0ed2]
+- Updated dependencies [ed0c118]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [640d5f9]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [b26f06f]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [a325173]
+- Updated dependencies [e15f44a]
+- Updated dependencies [58cd18d]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [f71b2f0]
+- Updated dependencies [cdaafd2]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [3924fdf]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [38391a9]
+- Updated dependencies [c46cae2]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [8774649]
+- Updated dependencies [53a5e3e]
+- Updated dependencies [27a0c43]
+- Updated dependencies [08128a2]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [0021454]
+- Updated dependencies [9247715]
+- Updated dependencies [1cc1eb5]
+- Updated dependencies [274f3a2]
+- Updated dependencies [3ab18c8]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [b0396a2]
+- Updated dependencies [a0b32aa]
+- Updated dependencies [101f479]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fc32f68]
+- Updated dependencies [8f0048d]
+- Updated dependencies [2a60d89]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [e21975f]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

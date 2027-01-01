@@ -267,7 +267,7 @@ export default class AuditVerify extends Command {
         readOnlyProbe: true,
       });
     } catch (error) {
-      await this.refuse(json, 'boot_failed', error instanceof Error ? error.message : String(error));
+      await this.refuse(json, 'boot_failed', error instanceof Error ? error.message : String(error), { ...errorCodeFields(error) });
       return;
     }
 

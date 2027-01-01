@@ -68,6 +68,7 @@ function serve(
     orgId: 'org_1',
     organizationName: 'Acme',
     setupPath: '/apps/setup',
+    opensStudio: false,
     localization: { manifest, values },
     browser: {},
     readings: { profile: SELF_HOSTED_PROFILE, basics },

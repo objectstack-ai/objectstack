@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/app-shell",
-  "version": "18.6.0",
+  "version": "18.7.0",
   "private": true,
   "type": "module",
   "sideEffects": [
@@ -24,6 +24,7 @@
     "./dist/views/record-attachments-renderer.js",
     "./dist/views/record-preview/record-pointer-card-renderer.js",
     "./dist/views/widget-ref-cells/widget-ref-cell-renderers.js",
+    "./dist/views/setup/assignment-rule-form/register.js",
     "./dist/views/setup/sharing-rule-form/register.js",
     "./dist/views/studio-design/studio-canvas-preview.js",
     "./src/index.ts",
@@ -46,6 +47,7 @@
     "./src/views/record-attachments-renderer.tsx",
     "./src/views/record-preview/record-pointer-card-renderer.tsx",
     "./src/views/widget-ref-cells/widget-ref-cell-renderers.tsx",
+    "./src/views/setup/assignment-rule-form/register.tsx",
     "./src/views/setup/sharing-rule-form/register.tsx",
     "./src/views/studio-design/studio-canvas-preview.tsx",
     "./src/styles.css"

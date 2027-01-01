@@ -154,7 +154,9 @@ describe('the yes it waits for', () => {
 describe('says which scripts the server will not run', () => {
   const body = (source: string): string => `body: { language: 'js', source: '${source}', capabilities: [] }`;
   const scripted = (source: string): ReadonlyMap<string, string> => folderWith({
-    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as hooks from './hooks/index.js';").replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  hooks: exportsOf(hooks),'),
+    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as hooks from './hooks/index.js';\nimport * as flows from './flows/index.js';").replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  hooks: exportsOf(hooks),\n  flows: exportsOf(flows),'),
+    'flows/index.ts': "export { CountFlow } from './count.flow.js';\n",
+    'flows/count.flow.ts': `import * as Automation from '@objectstack/spec/automation';\n\nexport const CountFlow: Automation.Flow = {\n  name: 'count',\n  label: 'Count',\n  type: 'autolaunched',\n  nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'one', type: 'script', label: 'One', config: { ${body(source)} } }],\n  edges: [{ id: 'e1', source: 'start', target: 'one' }],\n};\n`,
     'hooks/index.ts': "export { CheckDaysHook } from './check_days.hook.js';\n",
     'hooks/check_days.hook.ts': `import * as Data from '@objectstack/spec/data';\n\nexport const CheckDaysHook: Data.Hook = {\n  name: 'check_days',\n  object: 'leave_request',\n  events: ['beforeInsert'],\n  ${body(source)},\n};\n`,
     'objects/leave_type.object.ts': swap('  fields: {', `  actions: [\n    { name: 'recount', label: 'Recount', type: 'script', ${body(source)} },\n  ],\n  fields: {`),
@@ -164,6 +166,7 @@ describe('says which scripts the server will not run', () => {
     [['hook', 'action'], ["hook or action script", "    object 'leave_type'\n    hook 'check_days'", 'with OS_DISABLE_AUTHORED_HOOKS and OS_DISABLE_AUTHORED_ACTIONS.']],
     [['hook'], ["runs no hook script", ":\n    hook 'check_days'\n", 'with OS_DISABLE_AUTHORED_HOOKS.']],
     [['action'], ["runs no action script", ":\n    object 'leave_type'\n", 'with OS_DISABLE_AUTHORED_ACTIONS.']],
+    [['flow'], ['runs no flow script', ":\n    flow 'count'\n", 'with OS_DISABLE_AUTHORED_FLOW_SCRIPTS.']],
   ])('%j, before it asks, and pushes them all the same', async (unrun, lines) => {
     doors.unrun = unrun;
     put(scripted('return 1;'));
@@ -181,7 +184,7 @@ describe('says which scripts the server will not run', () => {
       put(scripted(`return ${unrun?.length};`));
       expect((await push()).said).not.toContain('will not run');
     }
-    doors.unrun = ['hook', 'action'];
+    doors.unrun = ['hook', 'action', 'flow'];
     put(new Map(scripted('return 0;')).set('apps/leave_app.app.ts', folderWith().get('apps/leave_app.app.ts')!.replace("label: 'Leave'", "label: 'Time off'")));
     expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
   });
@@ -203,6 +206,32 @@ describe('says which scripts the server will not run', () => {
       put(withFlow(`Tidy ${automation}`));
       expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('will not run') });
     }
+  });
+});
+
+describe('a position that gives a permission set of nobody', () => {
+  const withPosition = (sets: string, label = 'Clerk'): ReadonlyMap<string, string> => folderWith({
+    'index.ts': (text) => text.replace("import * as objects from './objects/index.js';", "import * as objects from './objects/index.js';\nimport * as permissions from './permissions/index.js';\nimport * as positions from './positions/index.js';")
+      .replace('  objects: exportsOf(objects),', '  objects: exportsOf(objects),\n  permissions: exportsOf(permissions),\n  positions: exportsOf(positions),'),
+    'permissions/index.ts': "export { LeaveStaff } from './leave_staff.permission.js';\n",
+    'permissions/leave_staff.permission.ts': "import * as Security from '@objectstack/spec/security';\n\nexport const LeaveStaff: Security.PermissionSet = {\n  name: 'leave_staff',\n  label: 'Staff',\n  objects: { leave_request: { allowRead: true } },\n};\n",
+    'positions/index.ts': "export { LeaveClerk } from './leave_clerk.position.js';\n",
+    'positions/leave_clerk.position.ts': `import * as Identity from '@objectstack/spec/identity';\n\nexport const LeaveClerk: Identity.Position = {\n  name: 'leave_clerk',\n  label: '${label}',\n  permissionSets: [${sets}],\n};\n`,
+  });
+
+  it('is named before the question, and pushed all the same', async () => {
+    put(withPosition("'leave_staff', 'leave_staf', 'crm_staff'"));
+    const { exit, said } = await push();
+    expect([exit, doors.items.has('position/leave_clerk')]).toEqual([0, true]);
+    expect(said).toMatch(/Neither these files nor \S+ holds a permission set of this name[^\n]*:\n    position 'leave_clerk' names 'leave_staf', 'crm_staff'\n/);
+    expect(said.indexOf('Neither these files')).toBeLessThan(said.indexOf('now holds'));
+  });
+
+  it('is not said of a set that the server holds, whoever made it', async () => {
+    doors.save('permission/crm_staff', { name: 'crm_staff', label: 'CRM', objects: {} });
+    doors.others.add('permission/crm_staff');
+    put(withPosition("'leave_staff', 'crm_staff'"));
+    expect(await push()).toMatchObject({ exit: 0, said: expect.not.stringContaining('Neither these files') });
   });
 });
 

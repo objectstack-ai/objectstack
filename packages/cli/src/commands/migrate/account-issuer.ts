@@ -111,7 +111,7 @@ export default class MigrateAccountIssuer extends Command {
       });
     } catch (error: any) {
       if (flags.json) {
-        await emitJson({ error: 'boot_failed', detail: error?.message ?? String(error) }, 1, { compact: true });
+        await emitJson({ error: 'boot_failed', detail: error?.message ?? String(error), ...errorCodeFields(error) }, 1, { compact: true });
         return;
       }
       printError(error?.message ?? String(error));

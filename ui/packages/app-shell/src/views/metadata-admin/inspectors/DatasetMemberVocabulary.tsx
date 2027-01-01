@@ -27,7 +27,7 @@ import { Input, Label, Textarea } from '@object-ui/components';
 import { pickLocalized, setLocalized, clearLocalized } from '@object-ui/i18n';
 import { datasetForm } from '@objectstack/spec/ui';
 import { localizeMetadataForm } from '../metadata-form-i18n.js';
-import type { SupportedLocale } from '../i18n.js';
+import { t, type SupportedLocale } from '../i18n.js';
 
 /** The two member collections of a dataset, as `datasetForm` names their repeaters. */
 export type DatasetMemberKind = 'dimensions' | 'measures';
@@ -217,8 +217,14 @@ export function DatasetMemberVocabulary({
   onWrite: (key: MemberVocabularyKey, value: unknown) => void;
 }) {
   const copy = memberVocabularyCopy(kind, locale);
+  const wordless = storedSynonyms(member.synonyms).length === 0 && !pickLocalized(member.description, locale);
   return (
     <>
+      {wordless && !disabled && (
+        <p data-testid={`dataset-${kind}-vocabulary-tip`} className="text-2xs text-muted-foreground">
+          {t('engine.inspector.dataset.vocabularyTip', locale)}
+        </p>
+      )}
       <MemberSynonymsField
         value={member.synonyms}
         copy={copy.synonyms}

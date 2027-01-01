@@ -6,8 +6,9 @@
  * with an English sentence for every reader; a Chinese administrator who typed
  * 「中国」 into 默认国家 read "Default country does not match the expected
  * format." The code is the machine half of the refusal, so the row's message is
- * the console's, naming the setting by the label the row draws. Every other
- * code keeps the server's sentence.
+ * the console's, naming the setting by the label the row draws. A value outside
+ * a declared `valueDomain` reads the same; every other code keeps the server's
+ * sentence.
  *
  * Driven with the shipped `en` pack's templates, so a key renamed in the pack
  * turns this red rather than passing against a copy.
@@ -38,6 +39,21 @@ const COUNTRY: Specifier = {
     { value: 'US', label: 'United States (US)' },
     { value: 'CN', label: 'China (CN)' },
   ],
+};
+const TIMEZONE: Specifier = {
+  type: 'select',
+  key: 'timezone',
+  label: 'Default timezone',
+  valueDomain: 'iana_time_zone',
+  options: [{ value: 'UTC', label: 'UTC' }],
+};
+const CURRENCY: Specifier = {
+  type: 'select',
+  key: 'currency',
+  label: 'Default currency',
+  description: 'Takes an ISO 4217 code, e.g. USD.',
+  valueDomain: 'iso_4217_currency',
+  options: [{ value: 'USD', label: 'USD — US Dollar' }],
 };
 const MODEL: Specifier = {
   type: 'text',
@@ -75,7 +91,7 @@ describe('a format miss reads in the console words; every other refusal keeps th
     );
   });
 
-  it('maps each refused key in the order the server sent them, re-wording only invalid_format', () => {
+  it('maps each refused key in the order the server sent them, leaving a code the setting declares no domain for', () => {
     const rows = settingsFieldRefusals(
       refusal([
         { field: 'default_country', code: 'invalid_format', message: 'Default country does not match the expected format.' },
@@ -88,6 +104,25 @@ describe('a format miss reads in the console words; every other refusal keeps th
     expect(rows).toEqual([
       { field: 'default_country', message: 'Choose a value for Default country from the list.' },
       { field: 'gateway_model', message: 'Gateway model must be one of the listed models.' },
+    ]);
+  });
+
+  // objectstack#47383: the same mistake, refused in the same English.
+  it('re-words a value outside a declared domain; a short list that is not the domain is not "the list"', () => {
+    const rows = settingsFieldRefusals(
+      refusal([
+        { field: 'timezone', code: 'value_domain', message: 'Default timezone must be a valid IANA time zone identifier' },
+        { field: 'default_country', code: 'value_domain', message: 'Default country must be a valid ISO 3166-1 code' },
+        { field: 'currency', code: 'value_domain', message: 'Default currency must be a valid ISO 4217 currency code' },
+      ]),
+      [COUNTRY, TIMEZONE, CURRENCY],
+      fieldWording(labels),
+      t,
+    );
+    expect(rows).toEqual([
+      { field: 'timezone', message: 'Choose a value for Default timezone from the list.' },
+      { field: 'default_country', message: 'Choose a value for Default country from the list.' },
+      { field: 'currency', message: 'Default currency is not in a valid format. Takes an ISO 4217 code, e.g. USD.' },
     ]);
   });
 

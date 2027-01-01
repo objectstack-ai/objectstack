@@ -1,10 +1,13 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { PluginContext } from '@objectstack/core';
-import { defineActionDescriptor, MapConfigSchema } from '@objectstack/spec/automation';
+import { ExpressionEngine } from '@objectstack/formula';
+import { handedOnVariable, placeOfSlot } from '@objectstack/metadata-core';
+import { defineActionDescriptor, isExpressionEnvelopeShaped, MapConfigSchema } from '@objectstack/spec/automation';
 import type { MapConfigParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
+import { celScope } from '../dag-traversal.js';
 import { refuseNode } from '../guard-refusal.js';
 import { stepContinuesOnError } from '../continue-on-error.js';
 import { takeChildRunFailure } from '../child-run-failure.js';
@@ -12,15 +15,16 @@ import { foldWriteReports, type WriteReports } from '../run-refused-writes.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
-import { rowIdOf } from '../map-item-records.js';
+import type { HandedOn } from '../handed-on-record-ids.js';
+import { rowIdOf } from '../supplier-record-reads.js';
 import { collectionNotAList, resolveCollectionSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /** Hard cap on map fan-out — turns a runaway collection into a clean error. */
 const MAX_MAP_ITEMS = 10_000;
 
-/** The `id` each of `items` carries, whatever it is; an item with no such key is just data. */
-function idsOf(items: readonly unknown[]): unknown[] {
-  return items.flatMap((item) => (item !== null && typeof item === 'object' && 'id' in item ? [item.id] : []));
+/** What an item holds under `id`, or `undefined` where it has no such key: it is just data then. */
+function idOf(item: unknown): { id: unknown } | undefined {
+  return item !== null && typeof item === 'object' && 'id' in item ? { id: item.id } : undefined;
 }
 
 /**
@@ -291,27 +295,98 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
         if (refused) return childStartRefusedResult(`map '${node.id}': subflow '${flowName}'`, refused);
       }
 
-      // The items are records where the step names their object: their rows are
-      // loaded in the scope of everybody who supplied values to the run
-      // (`../map-item-records.ts`). The first entry loads the whole list before
-      // any item starts, so an item that may not run stops the step with
-      // nothing done. An entry after a pause loads again, at each item's turn:
-      // one row first, then twice as many each time the items before them ran
-      // without a pause.
+      // The items are records where the step names their object, and an input
+      // may hand on a record's id: both are read in the scope of everybody whose
+      // values can be in them (`../map-item-records.ts`,
+      // `../handed-on-record-ids.ts`). The first entry reads for the whole list
+      // before any item starts, so an item that may not run stops the step with
+      // nothing done. An entry after a pause reads again, at each item's turn:
+      // for one item first, then for twice as many each time the items before
+      // them ran without a pause.
       const itemObject = cfg.itemObject || undefined;
-      const records = engine.mapItemRecords({ label: `map '${node.id}'`, object: itemObject, flowName }, context);
+      // Each item's `id` is read here, once for the entry, and handed on from here.
+      const ids = collection.map(idOf);
+      const handedOn = Object.entries(cfg.input ?? {}).flatMap(([name, slot]) =>
+        (isExpressionEnvelopeShaped(slot) && (indexVariable === undefined || handedOnVariable(slot) !== indexVariable) ? [{ name, slot }] : []));
+      const views = new Map<unknown, typeof variables>();
+      const config = cfg as unknown as Record<string, unknown>;
+      const { inputs, items: itemRows } = engine.calledFlowRecords({
+        label: `map '${node.id}'`,
+        flowName,
+        config,
+        ...(itemObject ? { itemObject } : {
+          items: {
+            ids: ids.map((own) => own?.id),
+            inputs: handedOn.map(({ name }) => name),
+            computed: handedOn.flatMap(({ name, slot }) => (placeOfSlot(slot) === undefined ? [name] : [])),
+            config,
+            evaluate: (name, idx, view, now) => {
+              const scope = views.get(view) ?? views.set(view, new Map(Array.from(variables, ([key, value]) => [key, view(value)]))).get(view)!;
+              scope.set(iteratorVariable, view(collection[idx]));
+              if (indexVariable) scope.set(indexVariable, idx);
+              const { source = '' } = (cfg.input as Record<string, { source?: string }>)[name]!;
+              const answer = ExpressionEngine.evaluate({ dialect: 'cel', source }, { ...celScope(scope, context), now });
+              if (!answer.ok) throw new Error(answer.error?.message);
+              return answer.value;
+            },
+          },
+        }),
+      }, context);
+      let loadedFrom = state.started;
       let loadedTo = state.started;
       let ahead = state.started === 0 ? collection.length : 1;
       let loaded: ReadonlyMap<string, Record<string, unknown>> = new Map();
+      let prepared: ReadonlyArray<Record<string, unknown>> = [];
+
+      // An item that is a record goes on with the id its row was read by, as text.
+      const itemAt = (idx: number): unknown => {
+        const recordId = rowIdOf(ids[idx]?.id);
+        return itemObject && recordId !== undefined ? { ...(collection[idx] as object), id: recordId } : collection[idx];
+      };
+      // [#19939] `input.*` is a value slot (#11182 ruling D), resolved once per
+      // item with the item (and index) variable bound: an envelope is evaluated
+      // in this scope and handed to the item's child flow as the raw value it
+      // computes; every other value is a literal (`parseNodeConfig` above has
+      // already refused a `{token}` of the retired dialect).
+      const paramsIn = (scope: typeof variables): Record<string, unknown> =>
+        resolveValueSlotMap(engine, cfg.input, scope, 'input', context ?? ({} as AutomationContext));
+      const bind = (idx: number, scope: typeof variables): void => {
+        scope.set(iteratorVariable, itemAt(idx));
+        if (indexVariable) scope.set(indexVariable, idx);
+      };
+      const admitted = async (starts: readonly HandedOn[], rows: ReadonlyMap<string, Record<string, unknown>>) => {
+        const answer = await inputs.admit(starts, itemObject ? { object: itemObject, ids: rows } : undefined);
+        return 'refused' in answer ? answer : { rows, params: answer.params };
+      };
+      // The rows and the inputs of the items from `from` on. An input that
+      // cannot be evaluated ends the list before its item, which faults at its
+      // own turn.
+      const prepare = async (from: number, to: number) => {
+        const own = ids.slice(from, to);
+        const read = itemRows ? await itemRows.load(own.flatMap((each) => (each ? [each.id] : []))) : { rows: new Map<string, Record<string, unknown>>() };
+        if ('refused' in read) return read;
+        const starts: HandedOn[] = [];
+        const scope = new Map(variables);
+        try {
+          for (const at of own.keys()) {
+            bind(from + at, scope);
+            starts.push({ params: paramsIn(scope), item: from + at });
+          }
+        } catch (err) {
+          if (starts.length > 0) return admitted(starts, read.rows);
+          bind(from, variables);
+          throw err;
+        }
+        return admitted(starts, read.rows);
+      };
 
       // Drive items in order. Synchronous items advance inline; a pausing item
       // suspends the run and is resumed via re-entry.
       while (state.started < collection.length) {
         const idx = state.started;
-        const item = collection[idx];
-        const [recordId] = idsOf([item]).map(rowIdOf);
+        const recordId = rowIdOf(ids[idx]?.id);
         if (idx >= loadedTo) {
-          const read = await records.load(idsOf(collection.slice(idx, idx + ahead)));
+          const read = await prepare(idx, idx + ahead);
           if ('refused' in read) {
             // The items that ran before it keep their totals and reports, as before a failing item.
             variables.delete(stateKey);
@@ -323,19 +398,14 @@ export function registerMapNode(engine: AutomationEngine, ctx: PluginContext): v
             };
           }
           loaded = read.rows;
-          loadedTo = idx + ahead;
+          prepared = read.params;
+          loadedFrom = idx;
+          loadedTo = idx + read.params.length;
           ahead *= 2;
         }
-        // An item that is a record goes on with the id its row was read by, as text.
-        variables.set(iteratorVariable, itemObject && recordId !== undefined ? { ...(item as object), id: recordId } : item);
-        if (indexVariable) variables.set(indexVariable, idx);
-
-        // [#19939] `input.*` is a value slot (#11182 ruling D), resolved once
-        // per item with the item (and index) variable bound above: an envelope
-        // is evaluated in this scope and handed to the item's child flow as the
-        // raw value it computes; every other value is a literal (`parseNodeConfig`
-        // above has already refused a `{token}` of the retired dialect).
-        const params = resolveValueSlotMap(engine, cfg.input, variables, 'input', context ?? ({} as AutomationContext));
+        // Bound for the steps after this one too, which read the last item that started.
+        bind(idx, variables);
+        const params = prepared[idx - loadedFrom]!;
 
         // When the step names the object of its items and the item has an id,
         // the stored row is the child's `record` + `object`, so a per-item

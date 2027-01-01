@@ -1186,6 +1186,10 @@ const fr = {
         columnEveryTable: "Chaque table sélectionnée doit avoir cette colonne.",
       },
     },
+    assignmentRule: {
+      objectFirst: "Choisissez d’abord un objet.",
+      fieldsMissing: "Cet objet n’a pas les champs suivants : {{fields}}. Modifiez la condition avant d’enregistrer.",
+    },
     sharingRule: {
       record_unit: "Unité commerciale de l’enregistrement",
       record_unit_and_below: "Unité commerciale de l’enregistrement et subordonnées",
@@ -1210,6 +1214,11 @@ const fr = {
         decides: "Qui peut modifier « {{field}} » décide qui voit l’enregistrement.",
         editRights: "Voir les droits de modification de ce champ dans les ensembles d’autorisations",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "Les flux d’approbation se conçoivent dans App Studio.",
+      assignmentRule: "Les règles d’attribution fournies par les applications se conçoivent dans App Studio.",
     },
   },
 };

@@ -6,6 +6,11 @@
  * that kind in force, one line above the list says how many and opens Studio's
  * list of the type.
  *
+ * objectstack#47493 — Assignment Rules keeps the line with no count, as its
+ * link to where the rules apps bring are designed, and a page Studio opened
+ * draws the way back in the link's place. Approval Requests and Approval
+ * History have such a line too; the delegations have none.
+ *
  * Read through the real `ObjectView` → `ListView` → `ObjectGrid` chain, with
  * the two reads the count is made from: the type's metadata list and the
  * activation ledger's rows.
@@ -13,7 +18,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, screen, waitFor } from '@testing-library/react';
+import { render, cleanup, act, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 // The ObjectView chain loads these on first use; pay each first load during
@@ -85,6 +90,9 @@ const OBJECTS = [
   list('sys_assignment_rule', 'Assignment Rule'),
   list('sys_sharing_rule', 'Sharing Rule'),
   list('sys_queue_member', 'Queue Member'),
+  list('sys_approval_request', 'Approval Request'),
+  list('sys_approval_action', 'Approval Action'),
+  list('sys_approval_delegation', 'Approval Delegation'),
 ];
 
 const LEDGER = 'sys_metadata_activation';
@@ -120,14 +128,14 @@ async function reads(find: { mock: { results: { value: unknown }[] } }) {
   await act(async () => {});
 }
 
-async function mount(objectName: string, language = 'en') {
+async function mount(objectName: string, language = 'en', { app = 'setup', search = '' } = {}) {
   const find = vi.fn(async (resource: string) => (resource === LEDGER ? ledger() : { data: ROWS, total: ROWS.length }));
   const dataSource = { find, findOne: vi.fn(async () => null), create: vi.fn(), update: vi.fn(), delete: vi.fn() };
   const i18n = createI18n({ defaultLanguage: language, detectBrowserLanguage: false });
   render(
     <I18nProvider instance={i18n}>
       <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
-        <MemoryRouter initialEntries={[`/apps/setup/${objectName}`]}>
+        <MemoryRouter initialEntries={[`/apps/${app}/${objectName}${search}`]}>
           <Routes>
             <Route
               path="/apps/:appName/:objectName"
@@ -164,7 +172,7 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
     expect(note()?.textContent).toBe(`${two} View in App Studio`);
   });
 
-  it.each(['sys_queue', 'sys_assignment_rule', 'sys_sharing_rule'])('%s: draws nothing when no installed app has one', async (object) => {
+  it.each(['sys_queue', 'sys_sharing_rule'])('%s: draws nothing when no installed app has one', async (object) => {
     await mount(object);
     expect(note()).toBeNull();
   });
@@ -229,6 +237,58 @@ describe('the line above Setup’s queue and rule lists (objectstack#44746)', ()
     expect(note()).toBeNull();
     expect(metadata.list).not.toHaveBeenCalledWith('queue');
     expect(find.mock.calls.filter(([resource]) => resource === LEDGER)).toEqual([]);
+  });
+});
+
+describe('the lines of the Setup lists whose other half is designed in Studio (objectstack#47493)', () => {
+  const FROM = '/studio/com.example.crm/metadata/flow?q=approval';
+  const approvals = () => screen.queryByTestId('approval-flows-line');
+  const back = () => screen.queryByTestId('studio-return');
+  const RULES = 'Assignment rules that come with apps are designed in App Studio.';
+
+  it('Assignment Rules says where app rules are designed when none is in force, and when the count cannot be read', async () => {
+    await mount('sys_assignment_rule');
+    expect(note()?.textContent).toBe(`${RULES} View in App Studio`);
+    expect(link()?.getAttribute('href')).toBe('/studio/~all/metadata/assignment_rule');
+    expect(back()).toBeNull();
+    cleanup();
+
+    ledger = async () => { throw new Error('403'); };
+    await mount('sys_assignment_rule');
+    expect(note()?.textContent).toBe(`${RULES} View in App Studio`);
+  });
+
+  it('Assignment Rules draws no line with no count for a reader who may not open Studio', async () => {
+    perms.systemPermissions = ['setup.access', 'manage_platform_settings'];
+    await mount('sys_assignment_rule');
+    expect(note()).toBeNull();
+  });
+
+  it.each(['sys_approval_request', 'sys_approval_action'])('%s: links the flows in Studio', async (object) => {
+    await mount(object);
+    expect(approvals()?.textContent).toBe('Approval flows are designed in App Studio. View in App Studio');
+    expect(screen.getByTestId('approval-flows-line-link').getAttribute('href')).toBe('/studio/~all/metadata/flow');
+  });
+
+  it('draws no approval line on the delegations, in another app, or for a reader who may not open Studio', async () => {
+    await mount('sys_approval_delegation');
+    expect(approvals()).toBeNull();
+    cleanup();
+    await mount('sys_approval_request', 'en', { app: 'account' });
+    expect(approvals()).toBeNull();
+    cleanup();
+    perms.systemPermissions = ['setup.access'];
+    await mount('sys_approval_request');
+    expect(approvals()).toBeNull();
+  });
+
+  it.each([
+    ['sys_assignment_rule', 'installed-items-note'],
+    ['sys_approval_request', 'approval-flows-line'],
+  ])('%s: a page Studio opened draws the way back to that Studio address in the link’s place', async (object, line) => {
+    await mount(object, 'en', { search: `?studio=${encodeURIComponent(FROM)}` });
+    expect(within(screen.getByTestId(line)).getByTestId('studio-return').getAttribute('data-target')).toBe(FROM);
+    expect(screen.queryByTestId(`${line}-link`)).toBeNull();
   });
 });
 

@@ -15,6 +15,7 @@ import type { DatasourceAdminService } from '../datasource-admin-service.js';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
 import { kernelSaveFixture } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 // Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
 // clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
@@ -56,7 +57,7 @@ async function boot(rows: Array<Record<string, unknown>>) {
   };
   const plugin = new DatasourceAdminServicePlugin({ driverFactory: createDefaultDatasourceDriverFactory({}) });
   await plugin.init(ctx as never);
-  await plugin.start(ctx as never);
+  await startAndConnect(plugin, ctx as never);
   return { records, admin: services.get('datasource-admin') as DatasourceAdminService };
 }
 

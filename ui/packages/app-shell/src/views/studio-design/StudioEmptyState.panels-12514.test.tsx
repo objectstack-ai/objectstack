@@ -42,6 +42,10 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => mockClient };
 });
 
+// The source loads these on demand; the first load is paid here, outside any test's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
 import { ObjectActionsPanel } from './ObjectActionsPanel';
 import { HooksPanelHost } from './__tests__/hooksPanelHost';
@@ -119,7 +123,7 @@ describe('objectui#12514 — Validations: the empty block opens the header’s N
     expect(fromEmpty).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Name (name)' }));
-    fireEvent.change(screen.getByPlaceholderText(t('engine.studio.rules.messagePlaceholder', 'en')), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad name' },
     });
     expect(fromEmpty).toHaveBeenCalledTimes(1);

@@ -35,7 +35,7 @@ export const localizationSettingsManifest: SettingsManifest = {
   version: 2,
   label: 'Localization',
   icon: 'Globe',
-  description: 'Default timezone, language, country, currency, and fiscal year.',
+  description: "This organization's default time zone, language, country, currency and fiscal year. Check them when you first set up: dates and amounts follow them. It affects this organization only.",
   scope: 'tenant',
   readPermission: 'setup.access',
   writePermission: 'setup.write',
@@ -55,7 +55,7 @@ export const localizationSettingsManifest: SettingsManifest = {
       // reader consults, is now hidden from every form (`hidden: true` on
       // `sys_organization.timezone`), so the help no longer names a field the
       // administrator cannot see: this key is the only timezone they meet.
-      description: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Accepts any IANA time zone name (e.g. Europe/Paris).',
+      description: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Search by city or by IANA time zone name (e.g. Europe/Paris).',
       // The description has always promised the IANA domain; since #5712 the
       // declaration matches it: any valid IANA zone is accepted on the write
       // and env doors, and the curated options below are a UI convenience

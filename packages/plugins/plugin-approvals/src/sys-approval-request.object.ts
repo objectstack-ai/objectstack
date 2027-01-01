@@ -63,7 +63,9 @@ export const SysApprovalRequest = ObjectSchema.create({
   color: 'orange',
   isSystem: true,
   managedBy: 'engine-owned',
-  description: 'Live approval instance tracked per submission',
+  description:
+    'Every approval submitted: ' +
+    'who submitted it, which step it is at and who it waits for. Created by approval flows.',
   // [decision 6840464379, as amended by ruling 6849636735 (1B, #32442)] The
   // member baseline (`member_default`) grants every member a read on this
   // object, and the request read gate (`request-read-gate.ts`) narrows the rows
@@ -131,7 +133,7 @@ export const SysApprovalRequest = ObjectSchema.create({
   // a route names no view, the console opens an object's first declared list
   // view (objectui `ObjectView`: URL view id, `?view=`, `isDefault`, then
   // `views[0]`). A caller-scoped view (`my_pending`, `submitted_by_me`) in
-  // first place turned Setup → Approvals → Requests, and every bare-object door
+  // first place turned Setup → Routing & Approvals → Approval Requests, and every bare-object door
   // (the record page's object breadcrumb, the object switcher), into a list of
   // the caller's own rows. A caller-scoped list view is never an object's
   // first; an entry that wants one names it. The order decides which view
@@ -162,6 +164,12 @@ export const SysApprovalRequest = ObjectSchema.create({
       columns: ['process_label', 'record_id', 'status', 'current_step_label', 'pending_approver_labels', 'submitter_id', 'updated_at'],
       sort: [{ field: 'updated_at', order: 'desc' }],
       pagination: { pageSize: 50 },
+      emptyState: {
+        title: 'No approval requests yet',
+        message:
+          'Requests appear when someone submits a record that needs approval. ' +
+          'Come here when an approval is stuck and you need to know who it waits for.',
+      },
     },
     my_pending: {
       type: 'grid',

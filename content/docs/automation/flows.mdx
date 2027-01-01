@@ -555,6 +555,10 @@ written: on the `email` channel to the address itself, and on any other
 channel to the member of the notification's organization who holds it, the
 node failing when no member does.
 
+Letter case does not matter in an address: `Mail@Example.com` names the user
+whose account has `mail@example.com`. An account stored in mixed case, which
+sign-up never writes, is sure to be found by its exact spelling only.
+
 **A CRUD node's filter: each operand computes before the query, and the query
 placeholders stay.** In a `get_record`, `update_record` or `delete_record`
 `filter`, each **operand** — a field's value, an operator's comparand, each
@@ -1025,16 +1029,66 @@ The declared keys are listed in
 
 **Script:**
 
-The built-in `script` executor never evaluates an arbitrary JavaScript string —
-it **calls a registered function**, and that is the whole of what it does.
+A `script` step computes a value. It has exactly one of two things to run:
 
-**`config.function`** names a function registered through
-`defineStack({ functions })`, and it is **required**. `config.inputs` is a value
-slot — each value a CEL value envelope evaluated against the flow's variables,
-or a literal — handed to it as its `input`; `config.outputVariable` binds the
-returned value as a flow variable, so a later declarative node persists it. A
-node that names no function refuses before it runs; one naming a function
-nothing registered fails the step loudly rather than passing silently.
+| Key | What runs | Where to use it |
+| --- | --- | --- |
+| `config.body` | the script written in the step itself, in the platform's sandbox | a flow made in Studio, or any flow that should be readable without the app's code |
+| `config.function` | a function the app's code registers through `defineStack({ functions })` | logic that needs an npm package, or that code already has |
+
+`config.inputs` is a value slot: each value is a CEL value envelope evaluated
+against the flow's variables, or a literal. The script reads them as
+`ctx.input`, and a function gets them as its `input`. `config.outputVariable`
+binds the returned value as a flow variable, so a later declarative node
+persists it. A step with neither key, or with both, is refused when the flow is
+saved; one naming a function that nothing registered fails the step loudly
+rather than passing silently.
+
+**A script in the step** has the shape of a [hook or action
+body](/docs/automation/hook-bodies):
+
+```typescript
+{
+  id: 'count_days',
+  type: 'script',
+  label: 'Count working days',
+  config: {
+    body: {
+      language: 'js',
+      source: `
+        let days = 0;
+        for (let d = new Date(ctx.input.from); d <= new Date(ctx.input.to); d.setUTCDate(d.getUTCDate() + 1)) {
+          if (d.getUTCDay() % 6 !== 0) days += 1;
+        }
+        return days;
+      `,
+    },
+    inputs: {
+      from: { dialect: 'cel', source: 'record.start_date' },
+      to: { dialect: 'cel', source: 'record.end_date' },
+    },
+    outputVariable: 'workingDays',
+  },
+}
+```
+
+- It reads `ctx.input`, and `ctx.timezone` and `ctx.currency` of the
+  organization, and returns any JSON value.
+- It reaches no records and no network. `body.capabilities` may name `log`
+  (`ctx.log.info(…)`) and `crypto.uuid` (`ctx.crypto.randomUUID()`) only. Read
+  the record with a `get_record` step before it, pass the values through
+  `inputs`, and write the result with an `update_record` step after it.
+- It has 5 seconds of computing time and the sandbox's default memory;
+  `body.timeoutMs` (up to 30000) and `body.memoryMb` (up to 256) change these.
+- A script that throws fails the step with the sentence it threw, so a `fault`
+  edge or a `try_catch` region catches it. A test run in Studio does not run
+  scripts.
+- `os validate` and the save in Studio refuse a script that does not compile
+  (`flow-script-body-does-not-compile`) or that calls something it may not
+  (`flow-script-capability-undeclared`).
+- An operator who sets `OS_DISABLE_AUTHORED_FLOW_SCRIPTS=1` stops the scripts of
+  flows written in the environment. The scripts that an app's own code ships
+  keep running.
 
 <Callout type="warn" title="The other dispatch forms were retired in spec 17">
 
@@ -1042,8 +1096,8 @@ nothing registered fails the step loudly rather than passing silently.
 and inline `config.script` were removed in `@objectstack/spec` 17.
 None of them ran: the `'email'` / `'slack'` action types were **logger-backed
 stubs** that recorded the intent, reported success and delivered nothing under
-any configuration, and an inline JS body was recognized but never executed (the
-built-in runtime has no server-side sandbox). Every other `actionType` value was
+any configuration, and an inline `config.script` was recognized but never
+executed. Every other `actionType` value was
 shorthand for a registered-function name.
 
 Replace them per branch — they are different mechanisms, not one rename:
@@ -1053,7 +1107,7 @@ Replace them per branch — they are different mechanisms, not one rename:
 | `actionType: 'email'` (+ `template` / `recipients` / `variables`) | a [`notify` node](#node-types) — it delivers through the messaging service: the in-app inbox by default, real email once `@objectstack/plugin-email` is installed |
 | `actionType: 'slack'` | a `connector_action` node with the Slack connector (an incoming-webhook url in an `http` node is not an equivalent: its path is the secret and is served with the flow) |
 | `actionType: 'my_fn'` (shorthand) | `function: 'my_fn'` — the conversion moves it for you |
-| inline `config.script` | move the logic into a registered function and call it via `config.function` |
+| inline `config.script` | write it as `config.body` (`{ language: 'js', source: '…' }`), or call a registered function via `config.function` |
 
 Run `os migrate meta --from 16` to list the mechanical edits for existing flow
 sources; apply them by hand. Authoring one of these keys in TypeScript is now a
@@ -1061,6 +1115,8 @@ compile error carrying the same prescription.
 
 
 </Callout>
+
+**A registered function:**
 
 ```typescript
 {
@@ -2524,6 +2580,31 @@ loaded again at its turn. An `id` is text or a whole number, which is read as it
 text, and the child gets it as text; any other value under that key fails the
 step.
 
+**An approver who adds a note.** Somebody who sends values while the run is under
+way is asked only where those values can be in the list. The approver of item one
+who writes a note does not have to be able to read item two. They are asked where
+the list reads the answered step or what a called flow puts out, and where a step
+that can still run after their answer sets a variable the list reads, whatever it
+sets it to. What cannot be told counts: a list that reads `vars[name]` or
+`current_user`, a `script` step with a `function`, a `connector_action` or a step
+a plugin brings that can still run, a flow with a built-in step type that a plugin
+replaced, a definition that changed under the run and is gone. A plugin that brings
+its own `approval` step is taken at its word: that step counts as writing only what
+an approval writes.
+
+- Load the list before the first approval of the flow. A `get_record` that loads
+  it after an approval with a note asks that approver about every item. A
+  `connector_action` after the approval does the same, whatever the list reads:
+  its connector is handed the variables of the run. Put it before the approval
+  where you can.
+- An answer that only decides which way the run goes, or how often a step runs on a
+  record that is fixed without it, asks nobody: a `decision` on the answer that
+  leads to one of two steps whose ids are fixed, for example. Which ways a run can
+  go is yours to say.
+- The one who started the run, or whose write started it, is always asked. A flow
+  that a step calls begins with everybody its caller had by then: a `map` in it
+  asks them all.
+
 - A child that runs as the system gets the row as its own `get_record` would,
   with the fields the starter does not see. Any other child gets it as the one
   who started the run sees it.
@@ -2534,12 +2615,17 @@ step.
   flow, choose the rows with a `get_record` step of the flow itself.
 
 **An item that is data.** Without `itemObject` every item is data, and so is an
-item with no `id`. The child starts with no record, not even the one of the run
+item with no `id` (none, `null` or empty text). The child starts with no record, not even the one of the run
 that maps it: an expression on `record` fails the child, and an `approval` in it
-has no target object. Hand the child what it needs through `input`. When the
-child runs as the system, or calls a flow that does, and a person supplied values
-to the run, items with an `id` fail the step: declare `itemObject`. An item that
-names no stored row carries no `id`.
+has no target object. Hand the child what it needs through `input`. An item's own
+`id` handed on there, or a value made of it (`int(item.id)`, `size(item.id)`),
+also in a variable an earlier step made of the list, needs an object: that of
+`itemObject`, or the one the child shows for its input
+([next section](#handed-on-record-id)). With neither, when the child runs as the
+system, or calls a flow that does, and a person supplied values to the run, the
+step fails, and `objectstack validate` reports it. What the items hold beside
+their `id`, and how many there are, is handed on as it is. There an item's `id` is text or a whole number: with any other, a
+step that computes an `input` fails.
 
 For one child per value of a list, all on the record of the run that maps it (one
 approval for each name, on one document), declare `itemObject` with the object of
@@ -2547,6 +2633,65 @@ that record and give each item its id:
 `names.map(n, {'id': record.id, 'name': n})`. Hand the name on through `input`.
 `objectstack validate` reports a child that reads `record` where the `map`
 declares no `itemObject`. It does not report one that only holds an `approval`.
+
+#### A record's id handed to a called flow [#handed-on-record-id]
+
+A flow works on a row a person sent only if that person may read it. This holds
+for the ids a `subflow` or `map` step hands on through `input` too. The called
+flow's own definition says which of its inputs is a record's id, and of which
+object: an input with [`objectName`](#a-start-input-that-is-a-record-id), or one
+that a step reads as the id of a row of a literal object (`filter.id`, its `$eq`
+or `$in`, also in an `$and` or `$or`, an object form's `recordId`). The id may
+stand inside the value: a member (`order.ref`), an item of a list, a member of
+each item. The called flow may set it to a variable first (`assignment`).
+
+- Before the called flow starts, everybody who supplied values to the run must be
+  able to read each of those rows, whatever `runAs` says. One row that is not
+  delivered fails the step with `RECORD_NOT_FOUND`; a `map` asks for its whole
+  list before an item starts, and again at each item's turn after a pause.
+- Somebody who sent values while the run was under way is asked about an input only
+  where those values can be in it, input by input, as
+  [for the list of a `map`](#batch-approval--a-map-node-one-item-at-a-time): a note
+  handed on beside an id asks nobody about the id. An input of a `map` that reads
+  the item or its position reads what the list does.
+- Where the called flow and every flow it calls in turn run as the user, each
+  reads the row as that user itself, so the run's own user is not asked.
+  Everybody else who supplied values is. Where one of these flows holds an
+  `approval`, or another step only its own service continues, the run's own user
+  is asked too.
+- An id is text or a whole number. A whole number is handed on as its text where
+  somebody is asked, and stays a number where nobody is. To compare such an id
+  with a number, convert it: `int(vars.order) == 7` holds in both. Empty text and
+  `null` name no record. Any other value fails the step.
+- A scheduled run has no person who supplied values: nobody is asked.
+- An id written out in the step's `input` is asked about like any other. For a
+  fixed row that the person may not read, write the id in the called flow.
+- A `map` computes the `input` of every item before the first one starts, so what
+  an item's flow changes is not seen in the `input` of a later one. After a pause
+  it computes them again for the items that are left.
+- Give each `loop` of a called flow its own `iteratorVariable`, and set no
+  variable to a member of itself in a loop (`cur` to `cur.parent`). Where many
+  loops share one name and walk members of its item, where such a variable goes
+  further in each time, or where loops are nested deeper than 32 levels, the ids
+  stand at more places than are checked, and the step fails. So it does where a
+  long row of variables, each set from the one before by several steps, comes to
+  an id in more ways than are checked, and where the called flow and the flows it
+  calls together have thousands of loops, variables and calls that hand such
+  values on. Split a flow of that size.
+  `objectstack validate` reports it (`flow-called-input-not-followed`).
+
+Declare `objectName` on every input of a called flow that holds a record's id.
+`objectstack validate` asks for it (`flow-called-input-object-missing`) where the
+called flow, or a flow it calls, runs as the system or holds an `approval` and
+shows no object, and the step hands on a value named `.id`, or the called flow
+computes a `filter.id` or a screen's `recordId` from the input, there or in a
+variable an earlier step made of it (what a flow, a script or a connector it is
+handed to answers is one), or compares `filter.id` with it in another way (`$gte`,
+`$between`, inside a `$not`).
+
+When a flow has to work on a row the person cannot read, such as the account of
+an order they can read, hand on the id of the row they can read, and let the
+called flow, which runs as the system, read the other id from it.
 
 The run holds a **single program counter** the whole time: only one item's
 approval is open at any moment; when it is decided the engine **re-enters** the
@@ -2869,7 +3014,7 @@ instead:
 | `http`, mutating method, rejected / timed out | `unmeasured` — a 500 can arrive after the write landed |
 | `http`, `durable: true` | `unmeasured` — the outbox row is a real, durable effect, but a *pending* one: the dispatcher decides the outcome (including `dead`) after the run has settled, so counting it would let the summary claim a callout that `sys_http_delivery` records as dead-lettered |
 | `connector_action` | `unmeasured` |
-| `script`, function declared pure (the default) | nothing — a registered function is **contractually pure**: data I/O stays on the flow graph, so every write it causes is a downstream node that counts itself |
+| `script` with a `body`, or whose function is declared pure (the default) | nothing — a registered function is **contractually pure**: data I/O stays on the flow graph, so every write it causes is a downstream node that counts itself |
 | `script`, function declared `effect: 'writes'` | `unmeasured` — the function said it writes where the platform cannot see, so the run says the count is incomplete |
 | `notify` | `selected`: the recipient entries the node addressed, always. Then `acted: <delivered>` when the messaging stack delivered inline and knows the outcome, or `unmeasured` when it handed the deliveries to the outbox and the dispatcher decides later. A notify that reached **nobody** — an audience that resolved to no recipient, a preference filter that suppressed every pair, a repeat of its `dedupKey`, no messaging service installed — reports `selected: N, acted: 0` and no `unmeasured`, which is what puts it inside the broken-sweep filter instead of leaving it silent |
 
@@ -4081,6 +4226,14 @@ is retired; model the same logic as a Flow.
 
 ### Record-change flow
 
+A step of a record-change flow that works on rows a field of the record names
+follows the rule for [a record's id](#handed-on-record-id) and for [an item that is
+a record](#batch-approval--a-map-node-one-item-at-a-time): the ones who supplied
+values to the run must be able to read each row. That is whoever saved the record.
+When another flow's step saved it, it is everybody who supplied values to that
+flow's run, and not the one who only approved it. Let only the people who choose
+those rows edit that field.
+
 {/* os:check */}
 ```typescript
 import type { Flow } from '@objectstack/spec/automation';
@@ -4168,6 +4321,10 @@ export const contractExpirationCheck: Flow = {
   ],
 };
 ```
+
+A schedule can also be an interval, `{ type: 'interval', intervalMs: 3600000 }`.
+Its runs count from the moment the flow's job was first registered, and a restart
+does not start them over: see [Schedule forms](/docs/automation/jobs#schedule-forms).
 
 ### Time-relative flow (declarative date sweep)
 
@@ -4419,6 +4576,14 @@ flows: [
   },
 ],
 ```
+
+In Studio, the start condition of a flow that runs on an update offers two
+operators for this, so no expression is needed: **becomes** (for example
+"Stage becomes Closed won") and **changed**. "Equals" is true again at every
+later edit of the record, so a flow that sends a notification on it sends one
+for each of those edits; "becomes" is true only for the write that sets the
+value. A record created with the value counts as "becomes" too, which matters on
+a "created or updated" trigger.
 
 ### Create-or-update flow (`record-after-write`)
 

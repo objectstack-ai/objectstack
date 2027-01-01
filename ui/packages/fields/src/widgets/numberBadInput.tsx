@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 // `TranslateFn` is imported rather than re-declared — `LocationField`,
 // `FileField` and `ImageField` already pass `t as TranslateFn` through it, and
@@ -137,15 +137,29 @@ export function badInputMessage(t: TranslateFn, example: string): string {
  *    leaves `""`; React's own input-value tracking suppresses the synthetic
  *    `onChange`, so the CHANGE arm never runs. Blur fires, and `badInput` is
  *    still `true` at blur time — which is the whole reason for the blur arm.
+ *
+ * Neither runs when Enter follows such an edit with the box still focused, so
+ * each widget reads the box on `onInput` too, which React never suppresses.
+ *
+ * `value` is what the box is bound to. `report` is the host's `onInvalidInputChange`: the form refuses the submit
+ * and writes the sentence under the field itself, so `notice`, the line and the
+ * border the widget draws, is then `null`: every refused field of a form looks
+ * the same. `refusal` still answers `aria-invalid`.
  */
-export function useBadInputRefusal(example: string) {
+export function useBadInputRefusal(
+  example: string,
+  value: unknown,
+  report?: (message: string | null) => void,
+) {
   const [refusal, setRefusal] = useState<string | null>(null);
   // objectui#8148 — the sentence is read here, at the ONE place that produces
   // it, and called with the other hooks so every widget of this class keeps
   // unconditional hook order across its readonly branch.
   const { t } = useFieldTranslation();
+  const box = useRef<HTMLInputElement | null>(null);
   const readBadInput = useCallback(
     (target: HTMLInputElement | null | undefined): boolean => {
+      box.current = target ?? null;
       const bad = target?.validity?.badInput === true;
       // Setting the same value is a React bail-out, so the good path costs no
       // extra render.
@@ -158,7 +172,45 @@ export function useBadInputRefusal(example: string) {
     // handlers — so re-creating it costs nothing.
     [example, t],
   );
-  return { refusal, readBadInput };
+  // A number written from outside (a reset, an autofill) replaces the text with
+  // no event of its own, and a box no longer drawn (the field turned read-only)
+  // refuses nothing. The value that arrives with the refusal is the widget's own.
+  const refusedOver = useRef<unknown>(undefined);
+  useEffect(() => {
+    refusedOver.current = value;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refusal]);
+  useEffect(() => {
+    const shown = box.current;
+    if (refusal === null || !shown) return;
+    const rewritten = !Object.is(value, refusedOver.current) && shown.validity?.badInput !== true;
+    if (rewritten || !shown.isConnected) setRefusal(null);
+  });
+  useReportRefusal(refusal, report);
+  return { refusal, notice: report ? null : refusal, readBadInput };
+}
+
+/**
+ * Tells the host's `onInvalidInputChange` each change of a widget's refusal,
+ * and `null` when a refusing widget unmounts. `GeolocationField` calls it once
+ * for its two boxes, which share one field of the form.
+ */
+export function useReportRefusal(refusal: string | null, report?: (message: string | null) => void): void {
+  const latestReport = useRef(report);
+  useEffect(() => {
+    latestReport.current = report;
+  });
+  const reported = useRef<string | null>(null);
+  useEffect(() => {
+    if (reported.current === refusal) return;
+    reported.current = refusal;
+    latestReport.current?.(refusal);
+  }, [refusal]);
+  useEffect(() => () => {
+    if (reported.current === null) return;
+    reported.current = null;
+    latestReport.current?.(null);
+  }, []);
 }
 
 /**

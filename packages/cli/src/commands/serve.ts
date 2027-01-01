@@ -5842,7 +5842,7 @@ export default class Serve extends Command {
             // actually work — `config.storage` was in this sentence and was
             // never read (framework#4167).
             console.warn(chalk.yellow(
-              `  ⚠ StorageServicePlugin using local driver (${resolved.localStorageRoot}) — switch to S3/GCS/Azure for production (set OS_STORAGE_* or configure storage in Setup → Audit & Data → File Storage).`,
+              `  ⚠ StorageServicePlugin using local driver (${resolved.localStorageRoot}) — switch to S3/GCS/Azure for production (set OS_STORAGE_* or configure storage in Setup → Integrations & Developer → File Storage).`,
             ));
           }
           // The default settings service seals its encrypted settings with the

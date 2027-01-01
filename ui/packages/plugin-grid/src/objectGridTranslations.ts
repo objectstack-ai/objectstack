@@ -101,6 +101,7 @@ export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'validation.max': '{{field}} must be at most {{max}}',
   'validation.email': 'Please enter a valid email address',
   'validation.url': 'Please enter a valid URL',
+  'validation.phone': 'Enter a phone number of at least 5 characters, using only digits, spaces and + ( ) - .',
   'validation.pattern': '{{field}} format is invalid',
   // The heading of an authored `emptyState` that declares no `title`
   // (objectui#11068): the words the table's own empty row shows, so leaving the

@@ -165,7 +165,7 @@ describe('#6132 — the ternary: the AST changes, the verdict and its reason do 
       expect(result.reason).toBe('unsupported');
       // The `?:` node faults before the lowerer ever descends into a branch, so
       // the `dyn(...)` wrap the rewrite adds INSIDE a branch is never reached.
-      expect(result.detail).toMatch(/^unsupported (operator|operand) "\?:"$/);
+      expect(result.detail).toMatch(/^unsupported (operator|operand) "\?:" — /);
     });
   }
 });

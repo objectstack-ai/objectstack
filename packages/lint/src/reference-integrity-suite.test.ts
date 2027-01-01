@@ -105,6 +105,9 @@ describe('reference-integrity suite — membership', () => {
       // A `get_record` node's `sort`, resolved against the object it reads:
       // placed beside the member that resolves the same node family's writes.
       'validateFlowReadSorts',
+      // A record's id a step hands to the flow it calls, against the object
+      // that flow names for the input.
+      'validateFlowCalledInputs',
       // [ruling 6377731715] A notify email-field recipient, resolved against
       // the trigger object's declared fields — placed beside the member that
       // resolves the same flow's CRUD write maps against that object.

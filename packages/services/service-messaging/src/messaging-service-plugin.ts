@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
-import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { admittingSessionAsk, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, readOrganizationTextLocale, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
@@ -47,6 +47,12 @@ import {
     unbindTemplateHolePlacement,
     type PlacementHookEngine,
 } from './notification-template-placement.js';
+import {
+    bindTemplateLocale,
+    readTemplateLocale,
+    unbindTemplateLocale,
+    type TemplateLocaleHookEngine,
+} from './notification-template-locale.js';
 import { NotificationTextRenderer, type NotificationTextI18n } from './notification-text.js';
 import { installInboxOrganizationReadGate, type InboxOrganizationReadGateEngine } from './inbox-organization-read-gate.js';
 import { installInboxReaderLocale, type InboxReaderLocaleEngine } from './inbox-reader-locale.js';
@@ -299,6 +305,8 @@ export class MessagingServicePlugin implements Plugin {
     private httpDispatcher?: HttpDispatcher;
     /** The engine the template placement hooks are bound to — unbound on teardown. */
     private placementEngine?: PlacementHookEngine;
+    /** The engine the template language hook is bound on (#47387) — unbound on teardown. */
+    private templateLocaleEngine?: TemplateLocaleHookEngine;
     /** The engine the unset-digest hook is bound on (#35123; kept for databases that still carry the old column default). */
     private digestUnsetEngine?: PreferenceDigestHookEngine;
     /** The engine the Slack link removal triggers are bound to — unbound on teardown. */
@@ -350,24 +358,32 @@ export class MessagingServicePlugin implements Plugin {
                 return undefined;
             }
         };
-        // #9205 / #13881 — the DEPLOYMENT DEFAULT locale for template
-        // resolution: the second rung of the per-recipient chain
-        // (`recipient-locale.ts`: the recipient's own `sys_user.locale`, else
-        // this). Probed lazily at delivery time (not captured at boot) so it
-        // tracks live `localization.locale` / stack-config changes; same
-        // ruled source as the auth emails' deployment rung (#8195:
-        // `II18nService.getDefaultLocale()`). No request exists at async
-        // delivery time, so `Accept-Language` is not a rung. Both hops
-        // probed: `getService` throws for an unregistered service, and
-        // `getDefaultLocale` is optional on the contract — either missing
-        // leaves the locale unset, which lands the documented en-US default.
-        const getDefaultTemplateLocale = (): string | undefined => {
+        // #9205 / #13881 — the DEPLOYMENT DEFAULT locale: the second rung of
+        // the per-recipient chain (`recipient-locale.ts`: the recipient's own
+        // `sys_user.locale`, else this). [#47335] Setup → Company
+        // Settings → Language & Region → Default language when somebody set it, else the app's declared
+        // `i18n.defaultLocale`: `readOrganizationTextLocale`, the platform's
+        // one reader of that ladder. The i18n service alone knows only the
+        // app's declaration, so asking it first left the setting without
+        // effect. Read at delivery time, never captured at boot, so a changed
+        // setting answers the next delivery. No request exists at async
+        // delivery time, so `Accept-Language` is not a rung.
+        //
+        // A settings read that FAILED must not cost the delivery: it is said,
+        // and the app's declared default answers. Nothing named at all leaves
+        // the locale unset, which lands the documented en-US default.
+        const getDefaultTemplateLocale = async (organizationId?: string): Promise<string | undefined> => {
             try {
-                const i18n = ctx.getService<{ getDefaultLocale?: () => string }>('i18n');
-                const locale = typeof i18n?.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-                return typeof locale === 'string' && locale.trim() ? locale : undefined;
-            } catch {
-                return undefined;
+                return await readOrganizationTextLocale((name) => ctx.getService(name), organizationId);
+            } catch (err) {
+                ctx.logger.warn(
+                    `[messaging] the default language setting could not be read (${(err as Error)?.message ?? String(err)}); ` +
+                    "using the app's declared default for recipients with no language of their own",
+                );
+                return readOrganizationTextLocale(
+                    (name) => (name === 'settings' ? undefined : ctx.getService(name)),
+                    organizationId,
+                );
             }
         };
 
@@ -539,6 +555,16 @@ export class MessagingServicePlugin implements Plugin {
             ctx.logger.warn(
                 '[messaging] no ObjectQL engine with a hook registry — a sys_notification_template save is NOT judged '
                 + 'for where its body places a hole',
+            );
+        }
+        // [#47387] A template saved without a language is stored in the
+        // organization's. See notification-template-locale.ts.
+        if (bindTemplateLocale(engine, (organizationId) => readTemplateLocale((name) => ctx.getService(name), organizationId))) {
+            this.templateLocaleEngine = engine;
+        } else {
+            ctx.logger.warn(
+                '[messaging] no ObjectQL engine with a hook registry: a sys_notification_template saved without a '
+                + "language is refused as incomplete instead of taking the organization's",
             );
         }
         // [ruling 7073270426 on #35123] An insert that leaves
@@ -1145,6 +1171,8 @@ export class MessagingServicePlugin implements Plugin {
     async destroy(): Promise<void> {
         unbindTemplateHolePlacement(this.placementEngine);
         this.placementEngine = undefined;
+        unbindTemplateLocale(this.templateLocaleEngine);
+        this.templateLocaleEngine = undefined;
         unbindPreferenceDigestUnset(this.digestUnsetEngine);
         this.digestUnsetEngine = undefined;
         unbindSlackLinkRemovalTriggers(this.slackTriggerEngine);

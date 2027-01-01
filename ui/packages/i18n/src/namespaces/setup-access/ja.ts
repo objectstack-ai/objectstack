@@ -1108,6 +1108,10 @@ const ja = {
         columnEveryTable: "選択したすべてのテーブルにこの列が必要です。",
       },
     },
+    assignmentRule: {
+      objectFirst: "先にオブジェクトを選択してください。",
+      fieldsMissing: "このオブジェクトには次の項目がありません：{{fields}}。保存する前に条件を変更してください。",
+    },
     sharingRule: {
       record_unit: "レコード上のビジネスユニット",
       record_unit_and_below: "レコード上のビジネスユニットと下位階層",
@@ -1132,6 +1136,11 @@ const ja = {
         decides: "「{{field}}」を編集できる人が、そのレコードを誰が見られるかを決めます。",
         editRights: "権限セットでこのフィールドの編集権限を見る",
       },
+    },
+    // objectstack#47493: the line of a Setup list whose other half is designed in Studio.
+    studioCounterpart: {
+      approvals: "承認フローは App Studio で設計します。",
+      assignmentRule: "アプリに付属する割り当てルールは App Studio で設計します。",
     },
   },
 };

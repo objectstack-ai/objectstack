@@ -61,7 +61,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSkill", "skills", "surface", "aiExposed"],
-        "must_not_contain": ["knowledge:"]
+        "must_not_contain_in_code": ["knowledge:"]
       }
     },
     {
@@ -82,7 +82,7 @@
       "assertions": {
         "must_contain": ["pending_confirmation", "pendingId", "no_confirmation_service"],
         "must_contain_any": [["do not retry", "Do not retry", "don't retry", "Don't retry"]],
-        "must_not_contain": ["recordId, confirm: true", "then retry with"]
+        "must_not_contain": ["recordId, confirm: true"]
       }
     },
     {

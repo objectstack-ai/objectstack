@@ -143,6 +143,14 @@ export {
   attachCascadeDeleteObjects,
   readCascadeDeleteObjects,
 } from './utils/cascade-delete-objects.js';
+// [objectstack#47369] Its other half: the references a delete clears on records
+// that stay, and what a delete confirmation says of them.
+export {
+  attachClearedReferences,
+  readClearedReferences,
+  describeDeleteClears,
+  type DeleteClears,
+} from './utils/cleared-references.js';
 // [objectstack#28211] A list view's `kanban.lanes` as the `object-kanban`
 // node's `columns`: the one mapping both producers of that node share.
 export * from './utils/kanban-declared-lanes.js';

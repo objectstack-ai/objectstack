@@ -7282,6 +7282,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-job/src/interval-restart-47454.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-job/src/job-run-context.test.ts",
       "verb": "update",
       "pinned": 1
@@ -7318,6 +7323,21 @@
     },
     {
       "file": "packages/services/service-messaging/src/delivery-headers-at-rest.integration.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/deployment-default-locale-47335.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/deployment-default-locale-47335.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-messaging/src/deployment-default-locale-47335.test.ts",
       "verb": "update",
       "pinned": 1
     },

@@ -66,6 +66,35 @@ Two rules make the choice safe to write and safe to deploy:
    `(organization_id, …)` composite enforces nothing on those rows, because SQL
    `UNIQUE` treats every `NULL` as distinct.
 
+**A new unique rule over records that already repeat the value is refused.** The
+save answers `409 DESTRUCTIVE_CHANGE` with a `unique_over_duplicates` finding
+that counts the repeated rows, and `force` does not lift it: change or delete
+those rows first, or save without the rule.
+
+Two new fields are saved all the same, and their rule is stored but **not
+enforced** when the values repeat, because the check reads the table as it is
+before the save:
+
+- a field renamed with [`renamedFrom`](/docs/data-modeling/fields) and made
+  unique in the same save: it takes over the old column's values;
+- a new unique field with a constant `defaultValue`: every stored record gets
+  that same value.
+
+Publish such a field first, then make it unique in a second save: that one is
+checked. While the field is only in a draft, its column does not exist yet and a
+second draft save finds nothing to check.
+
+A draft is checked when it is saved, not when it is published. Repeated values
+that arrive in between leave its rule not enforced too.
+
+If the rule is already live, correct the repeated values and save the object again. Until
+then `os migrate plan` lists the rule as blocked, and the server log has a
+`[schema-drift]` line that says it is not enforced.
+
+An installed package is not refused for repeated values: the rule is then stored and
+**not enforced**, and `os migrate plan` lists it as blocked until the rows are
+corrected.
+
 <Callout type="info">
 **Bare `unique: true`.** On a **field** it means `'organization'` and stays
 valid indefinitely — `email: Field.email({ unique: true })` is correct, and the

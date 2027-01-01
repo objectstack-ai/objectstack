@@ -53,7 +53,7 @@ import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeLocal
 import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { materializeDeclaredFields } from './declared-fields.js';
-import { collectCascadeDeleteObjects } from './engine-delete-cascade.js';
+import { collectCascadeDeleteObjects, collectClearedReferences } from './engine-delete-cascade.js';
 import { auditDanglingReferences } from './integrity/dangling-reference-audit.js';
 import type { AuditableObject, DanglingReferenceAuditOptions, DanglingReferenceReport } from './integrity/dangling-reference-audit.js';
 import { masterIdOf } from './engine-top-level.js';
@@ -78,6 +78,7 @@ export interface ReferencesAndMasterDetailHost {
   findOne: ObjectQLClass['findOne'];
   homeAmountServing: ObjectQLClass['homeAmountServing'];
   homeLocalizationResolver: ObjectQLClass['homeLocalizationResolver'];
+  isTenantColumnSetNull: ObjectQLClass['isTenantColumnSetNull'];
   i18nService: ObjectQLClass['i18nService'];
   readonly logger: ObjectQLClass['logger'];
   masterDeclaredFields: ObjectQLClass['masterDeclaredFields'];
@@ -709,6 +710,35 @@ export class ReferencesAndMasterDetailFacet {
     }
     return [...answer];
   }
+
+  /**
+   * The body of `ObjectQL#getClearedReferences`; the method's docblock there is its contract.
+   *
+   * [#47369] Memoized as {@link getCascadeDeleteObjects} is, on the same
+   * counter and for the same reasons ({@link cascadeDeleteObjectsMemo}): it
+   * reads the registered object set and nothing else.
+   */
+  static getClearedReferences(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'cascadeRelationBehavior' | 'isTenantColumnSetNull' | 'resolveObjectName'>, object: string): Array<{ object: string; field: string }> | undefined {
+    if (!this._registry.getObject(object)) return undefined;
+    const compute = () => collectClearedReferences.call({
+      cascadeRelationBehavior: (...a) => this.cascadeRelationBehavior(...a),
+      isTenantColumnSetNull: (...a) => this.isTenantColumnSetNull(...a),
+      keepsOrganizationReference: (child, fieldName) => ObjectQL.keepsOrganizationReference(child, fieldName),
+    }, this.resolveObjectName(object), this._registry.getAllObjects());
+    const revision = (this._registry as unknown as { objectRevision?: unknown }).objectRevision;
+    if (typeof revision !== 'number') return compute();
+    let memo = clearedReferencesMemo.get(this);
+    if (memo === undefined || memo.revision !== revision) {
+      memo = { revision, answers: new Map() };
+      clearedReferencesMemo.set(this, memo);
+    }
+    let answer = memo.answers.get(object);
+    if (answer === undefined) {
+      answer = compute();
+      memo.answers.set(object, answer);
+    }
+    return answer.map((reference) => ({ ...reference }));
+  }
 }
 
 /**
@@ -752,6 +782,12 @@ export class ReferencesAndMasterDetailFacet {
 const cascadeDeleteObjectsMemo = new WeakMap<object, {
   revision: number;
   answers: Map<string, readonly string[]>;
+}>();
+
+/** [#47369] The memo of {@link ReferencesAndMasterDetailFacet.getClearedReferences}: {@link cascadeDeleteObjectsMemo}'s twin. */
+const clearedReferencesMemo = new WeakMap<object, {
+  revision: number;
+  answers: Map<string, ReadonlyArray<{ object: string; field: string }>>;
 }>();
 
 /**

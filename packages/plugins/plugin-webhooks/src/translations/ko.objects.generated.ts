@@ -84,7 +84,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "관리 주체",
-        help: "이 웹훅의 출처: 관리자 = Setup 또는 API로 생성 / 패키지 = 이전 버전이 남긴 앱 내장 웹훅의 사본(더 이상 생성되지 않음) / 플랫폼 = 예약됨.",
+        help: "이 웹훅의 출처: 관리자 = 설정 또는 API로 생성 / 패키지 = 이전 버전이 남긴 앱 내장 웹훅의 사본(더 이상 생성되지 않음) / 플랫폼 = 예약됨.",
         options: {
           platform: "플랫폼",
           package: "패키지",

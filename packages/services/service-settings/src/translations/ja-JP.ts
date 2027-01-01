@@ -19,7 +19,7 @@ export const jaJP: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'メールチャネル',
-      description: 'SMTP およびトランザクションメールプロバイダー設定。',
+      description: 'このシステムのメールを送信するサーバーまたはプロバイダー。招待、パスワードの再設定、通知のメールを届けるには、まずここを設定します。システム全体に影響します。',
       groups: {
         provider: { title: 'プロバイダー', description: 'このシステムの送信方法を選択します。' },
         smtp: { title: 'SMTP' },
@@ -98,7 +98,7 @@ export const jaJP: PlatformTranslationData = {
 
     auth: {
       title: 'サインイン方法',
-      description: 'サインイン、登録、組み込み認証機能の制御。',
+      description: '登録とサインインの方法、およびパスワードとセッションのルール。サインインを広げる、または厳しくするときに変更します。システム全体の全員に影響します。',
       groups: {
         email_password: {
           title: 'メールとパスワード',
@@ -275,7 +275,7 @@ export const jaJP: PlatformTranslationData = {
 
     sms: {
       title: 'SMS チャネル',
-      description: 'OTP サインイン、招待、通知に使う SMS プロバイダー設定。',
+      description: 'このシステムの SMS を送信するプロバイダー。サインイン用コード、招待、通知を SMS で送る場合に設定します。システム全体に影響します。',
       groups: {
         provider: { title: 'プロバイダー', description: 'このシステムが送信 SMS をどう送るかを選択します。' },
         aliyun: { title: 'Aliyun SMS' },
@@ -311,7 +311,7 @@ export const jaJP: PlatformTranslationData = {
 
     company: {
       title: '会社情報',
-      description: '法人としてのアイデンティティ — 登記名、住所、税務 ID、主担当者。',
+      description: '会社の登記名、住所、税務 ID、主担当者。システムの利用開始時に入力し、変更があれば更新します。この組織だけに影響します。',
       groups: {
         identity: { title: 'アイデンティティ' },
         address: { title: '登記住所' },
@@ -340,7 +340,7 @@ export const jaJP: PlatformTranslationData = {
 
     localization: {
       title: '言語と地域',
-      description: '既定のタイムゾーン、言語、国、通貨、会計年度。',
+      description: 'この組織の既定のタイムゾーン、言語、国、通貨、会計年度。日付と金額はここに従うため、利用開始時に確認してください。この組織だけに影響します。',
       groups: {
         region: { title: '地域' },
         finance: { title: '財務' },
@@ -348,7 +348,7 @@ export const jaJP: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '既定のタイムゾーン',
-          help: '数式での「今日」がどの日か、レポートでの日付のまとめ方、日付と時刻の表示方法を決めます。任意の IANA タイムゾーン名（例:Asia/Tokyo）を指定できます。',
+          help: '数式での「今日」がどの日か、レポートでの日付のまとめ方、日付と時刻の表示方法を決めます。都市名または IANA タイムゾーン名（例:Asia/Tokyo）で検索できます。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) ロサンゼルス',
@@ -457,7 +457,7 @@ export const jaJP: PlatformTranslationData = {
 
     storage: {
       title: 'ファイルストレージ',
-      description: '添付ファイル・エクスポート・ユーザーアップロードに使用するバックエンド。',
+      description: '添付ファイルなど、アップロードしたファイルの保存先。このサーバーのディスクか、オブジェクトストレージを選びます。ファイルのアップロードが始まる前に決めてください。システム全体に影響します。',
       groups: {
         adapter: { title: 'バックエンド', description: 'アップロードファイルの保存先を選択します。' },
         local: { title: 'ローカル' },
@@ -496,8 +496,7 @@ export const jaJP: PlatformTranslationData = {
 
     ai: {
       title: 'AI モデルサービス',
-      description:
-        'プラットフォームの AI サービスが使用する LLM プロバイダー、モデル、認証情報。',
+      description: 'プラットフォームの AI が使うプロバイダー、モデル、キー。AI 機能を使う前に設定します。システム全体に影響します。',
       groups: {
         provider: { title: 'プロバイダー',
           description: 'モデルを使用できるプロバイダーをそれぞれオンにします。既定のプロバイダーは常にオンです。' },
@@ -671,35 +670,34 @@ export const jaJP: PlatformTranslationData = {
 
     lifecycle: {
       title: 'データ保持',
-      description: 'システムデータを保持する期間：保持期間の上書き、テーブルごとの行数上限、テーブルが想定外に増えたときのアラート。プラットフォームは定期クリーンアップの実行時にこれらを適用します。',
+      description: 'システムのレコードを残す期間と、テーブルの増加を知らせる条件です。プラットフォームはクリーンアップを実行するたびにこれらを適用します。',
       keys: {
         enabled: {
-          label: 'ライフサイクルポリシーを適用',
-          help: '定期クリーンアップのマスタースイッチ。オフにすると、宣言済みの保持期間・TTL・ローテーションのポリシーが適用されなくなります（データは再び無制限に増えます）。',
+          label: '期限切れのレコードを片付ける',
+          help: 'オフにするとクリーンアップは実行されません。レコードは消去もアーカイブもされず、テーブルは増え続けます。',
         },
         retention_overrides: {
-          label: '保持期間の上書き',
-          help: 'オブジェクトごとの保持ウィンドウの上書き。期間は h/d/w/y で指定します。'
-            + '組織ごとに設定するため、規制対象の組織は数年、開発用の組織は数日だけ保持できます。'
-            + 'プラットフォーム機能が必要とする最小期間（例：ジョブキューの重複検出ウィンドウ）より短い上書きは無視されてエラーとして記録され、既定のウィンドウが引き続き適用されます。',
+          label: '個別の保持期間',
+          help: 'オブジェクトのレコードを残す期間です。既定値の代わりに使われます。ここに行がないオブジェクトは既定値のままです。期間を過ぎたレコードは完全に消去され、アーカイブのあるオブジェクトではアーカイブへ移ります。組織ごとに設定するため、規制対象の組織は数年、開発用の組織は数日だけ残せます。プラットフォーム機能が必要とする最小期間（例：ジョブキューの重複チェック）より短い期間は適用されず、既定値が使われます。',
           keyColumn: { label: 'オブジェクト' },
-          columns: { maxAge: { label: '行の保持期間' }, expireAfter: { label: '行の失効までの期間' } },
+          columns: { maxAge: { label: '作成日からの保持期間' }, expireAfter: { label: '別の日付からの保持期間' } },
         },
         quotas: {
-          label: '行数クォータ',
-          help: 'オブジェクトごとの最大行数。超過するとガバナンスアラートが発生します。クォータが宣言済みのポリシーを超えて削除することはありません。',
+          label: 'レコード数の上限',
+          help: 'オブジェクトが持つレコードの上限です。超えるとサーバーログに警告を書き込みます。レコードは消去しません。',
           keyColumn: { label: 'オブジェクト' },
-          columns: { max_rows: { label: '最大行数' } },
+          columns: { max_rows: { label: '最大レコード数' } },
         },
         quota_defaults: {
-          label: 'クラス別の既定クォータ',
-          help: 'ライフサイクルクラスごとのフォールバッククォータ（telemetry、transient、event、audit）。',
-          keyColumn: { label: 'ライフサイクルクラス' },
-          columns: { max_rows: { label: '最大行数' } },
+          label: 'レコード数の既定の上限',
+          help: '上に行がないオブジェクトに、データの種類ごとに使う上限です。',
+          keyColumn: { label: 'データの種類' },
+          columns: { max_rows: { label: '最大レコード数' } },
+          options: { audit: '監査レコード', telemetry: '実行・活動ログ', transient: '一時レコード', event: 'イベントメッセージ' },
         },
         growth_alert_rows: {
-          label: '増加アラートのしきい値（クリーンアップ 1 回あたりの行数）',
-          help: 'ライフサイクルを宣言したテーブルが 2 回のクリーンアップの間にこの行数を超えて増えたときにアラートを出します。0 で増加アラートを無効にします。',
+          label: '増加の警告（クリーンアップ間に増えたレコード数）',
+          help: '2 回のクリーンアップの間にテーブルのレコードがこの数を超えて増えると、サーバーログに警告を書き込みます。0 でオフになります。',
         },
       },
     },

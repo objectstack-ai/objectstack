@@ -13,7 +13,7 @@
  * Estimate `abc`. The preview marked `abc` but not `Bogus`, Validate data named
  * only `Bogus`, and the button read "Import 2 Rows".
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
@@ -225,5 +225,65 @@ describe('ImportWizard names a row by its number in the file (objectstack#47114)
     expect(screen.getByText(`Row 4: ${sharedInFile}`)).toBeInTheDocument();
     expect(screen.getByText('Row 5: Estimate: "abc" is not a valid number')).toBeInTheDocument();
     expect(onComplete.mock.calls[0][0].errors.map((e: { row: number }) => e.row)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('ImportWizard brings the validation answer into view (objectstack#47411)', () => {
+  const scrolled: Array<[string | undefined, unknown]> = [];
+  const original = Element.prototype.scrollIntoView;
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+    scrolled.length = 0;
+  });
+
+  it('on each validation, and not when a correction withdraws the answer', async () => {
+    Element.prototype.scrollIntoView = function (this: HTMLElement, options) {
+      scrolled.push([this.dataset.testid, options]);
+    };
+    const importRecords = vi.fn().mockImplementation(async () => ({
+      object: 'task', dryRun: true, writeMode: 'insert', total: 2, ok: 2, errors: 0, created: 2, updated: 0, skipped: 0, results: [],
+    }));
+    await openPreview('Title\tEstimate\nAlpha\t1\nBeta\t2', TASK_FIELDS, { importRecords });
+    expect(scrolled).toEqual([]);
+
+    const answer = ['import-validate-result', { block: 'nearest' }];
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    await screen.findByTestId('import-validate-result');
+    expect(scrolled).toEqual([answer]);
+
+    fireEvent.change(cell(0, 1), { target: { value: '3' } });
+    expect(screen.queryByTestId('import-validate-result')).not.toBeInTheDocument();
+    expect(scrolled).toEqual([answer]);
+
+    fireEvent.click(screen.getByTestId('import-validate-btn'));
+    await screen.findByTestId('import-validate-result');
+    expect(scrolled).toEqual([answer, answer]);
+  });
+});
+
+describe('ImportWizard keeps the keyboard on Validate data (objectstack#47411)', () => {
+  it('while the check runs and after it, and a second press asks nothing more', async () => {
+    let answer: (value: unknown) => void = () => {};
+    const importRecords = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    await openPreview('Title\tEstimate\nAlpha\t1', TASK_FIELDS, { importRecords });
+    const button = screen.getByTestId('import-validate-btn');
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    // jsdom keeps the focus on a disabled button and a browser does not, so the
+    // attribute is what is held here.
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(importRecords).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer({
+      object: 'task', dryRun: true, writeMode: 'insert', total: 1, ok: 1, errors: 0, created: 1, updated: 0, skipped: 0, results: [],
+    }));
+    await screen.findByTestId('import-validate-result');
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(importRecords).toHaveBeenCalledTimes(2);
   });
 });

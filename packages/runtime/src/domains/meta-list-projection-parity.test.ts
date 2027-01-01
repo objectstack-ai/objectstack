@@ -299,6 +299,8 @@ const BUNDLE: Record<string, any> = {
         books: { help_center: { label: '帮助中心', groups: { start: { label: '开始' } } } },
         // A named import mapping's label.
         mappings: { lead_feed: { label: '线索导入' } },
+        // [#47437] A knowledge source's label.
+        knowledgeSources: { lead_notes: { label: '线索备注' } },
         // A form's label (ADR-0159).
         forms: { 'lead.web_intake': { label: '网页登记' } },
     },
@@ -1130,6 +1132,7 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
     '/meta/queue/intake', '/meta/queues/intake',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
+    '/meta/knowledge_source/lead_notes', '/meta/knowledge_sources/lead_notes',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
     // [#40942] Served without its `instructions` to a caller holding neither
     // `manage_metadata` nor `studio.access`.
@@ -1293,6 +1296,7 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
         expect((await read('/meta/report/opps_by_stage', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('各阶段商机');
         expect((await read('/meta/book/help_center', {}, { 'accept-language': 'zh-CN' })).item?.groups?.[0]?.label).toBe('开始');
         expect((await read('/meta/mapping/lead_feed', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('线索导入');
+        expect((await read('/meta/knowledge_source/lead_notes', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('线索备注');
         expect((await read('/meta/form/lead.web_intake', {}, { 'accept-language': 'zh-CN' })).item?.label).toBe('网页登记');
         const zhDoc = await read('/meta/doc/crm_intro', { locale: 'zh-CN' });
         expect(zhDoc.item?.label).toBe('入门');

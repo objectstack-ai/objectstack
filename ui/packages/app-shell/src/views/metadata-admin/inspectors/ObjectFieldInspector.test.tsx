@@ -1025,7 +1025,10 @@ describe('ObjectFieldInspector — label first, API name under Developer info, d
 
     await userEvent.click(screen.getByTestId('field-more-menu'));
     await userEvent.click(await screen.findByRole('menuitem', { name: removeName }));
-    await userEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('field-remove-confirm-action'));
+    const remove = within(await screen.findByRole('alertdialog')).getByTestId('field-remove-confirm-action');
+    // Offered once what uses the field has been looked up.
+    await waitFor(() => expect(remove).toBeEnabled());
+    await userEvent.click(remove);
     expect(Object.keys(onPatch.mock.calls.at(-1)![0].fields)).toEqual(['title']);
     expect(onClearSelection).toHaveBeenCalled();
   });

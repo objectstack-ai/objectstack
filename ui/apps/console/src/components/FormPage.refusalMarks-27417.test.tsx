@@ -346,7 +346,10 @@ describe('#27417 — the client required refusal marks the missing fields', () =
     );
     await fillAndSubmit({ Company: 'Analytical Engines' });
 
-    expect(await screen.findByText('Required: Name, Email')).toBeInTheDocument();
+    expect(await screen.findByText('Name is required')).toBeInTheDocument();
+    expect(screen.getByTestId('form-error-count')).toHaveTextContent('Fields to fix: 2');
+    expect(document.querySelector('[id^="form-error:"]')).toBeNull();
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled();
     expect(posts).toBe(0);
     const name = screen.getByLabelText(/^Name/);
     const email = screen.getByLabelText(/^Email/);

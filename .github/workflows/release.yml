@@ -125,8 +125,11 @@ name: Release
 # converges, and it merges through the ordinary queue like any other PR. A stale
 # window of up to six hours is the whole cost, and it is bounded on demand:
 # dispatch with `refresh_version_pr` when you want it current NOW (immediately
-# before a GA cut, say). The bookkeeping is not time-critical — the changesets
-# are already committed on main; #4935 is only their rendering.
+# before a GA cut, say). A tick that comes less than two hours after a refresh is
+# skipped, so it cannot throw away the checks that refresh is waiting for; the
+# window is then up to about nine hours (`scripts/ci/version-pr-recent.mjs`). The
+# bookkeeping is not time-critical — the changesets are already committed on main;
+# #4935 is only their rendering.
 #
 # ⛔ THE DISPATCH COLLISION, AND WHY THERE IS AN INPUT FOR IT
 # ----------------------------------------------------------
@@ -145,7 +148,8 @@ name: Release
 #     dispatch WITH    `refresh_version_pr` → version-pr only, no deployment
 #     dispatch WITH    `snapshot_next`      → the snapshot lane only (end of file)
 #     dispatch WITHOUT either               → the repair lane, exactly as before
-#     schedule, the 6-hourly cron           → version-pr only
+#     schedule, the 6-hourly cron           → version-pr only (skipped within
+#                                             two hours of the last refresh)
 #     schedule, the daily cron              → the snapshot lane only (end of file)
 #     push to main                          → release-integrity (+ publish)
 #
@@ -246,7 +250,8 @@ on:
   # daily cron starts the snapshot preflight, never a stable publish.
   schedule:
     # 1. Version-PR bookkeeping (#11233): `version-pr` alone. Six-hourly is the
-    #    stale-window budget: #4935 renders changesets that are already
+    #    stale-window budget (about nine hours after a tick that was skipped,
+    #    `scripts/ci/version-pr-recent.mjs`): #4935 renders changesets that are already
     #    committed on main, so lateness costs nothing that cannot be bought back
     #    on demand with `refresh_version_pr` below.
     - cron: '0 */6 * * *'
@@ -388,9 +393,13 @@ jobs:
     # changed with the trigger (#11233) but did not go away: a scheduled tick can
     # still overlap the previous one if a refresh runs long, and an on-demand
     # dispatch is most likely to be fired precisely when someone is impatient
-    # with a tick already in flight. An evicted PENDING run is harmless here —
-    # this job regenerates the PR from scratch, so the newest run's result is the
-    # one that was wanted anyway.
+    # with a tick already in flight. An evicted PENDING run is harmless when the
+    # newest run refreshes: it regenerates the PR from scratch, so its result is the
+    # one that was wanted anyway. One case is not: a tick that evicts a dispatch
+    # waiting behind a running refresh, then skips because of that refresh. The
+    # dispatch shows as cancelled; dispatch again. `queue: max` is not the cure:
+    # it would run every waiting dispatch in turn, and each one throws away the
+    # checks of the one before.
     concurrency:
       group: release-version-pr-${{ github.ref }}
       cancel-in-progress: false
@@ -412,13 +421,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A tick within two hours of the last refresh does nothing: a refresh
+      # force-pushes the branch, which throws away the PR's finished checks. The
+      # rule and its reasons: the script's header. Every step below carries the
+      # guard, except the restore, which has nothing to do when nothing ran; the
+      # script's --self-test pins both.
+      - name: Skip a tick that follows a recent refresh
+        id: recent
+        if: github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci/version-pr-recent.mjs
+
       - name: Setup workspace
+        if: steps.recent.outputs.skip != 'true'
         uses: ./.github/actions/setup-workspace
 
       # Decides WHAT the version pass will bump, so it belongs on this lane too
       # (the publish lane runs it again — a gate on one lane is not a gate on
       # the other).
       - name: Verify Changesets "fixed" group covers every public package
+        if: steps.recent.outputs.skip != 'true'
         run: pnpm check:changeset-fixed
 
       # ══════════════════════════════════════════════════════════════════════
@@ -618,6 +641,7 @@ jobs:
       # this whole job is `schedule` / `workflow_dispatch` only.
       - name: Render the post-version tree
         id: post_version
+        if: steps.recent.outputs.skip != 'true'
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -705,7 +729,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate the post-version tree
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         run: |
           set -euo pipefail
 
@@ -925,7 +949,7 @@ jobs:
       # action's own Changesets CLI generation check runs against the
       # installed CLI too.
       - name: Stage the post-version changesets for the read rehearsal
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         run: |
           set -euo pipefail
           REHEARSAL="${RUNNER_TEMP}/changeset-read-rehearsal"
@@ -942,17 +966,17 @@ jobs:
 
       - name: Rehearse the version-PR changeset read on the post-version tree
         id: read_rehearsal
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         # ⛔ Keep this ref identical to the PR step's below. A rehearsal of a
         # different reader proves nothing about the one that runs.
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           cwd: ${{ runner.temp }}/changeset-read-rehearsal
           # Not a credential. The rehearsal only reads files.
           github-token: no-credential-the-read-rehearsal-only-reads
 
       - name: Assert the read rehearsal found nothing left to version
-        if: steps.post_version.outputs.pending_before != '0'
+        if: steps.recent.outputs.skip != 'true' && steps.post_version.outputs.pending_before != '0'
         env:
           HAS_CHANGESETS: ${{ steps.read_rehearsal.outputs.has-changesets }}
         run: |
@@ -1043,6 +1067,7 @@ jobs:
       # nested mapping (caught by check:workflow-status-functions' self-test).
       - name: 'Create or update the "chore: version packages" PR'
         id: changesets
+        if: steps.recent.outputs.skip != 'true'
         # PINNED BY COMMIT (#23282). v2 is the major upstream pairs with
         # @changesets/cli v3: its bundled reader reads `.changeset/pre/` and, in
         # `pre` mode, leaves those consumed changesets out of `hasChangesets`
@@ -1054,7 +1079,7 @@ jobs:
         # end to end on the next.0-shaped tree. A commit, not `@v2`: `v2` is a
         # BRANCH upstream, so a moving ref would change the bundled reader with
         # no diff here, and the read rehearsal above runs this same commit.
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           # ⛔ THERE IS NO `publish-script:` INPUT HERE, AND THAT IS THE FIX. ⛔
           #
@@ -1347,17 +1372,37 @@ jobs:
           # backfill is requested: `cli` on npm only says a publish STARTED.
 
           # ── GitHub Releases + the ADR-0087 D4 asset ───────────────────────
-          # Two anchors, not all 69: @objectstack/cli is the fixed group's
-          # canary and @objectstack/spec is both the historical failure (its
-          # ~343k body hit the API's 125k limit) and D4's mount point. The
-          # backfill itself is idempotent create-or-update across the whole set.
-          releases_ok=true
-          gh release view "@objectstack/cli@${version}"  >/dev/null 2>&1 || releases_ok=false
-          gh release view "@objectstack/spec@${version}" >/dev/null 2>&1 || releases_ok=false
-          if [ "$releases_ok" = true ]; then
-            gh release view "@objectstack/spec@${version}" --json assets \
-              --jq '.assets[].name' 2>/dev/null | grep -qx 'spec-changes.json' || releases_ok=false
+          # The WHOLE group, not two anchors. This read cli's and spec's pages
+          # alone until 19.1.0, where GitHub answered 500 to one other page:
+          # 114 of 115 existed, and every later push said all were present
+          # (#47451). scripts/release-github-releases.mjs `--probe` reads every
+          # page the backfill would write, off the Releases list (two reads for
+          # 115 pages), and answers present / missing / unknown; its --self-test
+          # holds the rule. Its set is the VERSION COMMIT's workspace, for the
+          # reason the npm group's is, below. `unknown` is a read that failed:
+          # never "present", and nothing is backfilled off it.
+          vc_tree="${RUNNER_TEMP}/release-version-commit"
+          git worktree add --quiet --detach "$vc_tree" "$version_commit"
+          # The backfill steps below build from this tree, not from this
+          # checkout (github.sha), so it is handed to them by name.
+          echo "version-tree=${vc_tree}" >> "$GITHUB_OUTPUT"
+          if ! pages=$(RELEASE_VERSION="$version" node scripts/release-github-releases.mjs --probe --root "$vc_tree"); then
+            echo "::error::could not tell which GitHub Releases ${version} owes (reason above). Refusing to call them present."
+            exit 1
           fi
+          releases_state=$(jq -r '.state' <<<"$pages")
+          releases_owed=$(jq -r '.checked' <<<"$pages")
+          releases_names=$(jq -r '.missing | (.[:5] | join(", ")) + (if length > 5 then ", and \(length - 5) more" else "" end)' <<<"$pages")
+          case "$releases_state" in
+            present|missing) ;;
+            unknown)
+              echo "::warning::whether all ${releases_owed} GitHub Releases of ${version} exist was NOT MEASURED ($(jq -r '.unread[:3] | join("; ")' <<<"$pages")). Nothing is backfilled off a guess; the next landing reads again."
+              ;;
+            *)
+              echo "::error::the GitHub Releases probe answered '${releases_state}'; this step has no branch for it. Refusing to guess."
+              exit 1
+              ;;
+          esac
 
           # ── runtime image ─────────────────────────────────────────────────
           # A failed probe counts as MISSING on purpose: a redundant rebuild
@@ -1374,8 +1419,10 @@ jobs:
             image_ok=true
           fi
 
-          if [ "$releases_ok" = true ] && [ "$image_ok" = true ]; then
-            echo "GitHub Releases + ADR-0087 D4 asset are present for ${version}."
+          if [ "$releases_state" != missing ] && [ "$image_ok" = true ]; then
+            if [ "$releases_state" = present ]; then
+              echo "All ${releases_owed} GitHub Releases + the ADR-0087 D4 asset are present for ${version}."
+            fi
             echo "ghcr: image for $version is present — nothing to backfill."
             exit 0
           fi
@@ -1399,11 +1446,6 @@ jobs:
           # the PUBLISH predicate on purpose: which push queues a publish is
           # ADR-0125 D1's question, and a publish that stopped partway already
           # has its repair — the `force` dispatch (D4) — not a push.
-          vc_tree="${RUNNER_TEMP}/release-version-commit"
-          git worktree add --quiet --detach "$vc_tree" "$version_commit"
-          # The backfill steps below build from this tree, not from this
-          # checkout (github.sha), so it is handed to them by name.
-          echo "version-tree=${vc_tree}" >> "$GITHUB_OUTPUT"
           if ! group=$(RELEASE_VERSION="$version" node scripts/release-verify-npm.mjs --probe --root "$vc_tree"); then
             echo "::error::could not read whether the whole fixed group of ${version} is on npm (reason above). Refusing to request a backfill nobody measured."
             exit 1
@@ -1464,18 +1506,20 @@ jobs:
           if [ "$flight_asked" = true ]; then
             jq -c . <<<"$flight"
           fi
-          if [ "$releases_ok" = true ]; then
-            echo "GitHub Releases + ADR-0087 D4 asset are present for ${version}."
+          if [ "$releases_state" = present ]; then
+            echo "All ${releases_owed} GitHub Releases + the ADR-0087 D4 asset are present for ${version}."
+          elif [ "$releases_state" = unknown ]; then
+            : # NOT MEASURED, and already warned about where it was read.
           elif [ "$flight_asked" != true ]; then
-            echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete, and whether its publish is still in flight could not be asked (reason above). Nothing is backfilled off a guess; the next landing reads again."
+            echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete (${releases_names}), and whether its publish is still in flight could not be asked (reason above). Nothing is backfilled off a guess; the next landing reads again."
           elif [ "$(jq -r '.state' <<<"$flight")" != 'clear' ]; then
             if [ "$(jq -r '.reason' <<<"$flight")" = 'publish-in-flight' ]; then
-              echo "::notice::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete, but its publish is still in flight ($(jq -r '.detail' <<<"$flight")). That run creates them; nothing is backfilled beside it. A landing after it finishes backfills whatever it did not."
+              echo "::notice::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete (${releases_names}), but its publish is still in flight ($(jq -r '.detail' <<<"$flight")). That run creates them; nothing is backfilled beside it. A landing after it finishes backfills whatever it did not."
             else
-              echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete, and whether its publish is still in flight could not be read ($(jq -r '.detail' <<<"$flight")). Nothing is backfilled off a guess; the next landing reads again."
+              echo "::warning::${version}'s GitHub Releases or ADR-0087 D4 asset are incomplete (${releases_names}), and whether its publish is still in flight could not be read ($(jq -r '.detail' <<<"$flight")). Nothing is backfilled off a guess; the next landing reads again."
             fi
           else
-            echo "::warning::${version} is on npm but its GitHub Releases or the ADR-0087 D4 asset are incomplete (#4900) — backfilling."
+            echo "::warning::${version} is on npm but its GitHub Releases or the ADR-0087 D4 asset are incomplete (#4900): ${releases_names} — backfilling."
             echo "releases-missing=true" >> "$GITHUB_OUTPUT"
           fi
           if [ "$image_ok" = true ]; then
@@ -2333,8 +2377,8 @@ jobs:
   #        (a) the candidate commit is the commit the current `next` was
   #            published from (every snapshot records its commit as `gitHead`
   #            in what it publishes, the way TypeScript's nightly does, and the
-  #            preflight reads it back from npm; before the first snapshot
-  #            nothing is on `next`, so the check passes through);
+  #            preflight reads it back from npm; a stable version on `next`
+  #            records none, so its version commit is read from git);
   #        (b) an RC cycle (`.changeset/pre.json` `mode: pre`, at the commit or
   #            at main's tip);
   #        (c) a fixed-group member not yet on npm — the debut rule, expected
@@ -2650,7 +2694,8 @@ jobs:
       # older than main's tip, and a cycle entered since would own `next`. The
       # same-commit check (`--commit`) reads the anchor package's current `next`
       # version document on npm for the commit it records (`gitHead`, which the
-      # snapshot job writes with `record-commit`): a candidate equal to it
+      # snapshot job writes with `record-commit`), or, while `next` is a stable
+      # version, that version's own commit from git: a candidate equal to it
       # proposes nothing new. A refusal here either skips quietly (schedule, an
       # expected kind) or fails the job (a dispatch, or an unexpected kind); in
       # both `snapshot-next` is skipped and no deployment is queued.

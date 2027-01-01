@@ -18,6 +18,11 @@ import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
 import { printCel } from './cel-printer';
+import {
+  DATE_TEXT_REACHES, holdsLengthOfTime, registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction,
+  WHOLE_VALUE_IS_LENGTH_OF_TIME,
+} from './date-text-equality';
+import type { DateTextReading } from './date-text-equality';
 import { buildScope, registerBoundStdLib, registerNumericCoercions, registerStdLib } from './stdlib';
 import type { MixedNumberReading, PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
@@ -143,7 +148,7 @@ const UNBOUND: StdLibBinding = { now: () => new Date(), timezone: 'UTC', permiss
  * registers none. A Promise-valued scope value is refused (`Unsupported type:
  * Promise`, a `runtime` fault), so no continuation ever reads the slot later.
  */
-let activeBinding: StdLibBinding = UNBOUND;
+let activeBinding: StdLibBinding & { readonly dateText?: DateTextReading } = UNBOUND;
 
 /** An evaluation environment with the programs parsed on it. */
 interface EvaluationReading {
@@ -156,8 +161,13 @@ type Reading = (origin: TextOrigin) => EvaluationReading;
 
 function newReading(mixed?: MixedNumberReading): Reading {
   const built: Partial<Record<TextOrigin, EvaluationReading>> = {};
+  const dateText = () => activeBinding.dateText;
+  const isDateText = (text: string) => coercionFor(text, 'temporal') === 'date';
   return (origin) => (built[origin] ??= {
-    env: buildEnvReading(() => activeBinding, mixed, origin), programs: new Map(),
+    env: [registerDateTextEquality, registerDateTextOrdering, registerDateTextSubtraction].reduce(
+      (env, register) => register(env, dateText, isDateText), buildEnvReading(() => activeBinding, mixed, origin),
+    ),
+    programs: new Map(),
   });
 }
 
@@ -3100,7 +3110,9 @@ function isNumericOverloadError(err: unknown): boolean {
  * number-valued field, a `today()` Timestamp and a Date-valued field:
  *
  *  - `<` `<=` `>` `>=` `+` `-` `*` `/` `%` — **fault**, every shape:
- *    `no such overload: dyn<string> >= int`. Listed.
+ *    `no such overload: dyn<string> >= int`. Listed. A date's text beside a
+ *    Timestamp no longer comes here for an ordering ({@link registerDateTextOrdering})
+ *    or a subtraction ({@link registerDateTextSubtraction}), but where a row is asked again.
  *  - `==` `!=` — **answer**, `false` / `true`. CEL equality is defined across
  *    types, so `record.s == 5` over `{ s: "5" }` is a clean `false`, not a
  *    fault. DELIBERATELY ABSENT: coercing an equality is exactly the defect
@@ -3108,9 +3120,10 @@ function isNumericOverloadError(err: unknown): boolean {
  *    The separate problem that a `Field.date` string never equals a Timestamp is
  *    owned by {@link rewriteTemporalEquality}, which wraps it statically and
  *    per-occurrence on the CLEAN path, where the two sides are known from the
- *    source rather than guessed from an unrelated conjunct's fault.
+ *    source rather than guessed from an unrelated conjunct's fault, and by
+ *    {@link registerDateTextEquality} for an operand whose value only the run knows.
  *  - `in` — **answers** too (`"7" in [1, 7]` is a clean `false`). Absent for the
- *    same reason.
+ *    same reason, and a date's text is {@link registerDateTextEquality}'s there too.
  */
 const COERCIBLE_OPS: ReadonlySet<string> = new Set([
   '<', '<=', '>', '>=', '+', '-', '*', '/', '%',
@@ -3603,10 +3616,11 @@ interface EvaluationPass {
  * String-serialized fields make CEL raise `no such overload`: numeric fields
  * (`rating` → `"5.0"`, `amount` → `"250000.00"`) on `record.rating >= 4`
  * (#1534), and date/datetime fields (`end_date` → `"2026-06-20"`) on
- * `record.end_date <= daysFromNow(60)` (#1530), since cel-js compares the raw
- * string against the `google.protobuf.Timestamp` from `today()` etc. Coerce
- * those operands — and ONLY those — and retry ONCE. #7098: the coercion is per
- * operand POSITION, not scope-wide, so a comparison that already evaluated
+ * `now() - record.end_date` (#1530), since cel-js reads the raw string beside the
+ * `google.protobuf.Timestamp` from `now()` etc. (An ordering and a subtraction
+ * of the two answer without this retry: {@link registerDateTextOrdering},
+ * {@link registerDateTextSubtraction}.) Coerce those operands —
+ * and ONLY those — and retry ONCE. #7098: the coercion is per operand POSITION, not scope-wide, so a comparison that already evaluated
  * cleanly is never re-interpreted; the scope itself is never rewritten, so a
  * numeric-looking string RETURNED by the expression keeps its type too. When no
  * operand provably faulted, or the retry still cannot type-check, the original
@@ -3741,6 +3755,7 @@ export const celEngine: DialectEngine = {
     // #27904 — the text cel-js read, so a fault's range is reported only when
     // that text is the author's source (see `celFaultRange`).
     let readSource: string | undefined;
+    let isLengthOfTime = false;
     try {
       // Scope FIRST: `can` is answered about the acting subject by IDENTITY, and
       // the subject is the canonical `EvalUser` object `buildScope` mints. The
@@ -3749,7 +3764,7 @@ export const celEngine: DialectEngine = {
       // receiver that is equal to the bound one and not the same as it.
       const scope = buildScope(ctx);
       const outer = activeBinding;
-      activeBinding = {
+      const binding = {
         now,
         timezone: ctx.timezone ?? 'UTC',
         permissionBinding: {
@@ -3760,7 +3775,9 @@ export const celEngine: DialectEngine = {
         optionLabels: ctx.optionLabels,
         workCalendars: ctx.workCalendars,
       };
-      try {
+      // One run of the formula. It reads a date's text as `dateText` says.
+      const run = (dateText: DateTextReading): unknown => {
+        activeBinding = { ...binding, dateText };
         // #3183 — coerce a date-field operand compared with `==`/`!=` against a
         // temporal function (`date(record.d) == today()`), so a `Field.date` string
         // matches the Timestamp instead of silently never equalling it. No-op (and
@@ -3792,19 +3809,43 @@ export const celEngine: DialectEngine = {
         const evalSource = textAt('every');
         const pass: EvaluationPass = { authored: source, reach: 'every', changed: false };
         const answerAsListed = (): unknown => answer(textAt('listed'), { authored: source, reach: 'listed', changed: false });
-        let raw: unknown;
         if (evalSource !== source && !isAcceptedCel(evalSource) && isAcceptedCel(textAt('listed'))) {
           // Refused with the wrappers around the deeper calls, and accepted without.
           readSource = textAt('listed');
-          raw = answerAsListed();
-        } else {
-          readSource = evalSource;
+          return answerAsListed();
+        }
+        readSource = evalSource;
+        try {
+          return answer(evalSource, pass);
+        } catch (err) {
+          // #47111 — first ask the same text with the comparison as it was: below.
+          if (dateText.decided) throw err;
+          // #46987 — a row that faults now keeps the answer it had ({@link Reach}).
+          if (!pass.changed && textAt('listed') === evalSource) throw err;
+          try { return answerAsListed(); } catch { throw err; }
+        }
+      };
+      try {
+        let raw: unknown;
+        let fault: { readonly err: unknown; readonly source: string | undefined } | undefined;
+        for (const reach of DATE_TEXT_REACHES) {
+          const dateText: DateTextReading = { reach, decided: false };
           try {
-            raw = answer(evalSource, pass);
+            raw = run(dateText);
+            // #47500 — no field holds a length of time. Where the text of a date was read for
+            // one, the row is asked as before too: a date field answers, a computed date faults.
+            isLengthOfTime = reach === 'subtraction' && dateText.decided && holdsLengthOfTime(raw);
+            if (isLengthOfTime) continue;
+            break;
           } catch (err) {
-            // #46987 — a row that faults now keeps the answer it had ({@link Reach}).
-            if (!pass.changed && textAt('listed') === evalSource) throw err;
-            try { raw = answerAsListed(); } catch { throw err; }
+            // #47111, #47316, #47410, #47500 — a date that is read now can lead to a branch that
+            // faults. Such a row is asked as before, and keeps the answer it had. Where it
+            // had none, the first fault is told: it is the one past the comparisons that
+            // are right.
+            fault ??= { err, source: readSource };
+            if (dateText.decided) continue;
+            readSource = fault.source;
+            throw fault.err;
           }
         }
         return { ok: true, value: coerce(raw) as T };
@@ -3812,7 +3853,11 @@ export const celEngine: DialectEngine = {
         activeBinding = outer;
       }
     } catch (err) {
-      return classifyError(err, readSource === source);
+      const failed = classifyError(err, readSource === source);
+      if (!isLengthOfTime || failed.ok) return failed;
+      // On the first line: it is the one that a log and a refused save carry.
+      const message = failed.error.message.replace(/^.*/, (line) => `${line}; ${WHOLE_VALUE_IS_LENGTH_OF_TIME}`);
+      return { ok: false, error: { ...failed.error, message } };
     }
   },
 };

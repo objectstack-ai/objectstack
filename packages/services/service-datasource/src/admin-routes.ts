@@ -905,7 +905,7 @@ export function registerDatasourceAdminRoutes(
     const svc = resolve(res, 'external-datasource', 'testConnection');
     if (!svc) return;
     try {
-      const result = await svc.testConnection(req.params.name);
+      const result = await svc.testConnection(req.params.name, { locale: requestLocaleOf(req) });
       sendOk(res, result);
     } catch (err) {
       badRequest(res, 'external-datasource', err);
@@ -965,7 +965,7 @@ export function registerDatasourceAdminRoutes(
     if (!svc) return;
     const { draft, secret } = splitSecret(req.body);
     try {
-      const result = await svc.testConnection(draft, secret);
+      const result = await svc.testConnection(draft, secret, { locale: requestLocaleOf(req) });
       sendOk(res, { result });
     } catch (err) {
       badRequest(res, 'datasource-admin', err);

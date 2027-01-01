@@ -1211,6 +1211,11 @@ export interface SaveMetaItemOptions {
      * destructive-change refusal (`409 DESTRUCTIVE_CHANGE`), whose message
      * names this parameter as the remedy.
      *
+     * ⛔ It does not lift a `unique_over_duplicates` finding: a unique rule over
+     * stored rows that repeat the key could not hold, so a forced save is
+     * refused again. The message then names the ways on instead: change or
+     * delete the repeated rows, or save without the rule.
+     *
      * Only `true` reaches the wire. `false` and `undefined` both OMIT the
      * parameter rather than sending `?force=false`, which is not merely
      * tidier: the door refuses a REPEATED `?force` (#6877) because a repeated

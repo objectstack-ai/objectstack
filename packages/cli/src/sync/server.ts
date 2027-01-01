@@ -17,7 +17,7 @@ import { SYNCED_TYPES, type SyncedType } from './synced-types.js';
 
 /** A request the server refused, or that never got an answer (`status` 0). */
 export class SyncRequestError extends Error {
-  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = []) {
+  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = [], readonly unforceable = false) {
     super(message);
   }
 }
@@ -31,7 +31,7 @@ export interface ServedPackage {
   manifest: Record<string, unknown>;
   items: StoredItems;
   drafts: ServerDraft[];
-  /** What the package holds beside the synced types, an entry for each item: `form 'ticket.new'`. */
+  /** What the package holds beside the synced types, an entry for each item: `job 'remind'`. */
   others: string[];
   /** What the package holds and the server does not show to the caller, in words. */
   hidden: string[];
@@ -77,7 +77,7 @@ export class SyncServer {
       if (res.status === 401) {
         throw new SyncRequestError(res.status, code, `${this.url} does not accept this key or sign-in: ${said.replace(/\.$/, '')}. Sign in again with \`os login --url ${this.url} --force\`, or pass an API key of that server with --token.`);
       }
-      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues));
+      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues), hasUnforceableIssue(answer.issues ?? error.issues));
     }
     return isRecord(answer.data) ? answer.data : answer;
   }
@@ -96,6 +96,12 @@ export class SyncServer {
     const { capabilities } = await this.request('GET', '/discovery');
     const automation = isRecord(capabilities) ? capabilities.automation : undefined;
     return !(isRecord(automation) && automation.enabled === false);
+  }
+
+  /** The names of every permission set the server holds, whoever made it. */
+  async permissionSets(): Promise<Set<string>> {
+    const { items } = await this.request('GET', '/meta/permission');
+    return new Set((Array.isArray(items) ? items : []).filter(isRecord).map((item) => String(item.name)));
   }
 
   /** The package as the server records it, or null when it holds none of that id. */
@@ -206,6 +212,14 @@ export class SyncServer {
 
 /** Items that a server counts and does not name. */
 const howMany = (count: number | undefined, type: string): string => (count === undefined ? type : count === 1 ? `1 ${type}` : `${count} items of the type ${type}`);
+
+/**
+ * Whether a `409 DESTRUCTIVE_CHANGE` holds the one finding that `force` does
+ * not lift: a new unique rule over stored rows that repeat the key.
+ */
+export function hasUnforceableIssue(issues: unknown): boolean {
+  return Array.isArray(issues) && issues.some((i) => isRecord(i) && i.code === 'unique_over_duplicates'); // adr0112-ok: D6 field-addressed finding code of the refusal's issues[], not an error.code
+}
 
 /** What a refusal says is wrong, an entry each: its message, and its hint where it has one. */
 export function issueLines(issues: unknown): string[] {

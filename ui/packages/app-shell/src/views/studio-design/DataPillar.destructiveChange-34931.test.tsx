@@ -2,8 +2,8 @@
 
 /**
  * objectstack#34931 — the object draft save the door refuses `409
- * DESTRUCTIVE_CHANGE` (a removed field holds data) asks the author: the
- * confirm names what would be lost; Force save sends the same body to the same
+ * DESTRUCTIVE_CHANGE` (a removed field holds data) asks the author about what
+ * the delete dialog did not already name: the confirm names what would be lost; Force save sends the same body to the same
  * address with `?force=true`; Cancel puts the field back and sends nothing.
  * Any other refusal still reads on the pillar's refusal strip.
  *
@@ -27,14 +27,19 @@ const objectDef = {
   ],
 };
 const LOST = "Field 'place' removed — existing data in this column will become inaccessible.";
+const REMOVED = { code: 'field_removed', field: 'place', message: LOST, stillShownBy: [] as unknown[] };
+// A view the page could not name when the field was deleted.
+const SHOWN = { ...REMOVED, stillShownBy: [{ type: 'view', name: 'open_tasks', where: ['config.columns[1]'] }] };
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const refused = (status: number, code: string, message: string) =>
-  json(status, { success: false, error: { message, code, details: { code, issues: [{ code: 'x', field: 'place', message }] } } });
+const refused = (status: number, code: string, message: string, issue: Record<string, unknown> = { code: 'x', field: 'place', message }) =>
+  json(status, { success: false, error: { message, code, details: { code, issues: [issue] } } });
 
 const puts: Array<{ url: string; body: { fields: Array<{ name: string }> } }> = [];
 let answers: Response[] = [];
+/** How many PUTs the first Save makes. */
+let answersAfter = 1;
 /** The Save's publish is refused 422 (objectstack#43060). */
 let refusePublish = false;
 const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
@@ -95,6 +100,7 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner';
 import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
+import { confirmFieldRemoval } from './__tests__/confirmFieldRemoval';
 import { DRAFT_ADVISORY, advisoryT } from './__tests__/draftAdvisory-43060';
 import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
@@ -114,14 +120,16 @@ afterEach(() => {
   cleanup();
   puts.length = 0;
   answers = [];
+  answersAfter = 1;
   refusePublish = false;
   vi.mocked(toast.warning).mockClear();
+  vi.mocked(toast.success).mockClear();
 });
 
 const card = (label: string) => screen.queryByText(label)?.closest('.cursor-grab') ?? null;
 const fieldNames = (i: number) => puts[i].body.fields.map((f) => f.name);
 
-/** Open the Form tab, remove Place, and Save it, agreeing to Save's question (objectstack#36511). */
+/** Open the Form tab, remove Place, and Save it, agreeing in the delete dialog. */
 async function removePlace(first: Response) {
   answers = [first];
   render(
@@ -132,18 +140,22 @@ async function removePlace(first: Response) {
   fireEvent.click(await screen.findByRole('button', { name: 'Field layout' }));
   fireEvent.click((await screen.findByText('Place')).closest('.cursor-grab') as HTMLElement);
   fireEvent.click(await screen.findByRole('button', { name: 'Remove “Place”' }));
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('field-remove-confirm-action'));
-  window.confirm = vi.fn(() => true);
+  await confirmFieldRemoval();
   await pressStudioSave();
-  await waitFor(() => expect(puts).toHaveLength(1), { timeout: 4000 });
+  await waitFor(() => expect(puts).toHaveLength(answersAfter), { timeout: 4000 });
   expect(fieldNames(0)).toEqual(['title']);
 }
 
 describe('Data pillar — a destructive object draft save is confirmed, not dead-ended (objectstack#34931)', () => {
   it('names what would be lost; Force save re-sends the same body forced to the same package', async () => {
-    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST));
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST, SHOWN));
     const confirm = await screen.findByTestId('object-destructive-confirm');
-    expect(confirm).toHaveTextContent(LOST);
+    expect(confirm).toHaveTextContent(
+      'Delete the field “Place”: its values no longer show on any record, unless a field with the same API name is added again. ' +
+        'Still used by the list view “open_tasks”. Saving does not change them.',
+    );
+    expect(within(confirm).getByTestId('object-destructive-detail'), 'the raw refusal is kept, folded').not.toHaveAttribute('open');
+    expect(within(confirm).getByTestId('object-destructive-detail')).toHaveTextContent(LOST);
     expect(screen.queryByTestId('studio-refusal')).toBeNull();
 
     fireEvent.click(within(confirm).getByTestId('object-destructive-force'));
@@ -159,14 +171,38 @@ describe('Data pillar — a destructive object draft save is confirmed, not dead
     expect(card('Place')).toBeNull();
   });
 
+  it('a loss the delete dialog already named is not asked about again: the same save is sent once more, forced', async () => {
+    answersAfter = 2;
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST, REMOVED));
+    expect(puts.map((p) => new URL(p.url).searchParams.get('force'))).toEqual([null, 'true']);
+    expect(puts[1].body).toEqual(puts[0].body);
+    expect(screen.queryByTestId('object-destructive-confirm')).toBeNull();
+    expect(screen.queryByTestId('studio-refusal')).toBeNull();
+  });
+
   it('Cancel puts the field back and sends nothing more', async () => {
-    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST));
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST, SHOWN));
     fireEvent.click(within(await screen.findByTestId('object-destructive-confirm')).getByTestId('object-destructive-keep'));
     await waitFor(() => expect(card('Place')).not.toBeNull());
     // Nothing is left to save: the page is the stored object again.
     expect(screen.queryByTestId('studio-save')).toBeNull();
     expect(puts).toHaveLength(1);
     expect(screen.queryByTestId('object-destructive-confirm')).toBeNull();
+  });
+
+  // objectstack#47365 — the door refuses it forced or not, so the dialog offers no force.
+  it('a unique rule over duplicate rows is told with no Force save; Cancel sends nothing', async () => {
+    const DUPLICATES = "Field 'place' is set to unique, but the stored rows already hold 3 groups of duplicates (7 rows).";
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', DUPLICATES, { code: 'unique_over_duplicates', field: 'place', message: DUPLICATES }));
+    const confirm = await screen.findByTestId('object-destructive-confirm');
+    expect(confirm).toHaveTextContent('Not saved: existing records hold duplicates');
+    expect(confirm).toHaveTextContent('“Place” cannot be unique yet');
+    expect(within(confirm).getByTestId('object-destructive-detail')).toHaveTextContent(DUPLICATES);
+    expect(within(confirm).queryByTestId('object-destructive-force')).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByTestId('object-destructive-keep'));
+    await waitFor(() => expect(screen.queryByTestId('object-destructive-confirm')).toBeNull());
+    expect(puts).toHaveLength(1);
   });
 
   it('any other refusal reads on the refusal strip, with no confirm', async () => {
@@ -181,7 +217,7 @@ describe('Data pillar — a destructive object draft save is confirmed, not dead
     ['refused', true, []],
     ['landed', false, ['Published — the authoring check raised 1 advisory finding(s)']],
   ])('Force save, publish %s: a finding on the draft is never told as "Saved"', async (_case, refuse, expected) => {
-    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST));
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST, SHOWN));
     refusePublish = refuse;
     answers = [json(200, { success: true, advisories: [DRAFT_ADVISORY] })];
     fireEvent.click(within(await screen.findByTestId('object-destructive-confirm')).getByTestId('object-destructive-force'));

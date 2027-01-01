@@ -580,16 +580,29 @@ The counterpart may be any **call that returns a timestamp** (`today()`, `now()`
 that holds a `Date`** — which covers the
 mixed-provenance comparison `record.due == previous.due`, where `previous`
 arrives from the driver as a `Date` while `record` arrives from a JSON payload as
-a `YYYY-MM-DD` string. This applies to formulas, defaults, validation
-rules, and hook/flow conditions. Ordering (`< > <= >=`) against any of those
-calls converts the field the same way, so `record.due_date < addDays(today(), 30)`
-answers what `record.due_date < daysFromNow(30)` answers; string equality
+a `YYYY-MM-DD` string. A date that is known only while the formula runs is compared
+the same way: a date of a row (`record.tasks.exists(t, t.due == today())`) and one the
+formula computes (`coalesce(record.due, record.start) == today()`). So is a date
+in a list, with `in` (`today() in record.dates`), and one inside two lists or two maps
+compared with `==` or `!=`.
+This applies to formulas, defaults, validation
+rules, and hook/flow conditions. Ordering (`< > <= >=`) reads the text the
+same way: of a field, of a row (`record.tasks.exists(t, t.due < today())`) and of a
+date the formula computes (`coalesce(record.due, record.start) < today()`), so
+`record.due_date < addDays(today(), 30)`
+answers what `record.due_date < daysFromNow(30)` answers. An empty date has no order
+and faults, so ask first: `record.due != null && record.due < today()`. Subtraction reads
+it too, from a date or a date from it, and gives a duration, for a condition to compare
+(`today() - coalesce(record.due, record.start) > duration("72h")`); for a field, count
+the days with `daysBetween(coalesce(record.due, record.start), today())`. No field holds a
+duration: where the save does not see that one is the whole value of a field
+(`today() - coalesce(record.due, record.start)`), the field stays empty. String equality
 (`record.d == "2026-06-20"`) was always fine. The coercion is deliberately
 narrow — it requires one side to be a real `Date` and the other an ISO-8601
 date/date-time string — so a non-date string compared against a `Date` still
 answers `false` instead of being coerced into a match. This is the read-side
 counterpart to the date-arithmetic build error above — equality is rewritten and
-works; `+`/`-` arithmetic is rejected.
+works; `+`/`-` of a date field with a number, a duration or another date field is rejected.
 </Callout>
 
 ### Working days

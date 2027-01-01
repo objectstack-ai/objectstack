@@ -152,6 +152,12 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       const refused = await engine.childFlowStartRefusal(flowName, childContext);
       if (refused) return childStartRefusedResult(`subflow '${flowName}'`, refused);
 
+      // The ids among the inputs, asked of everybody whose values can be in
+      // them (`../handed-on-record-ids.ts`).
+      const admitted = await engine.calledFlowRecords({ label: `subflow '${flowName}'`, flowName, config: cfg as unknown as Record<string, unknown> }, context).inputs.admit([{ params }]);
+      if ('refused' in admitted) return admitted.refused;
+      childContext.params = admitted.params[0];
+
       const child = await engine.execute(flowName, childContext);
       // [ADR-0162 Execution item 8] The child run, on every exit below that
       // has one: the engine copies it onto this node's step (`childRunIds`).

@@ -60,7 +60,7 @@ export function DraftPreviewBar() {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useObjectTranslation();
-  const { publishAll, publishing } = usePublishAllDrafts(t);
+  const { publishAll, publishing, dialog } = usePublishAllDrafts(t);
   const [changesOpen, setChangesOpen] = useState(false);
   const { appName } = useParams();
   const { apps } = useMetadata();
@@ -222,6 +222,7 @@ export function DraftPreviewBar() {
           </Suspense>
         </>
       )}
+      {dialog}
     </div>
   );
 }

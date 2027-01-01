@@ -1,5 +1,1403 @@
 # @objectstack/service-external-datasource
 
+## 19.1.0
+
+### Minor Changes
+
+- 82e1377: feat(objectql,service-datasource)!: a create in an external table brings the key that nobody else makes
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill teaches `required` on an `id`; `content/docs/data-modeling/external-datasources.mdx` carries the rule and is updated here)
+  
+  An external table can be keyed by a value only its users know, such as an order number. A create without one was stored with an id the platform made up, so a wrong order number stood in the customer's table. `required: true` on the field `id` said that the key is needed, and nothing held it.
+  
+  - An import now asks the database who makes the key of a new row. Where nobody does, it saves the field `id` with `required: true`: a number key that the database does not fill, and a text key with a name of its own such as `order_no`. A uuid key, a key the database makes, and a text key that is itself called `id` stay as they were.
+  - An object imported before keeps what it says, also when its table is imported again. The page "External datasources" says how to ask for the key there.
+  - A key that is already taken is refused with `field: "id"`, the object's field, where the answer named the remote column `order_no`. The same holds for every column that `external.columnMap` gives another name. MySQL names only the index, so there the answer still has no `field`.
+  - An introspection of a SQL datasource says who makes a new key, as `newKeyMaker` on each table with a key of one column: `database`, `uuid` or `none`.
+  - The MCP tool `import_object` no longer promises a review entry for a key that is already called `id`.
+  - An edit form keeps the key locked whenever it is not a create form, by the same test the form itself uses.
+  
+  **BREAKING** for objects imported from now on, and for an external object that already declares `required: true` on `id`: a create without a key is refused with the field named.
+  
+  - FROM: `POST /api/v1/data/erp_orders { "title": "New" }` answers 201 and stores a made-up key, or fails in the database.
+  - TO: it answers `400 VALIDATION_FAILED` with `required` on the field `id`, before anything reaches the database. Send the key: `{ "id": "SO-1003", "title": "New" }`. `null` and an empty text count as none.
+  - A file import makes no id for such a row and reports the same reason on it, in a dry run too. Bring the key in the file.
+  - Where the platform's own id is the right key, remove `required` from `id`.
+  
+  An update is not asked for the key. The `id` of an object the platform stores is not affected, whatever it declares.
+  
+  <!-- adr-0087: registered external-id-required-held-on-create -->
+- 35d0ed2: fix(service-datasource)!: a datasource never opens the platform's own database or an environment file, and an installed package's file stays in the data directory
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no published skill names a file for a stored or an installed datasource
+  
+  <!-- adr-0087: registered datasource-file-place-refused -->
+  
+  **BREAKING** for a datasource created in Setup or over the API, and for one an installed package declares, when it names a file: `config.filename` of `sqlite` and `sqlite-wasm`, a `file:` `config.url` of `turso`, `config.persistence.path` of `memory`.
+  
+  - **Neither opens a file the server keeps for itself**: the platform's own database, a database the project declares in its configuration, the files kept beside each (SQLite's own and `<name>.telemetry.<ext>`), and the environment files `.env` and `.env.*`. A `memory` datasource writes only to a new file or to one it wrote before.
+  - **An installed package names its file by a relative path inside the server's data directory**, and the file name does not begin with a dot.
+  
+  A file is named by its path: a SQLite `filename` that begins with `file:` is refused, and so is a second `file:` in a turso `url`. The path is judged where it leads, links and `..` included. Test connection and Save refuse another file and name the setting. A datasource already stored, or declared by a package already installed, is left unconnected: the start goes on, and the datasource list and one `warn` line give the reason. Nothing stored is changed and no file is moved.
+  
+  What the project the server runs declares in its own configuration is accepted as before, at any path.
+  
+  FROM `config: { filename: '/srv/data/my_app.db' }` in a package TO `config: { filename: '.objectstack/data/my_app.db' }`, and move the file there. To keep the file where it is, declare the datasource in the project's configuration instead.
+  
+  `DatasourceAdminServicePlugin` and `DatasourceConnectionService` take an optional `dataDirectory`, for a host that keeps the platform's data elsewhere than `.objectstack/data` under the working directory. `os serve` passes it.
+- f71b2f0: Clause-②: yes (widening) — a new `allowPublicKeyRetrieval` key on a mysql datasource's `config`
+  Metadata-protocol: added
+  
+  The refusal of a MySQL 8 user over a connection without TLS now says what to write and where.
+  
+  A new user on MySQL 8 signs in with `caching_sha2_password`, which needs TLS. Without it the server did not start, and the message named options of the database client that a connection URL or a datasource does not show. The message now names TLS first: `?ssl={"rejectUnauthorized":true}` in the connection URL, or `ssl: true` in the datasource's `config`.
+  
+  On a network you trust you can sign in without TLS: `?allowPublicKeyRetrieval=true` in the URL, as before, or the new key `allowPublicKeyRetrieval: true` in a mysql datasource's `config`, which was refused as unknown until now. It is in the connection form in every language. It stays off unless you set it, because anyone on the network path can then read the password. `false` in `config` also turns off the same option in the datasource's `url`.
+  
+  The Drivers page has a section on this, with the certificate a MySQL server makes for itself.
+
+### Patch Changes
+
+- 3240c8a: feat(studio): create a sync of an external table in three steps, and run it from the object
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  Skills-docs: none — a screen over items the skills already teach
+  
+  **New object → Sync external data** takes one table of a connected database to a read-only object that is copied on a schedule. The person picks the table, checks the key, the column that says when a record changed and the fields, and says how often and who may see the records. The wizard then publishes four items in the package: the external object, the synced object, the mapping and the job, and starts the first copy. First version: databases only.
+  
+  - A table with no column that says when a record changed can still be synced where a column never changes (a number or a date): each run then reads the whole table, and the wizard says so.
+  - What cannot work is said before it is created: a table with nothing to go by, a name that is taken, a deployment that runs nothing on a schedule, a host that turned syncs off (its reason, and no start) and a person without `setup.write`. When anything is refused, the drafts the wizard wrote are taken back.
+  - **Not in this version:** a deployment with several organizations (`isolated`), where the first step says so; and a package that holds other unpublished changes, which the publish would take along: publish or discard them first.
+  - A synced object has a **Sync** tab: the last run, the ones before it, why one failed, how many records were skipped because their change time is empty, whether deleted records were looked for, and **Sync now**.
+  - A record of a synced object says in one line that it is copied from another system and read-only here. The badge on the object's pages has its own wording for `managedBy: 'synced'`.
+  
+  The draft of a remote table (`POST /api/v1/datasources/:name/object-draft` and `…/external/tables/:remote/draft`) now says three more things beside the object, all optional in `ObjectDraft`: `primaryKey`, the key as field names; `digits`, what a numeric column declares (`NUMERIC(12,2)` is `precision: 12, scale: 2`, a whole number `scale: 0`); and `lowest`, a number no value of a 16- or 32-bit integer column is below. The drafted object itself, its source, `os datasource introspect` and the import are unchanged. `IntrospectedColumn` gains the optional `numericPrecision` and `numericScale`, which the SQL drivers fill in for PostgreSQL, MySQL and SQL Server; SQLite and Oracle carry the digits in `type`.
+- f4c6c63: refactor(service-datasource): an internal helper of the datasource door is renamed for what it does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Setup datasource door's internal helper that builds what it registers after a save, at each position the save dropped, was called `withoutPositions`. Since a dropped position keeps the served form (a URL with its password stripped stays, only a withheld slot goes), the helper replaces as often as it removes. It is now `withServedFormAt`, and its doc comment and the door's comment say so. The helper is not exported from the package, and behaviour is unchanged.
+- 5d5271b: fix(runtime, cli): a project's declared default datasource reads its password from `OS_DATASOURCE_<NAME>_PASSWORD`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A project whose `datasourceMapping` default rule names a declared `mysql` or `postgres` datasource with a credential-free URL could not boot: `os dev`, `os start` and `os serve` opened it as `default`, a name no password variable is read for, and MySQL answered `Access denied … (using password: NO)`. Every other datasource declared in code already read its variable. Now this one does too: a default datasource named `crm_primary` reads `OS_DATASOURCE_CRM_PRIMARY_PASSWORD` at connect.
+  
+  - The rules of the variable are unchanged. The name is derived from the datasource name, a declared credential wins, and the variable is read only while `OS_DATASOURCE_ENV_CREDENTIALS` is `on`, which `os serve`, `os start` and `os dev` set unless you do.
+  - `OS_DATABASE_URL` and `--database` still win over the declared default, and a database named that way never reads the variable.
+  - When the database refuses the login, the error names the variable to set.
+  - One-shot commands such as `os migrate plan` leave the switch off. With `OS_DATASOURCE_ENV_CREDENTIALS=on` in the environment or `.env`, they now read the variable for the default datasource, and `os migrate plan` / `apply` for every declared managed datasource they connect. Without it, their error names the switch.
+  
+  For hosts that embed the runtime: `createStandaloneStack` takes an optional `databaseUrlDatasource`, `DefaultDatasourcePlugin` an optional `credentialDatasource`, and `DatasourceConnectionService.connect()` an optional `credentialDatasource` beside `asDefault`. A host that passes none of them connects exactly as before.
+- bb80438: fix(spec,rest,metadata-protocol,service-datasource,service-settings)!: five doors refuse a mistake they answered 200 to
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is what five request doors accept, and each request refused now was answered without doing what it asked, so there is no rewritten form to prescribe -->
+  
+  **BREAKING** accept-set narrowing of five request doors. Each of these requests answered 200 and did something other than what it said. No switch restores the old behaviour.
+  
+  - **`GET` and `POST /api/v1/security/explain`**: a key the request does not have, and an empty `recordId`, answer `400 VALIDATION_FAILED`. They were dropped, so `{ "operations": ["update"] }` was answered about `read`. Fix: send `object`, `operation`, `recordId`, `recordIds`, `userId` only, and leave `recordId` out to ask about the object.
+  - **`PATCH /api/v1/datasources/:name`**: another `name`, `origin` or `external.credentialsRef` than the datasource holds answers `400 DATASOURCE_ADMIN_ERROR` with `details.reason: 'not_editable'`. Nothing was changed before either. Sending back the stored value is still accepted. Fix: leave the key out; to replace a credential, send `secret`.
+  - **Analytics queries and dataset selections**: a `timezone` that is no IANA time zone answers `400 VALIDATION_FAILED`. It was read as UTC. Fix: correct the name, or leave `timezone` out to use the workspace's.
+  - **`PUT /api/settings/:namespace`**: a blank string on a `select`, `radio` or `multiselect` setting answers `400 SETTINGS_VALIDATION` (`invalid_option`) unless the setting offers a blank option. The blank was stored and became the value in effect. Fix: send `null` to clear the setting. A blank already stored is read as before, but a save of the setting its visibility depends on judges it: with a blank `auth.mfa_required` stored, turning email sign-in on is refused until `mfa_required` is cleared.
+  - **`PUT /api/v1/security/permission-sets/:name/adjustment`**: a grant added on an object nothing defines answers `422 INVALID_METADATA`, as an ordinary permission-set save does, on a dry run too. Fix: correct the object's name. A grant the stored adjustment already carries is kept.
+  
+  Also, the `409` for switching a queue, sharing rule or assignment rule that two packages declare no longer says to address it by its package, which that door refuses. It says to rename one of them, or to disable a package that declares it.
+- f7e1074: fix(service-datasource)!: refuse to draft or import an external table when `includeColumns` names a column it does not have
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or public export is removed and no stored row is converted; what narrows is which draft and import requests are accepted; the list of columns is an option of the request and is not stored, so no migration can tell an object that lacks a column by mistake from one that lacks it on purpose -->
+  
+  An unknown name in `includeColumns` was ignored. The import answered `201` and saved an object without that column, or an object with no fields at all when every name was unknown.
+  
+  **BREAKING** for a caller of `POST /api/v1/datasources/:name/external/tables/:remote/draft` or `/import` (and `POST /api/v1/datasources/:name/object-draft`, or `generateObjectDraft` and `importObject` in process) that sends such a name. FROM: `2xx`, with the unknown names left out. TO: `400` with the reason `column_not_found` and the unknown names in `details.columns`, and nothing is saved. The code is `EXTERNAL_DATASOURCE_ERROR` for a draft and `EXTERNAL_IMPORT_ERROR` for an import. Fix: send only names the remote table has, in the same upper and lower case. A request without `includeColumns`, or with known names only, is answered as before.
+- 2d64897: fix(service-datasource): list an external table whose name contains a dot under its real name, and refuse to import it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A remote table whose own name contains a dot (created as `"erp.lines"`) was listed as table `lines` of schema `erp`. Importing it saved an object bound to that other table, which failed on every read, or read the other table where one exists. It is now listed, and saved in the catalog, under its real name and schema, and a draft or an import of it answers `400` with the reason `table_name_dotted`. No binding can name such a table yet. To import it, rename it in the remote database. An object already imported from such a table is not changed: correct its `external` binding, or remove it.
+  
+  An introspected table of `@objectstack/driver-sql` carries the new optional key `ownName` when its own name contains a dot, and only then. All other tables are listed, drafted and imported as before, including `schema.table` names.
+- 2d64897: fix(service-datasource)!: importing a table by its schema never takes a same-named table of another schema
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or public export is removed and no stored row is converted; what narrows is which table name the draft and import requests take, and which imported object passes the boot check against its remote table; the columns of the right table are in the remote database, which a migration does not read, so none can write them -->
+  
+  Where two schemas of an external database hold a table with the same name, a draft or an import of `Sales.Customers` could take the columns and the binding of `dbo.Customers`, with no error: the first table listed won. A name that states a schema, in the name or as `remoteSchema`, now takes the table of that schema or answers that it is not found. On PostgreSQL, MySQL and Oracle this also holds for a schema the connection does not list, which used to answer with the listed table of the same name.
+  
+  **BREAKING** for two cases, both only where two schemas of the external database hold a table of one name:
+  
+  - **A draft or an import by the bare name.** It took the first table listed. It is now refused with `400` and the reason `table_name_ambiguous`, and the message lists the names to choose from. FROM a request for `Customers` TO a request for `dbo.Customers`, or for `Customers` with `remoteSchema: 'dbo'`. A bare name that fits one table works as before. In the Console's datasource page the sync dialog sends the bare name only, so import such a table from the Tables tab in Studio.
+  - **An object imported from SQL Server with `remoteSchema`, as the Studio Tables tab does, where its table was not the first one listed.** It was saved with the right binding and the columns of the other table, and passed validation against that other table. Validation now compares it with its own table and reports `missing_column` for each column that table does not have. With the defaults (`checkOnBoot: true`, `onMismatch: 'fail'`) the server then does not start. Before the upgrade, look for such objects: imported from SQL Server, with a table name that another schema also holds, and with fields that are not columns of their own table. If there may be one, set `external.validation.onMismatch: 'warn'` on its datasource before the upgrade, because a datasource saved in Setup cannot be changed there while the server is down. Correct the object after the upgrade, since an import by the earlier version reads the wrong columns again. Then set `onMismatch` back.
+  
+  To correct an imported object, do one of these. An import over it under the same name is refused with `409 DESTRUCTIVE_CHANGE`, because it drops the fields the table does not have.
+  
+  - Import the table under a new object name, move what uses the old object to the new one, and delete the old one.
+  - Draft the table, and save that definition over the object with `PUT /api/v1/meta/object/NAME?force=true`. This replaces its fields, changes made by hand included.
+  
+  On SQL Server, validation compares a bound object with the table of its own schema, so a correctly bound object no longer fails against the other table. Where that schema lists no such table, the comparison is by name, as before: views are not listed, so an object bound to a view that has the name of a table in another schema keeps passing.
+  
+  An object that was imported as `Sales.Customers` and saved with `external.remoteSchema: 'dbo'` agrees with the table it is bound to, so validation does not report it. Check the objects you imported from SQL Server by a qualified name: if `external.remoteSchema` is not the schema you asked for, correct the object in one of the two ways above.
+  
+  An introspected table of `@objectstack/driver-sql` carries the new optional key `ownSchema` on PostgreSQL, MySQL and Oracle.
+- 1cab5c0: fix(service-datasource): an imported object carries the label its draft shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Importing a datasource table into a package with a namespace labelled the new object from its prefixed name, so the table `customers` read "Showcase Custom Customers" on menus and pages, while the draft of the same table read "Customers". The import now keeps the draft's label. When the caller sends its own object `name`, the label comes from that name without the package prefix: `wh_vip_customers` in the namespace `wh` reads "Vip Customers".
+  
+  An object imported before this keeps the label it has.
+- fbb8a3d: fix(service-datasource)!: importing an external table never changes what an existing object reads
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or public export is removed and no stored row is converted; what narrows is which import requests are accepted; an object an earlier import pointed at another table agrees with that table, so nothing stored tells it from one that was meant, and no migration can find it -->
+  
+  An import names its object after the remote table, without the schema, and saved it over whatever held that name. Importing `Sales.Customers` after `dbo.Customers` answered "created" twice and left one object, which read the second table. The same went for one table name on two datasources, for two tables whose names give one object name (`OrderLines` and `order_lines`), and for a table over an ordinary object of the platform, whose records could then not be read.
+  
+  **BREAKING**: an import whose object name is held by an object that does not read the imported table is refused with `400 EXTERNAL_IMPORT_ERROR` and the new `details.reason` `object_name_taken`. The message names the table and datasource the object reads, or says that it is not an external object, and nothing is saved. This holds for `POST /api/v1/datasources/:name/external/tables/:remote/import`, for the Studio Tables tab and "Sync objects", and for the MCP tool `import_object`.
+  
+  - To import the table beside the object: FROM `{ "remoteSchema": "Sales" }` TO `{ "remoteSchema": "Sales", "name": "sales_customers" }`.
+  - To point the object at the other table on purpose, save its definition with `PUT /api/v1/meta/object/NAME`.
+  
+  Importing the same table again is accepted as before, with its schema stated or left out, when the object's binding tells which listed table it reads. An import states the schema wherever the listing does, so what follows mostly concerns bindings written by hand or shipped in a package. Three kinds of binding do not tell it, and an import over them, which was accepted, is now refused:
+  
+  - **It names no schema, and several schemas have the table.** The refusal carries `details.tableUnresolved: true`. FROM an object bound with `external: { remoteName: 'Customers' }`, on a datasource that lists `dbo.Customers` and `Sales.Customers`, imported again with `{ "remoteSchema": "dbo" }`. TO the same import, after the object's definition is saved once through `PUT /api/v1/meta/object/NAME` with `external: { remoteSchema: 'dbo', remoteName: 'Customers' }`.
+  - **It states a schema in both `remoteName` and `remoteSchema`**, for example `external: { remoteSchema: 'OldErp', remoteName: 'dbo.Customers' }`. The refusal and the fix are the same: save the binding once with one `remoteSchema` and a bare `remoteName`, if the object reads that table.
+  - **Its table is no longer listed.** The object is taken to read another table: import under another `name`, or save its definition.
+  
+  An object that an earlier import already pointed at another table is not changed, and validation does not report it. If you imported same-named tables, compare `datasource` and `external` of the object with the table you meant.
+- 343e5e2: fix(metadata-protocol)!: an external object that states no organization scope is refused at the save, not at the next boot
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-data/rules/datasources.md` already teaches the three declarations and that the boot refuses an object stating none
+  
+  Under the `isolated` and `group` tenancy postures the boot refuses, by name, an external object that states no organization scope (ADR-0015 §10). The metadata doors did not ask: importing a remote table, saving such an object or publishing its draft answered success, every read of the object answered no rows, and the server refused its next start.
+  
+  **BREAKING** Where the posture in force is `isolated` or `group`, these now refuse such an object with `external-object-organization-scope-undeclared`:
+  
+  - an active save, a publish (one item or a package) and a restore of a stored version: 422 `INVALID_METADATA`;
+  - `POST /api/v1/datasources/:name/external/tables/:remote/import` (400 `EXTERNAL_IMPORT_ERROR`) and the MCP `import_object` tool (422 `INVALID_METADATA`).
+  
+  Fix: declare one of three on the object: its own `organization_id` field, when the remote rows carry the organization (map a column of another name with `external.columnMap: { <remote column>: 'organization_id' }`); `tenancy: { enabled: false }`, when every organization shares it; or `systemFields: { tenant: false }`, the same opt-out. `tenancy.tenantField` naming another column is refused too, as the boot refuses it.
+  
+  An import states it with `organizationScope`, over REST, with the MCP tool and in Studio's import dialogs.
+  
+  A draft is still saved without a declaration; its publish is what is refused. The `single` posture owes no declaration and is unchanged.
+  
+  An import that the authoring rules refuse now says each finding and its remedy in the error message, where it named only the rule and the path.
+  
+  <!-- adr-0087: not-required (already-registered external-object-organization-scope-declared) that entry names the same surface, the same three declarations and the same boot refusal; this change makes the save doors refuse what the boot already refuses, and asks for no other rewrite -->
+- 3dcc5fc: feat(service-datasource): importing a remote table can state whose rows it holds, over the API, the MCP tool and in Studio
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Under the `isolated` and `group` tenancy postures every external object states its organization scope (ADR-0015 §10), and the server refuses to start with one that states none. An import had no way to say it, so an administrator who imported a table in Studio had to save the object again as metadata.
+  
+  - **`organizationScope` on the import.** `ImportObjectOpts` (`@objectstack/spec/contracts`), `POST /api/v1/datasources/:name/external/tables/:remote/import` and the MCP `import_object` tool take one new optional key. `'shared'`: every organization reads the same rows; the object is saved with `tenancy: { enabled: false }`. `{ column }`: the remote column that holds each row's organization id; it is imported as the object's `organization_id` field, so a member reads only their own organization's rows.
+  - **A shared import of a table that has its own organization column now says so.** The import saves what was stated and names that column in its `review`. A listed remote table (`RemoteTable`) carries it as the new optional `organizationColumn`, and Studio names those tables when "Shared" is picked, before anything is imported.
+  - **Refused, never dropped.** A column that is not among the imported ones, a `rename` that gives that column another name, and a value that is neither form answer 400 `EXTERNAL_IMPORT_ERROR`, and nothing is saved.
+  - **Studio asks.** Where the deployment keeps its organizations apart, the import dialog, "Import selected" and "Sync objects" ask whose data it is, with nothing preselected, and import once it is answered. Under the `single` posture nothing is asked and the request is unchanged.
+  
+  An import that leaves the key out saves the same definition as before. Where the server refuses it for stating no organization scope, the refusal names the key.
+- f34e5d5: feat(service-datasource)!: an import stores the digits its columns declare
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches what an import stores; `content/docs/data-modeling/external-datasources.mdx` carries the rule and is updated here
+  
+  **BREAKING** Importing an external table now stores each number column's declared digits on the field: `numeric(12,2)` becomes `precision: 12, scale: 2`, and an integer column gets `scale: 0`. A write into a writable imported table with more digits than that is refused instead of silently rounded by the source. Before, PostgreSQL and MySQL stored 19.995 as 20 and the write answered as saved.
+  
+  Who meets it: a flow, form, integration or sync that writes a computed amount, such as a price times a rate, into a table imported **with writes allowed**. It begins to fail after the table is **next imported**; an object that is not imported again stays as it is, and a read-only one takes no writes, so nothing begins to fail there. The answer is `400 VALIDATION_FAILED` with `max_scale` ("Amount must have at most 2 decimal places (got 3)") or `max_precision` ("Amount must have at most 12 digits in total, counting 2 decimal places (got 13)"), and nothing is stored.
+  
+  Fix: round where the value is computed, to the places the column keeps.
+  
+  - FROM `amount: { dialect: 'cel', source: 'price * 0.15' }`
+  - TO `amount: { dialect: 'cel', source: 'round(price * 0.15 * 100.0) / 100.0' }`, or `round(price * 0.15)` for a whole-number column
+  
+  What else to know:
+  
+  - The import that brings the limits says so: its `review` names every field that takes fewer digits than before. Studio shows these notes in the import window and in the results of "Import selected".
+  - Whole-number columns take whole numbers only. This includes a bare `numeric` on MySQL, which MySQL itself stores as `decimal(10,0)`.
+  - SQLite does not round, so there a write is refused that SQLite would have kept, and older rows can hold longer values. They still open, and editing another field in a form still saves, because a form sends only what changed. A write that sends the long value back is refused until it is rounded, even unchanged: an integration that sends whole records, or a form saved with nothing changed.
+  - Every import changes how its numbers are shown, a read-only one too. Lists show the declared places: 12.3 reads 12.30, and a longer value kept by SQLite reads rounded (4.5 in a whole-number column reads 5). A whole-number column loses its thousands separators, 1,234,567 reads 1234567, unless the field sets `useGrouping: true`, which the next import resets.
+  - A column whose digits a field cannot declare, a negative scale or one above 100, still gets no limit. The draft's and the import's `review` now say so. On Oracle, a `NUMBER` with a negative scale is read as a whole-number column instead: its field takes whole numbers only, Oracle may still round them to tens or hundreds, and no note is made.
+  - An imported whole-number column can now be the `watermark.field` of a pull, which needs a field with `scale: 0`.
+  - A drafted definition (`os datasource introspect`, Studio's generated source) is as before: it reports the digits beside the fields and does not write them, apart from the note above.
+  
+  <!-- adr-0087: registered imported-columns-keep-their-declared-digits -->
+- 12ae40f: fix(service-datasource): a table or column named in Chinese imports under a readable name, with its own name as the label
+  
+  Clause-②: yes (widening) — a new public subpath `@objectstack/types/slug-han`; nothing is refused
+  Metadata-protocol: none
+  
+  - **Importing an external table (`@objectstack/service-datasource`).** A column named in Chinese used to become the field `_`, then `__2`, `__3`, with labels made from those, and a table named in Chinese became the object `_`. Each is now named by its pinyin, the way Studio names a field from a Chinese label: `客户名称` → `kehu_mingcheng`, `客户ID` → `kehu_id` (it was `id`). The label is the remote name itself wherever the field name cannot carry it. A column with nothing to spell (Cyrillic, Japanese kana, bare symbols) is named by its place in the table, `column_7`, and such a table `table_` plus eight characters derived from its name; the draft's review asks for a better name. Names made only of Latin letters and digits are unchanged.
+  - **Importing the same table again** keeps the names an object already gives its columns, `_`, `__2` and `usd` included, and the object's own name. Every stored field keeps reading the column it read: the fields take the remote columns' names as labels, and only a column added since is named by the new rule, also when it is spelled like a stored field. A field name a caller gave with `rename` is kept the same way. A table named partly in Chinese refreshes the object it was imported as: `客户Orders`, stored as `crm_orders`, stays `crm_orders`.
+  - **The sync wizard (`@object-ui/app-shell`)** proposes an identifier for a table named in Chinese instead of leaving it empty. It now spells every table name by the shared `slugify`, so some Latin names are proposed differently too: `2024_orders` as `n_2024_orders` (it was `orders`), `Café` as `cafe` (it was `caf_`), `order__items` as `order_items`, and a name is cut at 64 characters. The proposal can be edited as before, and a sync already made is not touched.
+  - **New entry `@objectstack/types/slug-han`:** `slugify`, `romanizeHan`, `needsRomanizer`, `SLUG_MAX_LENGTH` and the type `PinyinFn`, the one name-to-identifier rule the server and the Console share. It has no dependency: the caller passes in `pinyin-pro`'s `pinyin`. `@object-ui/react` exports the same functions as before.
+- 19f5913: fix(app-shell): a menu entry whose `url` names its own app is marked while its page is open
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `url` entry such as `/apps/setup/system/settings/auth` opens `/apps/com.objectstack.setup/system/settings/auth`, the app's one address. The menu compared the two as text, so the entry was never the current page: its row was not marked, a closed group that holds it stayed closed, and in an app with areas its area was not chosen. Every such entry of Setup was affected.
+  
+  - The sidebar, the `nav:menu` block and the lookup that names a list page in Setup after its entry now read such an entry on the app's own address. Its link goes there directly, without a redirect. An entry that points into another app is unchanged.
+  - Of two entries that open one path with different queries, the one whose query the page carries is marked.
+  - An entry that opens the app's root is marked on that address only, not on every page of the app that no other entry opens.
+  - The Datasources entry of Setup now names the page it opens, `/apps/setup/metadata/datasource`. The old address still redirects there.
+  
+  No app has to change.
+- 874b620: fix(service-datasource): an imported external table whose key is not named `id` can be opened, edited and written
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An import of a table keyed by, say, `order_no` answered 201 with nothing to review, and then no record of it worked: every row listed `id: null`, a read of one answered 400, an edit 403 and a create 503. Measured on SQLite, PostgreSQL 16 and MySQL 8.0, for a text, number, generated and uuid key.
+  
+  - A key of one column is now saved as the field `id`, through `external.columnMap`, and keeps the column's own name as its label. The `review` says so. This holds for every way to import or draft a table: Studio, the REST routes, the MCP tool `import_object` and `os datasource introspect`. A draft's `primaryKey` then reads `['id']`.
+  - Nothing is mapped by guess. For a key of several columns, a table with no key, or a table where another column is `id` already, the `review` names the table, the reason and what to do.
+  - Your own `rename` always wins. A script that imports such a table and reads the field `order_no` can keep it with `rename: { order_no: 'order_no' }`.
+  - An object imported earlier keeps its fields. The `review` of a repeated import says how to repair it, and so does the page "External datasources".
+  - What stays: a record created without a key on a text key column, `order_no` included, is stored with a value the platform makes. Send the `id` on a create where the key means something, as an order number does. A number key that the database does not fill needs one too. Without it the create is refused or fails on PostgreSQL and MySQL, and nothing is stored. SQLite takes text in any column but an `INTEGER PRIMARY KEY`, so there a `bigint`, `numeric` or `date` key is stored with the platform's text as well.
+  - The sync wizard names the synced object's field as before (`order_no`). OData datasources are unchanged: their driver already answers the entity key as `id`.
+- 9a56ad3: fix(driver-sql,service-datasource): an external datasource and a connection test never create a database
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On PostgreSQL and MySQL, connecting to a database that does not exist created it, whoever owned the database. A mistyped name in **Test connection**, or in a saved datasource with `schemaMode: 'external'`, made an empty database on that server and answered that all was well.
+  
+  - **`schemaMode: 'external'` and `'validate-only'`** create no database, at a save or at a boot. The connect fails with the server's own answer, such as `database "analitycs" does not exist`.
+  - **Test connection** (`POST /api/v1/datasources/test`) creates no database for any draft, a `managed` one included. When the database does not exist it now answers `ok: false` with the server's answer, where it answered `ok: true`. This holds for a new `managed` datasource too: its test fails until the datasource is saved, and saving it creates the database as before. A script that tests before it creates has to expect that answer.
+  - **A `managed` datasource** is unchanged. With host and `database` given as fields, it creates a missing database when it is saved or booted. With a `url` it does so only in some combinations of settings, so create the database first.
+  
+  An external datasource whose database exists keeps connecting, also when the platform once created that database. If one stops connecting after the update, its database is no longer on the server: correct the `database` name, or create the database on the server.
+- 8773344: fix(spec,service-datasource)!: a datasource's `ssl.ca`, `ssl.cert` and `ssl.key` take PEM text, and a file path is refused by name
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill describes the three keys)
+  
+  **BREAKING** A PostgreSQL, MySQL or SQL Server connection with TLS on is refused while `ssl.ca`, `ssl.cert` or `ssl.key` of its datasource holds a text that is not PEM, such as a file path. The message names the key and says to paste the content of the file; it never repeats the value.
+  
+  FROM `ssl: { enabled: true, ca: '/etc/ssl/db-ca.pem' }` TO `ssl: { enabled: true, ca: '-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----' }`: paste the content of the file, with its line breaks.
+  
+  The descriptions said a file path works, and it never did: nothing reads the file. What a path did until now, and what changes:
+  
+  - In `cert` or `key` the connection failed, with an error that named no setting. It still fails, and now says what to write.
+  - In `ca` with `rejectUnauthorized: true` the server's certificate could not be verified. The same.
+  - In `ca` with `rejectUnauthorized: false` the database client ignored the value and the connection **opened**. After the upgrade it is refused. Paste the certificate's content into `ca`, or delete `ca`: without it the connection opens as it did before.
+  
+  The refusal comes when the server connects. A datasource declared in code stops the server from starting until the key is corrected when objects are bound to it, a `datasourceMapping` rule routes objects to it, it has `validation.onMismatch: 'fail'`, or it is the primary one; `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts the server without that datasource. One created in Setup fails alone, with a warning, and the server runs.
+  
+  A PostgreSQL `config.url` that sets TLS itself (`?sslmode=`, `?ssl=`, `?sslrootcert=`, `?sslnegotiation=direct`) replaces the `ssl` block, as before. The keys beside it are not used and not judged, and the connection is unchanged. A url whose own setting cannot be read, such as an `sslrootcert` that names no file, did not connect before either; there the keys are judged first.
+  
+  An object stored in `config.ssl`, which a save has long refused, is judged the same way when it connects. With `ssl.enabled: false` the three keys are not read and not judged. Saving a datasource is not refused.
+  
+  <!-- adr-0087: registered datasource-ssl-pem-text-only -->
+- 39f8cd5: fix(cli,objectql,runtime): two migrations at once wait for each other on the database the project declares
+  
+  Two `os migrate apply` runs, or two servers that start together, take turns on
+  one PostgreSQL or MySQL database. That turn was taken on the database the boot
+  opened first. Where the project declares its default datasource by host and port,
+  that is a local SQLite file, so nobody waited for anybody: one `os migrate apply`
+  stopped on `relation … already exists`, and on a fresh database both servers
+  stopped.
+  
+  - `os migrate apply` now takes its turn on every database it can change, in one
+    fixed order, and lets go of all of them when one stays busy.
+  - A server that starts takes it on every database its objects are in, and creates
+    the tables of the declared default datasource inside its turn.
+  - `acquireSchemaMigrationLock` accepts `also`, the other databases of a run.
+    `connectDeclared` accepts `syncObjects: false`, which leaves the tables to the
+    caller. Both are optional, and calls without them do what they did.
+  
+  **`OS_SKIP_SCHEMA_SYNC=1` now also holds for a declared default datasource.** The
+  server created its tables there although the flag says that it creates none.
+  Measured on an empty PostgreSQL 16 database: before, 101 tables and a running
+  server; now, no table, and the server stops, as it always did for a database
+  named in `OS_DATABASE_URL`. If you set this flag, run `os migrate apply` before
+  you start the new version.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 2a93707: fix(datasource): a SQL Server, Oracle or remote Turso datasource that cannot be reached shows "error", not "connected"
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Connecting to these three asked the server nothing, so a wrong password or an address where nothing answers was recorded as connected. Connecting now asks the server one question, and a failure is reported as a PostgreSQL failure is: `status: error` with the reason in `statusReason`, when the datasource is created and after a restart. At boot the same rule applies as for PostgreSQL: a datasource that objects depend on stops the boot, unless `OS_ALLOW_DRIVER_CONNECT_FAILURE` is set, and any other one is left unconnected with a warning.
+  
+  Before you upgrade, note what this changes for a SQL Server, Oracle or remote Turso database that is down while the server starts: the server used to start anyway, and the objects worked once the database came back. Now the start stops as described, and a datasource left unconnected stays so until a restart or until it is saved again in Setup.
+  
+  A failed Test of a connected datasource now sets its status to `error`, and a Test that passes sets it back. The connection pool stays in place either way, and a datasource the host's policy refused keeps showing `blocked`. After a failed connect, `remote-tables` and the other schema reads name the cause. The health check on Oracle asks `SELECT 1 FROM DUAL`, which versions before 23ai can answer.
+  
+  `DatasourceConnectionService` gains `recordTest` and `listReportedStates`, and `ExternalDatasourceServiceConfig` an optional `recordTest`.
+- c12fbdd: fix(spec)!: a datasource address and its options follow one credential rule on every driver
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered datasource-config-address-login-positions-refused -->
+  
+  **BREAKING** accept-set narrowing, shipped as `minor`. A datasource's login secret lives in the bound secret and its certificates in the datasource-level `ssl` block. The rule now covers the positions of the connection address and of the mongodb options it did not name yet.
+  
+  - **Refused, mysql**: an `ssl` query parameter of `config.url` whose TLS options object holds a private key (`key`). A profile name (`?ssl=Amazon%20RDS`), a boolean and an object without key material stay accepted and are served as written.
+  - **Refused, every driver**: an address no database client can read because a `/`, `?` or `#` stands as it is in its password (`mysql://user:pa/ss@host/db`): what follows the `:` is not a port number and an `@` stands further on. In `config.url` and in turso's `syncUrl`. postgres already refused it; mysql, mongodb and turso now do. A readable address is not affected, whatever its path or query holds.
+  - **Hidden on read, still writable**: secrets that have no slot. In a mysql `ssl` parameter the `passphrase` and `pfx` of its TLS options object; the rest of the object (`ca`, `cert`, `rejectUnauthorized`) is served. In mongodb `config.options`: `pfx`, the secrets of every `autoEncryption.kmsProviders` entry (named providers such as `aws:one` and the `accessToken` of `azure` and `gcp` included), `autoEncryption.proxyOptions.proxyPassword`, and `tlsCertificateKeyFilePassword` of each `autoEncryption.tlsOptions` provider. `pfx` as a mongodb query parameter. A save that returns the datasource as it was served keeps them. An edit of the address keeps what the address shows and drops the withheld parameter or member itself, so write it again.
+  - **mongodb option names in any letter case.** The client reads the name directly under `config.options` in any letter case, so both sides of the rule do too: `Auth.password` is refused like `auth.password`, and a withheld option is named as the author spelled it. A name below the option (`password`, `kmsProviders`, `aws`) is read as documented. An edit that writes a stored option in another letter case replaces it, and the answer names the stored one in `droppedWithheldKeys`.
+  - **Hidden on read, stored rows**: `password` and `authToken` with every driver, also the one a driver's own contract does not list; the `key`, `passphrase` and `pfx` of an object a mysql, postgres or mssql row holds in `config.ssl`, which is a switch today; and the login of a stored address that no client can read. The command line prints such an address without its login too.
+  - **An edit in Setup stores what was entered.** A new value written at a position the read withholds is the value stored; before, the row kept its old one while the connection used the new one until the next restart. For a stored address that no client can read, saving the address as it is shown with the password in the secret field replaces it, where the host shown is certain to be the one that was meant; with a second `@` further on, for example, the stored address stays until another one is written.
+  
+  **What to do instead.** Move the private key and its certificates to `ssl: { enabled: true, rejectUnauthorized, ca, cert, key }` next to `driver`, as PEM text, in a datasource defined in code: a datasource made in Setup has no field for a client private key, as is the case for `ssl.key` today. The block has no slot for a passphrase, so write the key without one. Leave the password out of the address and enter it in the secret field of the connection form in Setup → Datasources, or reference it with `external.credentialsRef`; a datasource defined in code reads it from the environment variable derived from its name (`OS_DATASOURCE_WAREHOUSE_PASSWORD` for `warehouse`). A reserved character in a user name is percent-encoded (`/` is `%2F`).
+  
+  A row stored in the database keeps connecting as it did. A project or a built artifact that declares one of the two refused addresses is refused when it is built and when it is started, and the message names the position and where the value belongs instead. `OS_DATABASE_URL` does not pass through these doors.
+- ed0c118: fix(spec,driver-sql)!: a datasource port is a whole number from 1 to 65535, and a failed connection attempt is reported like any other
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill names a port outside the range)
+  
+  **BREAKING** `config.port` of a `postgres`, `mysql`, `mongodb`, `mssql` or `oracle` datasource is refused outside 1 to 65535 by `os validate`, `os build` and every create or edit of a datasource. A connection test answers `ok: false` with the same message.
+  
+  FROM `config: { host: 'db.internal', port: 0, database: 'app' }` TO `config: { host: 'db.internal', port: 5432, database: 'app' }`: write the port the database listens on, or leave `port` out for the driver's default.
+  
+  Also **BREAKING**: with a bound secret, an option of the `pg` client itself (`keepAlive`, `keepAliveInitialDelayMillis`, `connectionTimeoutMillis`, `binary`, `enableChannelBinding`, `scramMaxIterations`, `pipeline`) is no longer read from a PostgreSQL `config.url`. A stored datasource has no replacement for it. A host that relies on one builds the `SqlDriver` itself and sets it in the driver's `connection` object, where it is read as before.
+  
+  A stored datasource is not rewritten and does not stop a start: it is listed, opened, corrected and deleted as before. One stored with `port: 0` still opens the default port on PostgreSQL, MySQL and SQL Server, as before, and like any other is refused at its next save until the port is corrected or taken out.
+  
+  In `@objectstack/driver-sql`:
+  
+  - for PostgreSQL, CockroachDB and Redshift, the port a connection really uses is held to the same range, whether it comes from `port`, the connection URL or `PGPORT`, and the refusal names the setting;
+  - for the same databases, a connection attempt that fails is reported by that attempt, whatever the cause;
+  - for the same databases, a connection setting of the wrong kind is refused by name before a connection opens: `ssl` is `true`, `false` or an object of TLS options (in a URL write `sslmode=verify-full` or `sslmode=disable`), a user, database, application name or `options` is text, and a password is text, a number or a function;
+  - the name of a database the driver creates is quoted as one identifier, so a name with a space, a quote or an escaped character in the URL creates the database the client then connects to. An empty name is refused, not created.
+  
+  In `@objectstack/service-datasource`: a PostgreSQL datasource with a URL and a bound secret takes from the URL's query the connection parameters (`sslmode`, `application_name`, `options` and the like), as one without a secret does.
+  
+  <!-- adr-0087: registered datasource-config-port-range-refused -->
+- 7d991ab: fix(service-datasource): a generated object draft writes every name it reads as an escaped literal
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `*.object.ts` that `os datasource introspect` and the object-draft doors generate now holds every value taken from the remote database, or from the caller, as data: a schema, table, column or type name is an escaped string literal, a field key that is not a plain identifier is quoted, and a name shown in a comment stays on that comment's line. Control characters, line and paragraph separators, bidirectional controls and lone surrogates are written as `\uXXXX`. Whatever characters a table's name holds, the draft is one object and its `remoteName` is the table's own name.
+  
+  A draft of a table with ordinary names is byte for byte what it was. Nothing an author can write changes, and no draft already committed needs regenerating.
+- cdaafd2: fix(spec)!: every driver's connection address is held to the same credential rule
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered datasource-config-mysql-url-query-credential-refused -->
+  
+  **BREAKING** accept-set narrowing, shipped as `minor`. The login secret of a datasource is bound, never written into its connection address. The postgres and turso contracts already refuse it in the address's query string; the mysql contract now does too.
+  
+  - **Refused at every authoring door** (`POST` / `PATCH /api/v1/datasources`, the metadata save, `os validate`, `os build`): `?password=`, `?password1=` and `?passwordSha1=` in a mysql datasource's `config.url`. Every other parameter, such as `?charset=`, stays legal.
+  - **Refused in a connector URL** (`providerConfig`, `auth`): `?password1=` and `?passwordSha1=`, because the connector list includes the datasource names.
+  - **Hidden on read, still writable**: secrets a client reads from the address that the datasource's one secret slot does not hold. mysql `password2` and `password3`; mongodb `proxyPassword`, `tlsCertificateKeyFilePassword`, `key`, `passphrase`, and an `authMechanismProperties` list that holds `AWS_SESSION_TOKEN`, hidden whole. The names are hidden in every driver's address, not per driver. A save that returns the address as it was served keeps them; whoever edits the address writes them again. `@objectstack/spec/data` exports the list as `HIDDEN_URL_QUERY_PARAM_NAMES`.
+  - **The environment credential** (`@objectstack/runtime`): an address with a refused parameter counts as bringing its own login, so the environment credential is not read for it. A parameter that is only hidden on read does not count.
+  
+  **What to do instead.** Remove the parameter from the address and enter the password in the secret field of the connection form in Setup → Datasources, or reference it with `external.credentialsRef`. A datasource defined in code reads it from the environment variable derived from its name (`OS_DATASOURCE_WAREHOUSE_PASSWORD` for `warehouse`). A connector names its secret with `auth.credentialRef`.
+  
+  A stored row keeps connecting, and a save that does not touch the address keeps it. `OS_DATABASE_URL` does not pass through these doors.
+- 08128a2: fix(service-datasource,runtime)!: a postgres datasource answers for its whole connection
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none (no published skill shows a postgres datasource without a user or relies on a `PG*` variable)
+  
+  **BREAKING** A `postgres` datasource, whether declared in code or created in Setup, no longer takes a connection value from the environment of the server process (`PGUSER`, `PGPASSWORD`, `PGHOST`, `PGSSLMODE` and the other `PG*` variables, or a password file). What it leaves out is the default: host `localhost`, port 5432, no TLS, and, as PostgreSQL itself does, the user's name as the database. This holds for a connection test, a start, a refresh and the creation of a missing database.
+  
+  - **No user.** The datasource is refused by name. FROM `config: { host: 'db.internal', database: 'app' }` TO `config: { host: 'db.internal', database: 'app', username: 'app' }`, or write the user in the URL: `postgresql://app@db.internal/app`.
+  - **No password.** The connection fails when the database asks for one, and the message says to bind a secret: the password field in Setup, or `OS_DATASOURCE_<NAME>_PASSWORD` for a datasource defined in code. A database that asks for none connects as before.
+  - **TLS.** A datasource that left TLS to the server process goes on connecting, but without TLS: nothing fails unless the database insists on it. Look for `PGSSLMODE` on the server before the upgrade. FROM `PGSSLMODE=require` (or `verify-full`) TO `config.ssl: true`, or `?sslmode=verify-full` in the URL. FROM `PGSSLMODE=no-verify` TO `ssl: { enabled: true, rejectUnauthorized: false }` beside `config`, or `?sslmode=no-verify` in the URL. For a default database the project declares, write it in the URL: only its URL is read.
+  - **A default database the project declares** (`datasourceMapping` with `default: true`). A server that starts today only because `PGPASSWORD` is set stops starting. The message at that start names the datasource and what to set: `OS_DATASOURCE_<NAME>_PASSWORD` with `OS_DATASOURCE_ENV_CREDENTIALS=on` (the default of `os serve`, `os start` and `os dev`), or `OS_DATABASE_URL`. An `external.credentialsRef` on this one datasource is not read, because the secrets are stored in the database it opens: leave it out.
+  
+  A database the operator names (`OS_DATABASE_URL`, `--database`) is unchanged and reads the `PG*` variables as before. So is a host's own `standalone.databaseUrl`.
+  
+  Also: a datasource with a URL and no bound secret now creates its database when the server answers that it does not exist, as one with a secret or with discrete fields does.
+  
+  For hosts that compose their own boot:
+  
+  - `DatasourceConnectionSpec.serverAddress` (`@objectstack/service-datasource`) says that a connection is the server's own address. A host that calls the driver factory itself for such an address sets it; without it the connection is an authored datasource's.
+  - `DefaultDatasourcePlugin` takes `declared`, and `createStandaloneStack` takes `databaseUrlDeclared`: the name of the declared datasource a URL was resolved from. `databaseUrlFromProject: true` without a name counts as declared too. A host that sets none of them boots as before.
+  - `@objectstack/verify` opens the test database a caller names (`BootOptions.databaseUrl`) as before.
+  - In `SqlDriver`'s `connection` for `pg`, `options`, `application_name`, `client_encoding`, `replication` and `binary` given as `null` mean none, in a `connection` without a `connectionString`. Left out, they are read as before.
+  
+  <!-- adr-0087: registered postgres-datasource-answers-for-its-connection -->
+- d338539: feat: a save on a remote Turso database is told apart from a lost one, and is not stored twice under one key
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  With `shortTransactions: true` (off by default), a save now stores a row of the new platform object `sys_write_receipt` in its own transaction.
+  
+  - When the answer to `COMMIT` is lost, the driver asks that row. The save is answered as stored, and the work that waits for the commit runs, or as 409 `ERR_TRANSACTION_ENDED` with nothing stored. `ERR_TRANSACTION_OUTCOME_UNKNOWN` is left for a database that cannot be asked for 15 seconds.
+  - `IDataDriver.beginShortTransaction?()` takes a `receipt`: one save is stored per `receipt.id`. A second one with the same content throws, as a rule before it runs, with the records of the first (`SaveAlreadyStoredError` in `@objectstack/driver-turso`; the contract's types are `SaveReceipt` and `StoredSaveRecord`); other content is refused with 422 `ERR_IDEMPOTENCY_KEY_REUSED`.
+  - `sys_write_receipt` holds hashes, ids and actions, no field values. It has no API, and rows are deleted after 7 days. Every database gets the table with its next schema sync, empty unless short transactions are on. While they are on and it is missing, the driver does not declare `shortTransactions` and logs an error.
+  - The new `@objectstack/core` exports `receiptOfSave`, `saveReceiptFor` and `storedSaveRecordsOf` are for the platform's own batch doors, like `saveUnitOf`.
+- 83101be: feat(driver-turso): the host is told how long each short transaction waited for the database, held its write lock, and how it ended
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `new TursoDriver({ …, shortTransactions: true, onShortTransaction: (reading) => … })` calls back once per short transaction with `waitedMs`, `heldMs`, `requests` and `outcome`, and no data of the save. Host code sets it; the `config` of a datasource does not take the key.
+- Updated dependencies [4c6923d]
+- Updated dependencies [11a513d]
+- Updated dependencies [815d00e]
+- Updated dependencies [b08059b]
+- Updated dependencies [3342d36]
+- Updated dependencies [815d00e]
+- Updated dependencies [f2a3ef3]
+- Updated dependencies [101585b]
+- Updated dependencies [c584bcc]
+- Updated dependencies [a173a3c]
+- Updated dependencies [3240c8a]
+- Updated dependencies [1180845]
+- Updated dependencies [a26d685]
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [70e4759]
+- Updated dependencies [90e9e2b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [d5966cd]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [66e3236]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [49ebb32]
+- Updated dependencies [0c7959c]
+- Updated dependencies [c26b3c6]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [7b8072c]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [be76641]
+- Updated dependencies [4907260]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [97ca42c]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [f93438b]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [bf2ce07]
+- Updated dependencies [b781b5a]
+- Updated dependencies [3595d65]
+- Updated dependencies [0a47c5a]
+- Updated dependencies [8863221]
+- Updated dependencies [4f02fdf]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1a53139]
+- Updated dependencies [95aea0d]
+- Updated dependencies [1645420]
+- Updated dependencies [e616fe4]
+- Updated dependencies [9fd2f02]
+- Updated dependencies [db8ee02]
+- Updated dependencies [a844a80]
+- Updated dependencies [7b46174]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [35b28d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [52311bb]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ba0b78a]
+- Updated dependencies [e4763ed]
+- Updated dependencies [e3095d5]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [142f598]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [e351710]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [c579b87]
+- Updated dependencies [8d116fc]
+- Updated dependencies [877dec7]
+- Updated dependencies [160e342]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [b9c24da]
+- Updated dependencies [17268d4]
+- Updated dependencies [a22d4ee]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [2616903]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [bdda6cc]
+- Updated dependencies [e7d8393]
+- Updated dependencies [b6a9040]
+- Updated dependencies [3918944]
+- Updated dependencies [0fb3ab7]
+- Updated dependencies [e2cda71]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [a2a26ab]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [a8e3037]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [0d1ff1d]
+- Updated dependencies [9c40ffc]
+- Updated dependencies [88ea89f]
+- Updated dependencies [171530a]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [577b3b0]
+- Updated dependencies [5092b5b]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [d9fd5a4]
+- Updated dependencies [2db81e2]
+- Updated dependencies [7949539]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [509c0a0]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [842cb5c]
+- Updated dependencies [0a746e1]
+- Updated dependencies [7b32597]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [1e587b6]
+- Updated dependencies [2441a7a]
+- Updated dependencies [2441a7a]
+- Updated dependencies [9e0685d]
+- Updated dependencies [7501e72]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [03104b0]
+- Updated dependencies [55c682d]
+- Updated dependencies [c36375a]
+- Updated dependencies [b08b869]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [f2883d1]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [d5665c3]
+- Updated dependencies [103b16a]
+- Updated dependencies [5ba042d]
+- Updated dependencies [bd6539f]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [5042ee7]
+- Updated dependencies [e684348]
+- Updated dependencies [595f07b]
+- Updated dependencies [4ada480]
+- Updated dependencies [76a5e67]
+- Updated dependencies [c592db6]
+- Updated dependencies [092fcd5]
+- Updated dependencies [8e29d2d]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [945a6b7]
+- Updated dependencies [746a64b]
+- Updated dependencies [d7f7290]
+- Updated dependencies [7658dc8]
+- Updated dependencies [cc8a0d8]
+- Updated dependencies [660744d]
+- Updated dependencies [4bfc1f4]
+- Updated dependencies [a77f7aa]
+- Updated dependencies [d571c42]
+- Updated dependencies [2849019]
+- Updated dependencies [cb8da87]
+- Updated dependencies [4a9b07e]
+- Updated dependencies [d802299]
+- Updated dependencies [c1e90ad]
+- Updated dependencies [287ecd6]
+- Updated dependencies [da69403]
+- Updated dependencies [37fee99]
+- Updated dependencies [4c89bcd]
+- Updated dependencies [4502342]
+- Updated dependencies [91337af]
+- Updated dependencies [5db01f4]
+- Updated dependencies [c356c04]
+- Updated dependencies [a186d68]
+- Updated dependencies [3903b28]
+- Updated dependencies [9b3088c]
+- Updated dependencies [d343cb9]
+- Updated dependencies [6415a0f]
+- Updated dependencies [496d06a]
+- Updated dependencies [52555a2]
+- Updated dependencies [cf5c08e]
+- Updated dependencies [d6c2382]
+- Updated dependencies [f9cc2a8]
+- Updated dependencies [e5aabf5]
+- Updated dependencies [b535805]
+- Updated dependencies [641bbc0]
+- Updated dependencies [7206756]
+- Updated dependencies [4354e26]
+- Updated dependencies [9ba1bc0]
+- Updated dependencies [a03b7e8]
+- Updated dependencies [8f5b22f]
+- Updated dependencies [86e3be6]
+- Updated dependencies [a24493b]
+- Updated dependencies [0dcfc43]
+- Updated dependencies [7f47c10]
+- Updated dependencies [e2c2a52]
+- Updated dependencies [fea154e]
+- Updated dependencies [ae2251f]
+- Updated dependencies [55f0059]
+- Updated dependencies [8674aba]
+- Updated dependencies [c4b4e28]
+- Updated dependencies [94f9b12]
+- Updated dependencies [8627dfd]
+- Updated dependencies [45eece5]
+- Updated dependencies [e32ed74]
+- Updated dependencies [d4f6018]
+- Updated dependencies [05fd5b7]
+- Updated dependencies [eee52ca]
+- Updated dependencies [e1f47ae]
+- Updated dependencies [0bddcb5]
+- Updated dependencies [66abe4e]
+- Updated dependencies [dc975f3]
+- Updated dependencies [77af6ee]
+- Updated dependencies [e0cb389]
+- Updated dependencies [afd853c]
+- Updated dependencies [deffbf0]
+- Updated dependencies [863ee04]
+- Updated dependencies [b7c549c]
+- Updated dependencies [0d137ee]
+- Updated dependencies [3970890]
+- Updated dependencies [5e79c27]
+- Updated dependencies [3e5f0cd]
+- Updated dependencies [ca6ec40]
+- Updated dependencies [a783a25]
+- Updated dependencies [1f1b2db]
+- Updated dependencies [72f96be]
+- Updated dependencies [f4c32f6]
+- Updated dependencies [e356b87]
+- Updated dependencies [4d758c9]
+- Updated dependencies [cae9d21]
+- Updated dependencies [bc20a7d]
+- Updated dependencies [87ca4a4]
+- Updated dependencies [b31aa29]
+- Updated dependencies [bb80438]
+- Updated dependencies [84f3cac]
+- Updated dependencies [f727a7c]
+- Updated dependencies [9ee3eeb]
+- Updated dependencies [7e1a1d0]
+- Updated dependencies [dd19ff0]
+- Updated dependencies [2b3c8a3]
+- Updated dependencies [64d8a89]
+- Updated dependencies [2d64897]
+- Updated dependencies [58eb9f9]
+- Updated dependencies [016bb1a]
+- Updated dependencies [395e6f6]
+- Updated dependencies [208f4e7]
+- Updated dependencies [feee648]
+- Updated dependencies [32e0eac]
+- Updated dependencies [6d8238a]
+- Updated dependencies [ac4e11f]
+- Updated dependencies [3c63b09]
+- Updated dependencies [b689d34]
+- Updated dependencies [8bd5d5f]
+- Updated dependencies [aef95d2]
+- Updated dependencies [c22b8cb]
+- Updated dependencies [1a44249]
+- Updated dependencies [0302694]
+- Updated dependencies [87a283c]
+- Updated dependencies [41a3b70]
+- Updated dependencies [c11aad6]
+- Updated dependencies [5214dbd]
+- Updated dependencies [50296b7]
+- Updated dependencies [70f63bc]
+- Updated dependencies [03e7db2]
+- Updated dependencies [2d64897]
+- Updated dependencies [fc720fa]
+- Updated dependencies [32e225c]
+- Updated dependencies [4b8ffc9]
+- Updated dependencies [d0d5baf]
+- Updated dependencies [b1824e5]
+- Updated dependencies [463ca7e]
+- Updated dependencies [4bf052c]
+- Updated dependencies [eab5d15]
+- Updated dependencies [dd9d238]
+- Updated dependencies [0307d66]
+- Updated dependencies [44a1375]
+- Updated dependencies [db673d7]
+- Updated dependencies [f95471f]
+- Updated dependencies [5ee600a]
+- Updated dependencies [e5cc244]
+- Updated dependencies [29916c0]
+- Updated dependencies [8c5666a]
+- Updated dependencies [cc0f275]
+- Updated dependencies [31f5b10]
+- Updated dependencies [4b342a9]
+- Updated dependencies [1488b8e]
+- Updated dependencies [e09b596]
+- Updated dependencies [5ad29d4]
+- Updated dependencies [1f93687]
+- Updated dependencies [1da04d6]
+- Updated dependencies [648304f]
+- Updated dependencies [1115352]
+- Updated dependencies [d4e6807]
+- Updated dependencies [f0f18a8]
+- Updated dependencies [3894020]
+- Updated dependencies [4972935]
+- Updated dependencies [e4f4935]
+- Updated dependencies [9d3f04e]
+- Updated dependencies [885d761]
+- Updated dependencies [b7b0bb0]
+- Updated dependencies [5216d15]
+- Updated dependencies [7c19ac3]
+- Updated dependencies [b85dbe4]
+- Updated dependencies [11090b8]
+- Updated dependencies [80c88bc]
+- Updated dependencies [5113048]
+- Updated dependencies [38a9327]
+- Updated dependencies [c043a79]
+- Updated dependencies [e7946ec]
+- Updated dependencies [0bd7f02]
+- Updated dependencies [cfa291a]
+- Updated dependencies [693f29e]
+- Updated dependencies [f5eb61f]
+- Updated dependencies [7ecd1bd]
+- Updated dependencies [e30cff2]
+- Updated dependencies [21b4e54]
+- Updated dependencies [5d83780]
+- Updated dependencies [f220baa]
+- Updated dependencies [7e8d62c]
+- Updated dependencies [84c9001]
+- Updated dependencies [46a5cbc]
+- Updated dependencies [af74c0e]
+- Updated dependencies [69ee0df]
+- Updated dependencies [87ff483]
+- Updated dependencies [502e36c]
+- Updated dependencies [40cd543]
+- Updated dependencies [35e4404]
+- Updated dependencies [d5e607e]
+- Updated dependencies [e079194]
+- Updated dependencies [6ff326c]
+- Updated dependencies [d59b415]
+- Updated dependencies [0855a71]
+- Updated dependencies [8188bbf]
+- Updated dependencies [92147f5]
+- Updated dependencies [a22879d]
+- Updated dependencies [9453dfe]
+- Updated dependencies [0498a31]
+- Updated dependencies [f6b59e6]
+- Updated dependencies [a7cd740]
+- Updated dependencies [9427c0e]
+- Updated dependencies [d7d4a4d]
+- Updated dependencies [54e88d4]
+- Updated dependencies [e3af294]
+- Updated dependencies [90bd287]
+- Updated dependencies [4b34e1a]
+- Updated dependencies [110d6b7]
+- Updated dependencies [8a6c80b]
+- Updated dependencies [73c5566]
+- Updated dependencies [c5256a7]
+- Updated dependencies [f423573]
+- Updated dependencies [75061c3]
+- Updated dependencies [58f6fcc]
+- Updated dependencies [1294586]
+- Updated dependencies [dcc057b]
+- Updated dependencies [06e1f91]
+- Updated dependencies [6b0150c]
+- Updated dependencies [f9ee636]
+- Updated dependencies [7d2e3cd]
+- Updated dependencies [f464cd4]
+- Updated dependencies [12031a3]
+- Updated dependencies [167191e]
+- Updated dependencies [aa697c6]
+- Updated dependencies [06b61b0]
+- Updated dependencies [088cf57]
+- Updated dependencies [481226f]
+- Updated dependencies [bca2629]
+- Updated dependencies [2a41584]
+- Updated dependencies [e14e2ff]
+- Updated dependencies [0f8e0ca]
+- Updated dependencies [aecc79e]
+- Updated dependencies [4ab4b00]
+- Updated dependencies [166fd66]
+- Updated dependencies [08b775b]
+- Updated dependencies [94840c9]
+- Updated dependencies [c040c39]
+- Updated dependencies [ffb6be5]
+- Updated dependencies [cb0254f]
+- Updated dependencies [7d3594d]
+- Updated dependencies [791d80c]
+- Updated dependencies [23be5a2]
+- Updated dependencies [5c8aa9c]
+- Updated dependencies [183c84f]
+- Updated dependencies [9357e4a]
+- Updated dependencies [5793467]
+- Updated dependencies [9ed97b4]
+- Updated dependencies [e1f7c94]
+- Updated dependencies [ed1a11b]
+- Updated dependencies [8d14ae9]
+- Updated dependencies [ee03ff8]
+- Updated dependencies [9890078]
+- Updated dependencies [fe1dc02]
+- Updated dependencies [6c6b627]
+- Updated dependencies [e21a7a8]
+- Updated dependencies [56e3840]
+- Updated dependencies [d13c413]
+- Updated dependencies [3a7166e]
+- Updated dependencies [01dca60]
+- Updated dependencies [266e3dd]
+- Updated dependencies [6b79e2c]
+- Updated dependencies [f70d090]
+- Updated dependencies [f0b1db5]
+- Updated dependencies [c8334ee]
+- Updated dependencies [3dcc5fc]
+- Updated dependencies [b00e06f]
+- Updated dependencies [dcd610b]
+- Updated dependencies [78bdff6]
+- Updated dependencies [960b871]
+- Updated dependencies [77b9c1c]
+- Updated dependencies [51016a3]
+- Updated dependencies [3c29e75]
+- Updated dependencies [1f8ae50]
+- Updated dependencies [de56ea8]
+- Updated dependencies [94b3081]
+- Updated dependencies [fbdf1f0]
+- Updated dependencies [ad231d5]
+- Updated dependencies [84f7bb5]
+- Updated dependencies [aa74450]
+- Updated dependencies [fb7fd0c]
+- Updated dependencies [6c463cc]
+- Updated dependencies [3f21ce3]
+- Updated dependencies [74b8d2c]
+- Updated dependencies [636929d]
+- Updated dependencies [f530f22]
+- Updated dependencies [14a5c9d]
+- Updated dependencies [ce992d8]
+- Updated dependencies [c23098c]
+- Updated dependencies [4c6936e]
+- Updated dependencies [1c690f9]
+- Updated dependencies [7fa69ef]
+- Updated dependencies [fc2ef30]
+- Updated dependencies [7808e32]
+- Updated dependencies [346fb90]
+- Updated dependencies [1b80e58]
+- Updated dependencies [fc0f669]
+- Updated dependencies [e6e5da5]
+- Updated dependencies [1325e14]
+- Updated dependencies [8f83b2e]
+- Updated dependencies [9aac550]
+- Updated dependencies [3da872c]
+- Updated dependencies [f7490c0]
+- Updated dependencies [c4df167]
+- Updated dependencies [295d24c]
+- Updated dependencies [34b135b]
+- Updated dependencies [aea20fe]
+- Updated dependencies [aea20fe]
+- Updated dependencies [9e9f40b]
+- Updated dependencies [e3edde2]
+- Updated dependencies [8e75fe2]
+- Updated dependencies [6f8921c]
+- Updated dependencies [ee008ba]
+- Updated dependencies [08eb3a3]
+- Updated dependencies [6fc662d]
+- Updated dependencies [24eb2d4]
+- Updated dependencies [fe94a60]
+- Updated dependencies [2481f9e]
+- Updated dependencies [5379f01]
+- Updated dependencies [493297b]
+- Updated dependencies [7a55063]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [f2bc30a]
+- Updated dependencies [7e4b0e5]
+- Updated dependencies [96b832f]
+- Updated dependencies [c24313a]
+- Updated dependencies [33c3a35]
+- Updated dependencies [fc8da51]
+- Updated dependencies [17c7dd1]
+- Updated dependencies [b4b3fb8]
+- Updated dependencies [adc8bc4]
+- Updated dependencies [e0ee078]
+- Updated dependencies [82b545b]
+- Updated dependencies [6434c8a]
+- Updated dependencies [2ccfb14]
+- Updated dependencies [f82b0ec]
+- Updated dependencies [0b5944f]
+- Updated dependencies [5810116]
+- Updated dependencies [4b5af49]
+- Updated dependencies [727fbf1]
+- Updated dependencies [d0f2958]
+- Updated dependencies [f34e5d5]
+- Updated dependencies [993031a]
+- Updated dependencies [84366d7]
+- Updated dependencies [93afcf2]
+- Updated dependencies [9d3cc77]
+- Updated dependencies [ef43bf2]
+- Updated dependencies [81f6e74]
+- Updated dependencies [a19eb90]
+- Updated dependencies [6d64f5b]
+- Updated dependencies [5e8adf4]
+- Updated dependencies [0b65c35]
+- Updated dependencies [0ebaa5e]
+- Updated dependencies [89140d4]
+- Updated dependencies [63a5c35]
+- Updated dependencies [9822696]
+- Updated dependencies [12ae40f]
+- Updated dependencies [b689ef7]
+- Updated dependencies [4ed816a]
+- Updated dependencies [1ad747f]
+- Updated dependencies [82fc3ba]
+- Updated dependencies [17b8548]
+- Updated dependencies [1d0dab4]
+- Updated dependencies [65d8358]
+- Updated dependencies [11a7f80]
+- Updated dependencies [8d9aaa0]
+- Updated dependencies [dba742f]
+- Updated dependencies [30fc2db]
+- Updated dependencies [3416b8f]
+- Updated dependencies [6022bc6]
+- Updated dependencies [7e4bd05]
+- Updated dependencies [c02db7d]
+- Updated dependencies [9a9b120]
+- Updated dependencies [5f2f43f]
+- Updated dependencies [eff7a8b]
+- Updated dependencies [be37e8f]
+- Updated dependencies [0286028]
+- Updated dependencies [017c5ab]
+- Updated dependencies [5155646]
+- Updated dependencies [e2e1167]
+- Updated dependencies [62d626a]
+- Updated dependencies [8132f83]
+- Updated dependencies [3ebd94c]
+- Updated dependencies [1db8920]
+- Updated dependencies [f5ef024]
+- Updated dependencies [6998c85]
+- Updated dependencies [8b5c059]
+- Updated dependencies [ca97532]
+- Updated dependencies [fbe3d10]
+- Updated dependencies [728082e]
+- Updated dependencies [a55f8a1]
+- Updated dependencies [db556c6]
+- Updated dependencies [09b7bec]
+- Updated dependencies [783bb9d]
+- Updated dependencies [a64ee51]
+- Updated dependencies [0dd18f3]
+- Updated dependencies [0089770]
+- Updated dependencies [596e851]
+- Updated dependencies [0538da3]
+- Updated dependencies [8b483f5]
+- Updated dependencies [be3fde5]
+- Updated dependencies [8b513a1]
+- Updated dependencies [f8bd78b]
+- Updated dependencies [4c00cd9]
+- Updated dependencies [6ba064b]
+- Updated dependencies [bca8268]
+- Updated dependencies [9a8401c]
+- Updated dependencies [40f2a2a]
+- Updated dependencies [103cf20]
+- Updated dependencies [bead039]
+- Updated dependencies [682dc96]
+- Updated dependencies [21c4f11]
+- Updated dependencies [e8dfa72]
+- Updated dependencies [80916f0]
+- Updated dependencies [51afa61]
+- Updated dependencies [23b7133]
+- Updated dependencies [50e46f7]
+- Updated dependencies [a1bb004]
+- Updated dependencies [ba2c714]
+- Updated dependencies [8b5b150]
+- Updated dependencies [fae8e88]
+- Updated dependencies [b8bbaad]
+- Updated dependencies [6968906]
+- Updated dependencies [40f2df3]
+- Updated dependencies [ac6e4c5]
+- Updated dependencies [397ffff]
+- Updated dependencies [d291abc]
+- Updated dependencies [e50ebd3]
+- Updated dependencies [60bb6ad]
+- Updated dependencies [69fcd26]
+- Updated dependencies [2b9d152]
+- Updated dependencies [26b7542]
+- Updated dependencies [1567efd]
+- Updated dependencies [6cd6786]
+- Updated dependencies [9929aad]
+- Updated dependencies [62fad27]
+- Updated dependencies [68385c9]
+- Updated dependencies [96bdc0c]
+- Updated dependencies [358e113]
+- Updated dependencies [84030e7]
+- Updated dependencies [150a8f1]
+- Updated dependencies [0dd1b6e]
+- Updated dependencies [8b80a1f]
+- Updated dependencies [01d6eef]
+- Updated dependencies [3f4a682]
+- Updated dependencies [c0c9ffe]
+- Updated dependencies [fdec6a7]
+- Updated dependencies [c9f75cc]
+- Updated dependencies [1c5f574]
+- Updated dependencies [3213bdd]
+- Updated dependencies [5aae6e3]
+- Updated dependencies [17c9d0d]
+- Updated dependencies [c85cbd1]
+- Updated dependencies [b156524]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [70ac84f]
+- Updated dependencies [ac1c9a3]
+- Updated dependencies [3c63447]
+- Updated dependencies [8a31f1f]
+- Updated dependencies [66ee374]
+- Updated dependencies [afc34f6]
+- Updated dependencies [dca9a4d]
+- Updated dependencies [ab7c0ab]
+- Updated dependencies [905e47a]
+- Updated dependencies [3191edd]
+- Updated dependencies [e435502]
+- Updated dependencies [ecc9b4f]
+- Updated dependencies [3d2061e]
+- Updated dependencies [f8dbcfd]
+- Updated dependencies [c487260]
+- Updated dependencies [1b16b05]
+- Updated dependencies [c941e11]
+- Updated dependencies [663dbca]
+- Updated dependencies [1dfc827]
+- Updated dependencies [82e1377]
+- Updated dependencies [874b620]
+- Updated dependencies [fc5b48b]
+- Updated dependencies [49b8efb]
+- Updated dependencies [9a56ad3]
+- Updated dependencies [fa213c7]
+- Updated dependencies [4169105]
+- Updated dependencies [49a9053]
+- Updated dependencies [a0ee361]
+- Updated dependencies [4836c07]
+- Updated dependencies [a4144c0]
+- Updated dependencies [4953aac]
+- Updated dependencies [1a34dfc]
+- Updated dependencies [19ceb3b]
+- Updated dependencies [12e6b15]
+- Updated dependencies [524d99e]
+- Updated dependencies [7f32622]
+- Updated dependencies [db66fab]
+- Updated dependencies [cac5fed]
+- Updated dependencies [c79f946]
+- Updated dependencies [6e13de7]
+- Updated dependencies [de8761b]
+- Updated dependencies [f02985c]
+- Updated dependencies [00645bb]
+- Updated dependencies [8773344]
+- Updated dependencies [e4cf0a2]
+- Updated dependencies [c34b261]
+- Updated dependencies [407c63b]
+- Updated dependencies [ffabac8]
+- Updated dependencies [c7c6991]
+- Updated dependencies [7b65262]
+- Updated dependencies [0429a0e]
+- Updated dependencies [b30fce9]
+- Updated dependencies [1b8a074]
+- Updated dependencies [3be042f]
+- Updated dependencies [2d46d62]
+- Updated dependencies [b850354]
+- Updated dependencies [7fc83e3]
+- Updated dependencies [2cdd524]
+- Updated dependencies [40cbb80]
+- Updated dependencies [cd65755]
+- Updated dependencies [b7eda01]
+- Updated dependencies [3b82bec]
+- Updated dependencies [3bc66f3]
+- Updated dependencies [8d9724f]
+- Updated dependencies [8e79fa6]
+- Updated dependencies [36e21e0]
+- Updated dependencies [84f4919]
+- Updated dependencies [dab0d32]
+- Updated dependencies [137d960]
+- Updated dependencies [51a5194]
+- Updated dependencies [96a4e1c]
+- Updated dependencies [1ea2643]
+- Updated dependencies [7bebda0]
+- Updated dependencies [5b98d88]
+- Updated dependencies [71a3880]
+- Updated dependencies [d9dbc5c]
+- Updated dependencies [8b34a70]
+- Updated dependencies [e1418c1]
+- Updated dependencies [f90de7a]
+- Updated dependencies [e2e9bd3]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [fef7709]
+- Updated dependencies [df72c1b]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [d0ecc3b]
+- Updated dependencies [1061c61]
+- Updated dependencies [74ad094]
+- Updated dependencies [dcbc9a6]
+- Updated dependencies [89dffad]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [3306328]
+- Updated dependencies [c0a96ed]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [6563856]
+- Updated dependencies [3bebc0f]
+- Updated dependencies [3357a24]
+- Updated dependencies [8f637fe]
+- Updated dependencies [a214433]
+- Updated dependencies [c087a03]
+- Updated dependencies [2a93707]
+- Updated dependencies [c12fbdd]
+- Updated dependencies [35d0ed2]
+- Updated dependencies [ed0c118]
+- Updated dependencies [617d557]
+- Updated dependencies [8654050]
+- Updated dependencies [9f0cd25]
+- Updated dependencies [a26f3ff]
+- Updated dependencies [83f3f17]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [f0c3a97]
+- Updated dependencies [058ab49]
+- Updated dependencies [2f44e88]
+- Updated dependencies [4799bcc]
+- Updated dependencies [0e91235]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [e5cd574]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [bc14365]
+- Updated dependencies [cda8802]
+- Updated dependencies [90bbb78]
+- Updated dependencies [6a318a2]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [daf50bb]
+- Updated dependencies [67f673c]
+- Updated dependencies [640d5f9]
+- Updated dependencies [1c01a6f]
+- Updated dependencies [c21e757]
+- Updated dependencies [73cc7be]
+- Updated dependencies [27342ed]
+- Updated dependencies [b26f06f]
+- Updated dependencies [f981e0e]
+- Updated dependencies [13d304a]
+- Updated dependencies [3af3191]
+- Updated dependencies [b3ed5a8]
+- Updated dependencies [a325173]
+- Updated dependencies [a325173]
+- Updated dependencies [e15f44a]
+- Updated dependencies [58cd18d]
+- Updated dependencies [e7eedf7]
+- Updated dependencies [33e8b13]
+- Updated dependencies [ebb175a]
+- Updated dependencies [c8e7724]
+- Updated dependencies [f740ce0]
+- Updated dependencies [f71b2f0]
+- Updated dependencies [cdaafd2]
+- Updated dependencies [37eb8d3]
+- Updated dependencies [27bd956]
+- Updated dependencies [a8c5383]
+- Updated dependencies [acf6297]
+- Updated dependencies [ce32b01]
+- Updated dependencies [72c9d11]
+- Updated dependencies [c8f29ed]
+- Updated dependencies [a85c9ff]
+- Updated dependencies [3924fdf]
+- Updated dependencies [90a72b3]
+- Updated dependencies [43e8d62]
+- Updated dependencies [68d2158]
+- Updated dependencies [38391a9]
+- Updated dependencies [c46cae2]
+- Updated dependencies [ca6b61b]
+- Updated dependencies [9e5e5c4]
+- Updated dependencies [cf17558]
+- Updated dependencies [46015a9]
+- Updated dependencies [3965282]
+- Updated dependencies [8774649]
+- Updated dependencies [53a5e3e]
+- Updated dependencies [27a0c43]
+- Updated dependencies [08128a2]
+- Updated dependencies [4d4fe1c]
+- Updated dependencies [9f96835]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [d338539]
+- Updated dependencies [fee01fb]
+- Updated dependencies [c06d999]
+- Updated dependencies [df50f34]
+- Updated dependencies [89315ce]
+- Updated dependencies [f6708fb]
+- Updated dependencies [1ce16e4]
+- Updated dependencies [0021454]
+- Updated dependencies [9247715]
+- Updated dependencies [1cc1eb5]
+- Updated dependencies [274f3a2]
+- Updated dependencies [3ab18c8]
+- Updated dependencies [15428bd]
+- Updated dependencies [f19fe6d]
+- Updated dependencies [d5a63a5]
+- Updated dependencies [09cf707]
+- Updated dependencies [c2eeb93]
+- Updated dependencies [06b8015]
+- Updated dependencies [012a02a]
+- Updated dependencies [b0396a2]
+- Updated dependencies [a0b32aa]
+- Updated dependencies [101f479]
+- Updated dependencies [83101be]
+- Updated dependencies [e28c864]
+- Updated dependencies [0186f13]
+- Updated dependencies [fc32f68]
+- Updated dependencies [8f0048d]
+- Updated dependencies [2a60d89]
+- Updated dependencies [fe2471e]
+- Updated dependencies [5b83b84]
+- Updated dependencies [9fa80d8]
+- Updated dependencies [e7945d2]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [15428bd]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [9d40a85]
+- Updated dependencies [3c2a8e2]
+- Updated dependencies [3298f62]
+- Updated dependencies [e756916]
+- Updated dependencies [f6708fb]
+- Updated dependencies [8b4251f]
+- Updated dependencies [4edaa5a]
+- Updated dependencies [e21975f]
+- Updated dependencies [ee0802f]
+- Updated dependencies [112a0d3]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/driver-sql@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/driver-turso@19.1.0
+  - @objectstack/driver-memory@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/driver-sqlite-wasm@19.1.0
+  - @objectstack/driver-mongodb@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

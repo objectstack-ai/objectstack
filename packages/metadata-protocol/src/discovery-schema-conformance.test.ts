@@ -29,7 +29,9 @@
 //     from the schema instead of a hand-listed array is what stops this gate
 //     from becoming a third dialect of the contract.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+// Loaded here so its first load is paid during collection, not inside a timed case.
+import '@objectstack/lint';
 import {
   ApiRoutesSchema,
   DiscoverySchema,
@@ -344,5 +346,36 @@ describe('[#4828] getDiscovery() conforms to DiscoverySchema', () => {
 
     expect(discovery.locale.default).toBe('zh-CN');
     expect(discovery.locale.supported).toEqual(['zh-CN', 'en']);
+  });
+
+  describe('[#47341] `locale.default` is the deployment default: the Localization setting, then the app\'s declared default', () => {
+    const i18n = { getDefaultLocale: () => 'en', getLocales: () => ['en', 'zh-CN'] };
+    const localeWith = async (get: (...args: unknown[]) => Promise<unknown>) => {
+      const discovery: any = await makeImpl(new Map<string, any>([['i18n', i18n], ['settings', { get }]])).getDiscovery();
+      return discovery.locale;
+    };
+
+    it.each(['tenant', 'global', 'env'])('a language somebody set (source %s) is the default', async (source) => {
+      expect(await localeWith(async () => ({ value: 'zh-CN', source })))
+        .toEqual({ default: 'zh-CN', supported: ['en', 'zh-CN'], timezone: 'UTC' });
+    });
+
+    it('a second spelling of a served language is answered as `supported` spells it', async () => {
+      expect((await localeWith(async () => ({ value: 'zh', source: 'env' }))).default).toBe('zh-CN');
+    });
+
+    it('CONTROL — the setting nobody touched is a placeholder, so the app\'s default stands', async () => {
+      expect((await localeWith(async () => ({ value: 'en-US', source: 'default' }))).default).toBe('en');
+    });
+
+    it('a settings read that fails costs the setting, never the discovery answer', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect((await localeWith(async () => { throw new Error('store down'); })).default).toBe('en');
+        expect(warn.mock.calls.flat().join(' ')).toContain('store down');
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 });

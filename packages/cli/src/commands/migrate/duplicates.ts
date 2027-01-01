@@ -979,7 +979,7 @@ export default class MigrateDuplicates extends Command {
         readOnlyProbe: true,
       });
     } catch (error: unknown) {
-      await emitJson({ error: 'boot_failed', detail: messageOf(error) }, 1, { compact: true });
+      await emitJson({ error: 'boot_failed', detail: messageOf(error), ...errorCodeFields(error) }, 1, { compact: true });
       return;
     }
 

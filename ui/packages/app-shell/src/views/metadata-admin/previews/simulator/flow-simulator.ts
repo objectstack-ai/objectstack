@@ -732,9 +732,11 @@ export class FlowSimulator {
 
   private mockNote(node: SimNode): string {
     if (node.type === 'script') {
-      // A script node calls a registered function and nothing else
-      // (framework#4343) — the branches below describe a stored node that has
-      // not been migrated yet, and say plainly that they never ran.
+      // A script node runs its own script or calls a registered function
+      // (framework#4343, objectstack#47329) — the branches below describe a
+      // stored node that has not been migrated yet, and say plainly that they
+      // never ran.
+      if (node.config?.body) return this.say('engine.flowSim.note.mockedScript');
       const fn = str(node.config?.function);
       if (fn) return this.say('engine.flowSim.note.mockedCall', { fn });
       const action = str(node.config?.actionType);

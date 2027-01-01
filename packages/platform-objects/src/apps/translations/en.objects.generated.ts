@@ -573,7 +573,21 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session ended early: idle too long (`idle_timeout`), maximum length reached (`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended (`organization_membership_ended`), password reset by the user (`password_reset`) or by an administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did not record how it was signed in (`sso_sign_in_renewal`)."
+        help: "Why the session ended early. “New sign-in needed” means the session did not record how it was signed in, so its owner signs in once more.",
+        options: {
+          idle_timeout: "Idle too long",
+          absolute_max: "Maximum length reached",
+          concurrent_cap: "Too many sessions",
+          ip_not_allowed: "Address not allowed",
+          user_revoked: "Ended by the user",
+          admin: "Ended by an administrator",
+          organization_membership_ended: "Organization membership ended",
+          password_reset: "Password reset by the user",
+          admin_password_reset: "Password reset by an administrator",
+          dev_seed_retired: "Development password retired",
+          sso_provider_deleted: "Single sign-on provider deleted",
+          sso_sign_in_renewal: "New sign-in needed"
+        }
       },
       sso_provider_id: {
         label: "SSO Provider",
@@ -1390,6 +1404,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "All"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "Members"
+      },
+      sys_business_unit: {
+        label: "Sub-units"
+      },
+      sys_user: {
+        label: "Users with This Primary Unit"
       }
     }
   },
@@ -2889,7 +2914,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "SCIM Connection Credential",
     pluralLabel: "SCIM Connection Credentials",
-    description: "Bearer credentials (one-way digests) that authenticate SCIM provisioning connections",
+    description: "Credentials an identity provider uses to create and deactivate accounts here automatically. The secret is shown once, when it is issued.",
     fields: {
       id: {
         label: "ID"
@@ -2943,7 +2968,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "No SCIM credentials yet",
+          message: "Needed only when an identity provider should manage accounts here. Use Mint Credential, then enter the secret at the identity provider."
+        }
       }
     },
     _actions: {
@@ -3426,7 +3455,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "Notification Event",
     pluralLabel: "Notification Events",
-    description: "Every notification the platform sent, one row per event.",
+    description: "Every notification the system sent, one row per event. See Delivery Log for who each one went to and whether sending succeeded.",
     fields: {
       id: {
         label: "Notification ID"
@@ -3477,7 +3506,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recent",
         emptyState: {
           title: "No events",
-          message: "No notification events have been emitted."
+          message: "Each notification the system sends gets a row here. To tell everyone about something such as planned downtime, use Send In-App Message."
         }
       },
       by_topic: {
@@ -5096,7 +5125,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "Exchange Rate",
     pluralLabel: "Exchange Rates",
-    description: "Exchange rates from the organization's home currency to a foreign currency, by effective date — the rates foreign-currency amounts are converted to the home currency with.",
+    description: "Rates that convert foreign-currency amounts into your organization's home currency, one row per effective date. A change applies to amounts saved afterwards.",
     fields: {
       id: {
         label: "ID"
@@ -5129,7 +5158,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "1 unit of the organization's home currency (Setup → Company Settings → Language & Region → Default currency) = Rate units of this currency. Example: home currency USD, currency EUR, rate 0.92 means 1 USD = 0.92 EUR.",
         emptyState: {
           title: "No exchange rates yet",
-          message: "Add one row per currency for each date its rate changes, for example one row per currency at the start of each month."
+          message: "Needed only when you use foreign currencies. Add one row per currency for each date its rate changes, for example at the start of each month."
         }
       }
     }
@@ -5137,7 +5166,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Unit of Measure",
     pluralLabel: "Units of Measure",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "Your organization's own units of measure, beside standard ones such as kilogram and piece. Everyone in the organization can use them.",
     fields: {
       id: {
         label: "ID"
@@ -5209,8 +5238,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_standard_unit_setting: {
     label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    pluralLabel: "Standard Unit Decimals",
+    description: "How many decimal places standard units such as kilogram show by default in this organization, one row per unit. Display only: stored values do not change.",
     fields: {
       id: {
         label: "ID"
@@ -5246,7 +5275,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "Working Calendar",
     pluralLabel: "Working Calendars",
-    description: "Working calendars: the weekly working hours, the time zone they are local to, and how far the holidays are maintained. Due dates counted in working time read them.",
+    description: "The weekly working hours, their time zone, and how far ahead holidays are entered. Due dates counted in working time, such as approval deadlines, follow them.",
     fields: {
       code: {
         label: "Code",
@@ -5308,7 +5337,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "All",
         emptyState: {
           title: "No working calendars yet",
-          message: "Add a calendar with its weekly hours and mark one as the default, then enter its holidays and make-up workdays."
+          message: "Add one when due dates, such as approval deadlines, should count working time only. Enter its weekly hours and mark one as the default, then enter its holidays and make-up workdays."
         }
       },
       needs_maintenance: {
@@ -5328,7 +5357,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "Holiday or Workday Swap",
     pluralLabel: "Holidays & Workday Swaps",
-    description: "Dated overrides of a working calendar: public holidays, make-up workdays and shutdowns. A working day carries its full working periods.",
+    description: "Days that differ from the weekly hours: public holidays, make-up workdays and shutdowns. They affect due dates counted with their working calendar.",
     fields: {
       id: {
         label: "ID"
@@ -5369,7 +5398,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "Knowledge Sync State",
     pluralLabel: "Knowledge Sync States",
-    description: "One row per knowledge source: its last build and its record syncs that failed and were not yet repaired. Written by the knowledge service only.",
+    description: "Whether each knowledge source is indexed and its records are in sync. Written by the system, view only. AI answers can miss what did not sync.",
     fields: {
       id: {
         label: "Source Key",
@@ -5485,12 +5514,21 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Updated At"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "All",
+        emptyState: {
+          title: "No knowledge source indexed yet",
+          message: "A row appears when the system first indexes a knowledge source. Come here when AI answers miss content that just changed."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "Search Term",
     pluralLabel: "Search Terms",
-    description: "Words an administrator adds to search: custom words a question is cut to keep whole, and stop words dropped from it. One set for the whole deployment, layered over the platform words.",
+    description: "Your own terms for knowledge search: words to keep whole and words to ignore. One list for the whole system; it affects everyone's knowledge search and AI answers.",
     fields: {
       id: {
         label: "ID"
@@ -5531,6 +5569,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Note",
         help: "Why the term was added, for the next administrator."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "All",
+        emptyState: {
+          title: "No search terms yet",
+          message: "Most organizations need none. Add one when knowledge search splits a term of yours and misses what it should find."
+        }
       }
     },
     _actions: {

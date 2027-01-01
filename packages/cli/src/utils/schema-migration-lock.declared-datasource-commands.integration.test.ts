@@ -1,4 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+// test-budget: 50 — spawns the real producer once per single-cause fixture: up to twelve commands of the CLI in this process over each of seven fixtures, each command a whole boot; 39.6 s, one local run on a shared container, x 1.25, no CI reading yet
 
 /**
  * [#47247] A command that boots the schema stack reads and writes the default
@@ -7,16 +8,29 @@
  * not its datasource, so each of them stopped on "Datasource … mapped for
  * object 'sys_metadata' is not registered".
  *
- * Two declarations: a SQLite `filename`, which every run has, and a PostgreSQL
- * `host` and `port`, which needs `OS_TEST_POSTGRES_URL`. The second one is the
- * setup where the boot opens a local SQLite file as its primary, so a row that
- * is changed in the server cannot have been changed by way of the primary.
- * Without the URL that cell is a NAMED skip, and a FAILURE under
+ * [#47276] Five of them write in one transaction: `os migrate` with `--apply`
+ * for `meta --stored`, `protocol`, `packageless-overlays`,
+ * `security-catalog-overlays` and `recorded-by`. The engine opened it on the
+ * primary, which holds none of these tables, so each was refused and changed
+ * nothing. Each finds one row to change here, and changes it.
+ *
+ * Three declarations: a SQLite `filename`, which every run has, and a PostgreSQL
+ * `url`, and `host` and `port`, which need `OS_TEST_POSTGRES_URL`. The last one
+ * is the setup where the boot opens a local SQLite file as its primary, so a row
+ * that is changed in the server cannot have been changed by way of the primary.
+ * Without the URL those cells are a NAMED skip, and a FAILURE under
  * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`.
  *
  * [#47191] And the commands that take their own SQL to a database, `os migrate
  * multi-value-columns`, `duplicates` and the column step of
  * `files-to-references`, take it to the database that holds the rows.
+ *
+ * [#47291] And what `os migrate meta --stored` answers where the project has no
+ * build output, so that the declaration is in the config alone, or nowhere.
+ *
+ * [#47322] And what the commands beside it that compose no config read there.
+ * That no mode of any command answers without knowing its database is held for
+ * the whole family by `schema-migrate.one-shot-family.integration.test.ts`.
  *
  * [#47290] And `os migrate organization-ownership` plans, writes and certifies
  * the declared default, and reads nothing from the local file beside it.
@@ -38,17 +52,32 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { generateEd25519KeyPair } from '@objectstack/core';
+import { RECORDED_BY_SENTINEL } from '@objectstack/metadata-protocol';
 import { ORGANIZATION_OWNERSHIP_MIGRATION_ID } from '@objectstack/spec/system';
 import { isExitSignal } from './format.js';
+import DbOrphans from '../commands/db/orphans.js';
+import MigrateAccountIssuer from '../commands/migrate/account-issuer.js';
+import MigrateActivityChangedFields from '../commands/migrate/activity-changed-fields.js';
 import MigrateApply from '../commands/migrate/apply.js';
+import MigrateCommentParentPair from '../commands/migrate/comment-parent-pair.js';
+import MigrateCommentParticipants from '../commands/migrate/comment-participants.js';
+import MigrateCommentReactions from '../commands/migrate/comment-reactions.js';
 import MigrateDuplicates from '../commands/migrate/duplicates.js';
 import MigrateFilesToReferences from '../commands/migrate/files-to-references.js';
+import MigrateListPreferences from '../commands/migrate/list-preferences.js';
 import MigrateMeta from '../commands/migrate/meta.js';
 import MigrateMultiValueColumns from '../commands/migrate/multi-value-columns.js';
 import MigrateOrganizationOwnership from '../commands/migrate/organization-ownership.js';
+import MigratePackagelessOverlays from '../commands/migrate/packageless-overlays.js';
 import MigratePlan from '../commands/migrate/plan.js';
+import MigrateProtocol from '../commands/migrate/protocol.js';
+import MigrateRecordedBy from '../commands/migrate/recorded-by.js';
+import MigrateResume from '../commands/migrate/resume.js';
+import MigrateSecurityCatalogOverlays from '../commands/migrate/security-catalog-overlays.js';
 import PluginTrustAdd from '../commands/plugin/trust/add.js';
 import PluginTrustList from '../commands/plugin/trust/list.js';
+import StorageOrphans from '../commands/storage/orphans.js';
+import UserSetPassword from '../commands/user/set-password.js';
 
 // [#10126] Pay the first transform of these dist-resolved workspace deps at
 // MODULE LOAD: the commands reach them through dynamic `import()`s inside
@@ -106,6 +135,24 @@ const LEGACY_FLOW = {
   edges: [{ id: 'e1', source: 'n0', target: 'n1' }],
 };
 
+const THING = 'fx47247_thing';
+const viewOf = (label: string) => ({
+  name: `${THING}.all`, object: THING, viewKind: 'list', label,
+  config: { type: 'grid', data: { provider: 'object', object: THING }, columns: [{ field: 'title' }] },
+});
+/** What an older release stored, one row for each of the four commands beside `meta --stored`. */
+const OLDER_ROWS = {
+  // Over the package's view, naming no package.
+  overlay: { type: 'view', name: `${THING}.all`, body: viewOf('Edited') },
+  // Over the package's permission set, naming no package.
+  permission: { type: 'permission', name: 'fx47247_rep', body: { name: 'fx47247_rep', label: 'Edited', objects: {} } },
+  // A record form, which the switch to 19 removes from the views.
+  form: {
+    type: 'view', name: `${THING}.create`,
+    body: { name: `${THING}.create`, object: THING, viewKind: 'form', label: 'New', config: { type: 'simple', sections: [{ fields: ['title'] }] } },
+  },
+};
+
 let dir: string;
 const savedCwd = process.cwd();
 const CLEARED = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'OS_AUTH_SECRET'] as const;
@@ -122,10 +169,12 @@ const savedEnv: Record<string, string | undefined> = {};
 function writeArtifact(home: Record<string, unknown>, more: { datasources?: unknown[]; objects?: unknown[] } = {}): void {
   mkdirSync(join(dir, 'dist'), { recursive: true });
   writeFileSync(join(dir, 'dist', 'objectstack.json'), JSON.stringify({
-    manifest: { id: 'com.example.fx47247', name: 'fx47247', version: '0.0.0', type: 'app' },
+    manifest: { id: 'com.example.fx47247', name: 'fx47247', namespace: 'fx47247', version: '0.0.0', type: 'app' },
     datasources: [{ name: 'home47247', ...home }, ...(more.datasources ?? [])],
     datasourceMapping: [{ default: true, datasource: 'home47247' }],
-    objects: [{ name: 'fx47247_thing', sharingModel: 'private', fields: { title: { type: 'text' } } }, ...(more.objects ?? [])],
+    objects: [{ name: THING, sharingModel: 'private', fields: { title: { type: 'text' } } }, ...(more.objects ?? [])],
+    views: [{ object: THING, listViews: { all: { label: 'All', type: 'grid', columns: ['title'], data: { provider: 'object', object: THING } } } }],
+    permissions: [{ name: 'fx47247_rep', label: 'Rep', objects: {} }],
   }));
 }
 
@@ -214,8 +263,8 @@ const localTables = async (): Promise<string[]> => {
     (await k('sqlite_master').where({ type: 'table' }).whereNot('name', 'like', 'sqlite_%').select('name')).map((t: { name: string }) => t.name));
 };
 
-/** One command that adds a row, one that reads it and one that rewrites stored metadata, each on `home`. */
-async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], database: string, url?: string): Promise<void> {
+/** One command that adds a row, one that reads it and the five that write in one transaction, each on `home`. */
+async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], database: string): Promise<void> {
   await runJson(MigrateApply, ['--yes']);
   const now = new Date().toISOString();
   await onDatabase(home, (k) => k('sys_metadata').insert({
@@ -238,21 +287,33 @@ async function runFamily(home: ConstructorParameters<typeof SqlDriver>[0], datab
   });
   // A preview that finds work ends with exit 1, so that a pipeline can gate on it.
   expect(await runJson(MigrateMeta, ['--stored'], 1)).toMatchObject({ database, scanned: 1, pending: 1 });
-  // The rewrite is one engine transaction, and the engine opens that on the
-  // primary, which does not hold `sys_metadata` here. So the row is refused and
-  // stays as stored. When the engine opens it where the row is, this run
-  // answers `rewritten: 1` with exit 0, and the run with the URL can go.
-  expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'], 1)).toMatchObject({ database, rewritten: 0, failed: 1 });
-  expect(await config()).toEqual({ objectName: 'fx47247_thing', filters: { title: 'stale' } });
-  if (url === undefined) return;
-  // The way round where the default is declared by host and port: the same
-  // database, named by the operator. (Named by the URL it is declared by, the
-  // rule keeps its datasource, and the refusal above stands.)
-  process.env.OS_DATABASE_URL = url;
-  expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ scanned: 1, rewritten: 1, failed: 0 });
+  expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ database, scanned: 1, rewritten: 1, failed: 0 });
   expect(await config()).toEqual({ objectName: 'fx47247_thing', filter: { title: 'stale' } });
-  delete process.env.OS_DATABASE_URL;
   expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ database, scanned: 1, pending: 0, canonical: 1 });
+
+  const stored = async ({ type, name }: { type: string; name: string }): Promise<Array<string | null>> => onDatabase(home, async (k) =>
+    (await k('sys_metadata').where({ type, name, state: 'active' }).select('package_id')).map((row: { package_id: string | null }) => row.package_id));
+  const plant = async (id: string, { type, name, body }: { type: string; name: string; body: object }): Promise<void> => onDatabase(home, (k) =>
+    k('sys_metadata').insert({ id, type, name, state: 'active', version: 1, created_at: now, updated_at: now, metadata: JSON.stringify(body) }));
+
+  await plant('fx47276_permission', OLDER_ROWS.permission);
+  await runJson(MigrateSecurityCatalogOverlays, ['--apply', '--yes']);
+  expect(await stored(OLDER_ROWS.permission)).toEqual([]);
+
+  await plant('fx47276_overlay', OLDER_ROWS.overlay);
+  await runJson(MigratePackagelessOverlays, ['--apply', '--yes']);
+  expect(await stored(OLDER_ROWS.overlay)).toEqual(['com.example.fx47247.custom']);
+
+  await onDatabase(home, (k) => k('sys_metadata_history').insert({
+    id: 'fx47276', event_seq: 9_000, name: 'fx47276', type: 'object', version: 1, operation_type: 'create',
+    recorded_by: RECORDED_BY_SENTINEL, recorded_at: now,
+  }));
+  await runJson(MigrateRecordedBy, ['--apply', '--yes']);
+  expect(await onDatabase(home, async (k) => (await k('sys_metadata_history').where({ id: 'fx47276' }).first('recorded_by')).recorded_by)).toBeNull();
+
+  await plant('fx47276_form', OLDER_ROWS.form);
+  await runJson(MigrateProtocol, ['--to', '19', '--apply', '--yes']);
+  expect(await stored(OLDER_ROWS.form)).toEqual([]);
 }
 
 /** A port nothing listens on. */
@@ -346,12 +407,214 @@ describe('[#47191] the commands with SQL of their own, on a deployment with two 
   }, CASE_TIMEOUT_MS);
 });
 
+/** The project loses its build output; its config, where it has one, says what the artifact said. */
+function unbuild(config: 'with a config' | 'without a config'): void {
+  const artifact = join(dir, 'dist', 'objectstack.json');
+  if (config === 'with a config') writeFileSync(join(dir, 'objectstack.config.ts'), `export default ${readFileSync(artifact, 'utf8')};\n`);
+  rmSync(artifact, { force: true });
+}
+
+const storedFlow = () => {
+  const now = new Date().toISOString();
+  return {
+    id: 'fx47291', type: 'flow', name: LEGACY_FLOW.name, state: 'active', version: 1, checksum: 'sha256:fx47291',
+    created_at: now, updated_at: now, metadata: JSON.stringify(LEGACY_FLOW),
+  };
+};
+
+describe('[#47291] `os migrate meta --stored` in a project without build output', () => {
+  const local = (): string => join(dir, '.objectstack', 'data', 'objectstack.db');
+
+  it.each([
+    ['the preview', []],
+    ['--apply', ['--apply', '--yes']],
+  ])('%s: a database with no stored metadata table is refused, and no file is created', async (_mode, argv) => {
+    const refused = await runJson(MigrateMeta, ['--stored', ...argv], 1);
+    expect(refused).toMatchObject({
+      error: 'no_build_output', artifact: join(dir, 'dist', 'objectstack.json'), database: local(),
+    });
+    expect(refused.message).toEqual(expect.any(String));
+    expect(refused).not.toHaveProperty('clean');
+    expect(readdirSync(dir)).toEqual([]);
+
+    const human = await run(MigrateMeta, ['--stored', ...argv]);
+    expect(human.exitCode).toBe(1);
+    expect(human.stdout + human.all).toContain(join(dir, 'dist', 'objectstack.json'));
+    expect(readdirSync(dir)).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it.each([
+    ['--database-url', (url: string): string[] => ['--database-url', url]],
+    ['OS_DATABASE_URL', (url: string): string[] => { process.env.OS_DATABASE_URL = url; return []; }],
+  ])('a database the operator names in %s is never refused, with build output or without', async (_by, name) => {
+    const file = join(dir, 'named.db');
+    const named = name(`file:${file}`);
+    const empty = { database: file, scanned: 0, clean: true };
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject(empty);
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    unbuild('with a config');
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject(empty);
+    expect(existsSync(file)).toBe(false);
+    // The writing boot brings the named database into existence, as it does with build output.
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes', ...named])).toMatchObject({ ...empty, apply: true });
+    expect(await onDatabase(sqlite(file), (k) => k.schema.hasTable('sys_metadata'))).toBe(true);
+    // The control, with build output: the same two answers.
+    rmSync(file);
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    expect(await runJson(MigrateMeta, ['--stored', ...named])).toMatchObject({ scanned: 0, clean: true });
+    expect(existsSync(file)).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('a database nobody named that has the table and no row in it is clean', async () => {
+    await runJson(MigrateMeta, ['--stored', '--apply', '--yes', '--database-url', `file:${local()}`]);
+    expect(await runJson(MigrateMeta, ['--stored'])).toMatchObject({ database: local(), scanned: 0, clean: true });
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes'])).toMatchObject({ database: local(), scanned: 0, clean: true });
+  }, CASE_TIMEOUT_MS);
+
+  it('the default that the config declares is the database that is read', async () => {
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    unbuild('with a config');
+    // Declared, and not there yet: refused by the declared name, and not created.
+    const refused = await runJson(MigrateMeta, ['--stored'], 1);
+    expect(refused).toMatchObject({ error: 'no_build_output' });
+    expect(refused.database).toContain('home.db');
+    expect(existsSync(join(dir, 'data'))).toBe(false);
+
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    unbuild('with a config');
+    await onDatabase(sqlite(join(dir, 'data', 'home.db')), (k) => k('sys_metadata').insert(storedFlow()));
+    const found = await runJson(MigrateMeta, ['--stored'], 1);
+    expect(found).toMatchObject({ scanned: 1, pending: 1 });
+    expect(found.database).toContain('home.db');
+    // `--apply` finds the row there too, and rewrites it there, as it does with build output (`runFamily`).
+    expect(await runJson(MigrateMeta, ['--stored', '--apply', '--yes']))
+      .toMatchObject({ database: found.database, scanned: 1, rewritten: 1, failed: 0 });
+  }, CASE_TIMEOUT_MS);
+
+  it('a local file that holds the package registry alone is refused', async () => {
+    mkdirSync(dirname(local()), { recursive: true });
+    await onDatabase(sqlite(local()), (k) => k.raw('CREATE TABLE sys_packages (id text primary key)'));
+    expect(await runJson(MigrateMeta, ['--stored'], 1)).toMatchObject({ error: 'no_build_output', database: local() });
+    expect(await localTables()).toEqual(['sys_packages']);
+  }, CASE_TIMEOUT_MS);
+
+  it('a config that does not load is refused, unless the operator names the database', async () => {
+    const file = join(dir, 'data', 'home.db');
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } });
+    await runJson(MigrateApply, ['--yes']);
+    unbuild('without a config');
+    writeFileSync(join(dir, 'objectstack.config.ts'), "throw new Error('fx47291 needs its environment');\n");
+    const refused = await runJson(MigrateMeta, ['--stored'], 1);
+    expect(refused).toMatchObject({ error: 'host_config_unloadable' });
+    expect(refused.message).toContain('fx47291 needs its environment');
+    expect(await runJson(MigrateMeta, ['--stored', '--database-url', `file:${file}`])).toMatchObject({ scanned: 0, clean: true });
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('[#47322] the other commands that compose no config, in a project without build output', () => {
+  const local = (): string => join(dir, '.objectstack', 'data', 'objectstack.db');
+  const MASTER_DETAIL = [
+    { name: 'fx47322_order', sharingModel: 'private', fields: { title: { type: 'text' } } },
+    { name: 'fx47322_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', reference: 'fx47322_order' } } },
+  ];
+  /** One row for each command to find. */
+  const plantWork = async (file: string): Promise<void> => onDatabase(sqlite(file), async (k) => {
+    const now = new Date().toISOString();
+    const org = { organization_id: 'org_a', created_at: now, updated_at: now };
+    await k('sys_metadata_history').insert({
+      id: 'fx1', event_seq: 9_000, name: 'fx47322', type: 'object', version: 1, operation_type: 'create', recorded_by: RECORDED_BY_SENTINEL, recorded_at: now,
+    });
+    await k('sys_migration_journal').insert({ id: 'fx2', run_id: 'fx47322', seq: 1, kind: 'run_started', migration_id: 'fx47322.plan', plan_hash: 'x', attempt: 1, created_at: now });
+    await k('sys_account').insert({ id: 'fx3', provider_id: 'credential', account_id: 'u1', user_id: 'u1', created_at: now, updated_at: now });
+    // `sys_activity` is a view over its shards.
+    const { name: shard } = await k('sqlite_master').where({ type: 'table' }).whereRaw("name GLOB 'sys_activity__r*'").first('name');
+    await k(shard).insert({ id: 'fx4', timestamp: now, type: 'updated', summary: 'x', object_name: THING, record_id: 'r1', metadata: '{"changedFields":["title"]}', ...org });
+    await k('sys_comment').insert({ id: 'fx5', thread_id: `${THING}:r1`, author_id: 'u1', body: 'x', ...org });
+    await k('sys_user_preference').insert({ id: 'fx6', user_id: 'u1', key: 'ui.list.fx', value: '{}', ...org });
+    await k('sys_file').insert({ id: 'fx7', key: 'k', name: 'f', scope: 'attachments', status: 'committed', ...org });
+    await k('sys_trusted_key').insert({ id: 'fx8', key_id: 'fx47322', status: 'active', public_key: 'x', fingerprint: 'x', source: 'operator', added_at: now });
+  });
+  const READINGS: Array<[string, Parameters<typeof run>[0], (report: any) => unknown, unknown]> = [
+    ['migrate recorded-by', MigrateRecordedBy, (r) => r.pending, 1],
+    ['migrate resume', MigrateResume, (r) => r.count, 1],
+    ['migrate account-issuer', MigrateAccountIssuer, (r) => r.scanned, 1],
+    ['migrate activity-changed-fields', MigrateActivityChangedFields, (r) => r.report.scanned, 1],
+    ['migrate comment-parent-pair', MigrateCommentParentPair, (r) => r.report.scanned, 1],
+    ['migrate comment-participants', MigrateCommentParticipants, (r) => r.report.discussions, 1],
+    ['migrate comment-reactions', MigrateCommentReactions, (r) => r.report.scannedComments, 1],
+    ['migrate list-preferences', MigrateListPreferences, (r) => r.plan.counts.rows, 1],
+    ['plugin trust list', PluginTrustList, (r) => r.keys.length, 1],
+    ['storage orphans', StorageOrphans, (r) => r.filesScanned, 1],
+    ['db orphans', DbOrphans, (r) => r.plan.objects, ['fx47322_line']],
+  ];
+
+  it('each reads the database the config declares, and finds the work that is there', async () => {
+    const file = join(dir, 'data', 'home.db');
+    writeArtifact({ driver: 'sqlite', config: { filename: './data/home.db' } }, { objects: MASTER_DETAIL });
+    await runJson(MigrateApply, ['--yes']);
+    unbuild('with a config');
+    // The tables of the platform's own plugins, which these writing boots create: in the declared database.
+    await runJson(MigrateCommentReactions, ['--apply', '--yes']);
+    const nobody = await run(UserSetPassword, ['nobody@example.com']);
+    expect(nobody.exitCode, nobody.all.slice(-1500)).toBe(1);
+    await plantWork(file);
+    const found: Record<string, unknown> = {};
+    for (const [name, command, read] of READINGS) found[name] = read(await runJson(command, []));
+    expect(found).toEqual(Object.fromEntries(READINGS.map(([name, , , expected]) => [name, expected])));
+    expect(await localTables()).toEqual([]);
+
+    // What they write goes there too, and nowhere else.
+    await runJson(MigrateRecordedBy, ['--apply', '--yes']);
+    expect(await onDatabase(sqlite(file), async (k) => (await k('sys_metadata_history').where({ id: 'fx1' }).first('recorded_by')).recorded_by)).toBeNull();
+    writeFileSync(join(dir, 'publisher.pub.pem'), generateEd25519KeyPair().publicKeyPem);
+    const added = await run(PluginTrustAdd, [join(dir, 'publisher.pub.pem'), '--key-id', 'fx47322b']);
+    expect(added.exitCode, added.all.slice(-1500)).toBe(0);
+    expect((await runJson(PluginTrustList, [])).keys.map((k: { key_id: string }) => k.key_id).sort()).toEqual(['fx47322', 'fx47322b']);
+  }, CASE_TIMEOUT_MS);
+
+  it('a config that declares no datasource: the default file is the project\'s, empty or not there yet', async () => {
+    writeFileSync(join(dir, 'objectstack.config.ts'), `export default ${JSON.stringify({
+      manifest: { id: 'com.example.fx47322', name: 'fx47322', namespace: 'fx47322', version: '0.0.0', type: 'app' }, objects: MASTER_DETAIL,
+    })};\n`);
+    expect(await runJson(MigrateRecordedBy, [])).toMatchObject({ pending: 0 });
+    expect(await runJson(MigrateAccountIssuer, [])).toMatchObject({ database: local(), scanned: 0, ok: true });
+    // The objects are the config's, so the command that reads them says which it looked at.
+    expect((await runJson(DbOrphans, [])).plan.notRead).toEqual(['fx47322_line']);
+    expect(existsSync(local())).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('no config either: a named database is never refused, nor is a local file ObjectStack has run on', async () => {
+    const named = join(dir, 'named.db');
+    writeFileSync(join(dir, '.env'), `OS_DATABASE_URL=file:${named}\n`);
+    expect(await runJson(MigrateAccountIssuer, [])).toMatchObject({ database: named, scanned: 0 });
+    delete process.env.OS_DATABASE_URL;
+    rmSync(join(dir, '.env'));
+    expect(await runJson(MigrateRecordedBy, ['--database-url', `file:${named}`])).toMatchObject({ pending: 0 });
+    expect(existsSync(named)).toBe(false);
+
+    // `--apply` asks before its first write: the refused run leaves no file.
+    expect(await runJson(MigrateRecordedBy, ['--apply', '--yes'], 1)).toMatchObject({ error: 'no_build_output', database: local() });
+    expect(readdirSync(dir)).toEqual([]);
+    mkdirSync(dirname(local()), { recursive: true });
+    await onDatabase(sqlite(local()), (k) => k.raw('CREATE TABLE sys_packages (id text primary key)'));
+    expect(await runJson(MigrateRecordedBy, [], 1)).toMatchObject({ error: 'no_build_output' });
+    rmSync(local());
+    await runJson(MigrateApply, ['--yes', '--database-url', `file:${local()}`]);
+    expect(await runJson(MigrateRecordedBy, [])).toMatchObject({ pending: 0 });
+    expect(await runJson(MigrateRecordedBy, ['--apply', '--yes'])).toMatchObject({ pending: 0, applied: true });
+  }, CASE_TIMEOUT_MS);
+});
+
+/** Kept as a row by an earlier release; the ceremony saves it as metadata, in a transaction (#47276). */
+const SETUP_SET = 'fx47276_setup';
 const CEREMONY = { apply: ['--apply', '--backup-taken', '--plan-file'], id: ORGANIZATION_OWNERSHIP_MIGRATION_ID };
 
 /**
  * A database as an earlier release left it, under the schema of this one: no
  * marker, one organization, a row of the app's object with no owner in a column
- * that takes none, and `sys_job` with the column it has lost since.
+ * that takes none, a permission set made in Setup, and `sys_job` with the column
+ * it has lost since.
  */
 async function ageDatabase(home: ConstructorParameters<typeof SqlDriver>[0]): Promise<void> {
   await onDatabase(home, async (k) => {
@@ -359,20 +622,30 @@ async function ageDatabase(home: ConstructorParameters<typeof SqlDriver>[0]): Pr
     await k('sys_organization').insert({ id: 'org_default', name: 'Default Organization', slug: 'default' });
     await k.schema.alterTable('fx47247_thing', (t: any) => { t.string('organization_id').nullable().alter(); });
     await k('fx47247_thing').insert({ id: 'thing1', title: 'Kept', organization_id: null });
+    await k.schema.createTable('sys_permission_set', (t: any) => {
+      t.string('id').primary();
+      for (const column of ['organization_id', 'name', 'label', 'managed_by']) t.string(column);
+      t.integer('active');
+      for (const column of ['object_permissions', 'system_permissions']) t.text(column);
+    });
+    // This connection is the server's admin; the deployment's login sees only what it owns.
+    if (home.client === 'pg') await k.raw(`ALTER TABLE sys_permission_set OWNER TO "${LOGIN}"`);
+    await k('sys_permission_set').insert({ id: 'set1', organization_id: 'org_default', name: SETUP_SET, label: 'Made in Setup', managed_by: 'admin', active: 1, object_permissions: '{}', system_permissions: '[]' });
     await k.schema.alterTable('sys_job', (t: any) => { t.string('organization_id').nullable(); });
   });
 }
 
-/** What the ceremony changes: the row's owner, the marker's row, and whether `sys_job` still has the column. */
+/** What the ceremony changes: the row's owner, the marker's row, the saved permission set, and whether `sys_job` still has the column. */
 const ceremonyState = async (home: ConstructorParameters<typeof SqlDriver>[0]): Promise<Record<string, unknown>> => onDatabase(home, async (k) => ({
   owner: (await k('fx47247_thing').where({ id: 'thing1' }).first('organization_id')).organization_id,
   certified: (await k('sys_migration').where({ id: CEREMONY.id }).whereNotNull('verified_at').select('id')).length,
+  setupSets: (await k('sys_metadata').where({ type: 'permission', name: SETUP_SET, state: 'active' }).select('id')).length,
   jobColumn: await k.schema.hasColumn('sys_job', 'organization_id'),
 }));
 /** A deployment with an auth secret, so the auth and security families are composed, as `os serve` composes them. */
 const withAuth = (): void => { process.env.OS_AUTH_SECRET = 'ceremony-47290-'.padEnd(40, 'x'); };
-const AGED = { owner: null, certified: 0, jobColumn: true };
-const CERTIFIED = { owner: 'org_default', certified: 1, jobColumn: false };
+const AGED = { owner: null, certified: 0, setupSets: 0, jobColumn: true };
+const CERTIFIED = { owner: 'org_default', certified: 1, setupSets: 1, jobColumn: false };
 
 /** The plan, then the plan applied, on `home`; `snapshot` reads the whole database the dry run must leave alone. */
 async function runCeremony(home: ConstructorParameters<typeof SqlDriver>[0], database: string, snapshot: () => Promise<unknown>): Promise<void> {
@@ -426,17 +699,18 @@ describe('[#47290] os migrate organization-ownership on a default datasource dec
 });
 
 if (!PG_URL) {
-  describe('the same commands on a default datasource declared by host and port (live postgres)', () => {
+  describe('the same commands on a default datasource declared by url, or by host and port (live postgres)', () => {
     it.skipIf(!EXPECT_LIVE_DIALECTS)('is provisioned — set OS_TEST_POSTGRES_URL to run this cell', () => {
       expect.fail('OS_TEST_POSTGRES_URL is unset while OS_EXPECT_LIVE_DIALECT_MATRIX=1: this cell must not be skipped.');
     });
   });
 } else {
-  describe('the same commands on a default datasource declared by host and port (live postgres)', () => {
+  describe('the same commands on a default datasource declared by url, or by host and port (live postgres)', () => {
     const server = new URL(PG_URL);
     const admin = { client: 'pg', connection: PG_URL } as const;
+    const databases = [LIVE_DATABASE, `${LIVE_DATABASE}_url`] as const;
     const dropAll = async (): Promise<void> => onDatabase(admin, async (k) => {
-      await k.raw(`DROP DATABASE IF EXISTS "${LIVE_DATABASE}" WITH (FORCE)`);
+      for (const name of databases) await k.raw(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
       await k.raw(`DROP ROLE IF EXISTS "${LOGIN}"`);
     });
 
@@ -444,19 +718,38 @@ if (!PG_URL) {
       await dropAll();
       await onDatabase(admin, async (k) => {
         await k.raw(`CREATE ROLE "${LOGIN}" LOGIN PASSWORD '${PASSWORD}'`);
-        await k.raw(`CREATE DATABASE "${LIVE_DATABASE}" OWNER "${LOGIN}"`);
+        for (const name of databases) await k.raw(`CREATE DATABASE "${name}" OWNER "${LOGIN}"`);
       });
     }, CASE_TIMEOUT_MS);
     afterAll(dropAll, CASE_TIMEOUT_MS);
 
-    it('they read and write the server', async () => {
-      const port = Number(server.port || 5432);
-      writeArtifact({ driver: 'postgres', config: { host: server.hostname, port, database: LIVE_DATABASE, username: LOGIN } });
+    const port = Number(server.port || 5432);
+    const reached = (name: string): ConstructorParameters<typeof SqlDriver>[0] => {
       const live = new URL(PG_URL);
-      live.pathname = `/${LIVE_DATABASE}`;
-      await runFamily({ client: 'pg', connection: live.toString() }, `${server.hostname}:${port}/${LIVE_DATABASE}`, live.toString());
+      live.pathname = `/${name}`;
+      return { client: 'pg', connection: live.toString() };
+    };
+
+    it('they read and write the server declared by host and port', async () => {
+      writeArtifact({ driver: 'postgres', config: { host: server.hostname, port, database: LIVE_DATABASE, username: LOGIN } });
+      await runFamily(reached(LIVE_DATABASE), `${server.hostname}:${port}/${LIVE_DATABASE}`);
       // The primary, the local file, was never the place of any of it.
       expect(await localTables()).toEqual(['sys_packages']);
+
+      // [#47291] The same server, read off the config where the build output is gone: the flow and
+      // the overlay that `runFamily` leaves stored there, both canonical.
+      unbuild('with a config');
+      expect(await runJson(MigrateMeta, ['--stored']))
+        .toMatchObject({ database: `${server.hostname}:${port}/${LIVE_DATABASE}`, scanned: 2, canonical: 2 });
+      // [#47322] And so for a command that composes no config: the key `runFamily` trusted.
+      expect((await runJson(PluginTrustList, [])).keys.map((k: { key_id: string }) => k.key_id)).toEqual(['fx47247']);
+    }, CASE_TIMEOUT_MS);
+
+    it('they read and write the server declared by url', async () => {
+      const [, database] = databases;
+      writeArtifact({ driver: 'postgres', config: { url: `postgresql://${LOGIN}@${server.hostname}:${port}/${database}` } });
+      await runFamily(reached(database), `${server.hostname}:${port}/${database}`);
+      expect(await localTables()).toEqual([]);
     }, CASE_TIMEOUT_MS);
 
     it.each([

@@ -75,6 +75,12 @@ export interface TestConnectionResult {
   error?: string;
 }
 
+/** How a failed test is told. */
+export interface TestConnectionOptions {
+  /** The reader's language, a BCP 47 tag; absent, or one with no translation, is English. */
+  locale?: string;
+}
+
 /** A datasource with its provenance and current health (no secrets). */
 export interface DatasourceSummary {
   name: string;
@@ -174,8 +180,11 @@ export interface IDatasourceAdminService {
   /**
    * Probe a connection without persisting anything. Accepts an unsaved draft
    * so the wizard can validate credentials before "Save".
+   *
+   * With `options`, a failure's `error` is a sentence for the person testing,
+   * holding no credential; without, it is the driver's own text.
    */
-  testConnection(input: DatasourceDraft, secret?: SecretInput): Promise<TestConnectionResult>;
+  testConnection(input: DatasourceDraft, secret?: SecretInput, options?: TestConnectionOptions): Promise<TestConnectionResult>;
 
   /**
    * Persist a new runtime datasource (`origin: 'runtime'`, environment-scoped).

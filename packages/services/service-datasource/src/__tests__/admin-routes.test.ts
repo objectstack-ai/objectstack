@@ -222,10 +222,11 @@ describe('registerDatasourceAdminRoutes (real HonoHttpServer)', () => {
   it('POST /api/v1/datasources/:name/test probes a saved datasource by name', async () => {
     const testConnection = vi.fn().mockResolvedValue({ ok: true, latencyMs: 7, tableCount: 2 });
     const app = mount({ testConnection });
-    const res = await app.fetch(json('/api/v1/datasources/demo_ext/test', { method: 'POST', body: '{}' }));
+    const res = await app.fetch(json('/api/v1/datasources/demo_ext/test', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'accept-language': 'zh-CN' } }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, data: { ok: true, latencyMs: 7, tableCount: 2 } });
-    expect(testConnection).toHaveBeenCalledWith('demo_ext');
+    // [#47393] A failure is worded for the caller, so the route hands over their language.
+    expect(testConnection).toHaveBeenCalledWith('demo_ext', { locale: 'zh-CN' });
   });
 
   it('POST /api/v1/datasources/test splits the inline secret out of the draft', async () => {
@@ -245,6 +246,7 @@ describe('registerDatasourceAdminRoutes (real HonoHttpServer)', () => {
     expect(testConnection).toHaveBeenCalledWith(
       { name: 'pg', driver: 'postgres' },
       { value: 's3cr3t' },
+      { locale: undefined },
     );
   });
 

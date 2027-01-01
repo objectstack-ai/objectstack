@@ -67,6 +67,8 @@ import { FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR, validateFlowNodeWrites } from './
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
 import { FLOW_READ_SORT_FIELD_UNPROVISIONED, validateFlowReadSorts } from './validate-flow-read-sorts.js';
 import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
+import { FLOW_CALLED_INPUT_NOT_FOLLOWED, FLOW_CALLED_INPUT_OBJECT_MISSING, validateFlowCalledInputs } from './validate-flow-called-inputs.js';
+import { FLOW_CALLED_INPUTS_USER_TEXT } from './validate-flow-called-inputs.user-text.js';
 import { FLOW_UPDATE_READONLY_WHEN_FIELD, validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
 import { FLOW_DECIDER_WRITE_UNGRANTED, validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
 import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
@@ -1125,6 +1127,49 @@ const FLOW_READ_SORT_CASES: readonly AdvisoryCase[] = [
   },
 ];
 
+const FLOW_CALLED_INPUT_CASES: readonly AdvisoryCase[] = [
+  {
+    label: 'a record id handed to a flow that names no object for it',
+    rule: FLOW_CALLED_INPUT_OBJECT_MISSING,
+    stack: {
+      flows: [{
+        name: 'close_orders', type: 'autolaunched', status: 'active', runAs: 'system',
+        variables: [{ name: 'order', type: 'text', isInput: true }],
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          { id: 'next', type: 'subflow', label: 'Close the next', config: { flowName: 'close_orders', input: { order: { dialect: 'cel', source: 'found.id' } } } },
+        ],
+        edges: [],
+      }],
+    },
+    params: { flow: 'close_orders', node: 'Close the next', input: 'order', called: 'close_orders' },
+  },
+  {
+    label: 'a flow called with a value it goes further into each time a loop runs',
+    rule: FLOW_CALLED_INPUT_NOT_FOLLOWED,
+    stack: {
+      flows: [{
+        name: 'close_orders', type: 'autolaunched', status: 'active', runAs: 'system',
+        variables: [{ name: 'order', type: 'object', isInput: true }],
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          {
+            id: 'up', type: 'loop', label: 'Up',
+            config: {
+              collection: { dialect: 'cel', source: 'levels' }, iteratorVariable: 'level',
+              body: { nodes: [{ id: 'parent', type: 'assignment', label: 'Parent', config: { assignments: { order: { dialect: 'cel', source: 'order.parent' } } } }], edges: [] },
+            },
+          },
+          { id: 'close', type: 'update_record', label: 'Close', config: { objectName: 'wh_order', filter: { id: { dialect: 'cel', source: 'order.ref' } }, fields: { done: true } } },
+          { id: 'next', type: 'subflow', label: 'Close the next', config: { flowName: 'close_orders', input: { order: { dialect: 'cel', source: 'found' } } } },
+        ],
+        edges: [],
+      }],
+    },
+    params: { flow: 'close_orders', node: 'Close the next', input: 'order', called: 'close_orders' },
+  },
+];
+
 const READONLY_FLOW_WRITE_CASES: readonly AdvisoryCase[] = [
   {
     label: 'an update writing a readonlyWhen field',
@@ -1184,6 +1229,8 @@ pinCatalog('flow node writes', FLOW_NODE_WRITES_USER_TEXT, [FLOW_NODE_WRITE_UNPR
 pinCases('flow node writes', validateFlowNodeWrites, FLOW_NODE_WRITE_CASES);
 pinCatalog('flow read sorts', FLOW_READ_SORTS_USER_TEXT, [FLOW_READ_SORT_FIELD_UNPROVISIONED]);
 pinCases('flow read sorts', validateFlowReadSorts, FLOW_READ_SORT_CASES);
+pinCatalog('flow called inputs', FLOW_CALLED_INPUTS_USER_TEXT, [FLOW_CALLED_INPUT_OBJECT_MISSING, FLOW_CALLED_INPUT_NOT_FOLLOWED]);
+pinCases('flow called inputs', validateFlowCalledInputs, FLOW_CALLED_INPUT_CASES);
 
 // As the trigger-readiness sentences: the flow and the external object by
 // their stored labels, falling back to the API name; the injected column has

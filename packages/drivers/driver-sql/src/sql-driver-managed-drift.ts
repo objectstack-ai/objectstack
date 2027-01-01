@@ -31,7 +31,7 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { buildIndexName, implicitReferenceIndexes, nullSafeKeyPartSql, uniqueIndexesFromFields } from './schema-drift.js';
+import { buildIndexName, implicitReferenceIndexes, nullSafeKeyPartSql, UNIQUE_PROBE_GROUP_LIMIT, uniqueIndexesFromFields } from './schema-drift.js';
 import type { SqlDialectName } from './schema-drift.js';
 import type { Knex } from 'knex';
 import { uniqueProbeNotNullClause } from './sql-driver-top-level.js';
@@ -91,7 +91,7 @@ export class ManagedDriftFacet {
     const sql =
       `SELECT ${selectList}, COUNT(*) AS n FROM ${q(table)}` +
       `${uniqueProbeNotNullClause(columns, ns, q)} ` +
-      `GROUP BY ${groupList} HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT 20`;
+      `GROUP BY ${groupList} HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT ${UNIQUE_PROBE_GROUP_LIMIT}`;
     const res: any = await this.knex.raw(sql);
     const rows: any[] = Array.isArray(res) ? (Array.isArray(res[0]) ? res[0] : res) : (res?.rows ?? []);
     return rows.map((r: any) => ({

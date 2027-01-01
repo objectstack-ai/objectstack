@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0"
+  version: "19.1.0"
   domain: automation
   tags: flow, workflow, trigger, approval, state-machine, scheduled, webhook
 ---
@@ -149,9 +149,9 @@ operand that evaluates to `null` refuses the node.**
    (✅ CEL `newRec.id`); with `collection`,
    `{ total, created, refused, ids, refusals }`. That step can succeed with
    records refused: check `refused`.
-3. **`script` nodes call a registered function — nothing else.**
-   `config.function` names one in `defineStack({ functions })`: a PURE compute
-   step that receives `ctx.input` and **returns** a value a later
+3. **A `script` node runs ONE of `config.body` (`{ language: 'js', source }`),
+   `config.handler` (syncable package) or a registered `config.function`.**
+   PURE compute: gets `ctx.input`, returns a value a later
    `update_record` persists:
 
    ```json

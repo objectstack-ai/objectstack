@@ -213,7 +213,7 @@ async function rawGuard(): Promise<HTMLTextAreaElement> {
 }
 
 const editMessage = (value: string) =>
-  fireEvent.change(screen.getByPlaceholderText(t('engine.studio.rules.messagePlaceholder', 'en')), { target: { value } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), { target: { value } });
 
 describe('a server error at a validation rule\'s path holds the Data pillar Save (objectstack#27644)', () => {
   it('(a) a stored draft the publish refuses: another edit to the rule is held, no PUT, the message stays', async () => {

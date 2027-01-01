@@ -18,7 +18,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "طلب الموافقة",
     pluralLabel: "طلبات الموافقة",
-    description: "مثيل موافقة جارٍ يُتتبَّع لكل إرسال",
+    description: "كل موافقة أُرسلت: من أرسلها، وفي أي خطوة هي، ومن تنتظر. تنشئها تدفقات الموافقة.",
     fields: {
       id: {
         label: "معرّف الطلب"
@@ -145,7 +145,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "الكل"
+        label: "الكل",
+        emptyState: {
+          title: "لا توجد طلبات موافقة بعد",
+          message: "تظهر الطلبات عندما يُرسل أحدهم سجلًا يحتاج إلى موافقة. راجع هذه الصفحة عندما تتعطل موافقة وتريد معرفة من تنتظر."
+        }
       },
       my_pending: {
         label: "بانتظار موافقتي",
@@ -263,7 +267,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "إجراء الموافقة",
-    pluralLabel: "إجراءات الموافقة",
+    pluralLabel: "سجل الموافقات",
     description: "سجل تدقيق إلحاقي فقط لإجراءات الموافقة",
     fields: {
       id: {
@@ -328,7 +332,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "بالنيابة عن",
-        help: "الخانة التي نُفّذ الإجراء بصفتها، للعرض: اسم الشخص الذي تسمّيه، أو عنوانها حين لا تسمّي شخصًا"
+        help: "من نُفّذ هذا الإجراء بالنيابة عنه، للعرض: اسم الشخص الذي تسمّيه الخانة، أو عنوانها حين لا تسمّي شخصًا. يكون فارغًا عندما يتصرف الشخص عن نفسه."
       },
       comment: {
         label: "التعليق"
@@ -421,7 +425,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "نشطة",
         emptyState: {
           title: "لا توجد تفويضات",
-          message: "أعلِن تفويضًا للغياب كي تُوجَّه الموافقات إلى بديل أثناء غيابك."
+          message: "يضبط كل شخص تفويضه بنفسه قبل غيابه؛ ولا يمكن للمسؤول فعل ذلك نيابةً عنه. راجع هذه الصفحة لمعرفة موافقات من تذهب إلى من."
         }
       },
       mine: {

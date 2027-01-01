@@ -193,6 +193,32 @@ import type { StoredObjectExtension } from './object-graph.js';
 import { storedExpressionInputIssues } from './stored-expression-inputs.js';
 import { extensionFormulaLoci, formulaCycleIssues } from './formula-cycle-issues.js';
 import { requiredVisibleWhenFormulaIssue } from './required-visible-when-formula-issue.js';
+import type { UserTextParams } from './finding-user-text.js';
+
+/**
+ * Rule id for a CEL expression that does not parse, or names a field the bound
+ * object does not declare. It predates the shared registry, so it had no id of its own; it gets
+ * one here so `os lint --json` and the docs can name it like any other.
+ */
+export const EXPRESSION_INVALID = 'expression-invalid';
+
+/** A field finding's `where` on its own object: the field, and the slot when the finding is on one. */
+const FIELD_SLOT_WHERE = /^object '[^']*' · field '([^']+)' (?:(expression|visibleWhen|requiredWhen|readonlyWhen)$)?/;
+
+/**
+ * Give each finding from `first` on that sits on a declared field its key path,
+ * so the publish gate's refusal can be placed on the field. The field is spelled
+ * by NAME in both authored shapes: the gate compares a write's findings with the
+ * stored object's by path, and an index moves when a field above it is removed.
+ */
+function locateOnFields(issues: ExprIssue[], first: number, objectIndex: number, declared: ReadonlySet<string>): void {
+  for (let k = first; k < issues.length; k++) {
+    const slot = FIELD_SLOT_WHERE.exec(issues[k]!.where);
+    if (!slot || issues[k]!.path !== undefined || !declared.has(slot[1]!)) continue;
+    issues[k] = { ...issues[k]!, path: `objects[${objectIndex}].fields.${slot[1]}${slot[2] ? `.${slot[2]}` : ''}` };
+  }
+}
+
 export interface ExprIssue {
   where: string;
   message: string;
@@ -226,9 +252,23 @@ export interface ExprIssue {
    * is `expression-invalid`.
    */
   rule?: string;
+  /**
+   * The names the finding's user-facing sentence interpolates
+   * (`validate-expressions.user-text.ts`), set on the refusals that have one.
+   */
+  userTextParams?: UserTextParams;
 }
 
 type AnyRec = Record<string, unknown>;
+
+/** Each object's label by its API name, for the objects that carry one. */
+function labelsByName(objects: AnyRec[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const obj of objects) {
+    if (typeof obj.name === 'string' && typeof obj.label === 'string' && obj.label.trim()) labels.set(obj.name, obj.label);
+  }
+  return labels;
+}
 
 /**
  * object name → set of its field names, for schema-aware field checks.
@@ -3216,6 +3256,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (message) issues.push({ where, message, source: celSourceOf(raw) ?? '', severity: 'error' });
   };
 
+  const objectLabels = labelsByName(typedObjects);
+  /** The names of an unknown-field refusal's user sentence; nothing for every other refusal. */
+  const unknownFieldText = (
+    refusal: { code?: string; params?: object },
+    objectName: string | undefined,
+  ): Pick<ExprIssue, 'userTextParams'> => {
+    if (refusal.code !== 'unknown-field' || !objectName) return {};
+    const { field } = refusal.params as { field: string };
+    const label = objectLabels.get(objectName);
+    return { userTextParams: { field, object: label ?? objectName } };
+  };
+
   const check = (
     where: string,
     raw: unknown,
@@ -3342,7 +3394,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (fieldRuleVerdictIssued && isBareReferenceToAny(e.message, FIELD_RULE_NOWHERE_BOUND_ROOTS)) continue;
       const message = readEventHookEvents && e.code === 'bare-reference'
         ? readEventBareReferenceMessage(e.params.name, readEventHookEvents) : e.message;
-      issues.push({ where, message, source: e.source, severity: 'error' });
+      issues.push({ where, message, source: e.source, severity: 'error', ...unknownFieldText(e, objectName) });
     }
     for (const w of res.warnings) {
       if (w.code === 'type-mismatch-run-may-fail' || (w.code === 'date-text-ordering' && scope === 'flattened')) runMayFailServed++;
@@ -3993,8 +4045,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           // same `functionName` alias undeclared too, so that one refusal is
           // the callable check's as well: the pass keeps the pre-conversion
           // tolerance it declares. Every other undeclared key stays refused.
+          // (#47329) A step that carries its script in `body` needs no
+          // callable, so what the judge says of `function` beside it stands.
           .filter((configRefusal) => !(nodeType === 'script' && (
-            configRefusal.path === 'function'
+            (configRefusal.path === 'function' && cfg.body == null)
             || (configRefusal.code === 'node-config-refused-by-contract' && configRefusal.path === 'functionName')
           )));
         for (const configRefusal of configRefusals) {
@@ -4112,8 +4166,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
             issues.push({ where: slotWhere, message: e.message, source: e.source, severity: 'error' });
           }
         }
-        // #1870 — a `script` node must name a callable, and since #4343 that is
-        // the whole of what the node does: `config.function`. A node without one
+        // #1870 — a `script` node must name a callable (`config.function`,
+        // #4343) or carry its script (`config.body`, #47329). A node without one
         // is a silent no-op that otherwise passes build. (Function *existence*
         // isn't checkable here — functions are code, not serialized into the
         // artifact — so this is a structural check; the runtime verifies the
@@ -4139,9 +4193,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
               where: `${at} · node '${node.id}' (script) callable`,
               message:
                 `script node carries \`${retired.map((k) => `config.${k}`).join('`, `')}\` — retired in ` +
-                `@objectstack/spec 17, which made \`script\` a call to a registered function and nothing ` +
-                `else. The built-in 'email'/'slack' actions were logger-backed ` +
-                `stubs that delivered nothing, and inline \`config.script\` was never executed. ` +
+                `@objectstack/spec 17, which made \`script\` a call to a registered function. ` +
+                `The built-in 'email'/'slack' actions were logger-backed ` +
+                `stubs that delivered nothing, and inline \`config.script\` was never executed (an inline script is \`config.body\` now). ` +
                 (action && action !== 'invoke_function' && !['email', 'slack'].includes(action)
                   ? `\`actionType: '${action}'\` named a registered function — move it to \`function: '${action}'\`. `
                   : `Use a \`notify\` node for mail, a \`connector_action\` (Slack connector) or \`http\` node ` +
@@ -4158,13 +4212,13 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
                 'This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade.',
               source: JSON.stringify({ id: node.id, type: node.type, config: cfg }),
             });
-          } else if (!fn) {
+          } else if (!fn && cfg.body == null) {
             issues.push({
               where: `${at} · node '${node.id}' (script) callable`,
               message:
-                `script node declares no \`function\` — it would do nothing at runtime. ` +
-                `Name a registered function (\`function: 'my_fn'\`, registered via ` +
-                `\`defineStack({ functions })\`).`,
+                `script node declares no \`function\` and no \`body\` — it would do nothing at runtime. ` +
+                `Write the script in \`body\` (\`{ language: 'js', source: '…' }\`), or name a registered ` +
+                `function (\`function: 'my_fn'\`, registered via \`defineStack({ functions })\`).`,
               source: JSON.stringify({ id: node.id, type: node.type, config: cfg }),
             });
           }
@@ -4321,7 +4375,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // here is how the wrong spelling propagates: the next author reads the
       // diagnostic and writes `formula:`, which the schema then rejects.
       const fieldWhere = where ?? `object '${objectName}' · field '${fname}' expression`;
-      for (const e of res.errors) issues.push({ where: fieldWhere, message: e.message, source: e.source, severity: 'error' });
+      for (const e of res.errors) issues.push({ where: fieldWhere, message: e.message, source: e.source, severity: 'error', ...unknownFieldText(e, objectName) });
       for (const w of res.warnings) issues.push({ where: fieldWhere, message: w.message, source: w.source, severity: 'warning' });
       if (objectName) refuseStoredMetadataBodyHop(fieldWhere, f.expression, objectName, 'formula');
       // [#24410] And a hop to a field the target does not declare.
@@ -4978,6 +5032,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         issues.push({ where, message: verdict.message, source: verdict.source, severity: 'error' });
       }
     }
+    const firstOnFields = issues.length;
     for (const [fname, f] of fieldList) {
       judgeFieldRules(fname, f, {
         objectName,
@@ -4994,6 +5049,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // null on every row. Refused on each declared member of the cycle, located
     // on its `expression` as the field-formula pass locates its findings.
     if (objectName) issues.push(...formulaCycleIssues(objectName, fieldDefs, declaredNames));
+    if (objectIndex >= 0) locateOnFields(issues, firstOnFields, objectIndex, declaredNames);
 
     // [#26646] A field group's section predicate — `fieldGroups[].visibleWhen`
     // (ADR-0085 §5). The form renderer evaluates it with the same engine,

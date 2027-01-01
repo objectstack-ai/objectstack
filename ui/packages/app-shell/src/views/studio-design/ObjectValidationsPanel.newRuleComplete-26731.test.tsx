@@ -61,7 +61,6 @@ const baseDraft: Record<string, unknown> = {
   ],
 };
 
-const MESSAGE_BOX = 'e.g. Completion date is required when status is Done';
 
 function Harness({ onPatch, initial = baseDraft }: { onPatch: (p: Record<string, unknown>) => void; initial?: Record<string, unknown> }) {
   const [draft, setDraft] = React.useState(initial);
@@ -122,7 +121,7 @@ describe('a new field rule waits for its field and message (objectstack#26731)',
     expect(screen.getByTestId('rule-held')).toHaveTextContent('the rule “validation_2” needs an error message');
     expect(screen.getAllByTestId('rule-held-hint')).toHaveLength(1);
 
-    fireEvent.change(screen.getByPlaceholderText(MESSAGE_BOX), { target: { value: 'Bad value' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), { target: { value: 'Bad value' } });
     if (type === 'state_machine') {
       // It runs on Create, so it waits for the states a record may start in too.
       expect(onPatch).not.toHaveBeenCalled();
@@ -156,7 +155,7 @@ describe('a new field rule waits for its field and message (objectstack#26731)',
     const onPatch = vi.fn();
     render(<Harness onPatch={onPatch} />);
     addFromMenu('Format — regex / built-in format');
-    fireEvent.change(screen.getByPlaceholderText(MESSAGE_BOX), { target: { value: 'Bad code' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), { target: { value: 'Bad code' } });
     expect(onPatch).not.toHaveBeenCalled();
     expect(screen.getByTestId('rule-held')).toHaveTextContent('needs a field');
 
@@ -170,7 +169,7 @@ describe('a new field rule waits for its field and message (objectstack#26731)',
     render(<Harness onPatch={onPatch} />);
     addFromMenu('JSON schema — validate a JSON field');
     await pickField('Payload (payload)');
-    fireEvent.change(screen.getByPlaceholderText(MESSAGE_BOX), { target: { value: '   ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), { target: { value: '   ' } });
     expect(onPatch).not.toHaveBeenCalled();
     expect(screen.getByTestId('rule-held')).toHaveTextContent('needs an error message');
   });

@@ -606,3 +606,24 @@ describe('withAdvisoriesHeldPerItem — a Studio save over several items (object
     expect(sink.warning).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a finding the editor shows as a tip (objectstack#47371)', () => {
+  const tip = { ...FINDING, rule: 'dataset-member-no-vocabulary', userMessage: 'The measure "Invoices" has no synonyms.' };
+  const event = (advisories: MetadataSaveAdvisoryEvent['advisories']): MetadataSaveAdvisoryEvent =>
+    ({ type: 'dataset', name: 'invoices', mode: 'publish', door: 'publish', advisories }) as MetadataSaveAdvisoryEvent;
+
+  it('raises no toast on its own', () => {
+    const sink = makeSink();
+    emitSaveAdvisories(event([tip, tip]), t, sink);
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+
+  it('is left out of the toast, and of its count, beside another finding', () => {
+    const sink = makeSink();
+    emitSaveAdvisories(event([tip, FINDING]), t, sink);
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    const [title, options] = sink.warning.mock.calls[0];
+    expect(title).toContain('1 advisory');
+    expect(options?.description).not.toContain('synonyms');
+  });
+});

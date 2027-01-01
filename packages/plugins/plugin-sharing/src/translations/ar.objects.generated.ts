@@ -18,7 +18,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "تفاصيل المشاركة",
     pluralLabel: "تفاصيل المشاركة",
-    description: "سجلات مُشارَكة مع غير مالكها، صف واحد لكل منح.",
+    description: "السجلات المُشارَكة مع غير مالكها ومع من، صف واحد لكل منح. للعرض فقط: تنشأ الصفوف عند مشاركة سجل أو بفعل قاعدة مشاركة.",
     fields: {
       id: {
         label: "معرّف المشاركة"
@@ -89,7 +89,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_shares: {
-        label: "الكل"
+        label: "الكل",
+        emptyState: {
+          title: "لا توجد سجلات مُشارَكة بعد",
+          message: "تظهر الصفوف عندما يشارك أحدهم سجلًا أو تنطبق قاعدة مشاركة. راجع هذه الصفحة لمعرفة مع من شُورك السجل وبأي طريقة."
+        }
       },
       granted_to_me: {
         label: "الممنوحة لي"
@@ -399,7 +403,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       criteria: {
         label: "الشرط",
-        help: "السجلات الجديدة التي تأخذها هذه القاعدة؛ اتركه فارغًا لتأخذ كل سجل جديد لم تأخذه قاعدة سابقة. يُكتب تعبيرًا على السجل، مثل record.priority == \"high\"."
+        help: "السجلات الجديدة التي تأخذها هذه القاعدة؛ اتركه فارغًا لتأخذ كل سجل جديد لم تأخذه قاعدة سابقة. ويمكن أيضًا كتابته تعبيرًا على السجل، مثل record.priority == \"high\"."
       },
       sort_order: {
         label: "الترتيب",
@@ -427,7 +431,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       load: {
         label: "العمل المفتوح",
-        help: "مطلوب مع «الأقل عبئًا»: السجلات التي تُحتسب عملًا مفتوحًا للعضو، ويُكتب تعبيرًا على السجل، مثل record.status != \"closed\"."
+        help: "مطلوب مع «الأقل عبئًا»: السجلات التي تُحتسب عملًا مفتوحًا للعضو. ويمكن أيضًا كتابته تعبيرًا على السجل، مثل record.status != \"closed\"."
       },
       active: {
         label: "نشِط",

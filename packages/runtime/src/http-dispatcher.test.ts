@@ -3013,6 +3013,27 @@ describe('HttpDispatcher', () => {
             expect(info.capabilities.i18n.enabled).toBe(true);
         });
 
+        it.each([
+            ['a language somebody set', async () => ({ value: 'zh-CN', source: 'env' }), 'zh-CN'],
+            ['CONTROL: the setting nobody touched', async () => ({ value: 'en-US', source: 'default' }), 'en'],
+            ['a settings read that fails', async () => { throw new Error('store down'); }, 'en'],
+        ])('[#47341] locale.default is the Localization setting, then the app default: %s', async (_name, get, expected) => {
+            const i18n = {
+                getLocales: () => ['en', 'zh-CN'],
+                getTranslations: () => ({}),
+                getDefaultLocale: () => 'en',
+            };
+            (kernel as any).getService = vi.fn().mockImplementation((name: string) =>
+                name === 'i18n' ? i18n : name === 'settings' ? { get } : null);
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                const info = await dispatcher.getDiscoveryInfo('/api/v1');
+                expect(info.locale).toEqual({ default: expected, supported: ['en', 'zh-CN'], timezone: 'UTC' });
+            } finally {
+                warn.mockRestore();
+            }
+        });
+
         it('should report i18n as unavailable in discovery when service is not registered', async () => {
             (kernel as any).getService = vi.fn().mockResolvedValue(null);
             (kernel as any).services = new Map();

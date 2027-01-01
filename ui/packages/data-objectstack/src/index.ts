@@ -94,6 +94,7 @@ import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import {
   attachObjectSortability,
   attachCascadeDeleteObjects,
+  attachClearedReferences,
   markSwitchedOffActions,
   convertFiltersToAST,
   emulateBatchTransaction,
@@ -6855,6 +6856,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // (`attachCascadeDeleteObjects`) for the delete confirmation. Absent stays
     // absent, which the confirmation reads as "no answer", never as "none".
     attachCascadeDeleteObjects(item, data && typeof data === 'object' ? (data as any).cascadeDeleteObjects : undefined);
+    // [objectstack#47369] …and `clearedReferences`, the fields of other objects
+    // that delete empties, for the same confirmation and under the same rule.
+    attachClearedReferences(item, data && typeof data === 'object' ? (data as any).clearedReferences : undefined);
     return attachObjectSortability(item, data && typeof data === 'object' ? (data as any).sortability : undefined);
   }
 
@@ -6892,10 +6896,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * List every registered object (code- and DB-defined) from the metadata
    * registry — `GET /api/v1/meta/object`. Returns lightweight `{ name, label }`
    * headers for object-picker widgets (e.g. the sharing-rule `object-ref`
-   * field). The list endpoint is uncached server-side, so no cache-busting
+   * field), with `isSystem: true` on an object the registry marks as the
+   * platform's own. The list endpoint is uncached server-side, so no cache-busting
    * dance is needed. Returns `[]` on any failure so callers degrade gracefully.
    */
-  async getObjects(): Promise<Array<{ name: string; label?: string }>> {
+  async getObjects(): Promise<Array<{ name: string; label?: string; isSystem?: true }>> {
     try {
       await this.connect();
       const url = `${this.baseUrl}/api/v1/meta/object`;
@@ -6919,6 +6924,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         .map((it: any) => ({
           name: String(it?.name ?? ''),
           label: it?.label != null ? String(it.label) : undefined,
+          ...(it?.isSystem === true && { isSystem: true as const }),
         }))
         .filter((it) => it.name);
     } catch {

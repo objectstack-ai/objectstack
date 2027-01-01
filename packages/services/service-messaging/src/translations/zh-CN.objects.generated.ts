@@ -118,9 +118,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_delivery: {
-    label: "通知投递",
-    pluralLabel: "通知投递",
-    description: "持久化的按接收人 × 通道投递发件箱。",
+    label: "发送记录",
+    pluralLabel: "发送记录",
+    description: "每条通知发给了谁、走哪个通道、有没有发成功。由系统自动写入，只能查看。",
     fields: {
       id: {
         label: "投递 ID"
@@ -208,7 +208,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "最近",
         emptyState: {
           title: "暂无发送记录",
-          message: "还没有向任何人发送过通知。"
+          message: "每条通知发给每个人、走每个通道，各有一行。有人说没收到通知时，来这里查。"
         }
       }
     }
@@ -231,19 +231,19 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       topic: {
         label: "主题",
-        help: "通知发送时使用的主题:流程中通知步骤指定的主题,或平台功能发出的主题,例如 approval.requested、collab.mention。填 * 表示所有主题。没有任何发送方使用的主题不会匹配任何通知。"
+        help: "这些通知是关于什么的。从列表中选择一个主题，或选择「全部主题」涵盖所有通知。也可以输入流程中通知步骤使用的主题。没有任何通知使用的主题不起作用。"
       },
       channel: {
         label: "通道",
-        help: "通道:inbox(站内收件箱,始终可用)、email(配置邮件服务后可用)、sms(配置短信服务后可用)、push(配置推送服务后可用,发送到用户已登记的设备),或已安装插件添加的通道 ID。填 * 表示所有通道。没有任何通道使用的 ID 不会匹配任何通知。"
+        help: "通知以什么方式送达：应用内、邮件、短信，或推送到用户的设备。列表中也包含插件添加的通道，并标出尚未配置的通道。选择「全部渠道」涵盖所有方式。"
       },
       enabled: {
         label: "启用",
-        help: "为 false 时,该(用户、主题、通道)组合被静音。"
+        help: "关闭后，所选主题在所选通道上不再发送通知。"
       },
       digest: {
         label: "摘要",
-        help: "将这些通知合并为一份摘要，而不是逐条发送：daily 在午夜发送，weekly 在周一午夜发送，none 则每条立即发送。紧急通知始终立即发送。仅在渠道为 *（所有渠道）的偏好设置上生效。留空时由下一条偏好设置决定：先是所有用户的默认设置，然后是 none。",
+        help: "把这些通知合并成一份摘要，而不是逐条发送。每日摘要在午夜发送，每周摘要在周一午夜发送。选择「不摘要」则每条立即发送。紧急通知始终立即发送。仅当「通道」选择「全部渠道」时有效。留空则使用所有用户的默认设置。",
         options: {
           none: "不摘要",
           daily: "每日",
@@ -252,7 +252,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       quiet_hours: {
         label: "免打扰时段",
-        help: "每天的免打扰时段，期间的通知会暂缓，并在时段结束时送达，例如 { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }。时间为该时区的 HH:MM（未填 tz 时为 UTC），时段可以跨越午夜。紧急通知不会暂缓。仅在渠道为 *（所有渠道）的偏好设置上生效。{ \"off\": true } 表示不设免打扰时段；留空时由下一条偏好设置决定：先是所有用户的默认设置，然后是不设。"
+        help: "每天的这段时间内通知会暂缓，结束时再送达，例如晚上 10 点到早上 7 点。可以跨过午夜。紧急通知不会暂缓。仅当「通道」选择「全部渠道」时有效。留空则使用所有用户的默认设置。"
       },
       created_at: {
         label: "创建时间"
@@ -284,22 +284,22 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       channel: {
         label: "通道",
-        help: "使用本模板的通道：email 或 sms，其他值会被拒绝。站内信从不使用；站内信内容请编写邮件模板，并在通知步骤的 template 中指定它。"
+        help: "这段文字通过哪种方式发送：邮件或短信。应用内的通知不使用这里的模板；要设置它们的文字，请使用邮件模板。"
       },
       locale: {
         label: "语言",
-        help: "BCP-47 语言代码,如 'en' / 'en-US' / 'zh-CN'。"
+        help: "这段文字使用的语言。如果有对应语言的模板，每个人会收到自己语言的版本。新建模板时默认使用组织的语言。"
       },
       version: {
         label: "版本"
       },
       subject: {
         label: "主题 / 标题",
-        help: "邮件主题；短信仅在正文为空时发送它。可用变量：{{ topic }}、所选主题发送的每个值（写作 {{ name }} 或 {{ payload.name }}，主题选择器中列出了这些值），以及仅在以通知方式发送的主题上可用的 {{ title }} 和 {{ body }}（通知自身的标题和正文）。"
+        help: "邮件的标题，例如「您有一条审批待处理」。短信只在正文为空时使用它。可以插入的内容列在「主题」下方。"
       },
       body: {
         label: "正文",
-        help: "模板正文，按 `format` 解释。可用变量：{{ topic }}、所选主题发送的每个值（写作 {{ name }} 或 {{ payload.name }}，主题选择器中列出了这些值），以及仅在以通知方式发送的主题上可用的 {{ title }} 和 {{ body }}（通知自身的标题和正文）。"
+        help: "消息的正文，按「正文格式」中选择的格式书写。可以插入的内容列在「主题」下方。"
       },
       format: {
         label: "正文格式",
@@ -312,7 +312,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_active: {
         label: "启用",
-        help: "渲染时仅选用启用中的模板。"
+        help: "关闭后不再使用此模板，但不会删除它。"
       },
       created_at: {
         label: "创建时间"
@@ -339,7 +339,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_http_delivery: {
     label: "HTTP 投递",
     pluralLabel: "HTTP 投递",
-    description: "由 Webhook 和流程发出的 HTTP 调用,每次调用一行,并记录其投递状态。",
+    description: "Webhook 和在后台（异步）发送的流程步骤对外部系统的每次调用，以及是否成功。由系统自动写入，只能查看。",
     fields: {
       id: {
         label: "投递 ID",
@@ -453,7 +453,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近"
+        label: "最近",
+        emptyState: {
+          title: "还没有对外调用",
+          message: "Webhook 或在后台（异步）发送的流程步骤调用外部系统后，这里会自动出现。外部系统说没收到数据时，来这里查。"
+        }
       },
       failures: {
         label: "失败"

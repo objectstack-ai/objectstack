@@ -3,10 +3,11 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { appAutomationOwnerOf, carryAdmittedSession, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, withTriggeringRecord, type RunCaller } from '@objectstack/core';
+import { appAutomationOwnerOf, carryAdmittedSession, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, suppliedBy, withAppAutomationOwner, withTriggeringRecord, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun, triggeringRecordOfRun } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
+import { stampedValueSuppliers } from './value-suppliers-key.js';
 
 /**
  * [ADR-0090 D10] The delegation a run started by an OAuth-delegated agent
@@ -682,6 +683,16 @@ export function runPrincipalKind(context: AutomationContext | undefined): 'agent
  * @throws {UnscopedRunDataAccessError} when the run resolves no principal.
  */
 export function resolveRunDataContext(context: AutomationContext | undefined): RunDataContext | undefined {
+  // Who supplied the run's values, onto every operation it makes: a flow one of
+  // its writes fires begins with that list (`run-value-suppliers.ts`), whoever
+  // the write names as its user.
+  const suppliers = stampedValueSuppliers(context);
+  const dataContext = principalDataContext(context);
+  return suppliers && dataContext ? suppliedBy(dataContext, suppliers) : dataContext;
+}
+
+/** {@link resolveRunDataContext} without the suppliers of the run's values. */
+function principalDataContext(context: AutomationContext | undefined): RunDataContext | undefined {
   const flowRunId = context?.flowRunId;
   // [ADR-0162 D5, "the hold"] The root run the engine stamps on every run of a
   // tree (`root-run.ts`), beside the run id and only beside it.

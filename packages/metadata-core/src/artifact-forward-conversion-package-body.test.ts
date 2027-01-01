@@ -426,3 +426,42 @@ describe('the major-19 type moves replay at the artifact door, in every window i
     }
   }
 });
+
+describe('the entries that read across packages: each finds every body as all the entries before it leave it', () => {
+  it('a former primary table gives a sister package its group, then the grid keys, the columns and the title land on what that made', () => {
+    const line = {
+      name: 'ob_line', label: 'Line', pluralLabel: 'Lines', sharingModel: 'private',
+      fields: {
+        name: { type: 'text', label: 'Name' }, qty: { type: 'number', label: 'Qty' },
+        order: {
+          type: 'master_detail', label: 'Order', reference: 'ob_order', relatedList: 'primary', relatedListTitle: 'Positions',
+          relatedListColumns: ['qty', 'name'], inlineTitle: 'Rows', inlineEdit: 'form', inlineAmountField: 'qty',
+        },
+      },
+    };
+    const visit = { ...line, name: 'ob_visit', label: 'Visit', fields: { name: line.fields.name, order: { ...line.fields.order, relatedList: undefined, relatedListColumns: undefined, relatedListTitle: 'Visits', inlineTitle: undefined, inlineEdit: undefined, inlineAmountField: undefined } } };
+    const definition = JSON.parse(JSON.stringify(optionB(
+      '^19.0.0',
+      { objects: [{ name: 'ob_order', label: 'Order', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }, visit] },
+      { objects: [line] },
+    ))) as OptionB;
+    const { definition: out, notices } = applyArtifactForwardConversions(definition, { runtimeSpecVersion: '19.1.0' });
+
+    const order = (out.packages[1]!.manifest.objects as Body[])[0]!;
+    expect(order.fieldGroups).toEqual([{ key: 'ob_line', label: 'Rows', relatedList: 'ob_line.order', inlineEdit: 'form', amountField: 'qty' }]);
+    // The page draws a list a group places first, so the group had to stand before the names were written.
+    expect(order.relatedLists).toEqual(['ob_line', { list: 'ob_visit', label: 'Visits' }, '*']);
+    expect(out.packages[0]!.manifest.objectExtensions).toEqual([
+      { extend: 'ob_order', place: [{ list: 'ob_line', columns: ['qty', 'name'], label: 'Positions' }] },
+    ]);
+    expect(entryGate(out)).toEqual([[], []]);
+
+    // Once each, the definition's own notices first and then each body's, whichever stretch gave them.
+    expect(new Set(notices.map((n) => `${n.path}|${n.from}`)).size).toBe(notices.length);
+    const root = notices.filter((n) => n.conversionId !== 'field-title-keys-to-parent' || !n.path.includes('packages[1]'));
+    expect(notices.slice(0, root.length)).toEqual(root);
+    const again = applyArtifactForwardConversions(out, { runtimeSpecVersion: '19.1.0' });
+    expect(again.definition).toBe(out);
+    expect(again.notices).toEqual([]);
+  });
+});

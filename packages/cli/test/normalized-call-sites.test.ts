@@ -486,8 +486,12 @@ const READS: Readonly<Record<string, ReadRow>> = {
   },
   'commands/migrate/meta.ts :: stack': {
     reads: 'resolved',
-    evidence: [{ code: 'pendingDataMigrations( authoringRuleUnionStack(result.stack' }],
-    why: '`pendingDataMigrations` is called once, with the migrated stack folded.',
+    evidence: [
+      { code: 'pendingDataMigrations( declaredObjects(result.stack' },
+      { code: 'return declaredPackageEntries(stack.packages).flatMap(' },
+    ],
+    why: '`declaredObjects` reads the top level, else each package body as it is: the resolver throws on the first ' +
+      'body the schema refuses, and what the schema still refuses is what this command reports (#45276).',
   },
   // ── os lint ────────────────────────────────────────────────────────────
   'commands/lint.ts :: stack': {
@@ -583,6 +587,11 @@ const READS: Readonly<Record<string, ReadRow>> = {
       { code: 'for (const key of checkedPageKeys(judged))' },
     ],
     why: '`checkedPageKeys` is called only over `jsxGateStacks(stack)`: the union, then each package body.',
+  },
+  // ── os validate, on a syncable package ─────────────────────────────────
+  'sync/publish-rules.ts :: stack.objects': {
+    reads: 'top-level',
+    why: 'the stack is built here from the files of ONE syncable package (`builtStack` in `sync/package-source.ts`, one `defineStack` call), so it has no `packages` and its objects are at the top level. Read to find the file of an action that `defineStack` put under its object.',
   },
 };
 

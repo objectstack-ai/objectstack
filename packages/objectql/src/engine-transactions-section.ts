@@ -38,9 +38,10 @@ import { beginUnit } from './begin-unit.js';
 import { warmContextTimezone } from './context-timezone.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, isStoodInFor, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
-import { isClosedTrioHandle } from './engine-execute-transactions.js';
+import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
+import { unitDatasourceOf } from './unit-datasource.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link TransactionsSectionFacet} read — every one of
@@ -51,7 +52,6 @@ import type { ObjectQL } from './engine.js';
  */
 export interface TransactionsSectionHost {
   datasourceNameOf: ObjectQL['datasourceNameOf'];
-  readonly defaultDriver: ObjectQL['defaultDriver'];
   readonly drivers: ObjectQL['drivers'];
   /** The engine itself: a moved body reads `this.facade` where the method read a bare `this` (#30020). */
   readonly facade: ObjectQL;
@@ -69,7 +69,7 @@ export class TransactionsSectionFacet {
    * [#44542] Called for one save (`saveUnitOf`, `@objectstack/core`), a driver that has
    * only short transactions opens one.
    */
-  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'facade' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
+  static async transaction<T>(this: Pick<TransactionsSectionHost, 'facade' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
     // ADR-0067 D2 — JOIN an already-open ambient transaction instead of
     // opening a nested driver transaction. A nested begin would acquire a
     // second connection (a deadlock on single-connection pools like the
@@ -86,7 +86,9 @@ export class TransactionsSectionFacet {
         { owned: false },
       );
     }
-    const driver = this.defaultDriver ? this.drivers.get(this.defaultDriver) : undefined;
+    // [#47276] The datasource the deployment keeps its records in, one answer
+    // for every opener: `unitDatasourceOf`.
+    const { driver, datasource: opensOn } = unitDatasourceOf(this.facade, opts?.require === true || isForOneSave(opts), receiptOfSave(opts) !== undefined);
     const drv = driver as any;
     // [#18063] The gate is the DECLARATION, not bare method presence. A
     // subclass inherits `beginTransaction` from a base whose transport has
@@ -97,7 +99,7 @@ export class TransactionsSectionFacet {
     // below so the engine's transaction entrances cannot drift apart.
     const shortUnit = isForOneSave(opts) && opensShortUnit(drv);
     if (!shortUnit && !driverSupportsTransactions(drv)) {
-      const datasource = this.defaultDriver ?? drv?.name;
+      const datasource = opensOn ?? drv?.name;
       if (opts?.require === true) {
         // Fail CLOSED (#5696 point 1): the caller declared it cannot tolerate
         // running without a rollback, so refuse BEFORE the callback writes
@@ -218,6 +220,18 @@ export class TransactionsSectionFacet {
     if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return false;
     const entry = this.openedUnits.get(handle);
     return entry !== undefined ? entry.transaction === undefined : isClosedTrioHandle(handle);
+  }
+
+  /**
+   * [#47276] The driver whose unit `handle` is, while that unit is open. A handle
+   * no unit of this engine carries has no owner here.
+   */
+  static openUnitOwner(this: Pick<TransactionsSectionHost, 'openedUnits' | 'txStore'>, handle: unknown): IDataDriver | undefined {
+    if (handle === undefined || handle === null || isDetachedUnitHandle(handle)) return undefined;
+    const ambient = this.txStore.getStore();
+    if (ambient?.transaction === handle) return ambient.scope?.driver;
+    const opened = typeof handle === 'object' || typeof handle === 'function' ? this.openedUnits.get(handle) : undefined;
+    return (opened as { scope?: TransactionScope } | undefined)?.scope?.driver ?? trioTransactionScopeOf(handle)?.driver;
   }
 
   /**

@@ -42,7 +42,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ObjectKernel, resolveUserAuthzGrants, FLOW_WRITE_REFERENCE_CHECK, type PluginContext } from '@objectstack/core';
+import { ObjectKernel, resolveUserAuthzGrants, FLOW_WRITE_REFERENCE_CHECK, suppliedBy, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
@@ -173,6 +173,7 @@ describe("[#28070] a runAs:'user' run's data context carries the rung its resolv
       flowRootRunId: h.ctxOf('first').flowRunId, // ADR-0162 D5: a root run is the root of its own tree
       posture: 'PLATFORM_ADMIN',
       [FLOW_WRITE_REFERENCE_CHECK]: true, // #28881
+      ...suppliedBy({}, [{ kind: 'person', userId: 'usr_admin', tenantId: 'org_a' }]), // who supplied the run's values
     });
   });
 

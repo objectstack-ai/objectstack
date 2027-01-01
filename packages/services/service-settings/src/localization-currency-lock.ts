@@ -371,22 +371,22 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     liftsStored:
       '只有在不再有任何汇率记录，且带本位币金额的对象中不再存有任何记录（包括回收站）之后，才能修改。',
     unread: (current, labels) =>
-      `默认币种暂时保持为 ${current}：无法读取${labels}，因此无法判断是否已有金额以该币种存储。请在数据可以读取后重试。`,
+      `默认货币暂时保持为 ${current}：无法读取${labels}，因此无法判断是否已有金额以该币种存储。请在数据可以读取后重试。`,
     clearRates: '汇率记录（包括示例数据）可在「货币与单位 → 汇率」中删除。',
     clearObjects:
       '对象的本位币金额由定义该对象的应用声明。一旦存有这类金额，需要将该应用连同其数据一起卸载，才能解除锁定。',
     sentenceGap: '',
     refusal: (current, usage, lifts) =>
-      `默认币种已锁定为 ${current}：它已被 ${usage}使用。修改它会给所有已换算成该币种的金额换上错误的币种。${lifts}`,
+      `默认货币已锁定为 ${current}：它已被 ${usage}使用。修改它会给所有已换算成该币种的金额换上错误的币种。${lifts}`,
     recorded: (current) =>
-      `默认币种已锁定为 ${current}：此数据库已将它记录为金额换算所用的币种，修改它会给这些金额换上错误的币种。` +
+      `默认货币已锁定为 ${current}：此数据库已将它记录为金额换算所用的币种，修改它会给这些金额换上错误的币种。` +
       '如需使用其他本位币，请使用新的数据库。',
-    lockedLabel: (current) => `默认币种已锁定：${current}`,
+    lockedLabel: (current) => `默认货币已锁定：${current}`,
     lockedText: (usage, lifts) => `已被 ${usage}使用。换算后的金额都以该币种存储。${lifts}`,
     pinnedText: (usage) => `此值已由平台管理员固定，无法在这里修改。已被 ${usage}使用，换算后的金额都以该币种存储。`,
-    unsetLabel: '尚未设置默认币种',
+    unsetLabel: '尚未设置默认货币',
     unsetText: (usage) =>
-      `汇率和本位币金额都需要默认币种，但目前尚未设置。使用情况：${usage}。请在下方选择；在存入第一条汇率或第一条带本位币金额的记录之前，还可以修改。`,
+      `汇率和本位币金额都需要默认货币，但目前尚未设置。使用情况：${usage}。请在下方选择；在存入第一条汇率或第一条带本位币金额的记录之前，还可以修改。`,
     settingPath: '系统设置 → 公司设置 → 语言与区域 → 默认货币',
     amountUnset: (path) =>
       `此记录未保存：其中的金额需要换算成组织的默认货币，但目前尚未选择默认货币。请管理员在「${path}」中选择，然后重新保存。`,
@@ -473,22 +473,22 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     liftsStored:
       '只有在不再有任何匯率紀錄，且帶本位幣金額的物件中不再存有任何紀錄（包括資源回收筒）之後，才能修改。',
     unread: (current, labels) =>
-      `預設幣別暫時維持為 ${current}：無法讀取${labels}，因此無法判斷是否已有金額以該幣別儲存。請在資料可以讀取後重試。`,
+      `預設貨幣暫時維持為 ${current}：無法讀取${labels}，因此無法判斷是否已有金額以該幣別儲存。請在資料可以讀取後重試。`,
     clearRates: '匯率紀錄（包括範例資料）可在「貨幣與單位 → 匯率」中刪除。',
     clearObjects:
       '物件的本位幣金額由定義該物件的應用程式宣告。一旦存有這類金額，需要將該應用程式連同其資料一起解除安裝，才能解除鎖定。',
     sentenceGap: '',
     refusal: (current, usage, lifts) =>
-      `預設幣別已鎖定為 ${current}：它已被 ${usage}使用。修改它會讓所有已換算成該幣別的金額標上錯誤的幣別。${lifts}`,
+      `預設貨幣已鎖定為 ${current}：它已被 ${usage}使用。修改它會讓所有已換算成該幣別的金額標上錯誤的幣別。${lifts}`,
     recorded: (current) =>
-      `預設幣別已鎖定為 ${current}：此資料庫已將它記錄為金額換算所用的幣別，修改它會讓這些金額標上錯誤的幣別。` +
+      `預設貨幣已鎖定為 ${current}：此資料庫已將它記錄為金額換算所用的幣別，修改它會讓這些金額標上錯誤的幣別。` +
       '如需使用其他本位幣，請使用新的資料庫。',
-    lockedLabel: (current) => `預設幣別已鎖定：${current}`,
+    lockedLabel: (current) => `預設貨幣已鎖定：${current}`,
     lockedText: (usage, lifts) => `已被 ${usage}使用。換算後的金額都以該幣別儲存。${lifts}`,
     pinnedText: (usage) => `此值已由平台管理員固定，無法在這裡修改。已被 ${usage}使用，換算後的金額都以該幣別儲存。`,
-    unsetLabel: '尚未設定預設幣別',
+    unsetLabel: '尚未設定預設貨幣',
     unsetText: (usage) =>
-      `匯率和本位幣金額都需要預設幣別，但目前尚未設定。使用情況：${usage}。請在下方選擇；在存入第一筆匯率或第一筆帶本位幣金額的紀錄之前，還可以修改。`,
+      `匯率和本位幣金額都需要預設貨幣，但目前尚未設定。使用情況：${usage}。請在下方選擇；在存入第一筆匯率或第一筆帶本位幣金額的紀錄之前，還可以修改。`,
     settingPath: '系統設定 → 公司設定 → 語言與地區 → 預設貨幣',
     amountUnset: (path) =>
       `此記錄未儲存：其中的金額需要換算為組織的預設貨幣，但目前尚未選擇預設貨幣。請管理員在「${path}」中選擇，然後重新儲存。`,

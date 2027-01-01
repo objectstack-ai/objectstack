@@ -482,7 +482,8 @@ environment is not read for a name the platform keeps: any name that starts with
 `DATABASE_URL`, `PGPASSWORD`, `TURSO_AUTH_TOKEN` and `TURSO_DATABASE_URL`, in
 any case, nor for a reference that holds a control character or `=`. An
 instance that names one is degraded with a reason that says to choose another
-name. `objectstack validate` and `build`, and the save and the publish, refuse
+name; on a cloud-managed environment, the reason names only Setup → Connector
+Credentials. `objectstack validate` and `build`, and the save and the publish, refuse
 such a name in a connector (rule `connector-credential-platform-name`) and in an
 `api` flow's `config.secretRef` (rule `flow-secret-platform-name`); on an item
 that already has it, saving other keys still works, with a warning.
@@ -511,7 +512,8 @@ OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN,CRM_API_KEY
   declares it, so list only variables meant for connectors.
 - **A name that is not listed behaves as an unset variable**, so a value stored
   under Connector Credentials is used. With no value at all, the connector is
-  degraded with a reason that names the setting.
+  degraded with a reason that names the setting; on a cloud-managed environment,
+  the reason names only Setup → Connector Credentials.
 - **A name the platform keeps stays closed**, listed or not, and the log says it.
 - **A host that injects its own `credentialResolver`** keeps its own rule for
   what that resolver answers.
@@ -793,8 +795,9 @@ a rotating refresh token is never spent twice.
   whatever the status, `redirectUri`: the deployment's redirect URI to
   register with the vendor. It is absent when the deployment has no base to
   derive it from (the read still answers; a connect is then refused `503`),
-  never guessed from the request. An instance whose provider does not ask the
-  credential handle can never be served, so its read and its connect are
+  never guessed from the request. An instance whose provider no installed
+  plugin registers, or whose provider does not ask the credential handle,
+  cannot be served, so its read and its connect are
   refused `400` with that reason instead of "not connected"; a connection
   already stored for it is still read and can be revoked. The
   `state` and the PKCE verifier are bound to the user and organization that
@@ -873,6 +876,14 @@ that borrows from a grant-bearing instance (`external.connector`) is refused
 with `422`. Until then, declare a static kind (`bearer`, `api-key` or `basic`)
 to dispatch now; don't emulate a grant by putting a short-lived access token
 behind a `bearer` ref.
+
+The service sends its authorization requests with the global `fetch`: the token
+requests of an `oauth2` instance, the exchange of an `app-credential` instance,
+and the discovery and client registration of an `mcp` instance. A host can
+supply its own with `AutomationServicePluginOptions.connectorAuthFetch`; it is
+handed each request's `redirect` mode and timeout `signal`, and must honor them
+as the global `fetch` does. The
+calls of a connector's own actions are sent by its provider, not with it.
 
 ### Request signing: `signed`
 

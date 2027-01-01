@@ -131,6 +131,14 @@ describe('record:related_list under such a record (objectstack#46763)', () => {
     return within(await screen.findByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent);
   };
 
+  it('withholds the picker alone and keeps the authored actions where the host says only that (objectstack#47355)', async () => {
+    await mount({ addWithheld: true, rowEditWithheld: true });
+    expect(picker()).toBeNull();
+    expect(toolbar()).toEqual(['Invite', 'Guide']);
+    // No fallback unlink either: it comes with the picker.
+    expect(await rowMenu()).toEqual(['Close it', 'Open map']);
+  });
+
   it('offers the picker, its unlink and every action where the host withholds nothing', async () => {
     await mount({});
     expect(picker()).toBeInTheDocument();

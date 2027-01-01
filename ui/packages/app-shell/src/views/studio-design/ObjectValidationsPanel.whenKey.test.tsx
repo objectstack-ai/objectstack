@@ -136,7 +136,7 @@ async function addFromMenu(label: string): Promise<Record<string, unknown>> {
     expect(onPatch).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
     fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: 'Name (name)' }));
-    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^Error message/ }), {
       target: { value: 'Bad value' },
     });
     // A State machine that runs on Create also waits for a starting state.

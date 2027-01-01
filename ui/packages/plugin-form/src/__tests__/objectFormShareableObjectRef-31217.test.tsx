@@ -150,8 +150,17 @@ describe('the sharing-rule object picker lists only shareable objects (objectsta
 
     await waitFor(() => expect(ds.getObjects).toHaveBeenCalled());
     const options = await openOptions();
-    // `object-ref`'s own list: every registered object, sorted by label.
-    expect(options).toEqual([...ALL_OBJECTS].map((o) => `${o.label} (${o.name})`).sort((a, b) => a.localeCompare(b)));
+    // `object-ref`'s own list: every registered object, the apps' own first and
+    // the platform's after them, each half by label. Turned from plain label
+    // order (objectstack#47389): it is the same picker, and the door's own list
+    // answers in that order too.
+    const listed = (objects: typeof ALL_OBJECTS) =>
+      objects.map((o) => `${o.label} (${o.name})`).sort((a, b) => a.localeCompare(b));
+    const platform = (o: { name: string }) => o.name.startsWith('sys_');
+    expect(options).toEqual([
+      ...listed(ALL_OBJECTS.filter((o) => !platform(o))),
+      ...listed(ALL_OBJECTS.filter(platform)),
+    ]);
 
     fireEvent.click(screen.getByRole('option', { name: 'Account (crm_account)' }));
     fireEvent.submit(container.querySelector('form') as HTMLFormElement);

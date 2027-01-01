@@ -22,14 +22,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
-import { AdapterCtx } from '@object-ui/react';
+// The source under test loads these lazily; warmed here so the first load is
+// paid at import, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import { AdapterCtx, subscribeDataChanges } from '@object-ui/react';
 import { I18nProvider, LOCALE_STORAGE_KEY, useObjectTranslation } from '@object-ui/i18n';
 
 /** Mutable session the mocked `useAuth` reads at call time. */
 const session = vi.hoisted(() => ({ user: null as { id: string; email: string } | null }));
 
 /** The `sys_user` row behind the fake adapter, and every read of it. */
-const userRow = vi.hoisted(() => ({ locale: null as string | null, reads: 0 }));
+const userRow = vi.hoisted(() => ({ locale: null as string | null, reads: 0, readAs: [] as Array<[string, string | null]> }));
+
+/** The fake adapter's write announcements. */
+const mutations = vi.hoisted(() => ({ listeners: new Set<(event: { resource: string; id: string }) => void>() }));
 
 const fakeAdapter = vi.hoisted(() => ({
   clearCache: () => {},
@@ -43,11 +52,19 @@ const fakeAdapter = vi.hoisted(() => ({
   findOne: async (object: string, id: string) => {
     if (object !== 'sys_user') return null;
     userRow.reads += 1;
+    userRow.readAs.push([id, userRow.locale]);
     return { id, locale: userRow.locale };
   },
-  update: async (_object: string, id: string, patch: { locale?: string | null }) => {
+  update: async (object: string, id: string, patch: { locale?: string | null }) => {
     userRow.locale = patch.locale ?? null;
+    // As the real adapter does: announced once the server has answered.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    mutations.listeners.forEach((listener) => listener({ resource: object, id }));
     return { id, locale: userRow.locale };
+  },
+  onMutation: (listener: (event: { resource: string; id: string }) => void) => {
+    mutations.listeners.add(listener);
+    return () => mutations.listeners.delete(listener);
   },
 }));
 
@@ -107,8 +124,8 @@ function AppProbe() {
 }
 
 /** One shell over `/home` and `/apps/:appName/*`, as the console's pathless layout route mounts it. */
-function renderConsoleAt(path: string) {
-  return render(
+function consoleAt(path: string) {
+  return (
     <I18nProvider>
       <MemoryRouter initialEntries={[path]}>
         <ConnectedShell>
@@ -118,9 +135,11 @@ function renderConsoleAt(path: string) {
           </Routes>
         </ConnectedShell>
       </MemoryRouter>
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
+
+const renderConsoleAt = (path: string) => render(consoleAt(path));
 
 const homeLanguage = () => screen.getByTestId('home-language').textContent;
 
@@ -138,6 +157,7 @@ beforeEach(() => {
   session.user = { id: 'usr_1', email: 'u@example.com' };
   userRow.locale = null;
   userRow.reads = 0;
+  userRow.readAs = [];
 });
 
 afterEach(() => {
@@ -158,7 +178,18 @@ describe('Home renders in the saved language from an empty storage (objectstack#
     expect(userRow.reads).toBe(1);
   });
 
-  it('the Home -> app hop and a language switch read the row once in total', async () => {
+  it('with no switch, the boot reads the row once and the Home -> app hop reads nothing again', async () => {
+    userRow.locale = 'zh-CN';
+    renderConsoleAt('/home');
+    await waitFor(() => expect(homeLanguage()).toBe(SIMPLIFIED_CHINESE));
+    fireEvent.click(screen.getByRole('link', { name: 'Open CRM' }));
+    await waitFor(() => expect(screen.getByTestId('app-language')).toHaveTextContent(SIMPLIFIED_CHINESE));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that nothing more is read
+    await settle();
+    expect(userRow.readAs).toEqual([['usr_1', 'zh-CN']]);
+  });
+
+  it('a language switch reads the row twice in total: at boot, and after its own write', async () => {
     userRow.locale = 'zh-CN';
     renderConsoleAt('/home');
     await waitFor(() => expect(homeLanguage()).toBe(SIMPLIFIED_CHINESE));
@@ -166,18 +197,22 @@ describe('Home renders in the saved language from an empty storage (objectstack#
     expect(userRow.reads).toBe(1);
 
     // A switch through the globe menu: the shell relabels under
-    // `key={language}`, and the reader sits outside that remount.
+    // `key={language}`, and the reader sits outside that remount. The one read
+    // it makes is for the write the switch announces (objectstack#47411), as
+    // for a save of the profile card.
     fireEvent.click(screen.getByText('Deutsch'));
     await waitFor(() => expect(homeLanguage()).toBe('de'));
+    await waitFor(() => expect(userRow.reads).toBe(2));
     await settle();
-    expect(userRow.reads).toBe(1);
+    // Which two: the boot's read, and one that answers what the switch wrote.
+    expect(userRow.readAs).toEqual([['usr_1', 'zh-CN'], ['usr_1', 'de']]);
     expect(homeLanguage()).toBe('de');
 
     // The hop: same shell, so the reader stays mounted and asks nothing.
     fireEvent.click(screen.getByRole('link', { name: 'Open CRM' }));
     await waitFor(() => expect(screen.getByTestId('app-language')).toHaveTextContent('de'));
     await settle();
-    expect(userRow.reads).toBe(1);
+    expect(userRow.reads).toBe(2);
   });
 
   it('PRESERVED: an explicit device choice stands when the column is unset', async () => {
@@ -187,7 +222,7 @@ describe('Home renders in the saved language from an empty storage (objectstack#
 
     await waitFor(() => expect(userRow.reads).toBe(1));
     await settle();
-    expect(homeLanguage()).toBe('ja');
+    await waitFor(() => expect(homeLanguage()).toBe('ja'));
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('ja');
   });
 
@@ -200,6 +235,56 @@ describe('Home renders in the saved language from an empty storage (objectstack#
     await waitFor(() => expect(homeLanguage()).toBe('ja'));
     await settle();
     expect(userRow.reads).toBe(0);
+    expect(homeLanguage()).toBe('ja');
+  });
+});
+
+/**
+ * objectstack#47411 — the switch writes `sys_user.locale` while the shell
+ * remounts everything under its language key, and the readers above that key
+ * (the regional defaults every date is formatted with) read again on that
+ * write. So the write is announced however long the remount takes.
+ */
+describe("the switch's own write reaches the readers above the language key (objectstack#47411)", () => {
+  it('announces the write that settles during the remount, once', async () => {
+    const written: unknown[] = [];
+    const stop = subscribeDataChanges((change) => {
+      if (change.objectName === 'sys_user') written.push(change);
+    });
+    try {
+      userRow.locale = 'en';
+      renderConsoleAt('/home');
+      await waitFor(() => expect(userRow.reads).toBe(1));
+      await waitFor(() => expect(homeLanguage()).toBe('en'));
+      expect(written).toEqual([]);
+
+      fireEvent.click(screen.getByText('Deutsch'));
+      await waitFor(() => expect(written).toHaveLength(1));
+      await waitFor(() => expect(homeLanguage()).toBe('de'));
+      expect(userRow.locale).toBe('de');
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that the write is announced once
+      await settle();
+      expect(written).toHaveLength(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it("the next person signs in to their own language, and the last one's late write reads nothing for them", async () => {
+    userRow.locale = 'de';
+    const { rerender } = renderConsoleAt('/home');
+    await waitFor(() => expect(homeLanguage()).toBe('de'));
+
+    session.user = { id: 'usr_2', email: 'next@example.com' };
+    userRow.locale = 'ja';
+    rerender(consoleAt('/home'));
+    await waitFor(() => expect(homeLanguage()).toBe('ja'));
+    expect(userRow.readAs).toEqual([['usr_1', 'de'], ['usr_2', 'ja']]);
+
+    act(() => mutations.listeners.forEach((listener) => listener({ resource: 'sys_user', id: 'usr_1' })));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proving that nothing more is read
+    await settle();
+    expect(userRow.reads).toBe(2);
     expect(homeLanguage()).toBe('ja');
   });
 });

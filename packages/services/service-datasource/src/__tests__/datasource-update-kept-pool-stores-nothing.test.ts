@@ -41,6 +41,7 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 // inside a clocked `it()` (see `scripts/check-test-source-alias.mjs`).
 import '@objectstack/driver-sql';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+import { startAndConnect } from './outside-connects.fixture.js';
 // This suite hands the admin plugin its own driver factory, so the default
 // factory's `memory` arm is never called. The mock answers its static reach
 // without loading the in-memory driver (scripts/driver-memory-census.ledger.json).
@@ -218,7 +219,7 @@ async function boot(store: Store, options: { tenancy?: 'single' | 'group' | 'iso
   const external = new ExternalDatasourceServicePlugin();
   await admin.init(ctx);
   await external.init(ctx);
-  await admin.start(ctx);
+  await startAndConnect(admin, ctx);
   await external.start(ctx);
 
   const server = new HonoHttpServer(0);

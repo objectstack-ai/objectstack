@@ -79,7 +79,7 @@
  * to learn the contract.
  *
  * The recipient's language is the ruled chain (#13881), resolved through
- * {@link resolveRecipientLocale}: the recipient's own `sys_user.locale`, else
+ * {@link resolveDeliveryLocale}: the recipient's own `sys_user.locale`, else
  * the deployment default. It is negotiated against the locales the `i18n`
  * service holds with `resolveBundleLocale` (`@objectstack/spec/system`), the
  * one negotiation rule, so a bare `zh` reaches a `zh-CN` pack.
@@ -108,7 +108,7 @@ import {
     type SecurityCatalogItemLike,
     type TranslationBundle,
 } from '@objectstack/spec/system';
-import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
+import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveDeliveryLocale, type DeploymentDefaultLocale } from './recipient-locale.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import { DEFAULT_LOCALE } from './template-renderer.js';
 
@@ -517,8 +517,8 @@ export interface NotificationTextRendererOptions {
     getData(): IDataEngine | undefined;
     /** Resolve the `i18n` service, probed at render time. `undefined` ⇒ the literal text. */
     getI18n(): NotificationTextI18n | undefined;
-    /** The DEPLOYMENT DEFAULT locale — the second rung of the recipient chain (#13881). */
-    getDefaultLocale?(): string | undefined;
+    /** The DEPLOYMENT DEFAULT locale of the notification's organization — the second rung of the recipient chain (#13881). */
+    getDefaultLocale?(organizationId?: string): DeploymentDefaultLocale;
     /** User identity object the recipient's locale is read from (default `sys_user`). */
     userObject?: string;
     logger?: { warn(...args: unknown[]): void };
@@ -547,10 +547,10 @@ export class NotificationTextRenderer {
 
     /**
      * The recipient's language: their own `sys_user.locale`, else the
-     * deployment default, through the one chain (`resolveRecipientLocale`).
+     * deployment default, through the one chain (`resolveDeliveryLocale`).
      * A failed read costs the language, never the delivery.
      */
-    async recipientLocale(recipient: string): Promise<string | undefined> {
+    async recipientLocale(recipient: string, organizationId?: string): Promise<string | undefined> {
         const data = this.opts.getData();
         let own: unknown;
         if (data) {
@@ -570,18 +570,24 @@ export class NotificationTextRenderer {
                 );
             }
         }
-        return resolveRecipientLocale(own, () => this.opts.getDefaultLocale?.());
+        return resolveDeliveryLocale(own, () => this.opts.getDefaultLocale?.(organizationId));
     }
 
     /**
      * Render every item for ONE recipient: one locale read for the lot, and
      * none when no item carries keys or no `i18n` service is registered.
+     * `organizationId` is the notification's: whose default language answers
+     * for a recipient with none of their own.
      */
-    async renderAllFor(recipient: string, items: readonly NotificationTextItem[]): Promise<RenderedNotificationText[]> {
+    async renderAllFor(
+        recipient: string,
+        items: readonly NotificationTextItem[],
+        organizationId?: string,
+    ): Promise<RenderedNotificationText[]> {
         if (!items.some((item) => item.keys)) return items.map((item) => item.literal);
         const i18n = this.i18n();
         if (!i18n) return items.map((item) => item.literal);
-        const locale = await this.recipientLocale(recipient);
+        const locale = await this.recipientLocale(recipient, organizationId);
         return items.map((item) => (item.keys ? this.renderWith(i18n, item.keys, item.literal, locale) : item.literal));
     }
 
@@ -590,8 +596,9 @@ export class NotificationTextRenderer {
         recipient: string,
         keys: NotificationTextKeys,
         literal: RenderedNotificationText,
+        organizationId?: string,
     ): Promise<RenderedNotificationText> {
-        const [rendered] = await this.renderAllFor(recipient, [{ keys, literal }]);
+        const [rendered] = await this.renderAllFor(recipient, [{ keys, literal }], organizationId);
         return rendered;
     }
 

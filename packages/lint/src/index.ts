@@ -1397,6 +1397,14 @@ export {
 } from './validate-hook-body-compiles.js';
 export type { HookBodyCompileFinding } from './validate-hook-body-compiles.js';
 
+// The script a flow's `script` step carries in `config.body` (#47329).
+export {
+  validateFlowScriptBodies,
+  FLOW_SCRIPT_BODY_DOES_NOT_COMPILE,
+  FLOW_SCRIPT_CAPABILITY_UNDECLARED,
+} from './validate-flow-script-bodies.js';
+export type { FlowScriptBodyFinding } from './validate-flow-script-bodies.js';
+
 // The same write-set question on the third surface — a flow `update_record`
 // node's structural `config.fields`. Shares the hook rule's field index and
 // implicit-field set so all three agree on what is writable without being
@@ -1427,6 +1435,11 @@ export {
   FLOW_READ_SORT_FIELD_UNPROVISIONED,
 } from './validate-flow-read-sorts.js';
 export type { FlowReadSortFinding, FlowReadSortSeverity } from './validate-flow-read-sorts.js';
+
+// A record's id a `subflow` or `map` step hands to a flow that runs as the
+// system, which names no object for it, or reads it at more places than are followed.
+export { validateFlowCalledInputs, FLOW_CALLED_INPUT_OBJECT_MISSING, FLOW_CALLED_INPUT_NOT_FOLLOWED } from './validate-flow-called-inputs.js';
+export type { FlowCalledInputFinding } from './validate-flow-called-inputs.js';
 
 // A `notify` node's email-field recipient (`{ emailField }`) against the
 // trigger object's declared fields: the field must exist and be `email`-typed.

@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -27,7 +27,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 
 import { FavoritesProvider, useFavorites, type FavoriteItem } from '../FavoritesProvider';
-import { UserStateAdaptersProvider } from '../UserStateAdapters';
+import { UserStateAdaptersProvider, useAttachUserStateAdapters, type UserDataAdapter } from '../UserStateAdapters';
 
 function wrapper({ children }: { children: ReactNode }) {
   return (
@@ -129,5 +129,72 @@ describe('objectui#12059 — nav pins keep the user’s order in the favorites s
     expect(pinnedOrder.at(-1)).toBe('new');
     expect(pinnedOrder).not.toContain('n19');
     expect(pinnedOrder.slice(0, 19)).toEqual(Array.from({ length: 19 }, (_, i) => `n${i}`));
+  });
+});
+
+describe('objectstack#47342 — a nav pin records its app', () => {
+  const appPin = (app: string, navId: string): FavoriteItem => ({
+    ...navPin(navId),
+    id: `nav:${app}:${navId}`,
+    app,
+    href: `/apps/${app}/${navId}`,
+  });
+
+  /** The store over a server row that answers `remote`; `saved` is each list written back. */
+  async function hydrated(remote: FavoriteItem[]) {
+    const saved: FavoriteItem[][] = [];
+    const adapter: UserDataAdapter<FavoriteItem> = {
+      load: vi.fn(async () => remote),
+      save: vi.fn(async (items: FavoriteItem[]) => { saved.push(items); }),
+    };
+    const { result } = renderHook(() => ({ store: useFavorites(), attach: useAttachUserStateAdapters() }), { wrapper });
+    act(() => result.current.attach('favorites', adapter));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(STORE) ?? '[]')).toHaveLength(result.current.store.favorites.length));
+    await waitFor(() => expect(result.current.store.favorites.length).toBeGreaterThanOrEqual(remote.length));
+    return { store: () => result.current.store, saved };
+  }
+
+  it('two apps’ pins of one entry id are reordered each by its own id', () => {
+    localStorage.setItem(STORE, JSON.stringify([appPin('crm', 'orders'), appPin('hr', 'orders'), navPin('old')]));
+    const { result } = renderHook(() => useFavorites(), { wrapper });
+    act(() => result.current.reorderNavPins(['nav:old', 'nav:hr:orders', 'nav:crm:orders']));
+    expect(stored()).toEqual(['nav:old', 'nav:hr:orders', 'nav:crm:orders']);
+  });
+
+  it('a pin made offline in one app joins the server’s list beside another app’s of the same id', async () => {
+    localStorage.setItem(STORE, JSON.stringify([appPin('hr', 'orders')]));
+    const { store } = await hydrated([appPin('crm', 'orders')]);
+    expect(ids(store().favorites)).toEqual(['nav:crm:orders', 'nav:hr:orders']);
+  });
+
+  it('CONTROL: the same entry stored in the old form and the new one is not doubled', async () => {
+    localStorage.setItem(STORE, JSON.stringify([{ ...navPin('orders'), href: '/apps/crm/orders' }, navPin('bare')]));
+    const { store } = await hydrated([appPin('crm', 'orders'), appPin('hr', 'bare')]);
+    expect(ids(store().favorites)).toEqual(['nav:crm:orders', 'nav:hr:bare']);
+  });
+
+  it('opening with old pins stores them as they were, and writes nothing to the server', async () => {
+    const old = [navPin('a'), record('r1'), { ...navPin('b'), href: '/apps/crm/b' }];
+    localStorage.setItem(STORE, JSON.stringify(old));
+    const { store, saved } = await hydrated(old);
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is written: the save is debounced, so its window has to pass
+    await new Promise((r) => setTimeout(r, 700));
+    expect(store().favorites).toEqual(old);
+    expect(JSON.parse(localStorage.getItem(STORE)!)).toEqual(old);
+    expect(saved).toEqual([]);
+  });
+
+  it('the app survives a list read, changed and written back, as a page loaded before this change does it', async () => {
+    // Such a page keeps every member it does not know: it spreads or moves the
+    // stored entries. Its unpin removes `nav:NAVID`, which is no id here.
+    const { store, saved } = await hydrated([appPin('crm', 'orders'), record('r1')]);
+    act(() => {
+      store().refreshLabel('nav:crm:orders', 'Orders');
+      store().addFavorite({ id: 'nav:c', label: 'c', href: '', type: 'nav', navId: 'c', pinned: true });
+      store().removeFavorite('nav:orders');
+      store().reorderNavPins(['c', 'orders']);
+    });
+    await waitFor(() => expect(saved).toHaveLength(1), { timeout: 2000 });
+    expect(saved[0].map((f) => [f.id, f.app])).toEqual([['nav:c', undefined], ['r1', undefined], ['nav:crm:orders', 'crm']]);
   });
 });

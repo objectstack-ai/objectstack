@@ -573,7 +573,21 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "سبب الإلغاء",
-        help: "سبب انتهاء الجلسة قبل موعدها: خمول طويل (`idle_timeout`)، أو بلوغ المدة القصوى (`absolute_max`)، أو كثرة الجلسات (`concurrent_cap`)، أو عنوان غير مسموح به (`ip_not_allowed`)، أو إنهاء من المستخدم (`user_revoked`) أو من مسؤول (`admin`)، أو انتهاء العضوية في المؤسسة (`organization_membership_ended`)، أو إعادة تعيين كلمة المرور من المستخدم (`password_reset`) أو من مسؤول (`admin_password_reset`)، أو إيقاف كلمة مرور التطوير (`dev_seed_retired`)، أو حذف موفر تسجيل الدخول الموحّد (`sso_provider_deleted`)، أو الحاجة إلى تسجيل دخول جديد لأن الجلسة لم تسجّل طريقة تسجيل الدخول (`sso_sign_in_renewal`)."
+        help: "سبب انتهاء الجلسة قبل موعدها. «يلزم تسجيل دخول جديد» تعني أن الجلسة لم تسجّل طريقة تسجيل الدخول، فيسجّل صاحبها الدخول مرة أخرى.",
+        options: {
+          idle_timeout: "خمول طويل",
+          absolute_max: "بلوغ المدة القصوى",
+          concurrent_cap: "جلسات كثيرة جدًا",
+          ip_not_allowed: "عنوان غير مسموح به",
+          user_revoked: "أنهاها المستخدم",
+          admin: "أنهاها مسؤول",
+          organization_membership_ended: "انتهاء العضوية في المؤسسة",
+          password_reset: "أعاد المستخدم تعيين كلمة المرور",
+          admin_password_reset: "أعاد مسؤول تعيين كلمة المرور",
+          dev_seed_retired: "إيقاف كلمة مرور التطوير",
+          sso_provider_deleted: "حذف موفر تسجيل الدخول الموحّد",
+          sso_sign_in_renewal: "يلزم تسجيل دخول جديد"
+        }
       },
       sso_provider_id: {
         label: "مزوّد SSO",
@@ -1390,6 +1404,17 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       all_departments: {
         label: "الكل"
+      }
+    },
+    _relatedLists: {
+      sys_business_unit_member: {
+        label: "الأعضاء"
+      },
+      sys_business_unit: {
+        label: "الوحدات الفرعية"
+      },
+      sys_user: {
+        label: "المستخدمون الذين هذه وحدتهم الأساسية"
       }
     }
   },
@@ -2889,7 +2914,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_scim_connection_credential: {
     label: "بيانات اعتماد اتصال SCIM",
     pluralLabel: "بيانات اعتماد اتصالات SCIM",
-    description: "بيانات اعتماد الحامل (ملخّصات أحادية الاتجاه) التي تصادق اتصالات توفير SCIM",
+    description: "بيانات اعتماد يستخدمها موفّر الهوية لإنشاء الحسابات وتعطيلها هنا تلقائيًا. يُعرض السر مرة واحدة فقط عند إصداره.",
     fields: {
       id: {
         label: "المعرّف"
@@ -2943,7 +2968,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all: {
-        label: "الكل"
+        label: "الكل",
+        emptyState: {
+          title: "لا توجد بيانات اعتماد SCIM بعد",
+          message: "لا تلزم إلا إذا كان على موفّر الهوية إدارة الحسابات هنا. استخدم «إصدار بيانات اعتماد»، ثم أدخل السر لدى موفّر الهوية."
+        }
       }
     },
     _actions: {
@@ -3426,7 +3455,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_notification: {
     label: "حدث الإشعار",
     pluralLabel: "أحداث الإشعارات",
-    description: "كل إشعار أرسلته المنصة، صف واحد لكل حدث.",
+    description: "كل إشعار أرسله النظام، صف واحد لكل حدث. راجع «سجل الإرسال» لمعرفة من أُرسل إليه كل إشعار وهل نجح الإرسال.",
     fields: {
       id: {
         label: "معرّف الإشعار"
@@ -3477,7 +3506,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الأحدث",
         emptyState: {
           title: "لا توجد أحداث",
-          message: "لم يُطلَق أي حدث إشعار."
+          message: "يظهر هنا صف لكل إشعار يرسله النظام. لإبلاغ الجميع بأمر ما، مثل توقف مخطط له، استخدم «إرسال رسالة داخل التطبيق»."
         }
       },
       by_topic: {
@@ -5096,7 +5125,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_exchange_rate: {
     label: "سعر الصرف",
     pluralLabel: "أسعار الصرف",
-    description: "أسعار الصرف من العملة الأساسية للمؤسسة إلى عملة أجنبية، حسب تاريخ السريان — وهي الأسعار التي تُحوَّل بها المبالغ بالعملات الأجنبية إلى العملة الأساسية.",
+    description: "الأسعار التي تُحوَّل بها المبالغ بالعملات الأجنبية إلى العملة الأساسية لمؤسستك، صف واحد لكل تاريخ سريان. يسري أي تغيير على المبالغ التي تُحفظ بعده.",
     fields: {
       id: {
         label: "المعرّف"
@@ -5129,7 +5158,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         description: "وحدة واحدة من العملة الأساسية للمؤسسة (الإعداد ← إعدادات الشركة ← اللغة والمنطقة ← العملة الافتراضية) = عدد وحدات هذه العملة المساوي للسعر. مثال: العملة الأساسية USD، والعملة EUR، والسعر 0.92 يعني أن 1 USD = 0.92 EUR.",
         emptyState: {
           title: "لا توجد أسعار صرف بعد",
-          message: "أضف صفًا واحدًا لكل عملة عن كل تاريخ يتغيّر فيه سعرها، مثلًا صفًا لكل عملة في بداية كل شهر."
+          message: "لا تلزم إلا عند استخدام عملات أجنبية. أضف صفًا واحدًا لكل عملة عن كل تاريخ يتغيّر فيه سعرها، مثلًا في بداية كل شهر."
         }
       }
     }
@@ -5137,7 +5166,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "وحدة القياس",
     pluralLabel: "وحدات القياس",
-    description: "وحدات القياس الخاصة بالمؤسسة، إلى جانب الوحدات القياسية المتاحة لكل مؤسسة — صف واحد لكل وحدة، يُسمّى برمز في مساحة أسماء المؤسسة.",
+    description: "وحدات القياس الخاصة بمؤسستك، إلى جانب الوحدات القياسية مثل الكيلوغرام والقطعة. يمكن لكل من في المؤسسة استخدامها.",
     fields: {
       id: {
         label: "المعرّف"
@@ -5208,9 +5237,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_standard_unit_setting: {
-    label: "إعداد وحدة قياسية",
-    pluralLabel: "إعدادات الوحدات القياسية",
-    description: "عدد المنازل العشرية التي تُعرض بها الكمية بوحدة قياس قياسية (KGM، H87، …) في هذه المؤسسة — صف واحد لكل وحدة قياسية ضبطتها المؤسسة.",
+    label: "المنازل العشرية للوحدات القياسية",
+    pluralLabel: "المنازل العشرية للوحدات القياسية",
+    description: "عدد المنازل العشرية التي تُعرض بها افتراضيًا الوحدات القياسية مثل الكيلوغرام في هذه المؤسسة، صف واحد لكل وحدة. يخص العرض فقط: القيم المخزّنة لا تتغيّر.",
     fields: {
       id: {
         label: "المعرّف"
@@ -5246,7 +5275,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar: {
     label: "تقويم العمل",
     pluralLabel: "تقويمات العمل",
-    description: "تقويمات العمل: ساعات العمل الأسبوعية، والمنطقة الزمنية التي تُحسب بها، وإلى أي تاريخ أُدخلت العطلات. تقرؤها تواريخ الاستحقاق المحسوبة بوقت العمل.",
+    description: "ساعات العمل الأسبوعية ومنطقتها الزمنية وإلى أي تاريخ أُدخلت العطلات. تتبعها تواريخ الاستحقاق المحسوبة بوقت العمل، مثل مهل الموافقة.",
     fields: {
       code: {
         label: "الرمز",
@@ -5308,7 +5337,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الكل",
         emptyState: {
           title: "لا توجد تقويمات عمل بعد",
-          message: "أضف تقويمًا بساعات عمله الأسبوعية وحدّد أحدها تقويمًا افتراضيًا، ثم أدخل عطلاته وأيام العمل التعويضية."
+          message: "أضف تقويمًا عندما ينبغي أن تحسب تواريخ الاستحقاق، مثل مهل الموافقة، وقت العمل فقط. أدخل ساعاته الأسبوعية وحدّد أحدها تقويمًا افتراضيًا، ثم أدخل عطلاته وأيام العمل التعويضية."
         }
       },
       needs_maintenance: {
@@ -5328,7 +5357,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_work_calendar_exception: {
     label: "عطلة أو يوم عمل بديل",
     pluralLabel: "العطلات وأيام العمل البديلة",
-    description: "استثناءات مؤرّخة لتقويم العمل: العطلات الرسمية وأيام العمل التعويضية وأيام الإغلاق. يحمل يوم العمل فترات عمله كاملة.",
+    description: "أيام تختلف عن الساعات الأسبوعية: العطلات الرسمية وأيام العمل التعويضية وأيام الإغلاق. تؤثر في تواريخ الاستحقاق المحسوبة بتقويم العمل الخاص بها.",
     fields: {
       id: {
         label: "المعرّف"
@@ -5369,7 +5398,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_knowledge_sync_state: {
     label: "حالة مزامنة المعرفة",
     pluralLabel: "حالات مزامنة المعرفة",
-    description: "صف واحد لكل مصدر معرفة: آخر بناء له، ومزامنات السجلات التي فشلت ولم تُصلَح بعد. تكتبه خدمة المعرفة فقط.",
+    description: "هل فُهرس كل مصدر معرفة وهل سجلاته متزامنة. يكتبه النظام وهو للعرض فقط. ما لم تتم مزامنته قد يغيب عن إجابات الذكاء الاصطناعي.",
     fields: {
       id: {
         label: "مفتاح المصدر",
@@ -5485,12 +5514,21 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "تاريخ التحديث"
       }
+    },
+    _views: {
+      all_sources: {
+        label: "الكل",
+        emptyState: {
+          title: "لا يوجد مصدر معرفة مفهرس بعد",
+          message: "يظهر صف عندما يفهرس النظام مصدر معرفة لأول مرة. راجع هذه الصفحة عندما تغفل إجابات الذكاء الاصطناعي محتوى تغيّر للتو."
+        }
+      }
     }
   },
   sys_search_term: {
     label: "مصطلح البحث",
     pluralLabel: "مصطلحات البحث",
-    description: "كلمات يضيفها المسؤول إلى البحث: كلمات مخصصة تبقى كاملة عند تقطيع السؤال، وكلمات توقف تُحذف منه. مجموعة واحدة للنشر بأكمله، فوق كلمات المنصة.",
+    description: "مصطلحاتكم الخاصة للبحث في المعرفة: كلمات تبقى كاملة وكلمات يجري تجاهلها. قائمة واحدة للنظام كله، وتؤثر في بحث الجميع في المعرفة وفي إجابات الذكاء الاصطناعي.",
     fields: {
       id: {
         label: "المعرّف"
@@ -5531,6 +5569,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "ملاحظة",
         help: "سبب إضافة المصطلح، للمسؤول التالي."
+      }
+    },
+    _views: {
+      all_terms: {
+        label: "الكل",
+        emptyState: {
+          title: "لا توجد مصطلحات بحث بعد",
+          message: "معظم المؤسسات لا تحتاج إلى أي منها. أضف مصطلحًا عندما يقطّع البحث في المعرفة أحد مصطلحاتكم فلا يجد ما ينبغي أن يجده."
+        }
       }
     },
     _actions: {

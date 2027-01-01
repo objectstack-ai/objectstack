@@ -16,9 +16,9 @@
  *
  * The two operators that take no value are TYPED by the field catalog
  * (objectui#11894): on a boolean field they are "is true" / "is false" and
- * compile to the bare subject and its negation, as they always did; on any
- * other declared field they are "is not empty" / "is empty" and compile to a
- * null-or-empty check — see {@link compileRow}.
+ * compile to the bare subject and `S != true`, which an unanswered box
+ * satisfies too; on any other declared field they are "is not empty" / "is
+ * empty" and compile to a null-or-empty check — see {@link compileRow}.
  */
 
 import * as React from 'react';
@@ -38,9 +38,10 @@ import type { CelLintIssue } from '../celAuthoring.js';
 import { useServerHoldAt } from '../draftVerdict.js';
 import { t, tFormat, useMetadataLocale } from '../i18n.js';
 import { OptionLiteralNotice, OptionValueSelect, choiceOptionsOf, optionLiteralVerdict, type ChoiceOption, type OptionLiteralVerdict } from './OptionValueField.js';
+import { InspectorComboField } from './InspectorComboField.js';
 import { listMembershipCel, listSubjectOperators, readListMembership } from './cel-list-membership.js';
 
-type Op = '==' | '!=' | '>' | '<' | '>=' | '<=' | 'truthy' | 'falsy' | 'contains' | 'notContains';
+type Op = '==' | '!=' | '>' | '<' | '>=' | '<=' | 'truthy' | 'falsy' | 'contains' | 'notContains' | 'becomes' | 'changed';
 
 /** The quote character a string literal was authored with. Remembered per row
  *  so the builder re-emits the author's own spelling instead of normalising it
@@ -53,8 +54,16 @@ type Quote = '"' | "'";
  * on every row the author builds or edits on a catalog field, and on a stored
  * row written in that shape. A stored comparison written without one keeps
  * its spelling until the author edits that row (the {@link Quote} rule).
+ *
+ * On a change row (`becomes` / `changed`) `guard` is the `previous == null`
+ * test beside the read of the prior value — see {@link changeCel}.
+ *
+ * `bang` is set on a row read from a stored `!S`. On a boolean subject the
+ * builder writes "is false" as `S != true` (objectstack#47547), and a stored
+ * `!S`, which faults on an empty value, keeps its spelling until the author
+ * edits that row (the {@link Quote} rule again).
  */
-interface Row { subject: string; op: Op; value: string; quote?: Quote; guard?: boolean }
+interface Row { subject: string; op: Op; value: string; quote?: Quote; guard?: boolean; bang?: boolean }
 
 type OpChoice = { value: Op; labelKey: string } | { value: Op; symbol: string };
 
@@ -94,7 +103,8 @@ const NOTHING_DECLARED: SubjectValueOf = () => undefined;
  * / `falsy` whatever the subject, so a row keeps its operator when its subject
  * changes and only the wording and the emitted CEL follow the new subject.
  *
- * - `boolean` — "is true" / "is false", compiled to the bare subject and `!`.
+ * - `boolean` — "is true" / "is false", compiled to the bare subject and
+ *   `S != true`.
  * - `emptiable` — every other declared field: "is not empty" / "is empty".
  * - `undeclared` — a subject the catalog does not type (a context subject, a
  *   flow variable, a field whose catalog row carries no type): the wording it
@@ -150,6 +160,31 @@ function opChoicesFor(declared: SubjectValue | undefined, listOps?: readonly str
   ];
 }
 
+/**
+ * The operators that compare a field with its value before the write
+ * (objectstack#47367), after every other one. Offered only where the mount
+ * declares {@link ConditionSubjectVocabulary.offersChange}. A list takes
+ * `changed` alone: "becomes" compares with one scalar, which CEL answers as a
+ * constant on a list.
+ */
+const BECOMES_CHOICE: OpChoice = { value: 'becomes', labelKey: 'engine.inspector.condition.op.becomes' };
+const CHANGED_CHOICE: OpChoice = { value: 'changed', labelKey: 'engine.inspector.condition.op.changed' };
+
+/** The change operators a subject takes; empty for a subject that has no prior value. */
+type ChangeOpsOf = (subject: string) => ReadonlyArray<OpChoice>;
+const NO_CHANGE_OPS: ChangeOpsOf = () => [];
+
+/** The values "becomes" picks from on a boolean field, worded as its own two operators. */
+const BOOLEAN_CHOICES: ReadonlyArray<{ value: string; labelKey: string }> = [
+  { value: 'true', labelKey: VALUELESS_OP_KEYS.boolean.truthy },
+  { value: 'false', labelKey: VALUELESS_OP_KEYS.boolean.falsy },
+];
+
+/** `status` or `record.status` → `previous.status`, the same field before the write. */
+function previousOf(subject: string): string {
+  return `previous.${subject.replace(/^record\./, '')}`;
+}
+
 /** One entry of the field catalog the builder reads its subjects from. */
 interface CatalogField {
   name: string;
@@ -201,7 +236,7 @@ function choiceSubjectOptions(
 }
 
 /** The operators whose value is compared with what the row holds. */
-const OPTION_COMPARE_OPS: ReadonlySet<Op> = new Set<Op>(['==', '!=', 'contains', 'notContains']);
+const OPTION_COMPARE_OPS: ReadonlySet<Op> = new Set<Op>(['==', '!=', 'contains', 'notContains', 'becomes']);
 
 /**
  * What a row's literal is against its choice subject's options: `undefined`
@@ -394,6 +429,13 @@ export interface ConditionSubjectVocabulary {
    * recall from help text. Defaults to `false`.
    */
   includePrevious?: boolean;
+  /**
+   * Offer "becomes" and "changed" on each catalog field (objectstack#47367):
+   * the site runs on an update, so `previous` holds the row before it. A site
+   * that also runs on a create may declare it too — see {@link changeCel}.
+   * Defaults to `false`.
+   */
+  offersChange?: boolean;
   /**
    * Replace the context subjects. Defaults to {@link CONTEXT_SUBJECTS}. A
    * flattened site passes its own list rather than inheriting `record.id`,
@@ -788,14 +830,48 @@ function emptyCheckClauses(subject: string, arm: EmptyOperatorArm, empty: boolea
   return [nullClause];
 }
 
+/**
+ * A change row's CEL (objectstack#47367). With `S` the field and `P` its prior
+ * value:
+ *
+ * - `becomes` — `S == V && (previous == null || P != V)`
+ * - `changed` — `previous == null || S != P`; on a field that can be empty in
+ *   two ways (null, and `''` or an empty list) also not empty on both sides,
+ *   as a form writes `''` over null when a text is typed and cleared again
+ *
+ * On a create `previous` is null and a member read of it faults, so the guard
+ * keeps the condition evaluable when the trigger is, or later becomes, "created
+ * or updated"; a new record then counts as changed. A stored row written
+ * without the guard, the documented spelling for an update, keeps it off.
+ */
+function changeCel(r: Row, value: string, declared: SubjectValue | undefined): { cel: string; compound: boolean } {
+  const prior = previousOf(r.subject);
+  if (r.op === 'changed') {
+    const differs = `${r.subject} != ${prior}`;
+    if (!r.guard) return { cel: differs, compound: false };
+    const emptyNow = declared && declared !== 'boolean' ? emptyCheckClauses(r.subject, declared, true) : [];
+    if (emptyNow.length < 2) return { cel: `previous == null || ${differs}`, compound: true };
+    const emptyBefore = emptyCheckClauses(prior, declared as EmptyOperatorArm, true);
+    const bothEmpty = `(${emptyNow.join(' || ')}) && (${emptyBefore.join(' || ')})`;
+    return { cel: `previous == null || (${differs} && !(${bothEmpty}))`, compound: true };
+  }
+  const was = `${prior} != ${value}`;
+  return { cel: `${r.subject} == ${value} && ${r.guard ? `(previous == null || ${was})` : was}`, compound: true };
+}
+
 /** One row's CEL, and whether it is more than one clause — such a row is
  *  parenthesised when it is joined with others. */
 function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf = NO_CHOICE_SUBJECTS): { cel: string; compound: boolean } {
   if (r.op === 'truthy' || r.op === 'falsy') {
     const declared = valueOf(r.subject);
-    // A boolean compiles as it always did, and so does an undeclared subject:
-    // nothing here says which check it needs, and a guessed one is worse than
-    // the form the author can read in the compiled line below the rows.
+    // objectstack#47547 — "is false" is "not true": a box nobody answered holds
+    // `null`, on which `!S` faults and `S == false` is false.
+    if (declared === 'boolean' && r.op === 'falsy' && !r.bang) {
+      return { cel: `${r.subject} != true`, compound: false };
+    }
+    // An undeclared subject compiles to the bare form: nothing here says which
+    // check it needs, and a guessed one is worse than the form the author can
+    // read in the compiled line below the rows.
     if (declared === undefined || declared === 'boolean') {
       return { cel: r.op === 'truthy' ? r.subject : `!${r.subject}`, compound: false };
     }
@@ -812,6 +888,7 @@ function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf 
     // rows write too; null-safe, as CEL's `in` faults on a `null` list.
     return { cel: listMembershipCel(r.subject, fmtRowValue(r, optionsOf), r.op === 'contains'), compound: true };
   }
+  if (r.op === 'becomes' || r.op === 'changed') return changeCel(r, fmtRowValue(r, optionsOf), valueOf(r.subject));
   const cmp =`${r.subject} ${r.op} ${fmtRowValue(r, optionsOf)}`;
   // objectstack#27513 — an ordering comparison on a field faults on a `null`
   // value and the server refuses it at publish; behind `!= null` it is well
@@ -822,15 +899,19 @@ function compileRow(r: Row, valueOf: SubjectValueOf, optionsOf: ChoiceOptionsOf 
 }
 
 /**
- * Whether the author's row compiles behind the null guard (objectstack#27513):
- * an ordering comparison whose subject names a catalog field. ⛔ Not whether
- * the field may be null — that is the server's verdict to give, and the guard
- * is well typed on a field that can never be null too. A context subject
- * (`user.id`) or a flow variable is not a catalog field and is left as it is.
+ * The row as an edit leaves it: written the way the builder writes a new one.
+ *
+ * A stored `!S` spelling is dropped (objectstack#47547). `guard` says whether
+ * the row compiles behind the null guard (objectstack#27513): an ordering
+ * comparison whose subject names a catalog field. ⛔ Not whether the field may
+ * be null — that is the server's verdict to give, and the guard is well typed
+ * on a field that can never be null too. A context subject (`user.id`) or a
+ * flow variable is not a catalog field and is left as it is. A change row is
+ * always guarded ({@link changeCel}).
  */
-function withGuard(r: Row, fieldSubjects: ReadonlySet<string>): Row {
-  const guard = ORDERING_OPS.has(r.op) && fieldSubjects.has(r.subject);
-  return r.guard === guard ? r : { ...r, guard };
+function asEdited(r: Row, fieldSubjects: ReadonlySet<string>): Row {
+  const guard = r.op === 'becomes' || r.op === 'changed' || (ORDERING_OPS.has(r.op) && fieldSubjects.has(r.subject));
+  return r.guard === guard && !r.bang ? r : { ...r, guard, bang: undefined };
 }
 
 /** Compile rows → CEL. Rows without a subject are skipped (in-progress). */
@@ -945,19 +1026,46 @@ function parseMembership(text: string): Row | null {
   return compileRow(row, NOTHING_DECLARED).cel === text ? row : null;
 }
 
+/**
+ * Read `text` back as a change row (objectstack#47367), guarded or not, or
+ * `null`. Only for a subject the mount offers the operator on: elsewhere the
+ * same text keeps opening as the rows it always did.
+ */
+function parseChange(text: string, valueOf: SubjectValueOf, changeOpsOf: ChangeOpsOf): Row | null {
+  const offered = (subject: string, op: Op) => changeOpsOf(subject).some((o) => o.value === op);
+  const changed = /^(previous == null \|\| \(?)?([a-zA-Z_][\w.]*) != previous\.\w+/.exec(text);
+  if (changed) {
+    const row: Row = { subject: changed[2], op: 'changed', value: '', guard: !!changed[1] };
+    return offered(row.subject, 'changed') && compileRow(row, valueOf).cel === text ? row : null;
+  }
+  const guarded = /^([a-zA-Z_][\w.]*) == (.+?) && \(previous == null \|\| (previous\.\w+) != (.+)\)$/.exec(text);
+  const becomes = guarded ?? /^([a-zA-Z_][\w.]*) == (.+?) && (previous\.\w+) != (.+)$/.exec(text);
+  if (!becomes) return null;
+  const [, subject, value, prior, priorValue] = becomes;
+  if (prior !== previousOf(subject) || value !== priorValue || !offered(subject, 'becomes')) return null;
+  const v = unfmtValue(value);
+  return { subject, op: 'becomes', value: v.value, quote: v.quote, guard: guarded !== null };
+}
+
 /** Read one AND/OR term back as a row, or `null` when it is not a row's shape. */
-function parseTerm(p: string, valueOf: SubjectValueOf): Row | null {
+function parseTerm(p: string, valueOf: SubjectValueOf, changeOpsOf: ChangeOpsOf): Row | null {
   const group = enclosedGroup(p);
-  if (group !== null) return parseEmptyCheck(group, valueOf) ?? parseGuardedCompare(group) ?? parseMembership(group);
+  if (group !== null) {
+    return parseEmptyCheck(group, valueOf) ?? parseGuardedCompare(group) ?? parseMembership(group) ?? parseChange(group, valueOf, changeOpsOf);
+  }
+  const change = parseChange(p, valueOf, changeOpsOf);
+  if (change) return change;
   const check = parseEmptyCheck(p, valueOf);
   if (check) return check;
   const cmp = /^([a-zA-Z_][\w.]*)\s*(==|!=|>=|<=|>|<)\s*(.+)$/.exec(p);
   if (cmp) {
+    // objectstack#47547 — "is false" on a boolean field, in the builder's spelling.
+    if (cmp[2] === '!=' && cmp[3] === 'true' && valueOf(cmp[1]) === 'boolean') return { subject: cmp[1], op: 'falsy', value: '' };
     const v = unfmtValue(cmp[3]);
     return { subject: cmp[1], op: cmp[2] as Op, value: v.value, quote: v.quote };
   }
   const neg = /^!\s*([a-zA-Z_][\w.]*)$/.exec(p);
-  if (neg) return { subject: neg[1], op: 'falsy', value: '' };
+  if (neg) return { subject: neg[1], op: 'falsy', value: '', bang: true };
   const truthy = /^([a-zA-Z_][\w.]*)$/.exec(p);
   if (truthy) return { subject: truthy[1], op: 'truthy', value: '' };
   return null; // unrecognised term
@@ -967,18 +1075,19 @@ function parseTerm(p: string, valueOf: SubjectValueOf): Row | null {
 function parse(
   expr: string,
   valueOf: SubjectValueOf = NOTHING_DECLARED,
+  changeOpsOf: ChangeOpsOf = NO_CHANGE_OPS,
 ): { rows: Row[]; join: '&&' | '||' } | null {
   const s = norm(expr);
   if (!s) return { rows: [], join: '&&' };
   // A lone row whose check is several clauses compiles without parentheses,
   // so the whole text is tried as that one row before it is split.
-  const whole = parseEmptyCheck(s, valueOf) ?? parseGuardedCompare(s) ?? parseMembership(s);
+  const whole = parseEmptyCheck(s, valueOf) ?? parseGuardedCompare(s) ?? parseMembership(s) ?? parseChange(s, valueOf, changeOpsOf);
   if (whole) return { rows: [whole], join: '&&' };
   const split = splitTopLevel(s);
   if (!split) return null;
   const rows: Row[] = [];
   for (const p of split.parts) {
-    const row = parseTerm(p, valueOf);
+    const row = parseTerm(p, valueOf, changeOpsOf);
     if (!row) return null;
     rows.push(row);
   }
@@ -1002,9 +1111,11 @@ function initFrom(
   valueOf: SubjectValueOf,
   listOpsOf: ListOpsOf = NO_LIST_SUBJECTS,
   optionsOf: ChoiceOptionsOf = NO_CHOICE_SUBJECTS,
+  changeOpsOf: ChangeOpsOf = NO_CHANGE_OPS,
 ): { rows: Row[]; join: '&&' | '||'; raw: boolean } {
-  const p = parse(value || '', valueOf);
-  const offered = (r: Row) => opChoicesFor(valueOf(r.subject), listOpsOf(r.subject)).some((o) => o.value === r.op);
+  const p = parse(value || '', valueOf, changeOpsOf);
+  const offered = (r: Row) =>
+    [...opChoicesFor(valueOf(r.subject), listOpsOf(r.subject)), ...changeOpsOf(r.subject)].some((o) => o.value === r.op);
   if (p && p.rows.every(offered) && norm(compile(p.rows, p.join, valueOf, optionsOf)) === norm(value || '')) {
     return { rows: p.rows, join: p.join, raw: false };
   }
@@ -1119,6 +1230,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
   const fields = fieldsProp ?? hookFields;
   const fieldPrefix = subjects?.fieldPrefix ?? 'record.';
   const includePrevious = subjects?.includePrevious ?? false;
+  const offersChange = subjects?.offersChange ?? false;
   const contextSubjects = subjects?.context ?? CONTEXT_SUBJECTS;
   /**
    * The scope roots THIS mount offers — read once, because two controls answer
@@ -1134,7 +1246,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     const visible = fields.filter((f) => !f.hidden);
     // With `labelSubjects`, a field reads by its label, its spelling beside it.
     const named = (spelling: string, label: string | undefined) =>
-      labelSubjects && label ? { value: spelling, label, hint: spelling } : { value: spelling, label: spelling, hint: undefined };
+      ({ value: spelling, label: labelSubjects && label ? label : spelling });
     // A label that only repeats the field's name is no label: the object-field
     // catalog (`useObjectFields`) fills an unlabelled field's label with its
     // name, and such a field reads as its spelling alone.
@@ -1145,7 +1257,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     // reads as the head of the group rather than as one more field.
     const previousOpts = includePrevious
       ? [
-          { value: 'previous', label: 'previous', hint: undefined },
+          { value: 'previous', label: 'previous' },
           ...visible.map((f) => {
             const label = labelOf(f);
             return named(
@@ -1155,7 +1267,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           }),
         ]
       : [];
-    const contextOpts = contextSubjects.map((c) => ({ value: c.value, label: c.label ?? c.value, hint: undefined }));
+    const contextOpts = contextSubjects.map((c) => ({ value: c.value, label: c.label ?? c.value }));
     return [...fieldOpts, ...previousOpts, ...contextOpts];
   }, [fields, fieldPrefix, includePrevious, contextSubjects, locale, labelSubjects]);
   // The raw-expression editor's CEL assists (#1582): field-existence lint +
@@ -1189,8 +1301,25 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
   );
   /** objectstack#39456 — a picked option compiles as the string it is. */
   const optionsOf: ChoiceOptionsOf = (subject) => choiceOptions.get(subject);
+  /**
+   * objectstack#47367 — the change operators each catalog field takes, under
+   * the bare spelling and `record.`, which name one value. Not a formula: its
+   * value before the write is computed, not stored.
+   */
+  const changeOps = React.useMemo(() => {
+    const out = new Map<string, ReadonlyArray<OpChoice>>();
+    if (!offersChange) return out;
+    for (const f of fields) {
+      if (f.type === 'formula') continue;
+      const ops = listSubjectOperators(f) ? [CHANGED_CHOICE] : [BECOMES_CHOICE, CHANGED_CHOICE];
+      out.set(`${fieldPrefix}${f.name}`, ops);
+      out.set(`record.${f.name}`, ops);
+    }
+    return out;
+  }, [fields, fieldPrefix, offersChange]);
+  const changeOpsOf: ChangeOpsOf = (subject) => changeOps.get(subject) ?? [];
   /** The operators the row's subject is offered. */
-  const opsFor = (subject: string) => opChoicesFor(valueOf(subject), listOpsOf(subject));
+  const opsFor = (subject: string) => [...opChoicesFor(valueOf(subject), listOpsOf(subject)), ...changeOpsOf(subject)];
   /**
    * A row whose new subject is not offered its operator takes the subject's
    * first one (objectstack#36167): a list subject is never left on `==`, and a
@@ -1199,6 +1328,18 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
   const withOfferedOp = (r: Row): Row => {
     const ops = opsFor(r.subject);
     return ops.some((o) => o.value === r.op) ? r : { ...r, op: ops[0].value };
+  };
+  /**
+   * The row after its subject is picked. A NEW row on a single choice field
+   * starts on "becomes" where that is offered: "equals" is true again at every
+   * later edit of the record (objectstack#47367). Any row that already had a
+   * subject keeps its operator.
+   */
+  const withSubject = (r: Row, subject: string): Row => {
+    const next = { ...r, subject };
+    const startsOnBecomes =
+      !r.subject && r.op === '==' && choiceOptions.has(subject) && changeOpsOf(subject).includes(BECOMES_CHOICE);
+    return startsOnBecomes ? { ...next, op: 'becomes' } : withOfferedOp(next);
   };
   /** Every subject spelling that names a catalog field, hidden and untyped
    *  ones included — what an ordering row is guarded on (objectstack#27513). */
@@ -1210,19 +1351,24 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     }
     return out;
   }, [fields, fieldPrefix, includePrevious]);
-  const declaredKey = [...subjectValues].map(([s, v]) => `${s}=${v}`).sort().join('|');
+  const declaredKey = [
+    ...[...subjectValues].map(([s, v]) => `${s}=${v}`),
+    ...[...changeOps].map(([s, ops]) => `${s}~${ops.map((o) => o.value).join(',')}`),
+  ].sort().join('|');
   // Held in a ref so the effects below read this render's catalog without
   // listing a function that is new every render.
   const valueOfRef = React.useRef(valueOf);
   const listOpsOfRef = React.useRef(listOpsOf);
   const optionsOfRef = React.useRef(optionsOf);
+  const changeOpsOfRef = React.useRef(changeOpsOf);
   React.useEffect(() => {
     valueOfRef.current = valueOf;
     listOpsOfRef.current = listOpsOf;
     optionsOfRef.current = optionsOf;
+    changeOpsOfRef.current = changeOpsOf;
   });
 
-  const init = React.useMemo(() => initFrom(value, valueOf, listOpsOf, optionsOf), []); // first mount only
+  const init = React.useMemo(() => initFrom(value, valueOf, listOpsOf, optionsOf, changeOpsOf), []); // first mount only
   const [rows, setRowsState] = React.useState<Row[]>(init.rows);
   const [join, setJoin] = React.useState<'&&' | '||'>(init.join);
   const [raw, setRaw] = React.useState<boolean>(init.raw);
@@ -1237,7 +1383,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     if (v === lastEmitted.current) return;
     lastEmitted.current = v;
     editedSinceRead.current = false;
-    const next = initFrom(v, valueOfRef.current, listOpsOfRef.current, optionsOfRef.current);
+    const next = initFrom(v, valueOfRef.current, listOpsOfRef.current, optionsOfRef.current, changeOpsOfRef.current);
     setRowsState(next.rows);
     setJoin(next.join);
     setRaw(next.raw);
@@ -1257,7 +1403,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     if (readDeclaredKey.current === declaredKey) return;
     readDeclaredKey.current = declaredKey;
     if (editedSinceRead.current) return;
-    const next = initFrom(lastEmitted.current, valueOfRef.current, listOpsOfRef.current, optionsOfRef.current);
+    const next = initFrom(lastEmitted.current, valueOfRef.current, listOpsOfRef.current, optionsOfRef.current, changeOpsOfRef.current);
     setRowsState(next.rows);
     setJoin(next.join);
     setRaw(next.raw);
@@ -1273,7 +1419,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     // A row this edit built or changed is a new object; it compiles as the
     // builder writes it (objectstack#27513). The rows it left alone keep
     // their spelling.
-    const settled = nextRows.map((r) => (rows.includes(r) ? r : withGuard(r, fieldSubjects)));
+    const settled = nextRows.map((r) => (rows.includes(r) ? r : asEdited(r, fieldSubjects)));
     setRowsState(settled);
     setJoin(nextJoin);
     emit(settled, nextJoin);
@@ -1331,7 +1477,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
         <div className="flex items-center justify-between">
           {label ? <Label className="text-xs text-muted-foreground">{label}</Label> : <span />}
           <button type="button" disabled={disabled}
-            onClick={() => { const n = initFrom(value, valueOf, listOpsOf, optionsOf); if (!value || !n.raw) { editedSinceRead.current = false; setRowsState(n.rows); setJoin(n.join); setRaw(false); } }}
+            onClick={() => { const n = initFrom(value, valueOf, listOpsOf, optionsOf, changeOpsOf); if (!value || !n.raw) { editedSinceRead.current = false; setRowsState(n.rows); setJoin(n.join); setRaw(false); } }}
             className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50">
             <ListFilter className="h-3 w-3" /> {tLocal('engine.inspector.condition.builder')}
           </button>
@@ -1370,7 +1516,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           verdictPath={verdictPath}
           t={tLocal}
         />
-        {value && !parse(value, valueOf) && (
+        {value && !parse(value, valueOf, changeOpsOf) && (
           <div className="text-[10px] text-muted-foreground/70">{tLocal('engine.condition.advancedHint')}</div>
         )}
       </div>
@@ -1395,6 +1541,9 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
             const setValue = (v: string) => update(rows.map((x, j) => j === i ? { ...x, value: v } : x));
             const options = choiceOptions.get(r.subject);
             const verdict = rowLiteralVerdict(r, options);
+            const picked = r.op === 'becomes' && valueOf(r.subject) === 'boolean'
+              ? BOOLEAN_CHOICES.map((c) => ({ value: c.value, label: tLocal(c.labelKey) }))
+              : options;
             return (
             <div key={i} className="space-y-1 rounded-md border border-border p-1.5">
               {i > 0 && (
@@ -1410,20 +1559,29 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
               )}
               <div className="flex items-center gap-1">
                 <div className="min-w-0 flex-1">
-                  <Select value={r.subject} onValueChange={(v) => update(rows.map((x, j) => j === i ? withOfferedOp({ ...x, subject: v }) : x))} disabled={disabled}>
-                    <SelectTrigger className="h-7 text-xs"><SelectValue placeholder={tLocal('engine.inspector.condition.subjectPlaceholder')} /></SelectTrigger>
-                    <SelectContent>
-                      {subjectOptions.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                          {o.hint && <span className="ms-1.5 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
-                        </SelectItem>
-                      ))}
-                      {r.subject && !subjectOptions.some((o) => o.value === r.subject) && (
-                        <SelectItem value={r.subject}>{r.subject}</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
+                  {/* The search box takes the focus while the list is open, so
+                      typed text filters the list and never reaches the value
+                      box beside it. Only a listed subject may be picked. */}
+                  <InspectorComboField
+                    ariaLabel={tLocal('engine.inspector.condition.subjectPlaceholder')}
+                    placeholder={tLocal('engine.inspector.condition.subjectPlaceholder')}
+                    searchPlaceholder={tLocal('engine.form.searchFields')}
+                    value={r.subject}
+                    onCommit={(v) => {
+                      // The current subject picked again is no edit: an update would re-spell a stored comparison.
+                      if (v !== r.subject) update(rows.map((x, j) => j === i ? withSubject(x, v) : x));
+                    }}
+                    options={
+                      // A stored subject the mount does not list stays on the list as it is spelled.
+                      r.subject && !subjectOptions.some((o) => o.value === r.subject)
+                        ? [...subjectOptions, { value: r.subject, label: r.subject }]
+                        : subjectOptions
+                    }
+                    allowCustom={false}
+                    valueOnTrigger
+                    disabled={disabled}
+                    className="h-7 text-xs [&_.font-mono]:[unicode-bidi:isolate]"
+                  />
                 </div>
                 <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" disabled={disabled} aria-label={tLocal('engine.inspector.condition.remove')}
                   onClick={() => update(rows.filter((_, j) => j !== i))}>
@@ -1439,7 +1597,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                     </SelectContent>
                   </Select>
                 </div>
-                {r.op !== 'truthy' && r.op !== 'falsy' && (options ? (
+                {r.op !== 'truthy' && r.op !== 'falsy' && r.op !== 'changed' && (picked ? (
                   // objectstack#39405 — a choice subject's options by label,
                   // storing the value, the code beside each label. A stored
                   // value none of them carries stays visible as its own item
@@ -1448,7 +1606,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                   <div className="min-w-0 flex-1">
                     <OptionValueSelect
                       value={r.value}
-                      options={options}
+                      options={picked}
                       onChange={setValue}
                       disabled={disabled}
                       className="h-7 text-xs"

@@ -55,6 +55,10 @@
  * | 10 | `writeObjectDefaultVisibility` (Setup) | `'object_extension'` | **true** on the carried-over draft | no — `force`; the published row's save changes one key and drops no field | n/a | n/a |
  * | 11 | unmanaged package import (`writeFace: 'package-unmanaged-import'`) | every item | no | no — it writes a package that held no row when it began | n/a | n/a |
  *
+ * The `unique_over_duplicates` finding is asked of a forced save too, and of
+ * none that states `carriesDefinitionOver`: rows 5, 6, 9, 10 and 11 state it,
+ * so none of them is refused for a rule the writer did not author.
+ *
  * Rows 1-3, 6 and 8 are pinned below. Rows 4, 5 and 7 are eliminated by a
  * constant in the call itself (a literal `type`, or `force: true`), which is
  * why they are argued rather than pinned: there is no runtime state that could

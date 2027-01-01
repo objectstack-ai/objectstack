@@ -18,7 +18,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_request: {
     label: "Solicitud de aprobación",
     pluralLabel: "Solicitudes de aprobación",
-    description: "Instancia activa de aprobación registrada por envío",
+    description: "Todas las aprobaciones enviadas: quién las envió, en qué paso están y a quién esperan. Las crean los flujos de aprobación.",
     fields: {
       id: {
         label: "ID de solicitud"
@@ -145,7 +145,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_requests: {
-        label: "Todas"
+        label: "Todas",
+        emptyState: {
+          title: "Aún no hay solicitudes de aprobación",
+          message: "Las solicitudes aparecen cuando alguien envía un registro que requiere aprobación. Ven aquí cuando una aprobación esté parada y necesites saber a quién espera."
+        }
       },
       my_pending: {
         label: "Aprobaciones pendientes",
@@ -263,7 +267,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   },
   sys_approval_action: {
     label: "Acción de aprobación",
-    pluralLabel: "Acciones de aprobación",
+    pluralLabel: "Historial de aprobaciones",
     description: "Registro de auditoría append-only para acciones de aprobación",
     fields: {
       id: {
@@ -328,7 +332,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       acted_as_label: {
         label: "En nombre de",
-        help: "El turno en calidad del cual se realizó esta acción, para mostrar: el nombre de la persona que designa, o su dirección cuando no designa a ninguna persona"
+        help: "En nombre de quién se realizó esta acción, para mostrar: el nombre de la persona que designa el turno, o su dirección cuando no designa a ninguna. Vacío cuando la persona actuó por sí misma."
       },
       comment: {
         label: "Comentario"
@@ -421,7 +425,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Activas",
         emptyState: {
           title: "No hay delegaciones",
-          message: "Declara una delegación por ausencia para que las aprobaciones vayan a un suplente mientras estás fuera."
+          message: "Cada persona configura la suya antes de ausentarse; un administrador no puede hacerlo por ella. Ven aquí para ver a quién van las aprobaciones de cada persona."
         }
       },
       mine: {

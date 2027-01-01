@@ -47,6 +47,7 @@ import {
 // [#25522 cut 1] The validation-message localisation helpers; the methods of the
 // same names below hand each body the members it reads (`ValidationMessageHost`).
 import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext } from './engine-validation-messages.js';
+import { isDatasourceConnecting } from './connecting-datasources.js';
 // [#25522 cut 2] The datasource-routing bodies; the methods of the same names
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
@@ -2162,13 +2163,13 @@ export class ObjectQL implements IObjectQLEngine {
    * The policy function reads the body's own `engines.protocol` (the manifest
    * half of a package body carries it; every `os build` stamps it). A body
    * with NO declared range is, at this door, a manifest a plugin built in code
-   * (`manifest.register({ … })` in its `init`), not data at rest: it has an
-   * author, and it meets the registry's refusals exactly as before — nothing
-   * is replayed for it. That keeps the registry's own refusals the authority
-   * for code-registered metadata while an installed body converts under the
-   * same versioned window every artifact door opens, decided by the same
-   * function (`applyArtifactForwardConversions`, `@objectstack/metadata-core`),
-   * never by a second table.
+   * (`manifest.register({ … })`): it has an author and meets the registry's
+   * refusals, nothing is replayed for it. An installed body converts under the
+   * window every artifact door opens, by the same function
+   * (`applyArtifactForwardConversions`, `@objectstack/metadata-core`). An app
+   * of several packages whose wrapper declares none (as the marketplace serves
+   * it) is asked per `packages[i].manifest`: each converts under its OWN range,
+   * and one that declares none is not converted, as on its own.
    *
    * Idempotent: a body an artifact door already converted comes back by
    * reference with no notice, so the two doors never print one conversion
@@ -2955,34 +2956,31 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#28001] `IObjectQLEngine.getCascadeDeleteObjects`: the objects a delete
    * of a record of `object` can cascade into, which the metadata read serves
-   * beside the object as `cascadeDeleteObjects` so a delete confirmation can
-   * name them (ruling B on #28001: the client gets the list from the server,
-   * never from a second copy of the engine rule).
+   * beside the object so a delete confirmation can name them (ruling B on
+   * #28001: the client gets the list from the server, never from a second
+   * copy of the engine rule).
    *
-   * Read from the rule the delete runs: breadth-first through the relations
-   * whose resolved behaviour is `cascade` ({@link cascadeRelationBehavior},
-   * through the same scan {@link collectCascadeDeleteSet} makes at each
-   * depth), so a `master_detail` child is named by default and a lookup only
-   * when it declares `deleteBehavior: 'cascade'`. A child's own cascading
-   * children are named too, since the delete reaches them through it. Each
-   * object once, in the order the walk first reaches it; `object` itself only
-   * when a cascading relation leads back to it.
-   *
-   * It is object-level, and that is the whole of its disclosure: it reads the
-   * registry and no row, so it says what a delete MAY remove, never which
-   * records or how many. {@link inspectCascadeDelete} is the record-level
-   * reading, as SYSTEM, for the operator's command, and is not served.
-   *
-   * What it leaves out is what removes nothing: a `restrict` relation (it
-   * refuses the delete) and a `set_null` one (it clears the reference),
-   * as {@link inspectCascadeDelete} leaves them out.
-   *
-   * `undefined` when the registry does not hold `object`: the read then
-   * serves no key, rather than `[]`, which says nothing cascades.
+   * Breadth-first through the relations whose resolved `deleteBehavior` is
+   * `cascade` ({@link cascadeRelationBehavior}, through the same scan
+   * {@link collectCascadeDeleteSet} makes at each depth), each object once, in
+   * the order the walk first reaches it; `object` itself only when a cascading
+   * relation leads back to it. Object-level: it reads the registry and no row
+   * ({@link inspectCascadeDelete} is the record-level reading, not served).
+   * `undefined` when the registry does not hold `object`, never `[]`.
    */
   getCascadeDeleteObjects(object: string): string[] | undefined {
     // [#29986 codemod] The body moved to `engine-references-and-master-detail.ts` (see `ReferencesAndMasterDetailHost`).
     return ReferencesAndMasterDetailFacet.getCascadeDeleteObjects.call(referencesAndMasterDetailHost.of(this), object);
+  }
+
+  /**
+   * [#47369] `IObjectQLEngine.getClearedReferences`, whose docblock is the
+   * contract: the references a delete of a record of `object` clears, from the
+   * same rule. ⛔ It names FIELDS of other objects, which their field
+   * permissions can withhold: a door that serves it filters it first.
+   */
+  getClearedReferences(object: string): Array<{ object: string; field: string }> | undefined {
+    return ReferencesAndMasterDetailFacet.getClearedReferences.call(referencesAndMasterDetailHost.of(this), object);
   }
 
   /**
@@ -5372,6 +5370,7 @@ export class ObjectQL implements IObjectQLEngine {
         get drivers() { return readDrivers(); },
         get defaultDriver() { return readDefaultDriver(); },
         summaryBatchStore: this.summaryBatchStore,
+        openUnitOwner: (...a) => this.openUnitOwner(...a),
       };
       return execute.call(host, command, options);
   }
@@ -5404,11 +5403,11 @@ export class ObjectQL implements IObjectQLEngine {
    *   which THROWS {@link TransactionUnsupportedError} instead (#5696 point 1).
    * - On callback success the transaction is committed; on any thrown error
    *   it is rolled back and the original error is re-thrown.
-   * - The transaction covers ONE driver's connection — the default one — as
-   *   ADR-0119 D1 declared and this engine still provides (no two-phase
-   *   commit). What a write routed elsewhere gets is decided by
-   *   {@link enforceTransactionOrigin} (#5351 / #5696, 2026-08-06 ruling): a
-   *   BUSINESS write is refused with
+   * - The transaction covers ONE driver's connection, as ADR-0119 D1 declared
+   *   (no two-phase commit): the primary, or the declared datasource that
+   *   `datasourceMapping` keeps the objects in (`unitDatasourceOf`).
+   *   {@link enforceTransactionOrigin} decides what a write routed elsewhere
+   *   gets (#5351 / #5696, 2026-08-06 ruling): a BUSINESS write is refused with
    *   {@link CrossDatasourceTransactionWriteError}; an append-only SYSTEM
    *   LEDGER (`lifecycle.class` audit / telemetry / event) is carved out and
    *   executed OUTSIDE the transaction, so it survives a rollback — the orphan
@@ -5447,6 +5446,10 @@ export class ObjectQL implements IObjectQLEngine {
   private isClosedUnitHandle(handle: unknown): boolean {
     // [#29986 codemod] The body moved to `engine-transactions-section.ts`, its docblock with it (see `TransactionsSectionHost`).
     return TransactionsSectionFacet.isClosedUnitHandle.call(transactionsSectionHost.of(this), handle);
+  }
+
+  private openUnitOwner(handle: unknown): IDataDriver | undefined {
+    return TransactionsSectionFacet.openUnitOwner.call(transactionsSectionHost.of(this), handle);
   }
 
   private newTransactionScope(owner: IDataDriver): TransactionScope {
@@ -5802,10 +5805,8 @@ export class ObjectQL implements IObjectQLEngine {
       collectCascadeDeleteSet: (...a) => engine.collectCascadeDeleteSet(...a),
       count: (...a) => engine.count(...a),
       countReferencingRowsOutside: (...a) => engine.countReferencingRowsOutside(...a),
-      get defaultDriver() { return engine.defaultDriver; },
       delete: (...a) => engine.delete(...a),
       deleteRestrictedError: (...a) => engine.deleteRestrictedError(...a),
-      get drivers() { return engine.drivers; },
       fileReferenceCheckElevation: (...a) => engine.fileReferenceCheckElevation(...a),
       find: (...a) => engine.find(...a),
       getDriver: (...a) => engine.getDriver(...a),
@@ -5937,8 +5938,6 @@ export class ObjectQL implements IObjectQLEngine {
       get _defaultBodyRunner() { return engine._defaultBodyRunner; },
       set _defaultBodyRunner(v) { engine._defaultBodyRunner = v; },
       get _registry() { return engine._registry; },
-      get defaultDriver() { return engine.defaultDriver; },
-      get drivers() { return engine.drivers; },
       facade: engine,
       get functions() { return engine.functions; },
       get functionHolders() { return engine.functionHolders; },
@@ -6083,6 +6082,7 @@ export class ObjectQL implements IObjectQLEngine {
       set homeLocalizationResolver(v) { engine.homeLocalizationResolver = v; },
       get i18nService() { return engine.i18nService; },
       set i18nService(v) { engine.i18nService = v; },
+      isTenantColumnSetNull: (...a) => engine.isTenantColumnSetNull(...a),
       get logger() { return engine.logger; },
       masterDeclaredFields: (...a) => engine.masterDeclaredFields(...a),
       masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a),
@@ -6134,6 +6134,7 @@ export class ObjectQL implements IObjectQLEngine {
       get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; },
       getDriver: (...a) => engine.getDriver(...a),
+      isDatasourceConnecting: (name) => isDatasourceConnecting(engine, name),
       get logger() { return engine.logger; },
       get manifests() { return engine.manifests; },
       get relatedSchemaOf() { return engine.relatedSchemaOf; },
@@ -6201,7 +6202,6 @@ export class ObjectQL implements IObjectQLEngine {
     }));
     transactionsSectionHost.install((engine) => ({
       datasourceNameOf: (...a) => engine.datasourceNameOf(...a),
-      get defaultDriver() { return engine.defaultDriver; },
       get drivers() { return engine.drivers; }, facade: engine,
       newTransactionScope: (...a) => engine.newTransactionScope(...a),
       get openedUnits() { return engine.openedUnits; },

@@ -23,7 +23,7 @@ export const en: PlatformTranslationData = {
   settings: {
     mail: {
       title: 'Email Channel',
-      description: 'SMTP and transactional email provider configuration.',
+      description: "Which server or provider sends this system's email. Set it up so that invitations, password resets and notifications can go out. It affects the whole system.",
       groups: {
         provider: { title: 'Provider', description: 'Choose how this system sends outbound email.' },
         smtp: { title: 'SMTP' },
@@ -107,7 +107,7 @@ export const en: PlatformTranslationData = {
 
     company: {
       title: 'Company Information',
-      description: 'Legal entity identity — registered name, address, tax IDs, and primary contact.',
+      description: "Your company's legal name, registered address, tax IDs and main contact. Fill it in when you first set up, and update it when they change. It affects this organization only.",
       groups: {
         identity: { title: 'Identity' },
         address: { title: 'Registered address' },
@@ -136,13 +136,13 @@ export const en: PlatformTranslationData = {
 
     localization: {
       title: 'Language & Region',
-      description: 'Default timezone, language, country, currency, and fiscal year.',
+      description: "This organization's default time zone, language, country, currency and fiscal year. Check them when you first set up: dates and amounts follow them. It affects this organization only.",
       groups: {
         region: { title: 'Region' },
         finance: { title: 'Finance' },
       },
       keys: {
-        timezone: { label: 'Default timezone', help: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Accepts any IANA time zone name (e.g. Europe/Paris).' },
+        timezone: { label: 'Default timezone', help: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Search by city or by IANA time zone name (e.g. Europe/Paris).' },
         locale: { label: 'Default language', help: 'Sets the language for messages and how numbers and dates are formatted. Takes a BCP-47 language tag, e.g. en-US.' },
         default_country: {
           label: 'Default country',
@@ -156,7 +156,7 @@ export const en: PlatformTranslationData = {
 
     auth: {
       title: 'Sign-in Methods',
-      description: 'Sign-in, registration, and built-in auth feature controls.',
+      description: 'How people register and sign in, and the rules for passwords and sessions. Change it when you want to open up or tighten sign-in. It affects everyone in the whole system.',
       groups: {
         email_password: {
           title: 'Email and password',
@@ -271,7 +271,7 @@ export const en: PlatformTranslationData = {
 
     storage: {
       title: 'File Storage',
-      description: 'Backend used for attachments, exports, and user uploads.',
+      description: "Where attachments and other uploaded files are kept: on this server's own disk or in object storage. Decide before people start uploading. It affects the whole system.",
       groups: {
         adapter: { title: 'Backend', description: 'Choose where uploaded files are stored.' },
         local: { title: 'Local' },
@@ -311,8 +311,7 @@ export const en: PlatformTranslationData = {
 
     ai: {
       title: 'AI Model Service',
-      description:
-        'LLM provider, model and credentials used by the platform AI service.',
+      description: "Which provider, model and key the platform's AI uses. Set it up before you use AI features. It affects the whole system.",
       groups: {
         provider: { title: 'Providers',
           description: 'Turn on each provider whose models may be used. The default provider is always on.' },

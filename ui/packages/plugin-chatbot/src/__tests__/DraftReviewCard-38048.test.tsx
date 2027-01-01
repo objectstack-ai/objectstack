@@ -321,6 +321,18 @@ describe('objectstack#38983 — Publish on the card, pinned to the version the t
     expect(within(invoice).getByTestId('draft-review-publish')).toBeEnabled();
   });
 
+  it('goes back to Publish, with nothing said, when the person answers no to the host\'s question (objectstack#47493)', async () => {
+    const onPublishDraft = vi.fn(async () => ({ kind: 'cancelled' }) as const);
+    renderTurn([draftReviewPart(VERSIONED)], { onPublishDraft });
+    const { invoice } = rowsByName();
+    await act(async () => {
+      fireEvent.click(within(invoice).getByTestId('draft-review-publish'));
+    });
+    expect(onPublishDraft).toHaveBeenCalledTimes(1);
+    expect(within(invoice).queryByTestId('draft-review-publish-result')).toBeNull();
+    expect(within(invoice).getByTestId('draft-review-publish')).toBeEnabled();
+  });
+
   it('shows a host that throws as a refusal, never swallows it', async () => {
     const onPublishDraft = vi.fn(async () => {
       throw Object.assign(new Error('Network down'), { code: 'NETWORK_ERROR' });
